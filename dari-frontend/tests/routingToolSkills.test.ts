@@ -34,7 +34,7 @@ test("serializes the selected source protocols for every Tools and Skills endpoi
     mode: "skills",
     bucketSeconds: 900,
     sourceProtocols: ["openai_chat"],
-    seriesMetric: "file_reads",
+    seriesMetric: "activity",
   });
   await getRoutingToolSkillInventory("org_123", {
     ...common,
@@ -62,7 +62,7 @@ test("serializes the selected source protocols for every Tools and Skills endpoi
   expect(pathParts(requestedPaths[0])).toEqual({
     pathname: "/v1/organizations/org_123/routing/activity/tools-skills",
     sourceScope: "openai_chat",
-    seriesMetric: "file_reads",
+    seriesMetric: "activity",
   });
   expect(pathParts(requestedPaths[1])).toEqual({
     pathname: "/v1/organizations/org_123/routing/activity/tools-skills/inventory",

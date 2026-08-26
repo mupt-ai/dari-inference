@@ -299,16 +299,17 @@ async def _load_item_rows(
     series_metric: ToolSkillSeriesMetric,
 ) -> list[_ToolSkillItemRow]:
     group_column = tool_skill_group_column(mode)
-    primary_count = (
-        tool_skill_usage_count(mode)
-        if series_metric == "uses"
-        else skill_file_read_count()
-    )
-    secondary_count = (
-        skill_file_read_count()
-        if series_metric == "uses"
-        else tool_skill_usage_count(mode)
-    )
+    usage_count = tool_skill_usage_count(mode)
+    file_read_count = skill_file_read_count()
+    if series_metric == "uses":
+        primary_count = usage_count
+        secondary_count = file_read_count
+    elif series_metric == "file_reads":
+        primary_count = file_read_count
+        secondary_count = usage_count
+    else:
+        primary_count = usage_count + file_read_count
+        secondary_count = usage_count
     rows = (
         await session.execute(
             _item_statement(criteria, mode)

@@ -6,6 +6,7 @@ import type {
   RoutingToolSkillDetail,
   RoutingToolSkillItem,
 } from "../src/lib/routingToolSkills";
+import type { DashboardFilters } from "../src/routes/observability/types";
 
 const activityMetrics = await import(
   "../src/routes/observability/activityMetrics"
@@ -29,7 +30,22 @@ mock.module("@/lib/routingActivitySources", () => routingActivitySources);
 mock.module("@/lib/utils", () => utils);
 mock.module("@/routes/observability/activityMetrics", () => ({ ...activityMetrics }));
 mock.module("@/routes/observability/ToolSkillTrendChart", () => ({
-  ToolSkillTrendChart: () => <div>Trend</div>,
+  ToolSkillTrendChart: ({
+    stackSkillActivity,
+  }: {
+    stackSkillActivity?: boolean;
+  }) => <div>{stackSkillActivity ? "Stacked Skill Activity" : "Trend"}</div>,
+}));
+mock.module("react-router-dom", () => ({
+  Link: ({
+    children,
+    to,
+    ...props
+  }: {
+    children: ReactNode;
+    to: string;
+    [key: string]: unknown;
+  }) => <a href={to} {...props}>{children}</a>,
 }));
 
 const { ToolSkillDetailSheet } = await import(
@@ -46,6 +62,18 @@ const item: RoutingToolSkillItem = {
   latest_at: "2026-08-20T12:00:00Z",
 };
 
+const filters: DashboardFilters = {
+  range: "1w",
+  rangeStart: null,
+  rangeEnd: null,
+  routerId: "rtr_1",
+  peopleOrKeys: [],
+  models: ["openai/gpt-5.5"],
+  provider: "all",
+  status: "all",
+  sourceProtocols: ["openai_chat", "openai_responses"],
+};
+
 const detail: RoutingToolSkillDetail = {
   from_at: "2026-08-20T00:00:00Z",
   to_at: "2026-08-21T00:00:00Z",
@@ -53,16 +81,34 @@ const detail: RoutingToolSkillDetail = {
   mode: "skills",
   item,
   series: [],
-  identities: [{
-    id: "key:oak_1",
-    identity_type: "api_key",
-    name: "Shared Key",
-    detail: "dari_test... · Shared / Unassigned",
-    uses: 1,
-    file_reads: 1,
-    latest_at: "2026-08-20T12:00:00Z",
-    api_keys: [],
-  }],
+  identities: [
+    {
+      id: "person:usr_1",
+      identity_type: "person",
+      name: "Ada Lovelace",
+      detail: "ada@example.com",
+      uses: 3,
+      file_reads: 1,
+      latest_at: "2026-08-20T12:00:00Z",
+      api_keys: [{
+        id: "oak_assigned",
+        label: "Ada's Key",
+        key_prefix: "dari_ada",
+        uses: 3,
+        file_reads: 1,
+      }],
+    },
+    {
+      id: "key:oak_1",
+      identity_type: "api_key",
+      name: "Shared Key",
+      detail: "dari_test... · Shared / Unassigned",
+      uses: 1,
+      file_reads: 1,
+      latest_at: "2026-08-20T12:00:00Z",
+      api_keys: [],
+    },
+  ],
   versions: [{
     version: null,
     uses: 4,
@@ -113,6 +159,7 @@ test("renders grouped skill origins and hides an all-unversioned section", () =>
       item={item}
       detail={detail}
       totalUses={4}
+      filters={filters}
       timeRange={{ startMs: 0, endMs: 1 }}
       loading={false}
       error={null}
@@ -123,6 +170,10 @@ test("renders grouped skill origins and hides an all-unversioned section", () =>
   );
 
   expect(markup).toContain("Skill Origins");
+  expect(markup).toContain("Stacked Skill Activity");
+  expect(markup).toContain("Skill Uses");
+  expect(markup).toContain("Skill File Reads");
+  expect(markup).not.toContain("Skill detail metric");
   expect(markup).toContain("unattributed:name:openai-docs");
   expect(markup).toContain("claude:name:openai-docs");
   expect(markup).toContain("codex:name:openai-docs");
@@ -137,4 +188,9 @@ test("renders grouped skill origins and hides an all-unversioned section", () =>
   expect(markup).not.toContain("1 File Reads");
   expect(markup).not.toContain("Observed Versions");
   expect(markup).not.toContain("Unversioned");
+  expect(markup).toContain("focus_person=usr_1");
+  expect(markup).toContain("identity=person%3Ausr_1");
+  expect(markup).toContain("focus_key=oak_assigned");
+  expect(markup).toContain("identity=key%3Aoak_assigned");
+  expect(markup).toContain("focus_key=oak_1");
 });

@@ -118,7 +118,7 @@ export type RoutingToolSkillDetail = {
 
 export type RoutingToolSkillActivityFilters = RoutingActivityOverviewFilters & {
   mode: RoutingToolSkillMode;
-  seriesMetric: "uses" | "file_reads";
+  seriesMetric: "uses" | "file_reads" | "activity";
   seriesIds?: string[];
 };
 

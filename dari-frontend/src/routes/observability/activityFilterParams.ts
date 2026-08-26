@@ -203,13 +203,14 @@ export function removeOrganizationActivitySearchParams(
   params.delete("identity");
   params.delete("page");
   params.delete("focus_key");
+  params.delete("focus_person");
 }
 
 export function hasOrganizationActivitySearchParams(
   params: URLSearchParams,
 ): boolean {
-  return ["router", "identity", "page", "focus_key"].some((key) =>
-    params.has(key),
+  return ["router", "identity", "page", "focus_key", "focus_person"].some(
+    (key) => params.has(key),
   );
 }
 

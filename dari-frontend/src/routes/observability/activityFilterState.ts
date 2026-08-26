@@ -166,6 +166,7 @@ export function useActivityFilters(
           replaceActivityFilterParams(next, nextFilters);
           next.delete("page");
           next.delete("focus_key");
+          next.delete("focus_person");
           return next;
         },
         { replace: true },

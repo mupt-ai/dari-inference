@@ -58,6 +58,7 @@ export function ToolSkillInventory({
   const noun = isTools ? "Tools" : "Skills";
   const useLabel = isTools ? "Calls" : "Uses";
   const Icon = isTools ? Wrench : BookOpen;
+  const evidenceNoteId = `${mode}-activity-evidence-note`;
 
   return (
     <Panel>
@@ -77,10 +78,22 @@ export function ToolSkillInventory({
               : `Showing ${formatNumber(rows.length)} of ${formatNumber(totalCount)}`}
           </p>
         </div>
+        {!isTools ? (
+          <p
+            id={evidenceNoteId}
+            className="mt-2 text-[11px] text-muted-foreground"
+          >
+            Skill file reads usually mean the skill was loaded and likely used;
+            only explicit activations count as confirmed uses.
+          </p>
+        ) : null}
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full table-fixed text-left text-xs">
+        <table
+          className="w-full table-fixed text-left text-xs"
+          aria-describedby={isTools ? undefined : evidenceNoteId}
+        >
           <caption className="sr-only">
             {noun} ranked by observed usage in the selected date range.
           </caption>

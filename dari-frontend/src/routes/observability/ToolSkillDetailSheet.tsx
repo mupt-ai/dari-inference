@@ -1,5 +1,6 @@
-import { useState, type RefObject } from "react";
+import type { RefObject } from "react";
 import { BookOpen, KeyRound, UserRound, Wrench } from "lucide-react";
+import { Link } from "react-router-dom";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -23,16 +24,21 @@ import {
   formatShortDate,
 } from "@/routes/observability/activityMetrics";
 import {
-  ToolSkillTrendChart,
-  type ToolSkillTrendMetric,
-} from "@/routes/observability/ToolSkillTrendChart";
-import type { TimeRange } from "@/routes/observability/types";
+  peopleActivityApiKeyHref,
+  peopleActivityPersonHref,
+} from "./peopleKeysLinks";
+import { ToolSkillTrendChart } from "@/routes/observability/ToolSkillTrendChart";
+import type {
+  DashboardFilters,
+  TimeRange,
+} from "@/routes/observability/types";
 
 export function ToolSkillDetailSheet({
   mode,
   item,
   detail,
   totalUses,
+  filters,
   timeRange,
   loading,
   error,
@@ -44,6 +50,7 @@ export function ToolSkillDetailSheet({
   item: RoutingToolSkillItem | null;
   detail: RoutingToolSkillDetail | null;
   totalUses: number;
+  filters: DashboardFilters;
   timeRange: TimeRange;
   loading: boolean;
   error: string | null;
@@ -51,7 +58,6 @@ export function ToolSkillDetailSheet({
   onOpenChange: (open: boolean) => void;
   triggerRef: RefObject<HTMLButtonElement | null>;
 }) {
-  const [trendMetric, setTrendMetric] = useState<ToolSkillTrendMetric>("uses");
   if (!item) return null;
   const isTools = mode === "tools";
   const hasObservedVersions = detail?.versions.some(
@@ -94,43 +100,14 @@ export function ToolSkillDetailSheet({
 
         <div className="space-y-6 p-5">
           <section>
-            <div className="flex items-center justify-between gap-3">
-              <h3 className="text-xs font-medium">
-                {isTools ? "Tool Calls" : "Skill Activity"} Over Time
-              </h3>
-              {!isTools ? (
-                <div
-                  className="inline-flex border border-border bg-background p-0.5"
-                  role="group"
-                  aria-label="Skill detail metric"
-                >
-                  {([
-                    ["uses", "Uses"],
-                    ["file_reads", "File Reads"],
-                  ] as const).map(([metric, label], index) => (
-                    <button
-                      key={metric}
-                      type="button"
-                      onClick={() => setTrendMetric(metric)}
-                      aria-pressed={trendMetric === metric}
-                      className={cn(
-                        "h-7 px-2 text-[11px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-                        index > 0 && "border-l border-border",
-                        trendMetric === metric
-                          ? "bg-foreground text-background"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
+            <h3 className="text-xs font-medium">
+              {isTools ? "Tool Calls" : "Skill Activity"} Over Time
+            </h3>
             <div className="mt-3 border-y border-border py-3">
               <ToolSkillTrendChart
                 mode={mode}
-                metric={isTools ? "uses" : trendMetric}
+                metric="uses"
+                stackSkillActivity={!isTools}
                 points={detail?.series ?? []}
                 items={[detail?.item ?? item]}
                 selectedIds={[item.capability_id]}
@@ -141,7 +118,7 @@ export function ToolSkillDetailSheet({
             </div>
           </section>
 
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-4">
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-[0.9fr_1.1fr_1fr_1.6fr]">
             {isTools ? (
               <>
                 <DetailMetric label="Calls" value={String(detail?.item.uses ?? item.uses)} />
@@ -156,9 +133,12 @@ export function ToolSkillDetailSheet({
               </>
             ) : (
               <>
-                <DetailMetric label="Uses" value={String(detail?.item.uses ?? item.uses)} />
                 <DetailMetric
-                  label="File Reads"
+                  label="Skill Uses"
+                  value={String(detail?.item.uses ?? item.uses)}
+                />
+                <DetailMetric
+                  label="Skill File Reads"
                   value={String(detail?.item.file_reads ?? item.file_reads)}
                 />
                 <DetailMetric
@@ -167,7 +147,12 @@ export function ToolSkillDetailSheet({
                 />
               </>
             )}
-            <DetailMetric label="Latest" value={formatShortDate(item.latest_at)} />
+            <DetailMetric
+              label="Latest"
+              value={formatShortDate(item.latest_at)}
+              truncateValue={false}
+              valueClassName="text-sm sm:text-base"
+            />
           </dl>
 
           {error ? (
@@ -189,6 +174,7 @@ export function ToolSkillDetailSheet({
                 detail.identities.map((identity) => {
                   const assignedPerson = identity.identity_type === "person";
                   const IdentityIcon = assignedPerson ? UserRound : KeyRound;
+                  const identityHref = toolSkillIdentityHref(identity, filters);
                   return (
                     <div key={identity.id} className="py-3">
                       <div className="flex min-w-0 items-start gap-3">
@@ -196,28 +182,50 @@ export function ToolSkillDetailSheet({
                           <IdentityIcon className="size-3.5" aria-hidden="true" />
                         </span>
                         <div className="min-w-0 flex-1">
-                          <div className="flex min-w-0 items-center justify-between gap-4">
-                            <span
-                              className="truncate text-xs text-foreground"
-                              title={identity.name}
-                            >
-                              {identity.name}
-                            </span>
-                            <span className="shrink-0 text-xs tabular-nums text-foreground">
-                              {isTools
-                                ? identity.uses
-                                : formatSkillActivityCounts(
-                                    identity.uses,
-                                    identity.file_reads,
-                                    true,
-                                  )}
-                            </span>
-                          </div>
-                          <div className="mt-0.5 flex min-w-0 items-center justify-between gap-4 text-[10px] text-muted-foreground">
-                            <span className="truncate">{identity.detail}</span>
-                            <span className="shrink-0">
-                              {formatShortDate(identity.latest_at)}
-                            </span>
+                          <div className="flex min-w-0 items-start justify-between gap-4">
+                            {identityHref ? (
+                              <Link
+                                to={identityHref}
+                                className="group/identity min-w-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                aria-label={`Open People & Keys for ${identity.name}`}
+                              >
+                                <span
+                                  className="block truncate text-xs text-foreground transition-colors group-hover/identity:text-brand group-focus-visible/identity:text-brand"
+                                  title={identity.name}
+                                >
+                                  {identity.name}
+                                </span>
+                                <span className="mt-0.5 block truncate text-[10px] text-muted-foreground transition-colors group-hover/identity:text-brand group-focus-visible/identity:text-brand">
+                                  {identity.detail}
+                                </span>
+                              </Link>
+                            ) : (
+                              <div className="min-w-0">
+                                <span
+                                  className="block truncate text-xs text-foreground"
+                                  title={identity.name}
+                                >
+                                  {identity.name}
+                                </span>
+                                <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
+                                  {identity.detail}
+                                </span>
+                              </div>
+                            )}
+                            <div className="shrink-0 text-right">
+                              <div className="text-xs tabular-nums text-foreground">
+                                {isTools
+                                  ? identity.uses
+                                  : formatSkillActivityCounts(
+                                      identity.uses,
+                                      identity.file_reads,
+                                      true,
+                                    )}
+                              </div>
+                              <div className="mt-0.5 text-[10px] text-muted-foreground">
+                                {formatShortDate(identity.latest_at)}
+                              </div>
+                            </div>
                           </div>
                           {assignedPerson && identity.api_keys.length ? (
                             <div className="mt-3 space-y-1.5">
@@ -226,9 +234,14 @@ export function ToolSkillDetailSheet({
                                   key={key.id}
                                   className="flex min-w-0 items-center justify-between gap-3 text-[10px]"
                                 >
-                                  <span className="min-w-0 truncate text-muted-foreground">
+                                  <Link
+                                    to={peopleActivityApiKeyHref(key.id, filters)}
+                                    className="min-w-0 truncate text-muted-foreground transition-colors hover:text-brand focus-visible:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                    aria-label={`Open People & Keys for ${key.label}`}
+                                    title={`${key.label} · ${key.key_prefix}...`}
+                                  >
                                     {key.label} · {key.key_prefix}...
-                                  </span>
+                                  </Link>
                                   <span className="shrink-0 tabular-nums text-foreground">
                                     {isTools
                                       ? key.uses
@@ -344,11 +357,28 @@ export function ToolSkillDetailSheet({
   );
 }
 
-function DetailMetric({ label, value }: { label: string; value: string }) {
+function DetailMetric({
+  label,
+  value,
+  truncateValue = true,
+  valueClassName,
+}: {
+  label: string;
+  value: string;
+  truncateValue?: boolean;
+  valueClassName?: string;
+}) {
   return (
     <div className="min-w-0">
       <dt className="truncate text-[10px] text-muted-foreground">{label}</dt>
-      <dd className="mt-1 truncate text-base font-medium tabular-nums" title={value}>
+      <dd
+        className={cn(
+          "mt-1 font-medium tabular-nums",
+          truncateValue ? "truncate text-base" : "whitespace-nowrap",
+          valueClassName,
+        )}
+        title={value}
+      >
         {value}
       </dd>
     </div>
@@ -364,4 +394,17 @@ function sourceLabel(source: RoutingToolSkillEvidenceSource): string {
     skill_file_read: "Skill File Read",
   };
   return labels[source];
+}
+
+function toolSkillIdentityHref(
+  identity: RoutingToolSkillDetail["identities"][number],
+  filters: DashboardFilters,
+): string | null {
+  const prefix = identity.identity_type === "person" ? "person:" : "key:";
+  if (!identity.id.startsWith(prefix)) return null;
+  const id = identity.id.slice(prefix.length);
+  if (!id) return null;
+  return identity.identity_type === "person"
+    ? peopleActivityPersonHref(id, filters)
+    : peopleActivityApiKeyHref(id, filters);
 }

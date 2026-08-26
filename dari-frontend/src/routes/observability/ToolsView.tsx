@@ -11,7 +11,7 @@ import {
   type RoutingToolSkillInventoryPage,
   type RoutingToolSkillMode,
 } from "@/lib/routingToolSkills";
-import { cn, errorMessage } from "@/lib/utils";
+import { errorMessage } from "@/lib/utils";
 import {
   ActivityErrorBanner,
   EmptyState,
@@ -34,10 +34,7 @@ import {
   type InventorySort,
   type InventorySortColumn,
 } from "@/routes/observability/ToolSkillInventory";
-import {
-  ToolSkillTrendChart,
-  type ToolSkillTrendMetric,
-} from "@/routes/observability/ToolSkillTrendChart";
+import { ToolSkillTrendChart } from "@/routes/observability/ToolSkillTrendChart";
 import { activityBucketSeconds } from "@/routes/observability/timeSeries";
 import type {
   DashboardFilters,
@@ -78,10 +75,8 @@ export function ToolsView({
   const [sort, setSort] = useState<InventorySort>(DEFAULT_SORT);
   const [requestedPage, setRequestedPage] = useState(1);
   const [seriesIds, setSeriesIds] = useState<string[] | null>(null);
-  const [skillTrendMetric, setSkillTrendMetric] =
-    useState<ToolSkillTrendMetric>("uses");
   const isTools = mode === "tools";
-  const seriesMetric = isTools ? "uses" : skillTrendMetric;
+  const seriesMetric = isTools ? "uses" : "activity";
   const filterScopeKey = activityFilterScopeKey(organizationId, filters);
   const activityScopeKey = JSON.stringify([
     filterScopeKey,
@@ -244,7 +239,6 @@ export function ToolsView({
   const closeDetail = () => setSelectedId(null);
   const resetScope = () => {
     setSeriesIds(null);
-    setSkillTrendMetric("uses");
     closeDetail();
   };
 
@@ -326,7 +320,7 @@ export function ToolsView({
           ) : (
             String(activity?.total_file_reads ?? 0)
           ),
-          detail: "Catalog-Matched SKILL.md Reads",
+          detail: "Likely Skill Loads",
           icon: FileSearch,
         },
         {
@@ -363,44 +357,16 @@ export function ToolsView({
                   ? "Named model-emitted calls"
                   : "Confirmed uses and catalog-matched file reads"
               }
-              action={isTools ? undefined : (
-                <div
-                  className="inline-flex border border-border bg-background p-0.5"
-                  role="group"
-                  aria-label="Skill activity metric"
-                >
-                  {([
-                    ["uses", "Uses"],
-                    ["file_reads", "File Reads"],
-                  ] as const).map(([metric, label], index) => (
-                    <button
-                      key={metric}
-                      type="button"
-                      onClick={() => setSkillTrendMetric(metric)}
-                      aria-pressed={skillTrendMetric === metric}
-                      className={cn(
-                        "h-7 px-2 text-[11px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-                        index > 0 && "border-l border-border",
-                        skillTrendMetric === metric
-                          ? "bg-foreground text-background"
-                          : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              )}
             />
             <div className="mt-4">
               <ToolSkillTrendChart
                 mode={mode}
-                metric={isTools ? "uses" : skillTrendMetric}
                 points={activity?.series ?? []}
                 items={activity?.items ?? []}
                 selectedIds={selectedSeriesIds}
                 timeRange={timeRange}
                 loading={activityResource.isLoading && !activity}
+                stackSkillActivity={!isTools}
                 onSelectedIdsChange={setSeriesIds}
               />
             </div>
@@ -446,6 +412,7 @@ export function ToolsView({
         item={selectedItem}
         detail={detailResource.data}
         totalUses={activity?.total_uses ?? 0}
+        filters={filters}
         timeRange={timeRange}
         loading={
           selectedId !== null &&

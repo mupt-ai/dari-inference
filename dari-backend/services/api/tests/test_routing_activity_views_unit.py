@@ -783,6 +783,24 @@ async def test_tool_skill_activity_maps_filters_series_and_response() -> None:
 
 
 @pytest.mark.asyncio
+async def test_skill_activity_forwards_combined_series_ranking() -> None:
+    service = FakeActivityService(result=_tool_skill_activity())
+    await tool_views.get_routing_tool_skill_activity(
+        mode="skills",
+        bucket_seconds=900,
+        series_metric="activity",
+        query=_activity_query(),
+        series_id=None,
+        session=object(),
+        org=_org_context(),
+        service=service,
+    )
+
+    assert service.calls[0]["mode"] == "skills"
+    assert service.calls[0]["series_metric"] == "activity"
+
+
+@pytest.mark.asyncio
 async def test_tool_skill_detail_maps_identity_versions_and_sources() -> None:
     service = FakeActivityService(result=_tool_skill_detail())
     response = await tool_views.get_routing_tool_skill_detail(
