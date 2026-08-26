@@ -124,8 +124,8 @@ export function constrainProductionRoutingExperiment(
     ...experiment,
     buildRoutingState: async (args) =>
       await experiment.buildRoutingState({ ...args, candidates: fixedCandidates }),
-    runRoutedChatCompletion: async (args) =>
-      await experiment.runRoutedChatCompletion({ ...args, candidates: fixedCandidates }),
+    runRoutedInteraction: async (args) =>
+      await experiment.runRoutedInteraction({ ...args, candidates: fixedCandidates }),
   };
 }
 

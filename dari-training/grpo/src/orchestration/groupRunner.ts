@@ -44,7 +44,7 @@ import {
 } from "./groupPolicyUpdate.js";
 import type { GrpoGroupResult, RunGrpoTaskGroupOptions } from "./groupTypes.js";
 import { trajectoryCostUsd, type GrpoTrajectoryOutcome } from "./reward.js";
-import { routingRequestForNodeState } from "./routingRequest.js";
+import { interactionRequestForNodeState } from "../routing/interactionRequest.js";
 import { GrpoTrajectoryTurnSelector, type GrpoTurnDecision } from "./turnSelector.js";
 
 interface GroupContext {
@@ -137,9 +137,9 @@ async function prepareGroup(options: RunGrpoTaskGroupOptions): Promise<GroupCont
     message: run.message,
     instructions: DEFAULT_AGENT_INSTRUCTIONS,
   });
-  const request = routingRequestForNodeState(rootState);
+  const interaction = interactionRequestForNodeState(rootState);
   const availableRoutingState = await options.experiment.buildRoutingState({
-    request,
+    interaction,
     evals: options.evalPermutation.evals,
   });
   const availableCandidates = routingCandidates(availableRoutingState.routing);
@@ -158,7 +158,7 @@ async function prepareGroup(options: RunGrpoTaskGroupOptions): Promise<GroupCont
     eligibleCandidates,
   );
   const initialRoutingState = await experiment.buildRoutingState({
-    request,
+    interaction,
     evals: options.evalPermutation.evals,
   });
   const initialCandidates = routingCandidates(initialRoutingState.routing);

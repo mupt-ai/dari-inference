@@ -21,6 +21,20 @@ export interface ProductionRoutingPreviousDecision extends ProductionRoutingCand
   reason: string;
 }
 
+// The production runtime is loaded dynamically, so training owns a JSON-only
+// view of the canonical interaction fields it emits across that boundary.
+export interface ProductionInteractionRequest extends JsonObject {
+  sourceProtocol: "openai_chat";
+  model: "dari/routing";
+  items: JsonObject[];
+  tools: JsonObject[];
+  parallelToolCalls: false;
+  generation: JsonObject;
+  promptCacheKey?: string;
+  stream: false;
+  metadata?: JsonObject;
+}
+
 export interface ProductionSelectorRun extends JsonObject {
   decision: {
     selectedModel: string;
@@ -42,7 +56,7 @@ export interface ProductionSelectorRun extends JsonObject {
 }
 
 export interface ProductionSelectorAdapterArgs {
-  request: JsonObject;
+  messages: JsonObject[];
   candidates: ProductionRoutingCandidate[];
   evals?: JsonObject[];
   previousDecision?: ProductionRoutingPreviousDecision;
@@ -83,14 +97,14 @@ export interface ProductionRoutingExperiment {
   sourceRoutingStrategy: string | null;
   speculativeRouting: boolean;
   buildRoutingState(args: {
-    request: JsonObject;
+    interaction: ProductionInteractionRequest;
     evals: JsonObject[];
     candidates?: ProductionRoutingCandidate[];
     prefixHits?: JsonObject[];
     previousDecision?: ProductionRoutingPreviousDecision;
   }): Promise<ProductionRoutingState>;
-  runRoutedChatCompletion(args: {
-    request: JsonObject;
+  runRoutedInteraction(args: {
+    interaction: ProductionInteractionRequest;
     evals: JsonObject[];
     selectorBackend: ProductionSelectorBackend;
     candidates?: ProductionRoutingCandidate[];
@@ -154,9 +168,9 @@ export async function loadProductionRoutingExperiment(
   if (typeof buildRoutingState !== "function") {
     throw new Error("Production routing experiment does not expose buildRoutingState");
   }
-  const runRoutedChatCompletion = loaded["runRoutedChatCompletion"];
-  if (typeof runRoutedChatCompletion !== "function") {
-    throw new Error("Production routing experiment does not expose runRoutedChatCompletion");
+  const runRoutedInteraction = loaded["runRoutedInteraction"];
+  if (typeof runRoutedInteraction !== "function") {
+    throw new Error("Production routing experiment does not expose runRoutedInteraction");
   }
   const speculativeRouting = loaded["speculativeRouting"];
   if (typeof speculativeRouting !== "boolean") {
@@ -168,8 +182,8 @@ export async function loadProductionRoutingExperiment(
     speculativeRouting,
     buildRoutingState: async (stateArgs) =>
       productionRoutingState(await buildRoutingState(stateArgs)),
-    runRoutedChatCompletion: async (runtimeArgs) =>
-      productionRoutedInteractionResult(await runRoutedChatCompletion(runtimeArgs)),
+    runRoutedInteraction: async (runtimeArgs) =>
+      productionRoutedInteractionResult(await runRoutedInteraction(runtimeArgs)),
   };
 }
 

@@ -60,10 +60,10 @@ function productionExperiment(
     sourceRoutingStrategy: "slm",
     speculativeRouting: false,
     buildRoutingState: async () => productionState(),
-    runRoutedChatCompletion: async (args) => {
+    runRoutedInteraction: async (args) => {
       const state = productionState();
       const selectorRun = await args.selectorBackend.select({
-        request: args.request,
+        messages: [],
         candidates: state.routing.candidates,
         evals: args.evals,
         selectorModel: "production-selector",
@@ -331,9 +331,9 @@ describe("GRPO trajectory turn selector", () => {
     const prefixHit = { hash: "a".repeat(64), conversation_id: "conversation-1" };
     const buildRoutingState = vi.fn(async () => productionState());
     let callCount = 0;
-    const runRoutedChatCompletion = vi.fn(async (args) => {
+    const runRoutedInteraction = vi.fn(async (args) => {
       const selectorRun = await args.selectorBackend.select({
-        request: args.request,
+        messages: [],
         candidates: productionState().routing.candidates,
         evals: args.evals,
         selectorModel: "production-selector",
@@ -350,7 +350,7 @@ describe("GRPO trajectory turn selector", () => {
       return callCount === 1 ? { ...result, prefixHit } : result;
     });
     const selector = new GrpoTrajectoryTurnSelector({
-      experiment: productionExperiment({ buildRoutingState, runRoutedChatCompletion }),
+      experiment: productionExperiment({ buildRoutingState, runRoutedInteraction }),
       evals: [],
       policyClient: {
         sample: async () => ({
@@ -386,12 +386,12 @@ describe("GRPO trajectory turn selector", () => {
       2,
       expect.objectContaining({ prefixHits: [prefixHit] }),
     );
-    expect(runRoutedChatCompletion).toHaveBeenNthCalledWith(
+    expect(runRoutedInteraction).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({ prefixHits: [prefixHit] }),
     );
-    const promptCacheKeys = runRoutedChatCompletion.mock.calls.map(
-      ([args]) => args.request["prompt_cache_key"],
+    const promptCacheKeys = runRoutedInteraction.mock.calls.map(
+      ([args]) => args.interaction.promptCacheKey,
     );
     expect(promptCacheKeys).toEqual([
       grpoTrajectoryPromptCacheKey("group-1", "trajectory-1"),
@@ -409,7 +409,7 @@ describe("GRPO trajectory turn selector", () => {
       ...productionState(),
       routing: { candidates: [current] },
     }));
-    const runRoutedChatCompletion = vi.fn(async (args) => {
+    const runRoutedInteraction = vi.fn(async (args) => {
       runtimePreviousDecision = args.previousDecision;
       return productionRuntimeResult(current.model, current.reasoningEffort);
     });
@@ -417,7 +417,7 @@ describe("GRPO trajectory turn selector", () => {
       experiment: productionExperiment({
         speculativeRouting: true,
         buildRoutingState,
-        runRoutedChatCompletion,
+        runRoutedInteraction,
       }),
       evals: [],
       policyClient: {} as GrpoPolicyClient,
@@ -478,10 +478,10 @@ describe("GRPO trajectory turn selector", () => {
     const sampled = candidates[1]!;
     const buildRoutingState = vi.fn(async () => productionState());
     const runtimePreviousDecisions: unknown[] = [];
-    const runRoutedChatCompletion = vi.fn(async (args) => {
+    const runRoutedInteraction = vi.fn(async (args) => {
       runtimePreviousDecisions.push(args.previousDecision);
       const selectorRun = await args.selectorBackend.select({
-        request: args.request,
+        messages: [],
         candidates,
         evals: args.evals,
         selectorModel: "production-selector",
@@ -500,7 +500,7 @@ describe("GRPO trajectory turn selector", () => {
       experiment: productionExperiment({
         speculativeRouting: true,
         buildRoutingState,
-        runRoutedChatCompletion,
+        runRoutedInteraction,
       }),
       evals: [],
       policyClient: {
@@ -577,9 +577,9 @@ describe("GRPO trajectory turn selector", () => {
       forcedThinkingSuffixTokenCount: 0,
       policyVersion: 0,
     }));
-    const runRoutedChatCompletion = vi.fn(async (args) => {
+    const runRoutedInteraction = vi.fn(async (args) => {
       const selectorRun = await args.selectorBackend.select({
-        request: args.request,
+        messages: [],
         candidates: productionState().routing.candidates,
         evals: args.evals,
         selectorModel: "production-selector",
@@ -591,7 +591,7 @@ describe("GRPO trajectory turn selector", () => {
       return productionRuntimeResult(selectorRun.decision.selectedModel, selectorRun.decision.reasoningEffort);
     });
     const selector = new GrpoTrajectoryTurnSelector({
-      experiment: productionExperiment({ runRoutedChatCompletion }),
+      experiment: productionExperiment({ runRoutedInteraction }),
       evals: [],
       policyClient: { sample } as unknown as GrpoPolicyClient,
       groupId: "group-1",
@@ -626,7 +626,7 @@ describe("GRPO trajectory turn selector", () => {
     expect(second.stopReason).toBe("stop");
     expect(selector.decisions).toHaveLength(1);
     expect(sample).toHaveBeenCalledTimes(1);
-    expect(runRoutedChatCompletion).toHaveBeenCalledTimes(2);
+    expect(runRoutedInteraction).toHaveBeenCalledTimes(2);
   });
 
   it("samples through a production runtime selector adapter", async () => {
@@ -647,9 +647,9 @@ describe("GRPO trajectory turn selector", () => {
       forcedThinkingSuffixTokenCount: 0,
       policyVersion: 7,
     }));
-    const runRoutedChatCompletion = vi.fn(async (args) => {
+    const runRoutedInteraction = vi.fn(async (args) => {
       const selectorRun = await args.selectorBackend.select({
-        request: args.request,
+        messages: [],
         candidates: productionState().routing.candidates,
         evals: args.evals,
         selectorModel: "production-selector",
@@ -664,7 +664,7 @@ describe("GRPO trajectory turn selector", () => {
       return productionRuntimeResult(selectorRun.decision.selectedModel, selectorRun.decision.reasoningEffort);
     });
     const selector = new GrpoTrajectoryTurnSelector({
-      experiment: productionExperiment({ runRoutedChatCompletion }),
+      experiment: productionExperiment({ runRoutedInteraction }),
       evals: [],
       policyClient: { sample } as unknown as GrpoPolicyClient,
       groupId: "group-1",
@@ -685,7 +685,7 @@ describe("GRPO trajectory turn selector", () => {
     expect(message.role).toBe("assistant");
     expect(selector.decisions).toHaveLength(1);
     expect(selector.decisions[0]?.sample.policyVersion).toBe(7);
-    expect(runRoutedChatCompletion).toHaveBeenCalledWith(
+    expect(runRoutedInteraction).toHaveBeenCalledWith(
       expect.objectContaining({
         selectorBackend: expect.objectContaining({ select: expect.any(Function) }),
       }),
@@ -696,27 +696,41 @@ describe("GRPO trajectory turn selector", () => {
     });
   });
 
-  it("keeps the provider request full while compacting only the policy selector view", async () => {
+  it("keeps the provider interaction full while compacting only the policy selector view", async () => {
     const root = await mkdtemp(join(tmpdir(), "grpo-turn-selector-"));
     roots.push(root);
-    const buildRequests: unknown[] = [];
-    const runRequests: unknown[] = [];
+    const fullSelectorMessages = [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: "original task" },
+          { type: "image_url", image_url: { url: "data:image/png;base64,visible-image" } },
+        ],
+      },
+      { role: "assistant", content: `old-${"a".repeat(900)}` },
+      {
+        role: "tool",
+        tool_call_id: "call-new",
+        content: [{ type: "text", text: "latest result" }],
+      },
+    ];
+    const builtInteractions: unknown[] = [];
+    const runInteractions: unknown[] = [];
     const sampledPrompts: unknown[] = [];
     const buildRoutingState = vi.fn(async (args) => {
-      buildRequests.push(args.request);
+      builtInteractions.push(args.interaction);
       return productionState();
     });
-    const runRoutedChatCompletion = vi.fn(async (args) => {
-      runRequests.push(args.request);
-      const request = args.request as { messages?: unknown };
+    const runRoutedInteraction = vi.fn(async (args) => {
+      runInteractions.push(args.interaction);
       const selectorRun = await args.selectorBackend.select({
-        request: args.request,
+        messages: fullSelectorMessages,
         candidates: productionState().routing.candidates,
         evals: args.evals,
         selectorModel: "production-selector",
         selectorInput: {
           ...productionState().selectorInput,
-          messages: request.messages,
+          messages: fullSelectorMessages,
         },
         selectorRequest: { model: "production-selector", messages: [] },
         startedAt: Date.now(),
@@ -725,7 +739,7 @@ describe("GRPO trajectory turn selector", () => {
       return productionRuntimeResult(selectorRun.decision.selectedModel, selectorRun.decision.reasoningEffort);
     });
     const selector = new GrpoTrajectoryTurnSelector({
-      experiment: productionExperiment({ buildRoutingState, runRoutedChatCompletion }),
+      experiment: productionExperiment({ buildRoutingState, runRoutedInteraction }),
       evals: [],
       policyClient: {
         sample: async (args: unknown) => {
@@ -785,17 +799,17 @@ describe("GRPO trajectory turn selector", () => {
     );
     await stream.result();
 
-    expect(runRequests[0]).toEqual(buildRequests[0]);
-    expect((runRequests[0] as Record<string, unknown>)["prompt_cache_key"]).toBe(
+    expect(runInteractions[0]).toEqual(builtInteractions[0]);
+    expect((runInteractions[0] as Record<string, unknown>)["promptCacheKey"]).toBe(
       grpoTrajectoryPromptCacheKey("group-1", "trajectory-1"),
     );
-    const serializedRequest = JSON.stringify(runRequests[0]);
-    expect(serializedRequest).not.toContain("Router-only compaction");
-    expect(serializedRequest).not.toContain("[router history truncated]");
-    expect(serializedRequest).toContain(`old-${"a".repeat(900)}`);
-    expect(serializedRequest).toContain("data:image/png;base64,visible-image");
-    expect(serializedRequest).toContain("latest result");
-    expect(serializedRequest).not.toContain("placeholder-cache-key");
+    const serializedInteraction = JSON.stringify(runInteractions[0]);
+    expect(serializedInteraction).not.toContain("Router-only compaction");
+    expect(serializedInteraction).not.toContain("[router history truncated]");
+    expect(serializedInteraction).toContain(`old-${"a".repeat(900)}`);
+    expect(serializedInteraction).toContain("data:image/png;base64,visible-image");
+    expect(serializedInteraction).toContain("latest result");
+    expect(serializedInteraction).not.toContain("placeholder-cache-key");
 
     const serializedPolicyPrompt = JSON.stringify(sampledPrompts[0]);
     expect(serializedPolicyPrompt).toContain("Router-only compaction");
@@ -816,9 +830,9 @@ describe("GRPO trajectory turn selector", () => {
       forcedThinkingSuffixTokenCount: 0,
       policyVersion: 0,
     }));
-    const runRoutedChatCompletion = vi.fn(async (args) => {
+    const runRoutedInteraction = vi.fn(async (args) => {
       const selectorRun = await args.selectorBackend.select({
-        request: args.request,
+        messages: [],
         candidates: [
           { model: "openai/primary", reasoningEffort: "off" },
           { model: "anthropic/fallback", reasoningEffort: "off" },
@@ -844,7 +858,7 @@ describe("GRPO trajectory turn selector", () => {
       return productionRuntimeResult("fireworks/deepseek-v4-flash", "high");
     });
     const selector = new GrpoTrajectoryTurnSelector({
-      experiment: productionExperiment({ runRoutedChatCompletion }),
+      experiment: productionExperiment({ runRoutedInteraction }),
       evals: [],
       policyClient: { sample } as unknown as GrpoPolicyClient,
       groupId: "group-1",
@@ -877,7 +891,7 @@ describe("GRPO trajectory turn selector", () => {
         policyVersion: 0,
       });
     const selectorArgs = {
-      request: {},
+      messages: [],
       candidates: productionState().routing.candidates,
       evals: [],
       selectorModel: "production-selector",
@@ -886,13 +900,13 @@ describe("GRPO trajectory turn selector", () => {
       startedAt: Date.now(),
       modelFallbackEnabled: false,
     };
-    const runRoutedChatCompletion = vi.fn(async (args) => {
+    const runRoutedInteraction = vi.fn(async (args) => {
       await expect(args.selectorBackend.select(selectorArgs)).rejects.toThrow("policy unavailable");
       const selectorRun = await args.selectorBackend.select(selectorArgs);
       return productionRuntimeResult(selectorRun.decision.selectedModel, selectorRun.decision.reasoningEffort);
     });
     const selector = new GrpoTrajectoryTurnSelector({
-      experiment: productionExperiment({ runRoutedChatCompletion }),
+      experiment: productionExperiment({ runRoutedInteraction }),
       evals: [],
       policyClient: { sample } as unknown as GrpoPolicyClient,
       groupId: "group-1",
