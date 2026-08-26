@@ -398,7 +398,6 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                     next_model="deepseek-ai/DeepSeek-V4-Pro-0813",
                     next_reasoning_effort="medium",
                     message_depth=2,
-                    block_depth=2,
                     input_tokens=1_000,
                     cache_read_tokens=500,
                     cache_write_tokens=0,

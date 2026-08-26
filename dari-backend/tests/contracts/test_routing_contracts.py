@@ -37,18 +37,15 @@ def _prefix_entry_payload() -> dict[str, object]:
     }
 
 
-def test_prefix_entry_accepts_lease_depth_and_rollout_alias() -> None:
+def test_prefix_entry_accepts_lease_depth() -> None:
     payload = _prefix_entry_payload()
 
     current = RoutingPrefixEntryIngest.model_validate({**payload, "lease_depth": 3})
-    previous = RoutingPrefixEntryIngest.model_validate({**payload, "block_depth": 2})
 
     assert current.lease_depth == 3
-    assert previous.lease_depth == 2
-    assert "block_depth" not in current.model_dump()
 
 
-def test_prefix_entry_rejects_ambiguous_depth_fields() -> None:
+def test_prefix_entry_rejects_retired_block_depth() -> None:
     with pytest.raises(ValidationError, match="extra_forbidden"):
         RoutingPrefixEntryIngest.model_validate(
             {
