@@ -56,6 +56,32 @@
       }
     },
     {
+      "model_id": "openai/gpt-5.6-sol",
+      "provider": "amazon-bedrock",
+      "provider_label": "Amazon Bedrock",
+      "native_model_id": "global.openai.gpt-5.6-sol",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com",
+      "api": "bedrock-converse-stream",
+      "context_window": 1050000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "medium",
+      "supports_managed_key": false,
+      "cost": {
+        "input": 4,
+        "output": 20,
+        "cached_input": 0.4,
+        "cache_write": 5
+      }
+    },
+    {
       "model_id": "openai/gpt-5.6-terra",
       "provider": "openai",
       "native_model_id": "gpt-5.6-terra",
@@ -108,6 +134,32 @@
         "output": 6,
         "cached_input": 0.1,
         "cache_write": 1.25
+      }
+    },
+    {
+      "model_id": "openai/gpt-5.6-terra",
+      "provider": "amazon-bedrock",
+      "provider_label": "Amazon Bedrock",
+      "native_model_id": "global.openai.gpt-5.6-terra",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com",
+      "api": "bedrock-converse-stream",
+      "context_window": 1050000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "medium",
+      "supports_managed_key": false,
+      "cost": {
+        "input": 2,
+        "output": 12,
+        "cached_input": 0.2,
+        "cache_write": 2.5
       }
     },
     {
@@ -166,6 +218,32 @@
       }
     },
     {
+      "model_id": "openai/gpt-5.6-luna",
+      "provider": "amazon-bedrock",
+      "provider_label": "Amazon Bedrock",
+      "native_model_id": "global.openai.gpt-5.6-luna",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com",
+      "api": "bedrock-converse-stream",
+      "context_window": 1050000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "medium",
+      "supports_managed_key": false,
+      "cost": {
+        "input": 0.2,
+        "output": 1.2,
+        "cached_input": 0.02,
+        "cache_write": 0.25
+      }
+    },
+    {
       "model_id": "anthropic/claude-opus-5",
       "provider": "anthropic",
       "native_model_id": "claude-opus-5",
@@ -202,6 +280,32 @@
       "native_model_id": "anthropic/claude-opus-5",
       "base_url": "https://openrouter.ai/api/v1",
       "api": "openai-completions",
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "supports_managed_key": false,
+      "cost": {
+        "input": 5,
+        "output": 25,
+        "cached_input": 0.5,
+        "cache_write": 6.25
+      }
+    },
+    {
+      "model_id": "anthropic/claude-opus-5",
+      "provider": "amazon-bedrock",
+      "provider_label": "Amazon Bedrock",
+      "native_model_id": "global.anthropic.claude-opus-5",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com",
+      "api": "bedrock-converse-stream",
       "context_window": 1000000,
       "max_output_tokens": 128000,
       "supported_thinking_levels": [
@@ -271,6 +375,32 @@
       }
     },
     {
+      "model_id": "anthropic/claude-sonnet-5",
+      "provider": "amazon-bedrock",
+      "provider_label": "Amazon Bedrock",
+      "native_model_id": "global.anthropic.claude-sonnet-5",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com",
+      "api": "bedrock-converse-stream",
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "supports_managed_key": false,
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cached_input": 0.2,
+        "cache_write": 2.5
+      }
+    },
+    {
       "model_id": "anthropic/claude-fable-5",
       "provider": "anthropic",
       "native_model_id": "claude-fable-5",
@@ -317,6 +447,31 @@
       }
     },
     {
+      "model_id": "anthropic/claude-fable-5",
+      "provider": "amazon-bedrock",
+      "provider_label": "Amazon Bedrock",
+      "native_model_id": "global.anthropic.claude-fable-5",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com",
+      "api": "bedrock-converse-stream",
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "supports_managed_key": false,
+      "cost": {
+        "input": 10,
+        "output": 50,
+        "cached_input": 1,
+        "cache_write": 12.5
+      }
+    },
+    {
       "model_id": "anthropic/claude-haiku-4-5",
       "provider": "anthropic",
       "native_model_id": "claude-haiku-4-5",
@@ -343,6 +498,30 @@
       "native_model_id": "anthropic/claude-haiku-4.5",
       "base_url": "https://openrouter.ai/api/v1",
       "api": "openai-completions",
+      "context_window": 200000,
+      "max_output_tokens": 64000,
+      "supported_thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "high"
+      ],
+      "default_thinking_level": "off",
+      "supports_managed_key": false,
+      "cost": {
+        "input": 1,
+        "output": 5,
+        "cached_input": 0.1,
+        "cache_write": 1.25
+      }
+    },
+    {
+      "model_id": "anthropic/claude-haiku-4-5",
+      "provider": "amazon-bedrock",
+      "provider_label": "Amazon Bedrock",
+      "native_model_id": "global.anthropic.claude-haiku-4-5-20251001-v1:0",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com",
+      "api": "bedrock-converse-stream",
       "context_window": 200000,
       "max_output_tokens": 64000,
       "supported_thinking_levels": [

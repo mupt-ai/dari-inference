@@ -1,15 +1,15 @@
 ---
-title: "Configure Provider Keys"
-description: "Choose managed or BYOK credentials for router traffic."
+title: "Configure Provider Credentials"
+description: "Choose managed or BYOK authentication for router traffic."
 icon: "shield-halved"
 ---
 
-Each provider used by a router needs one key source:
+Each provider used by a router needs one credential source:
 
 - `managed` uses Dari's provider account.
-- `user` uses your provider key.
+- `user` uses authentication supplied for that router.
 
-OpenRouter and xAI are BYOK-only — set their source to `user` and supply an API key. Configure both in `router.yml`. Read BYOK values from environment variables rather than storing secrets in YAML:
+OpenRouter, xAI, and Amazon Bedrock are BYOK-only. For ordinary API keys, set their source to `user` and configure the key in `router.yml`. Read BYOK values from environment variables rather than storing secrets in YAML:
 
 ```yaml
 provider_key_sources:
@@ -21,6 +21,21 @@ provider_key_envs:
   openrouter: OPENROUTER_API_KEY
 ```
 
+## Amazon Bedrock
+
+Amazon Bedrock supports two router authentication modes:
+
+- **API Key** uses a [Bedrock API key](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html), a bearer token equivalent to `AWS_BEARER_TOKEN_BEDROCK`. The token's IAM identity needs `bedrock:CallWithBearerToken` permission.
+- **AWS IAM** signs each Bedrock request with AWS Signature Version 4. Enter an access key ID, secret access key, optional session token, and AWS Region in the dashboard.
+
+AWS IAM credentials are encrypted with the router's other credentials. Public router responses expose only the authentication type and Region; they never return the access key, secret, or session token. Each execution receives only that router's credentials—Dari does not install them in process-wide environment variables or use ambient AWS profiles.
+
+The IAM identity must be allowed to invoke every selected model or inference profile. Temporary credentials are supported when all three values—access key ID, secret access key, and session token—are supplied. Role assumption, instance profiles, and ambient credential discovery are not supported for per-router authentication.
+
+<Note>
+  The Dari CLI currently configures Bedrock bearer API keys through `provider_key_envs`. Choose **AWS IAM** in the [Dari Dashboard](https://app.dari.dev) to configure SigV4 credentials.
+</Note>
+
 When a model is bound to OpenRouter via `model_providers`, Dari sends requests to OpenRouter using that key and forwards strict zero-data-retention routing controls. Your application still sends only its Dari Routing API key. Dari uses the configured provider credential after selecting a model.
 
-You can also choose key sources from the router's **Keys** page in the [Dari Dashboard](https://app.dari.dev). Organization-registered custom models use the credential saved with the model instead of a router-level provider key.
+You can choose credential sources from the router's **Keys** page in the dashboard. Organization-registered custom models use the credential saved with the model instead of a router-level provider credential.

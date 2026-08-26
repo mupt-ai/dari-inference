@@ -189,6 +189,19 @@ export type OrganizationApiKey = {
 export type IssuedOrganizationApiKey = OrganizationApiKey & { api_key: string };
 
 export type ProviderKeySource = "user" | "managed";
+
+export type AwsSigV4ProviderAuth = {
+  type: "aws_sigv4";
+  access_key_id: string;
+  secret_access_key: string;
+  session_token?: string;
+  region: string;
+};
+
+export type ProviderAuthSummary = {
+  type: "aws_sigv4";
+  region: string;
+};
 // What served a request. A router is configured with a user or managed key,
 // but a personal Codex/Claude Code plan can serve the call instead, and that
 // traffic is not billed per token.
@@ -264,6 +277,7 @@ export type Router = {
   providers: string[];
   provider_key_sources: Record<string, ProviderKeySource>;
   provider_credential_ids: Record<string, string>;
+  provider_auth?: Record<string, ProviderAuthSummary>;
   zdr: boolean;
   speculative_routing: boolean;
   primary_retries: number;
@@ -670,6 +684,7 @@ export type CreateRouterInput = {
   model_providers?: Record<string, string>;
   provider_keys: Record<string, string>;
   provider_credential_ids?: Record<string, string>;
+  provider_auth?: Record<string, AwsSigV4ProviderAuth>;
   provider_key_sources?: Record<string, ProviderKeySource>;
   eval_ids?: string[];
   routing_strategy?: RoutingStrategy;
@@ -709,6 +724,7 @@ export async function updateRouter(
     model_providers?: Record<string, string>;
     provider_keys: Record<string, string>;
     provider_credential_ids?: Record<string, string>;
+    provider_auth?: Record<string, AwsSigV4ProviderAuth>;
     provider_key_sources?: Record<string, ProviderKeySource>;
     eval_ids?: string[];
     routing_strategy?: RoutingStrategy;

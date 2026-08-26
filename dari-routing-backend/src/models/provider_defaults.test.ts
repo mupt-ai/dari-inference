@@ -9,6 +9,7 @@ test("built-in providers use their branded labels", () => {
   expect(providerLabel("openrouter")).toBe("OpenRouter");
   expect(providerLabel("xai")).toBe("xAI");
   expect(providerLabel("XAI")).toBe("xAI");
+  expect(providerLabel("amazon-bedrock")).toBe("Amazon Bedrock");
 });
 
 test("custom provider slugs title-case per segment", () => {
@@ -20,5 +21,6 @@ test("built-in base urls resolve and unknown providers stay null", () => {
   expect(defaultBaseUrl("openrouter")).toBe("https://openrouter.ai/api/v1");
   expect(defaultBaseUrl("xai")).toBe("https://api.x.ai/v1");
   expect(defaultBaseUrl("fireworks")).toBe("https://api.fireworks.ai/inference/v1");
+  expect(defaultBaseUrl("amazon-bedrock")).toBe("https://bedrock-runtime.us-east-1.amazonaws.com");
   expect(defaultBaseUrl("acme")).toBeNull();
 });

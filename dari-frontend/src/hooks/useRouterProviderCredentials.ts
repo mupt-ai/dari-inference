@@ -2,12 +2,17 @@ import { useEffect, useMemo, useState } from "react";
 
 import {
   listCredentials,
+  type AwsSigV4ProviderAuth,
   type OrganizationCredential,
   type ProviderKeySource,
   type Router,
   type RouterModelGroup,
 } from "@/lib/auth";
 import {
+  awsSigV4ProviderAuthChanged,
+  awsSigV4ProviderAuthMissing,
+  awsSigV4ProviderAuthUpdate,
+  emptyAwsSigV4ProviderAuth,
   initialProviderKeyMode,
   type ProviderKeyMode,
 } from "@/lib/routerProviderCredentials";
@@ -18,7 +23,11 @@ import {
 
 type RouterCredentialSnapshot = Pick<
   Router,
-  "id" | "updated_at" | "provider_key_sources" | "provider_credential_ids"
+  | "id"
+  | "updated_at"
+  | "provider_key_sources"
+  | "provider_credential_ids"
+  | "provider_auth"
 >;
 
 export function useRouterProviderCredentials({
@@ -44,6 +53,9 @@ export function useRouterProviderCredentials({
   >({});
   const [providerKeyModes, setProviderKeyModes] = useState<
     Record<string, ProviderKeyMode>
+  >({});
+  const [providerAwsAuth, setProviderAwsAuth] = useState<
+    Record<string, AwsSigV4ProviderAuth>
   >({});
 
   useEffect(() => {
@@ -77,6 +89,14 @@ export function useRouterProviderCredentials({
     setProviderKeys({});
     setProviderCredentialIds({ ...(router?.provider_credential_ids ?? {}) });
     setProviderKeyModes({});
+    setProviderAwsAuth(
+      Object.fromEntries(
+        Object.entries(router?.provider_auth ?? {}).map(([provider, auth]) => [
+          provider,
+          emptyAwsSigV4ProviderAuth(auth.region),
+        ]),
+      ),
+    );
   }, [organizationId, router?.id, router?.updated_at]);
 
   const providers = useMemo(
@@ -118,13 +138,25 @@ export function useRouterProviderCredentials({
     ? routerKeyProviders.filter(
         (provider) =>
           router.provider_key_sources[provider] === "user" &&
-          !router.provider_credential_ids[provider]
+          !router.provider_credential_ids[provider] &&
+          !router.provider_auth?.[provider]
+      )
+    : [];
+  const configuredAwsAuthProviders = router
+    ? routerKeyProviders.filter(
+        (provider) => router.provider_auth?.[provider]?.type === "aws_sigv4",
       )
     : [];
   const missingUserKeyProviders = routerKeyProviders.filter((provider) => {
     const mode = resolvedProviderKeyModes[provider];
     if (mode === "managed") return false;
     if (mode === "existing") return !providerCredentialIds[provider];
+    if (mode === "aws_sigv4") {
+      return awsSigV4ProviderAuthMissing(
+        providerAwsAuth[provider],
+        router?.provider_auth?.[provider],
+      );
+    }
     if (providerKeys[provider]?.trim()) return false;
     return !configuredDirectKeyProviders.includes(provider);
   });
@@ -143,6 +175,21 @@ export function useRouterProviderCredentials({
       )
       .map((provider) => [provider, providerCredentialIds[provider]])
   );
+  const providerAuthUpdates = Object.fromEntries(
+    routerKeyProviders
+      .filter((provider) => resolvedProviderKeyModes[provider] === "aws_sigv4")
+      .map(
+        (provider) =>
+          [
+            provider,
+            awsSigV4ProviderAuthUpdate(
+              providerAwsAuth[provider],
+              router?.provider_auth?.[provider],
+            ),
+          ] as const,
+      )
+      .filter((entry): entry is readonly [string, AwsSigV4ProviderAuth] => entry[1] !== null),
+  );
   const hasChanges = router
     ? routerKeyProviders.some((provider) => {
         const currentMode = initialProviderKeyMode(
@@ -157,13 +204,35 @@ export function useRouterProviderCredentials({
           (nextMode === "existing" &&
             providerCredentialIds[provider] !==
               router.provider_credential_ids[provider]) ||
-          (nextMode === "new" && Boolean(providerKeys[provider]?.trim()))
+          (nextMode === "new" && Boolean(providerKeys[provider]?.trim())) ||
+          (nextMode === "aws_sigv4" &&
+            awsSigV4ProviderAuthChanged(
+              providerAwsAuth[provider],
+              router.provider_auth?.[provider],
+            ))
         );
       })
     : false;
 
   function handleProviderKeyChange(provider: string, value: string) {
     setProviderKeys((current) => ({ ...current, [provider]: value }));
+  }
+
+  function handleProviderAwsAuthChange(
+    provider: string,
+    field: Exclude<keyof AwsSigV4ProviderAuth, "type">,
+    value: string,
+  ) {
+    setProviderAwsAuth((current) => {
+      const existing = current[provider];
+      const next: AwsSigV4ProviderAuth = existing
+        ? { ...existing }
+        : emptyAwsSigV4ProviderAuth();
+      return {
+        ...current,
+        [provider]: { ...next, [field]: value },
+      };
+    });
   }
 
   function handleProviderCredentialChange(provider: string, credentialId: string) {
@@ -183,14 +252,18 @@ export function useRouterProviderCredentials({
   }
 
   return {
+    configuredAwsAuthProviders,
     configuredDirectKeyProviders,
     credentials,
     credentialsError,
+    handleProviderAwsAuthChange,
     handleProviderCredentialChange,
     handleProviderKeyChange,
     handleProviderKeyModeChange,
     hasChanges,
     missingUserKeyProviders,
+    providerAuthUpdates,
+    providerAwsAuth,
     providerCredentialIds,
     providerCredentialIdUpdates,
     providerKeys,

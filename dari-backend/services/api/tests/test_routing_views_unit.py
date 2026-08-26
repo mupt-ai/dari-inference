@@ -98,6 +98,7 @@ def _router_summary(*, deleted: bool = False) -> ModelRouterSummary:
         providers=("openai",),
         provider_key_sources={"openai": "managed"},
         provider_credential_ids={},
+        provider_auth={},
         zdr=False,
         evals=(
             ModelRouterEvalSummary(
@@ -494,6 +495,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         attributed_user_id="usr_attributed",
         enabled_models=("openai/gpt-5.6-sol",),
         provider_keys={"openai": "sk-managed"},
+        provider_auth={},
         provider_key_sources={"openai": "managed"},
         zdr=False,
         primary_retries=2,

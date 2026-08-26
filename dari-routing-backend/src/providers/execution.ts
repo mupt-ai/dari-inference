@@ -17,14 +17,18 @@ import {
 } from "../runtime/provider_stream_outcome";
 import type { RoutedRuntimeReporter } from "../runtime/runtime_reporter";
 import type { RoutedProtocol } from "../runtime/routed_protocol";
-import { providerKeyForSelectedModel } from "../strategies/routing";
-import { scrubSecrets } from "../telemetry/scrub";
+import { providerAuthForSelectedModel } from "../strategies/routing";
+import { scrubSecrets, scrubSecretValues } from "../telemetry/scrub";
 import {
   reportRoutingUsage,
   usageContextFor,
   type RoutingUsageContext,
 } from "../telemetry/usage";
-import type { ResolvedRouter, ResolvedRouterModelConfig } from "../types";
+import type {
+  ProviderAuth,
+  ResolvedRouter,
+  ResolvedRouterModelConfig,
+} from "../types";
 import {
   completeInteractionModel,
   streamInteractionModel,
@@ -34,6 +38,7 @@ import {
 type ProviderCallConfig = {
   model: string;
   apiKey: string;
+  auth: ProviderAuth;
   pricing: ModelPricing | null;
   config: ResolvedRouterModelConfig | undefined;
   conversationId: string;
@@ -98,9 +103,14 @@ export function prepareProviderExecution(args: {
   // unknown control-plane value can never trigger managed-key billing.
   const provider = executionProviderForModel(args.credentials, model);
   const keySource = args.credentials.provider_key_sources?.[provider] ?? "user";
+  const auth = providerAuthForSelectedModel({
+    selectedModel: model,
+    credentials: args.credentials,
+  });
   return {
     model,
-    apiKey: providerKeyForSelectedModel({ selectedModel: model, credentials: args.credentials }),
+    apiKey: auth.type === "bearer" ? auth.apiKey : "",
+    auth,
     pricing: args.pricing(model),
     config: openRouterConfig(
       args.credentials.model_configs?.[model],
@@ -145,6 +155,7 @@ async function completeProvider(args: {
     model: args.execution.model,
     request: args.interaction,
     apiKey: args.execution.apiKey,
+    auth: args.execution.auth,
     pricing: args.execution.pricing,
     config: args.execution.config,
     sessionId: args.execution.sessionId,
@@ -152,6 +163,7 @@ async function completeProvider(args: {
   });
   return {
     ...completion,
+    message: scrubProviderMessage(completion.message, args.execution.auth),
     providerLatencyMs: Date.now() - providerStartedAt.getTime(),
     providerStartedAt,
   };
@@ -175,12 +187,19 @@ export async function startProviderStream(args: {
     model: args.execution.model,
     request: args.interaction,
     apiKey: args.execution.apiKey,
+    auth: args.execution.auth,
     pricing: args.execution.pricing,
     config: args.execution.config,
     sessionId: args.execution.sessionId,
     selectedReasoningEffort: args.execution.reasoningEffort,
   });
-  return { providerStream, providerStartedMs };
+  return {
+    providerStream: {
+      ...providerStream,
+      events: scrubProviderEvents(providerStream.events, args.execution.auth),
+    },
+    providerStartedMs,
+  };
 }
 
 type PrimedStream =
@@ -448,7 +467,10 @@ async function completeChoiceWithRetries(args: {
       lastFailure = completion.message;
     } catch (error) {
       providerLatencyMs += Date.now() - startedAt;
-      lastFailure = providerFailureFromCaught(error);
+      lastFailure = scrubProviderMessage(
+        providerFailureFromCaught(error),
+        args.choice.execution.auth,
+      );
     }
 
     args.reporter.recordProviderAttempt({
@@ -570,7 +592,10 @@ async function prepareChoiceStream(args: {
         failedSetupLatencyMs,
       };
     } catch (error) {
-      lastFailure = providerFailureFromCaught(error);
+      lastFailure = scrubProviderMessage(
+        providerFailureFromCaught(error),
+        args.choice.execution.auth,
+      );
       failedSetupLatencyMs += Date.now() - startedAt;
       args.reporter.recordProviderAttempt({
         model: args.choice.decision.selectedModel,
@@ -733,4 +758,36 @@ function providerErrorMessage(message: Record<string, unknown>): string {
   return typeof message.errorMessage === "string" && message.errorMessage.trim()
     ? scrubSecrets(message.errorMessage)
     : "Provider request failed.";
+}
+
+function providerSecrets(auth: ProviderAuth): string[] {
+  if (auth.type === "bearer") return [auth.apiKey];
+  return [
+    auth.access_key_id,
+    auth.secret_access_key,
+    ...(auth.session_token ? [auth.session_token] : []),
+  ];
+}
+
+function scrubProviderMessage(
+  message: Record<string, unknown>,
+  auth: ProviderAuth,
+): Record<string, unknown> {
+  return scrubSecretValues(message, providerSecrets(auth)) as Record<
+    string,
+    unknown
+  >;
+}
+
+function scrubProviderEvents(
+  events: AsyncIterable<Record<string, unknown>>,
+  auth: ProviderAuth,
+): AsyncIterable<Record<string, unknown>> {
+  return {
+    async *[Symbol.asyncIterator]() {
+      for await (const event of events) {
+        yield scrubProviderMessage(event, auth);
+      }
+    },
+  };
 }

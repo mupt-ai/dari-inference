@@ -16,6 +16,21 @@ import type {
 // the managed-key billing path, and telemetry reports it as its own source.
 export type ProviderKeySource = "user" | "managed" | "subscription";
 
+export type BearerProviderAuth = {
+  type: "bearer";
+  apiKey: string;
+};
+
+export type AwsSigV4ProviderAuth = {
+  type: "aws_sigv4";
+  access_key_id: string;
+  secret_access_key: string;
+  session_token?: string | null;
+  region: string;
+};
+
+export type ProviderAuth = BearerProviderAuth | AwsSigV4ProviderAuth;
+
 export type PublicEvalCatalogScore = RouterEvalScore & {
   source_row_name?: string | null;
   source_date?: string | null;
@@ -61,6 +76,7 @@ export type ResolvedRouter = {
   attributed_user_id: string | null;
   enabled_models: string[];
   provider_keys: Partial<Record<Provider, string>>;
+  provider_auth?: Partial<Record<Provider, AwsSigV4ProviderAuth>>;
   provider_key_sources?: Partial<Record<Provider, ProviderKeySource>>;
   zdr?: boolean;
   speculative_routing?: boolean;

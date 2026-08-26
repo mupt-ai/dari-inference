@@ -214,3 +214,55 @@ def test_initial_router_configuration_rejects_invalid_policy_catalogs(
     )
     assert_invalid({"primary_retries": -1}, "must be non-negative")
     initial_router_configuration.cache_clear()
+
+
+def test_amazon_bedrock_is_a_builtin_provider_with_converse_stream_defaults() -> None:
+    from agent_host.application.routing_model_catalog.providers import (
+        default_api,
+        default_base_url,
+        is_builtin_provider,
+        provider_label,
+    )
+
+    assert is_builtin_provider("amazon-bedrock")
+    assert provider_label("amazon-bedrock") == "Amazon Bedrock"
+    assert default_api("amazon-bedrock") == "bedrock-converse-stream"
+    assert (
+        default_base_url("amazon-bedrock")
+        == "https://bedrock-runtime.us-east-1.amazonaws.com"
+    )
+
+
+def test_amazon_bedrock_offerings_cover_openai_and_claude_models_byok_only() -> None:
+    offerings = routing_model_catalog_loader.built_in_router_model_offerings()
+    bedrock = {
+        entry.id: entry for entry in offerings if entry.provider == "amazon-bedrock"
+    }
+
+    assert set(bedrock) == {
+        "openai/gpt-5.6-sol",
+        "openai/gpt-5.6-terra",
+        "openai/gpt-5.6-luna",
+        "anthropic/claude-opus-5",
+        "anthropic/claude-sonnet-5",
+        "anthropic/claude-fable-5",
+        "anthropic/claude-haiku-4-5",
+    }
+    for entry in bedrock.values():
+        assert entry.api == "bedrock-converse-stream"
+        assert entry.base_url == "https://bedrock-runtime.us-east-1.amazonaws.com"
+        # Managed (Dari-owned) Bedrock credentials are not provisioned; these
+        # mappings serve BYOK Bedrock API keys only.
+        assert entry.supports_managed_key is False
+        assert entry.native_model_id.startswith("global.")
+        assert entry.cost is not None
+
+    sol = bedrock["openai/gpt-5.6-sol"]
+    assert sol.native_model_id == "global.openai.gpt-5.6-sol"
+    assert sol.context_window == 1_050_000
+    assert sol.max_output_tokens == 128_000
+
+    sonnet = bedrock["anthropic/claude-sonnet-5"]
+    assert sonnet.native_model_id == "global.anthropic.claude-sonnet-5"
+    assert sonnet.context_window == 1_000_000
+    assert sonnet.max_output_tokens == 128_000

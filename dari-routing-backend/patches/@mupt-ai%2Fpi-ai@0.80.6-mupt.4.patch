@@ -1,0 +1,17 @@
+diff --git a/dist/utils/provider-env.js b/dist/utils/provider-env.js
+index c50f7d233be7a6470a9e98bf4c85fa062065bf12..77578fa1860c1c114ca3d7e5998affc5ee9d0cb2 100644
+--- a/dist/utils/provider-env.js
++++ b/dist/utils/provider-env.js
+@@ -36,8 +36,10 @@ function getBunSandboxEnvValue(name) {
+  * the duplicated Bun sandbox fallback for direct pi-ai consumers.
+  */
+ export function getProviderEnvValue(name, env) {
+-    return (env?.[name] ||
+-        (typeof process !== "undefined" ? process.env[name] : undefined) ||
++    if (env && Object.prototype.hasOwnProperty.call(env, name)) {
++        return env[name];
++    }
++    return ((typeof process !== "undefined" ? process.env[name] : undefined) ||
+         getBunSandboxEnvValue(name) ||
+         undefined);
+ }

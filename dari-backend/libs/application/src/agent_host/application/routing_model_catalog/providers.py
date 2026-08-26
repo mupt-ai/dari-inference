@@ -43,6 +43,14 @@ _PROVIDER_DEFAULTS: Mapping[str, ProviderDefaults] = MappingProxyType(
             base_url="https://api.x.ai/v1",
             api="openai-responses",
         ),
+        # The base URL pins us-east-1 only when a mapping does not override it;
+        # region otherwise follows the mapping's base_url or an inference
+        # profile ARN in native_model_id.
+        "amazon-bedrock": ProviderDefaults(
+            label="Amazon Bedrock",
+            base_url="https://bedrock-runtime.us-east-1.amazonaws.com",
+            api="bedrock-converse-stream",
+        ),
     }
 )
 

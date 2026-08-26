@@ -26,7 +26,12 @@ import { internalChatCompletionsToInteraction } from "../protocol/input/chat_com
 import { internalBackendFetch } from "../platform/internal_backend";
 import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 import { completeInteractionModel, modelContextWindow } from "../providers/pi";
-import type { ClientHarness, ResolvedRouter } from "../types";
+import type {
+  AwsSigV4ProviderAuth,
+  ClientHarness,
+  ProviderAuth,
+  ResolvedRouter,
+} from "../types";
 import { deriveFallbackDecision } from "./fallback_decision";
 
 // The backend enforces the same limit defensively. Fingerprint lookup variants
@@ -332,18 +337,57 @@ function requiredSelectorConfig(value: string, label: string): string {
   return normalized;
 }
 
-export function providerKeyForSelectedModel(args: {
+export function providerAuthForSelectedModel(args: {
   selectedModel: string;
   credentials: ResolvedRouter;
-}): string {
+}): ProviderAuth {
   const provider = executionProviderForModel(args.credentials, args.selectedModel);
+  const structured = args.credentials.provider_auth?.[provider];
   const key = args.credentials.provider_keys[provider]?.trim();
-  if (!key) {
-    const source = args.credentials.provider_key_sources?.[provider] ?? "user";
-    const prefix = source === "managed" ? "Dari-managed" : "stored";
-    throw new HttpError(401, `No ${prefix} ${providerLabel(provider)} provider key is configured for this router.`, "missing_provider_key");
+  if (structured !== undefined) {
+    if (
+      key
+      || provider !== "amazon-bedrock"
+      || !isAwsSigV4ProviderAuth(structured)
+    ) {
+      throw new HttpError(
+        500,
+        `Invalid ${providerLabel(provider)} provider authentication is configured for this router.`,
+        "provider_configuration_error",
+      );
+    }
+    return structured;
   }
-  return key;
+  if (key) return { type: "bearer", apiKey: key };
+  const source = args.credentials.provider_key_sources?.[provider] ?? "user";
+  const prefix = source === "managed" ? "Dari-managed" : "stored";
+  throw new HttpError(
+    401,
+    `No ${prefix} ${providerLabel(provider)} provider credential is configured for this router.`,
+    "missing_provider_key",
+  );
+}
+
+function isAwsSigV4ProviderAuth(
+  value: unknown,
+): value is AwsSigV4ProviderAuth {
+  return (
+    isRecord(value)
+    && value.type === "aws_sigv4"
+    && typeof value.access_key_id === "string"
+    && Boolean(value.access_key_id.trim())
+    && typeof value.secret_access_key === "string"
+    && Boolean(value.secret_access_key.trim())
+    && typeof value.region === "string"
+    && Boolean(value.region.trim())
+    && (
+      value.session_token == null
+      || (
+        typeof value.session_token === "string"
+        && Boolean(value.session_token.trim())
+      )
+    )
+  );
 }
 
 function assistantText(message: Record<string, unknown>): string {

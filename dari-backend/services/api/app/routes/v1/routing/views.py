@@ -83,6 +83,10 @@ async def create_router(
             enabled_models=payload.enabled_models,
             provider_keys=payload.provider_keys,
             provider_credential_ids=payload.provider_credential_ids,
+            provider_auth={
+                provider: auth.model_dump()
+                for provider, auth in payload.provider_auth.items()
+            },
             provider_key_sources=payload.provider_key_sources,
             eval_ids=payload.eval_ids,
             model_providers=payload.model_providers,
@@ -386,6 +390,10 @@ async def update_router(
             enabled_models=payload.enabled_models,
             provider_keys=payload.provider_keys,
             provider_credential_ids=payload.provider_credential_ids,
+            provider_auth={
+                provider: auth.model_dump()
+                for provider, auth in payload.provider_auth.items()
+            },
             provider_key_sources=payload.provider_key_sources,
             eval_ids=payload.eval_ids,
             model_providers=payload.model_providers,
@@ -475,6 +483,7 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             "providers": list(item.providers),
             "provider_key_sources": item.provider_key_sources,
             "provider_credential_ids": item.provider_credential_ids,
+            "provider_auth": item.provider_auth,
             "zdr": item.zdr,
             "evals": [
                 {

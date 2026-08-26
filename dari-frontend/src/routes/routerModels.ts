@@ -10,6 +10,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   openai: "OpenAI",
   anthropic: "Anthropic",
   fireworks: "Fireworks",
+  "amazon-bedrock": "Amazon Bedrock",
 };
 
 const ROUTER_STRATEGY_LABELS: Record<RoutingStrategy, string> = {

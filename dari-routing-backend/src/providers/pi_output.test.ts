@@ -127,6 +127,38 @@ test("lifts ordered OpenAI reasoning text and tool calls with native IDs", () =>
   });
 });
 
+test("keeps thinking signatures from Claude served through Bedrock", () => {
+  const bedrock: ProviderIdentity = {
+    provider: "amazon-bedrock",
+    api: "bedrock-converse-stream",
+    model: "global.anthropic.claude-sonnet-5",
+  };
+  const output = piMessageToInteractionOutput(
+    {
+      stopReason: "stop",
+      content: [
+        { type: "thinking", thinking: "Check the patch.", thinkingSignature: "bedrock-signature" },
+        { type: "text", text: "Done." },
+      ],
+    },
+    bedrock,
+    request({})
+  );
+
+  expect(output.items[0]).toEqual({
+    type: "reasoning",
+    summary: ["Check the patch."],
+    content: [],
+    source: bedrock,
+    continuation: {
+      kind: "anthropic_thinking",
+      source: bedrock,
+      thinking: "Check the patch.",
+      signature: "bedrock-signature",
+    },
+  });
+});
+
 test("lifts custom tool input and Anthropic thinking state", () => {
   const output = piMessageToInteractionOutput(
     {

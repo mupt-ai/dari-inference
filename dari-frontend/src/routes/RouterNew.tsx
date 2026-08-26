@@ -101,10 +101,13 @@ export default function RouterNew() {
   const {
     credentials,
     credentialsError,
+    handleProviderAwsAuthChange,
     handleProviderCredentialChange,
     handleProviderKeyChange,
     handleProviderKeyModeChange,
     missingUserKeyProviders,
+    providerAuthUpdates,
+    providerAwsAuth,
     providerCredentialIds,
     providerCredentialIdUpdates,
     providerKeys,
@@ -241,6 +244,7 @@ export default function RouterNew() {
         model_providers: modelProviders,
         provider_keys: providerKeyUpdates,
         provider_credential_ids: providerCredentialIdUpdates,
+        provider_auth: providerAuthUpdates,
         provider_key_sources: providerKeySources,
         eval_ids: evalIds,
         routing_strategy: strategy,
@@ -484,14 +488,15 @@ export default function RouterNew() {
           credentialsError={credentialsError}
           providerKeys={providerKeys}
           providerCredentialIds={providerCredentialIds}
+          providerAwsAuth={providerAwsAuth}
           providerKeyModes={providerKeyModes}
+          onProviderAwsAuthChange={handleProviderAwsAuthChange}
           onProviderKeyChange={handleProviderKeyChange}
           onProviderCredentialChange={handleProviderCredentialChange}
           onProviderKeyModeChange={handleProviderKeyModeChange}
           missingUserKeyProviders={missingUserKeyProviders}
           missingKeysAction="continue"
           disabled={formDisabled}
-          formId="router-create-form"
         />
       ) : null}
 

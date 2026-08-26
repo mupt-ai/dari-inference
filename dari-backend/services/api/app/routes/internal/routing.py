@@ -144,6 +144,7 @@ async def resolve_model_router(
         attributed_user_id=resolved.attributed_user_id,
         enabled_models=list(resolved.enabled_models),
         provider_keys=resolved.provider_keys,
+        provider_auth=resolved.provider_auth,
         provider_key_sources=resolved.provider_key_sources,
         zdr=resolved.zdr,
         speculative_routing=resolved.speculative_routing,
