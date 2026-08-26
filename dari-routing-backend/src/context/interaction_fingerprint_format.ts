@@ -7,8 +7,8 @@ import type {
   InteractionRequest,
 } from "../interaction/types";
 
-// Deliberate one-time cold reset from the managed Chat fingerprint. Bump only
-// when the canonical fingerprint contract changes again.
+// Bump when canonical fingerprint semantics change so persisted hashes from
+// incompatible contracts remain disjoint.
 const INTERACTION_FINGERPRINT_VERSION = "interaction-v2";
 
 const OPTION_FINGERPRINT_VERSION = "interaction-options-v1";
