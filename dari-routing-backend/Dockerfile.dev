@@ -10,7 +10,6 @@ RUN cd dari-router && bun install --frozen-lockfile && bun run build
 WORKDIR /app/dari-routing-backend
 
 COPY dari-routing-backend/package.json dari-routing-backend/bun.lock ./
-COPY dari-routing-backend/patches ./patches
 RUN bun install --frozen-lockfile
 
 COPY dari-routing-backend .
