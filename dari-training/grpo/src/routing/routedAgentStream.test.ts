@@ -4,6 +4,7 @@ import type { AssistantMessage, Context, Tool } from "@earendil-works/pi-ai/base
 
 import type { JsonObject } from "../types.js";
 import type {
+  ProductionInteractionRequest,
   ProductionRoutedInteractionResult,
   ProductionRoutingExperiment,
 } from "./productionRouting.js";
@@ -28,8 +29,8 @@ const usage = {
 };
 
 describe("routed agent stream", () => {
-  it("builds a production chat request and converts normalized output into an assistant message", async () => {
-    let received: Parameters<ProductionRoutingExperiment["runRoutedChatCompletion"]>[0] | undefined;
+  it("builds a production interaction and converts normalized output into an assistant message", async () => {
+    let received: Parameters<ProductionRoutingExperiment["runRoutedInteraction"]>[0] | undefined;
     const result = runtimeResult({
       stopReason: "tool_use",
       items: [
@@ -61,7 +62,7 @@ describe("routed agent stream", () => {
       experiment: experiment(async (args) => {
         received = args;
         const selectorRun = await args.selectorBackend.select({
-          request: args.request,
+          messages: [],
           candidates: [{ model: "openai/gpt-4.1-mini", reasoningEffort: "off" }],
           evals: args.evals,
           selectorModel: "selector",
@@ -117,7 +118,13 @@ describe("routed agent stream", () => {
               { type: "toolCall", id: "call_read", name: "read", arguments: { path: "/repo/file.ts" } },
             ],
           },
-          { role: "tool", toolCallId: "call_read", content: [{ type: "text", text: "contents" }] },
+          {
+            role: "toolResult",
+            toolCallId: "call_read",
+            toolName: "read",
+            content: [{ type: "text", text: "contents" }],
+            isError: false,
+          },
         ],
         tools: [tool()],
       } as Context,
@@ -139,46 +146,66 @@ describe("routed agent stream", () => {
         reasoningEffort: "off",
         reason: "prior",
       },
-      request: {
+      interaction: {
+        sourceProtocol: "openai_chat",
         model: "dari/routing",
-        parallel_tool_calls: false,
+        parallelToolCalls: false,
         stream: false,
-        temperature: 0,
-        max_completion_tokens: 100,
-        prompt_cache_key: "session-1",
+        generation: { temperature: 0, maxOutputTokens: 100 },
+        promptCacheKey: "session-1",
         metadata: { trace: "abc" },
       },
     });
-    expect(received?.request["messages"]).toEqual([
-      { role: "system", content: "system" },
-      { role: "user", content: "hello" },
+    expect(received?.interaction.items).toEqual([
       {
+        type: "message",
+        role: "system",
+        content: [{ type: "text", text: "system" }],
+        contentShape: "string",
+      },
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "text", text: "hello" }],
+        contentShape: "string",
+      },
+      {
+        type: "message",
         role: "user",
         content: [
           { type: "text", text: "see image" },
-          { type: "image_url", image_url: { url: "data:image/png;base64,abc" } },
+          { type: "image", url: "data:image/png;base64,abc" },
         ],
+        contentShape: "parts",
       },
       {
+        type: "message",
         role: "assistant",
-        content: "I'll inspect.",
-        tool_calls: [
-          {
-            id: "call_read",
-            type: "function",
-            function: { name: "read", arguments: JSON.stringify({ path: "/repo/file.ts" }) },
-          },
-        ],
+        content: [{ type: "text", text: "I'll inspect." }],
+        contentShape: "string",
       },
-      { role: "tool", tool_call_id: "call_read", content: [{ type: "text", text: "contents" }] },
-    ]);
-    expect(received?.request["tools"]).toEqual([{
-      type: "function",
-      function: {
+      {
+        type: "tool_call",
+        callId: "call_read",
+        kind: "function",
         name: "read",
-        description: "Read a file",
-        parameters: { type: "object" },
+        input: JSON.stringify({ path: "/repo/file.ts" }),
       },
+      {
+        type: "tool_result",
+        callId: "call_read",
+        kind: "function",
+        name: "read",
+        output: [{ type: "text", text: "contents" }],
+        outputShape: "parts",
+        isError: false,
+      },
+    ]);
+    expect(received?.interaction.tools).toEqual([{
+      kind: "function",
+      name: "read",
+      description: "Read a file",
+      parameters: { type: "object" },
     }]);
     expect(message).toMatchObject({
       role: "assistant",
@@ -222,9 +249,19 @@ describe("routed agent stream", () => {
       ],
     } as unknown as Context);
 
-    expect(sparse.request["messages"]).toEqual([
-      { role: "user", content: "123" },
-      { role: "assistant", content: null },
+    expect(sparse.interaction.items).toEqual([
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "text", text: "123" }],
+        contentShape: "parts",
+      },
+      {
+        type: "message",
+        role: "assistant",
+        content: [],
+        contentShape: "null",
+      },
     ]);
     expect(sparse.message).toMatchObject({
       content: [{ type: "toolCall", id: "call_2", name: "search", arguments: { input: "not-json" } }],
@@ -260,23 +297,32 @@ describe("routed agent stream", () => {
     });
   });
 
-  it("uses an explicit routed request instead of deriving one from placeholder stream options", async () => {
-    const explicitRequest = {
+  it("uses an explicit routed interaction instead of deriving one from placeholder stream options", async () => {
+    const explicitInteraction: ProductionInteractionRequest = {
+      sourceProtocol: "openai_chat",
       model: "dari/routing",
-      messages: [{ role: "user", content: "compacted" }],
+      items: [{
+        type: "message",
+        role: "user",
+        content: [{ type: "text", text: "full trajectory" }],
+        contentShape: "string",
+      }],
+      tools: [],
+      parallelToolCalls: false,
+      generation: {},
       stream: false,
     };
     let received: JsonObject | undefined;
     const stream = createRoutedAgentStream({
       experiment: experiment(async (args) => {
-        received = args.request;
+        received = args.interaction;
         return runtimeResult({ stopReason: "stop", items: [] });
       }),
       evals: [],
       selectorAdapter: async () => {
         throw new Error("unused");
       },
-      request: explicitRequest,
+      interaction: explicitInteraction,
     })(
       {} as never,
       { systemPrompt: "full", messages: [{ role: "user", content: "full history" }] } as Context,
@@ -291,9 +337,8 @@ describe("routed agent stream", () => {
     await stream.result();
 
     expect(received).toEqual({
-      ...explicitRequest,
-      temperature: 0,
-      max_completion_tokens: 100,
+      ...explicitInteraction,
+      generation: { temperature: 0, maxOutputTokens: 100 },
       metadata: { trace: "explicit" },
     });
     expect(JSON.stringify(received)).not.toContain("placeholder-cache-key");
@@ -435,13 +480,13 @@ async function runOnce(
   result: ProductionRoutedInteractionResult,
   context: Context = { messages: [] } as Context,
 ): Promise<{
-  request: JsonObject;
+  interaction: JsonObject;
   message: AssistantMessage;
 }> {
-  let request: JsonObject | undefined;
+  let interaction: JsonObject | undefined;
   const stream = createRoutedAgentStream({
     experiment: experiment(async (args) => {
-      request = args.request;
+      interaction = args.interaction;
       return result;
     }),
     evals: [],
@@ -450,8 +495,8 @@ async function runOnce(
     },
   })({} as never, context, undefined);
   const message = await stream.result();
-  if (request === undefined) throw new Error("expected routed request");
-  return { request, message };
+  if (interaction === undefined) throw new Error("expected routed interaction");
+  return { interaction, message };
 }
 
 async function runMalformedOutput(
@@ -461,7 +506,7 @@ async function runMalformedOutput(
 }
 
 function experiment(
-  runRoutedChatCompletion: ProductionRoutingExperiment["runRoutedChatCompletion"],
+  runRoutedInteraction: ProductionRoutingExperiment["runRoutedInteraction"],
 ): ProductionRoutingExperiment {
   return {
     publicEvalCatalog: [],
@@ -471,7 +516,7 @@ function experiment(
       routing: {},
       selectorInput: {},
     }),
-    runRoutedChatCompletion,
+    runRoutedInteraction,
   };
 }
 

@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 
+import { compactRoutingHistory } from "@mupt-ai/dari-router/policy-engine";
+
 import type { ModelTurnSelection } from "../agent/trajectoryTypes.js";
 import type { SandboxNodeState } from "../agent/types.js";
 import { parseModelSpec } from "../models/modelRegistry.js";
 import {
+  type ProductionInteractionRequest,
   type ProductionRoutingExperiment,
   type ProductionRoutingCandidate,
   type ProductionRoutedInteractionResult,
@@ -14,9 +17,8 @@ import {
   type ProductionSelectorAdapterArgs,
   type ProductionSelectorRun,
 } from "../routing/productionRouting.js";
-import {
-  createRoutedAgentStream,
-} from "../routing/routedAgentStream.js";
+import { interactionRequestForNodeState } from "../routing/interactionRequest.js";
+import { createRoutedAgentStream } from "../routing/routedAgentStream.js";
 import { writeJson } from "../storage/json.js";
 import type { JsonObject, ModelRef } from "../types.js";
 import {
@@ -25,7 +27,6 @@ import {
 } from "./actionPermutation.js";
 import { GrpoPolicyClient } from "./policyClient.js";
 import type { GrpoPolicySample } from "./policyProtocol.js";
-import { compactRoutingHistory, routingRequestForNodeState } from "./routingRequest.js";
 
 export interface GrpoTurnDecision extends JsonObject {
   schemaVersion: 1;
@@ -122,10 +123,10 @@ export class GrpoTrajectoryTurnSelector {
     turnIndex: number,
     nodeState: SandboxNodeState,
   ): Promise<ModelTurnSelection> {
-    const request = this.routingRequestForTurn(nodeState);
+    const interaction = this.routingInteractionForTurn(nodeState);
     const prefixHits = [...this.prefixHits];
     const previousCandidate = this.previousCandidate();
-    const routingState = await this.routingStateForRequest(request, prefixHits);
+    const routingState = await this.routingStateForInteraction(interaction, prefixHits);
     const candidates = routingCandidates(routingState);
     let lease = this.activeLease(turnIndex);
     // Production prunes candidates whose context window the conversation has
@@ -157,7 +158,7 @@ export class GrpoTrajectoryTurnSelector {
           state: routingState,
         });
       }
-      return this.leasedSelectionForTurn(lease.decision, candidates, request);
+      return this.leasedSelectionForTurn(lease.decision, candidates, interaction);
     }
     const placeholderCandidate =
       this.options.experiment.speculativeRouting &&
@@ -191,7 +192,7 @@ export class GrpoTrajectoryTurnSelector {
       experiment: this.options.experiment,
       evals: this.options.evals,
       selectorAdapter,
-      request,
+      interaction,
       ...(prefixHits.length === 0 ? {} : { prefixHits }),
       ...(previousCandidate === undefined
         ? {}
@@ -225,11 +226,11 @@ export class GrpoTrajectoryTurnSelector {
     };
   }
 
-  private routingRequestForTurn(nodeState: SandboxNodeState): JsonObject {
-    // The provider-bound request always carries the full conversation; the
+  private routingInteractionForTurn(nodeState: SandboxNodeState) {
+    // The provider-bound interaction always carries the full conversation; the
     // router history budget applies only to the policy's selector view in
     // sampleDecisionForState.
-    return routingRequestForNodeState(nodeState, {
+    return interactionRequestForNodeState(nodeState, {
       promptCacheKey: this.promptCacheKey,
     });
   }
@@ -248,13 +249,13 @@ export class GrpoTrajectoryTurnSelector {
     };
   }
 
-  private async routingStateForRequest(
-    request: JsonObject,
+  private async routingStateForInteraction(
+    interaction: ProductionInteractionRequest,
     prefixHits: JsonObject[],
   ): Promise<ProductionRoutingState> {
     const previousCandidate = this.previousCandidate();
     return this.options.experiment.buildRoutingState({
-      request,
+      interaction,
       evals: this.options.evals,
       ...(prefixHits.length === 0 ? {} : { prefixHits }),
       ...(previousCandidate === undefined
@@ -284,7 +285,7 @@ export class GrpoTrajectoryTurnSelector {
   private leasedSelectionForTurn(
     decision: GrpoTurnDecision,
     candidates: ProductionRoutingCandidate[],
-    request: JsonObject,
+    interaction: ProductionInteractionRequest,
   ): ModelTurnSelection {
     // Holds serve the policy-committed pair, matching production where held
     // turns follow next_model. What actually served (speculative or fallback)
@@ -301,7 +302,7 @@ export class GrpoTrajectoryTurnSelector {
       experiment: this.options.experiment,
       evals: this.options.evals,
       selectorAdapter,
-      request,
+      interaction,
       ...(this.prefixHits.length === 0 ? {} : { prefixHits: [...this.prefixHits] }),
       previousDecision: previousDecision(leasedCandidate),
       onRoutedModelRef: (modelRef) => {

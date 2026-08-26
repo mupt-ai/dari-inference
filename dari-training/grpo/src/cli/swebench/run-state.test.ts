@@ -106,7 +106,7 @@ describe("SWE-bench GRPO run state", () => {
       buildRoutingState: async () => {
         throw new Error("not used by run-state creation");
       },
-      runRoutedChatCompletion: async () => {
+      runRoutedInteraction: async () => {
         throw new Error("not used by run-state creation");
       },
     };

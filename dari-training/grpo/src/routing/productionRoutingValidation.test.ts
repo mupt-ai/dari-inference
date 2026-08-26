@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { JsonObject } from "../types.js";
+import type { ProductionInteractionRequest } from "./productionRouting.js";
 
 const RUNTIME_MODULE = "@dari/routing-backend/routed-runtime";
 
@@ -29,8 +30,8 @@ describe("production routing experiment validation", () => {
       buildRoutingState: undefined,
     })).rejects.toThrow("does not expose buildRoutingState");
     await expect(loadWithExperiment({
-      runRoutedChatCompletion: undefined,
-    })).rejects.toThrow("does not expose runRoutedChatCompletion");
+      runRoutedInteraction: undefined,
+    })).rejects.toThrow("does not expose runRoutedInteraction");
     await expect(loadWithExperiment({
       speculativeRouting: "false",
     })).rejects.toThrow("speculativeRouting must be a boolean");
@@ -44,7 +45,7 @@ describe("production routing experiment validation", () => {
         routing: { candidates: [] },
         selectorInput: { candidate_pairs: [] },
       }),
-      runRoutedChatCompletion: async () => ({
+      runRoutedInteraction: async () => ({
         routing: {
           selectedModel: "openai/gpt-4.1-mini",
           reasoningEffort: "off",
@@ -58,14 +59,14 @@ describe("production routing experiment validation", () => {
     expect(experiment.sourceRoutingStrategy).toBeNull();
     expect(experiment.speculativeRouting).toBe(true);
     await expect(experiment.buildRoutingState({
-      request: {},
+      interaction: interaction(),
       evals: [],
     })).resolves.toEqual({
       routing: { candidates: [] },
       selectorInput: { candidate_pairs: [] },
     });
-    await expect(experiment.runRoutedChatCompletion({
-      request: {},
+    await expect(experiment.runRoutedInteraction({
+      interaction: interaction(),
       evals: [],
       selectorBackend: {
         selectorModel: "test",
@@ -87,12 +88,15 @@ describe("production routing experiment validation", () => {
     const badState = await loadWithExperiment({
       buildRoutingState: async () => undefined,
     });
-    await expect(badState.buildRoutingState({ request: {}, evals: [] })).rejects.toThrow(
+    await expect(badState.buildRoutingState({
+      interaction: interaction(),
+      evals: [],
+    })).rejects.toThrow(
       "Production routing state is not JSON serializable",
     );
 
     const badResult = await loadWithExperiment({
-      runRoutedChatCompletion: async () => ({
+      runRoutedInteraction: async () => ({
         routing: {
           selectedModel: "",
           reasoningEffort: "off",
@@ -100,8 +104,8 @@ describe("production routing experiment validation", () => {
         output: {},
       }),
     });
-    await expect(badResult.runRoutedChatCompletion({
-      request: {},
+    await expect(badResult.runRoutedInteraction({
+      interaction: interaction(),
       evals: [],
       selectorBackend: {
         selectorModel: "test",
@@ -124,7 +128,7 @@ async function loadWithExperiment(overrides: Record<string, unknown>) {
         routing: {},
         selectorInput: {},
       }),
-      runRoutedChatCompletion: async () => ({
+      runRoutedInteraction: async () => ({
         routing: {
           selectedModel: "openai/gpt-4.1-mini",
           reasoningEffort: "off",
@@ -203,3 +207,15 @@ const usage: JsonObject = {
   totalTokens: 2,
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
 };
+
+function interaction(): ProductionInteractionRequest {
+  return {
+    sourceProtocol: "openai_chat",
+    model: "dari/routing",
+    items: [],
+    tools: [],
+    parallelToolCalls: false,
+    generation: {},
+    stream: false,
+  };
+}

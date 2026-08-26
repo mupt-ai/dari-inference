@@ -318,11 +318,21 @@ test("injected selector drives the shared routed runtime and provider output nor
 
   const result = await runExplicitRoutedInteraction({
     routerId: "rtr_managed",
-    interaction: internalChatCompletionsToInteraction({
+    interaction: {
+      sourceProtocol: "openai_chat",
       model: "dari/routing",
-      messages: [{ role: "user", content: "debug this" }],
-      prompt_cache_key: "grpo-cache-key",
-    }),
+      items: [{
+        type: "message",
+        role: "user",
+        content: [{ type: "text", text: "debug this" }],
+        contentShape: "string",
+      }],
+      tools: [],
+      parallelToolCalls: false,
+      generation: {},
+      promptCacheKey: "grpo-cache-key",
+      stream: false,
+    },
     credentials: twoModelCredentials({ model_fallback_enabled: false }),
     selectorBackend: testSelectorBackend(selectorAdapter),
     reporter: createExperimentRoutedRuntimeReporter(),
@@ -356,14 +366,14 @@ test("injected selector drives the shared routed runtime and provider output nor
   expect(prefixHit.hash).toHaveLength(64);
   const nextState = await buildProductionRoutingState({
     routerId: "rtr_managed",
-    request: {
+    interaction: internalChatCompletionsToInteraction({
       model: "dari/routing",
       messages: [
         { role: "user", content: "debug this" },
         { role: "assistant", content: "hello" },
         { role: "user", content: "keep going" },
       ],
-    },
+    }),
     credentials: twoModelCredentials({ prefix_hits: [prefixHit] }),
   });
   expect(nextState.routing.conversationId).toBe(prefixHit.conversation_id);
@@ -380,10 +390,10 @@ test("injected selector drives the shared routed runtime and provider output nor
 test("production routing state uses public evals only as imputation references", async () => {
   const nextState = await buildProductionRoutingState({
     routerId: "rtr_managed",
-    request: {
+    interaction: internalChatCompletionsToInteraction({
       model: "dari/routing",
       messages: [{ role: "user", content: "debug this" }],
-    },
+    }),
     credentials: twoModelCredentials({
       eval_score_imputation: true,
       evals: [selectedImputationEval()],
@@ -394,15 +404,27 @@ test("production routing state uses public evals only as imputation references",
   expectImputedSelectedEval(nextState.selectorInput.imported_evals);
 });
 
-test("production routing state validates internal Chat request shape", async () => {
-  await expect(buildProductionRoutingState({
+test("production routing state consumes canonical interactions directly", async () => {
+  const state = await buildProductionRoutingState({
     routerId: "rtr_managed",
-    request: {
+    interaction: {
+      sourceProtocol: "openai_responses",
       model: "dari/routing",
-      messages: [],
+      items: [{
+        type: "message",
+        role: "user",
+        content: [{ type: "text", text: "debug this" }],
+        contentShape: "parts",
+      }],
+      tools: [],
+      generation: {},
+      stream: false,
     },
     credentials: twoModelCredentials(),
-  })).rejects.toThrow("messages must include at least one message");
+  });
+  expect(state.selectorInput.messages).toEqual([
+    { role: "user", content: [{ type: "text", text: "debug this" }] },
+  ]);
 });
 
 test("shared runtime speculatively serves the compatible previous decision while injected selector runs", async () => {
@@ -612,10 +634,10 @@ test("runtime experiments preserve hidden calibration for custom source routers"
     }),
   });
   const stateArgs = {
-    request: {
+    interaction: internalChatCompletionsToInteraction({
       model: "dari/routing",
       messages: [{ role: "user" as const, content: "debug this" }],
-    },
+    }),
     evals: [selectedEval],
     candidates: [
       {
@@ -630,7 +652,7 @@ test("runtime experiments preserve hidden calibration for custom source routers"
   expectImputedSelectedEval(state.selectorInput.imported_evals);
 
   let runtimeEvals: Array<Record<string, unknown>> = [];
-  const result = await experiment.runRoutedChatCompletion({
+  const result = await experiment.runRoutedInteraction({
     ...stateArgs,
     selectorBackend: testSelectorBackend(async (args) => {
       runtimeEvals = args.selectorInput.imported_evals;
