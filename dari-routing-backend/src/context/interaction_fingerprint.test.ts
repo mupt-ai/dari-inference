@@ -1,9 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
-  optionsFingerprints,
   prefixChain,
-  type ChatCompletionRequest,
 } from "@mupt-ai/dari-router/policy-engine";
 
 import type {
@@ -18,10 +16,6 @@ import { assistantMessagePayload } from "../protocol/output/chat_completions";
 import { piMessageToInteractionOutput } from "../providers/pi_output";
 import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 import {
-  chatFingerprintToolChoice,
-  chatFingerprintTools,
-} from "./chat_fingerprint_controls";
-import {
   extendInteractionChain,
   extendInteractionLooseChain,
   interactionLooseChain,
@@ -30,13 +24,16 @@ import {
   interactionPrefixLookupHashes,
 } from "./interaction_fingerprint";
 import {
+  interactionOptionsFingerprints,
+} from "./interaction_fingerprint_format";
+import {
   CLAUDE,
   interactionOutput,
   OPENAI,
   request,
 } from "./interaction_fingerprint.fixtures";
 
-test("Chat-compatible requests retain the established prefix chain", () => {
+test("IR-native fingerprints use an explicit version reset", () => {
   const interaction: InteractionRequest = {
     sourceProtocol: "openai_chat",
     items: [
@@ -74,7 +71,8 @@ test("Chat-compatible requests retain the established prefix chain", () => {
     },
     stream: false,
   };
-  const projected: ChatCompletionRequest = {
+  const chain = interactionPrefixChain("rtr_1", interaction, OPENAI);
+  const legacyChain = prefixChain("rtr_1", {
     model: "dari/routing",
     messages: [
       { role: "system", content: "Be concise." },
@@ -82,94 +80,70 @@ test("Chat-compatible requests retain the established prefix chain", () => {
       { role: "assistant", content: "Hi" },
       { role: "user", content: "Next" },
     ],
-    tools: [{
-      type: "function",
-      function: {
-        name: "files__read",
-        description: "Read a file.",
-        parameters: {
-          type: "object",
-          properties: { path: { type: "string" } },
-        },
-        strict: true,
-      },
-    }],
-    tool_choice: { type: "function", function: { name: "files__read" } },
-    response_format: {
-      type: "json_schema",
-      json_schema: {
-        name: "answer",
-        schema: {
-          type: "object",
-          properties: { answer: { type: "string" } },
-        },
-        strict: true,
-      },
-    },
-  };
-  expect(interactionPrefixChain("rtr_1", interaction, OPENAI)).toEqual(
-    prefixChain("rtr_1", projected)
-  );
-  expect(
-    interactionPrefixContext(
-      "rtr_1",
-      interaction,
-      new Map([["openai/gpt-5.5", OPENAI]]),
-    ).fingerprints,
-  ).toEqual(
-    optionsFingerprints(projected),
-  );
+  });
+
+  expect(chain).toHaveLength(3);
+  expect(chain).not.toEqual(legacyChain);
+  expect(chain.every((hash) => /^[a-f0-9]{64}$/.test(hash))).toBe(true);
 });
 
-test("specialized tools retain their established Chat-compatible fingerprints", () => {
-  expect(chatFingerprintTools([
-    {
+test("IR-native heads include specialized tool semantics", () => {
+  const base = request();
+  base.tools = [{
+    kind: "custom",
+    namespace: "patches",
+    name: "apply_patch",
+    description: "Apply a patch.",
+    format: { type: "grammar", syntax: "lark", definition: "start: /.+/" },
+  }];
+  const changed: InteractionRequest = {
+    ...base,
+    tools: [{
       kind: "custom",
       namespace: "patches",
       name: "apply_patch",
       description: "Apply a patch.",
-      format: { type: "grammar", syntax: "lark", definition: "start: /.+/" },
-    },
-    {
-      kind: "hosted",
-      type: "web_search",
-      config: { type: "web_search", search_context_size: "low" },
-    },
-    {
-      kind: "server_tool",
-      type: "tool_search_tool_regex_20251119",
-      name: "tool_search_tool_regex",
-    },
-  ])).toEqual([
-    {
-      type: "function",
-      function: {
-        name: "patches__apply_patch",
-        description: "Apply a patch.",
-        parameters: {
-          type: "object",
-          properties: { input: { type: "string" } },
-          required: ["input"],
-          additionalProperties: false,
-        },
-      },
-    },
-    { type: "web_search", search_context_size: "low" },
-    {
-      type: "function",
-      function: { name: "tool_search_tool_regex", description: "" },
-    },
-  ]);
-  expect(chatFingerprintToolChoice({ kind: "hosted", type: "web_search" }))
-    .toEqual({ type: "web_search" });
+      format: { type: "grammar", syntax: "lark", definition: "start: /diff/" },
+    }],
+  };
+
+  expect(interactionPrefixChain("rtr_1", base, OPENAI)).not.toEqual(
+    interactionPrefixChain("rtr_1", changed, OPENAI),
+  );
 });
 
-test.each(["none", "auto", "required", "any"] as const)(
-  "string tool choice '%s' retains its Chat-compatible fingerprint",
-  (toolChoice) => {
-    expect(chatFingerprintToolChoice(toolChoice)).toBe(toolChoice);
-  },
-);
+test("option fingerprints use canonical Interaction controls", () => {
+  const base = request();
+  base.toolChoice = { kind: "function", namespace: "files", name: "read" };
+  base.responseFormat = {
+    type: "json_schema",
+    name: "answer",
+    schema: { type: "object" },
+  };
+  const same = structuredClone(base);
+  const changedChoice: InteractionRequest = { ...base, toolChoice: "required" };
+  const changedFormat: InteractionRequest = {
+    ...base,
+    responseFormat: { type: "json_object" },
+  };
+
+  expect(interactionOptionsFingerprints(same)).toEqual(
+    interactionOptionsFingerprints(base),
+  );
+  expect(interactionOptionsFingerprints(changedChoice).tool_choice_fp).not.toBe(
+    interactionOptionsFingerprints(base).tool_choice_fp,
+  );
+  expect(
+    interactionOptionsFingerprints(changedFormat).response_format_fp,
+  ).not.toBe(interactionOptionsFingerprints(base).response_format_fp);
+  expect(
+    interactionPrefixContext(
+      "rtr_1",
+      base,
+      new Map([["openai/gpt-5.5", OPENAI]]),
+    ).fingerprints,
+  ).toEqual(interactionOptionsFingerprints(base));
+});
 
 test("Claude Code system reminders keep their prefix when replayed as strings", () => {
   const first = anthropicMessagesToInteraction({
@@ -528,7 +502,7 @@ test("Chat hosted-search output extension omits a null provider status like repl
   expect(nextChain[initialChain.length]).toBe(extension[0]);
 });
 
-test("image detail stays aligned with Chat-shaped prefix hashes", () => {
+test("image detail participates directly in IR-native prefix hashes", () => {
   const withDetail = (detail: "low" | "high") => openAIResponsesToInteraction({
     model: "dari/routing",
     input: [{
@@ -544,19 +518,7 @@ test("image detail stays aligned with Chat-shaped prefix hashes", () => {
   const high = withDetail("high");
   const highChain = interactionPrefixChain("rtr_1", high, OPENAI);
 
-  expect(highChain).toEqual(prefixChain("rtr_1", {
-    model: "dari/routing",
-    messages: [{
-      role: "user",
-      content: [{
-        type: "image_url",
-        image_url: {
-          url: "data:image/png;base64,aW1hZ2U=",
-          detail: "high",
-        },
-      }],
-    }],
-  }));
+  expect(highChain).toHaveLength(1);
   expect(highChain).not.toEqual(interactionPrefixChain("rtr_1", withDetail("low"), OPENAI));
 });
 

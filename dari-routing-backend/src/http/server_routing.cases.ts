@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
+  chatPrefixEvidence,
   interactionMessageText,
   originalFetch,
   postChat,
@@ -891,7 +892,6 @@ test("routes structured output to Anthropic when it is the only enabled provider
 });
 
 test("drops previous decision when reasoning filter removes its model", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const turn2 = {
     model: "dari/routing",
     messages: [
@@ -901,8 +901,7 @@ test("drops previous decision when reasoning filter removes its model", async ()
     ],
     reasoning_effort: "high" as const,
   };
-  const chain = prefixChain("rtr_managed", turn2);
-  const fps = optionsFingerprints(turn2);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn2);
   testState.selectorResponse = {
     stopReason: "stop",
     content: [
@@ -982,7 +981,6 @@ test("rejects before selector when no enabled model supports requested reasoning
 });
 
 test("catalog prices without cached rates bill cache buckets at input rate", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const model = "fireworks/acme/custom-model";
   const turn2 = {
     model: "dari/routing",
@@ -992,8 +990,7 @@ test("catalog prices without cached rates bill cache buckets at input rate", asy
       { role: "user", content: "next question" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn2);
-  const fps = optionsFingerprints(turn2);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn2);
   testState.selectorResponse = {
     stopReason: "stop",
     content: [{ type: "text", text: JSON.stringify({ selected_model: model, reasoning_effort: "off", reason: "catalog model" }) }],
@@ -1046,7 +1043,6 @@ test("catalog prices without cached rates bill cache buckets at input rate", asy
 });
 
 test("catalog cached rates flow into estimates and provider pricing alike", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const model = "fireworks/deepseek-ai/DeepSeek-V4-Flash";
   const turn2 = {
     model: "dari/routing",
@@ -1056,8 +1052,7 @@ test("catalog cached rates flow into estimates and provider pricing alike", asyn
       { role: "user", content: "next question" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn2);
-  const fps = optionsFingerprints(turn2);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn2);
   testState.selectorResponse = {
     stopReason: "stop",
     content: [{ type: "text", text: JSON.stringify({ selected_model: model, reasoning_effort: "off", reason: "warm fireworks" }) }],

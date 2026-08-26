@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
+  chatPrefixEvidence,
   DEFAULT_SELECTOR_MODEL,
   interactionMessageText,
   postChat,
@@ -12,7 +13,6 @@ import {
 } from "./server_test_fixture";
 
 test("zdr reports carry content for the ingest boundary to scrub", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const turn2 = {
     model: "dari/routing",
     messages: [
@@ -21,8 +21,7 @@ test("zdr reports carry content for the ingest boundary to scrub", async () => {
       { role: "user", content: "next" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn2);
-  const fps = optionsFingerprints(turn2);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn2);
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
@@ -190,7 +189,6 @@ test("post-selector provider throws are still reported", async () => {
 });
 
 test("switch-back touches the selected model's own hit and logs selector-visible evals", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const turn = {
     model: "dari/routing",
     messages: [
@@ -201,8 +199,7 @@ test("switch-back touches the selected model's own hit and logs selector-visible
       { role: "user", content: "next" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn);
-  const fps = optionsFingerprints(turn);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn);
   const hit = (hash: string, model: string, depth: number) => ({
     hash,
     conversation_id: "c-sb",
@@ -341,7 +338,6 @@ test("reasoning replies keep the conversation sticky across turns", async () => 
 // reuse the conversation id and previous decision while every candidate is
 // estimated cold and no freshness touch is issued.
 test("stale prefix hits reuse the conversation without claiming warmth", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const turn2 = {
     model: "dari/routing",
     messages: [
@@ -350,8 +346,7 @@ test("stale prefix hits reuse the conversation without claiming warmth", async (
       { role: "user", content: "back after a pause" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn2);
-  const fps = optionsFingerprints(turn2);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn2);
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
@@ -402,7 +397,6 @@ test("stale prefix hits reuse the conversation without claiming warmth", async (
 // An echo-mutating client misses every strict hash; the loose tier still
 // names the conversation, and warmth correctly stays cold.
 test("loose-tier hits reuse the conversation when strict chains miss", async () => {
-  const { optionsFingerprints } = await import("@mupt-ai/dari-router/policy-engine");
   const { chatCompletionsToInteraction } = await import("../protocol/input/chat_completions");
   const { interactionLooseChain } = await import("../context/interaction_fingerprint");
   const turn2 = {
@@ -417,7 +411,7 @@ test("loose-tier hits reuse the conversation when strict chains miss", async () 
     "rtr_managed",
     chatCompletionsToInteraction(turn2 as never),
   );
-  const fps = optionsFingerprints(turn2);
+  const { fingerprints: fps } = chatPrefixEvidence(turn2);
   turn2.messages.push(...Array.from({ length: 9 }, () => ({ role: "assistant", content: "pad" })));
   globalThis.fetch = routerFetchMock({
     resolveResponse: {

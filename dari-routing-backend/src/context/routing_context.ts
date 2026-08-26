@@ -1,5 +1,4 @@
 import {
-  conversationBlockCount,
   prepareCandidates,
   type ActiveLease,
   type PendingLease,
@@ -35,6 +34,7 @@ import {
 } from "./interaction_fingerprint";
 import { pricingLookupForRouter } from "./pricing";
 import { providerPromptAccounting } from "./provider_prompt_accounting";
+import { interactionLeaseFenceDepth } from "./interaction_lease_depth";
 
 export type ImageCapabilityPrunedModel = {
   model: string;
@@ -99,7 +99,7 @@ export async function buildRoutingContext(args: {
     args.credentials.enabled_models,
   );
   const selectorMessages = selectorMessagesForInteraction(args.interaction);
-  const leaseDepth = conversationBlockCount({ messages: selectorMessages });
+  const leaseDepth = interactionLeaseFenceDepth(args.interaction);
   const metadataLookup = await modelMetadataLookup(args.credentials.model_configs);
   const targetsByModel = new Map<string, ProviderIdentity>();
   for (const model of configuredCandidateModels) {

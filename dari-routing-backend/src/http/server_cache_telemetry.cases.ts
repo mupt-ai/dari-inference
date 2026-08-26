@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
+  chatPrefixEvidence,
   DEFAULT_SELECTOR_MODEL,
   interactionMessageText,
   postChat,
@@ -252,7 +253,6 @@ test("reports canonical length stop reasons from completed output", async () => 
 });
 
 test("warm legacy bucketless hit infers its only pair and reuses the conversation", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const turn2 = {
     model: "dari/routing",
     messages: [
@@ -261,8 +261,7 @@ test("warm legacy bucketless hit infers its only pair and reuses the conversatio
       { role: "user", content: "next question" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn2);
-  const fps = optionsFingerprints(turn2);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn2);
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
@@ -429,7 +428,6 @@ test("Responses warm-tail costing slices after the matched canonical item", asyn
 });
 
 test("completed cache miss does not refresh a touched prefix hash", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const turn2 = {
     model: "dari/routing",
     messages: [
@@ -438,8 +436,7 @@ test("completed cache miss does not refresh a touched prefix hash", async () => 
       { role: "user", content: "next question" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn2);
-  const fps = optionsFingerprints(turn2);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn2);
   testState.providerUsageOverride = {
     input: 4,
     output: 2,
@@ -482,7 +479,6 @@ test("completed cache miss does not refresh a touched prefix hash", async () => 
 });
 
 test("selector prompt receives fixed-turn estimates for openai anthropic fireworks switch history", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const candidates = ["openai/gpt-5.2", "anthropic/claude-sonnet-4-6", "zai-org/GLM-5.2"];
   const turn = {
     model: "dari/routing",
@@ -496,8 +492,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
       { role: "user", content: "finish this workflow" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn);
-  const fps = optionsFingerprints(turn);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn);
   turn.messages.push(...Array.from({ length: 7 }, () => ({ role: "assistant", content: "pad" })));
   const prefixHit = (hash: string, model: string, depth: number, promptTokens: number) => ({
     hash,
@@ -736,7 +731,6 @@ test("selector retains projected costs for OpenAI subscription candidates", asyn
 });
 
 test("warm incumbent prunes fake-cheap cold switches from the selector and audits them", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const incumbent = "openai/gpt-5.2";
   // Slightly cheaper sticker prices, but a cold start against the incumbent's
   // 50k warm tokens erases the saving.
@@ -749,8 +743,7 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
       { role: "user", content: "next question" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn2);
-  const fps = optionsFingerprints(turn2);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn2);
   turn2.messages.push(...Array.from({ length: 9 }, () => ({ role: "assistant", content: "pad" })));
   testState.selectorResponse = {
     stopReason: "stop",
@@ -883,7 +876,6 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
 });
 
 test("warm 1M-token Fable incumbent still allows switching to cold GLM when fixed-turn savings clear threshold", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const incumbent = "anthropic/claude-fable-5";
   const coldSwitch = "zai-org/GLM-5.2";
   const turn2 = {
@@ -894,8 +886,7 @@ test("warm 1M-token Fable incumbent still allows switching to cold GLM when fixe
       { role: "user", content: "now extract the concrete action items" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn2);
-  const fps = optionsFingerprints(turn2);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn2);
   turn2.messages.push(...Array.from({ length: 9 }, () => ({ role: "assistant", content: "pad" })));
   testState.modelMetadataById = {
     ...testState.modelMetadataById,

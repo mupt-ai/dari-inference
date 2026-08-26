@@ -1,12 +1,29 @@
 import { createHmac } from "node:crypto";
 import { afterAll, afterEach, beforeEach, expect, mock } from "bun:test";
+import type { ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "./errors";
+import { interactionPrefixChain } from "../context/interaction_fingerprint";
+import { interactionOptionsFingerprints } from "../context/interaction_fingerprint_format";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
+import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import type { ProviderCompletion, ProviderEventStream } from "../providers/pi";
 import type { SelectorBackend, SelectorBackends } from "../strategies/routing";
 import { drainBackgroundTelemetry } from "../telemetry/background";
 
 export const originalFetch = globalThis.fetch;
+
+export function chatPrefixEvidence(payload: Record<string, unknown>): {
+  chain: string[];
+  fingerprints: { tool_choice_fp: string; response_format_fp: string };
+} {
+  const interaction = chatCompletionsToInteraction(
+    payload as ChatCompletionRequest,
+  );
+  return {
+    chain: interactionPrefixChain("rtr_managed", interaction, null),
+    fingerprints: interactionOptionsFingerprints(interaction),
+  };
+}
 export const testState: {
   providerCalls: Array<{
     model: string;
