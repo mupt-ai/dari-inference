@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
+from .reasoning_api import ReasoningEffort
 from .routing_api import (
     RoutingRequestBlobFormat,
     RoutingRequestStatus,
@@ -68,6 +69,7 @@ class RoutingConversationStepResponseBody(BaseModel):
     error_code: str | None
     error_message: str | None
     selected_model: str | None
+    selected_reasoning_effort: ReasoningEffort | None
     selected_provider: str | None
     provider_input_tokens: int | None
     provider_cache_read_tokens: int | None

@@ -10,6 +10,7 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent_host.contracts import REASONING_EFFORT_VALUES, ReasoningEffort
 from agent_host.db import ModelRouter, OrganizationApiKey, RoutingRequest, User
 
 from ..routing_request_blobs import routing_request_blob_format
@@ -182,6 +183,7 @@ def conversation_step(
         error_code=record.error_code,
         error_message=record.error_message,
         selected_model=record.selected_model,
+        selected_reasoning_effort=_selected_reasoning_effort(record),
         selected_provider=record.selected_provider,
         provider_input_tokens=record.provider_input_tokens,
         provider_cache_read_tokens=record.provider_cache_read_tokens,
@@ -219,6 +221,15 @@ def conversation_step(
         client_request_format=routing_request_blob_format(record),
         client_response_format=source_protocol,
     )
+
+
+def _selected_reasoning_effort(record: RoutingRequest) -> ReasoningEffort | None:
+    if not isinstance(record.decision_details, dict):
+        return None
+    value = record.decision_details.get("selected_reasoning_effort")
+    if isinstance(value, str) and value in REASONING_EFFORT_VALUES:
+        return value
+    return None
 
 
 def payload_available(

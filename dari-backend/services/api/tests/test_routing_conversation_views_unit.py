@@ -117,6 +117,7 @@ def _step() -> RoutingConversationStep:
         error_code=None,
         error_message=None,
         selected_model="openai/gpt-5.6-sol",
+        selected_reasoning_effort="medium",
         selected_provider="openai",
         provider_input_tokens=100,
         provider_cache_read_tokens=300,
@@ -235,6 +236,7 @@ async def test_conversation_detail_maps_lazy_content_urls() -> None:
     assert response.steps[0].client_request_url.endswith("/client-request")
     assert response.steps[0].selector_output_url.endswith("/selector-output")
     assert response.steps[0].decision_source == "selector"
+    assert response.steps[0].selected_reasoning_effort == "medium"
     assert response.steps[0].client_response_url.endswith("/client-response")
     assert response.steps[0].has_declared_tools is True
     assert response.steps[0].source_protocol == "openai_chat"

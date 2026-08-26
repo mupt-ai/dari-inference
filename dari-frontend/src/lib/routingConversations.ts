@@ -1,6 +1,7 @@
 import { apiFetch } from "@/lib/api";
 import type { RoutingActivityQueryFilters } from "@/lib/routingActivity";
 import type { RoutingActivitySourceProtocol } from "@/lib/routingActivitySources";
+import type { ReasoningEffort } from "@/lib/reasoning";
 import { routingConversationParams } from "./routingConversationParams";
 import type { RoutingConversationSort } from "./routingConversationParams";
 
@@ -57,6 +58,7 @@ export type RoutingConversationStep = {
   error_code: string | null;
   error_message: string | null;
   selected_model: string | null;
+  selected_reasoning_effort: ReasoningEffort | null;
   selected_provider: string | null;
   provider_input_tokens: number | null;
   provider_cache_read_tokens: number | null;

@@ -14,7 +14,6 @@ import { cn, errorMessage } from "@/lib/utils";
 import { Panel } from "@/routes/observability/activityComponents";
 import {
   formatNumber,
-  formatShortDate,
   formatUsd,
 } from "@/routes/observability/activityMetrics";
 import {
@@ -25,6 +24,7 @@ import {
   loadConversationStepPayloads,
   type ConversationStepPayloads,
 } from "@/routes/observability/conversationStepPayloads";
+import { conversationStepRouteMetadata } from "@/routes/observability/conversationStepMetadata";
 
 export function ConversationTimeline({
   steps,
@@ -219,10 +219,8 @@ function ConversationStepRow({
               </span>
             ) : null}
           </span>
-          <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-muted-foreground">
-            <span>{step.selected_model ?? "Selector Unresolved"}</span>
-            {step.selected_provider ? <span>{step.selected_provider}</span> : null}
-            <span>{formatShortDate(step.received_at)}</span>
+          <span className="mt-1.5 block text-[10px] text-muted-foreground">
+            {conversationStepRouteMetadata(step)}
           </span>
         </span>
         <ChevronDown
