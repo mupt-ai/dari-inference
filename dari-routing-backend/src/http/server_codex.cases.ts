@@ -172,15 +172,15 @@ test("codex responses preserve prompt_cache_key for final provider call", async 
   expect(testState.providerCalls[0].sessionId).toBe(conversationId);
   expect(testState.providerCalls[1].sessionId).toBe("codex-cache-key-1");
   expect(testState.providerCalls[1].request).toMatchObject({
-    source_protocol: "openai_responses",
-    prompt_cache_key: "codex-cache-key-1",
-    messages: [
-      { role: "system", content: "Be terse." },
-      { role: "user", content: [{ type: "text", text: "hello" }] },
+    sourceProtocol: "openai_responses",
+    instructions: "Be terse.",
+    promptCacheKey: "codex-cache-key-1",
+    items: [
+      { type: "message", role: "user", content: [{ type: "text", text: "hello" }] },
     ],
-    tools: [{ type: "function", function: { name: "read_file" } }],
+    tools: [{ kind: "function", name: "read_file" }],
   });
-  expect(testState.providerCalls[1].request?.routing).toBeUndefined();
+  expect(testState.providerCalls[1].request?.metadata?.routing).toBeUndefined();
   expect(testState.ingestPayloads).toHaveLength(1);
   expect(testState.ingestPayloads[0].conversation_id).toBe(conversationId);
   expect(testState.ingestPayloads[0]).toMatchObject({
@@ -264,9 +264,14 @@ test("codex responses decode zstd-encoded JSON request bodies", async () => {
   expect(testState.providerCalls).toHaveLength(2);
   expect(testState.providerCalls[1].sessionId).toBe("codex-zstd-cache");
   expect(testState.providerCalls[1].request).toMatchObject({
-    source_protocol: "openai_responses",
-    prompt_cache_key: "codex-zstd-cache",
-    messages: [{ role: "user", content: "hello from compressed interactive payload" }],
+    sourceProtocol: "openai_responses",
+    promptCacheKey: "codex-zstd-cache",
+    items: [{
+      type: "message",
+      role: "user",
+      content: [{ type: "text", text: "hello from compressed interactive payload" }],
+      contentShape: "string",
+    }],
   });
 });
 
@@ -428,8 +433,8 @@ test("codex responses preserve mixed local and hosted web search tools", async (
   expect(testState.providerCalls).toHaveLength(2);
   expect(testState.providerCalls[1].model).toBe("openai/gpt-4.1-mini");
   expect(testState.providerCalls[1].request?.tools).toEqual([
-    { type: "function", function: { name: "read_file", parameters: { type: "object" } } },
-    { type: "web_search" },
+    { kind: "function", name: "read_file", parameters: { type: "object" } },
+    { kind: "hosted", type: "web_search", config: { type: "web_search" } },
   ]);
 });
 
@@ -508,7 +513,7 @@ test("codex hosted search filters a mixed router to OpenAI Responses", async () 
   expect(testState.providerCalls[1].model).toBe("openai/gpt-4.1-mini");
 });
 
-test("codex responses flatten namespace tools for the temporary chat bridge", async () => {
+test("codex responses preserve namespace tools in canonical input", async () => {
   const response = await postResponses({
     model: "dari/routing",
     input: [{ role: "user", content: [{ type: "input_text", text: "use a repo tool" }] }],
@@ -533,17 +538,17 @@ test("codex responses flatten namespace tools for the temporary chat bridge", as
   expect(response.status).toBe(200);
   expect(testState.providerCalls[1].request?.tools).toEqual([
     {
-      type: "function",
-      function: {
-        name: "mcp__repo__read_file",
-        description: "Read a file.",
-        parameters: { type: "object", properties: { path: { type: "string" } } },
-      },
+      kind: "function",
+      namespace: "mcp__repo",
+      name: "read_file",
+      description: "Read a file.",
+      parameters: { type: "object", properties: { path: { type: "string" } } },
     },
   ]);
-  expect(testState.providerCalls[1].request?.tool_choice).toEqual({
-    type: "function",
-    function: { name: "mcp__repo__read_file" },
+  expect(testState.providerCalls[1].request?.toolChoice).toEqual({
+    kind: "function",
+    namespace: "mcp__repo",
+    name: "read_file",
   });
 });
 
@@ -568,21 +573,33 @@ test("codex responses preserve function call and output ids in normalized histor
   });
 
   expect(response.status).toBe(200);
-  expect(testState.providerCalls[1].request?.messages).toEqual([
-    { role: "user", content: [{ type: "text", text: "read README" }] },
+  expect(testState.providerCalls[1].request?.items).toMatchObject([
     {
-      role: "assistant",
-      content: null,
-      tool_calls: [
-        {
-          id: "call_read_1",
-          type: "function",
-          function: { name: "read_file", arguments: "{\"path\":\"README.md\",\"lines\":[1,20]}" },
-        },
-      ],
+      type: "message",
+      role: "user",
+      content: [{ type: "text", text: "read README" }],
+      contentShape: "parts",
     },
-    { role: "tool", tool_call_id: "call_read_1", content: "contents" },
-    { role: "user", content: [{ type: "text", text: "summarize it" }] },
+    {
+      type: "tool_call",
+      callId: "call_read_1",
+      kind: "function",
+      name: "read_file",
+      input: "{\"path\":\"README.md\",\"lines\":[1,20]}",
+    },
+    {
+      type: "tool_result",
+      callId: "call_read_1",
+      kind: "function",
+      output: "contents",
+      outputShape: "string",
+    },
+    {
+      type: "message",
+      role: "user",
+      content: [{ type: "text", text: "summarize it" }],
+      contentShape: "parts",
+    },
   ]);
   await Bun.sleep(0);
   expect(testState.ingestPayloads[0].tool_result_observations).toEqual([]);
@@ -655,18 +672,20 @@ test("codex responses preserve input image object URL shapes", async () => {
   });
 
   expect(response.status).toBe(200);
-  expect(testState.providerCalls[1].request?.messages).toEqual([
+  expect(testState.providerCalls[1].request?.items).toEqual([
     {
+      type: "message",
       role: "user",
       content: [
         { type: "text", text: "describe this" },
-        { type: "image_url", image_url: { url: "data:image/png;base64,abc123" } },
+        { type: "image", url: "data:image/png;base64,abc123" },
       ],
+      contentShape: "parts",
     },
   ]);
 });
 
-test("codex responses map custom tools and history through the chat bridge", async () => {
+test("codex responses preserve custom tools and history in canonical input", async () => {
   const response = await postResponses({
     model: "dari/routing",
     input: [
@@ -697,38 +716,42 @@ test("codex responses map custom tools and history through the chat bridge", asy
   expect(response.status).toBe(200);
   expect(testState.providerCalls[1].request?.tools).toEqual([
     {
-      type: "function",
-      function: {
-        name: "apply_patch",
-        description: "Apply a patch.",
-        parameters: {
-          type: "object",
-          properties: { input: { type: "string" } },
-          required: ["input"],
-          additionalProperties: false,
-        },
-      },
+      kind: "custom",
+      name: "apply_patch",
+      description: "Apply a patch.",
     },
   ]);
-  expect(testState.providerCalls[1].request?.tool_choice).toEqual({
-    type: "function",
-    function: { name: "apply_patch" },
+  expect(testState.providerCalls[1].request?.toolChoice).toEqual({
+    kind: "custom",
+    name: "apply_patch",
   });
-  expect(testState.providerCalls[1].request?.messages).toEqual([
-    { role: "user", content: [{ type: "text", text: "apply this patch" }] },
+  expect(testState.providerCalls[1].request?.items).toEqual([
     {
-      role: "assistant",
-      content: null,
-      tool_calls: [
-        {
-          id: "call_patch_1",
-          type: "function",
-          function: { name: "apply_patch", arguments: "{\"input\":\"*** Begin Patch\\n*** End Patch\\n\"}" },
-        },
-      ],
+      type: "message",
+      role: "user",
+      content: [{ type: "text", text: "apply this patch" }],
+      contentShape: "parts",
     },
-    { role: "tool", tool_call_id: "call_patch_1", content: "Success." },
-    { role: "user", content: [{ type: "text", text: "what changed?" }] },
+    {
+      type: "tool_call",
+      callId: "call_patch_1",
+      kind: "custom",
+      name: "apply_patch",
+      input: "*** Begin Patch\n*** End Patch\n",
+    },
+    {
+      type: "tool_result",
+      callId: "call_patch_1",
+      kind: "custom",
+      output: "Success.",
+      outputShape: "string",
+    },
+    {
+      type: "message",
+      role: "user",
+      content: [{ type: "text", text: "what changed?" }],
+      contentShape: "parts",
+    },
   ]);
 });
 

@@ -100,14 +100,15 @@ test("Anthropic Messages endpoint routes images and returns client-carried think
     model: "anthropic/claude-sonnet-4-6",
     selectedReasoningEffort: "high",
     request: {
-      source_protocol: "anthropic_messages",
-      messages: [
-        { role: "system", content: "Use tools." },
+      sourceProtocol: "anthropic_messages",
+      instructions: "Use tools.",
+      items: [
         {
+          type: "message",
           role: "user",
           content: [
             { type: "text", text: "Describe this." },
-            { type: "image_url", image_url: { url: "data:image/png;base64,aW1hZ2U=" } },
+            { type: "image", url: "data:image/png;base64,aW1hZ2U=" },
           ],
         },
       ],
@@ -639,7 +640,7 @@ test("Anthropic Messages streaming records each terminal tool call once", async 
   });
 });
 
-test("Anthropic Messages endpoint sends flattened tool_reference text to the provider", async () => {
+test("Anthropic Messages endpoint preserves tool references in canonical input", async () => {
   routeToClaude();
 
   const response = await postAnthropic({
@@ -668,15 +669,21 @@ test("Anthropic Messages endpoint sends flattened tool_reference text to the pro
 
   expect(response.status).toBe(200);
   expect(testState.providerCalls.at(-1)?.request).toMatchObject({
-    messages: [
-      { role: "user", content: "Find the right tool." },
-      { role: "assistant" },
+    sourceProtocol: "anthropic_messages",
+    items: [
+      { type: "message", role: "user", content: [{ type: "text", text: "Find the right tool." }] },
       {
-        role: "tool",
-        tool_call_id: "toolu_search",
-        content: [
+        type: "tool_call",
+        callId: "toolu_search",
+        kind: "function",
+        name: "search_tools",
+      },
+      {
+        type: "tool_result",
+        callId: "toolu_search",
+        output: [
           { type: "text", text: "Matched 1 tool." },
-          { type: "text", text: "Referenced tool: repo_alpha" },
+          { type: "tool_reference", toolName: "repo_alpha" },
         ],
       },
     ],

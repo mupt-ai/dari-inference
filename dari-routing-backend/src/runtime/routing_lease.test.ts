@@ -7,6 +7,10 @@ import type {
 } from "@mupt-ai/dari-router/policy-engine";
 
 import type { ResolvedRouter } from "../types";
+import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
+import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
+import { openAIResponsesToInteraction } from "../protocol/input/openai_responses";
+import { selectorMessagesForInteraction } from "../strategies/selector_projection";
 import { leasedRoutingDecision, leaseFallbackDecision } from "./routing_lease";
 
 function msg(role: string): ChatMessage {
@@ -148,6 +152,52 @@ test("leasedRoutingDecision reports lease metadata counting from one", () => {
   });
   expect(result!.completedTurns).toBe(4);
   expect(result!.turnInLease).toBe(5);
+});
+
+test.each([
+  [
+    "Chat Completions",
+    chatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [
+        { role: "user", content: "First." },
+        { role: "assistant", content: "Reply." },
+        { role: "user", content: "Second." },
+      ],
+    }),
+  ],
+  [
+    "OpenAI Responses",
+    openAIResponsesToInteraction({
+      model: "dari/routing",
+      input: [
+        { role: "user", content: "First." },
+        { role: "assistant", content: "Reply." },
+        { role: "user", content: "Second." },
+      ],
+    }),
+  ],
+  [
+    "Anthropic Messages",
+    anthropicMessagesToInteraction({
+      model: "dari/routing",
+      max_tokens: 512,
+      messages: [
+        { role: "user", content: "First." },
+        { role: "assistant", content: "Reply." },
+        { role: "user", content: "Second." },
+      ],
+    }),
+  ],
+] as const)("%s retains fixed-turn lease position", (_name, interaction) => {
+  const result = leasedRoutingDecision({
+    strategy: "slm",
+    messages: selectorMessagesForInteraction(interaction),
+    previousDecision: prev(),
+  });
+
+  expect(result?.completedTurns).toBe(1);
+  expect(result?.turnInLease).toBe(2);
 });
 
 const credentials: ResolvedRouter = {

@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 
-import { interactionToChatCompletions } from "../output/chat_completions_request";
 import { requiredCapabilitiesFor } from "../../interaction/capabilities";
 import { openAIResponsesToInteraction } from "./openai_responses";
 import { encodeProviderContinuationState } from "../../interaction/provider_continuation_state";
@@ -138,18 +137,6 @@ test("Responses ingress preserves ordered reasoning, message, function, custom, 
   expect(request.promptCacheKey).toBe("thread-1");
   expect(request.parallelToolCalls).toBe(true);
   expect(request.metadata).toEqual({ client_metadata: { originator: "codex_cli_rs" } });
-  const providerBridge = interactionToChatCompletions(request);
-  expect(providerBridge.messages?.[0]).toEqual({ role: "system", content: "Work carefully." });
-  expect(providerBridge.messages?.[1]).toMatchObject({
-    role: "assistant",
-    content: [{ type: "text", text: "I will inspect the files." }],
-    reasoning_content: "Checked the plan.\nReadable reasoning.",
-    reasoning_details: [{ type: "reasoning.encrypted", id: "call_1" }],
-    tool_calls: [{ id: "call_1", function: { name: "repo__read_file", arguments: "{\"path\":\"src/a.ts\"}" } }],
-  });
-  expect(providerBridge.messages?.[1]?.reasoning_details?.[0]?.data).toBe(
-    encodeProviderContinuationState(continuation)
-  );
 });
 
 test("Responses ingress ignores malformed client turn metadata", () => {

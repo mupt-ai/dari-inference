@@ -1,4 +1,3 @@
-import { optionsFingerprints, prefixChain } from "@mupt-ai/dari-router/policy-engine";
 import { expect, test } from "bun:test";
 
 import { buildProductionRoutingState } from "../context/routing_state";
@@ -13,7 +12,9 @@ import {
 } from "../runtime/routed_runtime";
 import type { ResolvedRouter } from "../types";
 import {
+  chatPrefixEvidence,
   DEFAULT_SELECTOR_MODEL,
+  interactionMessageText,
   postChat,
   routerBase,
   routerFetchMock,
@@ -29,8 +30,7 @@ test("production SLM requests reuse the leased decision without invoking the sel
       { role: "user", content: "continue" },
     ],
   };
-  const chain = prefixChain("rtr_managed", payload);
-  const fingerprints = optionsFingerprints(payload);
+  const { chain, fingerprints } = chatPrefixEvidence(payload);
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
@@ -90,8 +90,8 @@ test("a newly arrived image ends a lease held by a text-only model and re-routes
   };
   // The stored hit covers the two text-only turns; the chain over that prefix
   // is unaffected by the image-bearing third message.
-  const chain = prefixChain("rtr_managed", { ...payload, messages: textTurns });
-  const fingerprints = optionsFingerprints(payload);
+  const { chain } = chatPrefixEvidence({ ...payload, messages: textTurns });
+  const { fingerprints } = chatPrefixEvidence(payload);
   testState.selectorResponse = {
     stopReason: "stop",
     content: [{
@@ -135,7 +135,7 @@ test("a newly arrived image ends a lease held by a text-only model and re-routes
   // The leased model cannot accept the image, so the lease dissolves and the
   // selector re-routes among the image-capable candidates only.
   expect(testState.selectorRequests).toHaveLength(1);
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
     { model: "openai/gpt-4.1-mini", thinking_level: "off" },
   ]);
@@ -161,8 +161,7 @@ test("credit exhaustion bypasses the lease so the selector can choose a user-own
       { role: "user", content: "continue" },
     ],
   };
-  const chain = prefixChain("rtr_managed", payload);
-  const fingerprints = optionsFingerprints(payload);
+  const { chain, fingerprints } = chatPrefixEvidence(payload);
   testState.selectorResponse = {
     stopReason: "stop",
     content: [{
@@ -225,8 +224,7 @@ test("leased fallback becomes the next leased model after the primary fails", as
       { role: "user", content: "continue" },
     ],
   };
-  const chain = prefixChain("rtr_managed", payload);
-  const fingerprints = optionsFingerprints(payload);
+  const { chain, fingerprints } = chatPrefixEvidence(payload);
   testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
   globalThis.fetch = routerFetchMock({
     resolveResponse: {

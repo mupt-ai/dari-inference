@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 
 import {
+  chatPrefixEvidence,
   DEFAULT_SELECTOR_MODEL,
+  interactionMessageText,
   postChat,
   postResponses,
   routerBase,
@@ -251,7 +253,6 @@ test("reports canonical length stop reasons from completed output", async () => 
 });
 
 test("warm legacy bucketless hit infers its only pair and reuses the conversation", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const turn2 = {
     model: "dari/routing",
     messages: [
@@ -260,8 +261,7 @@ test("warm legacy bucketless hit infers its only pair and reuses the conversatio
       { role: "user", content: "next question" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn2);
-  const fps = optionsFingerprints(turn2);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn2);
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
@@ -293,7 +293,7 @@ test("warm legacy bucketless hit infers its only pair and reuses the conversatio
   expect(response.status).toBe(200);
   expect(response.headers.get("x-dari-conversation-id")).toBe("c-abc");
 
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.previous_decision).toEqual({
     model: "openai/gpt-4.1-mini",
     thinking_level: "off",
@@ -396,9 +396,7 @@ test("Responses warm-tail costing slices after the matched canonical item", asyn
 
   const response = await postResponses(payload);
   expect(response.status).toBe(200);
-  const selectorPayload = JSON.parse(String(
-    (testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content,
-  ));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   const target = {
     provider: "openai",
     api: "openai-responses",
@@ -430,7 +428,6 @@ test("Responses warm-tail costing slices after the matched canonical item", asyn
 });
 
 test("completed cache miss does not refresh a touched prefix hash", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const turn2 = {
     model: "dari/routing",
     messages: [
@@ -439,8 +436,7 @@ test("completed cache miss does not refresh a touched prefix hash", async () => 
       { role: "user", content: "next question" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn2);
-  const fps = optionsFingerprints(turn2);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn2);
   testState.providerUsageOverride = {
     input: 4,
     output: 2,
@@ -483,7 +479,6 @@ test("completed cache miss does not refresh a touched prefix hash", async () => 
 });
 
 test("selector prompt receives fixed-turn estimates for openai anthropic fireworks switch history", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const candidates = ["openai/gpt-5.2", "anthropic/claude-sonnet-4-6", "zai-org/GLM-5.2"];
   const turn = {
     model: "dari/routing",
@@ -497,8 +492,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
       { role: "user", content: "finish this workflow" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn);
-  const fps = optionsFingerprints(turn);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn);
   turn.messages.push(...Array.from({ length: 7 }, () => ({ role: "assistant", content: "pad" })));
   const prefixHit = (hash: string, model: string, depth: number, promptTokens: number) => ({
     hash,
@@ -580,9 +574,10 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
   expect(testState.providerCalls[0]).toMatchObject({ model: DEFAULT_SELECTOR_MODEL, apiKey: "sk-selector" });
   expect(testState.providerCalls[1]).toMatchObject({ model: "zai-org/GLM-5.2", apiKey: "sk-fireworks" });
 
-  const selectorMessages = testState.selectorRequests[0].messages as Array<Record<string, unknown>>;
-  expect(String(selectorMessages[0].content)).toContain("fixed_turn_cost_estimate.projections");
-  const selectorPayload = JSON.parse(String(selectorMessages[1].content));
+  expect(interactionMessageText(testState.selectorRequests[0], 0)).toContain(
+    "fixed_turn_cost_estimate.projections",
+  );
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual(
     candidates.map((model) => ({ model, thinking_level: "medium" })),
   );
@@ -714,7 +709,7 @@ test("selector retains projected costs for OpenAI subscription candidates", asyn
 
   expect(response.status).toBe(200);
   const selectorPayload = JSON.parse(
-    String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1]?.content),
+    interactionMessageText(testState.selectorRequests[0], 1),
   );
   const byModel = new Map(
     (selectorPayload.cost_estimates as Array<Record<string, unknown>>).map((estimate) => [
@@ -736,7 +731,6 @@ test("selector retains projected costs for OpenAI subscription candidates", asyn
 });
 
 test("warm incumbent prunes fake-cheap cold switches from the selector and audits them", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const incumbent = "openai/gpt-5.2";
   // Slightly cheaper sticker prices, but a cold start against the incumbent's
   // 50k warm tokens erases the saving.
@@ -749,8 +743,7 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
       { role: "user", content: "next question" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn2);
-  const fps = optionsFingerprints(turn2);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn2);
   turn2.messages.push(...Array.from({ length: 9 }, () => ({ role: "assistant", content: "pad" })));
   testState.selectorResponse = {
     stopReason: "stop",
@@ -828,7 +821,7 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
 
   // The pruned candidate never reaches the selector prompt — not in the
   // candidate list, cost estimates, or eval scorecards.
-  const selectorUserContent = String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content);
+  const selectorUserContent = interactionMessageText(testState.selectorRequests[0], 1);
   expect(selectorUserContent).not.toContain("gpt-5.2-lite");
   const selectorPayload = JSON.parse(selectorUserContent);
   expect(selectorPayload.candidate_pairs).toEqual([
@@ -883,7 +876,6 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
 });
 
 test("warm 1M-token Fable incumbent still allows switching to cold GLM when fixed-turn savings clear threshold", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const incumbent = "anthropic/claude-fable-5";
   const coldSwitch = "zai-org/GLM-5.2";
   const turn2 = {
@@ -894,8 +886,7 @@ test("warm 1M-token Fable incumbent still allows switching to cold GLM when fixe
       { role: "user", content: "now extract the concrete action items" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn2);
-  const fps = optionsFingerprints(turn2);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn2);
   turn2.messages.push(...Array.from({ length: 9 }, () => ({ role: "assistant", content: "pad" })));
   testState.modelMetadataById = {
     ...testState.modelMetadataById,
@@ -972,9 +963,7 @@ test("warm 1M-token Fable incumbent still allows switching to cold GLM when fixe
   expect(response.headers.get("x-dari-selected-model")).toBe(coldSwitch);
   expect(testState.providerCalls[1]).toMatchObject({ model: coldSwitch, apiKey: "sk-fireworks" });
 
-  const selectorPayload = JSON.parse(
-    String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content)
-  );
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
     { model: incumbent, thinking_level: "medium" },
     { model: coldSwitch, thinking_level: "medium" },
