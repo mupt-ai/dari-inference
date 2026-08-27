@@ -11,7 +11,7 @@ import {
   type RoutingToolSkillInventoryPage,
   type RoutingToolSkillMode,
 } from "@/lib/routingToolSkills";
-import { errorMessage } from "@/lib/utils";
+import { cn, errorMessage } from "@/lib/utils";
 import {
   ActivityErrorBanner,
   EmptyState,
@@ -34,10 +34,13 @@ import {
   type InventorySort,
   type InventorySortColumn,
 } from "@/routes/observability/ToolSkillInventory";
-import { SkillActivityComparisonChart } from "@/routes/observability/SkillActivityComparisonChart";
+import {
+  SkillActivityComparisonChart,
+  type SkillActivityViewMode,
+} from "@/routes/observability/SkillActivityComparisonChart";
 import { ToolSkillTrendChart } from "@/routes/observability/ToolSkillTrendChart";
 import { activityBucketSeconds } from "@/routes/observability/timeSeries";
-import { ALL_SKILLS_SERIES_ID } from "@/routes/observability/toolSkillTrendData";
+import { ALL_TOOL_SKILL_SERIES_ID } from "@/routes/observability/toolSkillTrendData";
 import type {
   DashboardFilters,
   TimeRange,
@@ -77,14 +80,12 @@ export function ToolsView({
   const [sort, setSort] = useState<InventorySort>(DEFAULT_SORT);
   const [requestedPage, setRequestedPage] = useState(1);
   const [seriesIds, setSeriesIds] = useState<string[] | null>(null);
+  const [skillActivityView, setSkillActivityView] =
+    useState<SkillActivityViewMode>("aggregate");
   const isTools = mode === "tools";
   const seriesMetric = isTools ? "uses" : "activity";
   const filteredSeriesIds =
-    seriesIds === null
-      ? null
-      : isTools
-        ? seriesIds
-        : seriesIds.filter((id) => id !== ALL_SKILLS_SERIES_ID);
+    seriesIds?.filter((id) => id !== ALL_TOOL_SKILL_SERIES_ID) ?? null;
   const requestedSeriesIds = filteredSeriesIds?.length
     ? filteredSeriesIds
     : null;
@@ -243,9 +244,7 @@ export function ToolsView({
     rows.find((item) => item.capability_id === selectedId) ??
     activity?.items.find((item) => item.capability_id === selectedId) ??
     null;
-  const selectedSeriesIds =
-    seriesIds ??
-    (isTools ? activity?.selected_series_ids ?? [] : [ALL_SKILLS_SERIES_ID]);
+  const selectedSeriesIds = seriesIds ?? [ALL_TOOL_SKILL_SERIES_ID];
   const topItem = activity?.items[0] ?? null;
   const activityLoading = activityResource.isLoading && !activity;
 
@@ -370,13 +369,47 @@ export function ToolsView({
                   ? "Named model-emitted calls"
                   : "Confirmed uses and catalog-matched file reads"
               }
+              action={
+                isTools ? null : (
+                  <div
+                    className="inline-flex border border-border bg-background p-0.5"
+                    role="group"
+                    aria-label="Skill activity chart view"
+                  >
+                    {(
+                      [
+                        { value: "aggregate", label: "Aggregate" },
+                        { value: "separate", label: "Separate" },
+                      ] as const
+                    ).map((option, index) => (
+                      <button
+                        key={option.value}
+                        type="button"
+                        onClick={() => setSkillActivityView(option.value)}
+                        aria-pressed={skillActivityView === option.value}
+                        className={cn(
+                          "h-7 px-2.5 text-[11px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                          index > 0 && "border-l border-border",
+                          skillActivityView === option.value
+                            ? "bg-foreground text-background"
+                            : "text-muted-foreground hover:text-foreground",
+                        )}
+                      >
+                        {option.label}
+                      </button>
+                    ))}
+                  </div>
+                )
+              }
             />
             <div className="mt-4">
               {isTools ? (
                 <ToolSkillTrendChart
                   mode="tools"
+                  aggregatePoints={activity?.aggregate_series ?? []}
                   points={activity?.series ?? []}
                   items={activity?.items ?? []}
+                  compositionIds={activity?.selected_series_ids ?? []}
                   selectedIds={selectedSeriesIds}
                   timeRange={timeRange}
                   loading={activityLoading}
@@ -387,9 +420,11 @@ export function ToolsView({
                   aggregatePoints={activity?.aggregate_series ?? []}
                   points={activity?.series ?? []}
                   items={activity?.items ?? []}
+                  compositionIds={activity?.selected_series_ids ?? []}
                   selectedIds={selectedSeriesIds}
                   timeRange={timeRange}
                   loading={activityLoading}
+                  viewMode={skillActivityView}
                   onSelectedIdsChange={setSeriesIds}
                 />
               )}

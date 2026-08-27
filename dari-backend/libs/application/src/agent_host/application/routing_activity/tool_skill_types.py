@@ -16,6 +16,7 @@ ToolSkillSeriesMetric = Literal["uses", "file_reads", "activity"]
 MAX_ACTIVITY_ITEMS = 1000
 DEFAULT_SERIES_COUNT = 5
 MAX_SELECTED_SERIES = 10
+DEFAULT_SERIES_COVERAGE_PERCENT = 90
 TOOL_SKILL_INVENTORY_DEFAULT_LIMIT = 20
 TOOL_SKILL_INVENTORY_MAX_LIMIT = 100
 ToolSkillInventorySort = Literal["name", "uses", "file_reads", "latest"]
