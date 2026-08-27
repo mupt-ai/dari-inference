@@ -182,6 +182,15 @@ async def test_record_request_persists_structured_tool_and_skill_events(
                     evidence_source="skill_content_injection",
                     ordinal=2,
                 ),
+                RoutingToolSkillEventIngest(
+                    event_type="skill_load",
+                    tool_call_id="call_read_skill_1",
+                    exchange_context_hash="d" * 64,
+                    capability_id="unattributed:name:implementation-journal",
+                    observed_name="implementation-journal",
+                    evidence_source="skill_file_read",
+                    ordinal=3,
+                ),
             ],
         ),
     )
@@ -195,15 +204,50 @@ async def test_record_request_persists_structured_tool_and_skill_events(
         .scalars()
         .all()
     )
-    assert [event.routing_request_id for event in events] == [result.id, result.id]
-    assert [event.event_type for event in events] == ["tool_call", "skill_use"]
+    assert [event.routing_request_id for event in events] == [result.id] * 3
+    assert [event.event_type for event in events] == [
+        "tool_call",
+        "skill_use",
+        "skill_load",
+    ]
     assert [event.capability_id for event in events] == [
         "mcp__repo__read_file",
         "implementation-journal",
+        "unattributed:name:implementation-journal",
     ]
-    assert [event.tool_call_id for event in events] == ["call_read_file_1", None]
-    assert [event.exchange_context_hash for event in events] == ["c" * 64, None]
+    assert [event.tool_call_id for event in events] == [
+        "call_read_file_1",
+        None,
+        "call_read_skill_1",
+    ]
+    assert [event.exchange_context_hash for event in events] == [
+        "c" * 64,
+        None,
+        "d" * 64,
+    ]
     assert events[1].skill_version == "2.1.0"
+
+
+@pytest.mark.parametrize(
+    ("event_type", "evidence_source"),
+    [
+        ("skill_load", "skill_command_expansion"),
+        ("skill_use", "skill_file_read"),
+        ("tool_call", "skill_file_read"),
+    ],
+)
+def test_tool_skill_event_requires_file_read_pairing(
+    event_type: str,
+    evidence_source: str,
+) -> None:
+    with pytest.raises(ValidationError, match="must be paired"):
+        RoutingToolSkillEventIngest(
+            event_type=event_type,
+            capability_id="unattributed:name:openai-docs",
+            observed_name="openai-docs",
+            evidence_source=evidence_source,
+            ordinal=0,
+        )
 
 
 async def test_record_request_accepts_legacy_tool_event_without_call_id(

@@ -182,6 +182,7 @@ from .routing_conversation_title_api import (
     RoutingConversationTitleIngestResponseBody,
 )
 from .routing_tool_skill_api import (
+    RoutingToolSkillAggregateSeriesPointResponseBody,
     RoutingToolSkillActivityResponseBody,
     RoutingToolSkillDetailResponseBody,
     RoutingToolSkillIdentityApiKeyResponseBody,
@@ -379,6 +380,7 @@ __all__ = [
     "RoutingActivitySummaryResponseBody",
     "RoutingActivityUserOptionResponseBody",
     "RoutingToolSkillActivityResponseBody",
+    "RoutingToolSkillAggregateSeriesPointResponseBody",
     "RoutingToolSkillDetailResponseBody",
     "RoutingToolSkillEventIngest",
     "RoutingToolSkillEvidenceSource",

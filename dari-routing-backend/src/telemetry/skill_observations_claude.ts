@@ -495,6 +495,7 @@ function observation(
   evidenceSource: SkillEvidenceSource,
 ): SkillObservation {
   return {
+    eventType: "skill_use",
     toolCallId,
     capabilityId: `${CAPABILITY_PREFIX}${name}`,
     observedName: name,

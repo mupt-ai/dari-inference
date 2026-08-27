@@ -45,6 +45,7 @@ async def get_routing_tool_skill_activity(
     mode: Literal["tools", "skills"],
     bucket_seconds: int = Query(ge=60),
     source_scope: Annotated[str | None, Query(max_length=128)] = None,
+    series_metric: Literal["uses", "file_reads", "activity"] = "uses",
     series_id: list[str] | None = Query(default=None),
     query: ActivityQuery = Depends(get_activity_query),
     session: AsyncSession = Depends(get_db_session),
@@ -65,6 +66,7 @@ async def get_routing_tool_skill_activity(
                 source_protocols=selected_protocols,
             ),
             mode=mode,
+            series_metric=series_metric,
             series_ids=tuple(series_id or ()),
         )
     return tool_skill_activity_response(activity)
@@ -78,7 +80,7 @@ async def get_routing_tool_skill_inventory(
     mode: Literal["tools", "skills"],
     source_scope: Annotated[str | None, Query(max_length=128)] = None,
     search: Annotated[str, Query(max_length=200)] = "",
-    sort_by: Literal["name", "uses", "latest"] = "uses",
+    sort_by: Literal["name", "uses", "file_reads", "latest"] = "uses",
     sort_direction: Literal["asc", "desc"] = "desc",
     limit: int = Query(
         default=TOOL_SKILL_INVENTORY_DEFAULT_LIMIT,

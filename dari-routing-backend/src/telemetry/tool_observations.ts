@@ -12,12 +12,15 @@ import { isProtocolToolCallId } from "../interaction/tool_identity";
 import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { assistantMessagePayload } from "../protocol/output/chat_completions";
 import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
-import { inputSkillObservations } from "./skill_observations";
+import {
+  inputSkillObservations,
+  outputSkillObservations,
+} from "./skill_observations";
 
 const MAX_TOOL_SKILL_EVENTS = 1000;
 
 export type ToolSkillEventReport = {
-  event_type: "tool_call" | "skill_use";
+  event_type: "tool_call" | "skill_use" | "skill_load";
   tool_call_id: string | null;
   exchange_context_hash: string | null;
   capability_id: string;
@@ -27,7 +30,8 @@ export type ToolSkillEventReport = {
     | "model_tool_call"
     | "skill_content_injection"
     | "skill_command_expansion"
-    | "skill_tool_activation";
+    | "skill_tool_activation"
+    | "skill_file_read";
   ordinal: number;
 };
 
@@ -57,13 +61,32 @@ export function toolSkillEvents(args: {
     ...args,
     limit: MAX_TOOL_SKILL_EVENTS - outputEvents.length,
   });
-  if (explicitSkills.length === 0 && outputEvents.length === 0) return [];
+  const outputCallIds = new Set(outputEvents.map(({ item }) => item.callId));
+  const automaticSkills = args.output === undefined
+    ? []
+    : outputSkillObservations({
+        request: args.request,
+        output: args.output,
+        limit: MAX_TOOL_SKILL_EVENTS,
+      }).filter(
+        (skill) =>
+          skill.toolCallId !== null
+          && outputCallIds.has(skill.toolCallId),
+      ).slice(
+        0,
+        MAX_TOOL_SKILL_EVENTS - outputEvents.length - explicitSkills.length,
+      );
+  if (
+    explicitSkills.length === 0
+    && automaticSkills.length === 0
+    && outputEvents.length === 0
+  ) return [];
 
   const exchangeContextHash = outputEvents.length === 0 || args.output === undefined
     ? null
     : outputExchangeContextHash(args.routerId, args.request, args.output);
   const reportedExplicitSkills = explicitSkills.map((skill, ordinal) => ({
-    event_type: "skill_use" as const,
+    event_type: skill.eventType,
     tool_call_id: skill.toolCallId,
     exchange_context_hash: null,
     capability_id: skill.capabilityId,
@@ -72,6 +95,17 @@ export function toolSkillEvents(args: {
     evidence_source: skill.evidenceSource,
     ordinal,
   }));
+  const reportedAutomaticSkills = automaticSkills.map((skill, ordinal) => ({
+    event_type: skill.eventType,
+    tool_call_id: skill.toolCallId,
+    exchange_context_hash: exchangeContextHash,
+    capability_id: skill.capabilityId,
+    observed_name: skill.observedName,
+    skill_version: null,
+    evidence_source: skill.evidenceSource,
+    ordinal: explicitSkills.length + ordinal,
+  }));
+  const skillCount = explicitSkills.length + automaticSkills.length;
   const reportedOutputEvents = outputEvents.map(({ item, ordinal }) => {
     const observedName = item.namespace
       ? `${item.namespace}.${item.name}`
@@ -84,10 +118,14 @@ export function toolSkillEvents(args: {
       observed_name: observedName,
       skill_version: null,
       evidence_source: "model_tool_call" as const,
-      ordinal: explicitSkills.length + ordinal,
+      ordinal: skillCount + ordinal,
     };
   });
-  return [...reportedExplicitSkills, ...reportedOutputEvents];
+  return [
+    ...reportedExplicitSkills,
+    ...reportedAutomaticSkills,
+    ...reportedOutputEvents,
+  ];
 }
 
 export function toolResultObservations(args: {

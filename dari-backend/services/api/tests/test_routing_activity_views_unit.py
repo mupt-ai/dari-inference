@@ -441,6 +441,7 @@ def _tool_skill_activity() -> RoutingToolSkillActivity:
                 uses=3,
             ),
         ),
+        aggregate_series=(),
         selected_series_ids=("mcp__repo__read_file",),
     )
 
@@ -757,6 +758,7 @@ async def test_tool_skill_activity_maps_filters_series_and_response() -> None:
     response = await tool_views.get_routing_tool_skill_activity(
         mode="tools",
         bucket_seconds=900,
+        series_metric="uses",
         query=_activity_query(),
         series_id=["mcp__repo__read_file"],
         session=object(),
@@ -773,11 +775,30 @@ async def test_tool_skill_activity_maps_filters_series_and_response() -> None:
     assert filters.api_key_ids == ("oak_123",)
     assert filters.user_ids == ("usr_123",)
     assert service.calls[0]["mode"] == "tools"
+    assert service.calls[0]["series_metric"] == "uses"
     assert service.calls[0]["series_ids"] == ("mcp__repo__read_file",)
     assert response.total_uses == 3
     assert response.items[0].top_identity is not None
     assert response.items[0].top_identity.name == "Ada"
     assert response.series[0].capability_id == "mcp__repo__read_file"
+
+
+@pytest.mark.asyncio
+async def test_skill_activity_forwards_combined_series_ranking() -> None:
+    service = FakeActivityService(result=_tool_skill_activity())
+    await tool_views.get_routing_tool_skill_activity(
+        mode="skills",
+        bucket_seconds=900,
+        series_metric="activity",
+        query=_activity_query(),
+        series_id=None,
+        session=object(),
+        org=_org_context(),
+        service=service,
+    )
+
+    assert service.calls[0]["mode"] == "skills"
+    assert service.calls[0]["series_metric"] == "activity"
 
 
 @pytest.mark.asyncio

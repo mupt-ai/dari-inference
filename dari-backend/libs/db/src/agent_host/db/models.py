@@ -1597,19 +1597,24 @@ class RoutingRequest(Base):
 
 
 class RoutingToolSkillEvent(Base):
-    """One named tool call or explicitly proven skill use within a request."""
+    """One named tool call, proven skill use, or observed skill load."""
 
     __tablename__ = "routing_tool_skill_events"
     __table_args__ = (
         CheckConstraint(
-            "event_type in ('tool_call', 'skill_use')",
+            "event_type in ('tool_call', 'skill_use', 'skill_load')",
             name="ck_routing_tool_skill_events_type_valid",
         ),
         CheckConstraint(
             "evidence_source in "
             "('model_tool_call', 'skill_content_injection', "
-            "'skill_command_expansion', 'skill_tool_activation')",
+            "'skill_command_expansion', 'skill_tool_activation', "
+            "'skill_file_read')",
             name="ck_routing_tool_skill_events_source_valid",
+        ),
+        CheckConstraint(
+            "(event_type = 'skill_load') = (evidence_source = 'skill_file_read')",
+            name="ck_routing_tool_skill_events_load_source_pair",
         ),
         CheckConstraint(
             "ordinal >= 0",

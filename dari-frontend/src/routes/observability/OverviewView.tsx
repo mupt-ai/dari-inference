@@ -18,7 +18,7 @@ import {
   formatUsd,
   savingsRate,
 } from "@/routes/observability/activityMetrics";
-import { activityFilterSearchParams } from "@/routes/observability/activityFilterState";
+import { peopleActivityApiKeyHref } from "./peopleKeysLinks";
 import {
   SortableTableHeader,
   type TableSort,
@@ -229,7 +229,7 @@ export function OverviewView({
                       <td className="px-4 py-2">
                         {row.api_key_id ? (
                           <Link
-                            to={peopleKeyHref(row.api_key_id, filters)}
+                            to={peopleActivityApiKeyHref(row.api_key_id, filters)}
                             className="block min-h-11 min-w-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                             aria-label={`Open People & Keys for ${row.label}`}
                           >
@@ -306,15 +306,6 @@ function apiKeySortValue(
 
 function formatTopKeySpend(value: string | null): string {
   return `$${Number(value ?? 0).toFixed(3)}`;
-}
-
-function peopleKeyHref(apiKeyId: string, filters: DashboardFilters): string {
-  const params = activityFilterSearchParams({
-    ...filters,
-    peopleOrKeys: [`key:${apiKeyId}`],
-  });
-  params.set("focus_key", apiKeyId);
-  return `/activity/people?${params}`;
 }
 
 function OverviewSkeleton() {

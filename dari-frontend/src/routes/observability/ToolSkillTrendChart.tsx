@@ -17,11 +17,16 @@ import type {
 } from "@/lib/routingToolSkills";
 import { cn } from "@/lib/utils";
 import { SearchableMultiSelect } from "@/routes/observability/SearchableMultiSelect";
-import { formatNumber } from "@/routes/observability/activityMetrics";
+import {
+  formatNumber,
+  formatSkillActivityCounts,
+} from "@/routes/observability/activityMetrics";
 import {
   buildTimeBuckets,
   chartTickInterval,
+  timeBucketIndex,
 } from "@/routes/observability/timeSeries";
+import { buildStackedSkillTrendRows } from "@/routes/observability/toolSkillTrendData";
 import type { TimeRange } from "@/routes/observability/types";
 
 const SERIES_COLORS = [
@@ -41,8 +46,26 @@ type TrendSeries = {
   id: string;
   key: string;
   name: string;
+  tooltipName?: string;
   color: string;
 };
+
+const STACKED_SKILL_SERIES: TrendSeries[] = [
+  {
+    id: "file_reads",
+    key: "skill_file_reads",
+    name: "Skill File Reads",
+    tooltipName: "File Reads",
+    color: "var(--chart-cyan)",
+  },
+  {
+    id: "uses",
+    key: "skill_uses",
+    name: "Skill Uses",
+    tooltipName: "Uses",
+    color: "var(--chart-amber)",
+  },
+];
 
 type TrendRow = {
   key: string;
@@ -51,31 +74,58 @@ type TrendRow = {
   [seriesKey: string]: string | number;
 };
 
+export type ToolSkillTrendMetric = "uses" | "file_reads";
+
 export function ToolSkillTrendChart({
   mode,
+  metric = "uses",
   points,
   items,
   selectedIds,
   timeRange,
   loading = false,
   compact = false,
+  stackSkillActivity = false,
   onSelectedIdsChange,
 }: {
   mode: RoutingToolSkillMode;
+  metric?: ToolSkillTrendMetric;
   points: RoutingToolSkillSeriesPoint[];
   items: RoutingToolSkillItem[];
   selectedIds: string[];
   timeRange: TimeRange;
   loading?: boolean;
   compact?: boolean;
+  stackSkillActivity?: boolean;
   onSelectedIdsChange?: (ids: string[]) => void;
 }) {
-  const { rows, series, totalUses } = useMemo(
-    () => buildTrend(points, items, selectedIds, timeRange),
-    [items, points, selectedIds, timeRange]
+  const showStackedSkillActivity = mode === "skills" && stackSkillActivity;
+  const { rows, series, totalOccurrences } = useMemo(
+    () => {
+      if (!showStackedSkillActivity) {
+        return buildTrend(points, items, selectedIds, timeRange, metric);
+      }
+      const stackedTrend = buildStackedSkillTrendRows(
+        points,
+        selectedIds,
+        timeRange,
+      );
+      return { ...stackedTrend, series: STACKED_SKILL_SERIES };
+    },
+    [items, metric, points, selectedIds, showStackedSkillActivity, timeRange],
   );
   const tickInterval = chartTickInterval(rows.length);
-  const noun = mode === "tools" ? "Tool Calls" : "Skill Uses";
+  const noun =
+    mode === "tools"
+      ? "Tool Calls"
+      : showStackedSkillActivity
+        ? "Skill Activity"
+        : metric === "uses"
+          ? "Skill Uses"
+          : "Skill File Reads";
+  const legendSeries = showStackedSkillActivity
+    ? [...series].reverse()
+    : series;
 
   if (loading) {
     return <Skeleton className={compact ? "h-52 w-full" : "h-72 w-full"} />;
@@ -86,7 +136,7 @@ export function ToolSkillTrendChart({
     onSelectedIdsChange(
       selectedIds.includes(id)
         ? selectedIds.filter((candidate) => candidate !== id)
-        : [...selectedIds, id].slice(0, 10)
+        : [...selectedIds, id].slice(0, 10),
     );
   };
 
@@ -95,7 +145,7 @@ export function ToolSkillTrendChart({
       <div
         className={cn(
           "relative min-w-0 select-none",
-          compact ? "h-52" : "h-64"
+          compact ? "h-52" : "h-64",
         )}
         role="img"
         aria-label={`${noun} over the selected date range`}
@@ -131,7 +181,12 @@ export function ToolSkillTrendChart({
             />
             <Tooltip
               cursor={{ stroke: "hsl(var(--muted-foreground) / 0.45)" }}
-              content={<TrendTooltip series={series} />}
+              content={
+                <TrendTooltip
+                  series={series}
+                  reverseSeriesOrder={showStackedSkillActivity}
+                />
+              }
             />
             {series.map((item) => (
               <Area
@@ -151,7 +206,7 @@ export function ToolSkillTrendChart({
             ))}
           </AreaChart>
         </ResponsiveContainer>
-        {totalUses === 0 ? (
+        {totalOccurrences === 0 ? (
           <div className="pointer-events-none absolute bottom-[30px] left-[42px] right-2 top-2 flex items-center justify-center px-2 text-center">
             <span className="max-w-full border border-border bg-card/90 px-3 py-2 text-xs text-muted-foreground">
               No {noun} in This Date Range
@@ -163,41 +218,63 @@ export function ToolSkillTrendChart({
       {onSelectedIdsChange ? (
         <div className="mt-3 flex flex-col gap-3 border-t border-border pt-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2 text-[10px] text-muted-foreground">
-            {series.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                aria-pressed="true"
-                onClick={() => toggleSeries(item.id)}
-                className="inline-flex min-w-0 items-center gap-1.5 px-0.5 py-0.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-              >
+            {(showStackedSkillActivity ? legendSeries : series).map((item) =>
+              showStackedSkillActivity ? (
                 <span
-                  className="inline-flex size-3 shrink-0 border p-[2px]"
-                  style={{ borderColor: item.color }}
-                  aria-hidden="true"
+                  key={item.id}
+                  className="inline-flex items-center gap-1.5"
                 >
                   <span
-                    className="block size-full"
+                    className="size-2 shrink-0"
                     style={{ backgroundColor: item.color }}
+                    aria-hidden="true"
                   />
+                  <span className="max-w-48 truncate" title={item.name}>
+                    {item.name}
+                  </span>
                 </span>
-                <span className="max-w-48 truncate" title={item.name}>
-                  {item.name}
-                </span>
-              </button>
-            ))}
-            {series.length === 0 ? <span>No Series Selected</span> : null}
+              ) : (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed="true"
+                  onClick={() => toggleSeries(item.id)}
+                  className="inline-flex min-w-0 items-center gap-1.5 px-0.5 py-0.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <span
+                    className="inline-flex size-3 shrink-0 border p-[2px]"
+                    style={{ borderColor: item.color }}
+                    aria-hidden="true"
+                  >
+                    <span
+                      className="block size-full"
+                      style={{ backgroundColor: item.color }}
+                    />
+                  </span>
+                  <span className="max-w-48 truncate" title={item.name}>
+                    {item.name}
+                  </span>
+                </button>
+              ),
+            )}
+            {!showStackedSkillActivity && series.length === 0 ? (
+              <span>No Series Selected</span>
+            ) : null}
           </div>
           <SearchableMultiSelect
             value={selectedIds}
             options={items.map((item) => ({
               value: item.capability_id,
               label: item.observed_name,
-              detail: `${formatNumber(item.uses)} ${mode === "tools" ? "Calls" : "Uses"}`,
+              detail: showStackedSkillActivity
+                ? formatSkillActivityCounts(item.uses, item.file_reads)
+                : `${formatNumber(
+                    metric === "uses" ? item.uses : item.file_reads,
+                  )} ${mode === "tools" ? "Calls" : metric === "uses" ? "Uses" : "File Reads"}`,
             }))}
             onChange={onSelectedIdsChange}
             title={`Choose ${mode === "tools" ? "Tool" : "Skill"} Series`}
-            description="Select up to 10 series to compare. The five most-used items are selected by default."
+            description={`Select up to 10 series to compare. The five ${mode === "tools" ? "most-used tools" : "most-active skills"} are selected by default.`}
             allLabel="All Series"
             countLabel="Series"
             ariaLabel={`Choose ${mode === "tools" ? "tool" : "skill"} chart series`}
@@ -205,9 +282,9 @@ export function ToolSkillTrendChart({
             maxSelections={10}
           />
         </div>
-      ) : !compact && series.length ? (
+      ) : (!compact || showStackedSkillActivity) && series.length ? (
         <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[10px] text-muted-foreground">
-          {series.map((item) => (
+          {legendSeries.map((item) => (
             <span key={item.id} className="inline-flex items-center gap-1.5">
               <span
                 className="size-2 shrink-0"
@@ -229,11 +306,12 @@ function buildTrend(
   points: RoutingToolSkillSeriesPoint[],
   items: RoutingToolSkillItem[],
   selectedIds: string[],
-  timeRange: TimeRange
-): { rows: TrendRow[]; series: TrendSeries[]; totalUses: number } {
+  timeRange: TimeRange,
+  metric: ToolSkillTrendMetric,
+): { rows: TrendRow[]; series: TrendSeries[]; totalOccurrences: number } {
   const buckets = buildTimeBuckets(timeRange, "activity");
   const names = new Map(
-    items.map((item) => [item.capability_id, item.observed_name])
+    items.map((item) => [item.capability_id, item.observed_name]),
   );
   for (const point of points) {
     if (!names.has(point.capability_id)) {
@@ -256,32 +334,23 @@ function buildTrend(
     for (const item of series) row[item.key] = 0;
     return row;
   });
-  const bucketMs = Math.max(
-    60_000,
-    buckets[0]?.endMs - buckets[0]?.startMs || 60_000
-  );
-  let totalUses = 0;
+  let totalOccurrences = 0;
   for (const point of points) {
     const definition = seriesById.get(point.capability_id);
-    if (!definition || rows.length === 0) continue;
-    const bucketIndex = Math.min(
-      rows.length - 1,
-      Math.max(
-        0,
-        Math.floor((Date.parse(point.bucket_start) - timeRange.startMs) / bucketMs)
-      )
-    );
+    const bucketIndex = timeBucketIndex(point.bucket_start, buckets);
+    if (!definition || bucketIndex === null) continue;
     rows[bucketIndex][definition.key] =
-      Number(rows[bucketIndex][definition.key] ?? 0) + point.uses;
-    totalUses += point.uses;
+      Number(rows[bucketIndex][definition.key] ?? 0) + point[metric];
+    totalOccurrences += point[metric];
   }
-  return { rows, series, totalUses };
+  return { rows, series, totalOccurrences };
 }
 
 function TrendTooltip({
   active,
   payload,
   series,
+  reverseSeriesOrder = false,
 }: {
   active?: boolean;
   payload?: Array<{
@@ -290,20 +359,26 @@ function TrendTooltip({
     value?: number | string;
   }>;
   series: TrendSeries[];
+  reverseSeriesOrder?: boolean;
 }) {
+  const seriesOrder = new Map(series.map((item, index) => [item.id, index]));
   const values = (payload ?? [])
     .map((item) => {
       const definition = series.find(
-        (candidate) => candidate.key === String(item.dataKey ?? "")
+        (candidate) => candidate.key === String(item.dataKey ?? ""),
       );
       return definition
         ? { ...definition, value: Number(item.value ?? 0) }
         : null;
     })
     .filter((item): item is TrendSeries & { value: number } =>
-      Boolean(item && item.value > 0)
+      Boolean(item && item.value > 0),
     )
-    .sort((left, right) => right.value - left.value);
+    .sort((left, right) =>
+      reverseSeriesOrder
+        ? (seriesOrder.get(right.id) ?? 0) - (seriesOrder.get(left.id) ?? 0)
+        : right.value - left.value,
+    );
   if (!active || values.length === 0) return null;
 
   return (
@@ -321,7 +396,7 @@ function TrendTooltip({
                 aria-hidden="true"
               />
               <span className="max-w-48 truncate text-muted-foreground">
-                {item.name}
+                {item.tooltipName ?? item.name}
               </span>
             </span>
             <span className="shrink-0 tabular-nums text-foreground">

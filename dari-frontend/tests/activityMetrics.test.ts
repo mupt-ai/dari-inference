@@ -1,6 +1,16 @@
 import { expect, test } from "bun:test";
 
-import { savingsRate } from "../src/routes/observability/activityMetrics";
+import {
+  formatSkillActivityCounts,
+  savingsRate,
+} from "../src/routes/observability/activityMetrics";
+
+test("formatSkillActivityCounts preserves both counts and can omit zeros", () => {
+  expect(formatSkillActivityCounts(1, 2)).toBe("1 Use · 2 File Reads");
+  expect(formatSkillActivityCounts(0, 1, true)).toBe("1 File Read");
+  expect(formatSkillActivityCounts(2, 0, true)).toBe("2 Uses");
+  expect(formatSkillActivityCounts(0, 0, true)).toBe("0 Uses · 0 File Reads");
+});
 
 test("savingsRate divides savings by the counterfactual total", () => {
   // Spent $25 while the most-expensive replay would have cost $100.

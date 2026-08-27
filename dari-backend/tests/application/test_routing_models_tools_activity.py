@@ -1104,6 +1104,7 @@ async def test_tool_activity_aggregates_live_events_across_protocols(
     assert read.top_identity.id == f"person:{activity_env.user_id}"
     assert read.top_identity.uses == 2
     assert sum(point.uses for point in activity.series) == 4
+    assert activity.aggregate_series == ()
 
     inventory_filters = RoutingActivityModelsFilters(
         start=start,
@@ -1309,6 +1310,14 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
                 api_key_id=activity_env.assigned_key_id,
                 attributed_user_id=activity_env.user_id,
             ),
+            make_request(
+                activity_env,
+                suffix="skill-read",
+                received_at=start + timedelta(minutes=55),
+                source_protocol="openai_chat",
+                api_key_id=activity_env.assigned_key_id,
+                attributed_user_id=activity_env.user_id,
+            ),
         ]
     )
     await activity_env.session.flush()
@@ -1343,6 +1352,15 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
                 observed_name="implementation-journal",
                 evidence_source="skill_command_expansion",
             ),
+            make_tool_skill_event(
+                suffix="skill-read",
+                request_suffix="skill-read",
+                ordinal=0,
+                event_type="skill_load",
+                capability_id="unattributed:name:implementation-journal",
+                observed_name="implementation-journal",
+                evidence_source="skill_file_read",
+            ),
         ]
     )
     await activity_env.session.commit()
@@ -1361,11 +1379,18 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
         mode="skills",
     )
     assert activity.total_uses == 3
+    assert activity.total_file_reads == 1
     assert activity.total_items == 1
     assert activity.items[0].capability_id == "implementation-journal"
     assert activity.items[0].observed_name == "implementation-journal"
+    assert activity.items[0].file_reads == 1
     assert activity.items[0].top_identity is not None
     assert activity.items[0].top_identity.uses == 3
+    assert activity.items[0].top_identity.file_reads == 1
+    assert [(point.uses, point.file_reads) for point in activity.series] == [
+        (1, 0),
+        (2, 1),
+    ]
 
     detail = await activity_env.service.tool_skill_detail(
         activity_env.session,
@@ -1377,15 +1402,22 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
     )
     assert detail is not None
     assert detail.identities[0].uses == 3
-    assert {(version.version, version.uses) for version in detail.versions} == {
-        (None, 1),
-        ("sha256:one", 1),
-        ("sha256:two", 1),
+    assert detail.identities[0].file_reads == 1
+    assert {
+        (version.version, version.uses, version.file_reads)
+        for version in detail.versions
+    } == {
+        (None, 1, 1),
+        ("sha256:one", 1, 0),
+        ("sha256:two", 1, 0),
     }
-    assert {(source.source, source.uses) for source in detail.sources} == {
-        ("skill_content_injection", 1),
-        ("skill_command_expansion", 1),
-        ("skill_tool_activation", 1),
+    assert {
+        (source.source, source.uses, source.file_reads) for source in detail.sources
+    } == {
+        ("skill_content_injection", 1, 0),
+        ("skill_command_expansion", 1, 0),
+        ("skill_tool_activation", 1, 0),
+        ("skill_file_read", 0, 1),
     }
     assert {
         (
@@ -1393,6 +1425,7 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
             origin.source_protocol,
             origin.evidence_source,
             origin.uses,
+            origin.file_reads,
         )
         for origin in detail.origins
     } == {
@@ -1401,17 +1434,27 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
             "openai_responses",
             "skill_content_injection",
             1,
+            0,
         ),
         (
             "claude:name:implementation-journal",
             "anthropic_messages",
             "skill_tool_activation",
             1,
+            0,
         ),
         (
             "unattributed:name:implementation-journal",
             "openai_chat",
             "skill_command_expansion",
+            1,
+            0,
+        ),
+        (
+            "unattributed:name:implementation-journal",
+            "openai_chat",
+            "skill_file_read",
+            0,
             1,
         ),
     }
@@ -1430,6 +1473,7 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
         mode="skills",
     )
     assert responses_only.total_uses == 1
+    assert responses_only.total_file_reads == 0
     assert [(item.capability_id, item.uses) for item in responses_only.items] == [
         ("implementation-journal", 1)
     ]
@@ -1465,3 +1509,128 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
             1,
         )
     ]
+
+
+@pytest.mark.asyncio
+async def test_skill_series_defaults_follow_the_selected_metric(
+    activity_env: ActivityEnv,
+) -> None:
+    start = datetime(2026, 7, 22, tzinfo=UTC)
+    request_suffix = "skill-series-metric"
+    activity_env.session.add(
+        make_request(
+            activity_env,
+            suffix=request_suffix,
+            received_at=start,
+            api_key_id=activity_env.assigned_key_id,
+            attributed_user_id=activity_env.user_id,
+        )
+    )
+    await activity_env.session.flush()
+    activity_env.session.add_all(
+        [
+            make_tool_skill_event(
+                suffix=f"skill-use-{index}",
+                request_suffix=request_suffix,
+                ordinal=index,
+                event_type="skill_use",
+                capability_id=f"unattributed:name:frequent-skill-{index}",
+                observed_name=f"frequent-skill-{index}",
+                evidence_source="skill_command_expansion",
+            )
+            for index in range(6)
+        ]
+        + [
+            make_tool_skill_event(
+                suffix="skill-read-only",
+                request_suffix=request_suffix,
+                ordinal=6,
+                event_type="skill_load",
+                capability_id="unattributed:name:read-only-skill",
+                observed_name="read-only-skill",
+                evidence_source="skill_file_read",
+            ),
+            make_tool_skill_event(
+                suffix="skill-read-only-again",
+                request_suffix=request_suffix,
+                ordinal=7,
+                event_type="skill_load",
+                capability_id="unattributed:name:read-only-skill",
+                observed_name="read-only-skill",
+                evidence_source="skill_file_read",
+            ),
+        ]
+    )
+    await activity_env.session.commit()
+
+    filters = RoutingActivityFilters(
+        start=start,
+        end=start + timedelta(hours=1),
+        bucket_seconds=900,
+        source_protocols=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+    )
+    uses_activity = await activity_env.service.tool_skills(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=filters,
+        mode="skills",
+    )
+    assert len(uses_activity.selected_series_ids) == 5
+    assert "read-only-skill" not in uses_activity.selected_series_ids
+
+    combined_activity = await activity_env.service.tool_skills(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=filters,
+        mode="skills",
+        series_metric="activity",
+    )
+    assert combined_activity.items[0].capability_id == "read-only-skill"
+    assert combined_activity.selected_series_ids[0] == "read-only-skill"
+    assert sum(point.file_reads for point in combined_activity.series) == 2
+    assert sum(point.uses for point in combined_activity.aggregate_series) == 6
+    assert sum(point.file_reads for point in combined_activity.aggregate_series) == 2
+
+    reads_activity = await activity_env.service.tool_skills(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=filters,
+        mode="skills",
+        series_metric="file_reads",
+    )
+    assert reads_activity.items[0].capability_id == "read-only-skill"
+    assert reads_activity.selected_series_ids[0] == "read-only-skill"
+    assert sum(point.file_reads for point in reads_activity.series) == 2
+
+    explicitly_selected = await activity_env.service.tool_skills(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=filters,
+        mode="skills",
+        series_metric="file_reads",
+        series_ids=("frequent-skill-5",),
+    )
+    assert explicitly_selected.selected_series_ids == ("frequent-skill-5",)
+    assert sum(point.uses for point in explicitly_selected.aggregate_series) == 6
+    assert sum(point.file_reads for point in explicitly_selected.aggregate_series) == 2
+
+    inventory = await activity_env.service.tool_skill_inventory(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityModelsFilters(
+            start=start,
+            end=start + timedelta(hours=1),
+            source_protocols=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+        ),
+        mode="skills",
+        query=RoutingToolSkillInventoryQuery(
+            sort_by="file_reads",
+            sort_direction="desc",
+        ),
+    )
+    assert inventory.items[0].capability_id == "read-only-skill"

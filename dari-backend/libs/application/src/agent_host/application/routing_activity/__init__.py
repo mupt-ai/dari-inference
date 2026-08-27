@@ -63,6 +63,7 @@ from .service import RoutingActivityService
 from .tool_skill_types import (
     TOOL_SKILL_INVENTORY_DEFAULT_LIMIT,
     TOOL_SKILL_INVENTORY_MAX_LIMIT,
+    RoutingToolSkillAggregateSeriesPoint,
     RoutingToolSkillActivity,
     RoutingToolSkillDetail,
     RoutingToolSkillIdentity,
@@ -129,6 +130,7 @@ __all__ = [
     "RoutingConversationStep",
     "RoutingConversationSummary",
     "RoutingToolSkillActivity",
+    "RoutingToolSkillAggregateSeriesPoint",
     "RoutingToolSkillDetail",
     "RoutingToolSkillIdentity",
     "RoutingToolSkillIdentityApiKey",
