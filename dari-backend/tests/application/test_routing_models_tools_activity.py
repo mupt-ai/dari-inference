@@ -1104,7 +1104,8 @@ async def test_tool_activity_aggregates_live_events_across_protocols(
     assert read.top_identity.id == f"person:{activity_env.user_id}"
     assert read.top_identity.uses == 2
     assert sum(point.uses for point in activity.series) == 4
-    assert activity.aggregate_series == ()
+    assert sum(point.uses for point in activity.aggregate_series) == 4
+    assert sum(point.file_reads for point in activity.aggregate_series) == 0
 
     inventory_filters = RoutingActivityModelsFilters(
         start=start,
@@ -1576,7 +1577,7 @@ async def test_skill_series_defaults_follow_the_selected_metric(
         filters=filters,
         mode="skills",
     )
-    assert len(uses_activity.selected_series_ids) == 5
+    assert len(uses_activity.selected_series_ids) == 6
     assert "read-only-skill" not in uses_activity.selected_series_ids
 
     combined_activity = await activity_env.service.tool_skills(
@@ -1589,6 +1590,7 @@ async def test_skill_series_defaults_follow_the_selected_metric(
     )
     assert combined_activity.items[0].capability_id == "read-only-skill"
     assert combined_activity.selected_series_ids[0] == "read-only-skill"
+    assert len(combined_activity.selected_series_ids) == 7
     assert sum(point.file_reads for point in combined_activity.series) == 2
     assert sum(point.uses for point in combined_activity.aggregate_series) == 6
     assert sum(point.file_reads for point in combined_activity.aggregate_series) == 2
@@ -1603,6 +1605,7 @@ async def test_skill_series_defaults_follow_the_selected_metric(
     )
     assert reads_activity.items[0].capability_id == "read-only-skill"
     assert reads_activity.selected_series_ids[0] == "read-only-skill"
+    assert len(reads_activity.selected_series_ids) == 5
     assert sum(point.file_reads for point in reads_activity.series) == 2
 
     explicitly_selected = await activity_env.service.tool_skills(
@@ -1634,3 +1637,54 @@ async def test_skill_series_defaults_follow_the_selected_metric(
         ),
     )
     assert inventory.items[0].capability_id == "read-only-skill"
+
+
+@pytest.mark.asyncio
+async def test_skill_series_default_selection_caps_at_ten(
+    activity_env: ActivityEnv,
+) -> None:
+    start = datetime(2026, 7, 22, tzinfo=UTC)
+    request_suffix = "skill-series-cap"
+    activity_env.session.add(
+        make_request(
+            activity_env,
+            suffix=request_suffix,
+            received_at=start,
+            api_key_id=activity_env.assigned_key_id,
+            attributed_user_id=activity_env.user_id,
+        )
+    )
+    await activity_env.session.flush()
+    activity_env.session.add_all(
+        [
+            make_tool_skill_event(
+                suffix=f"skill-cap-{index}",
+                request_suffix=request_suffix,
+                ordinal=index,
+                event_type="skill_use",
+                capability_id=f"unattributed:name:skill-cap-{index}",
+                observed_name=f"skill-cap-{index}",
+                evidence_source="skill_command_expansion",
+            )
+            for index in range(12)
+        ]
+    )
+    await activity_env.session.commit()
+
+    activity = await activity_env.service.tool_skills(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityFilters(
+            start=start,
+            end=start + timedelta(hours=1),
+            bucket_seconds=900,
+            source_protocols=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+        ),
+        mode="skills",
+        series_metric="activity",
+    )
+
+    assert activity.total_uses == 12
+    assert len(activity.selected_series_ids) == 10
+    assert sum(point.uses for point in activity.series) == 10

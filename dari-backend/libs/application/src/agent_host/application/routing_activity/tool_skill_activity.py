@@ -30,8 +30,10 @@ from .tool_skill_identities import (
     tool_skill_top_identity,
 )
 from .tool_skill_types import (
+    DEFAULT_SERIES_COVERAGE_PERCENT,
     DEFAULT_SERIES_COUNT,
     MAX_ACTIVITY_ITEMS,
+    MAX_SELECTED_SERIES,
     RoutingToolSkillActivity,
     RoutingToolSkillAggregateSeriesPoint,
     RoutingToolSkillDetail,
@@ -97,7 +99,12 @@ async def load_tool_skill_activity(
             capability_id for capability_id in series_ids if capability_id in known_ids
         )
         if series_ids
-        else tuple(item.capability_id for item in items[:DEFAULT_SERIES_COUNT])
+        else _default_series_ids(
+            items,
+            total_uses=total_uses,
+            total_file_reads=total_file_reads,
+            series_metric=series_metric,
+        )
     )
     names = {item.capability_id: item.observed_name for item in items}
     series = await _load_series(
@@ -109,16 +116,12 @@ async def load_tool_skill_activity(
         capability_ids=selected_ids,
         names=names,
     )
-    aggregate_series = (
-        await _load_aggregate_series(
-            session,
-            start=start,
-            bucket_seconds=bucket_seconds,
-            criteria=criteria,
-            mode=mode,
-        )
-        if mode == "skills"
-        else ()
+    aggregate_series = await _load_aggregate_series(
+        session,
+        start=start,
+        bucket_seconds=bucket_seconds,
+        criteria=criteria,
+        mode=mode,
     )
     return RoutingToolSkillActivity(
         start=start,
@@ -134,6 +137,44 @@ async def load_tool_skill_activity(
         aggregate_series=aggregate_series,
         selected_series_ids=selected_ids,
     )
+
+
+def _default_series_ids(
+    items: tuple[RoutingToolSkillItem, ...],
+    *,
+    total_uses: int,
+    total_file_reads: int,
+    series_metric: ToolSkillSeriesMetric,
+) -> tuple[str, ...]:
+    if series_metric == "uses":
+        total = total_uses
+    elif series_metric == "file_reads":
+        total = total_file_reads
+    else:
+        total = total_uses + total_file_reads
+
+    selected: list[str] = []
+    covered = 0
+    minimum_count = min(DEFAULT_SERIES_COUNT, len(items))
+    for item in items[:MAX_SELECTED_SERIES]:
+        selected.append(item.capability_id)
+        covered += _series_metric_value(item, series_metric)
+        if len(selected) < minimum_count:
+            continue
+        if covered * 100 >= total * DEFAULT_SERIES_COVERAGE_PERCENT:
+            break
+    return tuple(selected)
+
+
+def _series_metric_value(
+    item: RoutingToolSkillItem,
+    series_metric: ToolSkillSeriesMetric,
+) -> int:
+    if series_metric == "uses":
+        return item.uses
+    if series_metric == "file_reads":
+        return item.file_reads
+    return item.uses + item.file_reads
 
 
 async def load_tool_skill_detail(

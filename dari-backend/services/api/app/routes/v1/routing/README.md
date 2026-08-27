@@ -393,11 +393,11 @@ The list endpoint returns:
   catalog-matched skill-file reads reported separately;
 - request-time person/shared-key attribution inherited through the parent
   `routing_requests` row;
-- nonzero time-series buckets for the five highest-use items by default, the
-  five highest-read skills when `series_metric=file_reads`, the five skills
-  with the most combined use and file-read events when
-  `series_metric=activity`, or up to ten explicitly selected `series_id`
-  values; and
+- nonzero time-series buckets for at least the five highest-ranked items by
+  default, adding items until they cover 90% of the selected metric or ten
+  items are represented; ranking uses uses, file reads, or their combined
+  activity according to `series_metric`. Callers may instead provide up to ten
+  explicit `series_id` values; and
 - an `aggregate_series` for Skills containing all filtered skill uses and file
   reads, independent of the sparse comparison series above.
 - the same organization/time/dimension filter options used by Activity.

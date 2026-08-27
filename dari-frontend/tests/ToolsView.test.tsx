@@ -108,7 +108,7 @@ test("keeps the inventory visible when activity metrics fail", async () => {
     SkillActivityComparisonChart: () => <div>Skill Trend</div>,
   }));
   mock.module("@/routes/observability/toolSkillTrendData", () => ({
-    ALL_SKILLS_SERIES_ID: "$all",
+    ALL_TOOL_SKILL_SERIES_ID: "$all",
   }));
   mock.module("@/routes/observability/timeSeries", () => ({
     activityBucketSeconds: () => 60,
