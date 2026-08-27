@@ -142,6 +142,15 @@ resource "google_cloud_run_v2_service" "routing" {
       }
 
       dynamic "env" {
+        for_each = var.routing_grpo_policy_timeout_ms == "" ? [] : [var.routing_grpo_policy_timeout_ms]
+
+        content {
+          name  = "DARI_ROUTING_GRPO_POLICY_TIMEOUT_MS"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
         for_each = local.routing_grpo_policy_uses_token ? [var.manage_runtime_secret_versions && local.routing_grpo_policy_token_configured ? google_secret_manager_secret_version.routing_grpo_policy_token[0].version : "latest"] : []
 
         content {

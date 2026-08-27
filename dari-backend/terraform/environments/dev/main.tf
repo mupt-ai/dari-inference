@@ -39,6 +39,7 @@ module "agent_host_stack" {
   routing_cloud_run_min_instances    = var.routing_cloud_run_min_instances
   routing_grpo_policy_endpoint       = var.routing_grpo_policy_endpoint
   routing_grpo_policy_model          = var.routing_grpo_policy_model
+  routing_grpo_policy_timeout_ms     = var.routing_grpo_policy_timeout_ms
   routing_grpo_policy_token          = var.routing_grpo_policy_token
   db_availability_type               = "ZONAL"
   db_backup_enabled                  = true
