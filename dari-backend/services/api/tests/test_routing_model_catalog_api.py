@@ -94,8 +94,8 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
     )
     assert catalog_models["zai-org/GLM-5.2"]["default_thinking_level"] == "max"
     assert catalog_models["zai-org/GLM-5.2"]["default_provider"] == "fireworks"
-    assert catalog_models["zai-org/GLM-5.3-Flash"]["default_provider"] == "openrouter"
-    assert catalog_models["zai-org/GLM-5.3-Flash"]["supports_managed_key"] is False
+    assert catalog_models["zai-org/GLM-5.3-Flash"]["default_provider"] == "fireworks"
+    assert catalog_models["zai-org/GLM-5.3-Flash"]["supports_managed_key"] is True
     assert catalog_models["meta/muse-spark-1.2"] == {
         "id": "meta/muse-spark-1.2",
         "provider": "meta",

@@ -57,9 +57,9 @@ def test_default_router_model_catalog_has_context_windows() -> None:
     glm_flash = next(
         entry for entry in entries if entry.id == "zai-org/GLM-5.3-Flash"
     )
-    assert glm_flash.provider == "openrouter"
-    assert glm_flash.native_model_id == "z-ai/glm-5.3-flash"
-    assert glm_flash.max_output_tokens == 131_072
+    assert glm_flash.provider == "fireworks"
+    assert glm_flash.native_model_id == "accounts/fireworks/models/glm-5p3-flash"
+    assert glm_flash.max_output_tokens is None
     assert glm_flash.supported_thinking_levels == ("low", "high", "max")
     assert glm_flash.default_thinking_level == "max"
     assert glm_flash.thinking_level_aliases == {
@@ -73,11 +73,11 @@ def test_default_router_model_catalog_has_context_windows() -> None:
         "high": 85,
         "max": 270,
     }
-    assert glm_flash.supports_managed_key is False
+    assert glm_flash.supports_managed_key is True
     assert glm_flash.cost is not None
-    assert glm_flash.cost.input == 0.075
-    assert glm_flash.cost.output == 0.25
-    assert glm_flash.cost.cached_input == 0.015
+    assert glm_flash.cost.input == 0.5
+    assert glm_flash.cost.output == 1.5
+    assert glm_flash.cost.cached_input == 0.05
     assert glm_flash.cost.cache_write == 0.0
 
 

@@ -114,7 +114,7 @@
     {
       "id": "zai-org/GLM-5.3-Flash",
       "display_name": "GLM 5.3 Flash",
-      "default_provider": "openrouter",
+      "default_provider": "fireworks",
       "average_output_tokens": {
         "low": 64,
         "high": 85,
