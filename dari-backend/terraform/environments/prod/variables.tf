@@ -96,6 +96,12 @@ variable "routing_cloud_run_min_instances" {
   default     = 1
 }
 
+variable "routing_memory_limit" {
+  description = "Memory limit for each Dari routing Cloud Run instance in prod."
+  type        = string
+  default     = "1Gi"
+}
+
 variable "routing_cloud_run_max_instances" {
   description = "Maximum Dari routing Cloud Run instances in prod."
   type        = number

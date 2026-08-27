@@ -393,7 +393,132 @@ test("omitted fallback setting keeps fallback enabled", async () => {
   ]);
 });
 
-test("retries primary failures regardless of their error details before fallback", async () => {
+test("prompt policy rejections skip identical retries and use the fallback", async () => {
+  testState.providerSoftErrorMessageOnceByModel["openai/gpt-4.1-mini"] =
+    "Codex error: Invalid prompt: your prompt was flagged as potentially violating our usage policy.";
+  selectOpenAI();
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: fallbackRouter({ primary_retries: 2 }),
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "continue the coding session" }],
+  });
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe(
+    "anthropic/claude-sonnet-4-6",
+  );
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    "openai/gpt-5.6-luna",
+    "openai/gpt-4.1-mini",
+    "anthropic/claude-sonnet-4-6",
+  ]);
+});
+
+test("stream metadata before a prompt policy rejection still falls back", async () => {
+  testState.streamEvents = (model) => ({
+    async *[Symbol.asyncIterator]() {
+      if (model === "openai/gpt-4.1-mini") {
+        yield {
+          type: "provider_event",
+          event: { type: "response.created", response: { id: "resp_rejected" } },
+        };
+        yield {
+          type: "error",
+          error: {
+            stopReason: "error",
+            errorMessage:
+              "Codex error: Invalid prompt: your prompt was flagged as potentially violating our usage policy.",
+            content: [],
+          },
+        };
+        return;
+      }
+      yield { type: "text_delta", contentIndex: 0, delta: "fallback worked" };
+      yield {
+        type: "done",
+        message: { stopReason: "stop", usage: { input: 4, output: 2, totalTokens: 6 } },
+      };
+    },
+  });
+  selectOpenAI();
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: fallbackRouter({ primary_retries: 2 }),
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "continue the coding session" }],
+    stream: true,
+  });
+  const body = await response.text();
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe(
+    "anthropic/claude-sonnet-4-6",
+  );
+  expect(body).toContain("fallback worked");
+  expect(body).not.toContain("Invalid prompt");
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    "openai/gpt-5.6-luna",
+    "openai/gpt-4.1-mini",
+    "anthropic/claude-sonnet-4-6",
+  ]);
+});
+
+test("server-tool execution commits the stream before a later failure", async () => {
+  testState.streamEvents = (model) => ({
+    async *[Symbol.asyncIterator]() {
+      if (model === "anthropic/claude-sonnet-4-6") {
+        yield {
+          type: "server_tool_call_start",
+          contentIndex: 0,
+          serverToolCall: {
+            id: "srvtool_1",
+            name: "tool_search_tool",
+            arguments: { query: "read" },
+          },
+        };
+        yield {
+          type: "error",
+          error: {
+            stopReason: "error",
+            errorMessage: "provider failed after server tool execution",
+            content: [],
+          },
+        };
+        return;
+      }
+      yield { type: "text_delta", contentIndex: 0, delta: "must not run" };
+      yield { type: "done", message: { stopReason: "stop", content: [] } };
+    },
+  });
+  selectAnthropic();
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: fallbackRouter({ primary_retries: 0 }),
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "continue the coding session" }],
+    stream: true,
+  });
+  const body = await response.text();
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe(
+    "anthropic/claude-sonnet-4-6",
+  );
+  expect(body).toContain("provider failed after server tool execution");
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    "openai/gpt-5.6-luna",
+    "anthropic/claude-sonnet-4-6",
+  ]);
+});
+
+test("retries ordinary primary failures before fallback", async () => {
   selectOpenAI();
   globalThis.fetch = routerFetchMock({
     resolveResponse: fallbackRouter({
@@ -1520,6 +1645,22 @@ test("raw internal tokens do not impersonate agent organizations", async () => {
   expect(testState.providerCalls).toHaveLength(0);
   expect(testState.usageCalls).toHaveLength(0);
 });
+
+function selectAnthropic(): void {
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "anthropic/claude-sonnet-4-6",
+          reasoning_effort: "medium",
+          reason: "best fit",
+        }),
+      },
+    ],
+  };
+}
 
 function selectOpenAI(): void {
   testState.selectorResponse = {

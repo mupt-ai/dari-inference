@@ -10,6 +10,7 @@ import {
   providerFailure,
   providerFailureFromCaught,
   providerFailureFromEvent,
+  providerFailureMessage,
   type ProviderStreamOutcome,
 } from "../../runtime/provider_stream_outcome";
 
@@ -138,7 +139,7 @@ export function chatCompletionsSseStream(args: {
             if (!isRecord(event.message)) throw new Error("Provider stream ended without a terminal message.");
             if (isProviderFailureMessage(event.message)) {
               terminalOutcome = { status: "provider_error", message: event.message };
-              send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
+              send(errorChunk({ completion, created, model: args.model, message: providerFailureMessage(event.message) }));
             } else {
               const output = piMessageToInteractionOutput(event.message, args.source, args.request);
               terminalOutcome = { status: "completed", message: event.message, output };
@@ -191,20 +192,20 @@ export function chatCompletionsSseStream(args: {
           } else if (type === "error") {
             const message = providerFailureFromEvent(event);
             terminalOutcome = { status: "provider_error", message };
-            send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
+            send(errorChunk({ completion, created, model: args.model, message: providerFailureMessage(message) }));
             break;
           }
         }
         if (!terminalOutcome && !cancelled) {
           const message = providerFailure("Provider stream ended without a terminal event.");
           terminalOutcome = { status: "provider_error", message };
-          send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
+          send(errorChunk({ completion, created, model: args.model, message: providerFailureMessage(message) }));
         }
       } catch (error) {
         if (!cancelled) {
           const message = providerFailureFromCaught(error);
           terminalOutcome = { status: "provider_error", message };
-          send(errorChunk({ completion, created, model: args.model, message: "Provider request failed." }));
+          send(errorChunk({ completion, created, model: args.model, message: providerFailureMessage(message) }));
         }
       } finally {
         const outcome = terminalOutcome ?? { status: "aborted", message: null };

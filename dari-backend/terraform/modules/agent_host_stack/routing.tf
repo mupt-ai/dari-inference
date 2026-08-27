@@ -58,6 +58,12 @@ resource "google_cloud_run_v2_service" "routing" {
     containers {
       image = var.routing_cloud_run_image
 
+      resources {
+        limits = {
+          memory = var.routing_memory_limit
+        }
+      }
+
       env {
         name  = "DARI_ENV"
         value = var.environment

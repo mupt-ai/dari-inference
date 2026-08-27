@@ -1,6 +1,17 @@
 import { expect, test } from "bun:test";
 
-import { providerFailureFromCaught } from "./provider_stream_outcome";
+import {
+  providerFailureFromCaught,
+  providerFailureMessage,
+} from "./provider_stream_outcome";
+
+test("scrubs provider failure details before exposing them", () => {
+  expect(
+    providerFailureMessage({
+      errorMessage: "503 provider overloaded with sk-streamsecret9876",
+    }),
+  ).toBe("503 provider overloaded with sk-…");
+});
 
 test("preserves structured provider failure details for reporting", () => {
   expect(

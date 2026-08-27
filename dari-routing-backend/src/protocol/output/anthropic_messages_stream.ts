@@ -6,6 +6,7 @@ import {
   providerFailure,
   providerFailureFromCaught,
   providerFailureFromEvent,
+  providerFailureMessage,
   type ProviderStreamOutcome,
 } from "../../runtime/provider_stream_outcome";
 import {
@@ -211,7 +212,7 @@ export function anthropicMessagesSseStream(args: {
             if (!isRecord(event.message)) throw new Error("Provider stream ended without a terminal message.");
             if (isProviderFailureMessage(event.message)) {
               terminalOutcome = { status: "provider_error", message: event.message };
-              sendProviderError(send);
+              sendProviderError(send, event.message);
             } else {
               const output = piMessageToInteractionOutput(event.message, args.source, args.request);
               terminalOutcome = { status: "completed", message: event.message, output };
@@ -223,19 +224,22 @@ export function anthropicMessagesSseStream(args: {
             }
             break;
           } else if (type === "error") {
-            terminalOutcome = { status: "provider_error", message: providerFailureFromEvent(event) };
-            sendProviderError(send);
+            const message = providerFailureFromEvent(event);
+            terminalOutcome = { status: "provider_error", message };
+            sendProviderError(send, message);
             break;
           }
         }
         if (!terminalOutcome && !cancelled) {
-          terminalOutcome = { status: "provider_error", message: providerFailure("Provider stream ended without a terminal event.") };
-          sendProviderError(send);
+          const message = providerFailure("Provider stream ended without a terminal event.");
+          terminalOutcome = { status: "provider_error", message };
+          sendProviderError(send, message);
         }
       } catch (error) {
         if (!cancelled) {
-          terminalOutcome = { status: "provider_error", message: providerFailureFromCaught(error) };
-          sendProviderError(send);
+          const message = providerFailureFromCaught(error);
+          terminalOutcome = { status: "provider_error", message };
+          sendProviderError(send, message);
         }
       } finally {
         const outcome = terminalOutcome ?? { status: "aborted", message: null };
@@ -285,11 +289,12 @@ function stringValue(value: unknown): string | undefined {
 }
 
 function sendProviderError(
-  send: (event: string, payload: Record<string, unknown>) => void
+  send: (event: string, payload: Record<string, unknown>) => void,
+  message: Record<string, unknown>
 ): void {
   send("error", {
     type: "error",
-    error: { type: "api_error", message: "Provider request failed." },
+    error: { type: "api_error", message: providerFailureMessage(message) },
   });
 }
 import { isRecord, type RoutingDecision } from "@mupt-ai/dari-router/policy-engine";

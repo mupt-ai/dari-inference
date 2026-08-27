@@ -35,6 +35,7 @@ module "agent_host_stack" {
   routing_cloud_run_image                   = var.routing_cloud_run_image
   routing_cloud_run_max_instances           = var.routing_cloud_run_max_instances
   routing_cloud_run_min_instances           = var.routing_cloud_run_min_instances
+  routing_memory_limit                      = var.routing_memory_limit
   routing_grpo_policy_endpoint              = var.routing_grpo_policy_endpoint
   routing_grpo_policy_model                 = var.routing_grpo_policy_model
   routing_grpo_policy_timeout_ms            = var.routing_grpo_policy_timeout_ms

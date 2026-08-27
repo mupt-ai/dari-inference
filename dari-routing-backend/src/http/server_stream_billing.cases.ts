@@ -195,7 +195,7 @@ test("provider errors mid-stream report provider_error", async () => {
         type: "error",
         error: {
           stopReason: "error",
-          errorMessage: "model rejected sk-streamsecret9876",
+          errorMessage: "503 provider overloaded sk-streamsecret9876",
           usage: { input: 3, output: 0, totalTokens: 3 },
           content: [],
         },
@@ -204,9 +204,11 @@ test("provider errors mid-stream report provider_error", async () => {
 
   const response = await postChat({ model: "dari/routing", stream: true, messages: [{ role: "user", content: "hello" }] });
   expect(response.status).toBe(200);
-  await response.text();
+  const text = await response.text();
   await Bun.sleep(0);
 
+  expect(text).toContain("503 provider overloaded sk-…");
+  expect(text).not.toContain("sk-streamsecret");
   expect(testState.ingestPayloads).toHaveLength(1);
   const ingest = testState.ingestPayloads[0];
   expect(ingest.status).toBe("provider_error");

@@ -42,10 +42,11 @@ export const testState: {
   streamGapMsByModel: Record<string, number>;
   providerThrowOnceByModel: Record<string, Error>;
   providerSoftErrorOnceByModel: Set<string>;
+  providerSoftErrorMessageOnceByModel: Record<string, string>;
   providerSoftErrorCountByModel: Record<string, number>;
   providerUsageOverride: Record<string, unknown> | null;
   usageCalls: Array<{ token: string | null; body: Record<string, unknown> }>;
-  streamEvents: (() => AsyncIterable<Record<string, unknown>>) | null;
+  streamEvents: ((model: string) => AsyncIterable<Record<string, unknown>>) | null;
   completionResponseOverride: Record<string, unknown> | null;
   modelMetadataById: Record<string, {
     model: Record<string, unknown>;
@@ -74,6 +75,7 @@ export const testState: {
   streamGapMsByModel: {},
   providerThrowOnceByModel: {},
   providerSoftErrorOnceByModel: new Set(),
+  providerSoftErrorMessageOnceByModel: {},
   providerSoftErrorCountByModel: {},
   providerUsageOverride: null,
   usageCalls: [],
@@ -149,6 +151,14 @@ async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCom
         source: mockProviderSource(args.model),
       };
     }
+    const softErrorMessage = testState.providerSoftErrorMessageOnceByModel[args.model];
+    if (softErrorMessage !== undefined) {
+      delete testState.providerSoftErrorMessageOnceByModel[args.model];
+      return {
+        message: { stopReason: "error", errorMessage: softErrorMessage, content: [] },
+        source: mockProviderSource(args.model),
+      };
+    }
     const softErrorCount = testState.providerSoftErrorCountByModel[args.model] ?? 0;
     if (softErrorCount > 0) {
       testState.providerSoftErrorCountByModel[args.model] = softErrorCount - 1;
@@ -193,7 +203,7 @@ async function streamProviderMock(args: ProviderMockArgs): Promise<ProviderEvent
     delete testState.providerThrowOnceByModel[args.model];
     throw providerError;
   }
-  const events = testState.streamEvents ? testState.streamEvents() : defaultStreamEvents(args.model);
+  const events = testState.streamEvents ? testState.streamEvents(args.model) : defaultStreamEvents(args.model);
   return { events, source: mockProviderSource(args.model) };
 }
 
@@ -570,6 +580,7 @@ beforeEach(() => {
   testState.streamGapMsByModel = {};
   testState.providerThrowOnceByModel = {};
   testState.providerSoftErrorOnceByModel = new Set();
+  testState.providerSoftErrorMessageOnceByModel = {};
   testState.providerSoftErrorCountByModel = {};
   testState.providerUsageOverride = null;
   testState.ingestPayloads = [];

@@ -127,6 +127,17 @@ variable "routing_cloud_run_min_instances" {
   type        = number
 }
 
+variable "routing_memory_limit" {
+  description = "Memory limit for each Dari routing Cloud Run instance."
+  type        = string
+  default     = "1Gi"
+
+  validation {
+    condition     = can(regex("^[1-9][0-9]*(Mi|Gi)$", var.routing_memory_limit))
+    error_message = "routing_memory_limit must be a Cloud Run memory quantity such as 512Mi or 1Gi."
+  }
+}
+
 variable "routing_cloud_run_max_instances" {
   description = "Maximum Cloud Run instances for the Dari routing service."
   type        = number
