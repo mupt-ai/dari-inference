@@ -7,7 +7,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from agent_host.contracts import RoutingRequestBlobFormat, RoutingSourceProtocol
+from agent_host.contracts import (
+    ReasoningEffort,
+    RoutingRequestBlobFormat,
+    RoutingSourceProtocol,
+)
 
 CONVERSATIONS_DEFAULT_LIMIT = 20
 CONVERSATIONS_MAX_LIMIT = 100
@@ -99,6 +103,7 @@ class RoutingConversationStep:
     error_code: str | None
     error_message: str | None
     selected_model: str | None
+    selected_reasoning_effort: ReasoningEffort | None
     selected_provider: str | None
     provider_input_tokens: int | None
     provider_cache_read_tokens: int | None
@@ -117,6 +122,9 @@ class RoutingConversationStep:
     zdr: bool
     decision_source: str | None
     selector_reason: str | None
+    selector_selected_model: str | None
+    selector_selected_reasoning_effort: ReasoningEffort | None
+    selector_lease_turns: int | None
     client_request_available: bool
     client_response_available: bool
     selector_output_available: bool

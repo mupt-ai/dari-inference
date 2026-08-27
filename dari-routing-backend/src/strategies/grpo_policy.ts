@@ -2,7 +2,7 @@ import {
   CHARS_PER_TOKEN,
   SELECTOR_LEASE_TURNS,
   anonymizeSelectorInput,
-  assignAnonymousActions,
+  assignStableAnonymousActions,
   buildAnonymousPolicyPrompt,
   compactRoutingHistory,
   parseAnonymousActionSelection,
@@ -10,7 +10,7 @@ import {
   type JsonObject,
   type RoutingDecision,
 } from "@mupt-ai/dari-router/policy-engine";
-import { randomInt } from "node:crypto";
+import { createHash, randomInt } from "node:crypto";
 
 import { HttpError } from "../http/errors";
 import {
@@ -117,6 +117,15 @@ async function callGrpoPolicy(
   config: Required<GrpoPolicyConfig>,
   negotiatedLeaseTurns: () => Promise<readonly number[]>,
 ): Promise<SelectorRun> {
+  // The trained policy's protocol is built around task and lease-history
+  // context; running it without that context would silently degrade routing
+  // quality. Refuse loudly so the misconfiguration is visible instead.
+  if (args.leaseContextEnabled === false) {
+    throw configurationError(
+      "The GRPO policy selector requires lease context. " +
+        "Enable lease_context_enabled on this router or use a different selector.",
+    );
+  }
   if (args.candidates.length === 1) {
     const only = args.candidates[0]!;
     return {
@@ -137,7 +146,11 @@ async function callGrpoPolicy(
 
   const menu = await negotiatedLeaseTurns();
   const leaseTurns = menu.length > 0 ? [...menu] : undefined;
-  const slots = assignAnonymousActions(args.candidates, randomUnitInterval);
+  const slots = assignStableAnonymousActions(
+    args.allCandidates ?? args.candidates,
+    args.candidates,
+    args.sessionId === undefined ? randomUnitInterval : stableSessionRng(args.sessionId),
+  );
   const anonymousInput = anonymizeSelectorInput(args.selectorInput as JsonObject, slots);
   const policyPrompt = buildAnonymousPolicyPrompt(anonymousInput, slots);
   const selectorRequest = policySelectorRequest(
@@ -234,14 +247,13 @@ async function callGrpoPolicy(
         usages,
       );
     }
+    const rationale = sample.reasoning?.trim() ?? "";
     const decision: RoutingDecision = {
       selectedModel: selectedCandidate.model,
       reasoningEffort: selectedCandidate.reasoningEffort,
-      reason:
-        selected.turns === undefined
-          ? `Policy selected ${selectedCandidate.model}/${selectedCandidate.reasoningEffort}.`
-          : `Policy leased ${selectedCandidate.model}/${selectedCandidate.reasoningEffort} ` +
-            `for ${selected.turns} turns.`,
+      // This is persisted into prefix history. Keep it anonymous so a later
+      // policy prompt can reuse the rationale without leaking the candidate.
+      reason: rationale || `Policy selected Action ${selected.action}.`,
       ...(selected.turns === undefined
         ? {}
         : { leaseTurnsRemaining: selected.turns - 1 }),
@@ -527,4 +539,21 @@ function randomUnitInterval(): number {
 
 function randomUint32(): number {
   return randomInt(0, UINT32_RANGE);
+}
+
+function stableSessionRng(sessionId: string): () => number {
+  const digest = createHash("sha256")
+    .update("dari-anonymous-actions-v1\u0000")
+    .update(sessionId)
+    .digest();
+  let state = digest.readUInt32BE(0);
+  return () => {
+    // Mulberry32: deterministic within a conversation, while the hash keeps
+    // unrelated conversation identifiers from exposing adjacent seeds.
+    state = (state + 0x6d2b79f5) >>> 0;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / UINT32_RANGE;
+  };
 }

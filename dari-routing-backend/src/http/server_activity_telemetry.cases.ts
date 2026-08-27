@@ -1,7 +1,7 @@
-import { optionsFingerprints, prefixChain } from "@mupt-ai/dari-router/policy-engine";
 import { expect, test } from "bun:test";
 
 import {
+  chatPrefixEvidence,
   postAnthropic,
   postChat,
   routerBase,
@@ -46,7 +46,7 @@ test("generates and reports a title only for a new retained conversation", async
 
   expect(response.status).toBe(200);
   expect(testState.titleRequests).toHaveLength(1);
-  const titlePrompt = JSON.stringify(testState.titleRequests[0].messages ?? null);
+  const titlePrompt = JSON.stringify(testState.titleRequests[0].items);
   expect(titlePrompt).toContain("Inspect the routing cache implementation.");
   expect(titlePrompt).toContain("Focus on switch-back cache behavior.");
   expect(testState.titleUpdates).toEqual([
@@ -132,8 +132,7 @@ test("retries a missing title for a recovered conversation but never under ZDR",
       { role: "user", content: "Continue" },
     ],
   };
-  const chain = prefixChain("rtr_managed", recovered);
-  const fingerprints = optionsFingerprints(recovered);
+  const { chain, fingerprints } = chatPrefixEvidence(recovered);
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,

@@ -245,6 +245,45 @@ test("Fireworks Kimi K3 applies DeepSeek thinking format, image input, and low/h
   });
 });
 
+test("builds OpenRouter GLM 5.3 Flash with local multimodal metadata", () => {
+  const config: ResolvedRouterModelConfig = {
+    provider: "openrouter",
+    native_model_id: "z-ai/glm-5.3-flash",
+    api: "openai-completions",
+    base_url: "https://openrouter.ai/api/v1",
+    context_window: 1_048_576,
+    max_output_tokens: 131_072,
+    supported_thinking_levels: ["low", "high", "max"],
+    default_thinking_level: "max",
+    supports_managed_key: false,
+    cost: { input: 0.075, output: 0.25, cached_input: 0.015, cache_write: 0 },
+  };
+
+  const model = buildModel(piFixture, "zai-org/GLM-5.3-Flash", null, config);
+
+  expect(model).toMatchObject({
+    id: "z-ai/glm-5.3-flash",
+    provider: "openrouter",
+    api: "openai-completions",
+    baseUrl: "https://openrouter.ai/api/v1",
+    input: ["text", "image"],
+    reasoning: true,
+    contextWindow: 1_048_576,
+    maxTokens: 131_072,
+    defaultThinkingLevel: "max",
+    supportedThinkingLevels: ["low", "high", "max"],
+    cost: { input: 0.075, output: 0.25, cacheRead: 0.015, cacheWrite: 0 },
+  });
+  expect(model.compat).toBeUndefined();
+  expect(model.thinkingLevelMap).toMatchObject({
+    off: null,
+    minimal: null,
+    medium: null,
+    xhigh: null,
+    max: "max",
+  });
+});
+
 test("model metadata lookup uses Pi registry levels and local overrides", async () => {
   const metadata = await modelMetadataLookup({
     "openai/gpt-5.6-terra": {

@@ -94,6 +94,16 @@ export const modelFixtures: Record<string, Record<string, unknown>> = {
     supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh", "max"],
     defaultThinkingLevel: "medium",
   },
+  "amazon-bedrock/global.anthropic.claude-sonnet-5": {
+    id: "global.anthropic.claude-sonnet-5",
+    provider: "amazon-bedrock",
+    api: "bedrock-converse-stream",
+    baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+    reasoning: true,
+    thinkingLevelMap: { xhigh: "xhigh", max: "max" },
+    supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh", "max"],
+    defaultThinkingLevel: "high",
+  },
   "anthropic/claude-fable-5": {
     id: "claude-fable-5",
     provider: "anthropic",

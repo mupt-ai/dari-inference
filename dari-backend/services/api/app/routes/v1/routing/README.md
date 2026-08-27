@@ -223,8 +223,9 @@ Existing blobs are `chat_projection_v1`; new routing revisions write the
 normalized canonical request as `interaction_request_v1`. Neither format is the
 original protocol-native wire request. Retained responses remain
 source-protocol-shaped, so supported user-visible Responses output items and
-Anthropic content blocks render faithfully. Reasoning and thinking blocks are
-not shown.
+Anthropic content blocks render faithfully. Reasoning and thinking payload
+blocks are not shown, but each timeline step displays its selected model's
+thinking level when it was recorded.
 
 The request format is versioned by decoding contract, not by every additive
 field. Optional fields may be added to `interaction_request_v1` while existing

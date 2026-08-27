@@ -1,4 +1,4 @@
-import { optionsFingerprints, prefixChain } from "@mupt-ai/dari-router/policy-engine";
+import type { InteractionRequest } from "../interaction/types";
 import { expect, test } from "bun:test";
 
 import { buildProductionRoutingState } from "../context/routing_state";
@@ -13,7 +13,9 @@ import {
 } from "../runtime/routed_runtime";
 import type { ResolvedRouter } from "../types";
 import {
+  chatPrefixEvidence,
   DEFAULT_SELECTOR_MODEL,
+  interactionMessageText,
   postChat,
   routerBase,
   routerFetchMock,
@@ -29,8 +31,7 @@ test("production SLM requests reuse the leased decision without invoking the sel
       { role: "user", content: "continue" },
     ],
   };
-  const chain = prefixChain("rtr_managed", payload);
-  const fingerprints = optionsFingerprints(payload);
+  const { chain, fingerprints } = chatPrefixEvidence(payload);
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
@@ -90,8 +91,8 @@ test("a newly arrived image ends a lease held by a text-only model and re-routes
   };
   // The stored hit covers the two text-only turns; the chain over that prefix
   // is unaffected by the image-bearing third message.
-  const chain = prefixChain("rtr_managed", { ...payload, messages: textTurns });
-  const fingerprints = optionsFingerprints(payload);
+  const { chain } = chatPrefixEvidence({ ...payload, messages: textTurns });
+  const { fingerprints } = chatPrefixEvidence(payload);
   testState.selectorResponse = {
     stopReason: "stop",
     content: [{
@@ -135,7 +136,7 @@ test("a newly arrived image ends a lease held by a text-only model and re-routes
   // The leased model cannot accept the image, so the lease dissolves and the
   // selector re-routes among the image-capable candidates only.
   expect(testState.selectorRequests).toHaveLength(1);
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
     { model: "openai/gpt-4.1-mini", thinking_level: "off" },
   ]);
@@ -161,8 +162,7 @@ test("credit exhaustion bypasses the lease so the selector can choose a user-own
       { role: "user", content: "continue" },
     ],
   };
-  const chain = prefixChain("rtr_managed", payload);
-  const fingerprints = optionsFingerprints(payload);
+  const { chain, fingerprints } = chatPrefixEvidence(payload);
   testState.selectorResponse = {
     stopReason: "stop",
     content: [{
@@ -225,8 +225,7 @@ test("leased fallback becomes the next leased model after the primary fails", as
       { role: "user", content: "continue" },
     ],
   };
-  const chain = prefixChain("rtr_managed", payload);
-  const fingerprints = optionsFingerprints(payload);
+  const { chain, fingerprints } = chatPrefixEvidence(payload);
   testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
@@ -318,11 +317,21 @@ test("injected selector drives the shared routed runtime and provider output nor
 
   const result = await runExplicitRoutedInteraction({
     routerId: "rtr_managed",
-    interaction: internalChatCompletionsToInteraction({
+    interaction: {
+      sourceProtocol: "openai_chat",
       model: "dari/routing",
-      messages: [{ role: "user", content: "debug this" }],
-      prompt_cache_key: "grpo-cache-key",
-    }),
+      items: [{
+        type: "message",
+        role: "user",
+        content: [{ type: "text", text: "debug this" }],
+        contentShape: "string",
+      }],
+      tools: [],
+      parallelToolCalls: false,
+      generation: {},
+      promptCacheKey: "grpo-cache-key",
+      stream: false,
+    },
     credentials: twoModelCredentials({ model_fallback_enabled: false }),
     selectorBackend: testSelectorBackend(selectorAdapter),
     reporter: createExperimentRoutedRuntimeReporter(),
@@ -356,14 +365,14 @@ test("injected selector drives the shared routed runtime and provider output nor
   expect(prefixHit.hash).toHaveLength(64);
   const nextState = await buildProductionRoutingState({
     routerId: "rtr_managed",
-    request: {
+    interaction: internalChatCompletionsToInteraction({
       model: "dari/routing",
       messages: [
         { role: "user", content: "debug this" },
         { role: "assistant", content: "hello" },
         { role: "user", content: "keep going" },
       ],
-    },
+    }),
     credentials: twoModelCredentials({ prefix_hits: [prefixHit] }),
   });
   expect(nextState.routing.conversationId).toBe(prefixHit.conversation_id);
@@ -380,10 +389,10 @@ test("injected selector drives the shared routed runtime and provider output nor
 test("production routing state uses public evals only as imputation references", async () => {
   const nextState = await buildProductionRoutingState({
     routerId: "rtr_managed",
-    request: {
+    interaction: internalChatCompletionsToInteraction({
       model: "dari/routing",
       messages: [{ role: "user", content: "debug this" }],
-    },
+    }),
     credentials: twoModelCredentials({
       eval_score_imputation: true,
       evals: [selectedImputationEval()],
@@ -394,15 +403,77 @@ test("production routing state uses public evals only as imputation references",
   expectImputedSelectedEval(nextState.selectorInput.imported_evals);
 });
 
-test("production routing state validates internal Chat request shape", async () => {
-  await expect(buildProductionRoutingState({
+test("production routing state omits task and lease history when lease context is disabled", async () => {
+  const interaction: InteractionRequest = {
+    sourceProtocol: "openai_responses",
+    model: "dari/routing",
+    items: [
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "text", text: "debug this" }],
+        contentShape: "parts",
+      },
+      {
+        type: "message",
+        role: "assistant",
+        content: [{ type: "text", text: "hello" }],
+        contentShape: "parts",
+      },
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "text", text: "keep going" }],
+        contentShape: "parts",
+      },
+    ],
+    tools: [],
+    generation: {},
+    stream: false,
+  };
+  const disabled = await buildProductionRoutingState({
     routerId: "rtr_managed",
-    request: {
+    interaction,
+    credentials: twoModelCredentials({ lease_context_enabled: false }),
+  });
+  expect("task" in disabled.selectorInput).toBe(false);
+  expect("lease_history" in disabled.selectorInput).toBe(false);
+
+  // Absent means enabled: frozen training resolves predate the key and must
+  // keep producing lease context.
+  const enabled = await buildProductionRoutingState({
+    routerId: "rtr_managed",
+    interaction,
+    credentials: twoModelCredentials(),
+  });
+  expect(enabled.selectorInput.task).toEqual({
+    role: "user",
+    content: [{ type: "text", text: "debug this" }],
+  });
+  expect(enabled.selectorInput.lease_history).toEqual([]);
+});
+
+test("production routing state consumes canonical interactions directly", async () => {
+  const state = await buildProductionRoutingState({
+    routerId: "rtr_managed",
+    interaction: {
+      sourceProtocol: "openai_responses",
       model: "dari/routing",
-      messages: [],
+      items: [{
+        type: "message",
+        role: "user",
+        content: [{ type: "text", text: "debug this" }],
+        contentShape: "parts",
+      }],
+      tools: [],
+      generation: {},
+      stream: false,
     },
     credentials: twoModelCredentials(),
-  })).rejects.toThrow("messages must include at least one message");
+  });
+  expect(state.selectorInput.messages).toEqual([
+    { role: "user", content: [{ type: "text", text: "debug this" }] },
+  ]);
 });
 
 test("shared runtime speculatively serves the compatible previous decision while injected selector runs", async () => {
@@ -418,6 +489,7 @@ test("shared runtime speculatively serves the compatible previous decision while
         selectedModel: "anthropic/claude-sonnet-4-6",
         reasoningEffort: "medium",
         reason: "next turn should switch",
+        leaseTurnsRemaining: 4,
       },
       selectorModel: "grpo-test-selector",
       candidates: args.candidates,
@@ -456,6 +528,7 @@ test("shared runtime speculatively serves the compatible previous decision while
   const result = await resultPromise;
 
   expect(result.routing.selectedModel).toBe("openai/gpt-4.1-mini");
+  expect(reporter.decisionDetails.selector_lease_turns).toBe(5);
   expect(reporter.decisionDetails.speculative_routing).toMatchObject({
     serving_model: "openai/gpt-4.1-mini",
     next_model: "anthropic/claude-sonnet-4-6",
@@ -612,10 +685,10 @@ test("runtime experiments preserve hidden calibration for custom source routers"
     }),
   });
   const stateArgs = {
-    request: {
+    interaction: internalChatCompletionsToInteraction({
       model: "dari/routing",
       messages: [{ role: "user" as const, content: "debug this" }],
-    },
+    }),
     evals: [selectedEval],
     candidates: [
       {
@@ -630,7 +703,7 @@ test("runtime experiments preserve hidden calibration for custom source routers"
   expectImputedSelectedEval(state.selectorInput.imported_evals);
 
   let runtimeEvals: Array<Record<string, unknown>> = [];
-  const result = await experiment.runRoutedChatCompletion({
+  const result = await experiment.runRoutedInteraction({
     ...stateArgs,
     selectorBackend: testSelectorBackend(async (args) => {
       runtimeEvals = args.selectorInput.imported_evals;

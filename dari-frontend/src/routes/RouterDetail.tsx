@@ -83,6 +83,8 @@ export default function RouterDetail() {
   const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
     useState(true);
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
+  const [imageCapabilityFiltering, setImageCapabilityFiltering] =
+    useState(true);
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [custom, setCustom] = useState(customFormStateFromConfig(null));
@@ -133,6 +135,7 @@ export default function RouterDetail() {
           item.personal_oauth_fallback_enabled
         );
         setEvalScoreImputation(item.eval_score_imputation);
+        setImageCapabilityFiltering(item.image_capability_filtering);
         setEvalIds(item.evals.map((evalCard) => evalCard.id));
         setStrategy(item.routing_strategy);
         setCustom(customFormStateFromConfig(item.custom_config));
@@ -176,14 +179,18 @@ export default function RouterDetail() {
 
   const models = Object.keys(modelThinkingLevels);
   const {
+    configuredAwsAuthProviders,
     configuredDirectKeyProviders,
     credentials,
     credentialsError,
+    handleProviderAwsAuthChange,
     handleProviderCredentialChange,
     handleProviderKeyChange,
     handleProviderKeyModeChange,
     hasChanges: providerCredentialsHaveChanges,
     missingUserKeyProviders,
+    providerAuthUpdates,
+    providerAwsAuth,
     providerCredentialIds,
     providerCredentialIdUpdates,
     providerKeys,
@@ -243,6 +250,7 @@ export default function RouterDetail() {
       personalOAuthFallbackEnabled !==
         router.personal_oauth_fallback_enabled ||
       evalScoreImputation !== router.eval_score_imputation ||
+      imageCapabilityFiltering !== router.image_capability_filtering ||
       !sameOrderedIds(evalIds, router.evals.map((evalCard) => evalCard.id)) ||
       strategy !== router.routing_strategy ||
       (strategy === "custom" &&
@@ -308,6 +316,7 @@ export default function RouterDetail() {
         model_providers: modelProviders,
         provider_keys: providerKeyUpdates,
         provider_credential_ids: providerCredentialIdUpdates,
+        provider_auth: providerAuthUpdates,
         provider_key_sources: providerKeySources,
         eval_ids: evalIds,
         routing_strategy: strategy,
@@ -327,6 +336,7 @@ export default function RouterDetail() {
         personal_oauth_enabled: personalOAuthEnabled,
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
         eval_score_imputation: evalScoreImputation,
+        image_capability_filtering: imageCapabilityFiltering,
       });
       setRouter(updated);
       setName(updated.name);
@@ -334,6 +344,7 @@ export default function RouterDetail() {
       setFastModels(updated.fast_models);
       setModelProviders(updated.model_providers);
       setEvalScoreImputation(updated.eval_score_imputation);
+      setImageCapabilityFiltering(updated.image_capability_filtering);
       setPrimaryRetries(updated.primary_retries);
       setModelFallbackEnabled(updated.model_fallback_enabled);
       setFallbackRequiresDifferentProvider(
@@ -572,15 +583,17 @@ export default function RouterDetail() {
           credentialsError={credentialsError}
           providerKeys={providerKeys}
           providerCredentialIds={providerCredentialIds}
+          providerAwsAuth={providerAwsAuth}
           providerKeyModes={providerKeyModes}
+          onProviderAwsAuthChange={handleProviderAwsAuthChange}
           onProviderKeyChange={handleProviderKeyChange}
           onProviderCredentialChange={handleProviderCredentialChange}
           onProviderKeyModeChange={handleProviderKeyModeChange}
           missingUserKeyProviders={missingUserKeyProviders}
           missingKeysAction="save this router"
+          configuredAwsAuthProviders={configuredAwsAuthProviders}
           configuredDirectKeyProviders={configuredDirectKeyProviders}
           disabled={saving}
-          formId="router-settings-form"
         />
       ) : null}
 
@@ -624,6 +637,9 @@ export default function RouterDetail() {
             setPersonalOAuthFallbackEnabled
           }
           personalOAuthFallbackId="router-detail-personal-oauth-fallback"
+          imageCapabilityFiltering={imageCapabilityFiltering}
+          onImageCapabilityFilteringChange={setImageCapabilityFiltering}
+          imageCapabilityFilteringId="router-detail-image-capability-filtering"
           models={models}
           modelGroups={modelGroups}
           strategy={strategy}

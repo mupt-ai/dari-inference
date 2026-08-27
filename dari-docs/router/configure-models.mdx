@@ -23,7 +23,20 @@ model_providers:
   xai/grok-4.6: openrouter
 ```
 
-The resolved provider determines which [Provider Key](/router/configure-provider-keys) Dari uses. OpenRouter and xAI are BYOK-only.
+The resolved provider determines which [Provider Credential](/router/configure-provider-keys) Dari uses. OpenRouter, xAI, and Amazon Bedrock are BYOK-only.
+
+Supported OpenAI and Claude models can also be served through Amazon Bedrock:
+
+```yaml
+enabled_models:
+  - openai/gpt-5.6-sol
+  - anthropic/claude-sonnet-5
+model_providers:
+  openai/gpt-5.6-sol: amazon-bedrock
+  anthropic/claude-sonnet-5: amazon-bedrock
+```
+
+Bedrock mappings use `global.` cross-region inference profiles by default. With [AWS IAM authentication](/router/configure-provider-keys#amazon-bedrock), the configured AWS Region selects the Bedrock endpoint and SigV4 signing region. A region embedded in an inference-profile ARN takes precedence. Custom models can bind a regional profile or ARN when you need a specific inference profile.
 
 ## Reasoning Levels
 

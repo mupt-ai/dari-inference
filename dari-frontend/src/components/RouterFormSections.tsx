@@ -4,20 +4,19 @@ import { ListOrdered, Plus, X } from "lucide-react";
 import { HelpTooltip } from "@/components/EvalFormSections";
 import { RouterEvalChecklist } from "@/components/RouterEvalChecklist";
 import { RouterModelChecklist } from "@/components/RouterModelChecklist";
+import { RouterProviderCredentials } from "@/components/RouterProviderCredentials";
 import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import type {
+  AwsSigV4ProviderAuth,
   EvalSummary,
   OrganizationCredential,
   RouterModelGroup,
   RoutingStrategy,
 } from "@/lib/auth";
-import {
-  PROVIDER_KEY_MODE_OPTIONS,
-  type ProviderKeyMode,
-} from "@/lib/routerProviderCredentials";
+import type { ProviderKeyMode } from "@/lib/routerProviderCredentials";
 import {
   CUSTOM_RULES_MAX_COUNT,
   thinkingLevelOptions,
@@ -27,12 +26,7 @@ import {
   type CustomThinkingLevel,
 } from "@/lib/routerCustomRules";
 import type { ReasoningEffort } from "@/lib/reasoning";
-import {
-  providerCredentialId,
-  providerLabel,
-  providerSupportsManagedKey,
-  shortModelName,
-} from "@/routes/routerModels";
+import { providerLabel, shortModelName } from "@/routes/routerModels";
 
 const STRATEGY_OPTIONS: {
   value: RoutingStrategy;
@@ -157,6 +151,36 @@ export function RouterSpeculativeRoutingField({
           Streaming requests finish on the model that started them; model changes
           apply on the next turn. Available for Finetuned SLM and Describe Your
           Router configurations.
+        </>
+      }
+    />
+  );
+}
+
+export function RouterImageCapabilityFilteringField({
+  checked,
+  onCheckedChange,
+  disabled,
+  id = "router-image-capability-filtering",
+}: {
+  checked: boolean;
+  onCheckedChange: (next: boolean) => void;
+  disabled?: boolean;
+  id?: string;
+}) {
+  return (
+    <BooleanPickerField
+      checked={checked}
+      onCheckedChange={onCheckedChange}
+      disabled={disabled}
+      id={id}
+      label="Image Capability Filtering"
+      helpLabel="Image Capability Filtering Help"
+      helpContent={
+        <>
+          Excludes models that cannot accept image input from routing when the
+          conversation contains images. When disabled, image requests may route
+          to text-only models.
         </>
       }
     />
@@ -353,15 +377,17 @@ export function RouterModelsKeysSection({
   credentialsError,
   providerKeys,
   providerCredentialIds,
+  providerAwsAuth,
   providerKeyModes,
+  onProviderAwsAuthChange,
   onProviderKeyChange,
   onProviderCredentialChange,
   onProviderKeyModeChange,
   missingUserKeyProviders,
   missingKeysAction,
+  configuredAwsAuthProviders,
   configuredDirectKeyProviders,
   disabled,
-  formId,
 }: {
   modelGroups: RouterModelGroup[] | null;
   modelCatalogError: string | null;
@@ -378,15 +404,21 @@ export function RouterModelsKeysSection({
   credentialsError: string | null;
   providerKeys: Record<string, string>;
   providerCredentialIds: Record<string, string>;
+  providerAwsAuth: Record<string, AwsSigV4ProviderAuth>;
   providerKeyModes: Record<string, ProviderKeyMode>;
+  onProviderAwsAuthChange: (
+    provider: string,
+    field: Exclude<keyof AwsSigV4ProviderAuth, "type">,
+    value: string,
+  ) => void;
   onProviderKeyChange: (provider: string, value: string) => void;
   onProviderCredentialChange: (provider: string, credentialId: string) => void;
   onProviderKeyModeChange: (provider: string, mode: ProviderKeyMode) => void;
   missingUserKeyProviders: string[];
   missingKeysAction: string;
+  configuredAwsAuthProviders?: string[];
   configuredDirectKeyProviders?: string[];
   disabled: boolean;
-  formId: string;
 }) {
   const models = Object.keys(modelThinkingLevels);
   return (
@@ -414,7 +446,7 @@ export function RouterModelsKeysSection({
 
       <Separator className="my-6" />
 
-      <RouterProviderKeysFields
+      <RouterProviderCredentials
         modelGroups={modelGroups}
         selectedModels={models}
         providers={providers}
@@ -422,17 +454,19 @@ export function RouterModelsKeysSection({
         credentialsError={credentialsError}
         providerKeys={providerKeys}
         providerCredentialIds={providerCredentialIds}
+        providerAwsAuth={providerAwsAuth}
         providerKeyModes={providerKeyModes}
+        onProviderAwsAuthChange={onProviderAwsAuthChange}
         onProviderKeyChange={onProviderKeyChange}
         onProviderCredentialChange={onProviderCredentialChange}
         onProviderKeyModeChange={onProviderKeyModeChange}
+        configuredAwsAuthProviders={configuredAwsAuthProviders}
         configuredDirectKeyProviders={configuredDirectKeyProviders}
         disabled={disabled}
-        formId={formId}
       />
       {missingUserKeyProviders.length > 0 ? (
         <p className="mt-3 text-xs text-destructive">
-          Add keys for{" "}
+          Add credentials for{" "}
           {missingUserKeyProviders
             .map((provider) => providerLabel(provider, modelGroups))
             .join(", ")}{" "}
@@ -462,6 +496,9 @@ export function RouterRoutingSection({
   personalOAuthFallbackEnabled,
   onPersonalOAuthFallbackEnabledChange,
   personalOAuthFallbackId,
+  imageCapabilityFiltering = true,
+  onImageCapabilityFilteringChange,
+  imageCapabilityFilteringId,
   models,
   modelGroups,
   strategy,
@@ -490,6 +527,11 @@ export function RouterRoutingSection({
   personalOAuthFallbackEnabled: boolean;
   onPersonalOAuthFallbackEnabledChange: (next: boolean) => void;
   personalOAuthFallbackId?: string;
+  // Optional because router templates do not carry this setting; their editor
+  // hides runtime options and never provides a handler.
+  imageCapabilityFiltering?: boolean;
+  onImageCapabilityFilteringChange?: (next: boolean) => void;
+  imageCapabilityFilteringId?: string;
   models: string[];
   modelGroups: RouterModelGroup[] | null;
   strategy: RoutingStrategy;
@@ -558,6 +600,17 @@ export function RouterRoutingSection({
             onCheckedChange={onSpeculativeRoutingChange}
             disabled={disabled}
             id={speculativeRoutingId}
+          />
+        </div>
+      ) : null}
+
+      {showRuntimeOptions && onImageCapabilityFilteringChange ? (
+        <div className="mt-4">
+          <RouterImageCapabilityFilteringField
+            checked={imageCapabilityFiltering}
+            onCheckedChange={onImageCapabilityFilteringChange}
+            disabled={disabled}
+            id={imageCapabilityFilteringId}
           />
         </div>
       ) : null}
@@ -874,177 +927,6 @@ function RouterCustomConfigFields({
           ) : null}
         </>
       )}
-    </div>
-  );
-}
-
-function RouterProviderKeysFields({
-  modelGroups,
-  selectedModels,
-  providers,
-  credentials,
-  credentialsError,
-  providerKeys,
-  providerCredentialIds,
-  providerKeyModes,
-  onProviderKeyChange,
-  onProviderCredentialChange,
-  onProviderKeyModeChange,
-  disabled,
-  configuredDirectKeyProviders = [],
-  formId,
-}: {
-  modelGroups: RouterModelGroup[] | null;
-  selectedModels: string[];
-  providers: string[];
-  credentials: OrganizationCredential[] | null;
-  credentialsError: string | null;
-  providerKeys: Record<string, string>;
-  providerCredentialIds: Record<string, string>;
-  providerKeyModes: Record<string, ProviderKeyMode>;
-  onProviderKeyChange: (provider: string, value: string) => void;
-  onProviderCredentialChange: (provider: string, credentialId: string) => void;
-  onProviderKeyModeChange: (provider: string, mode: ProviderKeyMode) => void;
-  disabled?: boolean;
-  configuredDirectKeyProviders?: string[];
-  formId: string;
-}) {
-  if (providers.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        Select at least one model to configure provider keys.
-      </p>
-    );
-  }
-
-  if (modelGroups === null) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        Loading Provider Key Configuration…
-      </p>
-    );
-  }
-
-  return (
-    <div className="grid grid-cols-1 gap-3 sm:grid-cols-[max-content_max-content_minmax(0,1fr)] sm:items-center">
-      {providers.map((provider) => {
-        const hasStoredKey = configuredDirectKeyProviders.includes(provider);
-        const label = providerLabel(provider, modelGroups);
-        const credentialId = providerCredentialId(
-          provider,
-          modelGroups,
-          selectedModels
-        );
-        if (credentialId) {
-          return (
-            <div key={provider} className="flex flex-col gap-2 sm:contents">
-              <span className="shrink-0 text-sm text-foreground">{label}</span>
-              <span className="text-xs text-muted-foreground sm:col-span-2">
-                Uses Credential{" "}
-                <code className="text-foreground">{credentialId}</code>
-              </span>
-            </div>
-          );
-        }
-        const managedAvailable = providerSupportsManagedKey(
-          provider,
-          modelGroups,
-          selectedModels
-        );
-        const mode = providerKeyModes[provider];
-        const compatibleCredentials = (credentials ?? []).filter(
-          (credential) =>
-            credential.credential_scope === "organization" &&
-            credential.credential_kind === "secret"
-        );
-        return (
-          <div key={provider} className="flex flex-col gap-2 sm:contents">
-            <span className="shrink-0 text-sm text-foreground">{label}</span>
-            <div
-              className="inline-flex h-8 shrink-0 overflow-hidden rounded-md border border-border bg-muted/30 text-xs"
-              role="group"
-              aria-label={`${label} Key Source`}
-            >
-              {PROVIDER_KEY_MODE_OPTIONS.map((option) => (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={mode === option.value}
-                  className={`h-full whitespace-nowrap border-l border-border px-2.5 transition-colors first:border-l-0 ${
-                    mode === option.value
-                      ? "bg-foreground/10 text-foreground"
-                      : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
-                  }`}
-                  onClick={() => onProviderKeyModeChange(provider, option.value)}
-                  disabled={
-                    disabled || (option.value === "managed" && !managedAvailable)
-                  }
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-            {mode === "existing" ? (
-              <div className="min-w-0">
-                <DropdownSelect
-                  value={providerCredentialIds[provider] ?? ""}
-                  onValueChange={(value) =>
-                    onProviderCredentialChange(provider, value)
-                  }
-                  options={compatibleCredentials.map((credential) => ({
-                    value: credential.id,
-                    label: credential.name,
-                  }))}
-                  placeholder={
-                    credentials === null
-                      ? "Loading Credentials…"
-                      : compatibleCredentials.length > 0
-                        ? "Select Existing Key"
-                        : "No Compatible Credentials"
-                  }
-                  ariaLabel={`${label} Existing Key`}
-                  disabled={
-                    disabled ||
-                    credentials === null ||
-                    compatibleCredentials.length === 0
-                  }
-                  className="h-8 w-full justify-between px-2 font-mono text-xs"
-                />
-                {credentialsError ? (
-                  <p className="mt-1.5 text-xs text-destructive">
-                    Credentials could not be loaded.
-                  </p>
-                ) : null}
-              </div>
-            ) : mode === "new" ? (
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 sm:gap-3">
-                <Input
-                  id={`provider-key-${provider}`}
-                  form={formId}
-                  type="password"
-                  value={providerKeys[provider] ?? ""}
-                  onChange={(event) =>
-                    onProviderKeyChange(provider, event.target.value)
-                  }
-                  placeholder={
-                    hasStoredKey
-                      ? "Leave Blank To Keep Current Key"
-                      : `${label} API Key`
-                  }
-                  aria-label={`${label} API Key`}
-                  disabled={disabled}
-                  className="h-8 min-w-0 flex-1 basis-48 px-2 font-mono text-sm"
-                />
-                <span className="shrink-0 border border-border px-2 py-0.5 text-xs text-muted-foreground">
-                  {hasStoredKey ? "Configured" : "Required"}
-                </span>
-              </div>
-            ) : (
-              <div className="hidden sm:block" />
-            )}
-          </div>
-        );
-      })}
     </div>
   );
 }

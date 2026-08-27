@@ -329,7 +329,7 @@ function reasoningItem(
         : {}),
     };
   }
-  if (source.api === "anthropic-messages" && signature) {
+  if ((source.api === "anthropic-messages" || source.api === "bedrock-converse-stream") && signature) {
     const continuation: ProviderContinuationState = block.redacted === true
       ? { kind: "anthropic_redacted_thinking", source, data: signature }
       : { kind: "anthropic_thinking", source, thinking, signature };

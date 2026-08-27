@@ -55,6 +55,9 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
         "xhigh": "claude-opus-5-xhigh",
         "max": "claude-opus-5",
     }
+    assert index.source_wide["artificial_analysis"]["zai-org/GLM-5.3-Flash"] == {
+        "max": "glm-5-3-flash"
+    }
     assert index.source_reported["vals_ai"]["anthropic/claude-sonnet-5"] == (
         "anthropic/claude-sonnet-5"
     )

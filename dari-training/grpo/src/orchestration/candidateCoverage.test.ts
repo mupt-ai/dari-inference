@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { ProductionRoutingCandidate } from "../routing/productionRouting.js";
+import type {
+  ProductionInteractionRequest,
+  ProductionRoutingCandidate,
+} from "../routing/productionRouting.js";
 import type { JsonObject } from "../types.js";
 import {
   auditCandidateEvalCoverage,
@@ -196,7 +199,7 @@ describe("GRPO candidate eval coverage", () => {
 
   it("pins every production routing call to the audited candidate set", async () => {
     const buildRoutingState = vi.fn(async () => ({ routing: {}, selectorInput: {} }));
-    const runRoutedChatCompletion = vi.fn(async () => ({
+    const runRoutedInteraction = vi.fn(async () => ({
       routing: { selectedModel: candidates[0]!.model, reasoningEffort: "max", reason: "" },
       output: {},
     }));
@@ -206,18 +209,18 @@ describe("GRPO candidate eval coverage", () => {
         sourceRoutingStrategy: "slm",
         speculativeRouting: false,
         buildRoutingState,
-        runRoutedChatCompletion,
+        runRoutedInteraction,
       },
       [candidates[0]!, candidates[2]!],
     );
 
     await constrained.buildRoutingState({
-      request: {},
+      interaction: emptyInteraction(),
       evals: [],
       candidates: [candidates[1]!],
     });
-    await constrained.runRoutedChatCompletion({
-      request: {},
+    await constrained.runRoutedInteraction({
+      interaction: emptyInteraction(),
       evals: [],
       selectorBackend: {
         selectorModel: "test",
@@ -230,8 +233,20 @@ describe("GRPO candidate eval coverage", () => {
     expect(buildRoutingState).toHaveBeenCalledWith(
       expect.objectContaining({ candidates: [candidates[0], candidates[2]] }),
     );
-    expect(runRoutedChatCompletion).toHaveBeenCalledWith(
+    expect(runRoutedInteraction).toHaveBeenCalledWith(
       expect.objectContaining({ candidates: [candidates[0], candidates[2]] }),
     );
   });
 });
+
+function emptyInteraction(): ProductionInteractionRequest {
+  return {
+    sourceProtocol: "openai_chat",
+    model: "dari/routing",
+    items: [],
+    tools: [],
+    parallelToolCalls: false,
+    generation: {},
+    stream: false,
+  };
+}

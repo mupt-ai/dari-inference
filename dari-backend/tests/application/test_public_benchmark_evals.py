@@ -65,9 +65,12 @@ from agent_host.application.public_benchmark_evals.benchmarks.registry import (
 from agent_host.application.public_benchmark_evals.benchmarks.artificial_analysis.extractor import (
     APEX_AGENTS_SPEC,
     CRITPT_SPEC,
+    GDPVAL_SPEC,
     HLE_SPEC,
     IFBENCH_SPEC,
+    INTELLIGENCE_INDEX_SPEC,
     LONG_CONTEXT_REASONING_SPEC,
+    OMNISCIENCE_SPEC,
     SCICODE_SPEC,
     TAU2_TELECOM_SPEC,
     TERMINALBENCH_HARD_SPEC,
@@ -1514,6 +1517,69 @@ def test_artificial_analysis_emits_one_score_per_reasoning_level() -> None:
     assert set(by_level) == {"high", "medium"}
     assert by_level["high"].score == 80.0
     assert by_level["medium"].score == 60.0
+
+
+@pytest.mark.parametrize(
+    ("eval_id", "spec", "raw_score", "expected_score"),
+    (
+        (
+            AA_INTELLIGENCE_INDEX_EVAL_ID,
+            INTELLIGENCE_INDEX_SPEC,
+            57.4592004791323,
+            57.4592004791323,
+        ),
+        (AA_CRITPT_EVAL_ID, CRITPT_SPEC, 0.154285714285714, 15.4285714285714),
+        (AA_GDPVAL_EVAL_ID, GDPVAL_SPEC, 1763.83, 1763.83),
+        (AA_HLE_EVAL_ID, HLE_SPEC, 0.398517145505097, 39.8517145505097),
+        (
+            AA_LONG_CONTEXT_REASONING_EVAL_ID,
+            LONG_CONTEXT_REASONING_SPEC,
+            0.78,
+            78.0,
+        ),
+        (AA_OMNISCIENCE_EVAL_ID, OMNISCIENCE_SPEC, 0.275, 0.275),
+        (AA_SCICODE_EVAL_ID, SCICODE_SPEC, 0.460648148148148, 46.0648148148148),
+    ),
+)
+def test_artificial_analysis_extracts_exact_glm_5_3_flash_scores(
+    eval_id: str,
+    spec: ArtificialAnalysisBenchmarkSpec,
+    raw_score: float,
+    expected_score: float,
+) -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="artificial_analysis",
+        eval_id=eval_id,
+    )
+    upstream_score: object = raw_score
+    if spec is GDPVAL_SPEC:
+        upstream_score = [
+            {"@type": "PropertyValue", "name": "mid", "value": raw_score}
+        ]
+    source_text = _aa_source_text(
+        [],
+        json_ld_field=spec.json_ld_field,
+        json_ld_rows=[
+            {
+                "label": "GLM-5.3-Flash",
+                spec.json_ld_field: upstream_score,
+                "detailsUrl": "/models/glm-5-3-flash",
+            }
+        ],
+    )
+
+    extraction = extract_artificial_analysis_results(source_text, spec, aliases)
+    flash_results = [
+        result
+        for result in extraction.results
+        if result.model_id == "zai-org/GLM-5.3-Flash"
+    ]
+
+    assert len(flash_results) == 1
+    assert flash_results[0].score == pytest.approx(expected_score)
+    assert flash_results[0].thinking_level == "max"
+    assert flash_results[0].row_name == "GLM-5.3-Flash"
 
 
 @pytest.mark.parametrize(

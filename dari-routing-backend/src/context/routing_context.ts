@@ -1,5 +1,4 @@
 import {
-  conversationBlockCount,
   prepareCandidates,
   type ActiveLease,
   type PendingLease,
@@ -11,6 +10,7 @@ import {
   type HardCapability,
   type PreviousDecision,
   type PricingLookup,
+  type SelectorLeaseHistoryEntry,
   type StrategyCandidateResolution,
 } from "@mupt-ai/dari-router/policy-engine";
 import { randomUUID } from "node:crypto";
@@ -35,6 +35,8 @@ import {
 } from "./interaction_fingerprint";
 import { pricingLookupForRouter } from "./pricing";
 import { providerPromptAccounting } from "./provider_prompt_accounting";
+import { leaseHistoryFromPrefixHits } from "./lease_history";
+import { interactionLeaseFenceDepth } from "./interaction_lease_depth";
 
 export type ImageCapabilityPrunedModel = {
   model: string;
@@ -68,6 +70,9 @@ export type RoutingContext = {
   prefix: InteractionPrefixContext;
   targetsByModel: ReadonlyMap<string, ProviderIdentity>;
   selectorMessages: ChatMessage[];
+  // Absent when the router has lease context disabled: no reconstruction runs
+  // and downstream selector inputs must stay in the pre-lease-context shape.
+  leaseHistory?: SelectorLeaseHistoryEntry[];
   providerBlockDepthFor: (model: string) => number;
 };
 
@@ -99,7 +104,7 @@ export async function buildRoutingContext(args: {
     args.credentials.enabled_models,
   );
   const selectorMessages = selectorMessagesForInteraction(args.interaction);
-  const leaseDepth = conversationBlockCount({ messages: selectorMessages });
+  const leaseDepth = interactionLeaseFenceDepth(args.interaction);
   const metadataLookup = await modelMetadataLookup(args.credentials.model_configs);
   const targetsByModel = new Map<string, ProviderIdentity>();
   for (const model of configuredCandidateModels) {
@@ -188,6 +193,18 @@ export async function buildRoutingContext(args: {
   // Prefix lookup is already scoped to that id; no recovered conversation
   // therefore means this is its first observed turn.
   const isNewConversation = prepared.conversationId === null;
+  // Lease context (router setting, absent = ON) feeds the selector the
+  // original task and reconstructed lease history. Disabled routers skip the
+  // reconstruction entirely so their selector inputs stay byte-identical to
+  // the pre-lease-context behavior.
+  const leaseHistory = args.credentials.lease_context_enabled !== false
+    ? leaseHistoryFromPrefixHits({
+        prefixHits,
+        conversationId,
+        candidates: prepared.candidateResolution.candidates,
+        messages: selectorMessages,
+      })
+    : undefined;
   return {
     leaseDepth,
     hits: prepared.hits,
@@ -212,6 +229,7 @@ export async function buildRoutingContext(args: {
     prefix,
     targetsByModel,
     selectorMessages,
+    ...(leaseHistory !== undefined ? { leaseHistory } : {}),
     providerBlockDepthFor: promptAccounting.providerBlockDepthFor,
   };
 }

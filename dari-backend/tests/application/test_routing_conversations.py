@@ -184,7 +184,12 @@ def _request(
             else None
         ),
         decision_details=(
-            {"decision_source": "selector", "strategy": "slm"}
+            {
+                "decision_source": "selector",
+                "strategy": "slm",
+                "selected_reasoning_effort": "medium",
+                "selector_lease_turns": 5,
+            }
             if selector_output_blob
             else None
         ),
@@ -1149,6 +1154,11 @@ async def test_conversation_detail_and_payloads_are_lazy_and_policy_gated(
     assert detail.steps[2].client_response_available is False
     # The fixture stamps a plain strategy marker: a live selector grant.
     assert detail.steps[0].decision_source == "selector"
+    assert detail.steps[0].selected_reasoning_effort == "medium"
+    assert detail.steps[0].selector_selected_model == "openai/gpt-5.6-sol"
+    assert detail.steps[0].selector_selected_reasoning_effort == "medium"
+    assert detail.steps[0].selector_lease_turns == 5
+    assert detail.steps[1].selected_reasoning_effort is None
     assert detail.steps[0].selector_reason is not None
     assert detail.steps[0].selector_output_available is True
 

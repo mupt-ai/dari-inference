@@ -3,23 +3,26 @@ import {
   type AssistantMessage,
   type AssistantMessageEventStream,
   type Context,
-  type Message,
   type Model,
   type SimpleStreamOptions,
   type StopReason,
-  type Tool,
   type ToolCall,
   type Usage,
 } from "@earendil-works/pi-ai/base";
 
 import { parseModelSpec } from "../models/modelRegistry.js";
-import type { JsonObject, JsonValue, ModelRef } from "../types.js";
+import type { JsonObject, ModelRef } from "../types.js";
 import type {
+  ProductionInteractionRequest,
   ProductionRoutedInteractionResult,
   ProductionRoutingExperiment,
   ProductionRoutingPreviousDecision,
   ProductionSelectorAdapter,
 } from "./productionRouting.js";
+import {
+  interactionRequestForContext,
+  withInteractionControls,
+} from "./interactionRequest.js";
 
 const GRPO_POLICY_CONTEXT_WINDOW_CHARS = 65_536 * 4;
 
@@ -27,7 +30,7 @@ export interface RoutedAgentStreamOptions {
   experiment: ProductionRoutingExperiment;
   evals: JsonObject[];
   selectorAdapter: ProductionSelectorAdapter;
-  request?: JsonObject;
+  interaction?: ProductionInteractionRequest;
   prefixHits?: JsonObject[];
   previousDecision?: ProductionRoutingPreviousDecision;
   onRoutedModelRef?: (modelRef: ModelRef) => void;
@@ -43,8 +46,8 @@ export function createRoutedAgentStream(
       let completedResult: ProductionRoutedInteractionResult | undefined;
       let reportedRoutedModelRef = false;
       try {
-        const result = await options.experiment.runRoutedChatCompletion({
-          request: routedRequest(options.request, context, streamOptions),
+        const result = await options.experiment.runRoutedInteraction({
+          interaction: routedInteraction(options.interaction, context, streamOptions),
           evals: options.evals,
           selectorBackend: {
             selectorModel: "grpo-policy",
@@ -74,119 +77,20 @@ export function createRoutedAgentStream(
   };
 }
 
-function routedRequest(
-  request: JsonObject | undefined,
+function routedInteraction(
+  interaction: ProductionInteractionRequest | undefined,
   context: Context,
   streamOptions: SimpleStreamOptions | undefined,
-): JsonObject {
-  if (request === undefined) return chatCompletionRequest(context, streamOptions);
-  return {
-    ...request,
-    ...(streamOptions?.temperature === undefined ? {} : { temperature: streamOptions.temperature }),
-    ...(streamOptions?.maxTokens === undefined ? {} : { max_completion_tokens: streamOptions.maxTokens }),
-    ...(streamOptions?.metadata === undefined ? {} : { metadata: jsonObject(streamOptions.metadata) }),
-  };
+): ProductionInteractionRequest {
+  return interaction === undefined
+    ? interactionRequestForContext(context, streamOptions)
+    : withInteractionControls(interaction, streamOptions);
 }
 
 export function modelRefFromRuntimeResult(
   result: Pick<ProductionRoutedInteractionResult, "routing">,
 ): ModelRef {
   return parseModelSpec(`${result.routing.selectedModel}:${result.routing.reasoningEffort}`);
-}
-
-function chatCompletionRequest(
-  context: Context,
-  options: SimpleStreamOptions | undefined,
-): JsonObject {
-  return {
-    model: "dari/routing",
-    messages: [
-      ...(context.systemPrompt ? [{ role: "system", content: context.systemPrompt }] : []),
-      ...context.messages.map(chatMessage),
-    ],
-    tools: (context.tools ?? []).map(chatTool),
-    parallel_tool_calls: false,
-    stream: false,
-    ...(options?.temperature === undefined ? {} : { temperature: options.temperature }),
-    ...(options?.maxTokens === undefined ? {} : { max_completion_tokens: options.maxTokens }),
-    ...(options?.sessionId === undefined ? {} : { prompt_cache_key: options.sessionId }),
-    ...(options?.metadata === undefined ? {} : { metadata: jsonObject(options.metadata) }),
-  };
-}
-
-function chatMessage(message: Message): JsonObject {
-  if (message.role === "user") {
-    return {
-      role: "user",
-      content: chatContent(message.content),
-    };
-  }
-  if (message.role === "assistant") {
-    const text = message.content
-      .filter((block) => block.type === "text")
-      .map((block) => block.text)
-      .join("");
-    const toolCalls = message.content.flatMap((block) => {
-      if (block.type !== "toolCall") return [];
-      return [
-        {
-          id: block.id,
-          type: "function",
-          function: {
-            name: block.name,
-            arguments: JSON.stringify(block.arguments ?? {}),
-          },
-        },
-      ];
-    });
-    return {
-      role: "assistant",
-      content: text.length === 0 ? null : text,
-      ...(toolCalls.length === 0 ? {} : { tool_calls: toolCalls }),
-    };
-  }
-  return {
-    role: "tool",
-    tool_call_id: message.toolCallId,
-    content: chatContent(message.content),
-  };
-}
-
-function chatContent(content: unknown): JsonValue {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return String(content ?? "");
-  const parts: JsonValue[] = [];
-  for (const block of content) {
-    if (typeof block !== "object" || block === null || Array.isArray(block)) continue;
-    const record = block as Record<string, unknown>;
-    if (record["type"] === "text" && typeof record["text"] === "string") {
-      parts.push({ type: "text", text: record["text"] });
-      continue;
-    }
-    if (
-      record["type"] !== "image" ||
-      typeof record["mimeType"] !== "string" ||
-      typeof record["data"] !== "string"
-    ) {
-      continue;
-    }
-    parts.push({
-      type: "image_url",
-      image_url: { url: `data:${record["mimeType"]};base64,${record["data"]}` },
-    });
-  }
-  return parts;
-}
-
-function chatTool(tool: Tool): JsonObject {
-  return {
-    type: "function",
-    function: {
-      name: tool.name,
-      description: tool.description,
-      parameters: jsonObject(tool.parameters),
-    },
-  };
 }
 
 function assistantMessageFromRuntime(

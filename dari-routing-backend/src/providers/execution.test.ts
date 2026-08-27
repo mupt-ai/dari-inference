@@ -43,6 +43,52 @@ test("prepareProviderExecution uses the mapped provider key and keeps BYOK unbil
   expect(execution.usageContext).toBeUndefined();
 });
 
+test("prepareProviderExecution carries Bedrock SigV4 credentials without exposing them as an API key", () => {
+  const execution = prepareProviderExecution({
+    decision: {
+      selectedModel: "openai/gpt-5.6-sol",
+      reasoningEffort: "medium",
+      reason: "test",
+    },
+    credentials: mappedRouter({
+      enabled_models: ["openai/gpt-5.6-sol"],
+      provider_keys: {},
+      provider_auth: {
+        "amazon-bedrock": {
+          type: "aws_sigv4",
+          access_key_id: "AKIAEXAMPLE",
+          secret_access_key: "secret-example",
+          session_token: "session-example",
+          region: "us-east-1",
+        },
+      },
+      provider_key_sources: { "amazon-bedrock": "user" },
+      model_configs: {
+        "openai/gpt-5.6-sol": {
+          provider: "amazon-bedrock",
+          native_model_id: "global.openai.gpt-5.6-sol",
+          api: "bedrock-converse-stream",
+          cost: { input: 1, output: 2 },
+        },
+      },
+    }),
+    billable: true,
+    routerId: "rtr_openrouter",
+    pricing: () => null,
+    conversationId: "conv_1",
+  });
+
+  expect(execution.apiKey).toBe("");
+  expect(execution.auth).toEqual({
+    type: "aws_sigv4",
+    access_key_id: "AKIAEXAMPLE",
+    secret_access_key: "secret-example",
+    session_token: "session-example",
+    region: "us-east-1",
+  });
+  expect(execution.headers["X-Dari-Provider-Key-Source"]).toBe("user");
+});
+
 test("prepareProviderExecution injects strict OpenRouter controls only for ZDR OpenRouter", () => {
   const zdr = prepare(mappedRouter({ zdr: true }));
   expect(zdr.config?.openrouter_routing).toEqual({

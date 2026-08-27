@@ -132,6 +132,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "attributed_user_id": api_key.json()["attributed_to_user_id"],
         "enabled_models": ["openai/gpt-5.6-sol"],
         "provider_keys": {"openai": "sk-openai"},
+        "provider_auth": {},
         "provider_key_sources": {"openai": "user"},
         "zdr": False,
         "speculative_routing": True,
@@ -140,6 +141,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "fallback_requires_different_provider": True,
         "eval_score_imputation": False,
         "image_capability_filtering": True,
+        "lease_context_enabled": True,
         "credit_exhausted": False,
         "org_credits_exhausted": True,
         "routing_strategy": "slm",
@@ -555,6 +557,7 @@ def test_router_can_use_managed_provider_keys() -> None:
         "attributed_user_id": api_key.json()["attributed_to_user_id"],
         "enabled_models": ["openai/gpt-5.6-sol"],
         "provider_keys": {"openai": "test-managed-openai-key"},
+        "provider_auth": {},
         "provider_key_sources": {"openai": "managed"},
         "zdr": False,
         "speculative_routing": True,
@@ -563,6 +566,7 @@ def test_router_can_use_managed_provider_keys() -> None:
         "fallback_requires_different_provider": True,
         "eval_score_imputation": False,
         "image_capability_filtering": True,
+        "lease_context_enabled": True,
         "credit_exhausted": False,
         "org_credits_exhausted": False,
         "routing_strategy": "slm",
@@ -1138,3 +1142,59 @@ def test_internal_routing_usage_rejects_invalid_payloads() -> None:
         ]
 
     assert [response.status_code for response in responses] == [422] * 5
+
+
+def test_bedrock_sigv4_credentials_are_redacted_from_public_router_responses() -> None:
+    sigv4_auth = {
+        "type": "aws_sigv4",
+        "access_key_id": "AKIAEXAMPLE",
+        "secret_access_key": "secret-example",
+        "session_token": "session-example",
+        "region": "us-east-1",
+    }
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.bedrock_sigv4",
+            subject="sup_routing_bedrock_sigv4",
+            email="routing-bedrock-sigv4@example.test",
+        )
+        created = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                "name": "Bedrock SigV4 Router",
+                "enabled_models": ["openai/gpt-5.6-sol"],
+                "model_providers": {"openai/gpt-5.6-sol": "amazon-bedrock"},
+                "provider_keys": {},
+                "provider_auth": {"amazon-bedrock": sigv4_auth},
+                "provider_key_sources": {"amazon-bedrock": "user"},
+            },
+        )
+        listed = client.get(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+        )
+        resolved = client.post(
+            f"/internal/routing/routers/{created.json()['id']}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"organization_id": organization_id},
+        )
+
+    assert created.status_code == 201
+    assert created.json()["provider_auth"] == {
+        "amazon-bedrock": {"type": "aws_sigv4", "region": "us-east-1"}
+    }
+    assert "AKIAEXAMPLE" not in created.text
+    assert "secret-example" not in created.text
+    assert "session-example" not in created.text
+    assert listed.status_code == 200
+    assert listed.json()["routers"][0]["provider_auth"] == {
+        "amazon-bedrock": {"type": "aws_sigv4", "region": "us-east-1"}
+    }
+    assert "AKIAEXAMPLE" not in listed.text
+    assert "secret-example" not in listed.text
+    assert "session-example" not in listed.text
+    assert resolved.status_code == 200
+    assert resolved.json()["provider_keys"] == {}
+    assert resolved.json()["provider_auth"] == {"amazon-bedrock": sigv4_auth}

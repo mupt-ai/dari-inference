@@ -10,6 +10,7 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent_host.contracts import REASONING_EFFORT_VALUES, ReasoningEffort
 from agent_host.db import ModelRouter, OrganizationApiKey, RoutingRequest, User
 
 from ..routing_request_blobs import routing_request_blob_format
@@ -182,6 +183,7 @@ def conversation_step(
         error_code=record.error_code,
         error_message=record.error_message,
         selected_model=record.selected_model,
+        selected_reasoning_effort=_selected_reasoning_effort(record),
         selected_provider=record.selected_provider,
         provider_input_tokens=record.provider_input_tokens,
         provider_cache_read_tokens=record.provider_cache_read_tokens,
@@ -204,6 +206,9 @@ def conversation_step(
             else None
         ),
         selector_reason=record.selector_reason,
+        selector_selected_model=_selector_selected_model(record),
+        selector_selected_reasoning_effort=_selector_selected_reasoning_effort(record),
+        selector_lease_turns=_selector_lease_turns(record),
         client_request_available=payload_available(
             record,
             kind="client_request",
@@ -218,6 +223,56 @@ def conversation_step(
         ),
         client_request_format=routing_request_blob_format(record),
         client_response_format=source_protocol,
+    )
+
+
+def _selected_reasoning_effort(record: RoutingRequest) -> ReasoningEffort | None:
+    if not isinstance(record.decision_details, dict):
+        return None
+    value = record.decision_details.get("selected_reasoning_effort")
+    if isinstance(value, str) and value in REASONING_EFFORT_VALUES:
+        return value
+    return None
+
+
+def _selector_selected_model(record: RoutingRequest) -> str | None:
+    details = record.decision_details
+    if not isinstance(details, dict):
+        return None
+    if details.get("decision_source") != "speculative_selector":
+        return record.selected_model
+    speculative = details.get("speculative_routing")
+    if not isinstance(speculative, dict):
+        return None
+    value = speculative.get("next_model")
+    return value if isinstance(value, str) else None
+
+
+def _selector_selected_reasoning_effort(
+    record: RoutingRequest,
+) -> ReasoningEffort | None:
+    details = record.decision_details
+    if not isinstance(details, dict):
+        return None
+    if details.get("decision_source") != "speculative_selector":
+        return _selected_reasoning_effort(record)
+    speculative = details.get("speculative_routing")
+    if not isinstance(speculative, dict):
+        return None
+    value = speculative.get("next_reasoning_effort")
+    if isinstance(value, str) and value in REASONING_EFFORT_VALUES:
+        return value
+    return None
+
+
+def _selector_lease_turns(record: RoutingRequest) -> int | None:
+    if not isinstance(record.decision_details, dict):
+        return None
+    value = record.decision_details.get("selector_lease_turns")
+    return (
+        value
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0
+        else None
     )
 
 

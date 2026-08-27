@@ -156,6 +156,7 @@ jobs:
       TF_VAR_meta_ai_api_key: ${{ secrets.META_AI_API_KEY }}
       TF_VAR_routing_grpo_policy_endpoint: ${{ vars.DARI_ROUTING_GRPO_POLICY_ENDPOINT }}
       TF_VAR_routing_grpo_policy_model: ${{ vars.DARI_ROUTING_GRPO_POLICY_MODEL }}
+      TF_VAR_routing_grpo_policy_timeout_ms: ${{ vars.DARI_ROUTING_GRPO_POLICY_TIMEOUT_MS }}
       TF_VAR_routing_grpo_policy_token: ${{ secrets.DARI_ROUTING_GRPO_POLICY_TOKEN }}
       TF_VAR_resend_api_key: ${{ secrets.RESEND_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
@@ -827,6 +828,7 @@ jobs:
       TF_VAR_meta_ai_api_key: ${{ secrets.META_AI_API_KEY }}
       TF_VAR_routing_grpo_policy_endpoint: ${{ vars.DARI_ROUTING_GRPO_POLICY_ENDPOINT }}
       TF_VAR_routing_grpo_policy_model: ${{ vars.DARI_ROUTING_GRPO_POLICY_MODEL }}
+      TF_VAR_routing_grpo_policy_timeout_ms: ${{ vars.DARI_ROUTING_GRPO_POLICY_TIMEOUT_MS }}
       TF_VAR_routing_grpo_policy_token: ${{ secrets.DARI_ROUTING_GRPO_POLICY_TOKEN }}
       TF_VAR_resend_api_key: ${{ secrets.RESEND_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}

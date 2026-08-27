@@ -5,26 +5,38 @@ import { describe, expect, it } from "vitest";
 import type { JsonObject } from "../types.js";
 import {
   loadProductionRoutingExperiment,
+  type ProductionInteractionRequest,
   type ProductionRoutingExperiment,
 } from "./productionRouting.js";
 
 const CHEAP = "openai/gpt-4.1-mini";
 const STRONG = "openai/gpt-5.5";
 
-function request(): JsonObject {
+function interaction(): ProductionInteractionRequest {
   return {
+    sourceProtocol: "openai_chat",
     model: "dari/routing",
-    messages: [
-      { role: "system", content: "You are a coding agent." },
+    items: [
       {
+        type: "message",
+        role: "system",
+        content: [{ type: "text", text: "You are a coding agent." }],
+        contentShape: "string",
+      },
+      {
+        type: "message",
         role: "user",
         content: [
           { type: "text", text: "Fix the bug." },
-          { type: "image_url", image_url: { url: "data:image/png;base64,secret-bytes" } },
+          { type: "image", url: "data:image/png;base64,secret-bytes" },
         ],
+        contentShape: "parts",
       },
     ],
     tools: [],
+    parallelToolCalls: false,
+    generation: {},
+    stream: false,
   };
 }
 
@@ -149,7 +161,7 @@ describe("production routing state", () => {
     const state = await withResolvedRouter(
       resolved,
       async (experiment) => experiment.buildRoutingState({
-        request: request(),
+        interaction: interaction(),
         evals: resolved["evals"] as JsonObject[],
       }),
     );
@@ -231,7 +243,7 @@ describe("production routing state", () => {
       expect(experiment.publicEvalCatalog).toEqual([publicCard]);
       expect(experiment.sourceRoutingStrategy).toBe("custom");
       const state = await experiment.buildRoutingState({
-        request: request(),
+        interaction: interaction(),
         evals: experiment.publicEvalCatalog,
         candidates: [{ model: STRONG, reasoningEffort: "off" }],
         previousDecision: { model: STRONG, reasoningEffort: "off", reason: "prior turn" },
@@ -256,7 +268,7 @@ describe("production routing state", () => {
       ]);
       await expect(
         experiment.buildRoutingState({
-          request: request(),
+          interaction: interaction(),
           evals: experiment.publicEvalCatalog,
           candidates: [{ model: CHEAP, reasoningEffort: "high" }],
         }),

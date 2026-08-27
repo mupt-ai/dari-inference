@@ -111,10 +111,12 @@ from .routing_conversation_api import (
     RoutingConversationsResponseBody,
 )
 from .routing_api import (
+    AwsSigV4ProviderAuthBody,
     ClientHarness,
     CreateCustomRouterModelPayload,
     CreateRouterPayload,
     DEFAULT_ROUTER_ALIAS,
+    ProviderAuthSummaryBody,
     ProviderKeySource,
     ProviderKeySources,
     ResolvedProviderKeySource,
@@ -309,6 +311,7 @@ __all__ = [
     "UpdateOrganizationRequest",
     "REASONING_EFFORT_VALUES",
     "ReasoningEffort",
+    "AwsSigV4ProviderAuthBody",
     "ClientHarness",
     "CreateCustomRouterModelPayload",
     "DEFAULT_ROUTER_ALIAS",
@@ -409,6 +412,7 @@ __all__ = [
     "RouterModelGroupResponseBody",
     "RouterModelResponseBody",
     "RouterEvalSummaryResponseBody",
+    "ProviderAuthSummaryBody",
     "ProviderKeySource",
     "ProviderKeySources",
     "ResolvedProviderKeySource",

@@ -37,6 +37,61 @@ test("Pi compatibility entrypoint exposes the runtime adapter surface", () => {
   expect(typeof getCompatSupportedThinkingLevels).toBe("function");
 });
 
+test("builds request-scoped AWS environment values for Bedrock SigV4", () => {
+  const options = buildOptions(
+    chatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [{ role: "user", content: "Sign this request." }],
+    }),
+    {
+      type: "aws_sigv4",
+      access_key_id: "AKIAEXAMPLE",
+      secret_access_key: "secret-example",
+      session_token: "session-example",
+      region: "eu-west-1",
+    },
+    "openai/gpt-5.6-sol",
+    {
+      ...modelFixtures["openai/gpt-5.6-sol"],
+      provider: "amazon-bedrock",
+      api: "bedrock-converse-stream",
+    },
+    piFixture,
+  );
+
+  expect(options.apiKey).toBeUndefined();
+  expect(options.env).toEqual({
+    AWS_ACCESS_KEY_ID: "AKIAEXAMPLE",
+    AWS_SECRET_ACCESS_KEY: "secret-example",
+    AWS_SESSION_TOKEN: "session-example",
+    AWS_REGION: "eu-west-1",
+    AWS_DEFAULT_REGION: "eu-west-1",
+    AWS_BEDROCK_FORCE_HTTP1: "1",
+    AWS_BEARER_TOKEN_BEDROCK: "",
+    AWS_PROFILE: "",
+  });
+});
+
+test("forces Bedrock HTTP/1 for bearer authentication under Bun", () => {
+  const options = buildOptions(
+    chatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [{ role: "user", content: "Use a Bedrock bearer token." }],
+    }),
+    "bedrock-api-key",
+    "openai/gpt-5.6-sol",
+    {
+      ...modelFixtures["openai/gpt-5.6-sol"],
+      provider: "amazon-bedrock",
+      api: "bedrock-converse-stream",
+    },
+    piFixture,
+  );
+
+  expect(options.apiKey).toBe("bedrock-api-key");
+  expect(options.env).toEqual({ AWS_BEDROCK_FORCE_HTTP1: "1" });
+});
+
 test("allows a caller to shorten the Pi timeout", () => {
   const options = buildOptions(
     chatCompletionsToInteraction({
@@ -458,6 +513,80 @@ test("builds OpenAI subscription models with the Codex Responses transport", () 
     api: "openai-codex-responses",
     baseUrl: "https://chatgpt.com/backend-api",
   });
+});
+
+test("unregistered Bedrock model ids resolve the Converse Stream transport defaults", () => {
+  expect(
+    buildModel(piFixture, "amazon-bedrock/anthropic.claude-custom-v1", null, undefined)
+  ).toMatchObject({
+    id: "anthropic.claude-custom-v1",
+    provider: "amazon-bedrock",
+    api: "bedrock-converse-stream",
+    baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+  });
+});
+
+test("Bedrock nests OpenAI reasoning effort in additionalModelRequestFields", async () => {
+  const model = {
+    id: "global.openai.gpt-5.6-sol",
+    provider: "amazon-bedrock",
+    api: "bedrock-converse-stream",
+    baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+    reasoning: true,
+    supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh", "max"],
+    defaultThinkingLevel: "medium",
+  };
+
+  for (const level of ["off", "low", "medium", "high", "xhigh", "max"] as const) {
+    const options = buildOptions(
+      chatCompletionsToInteraction(requestWithReasoning({ reasoning_effort: level })),
+      "test-api-key",
+      "openai/gpt-5.6-sol",
+      model,
+      piFixture,
+    );
+    const payload = await (options.onPayload as (payload: unknown) => unknown | Promise<unknown>)({
+      modelId: model.id,
+      additionalModelRequestFields: { existing: true },
+    });
+
+    expect(payload).toEqual({
+      modelId: model.id,
+      additionalModelRequestFields: {
+        existing: true,
+        reasoning_effort: level === "off" ? "none" : level,
+      },
+    });
+  }
+});
+
+test("Bedrock tool choice rides options.toolChoice instead of a payload patch", () => {
+  const tools = [
+    {
+      type: "function" as const,
+      function: {
+        name: "get_weather",
+        parameters: { type: "object", properties: {} },
+      },
+    },
+  ];
+  const required = buildModelOptions("amazon-bedrock/global.anthropic.claude-sonnet-5", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    tools,
+    tool_choice: "required",
+  });
+  expect(required.toolChoice).toBe("required");
+  expect(required.onPayload).toBeUndefined();
+
+  const named = buildModelOptions("amazon-bedrock/global.anthropic.claude-sonnet-5", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    tools,
+    tool_choice: { type: "function", function: { name: "get_weather" } },
+  });
+  expect(named.toolChoice).toEqual({ type: "function", function: { name: "get_weather" } });
+  expect(named.onPayload).toBeUndefined();
 });
 
 test("passes Fireworks reasoning without provider-specific token budget guards", () => {

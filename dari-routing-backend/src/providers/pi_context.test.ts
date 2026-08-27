@@ -497,6 +497,177 @@ test("rejects malformed function arguments instead of silently replacing them", 
   ).toThrow("must contain a JSON object");
 });
 
+test("lowers loaded tool references without duplicating Anthropic text", () => {
+  const request = interaction({
+    items: [{
+      type: "tool_result",
+      callId: "toolu_search",
+      kind: "function",
+      name: "tool_search",
+      output: [
+        { type: "tool_reference", toolName: "mcp__linear__get_issue" },
+        { type: "text", text: "Tool loaded." },
+      ],
+      outputShape: "parts",
+      loadedTools: ["mcp__linear__get_issue"],
+    }],
+  });
+
+  expect(buildContext(request, CLAUDE).messages).toMatchObject([{
+    role: "toolResult",
+    toolCallId: "toolu_search",
+    toolName: "tool_search",
+    content: [{ type: "text", text: "Tool loaded." }],
+    addedToolNames: ["mcp__linear__get_issue"],
+  }]);
+});
+
+test("keeps loaded tool references readable for providers without native blocks", () => {
+  const request = interaction({
+    items: [{
+      type: "tool_result",
+      callId: "toolu_search",
+      kind: "function",
+      name: "tool_search",
+      output: [
+        { type: "tool_reference", toolName: "mcp__linear__get_issue" },
+        { type: "text", text: "Tool loaded." },
+      ],
+      outputShape: "parts",
+      loadedTools: ["mcp__linear__get_issue"],
+    }],
+  });
+
+  expect(buildContext(request, FIREWORKS).messages).toMatchObject([{
+    role: "toolResult",
+    toolCallId: "toolu_search",
+    toolName: "tool_search",
+    content: [
+      { type: "text", text: "Referenced tool: mcp__linear__get_issue" },
+      { type: "text", text: "Tool loaded." },
+    ],
+  }]);
+});
+
+test("lowers namespaced and custom Codex tools across provider APIs", () => {
+  const request = interaction({
+    tools: [
+      {
+        kind: "function",
+        namespace: "mcp__repo",
+        name: "read_file",
+        description: "Read a file.",
+        parameters: {
+          type: "object",
+          properties: { path: { type: "string" } },
+          required: ["path"],
+        },
+      },
+      {
+        kind: "custom",
+        name: "apply_patch",
+        description: "Apply a patch.",
+      },
+    ],
+    items: [
+      {
+        type: "tool_call",
+        id: "fc_read",
+        callId: "call_read",
+        kind: "function",
+        namespace: "mcp__repo",
+        name: "read_file",
+        input: { path: "README.md" },
+      },
+      {
+        type: "tool_result",
+        callId: "call_read",
+        kind: "function",
+        output: "contents",
+        outputShape: "string",
+      },
+      {
+        type: "tool_call",
+        id: "ct_patch",
+        callId: "call_patch",
+        kind: "custom",
+        name: "apply_patch",
+        input: "*** Begin Patch\n*** End Patch\n",
+      },
+      {
+        type: "tool_result",
+        callId: "call_patch",
+        kind: "custom",
+        output: "Success.",
+        outputShape: "string",
+      },
+    ],
+  });
+  const expectedTools = [
+    {
+      name: "mcp__repo__read_file",
+      description: "Read a file.",
+      parameters: {
+        type: "object",
+        properties: { path: { type: "string" } },
+        required: ["path"],
+      },
+    },
+    {
+      name: "apply_patch",
+      description: "Apply a patch.",
+      parameters: {
+        type: "object",
+        properties: { input: { type: "string" } },
+        required: ["input"],
+        additionalProperties: false,
+      },
+    },
+  ];
+
+  const responses = buildContext(request, OPENAI_GPT_55);
+  expect(responses.tools).toEqual(expectedTools);
+  expect(responses.messages).toMatchObject([
+    {
+      role: "assistant",
+      content: [{
+        type: "toolCall",
+        id: "call_read|fc_read",
+        name: "mcp__repo__read_file",
+        arguments: { path: "README.md" },
+      }],
+    },
+    {
+      role: "toolResult",
+      toolCallId: "call_read|fc_read",
+      toolName: "mcp__repo__read_file",
+    },
+    {
+      role: "assistant",
+      content: [{
+        type: "toolCall",
+        id: "call_patch|ct_patch",
+        name: "apply_patch",
+        arguments: { input: "*** Begin Patch\n*** End Patch\n" },
+      }],
+    },
+    {
+      role: "toolResult",
+      toolCallId: "call_patch|ct_patch",
+      toolName: "apply_patch",
+    },
+  ]);
+
+  const switched = buildContext(request, FIREWORKS);
+  expect(switched.tools).toEqual(expectedTools);
+  expect(switched.messages).toMatchObject([
+    { role: "assistant", content: [{ type: "toolCall", id: "call_read" }] },
+    { role: "toolResult", toolCallId: "call_read", toolName: "mcp__repo__read_file" },
+    { role: "assistant", content: [{ type: "toolCall", id: "call_patch" }] },
+    { role: "toolResult", toolCallId: "call_patch", toolName: "apply_patch" },
+  ]);
+});
+
 test("server tools pass through to Anthropic without a description field", () => {
   const request = interaction({
     tools: [

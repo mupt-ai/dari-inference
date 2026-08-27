@@ -189,6 +189,19 @@ export type OrganizationApiKey = {
 export type IssuedOrganizationApiKey = OrganizationApiKey & { api_key: string };
 
 export type ProviderKeySource = "user" | "managed";
+
+export type AwsSigV4ProviderAuth = {
+  type: "aws_sigv4";
+  access_key_id: string;
+  secret_access_key: string;
+  session_token?: string;
+  region: string;
+};
+
+export type ProviderAuthSummary = {
+  type: "aws_sigv4";
+  region: string;
+};
 // What served a request. A router is configured with a user or managed key,
 // but a personal Codex/Claude Code plan can serve the call instead, and that
 // traffic is not billed per token.
@@ -264,6 +277,7 @@ export type Router = {
   providers: string[];
   provider_key_sources: Record<string, ProviderKeySource>;
   provider_credential_ids: Record<string, string>;
+  provider_auth?: Record<string, ProviderAuthSummary>;
   zdr: boolean;
   speculative_routing: boolean;
   primary_retries: number;
@@ -272,6 +286,8 @@ export type Router = {
   personal_oauth_enabled: boolean;
   personal_oauth_fallback_enabled: boolean;
   eval_score_imputation: boolean;
+  image_capability_filtering: boolean;
+  lease_context_enabled: boolean;
   evals: RouterEvalSummary[];
   routing_strategy: RoutingStrategy;
   custom_config: RouterCustomConfig | null;
@@ -669,6 +685,7 @@ export type CreateRouterInput = {
   model_providers?: Record<string, string>;
   provider_keys: Record<string, string>;
   provider_credential_ids?: Record<string, string>;
+  provider_auth?: Record<string, AwsSigV4ProviderAuth>;
   provider_key_sources?: Record<string, ProviderKeySource>;
   eval_ids?: string[];
   routing_strategy?: RoutingStrategy;
@@ -684,6 +701,7 @@ export type CreateRouterInput = {
   model_fallback_enabled?: boolean;
   fallback_requires_different_provider?: boolean;
   eval_score_imputation?: boolean;
+  image_capability_filtering?: boolean;
   personal_oauth_enabled?: boolean;
   personal_oauth_fallback_enabled?: boolean;
 };
@@ -707,6 +725,7 @@ export async function updateRouter(
     model_providers?: Record<string, string>;
     provider_keys: Record<string, string>;
     provider_credential_ids?: Record<string, string>;
+    provider_auth?: Record<string, AwsSigV4ProviderAuth>;
     provider_key_sources?: Record<string, ProviderKeySource>;
     eval_ids?: string[];
     routing_strategy?: RoutingStrategy;
@@ -724,6 +743,7 @@ export async function updateRouter(
     personal_oauth_enabled?: boolean;
     personal_oauth_fallback_enabled?: boolean;
     eval_score_imputation?: boolean;
+    image_capability_filtering?: boolean;
   }
 ): Promise<Router> {
   return apiFetch<Router>(`/v1/organizations/${organizationId}/routers/${routerId}`, {

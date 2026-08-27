@@ -55,9 +55,8 @@ test("routes SLM selection through an authenticated GRPO policy request", async 
         candidate.reasoningEffort === run.decision.reasoningEffort,
     ),
   ).toBe(true);
-  expect(run.decision.reason).toBe(
-    `Policy selected ${run.decision.selectedModel}/${run.decision.reasoningEffort}.`,
-  );
+  expect(run.decision.reason).toBe("Policy selected Action A.");
+  expect(run.decision.reason).not.toContain(run.decision.selectedModel);
   expect(run.selectorModel).toBe(
     "grpo-policy/router-grpo-fullctx150-nf4@eda01bf907bd",
   );
@@ -75,6 +74,64 @@ test("routes SLM selection through an authenticated GRPO policy request", async 
   for (const candidate of candidates) {
     expect(serializedPrompt).not.toContain(candidate.model);
   }
+});
+
+test("refuses selection when lease context is disabled on the router", async () => {
+  const selectorBackend = createGrpoPolicySelectorBackend({
+    endpoint: "https://policy.example.test",
+    bearerToken: "policy-secret",
+    model: policyModel,
+  });
+  globalThis.fetch = (async (_input: RequestInfo | URL): Promise<Response> => {
+    throw new Error("the policy endpoint must not be called for a disabled router");
+  }) as typeof fetch;
+
+  const run = selectModel({
+    messages: [{ role: "user", content: "fix this deadlock" }],
+    candidates: mediumCandidates(
+      "openai/gpt-4.1-mini",
+      "anthropic/claude-sonnet-4-6",
+    ),
+    leaseContextEnabled: false,
+    selectorBackend,
+  });
+
+  await expect(run).rejects.toMatchObject({
+    status: 500,
+    code: "configuration_error",
+    message: expect.stringContaining("requires lease context"),
+  });
+});
+
+test("keeps anonymous action assignments stable within one conversation", async () => {
+  const selectorBackend = createGrpoPolicySelectorBackend({
+    endpoint: "https://policy.example.test",
+    bearerToken: "policy-secret",
+    model: policyModel,
+  });
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith("/models")) return Response.json(modelsAdvertisement());
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return Response.json(policyResponse(JSON.stringify({ action: policyActions(body)[0] })));
+  }) as typeof fetch;
+  const candidates = mediumCandidates(
+    "openai/gpt-4.1-mini",
+    "anthropic/claude-sonnet-4-6",
+    "fireworks/deepseek-ai/DeepSeek-V4-Flash",
+  );
+
+  const selected = await Promise.all(
+    Array.from({ length: 5 }, async () =>
+      (await selectModel({
+        messages: [{ role: "user", content: "fix this deadlock" }],
+        candidates,
+        sessionId: "conversation-stable-actions",
+        selectorBackend,
+      })).decision.selectedModel
+    ),
+  );
+
+  expect(new Set(selected).size).toBe(1);
 });
 
 test("compacts long policy history exactly like GRPO training", async () => {
@@ -97,8 +154,9 @@ test("compacts long policy history exactly like GRPO training", async () => {
 
   const messages = [
     { role: "system", content: "coding-agent-instructions" },
-    { role: "user", content: `old-context-${"a".repeat(200_000)}` },
-    { role: "assistant", content: `middle-context-${"b".repeat(200_000)}` },
+    { role: "user", content: "original-task" },
+    { role: "assistant", content: `old-context-${"a".repeat(200_000)}` },
+    { role: "tool", content: `middle-context-${"b".repeat(200_000)}` },
     { role: "user", content: `latest-start-${"c".repeat(20_000)}-latest-end` },
   ];
   const run = await selectModel({
@@ -112,6 +170,7 @@ test("compacts long policy history exactly like GRPO training", async () => {
 
   const serializedPrompt = JSON.stringify(policyBody?.messages);
   expect(serializedPrompt).toContain("coding-agent-instructions");
+  expect(serializedPrompt).toContain('<task>\\n{\\"role\\":\\"user\\",\\"content\\":\\"original-task\\"}');
   expect(serializedPrompt).toContain("Router-only compaction");
   expect(serializedPrompt).not.toContain("old-context-aaa");
   expect(serializedPrompt).not.toContain("middle-context-bbb");
@@ -196,9 +255,8 @@ test("negotiates a lease when the policy advertises turn commitments", async () 
   expect(schema.required).toEqual(["action", "turns"]);
   expect(schema.properties.turns).toEqual({ type: "integer", enum: [5, 10, 30] });
   expect(run.decision.leaseTurnsRemaining).toBe(9);
-  expect(run.decision.reason).toBe(
-    `Policy leased ${run.decision.selectedModel}/${run.decision.reasoningEffort} for 10 turns.`,
-  );
+  expect(run.decision.reason).toBe("Policy selected Action A.");
+  expect(run.decision.reason).not.toContain(run.decision.selectedModel);
   expect(run.usage).toMatchObject({ selected_lease_turns: 10 });
 });
 

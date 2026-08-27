@@ -48,6 +48,7 @@ const MODEL_COMPAT_OVERRIDES: Record<string, Record<string, unknown>> = {
 // Models whose input modalities are not detectable from the Pi registry.
 const MODEL_INPUT_OVERRIDES: Record<string, string[]> = {
   "moonshotai/Kimi-K3": ["text", "image"],
+  "zai-org/GLM-5.3-Flash": ["text", "image"],
 };
 
 const MODEL_OFF_WIRE_NONE: ReadonlySet<string> = new Set([

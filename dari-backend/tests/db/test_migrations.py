@@ -155,6 +155,32 @@ def test_human_diagnostics_group_grant_followup_is_reversible() -> None:
     )
 
 
+def test_lease_context_default_migration_flips_existing_rows() -> None:
+    upgrade_sql = render_migration_sql(
+        "upgrade",
+        "0ee3d339fe83:9bd8641fada2",
+        "--sql",
+    )
+    downgrade_sql = render_migration_sql(
+        "downgrade",
+        "9bd8641fada2:0ee3d339fe83",
+        "--sql",
+    )
+
+    assert (
+        "ALTER TABLE model_routers ALTER COLUMN lease_context_enabled "
+        "SET DEFAULT true"
+    ) in upgrade_sql
+    assert (
+        "UPDATE model_routers SET lease_context_enabled = true "
+        "WHERE lease_context_enabled = false"
+    ) in upgrade_sql
+    assert (
+        "ALTER TABLE model_routers ALTER COLUMN lease_context_enabled "
+        "SET DEFAULT false"
+    ) in downgrade_sql
+
+
 def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     sql = render_upgrade_sql()
 

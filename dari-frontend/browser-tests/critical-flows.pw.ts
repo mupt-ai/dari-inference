@@ -57,6 +57,51 @@ test("creates and edits a router", async ({ page, request }) => {
   await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
 });
 
+test("configures Bedrock credentials in dialogs", async ({ page, request }) => {
+  const session = await createSession(request, "bedrock-credentials");
+  await bootstrapUser(request, session.access_token);
+  await signIn(page, session);
+
+  await page.goto("/routers/new");
+  await page.getByRole("button", { name: "Add Models" }).first().click();
+  await page.getByRole("searchbox", { name: "Search Models" }).fill("GPT-5.6 Sol");
+  await page.getByRole("checkbox", { name: "Select GPT-5.6 Sol" }).check();
+  await page.getByRole("button", { name: "Add Selected Models" }).click();
+
+  const providers = page.getByRole("group", {
+    name: "Provider for GPT-5.6 Sol",
+  });
+  await providers.getByRole("button", { name: "Amazon Bedrock" }).click();
+
+  const credentialSource = page.getByRole("group", {
+    name: "Amazon Bedrock Credential Source",
+  });
+  await credentialSource.getByRole("button", { name: "AWS IAM" }).click();
+
+  const awsDialog = page.getByRole("dialog", {
+    name: "Amazon Bedrock AWS IAM Credentials",
+  });
+  await expect(awsDialog).toBeVisible();
+  await awsDialog.getByRole("button", { name: "Apply" }).click();
+  await expect(awsDialog.getByRole("alert")).toHaveText(
+    "Enter the AWS region used for Bedrock requests.",
+  );
+  await awsDialog.getByLabel("Access Key ID").fill("AKIATESTONLY");
+  await awsDialog.getByLabel("Secret Access Key").fill("test-secret");
+  await awsDialog.getByLabel("AWS Region").fill("us-east-1");
+  await awsDialog.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByText("IAM Ready · us-east-1")).toBeVisible();
+
+  await credentialSource.getByRole("button", { name: "API Key" }).click();
+  const apiKeyDialog = page.getByRole("dialog", {
+    name: "Amazon Bedrock API Key",
+  });
+  await expect(apiKeyDialog).toBeVisible();
+  await apiKeyDialog.getByLabel("API Key").fill("test-api-key");
+  await apiKeyDialog.getByRole("button", { name: "Apply" }).click();
+  await expect(page.getByText("Key Ready")).toBeVisible();
+});
+
 test("filters conversations and opens conversation detail", async ({
   page,
   request,

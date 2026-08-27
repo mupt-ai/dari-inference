@@ -21,6 +21,7 @@ class CostEventProvider(StrEnum):
     OPENROUTER = "openrouter"
     XAI = "xai"
     DARI = "dari"
+    AMAZON_BEDROCK = "amazon-bedrock"
 
 
 class CostEventKind(StrEnum):

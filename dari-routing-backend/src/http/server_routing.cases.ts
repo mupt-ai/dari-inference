@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 
 import {
+  chatPrefixEvidence,
+  interactionMessageText,
   originalFetch,
   postChat,
   postResponses,
@@ -391,7 +393,132 @@ test("omitted fallback setting keeps fallback enabled", async () => {
   ]);
 });
 
-test("retries primary failures regardless of their error details before fallback", async () => {
+test("prompt policy rejections skip identical retries and use the fallback", async () => {
+  testState.providerSoftErrorMessageOnceByModel["openai/gpt-4.1-mini"] =
+    "Codex error: Invalid prompt: your prompt was flagged as potentially violating our usage policy.";
+  selectOpenAI();
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: fallbackRouter({ primary_retries: 2 }),
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "continue the coding session" }],
+  });
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe(
+    "anthropic/claude-sonnet-4-6",
+  );
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    "openai/gpt-5.6-luna",
+    "openai/gpt-4.1-mini",
+    "anthropic/claude-sonnet-4-6",
+  ]);
+});
+
+test("stream metadata before a prompt policy rejection still falls back", async () => {
+  testState.streamEvents = (model) => ({
+    async *[Symbol.asyncIterator]() {
+      if (model === "openai/gpt-4.1-mini") {
+        yield {
+          type: "provider_event",
+          event: { type: "response.created", response: { id: "resp_rejected" } },
+        };
+        yield {
+          type: "error",
+          error: {
+            stopReason: "error",
+            errorMessage:
+              "Codex error: Invalid prompt: your prompt was flagged as potentially violating our usage policy.",
+            content: [],
+          },
+        };
+        return;
+      }
+      yield { type: "text_delta", contentIndex: 0, delta: "fallback worked" };
+      yield {
+        type: "done",
+        message: { stopReason: "stop", usage: { input: 4, output: 2, totalTokens: 6 } },
+      };
+    },
+  });
+  selectOpenAI();
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: fallbackRouter({ primary_retries: 2 }),
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "continue the coding session" }],
+    stream: true,
+  });
+  const body = await response.text();
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe(
+    "anthropic/claude-sonnet-4-6",
+  );
+  expect(body).toContain("fallback worked");
+  expect(body).not.toContain("Invalid prompt");
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    "openai/gpt-5.6-luna",
+    "openai/gpt-4.1-mini",
+    "anthropic/claude-sonnet-4-6",
+  ]);
+});
+
+test("server-tool execution commits the stream before a later failure", async () => {
+  testState.streamEvents = (model) => ({
+    async *[Symbol.asyncIterator]() {
+      if (model === "anthropic/claude-sonnet-4-6") {
+        yield {
+          type: "server_tool_call_start",
+          contentIndex: 0,
+          serverToolCall: {
+            id: "srvtool_1",
+            name: "tool_search_tool",
+            arguments: { query: "read" },
+          },
+        };
+        yield {
+          type: "error",
+          error: {
+            stopReason: "error",
+            errorMessage: "provider failed after server tool execution",
+            content: [],
+          },
+        };
+        return;
+      }
+      yield { type: "text_delta", contentIndex: 0, delta: "must not run" };
+      yield { type: "done", message: { stopReason: "stop", content: [] } };
+    },
+  });
+  selectAnthropic();
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: fallbackRouter({ primary_retries: 0 }),
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "continue the coding session" }],
+    stream: true,
+  });
+  const body = await response.text();
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe(
+    "anthropic/claude-sonnet-4-6",
+  );
+  expect(body).toContain("provider failed after server tool execution");
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    "openai/gpt-5.6-luna",
+    "anthropic/claude-sonnet-4-6",
+  ]);
+});
+
+test("retries ordinary primary failures before fallback", async () => {
   selectOpenAI();
   globalThis.fetch = routerFetchMock({
     resolveResponse: fallbackRouter({
@@ -572,7 +699,7 @@ test("passes resolved eval scorecards to the selector", async () => {
   const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "debug this" }] });
 
   expect(response.status).toBe(200);
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.imported_evals).toEqual([
     {
       id: "evl_swe",
@@ -651,7 +778,7 @@ test("filters reasoning-incompatible candidates before selector routing", async 
   });
 
   expect(response.status).toBe(200);
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
     { model: "deepseek-ai/DeepSeek-V4-Pro-0813", thinking_level: "high" },
   ]);
@@ -695,7 +822,7 @@ test("filters text-only candidates before selector routing for image requests", 
   await Bun.sleep(0);
 
   expect(response.status).toBe(200);
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
     { model: "openai/gpt-4.1-mini", thinking_level: "off" },
   ]);
@@ -742,7 +869,7 @@ test("disabling image capability filtering keeps text-only candidates for image 
   await Bun.sleep(0);
 
   expect(response.status).toBe(200);
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   const offeredModels = new Set(
     (selectorPayload.candidate_pairs as Array<{ model: string }>).map((pair) => pair.model),
   );
@@ -845,7 +972,7 @@ test("offers Anthropic and OpenAI structured-output candidates to the selector",
   });
 
   expect(response.status).toBe(200);
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
     { model: "anthropic/claude-sonnet-4-6", thinking_level: "medium" },
     { model: "anthropic/claude-sonnet-4-6", thinking_level: "high" },
@@ -890,7 +1017,6 @@ test("routes structured output to Anthropic when it is the only enabled provider
 });
 
 test("drops previous decision when reasoning filter removes its model", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const turn2 = {
     model: "dari/routing",
     messages: [
@@ -900,8 +1026,7 @@ test("drops previous decision when reasoning filter removes its model", async ()
     ],
     reasoning_effort: "high" as const,
   };
-  const chain = prefixChain("rtr_managed", turn2);
-  const fps = optionsFingerprints(turn2);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn2);
   testState.selectorResponse = {
     stopReason: "stop",
     content: [
@@ -951,7 +1076,7 @@ test("drops previous decision when reasoning filter removes its model", async ()
   const response = await postChat(turn2);
 
   expect(response.status).toBe(200);
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
     { model: "deepseek-ai/DeepSeek-V4-Pro-0813", thinking_level: "high" },
   ]);
@@ -981,7 +1106,6 @@ test("rejects before selector when no enabled model supports requested reasoning
 });
 
 test("catalog prices without cached rates bill cache buckets at input rate", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const model = "fireworks/acme/custom-model";
   const turn2 = {
     model: "dari/routing",
@@ -991,8 +1115,7 @@ test("catalog prices without cached rates bill cache buckets at input rate", asy
       { role: "user", content: "next question" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn2);
-  const fps = optionsFingerprints(turn2);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn2);
   testState.selectorResponse = {
     stopReason: "stop",
     content: [{ type: "text", text: JSON.stringify({ selected_model: model, reasoning_effort: "off", reason: "catalog model" }) }],
@@ -1035,7 +1158,7 @@ test("catalog prices without cached rates bill cache buckets at input rate", asy
     // never for free.
     pricing: { input: 2, output: 8, cacheRead: 2, cacheWrite: 2 },
   });
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   const estimate = selectorPayload.cost_estimates[0] as Record<string, number>;
   expect(estimate.warm_tokens).toBe(2000);
   expect(estimate.est_input_cost_usd).toBeCloseTo(
@@ -1045,7 +1168,6 @@ test("catalog prices without cached rates bill cache buckets at input rate", asy
 });
 
 test("catalog cached rates flow into estimates and provider pricing alike", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const model = "fireworks/deepseek-ai/DeepSeek-V4-Flash";
   const turn2 = {
     model: "dari/routing",
@@ -1055,8 +1177,7 @@ test("catalog cached rates flow into estimates and provider pricing alike", asyn
       { role: "user", content: "next question" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn2);
-  const fps = optionsFingerprints(turn2);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn2);
   testState.selectorResponse = {
     stopReason: "stop",
     content: [{ type: "text", text: JSON.stringify({ selected_model: model, reasoning_effort: "off", reason: "warm fireworks" }) }],
@@ -1108,7 +1229,7 @@ test("catalog cached rates flow into estimates and provider pricing alike", asyn
   const response = await postChat(turn2);
 
   expect(response.status).toBe(200);
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   const estimate = selectorPayload.cost_estimates[0] as Record<string, number>;
   expect(estimate.warm_tokens).toBe(2000);
   expect(estimate.est_input_cost_usd).toBeCloseTo(
@@ -1162,7 +1283,7 @@ test("custom routers restrict the selector to rule models ordered most expensive
 
   // The selector sees only rule/default models, most expensive first, plus
   // the cost-ordered rules; the enabled-but-unreferenced model is excluded.
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
     { model: "openai/gpt-5.5", thinking_level: "high" },
     { model: "openai/gpt-4.1-mini", thinking_level: "off" },
@@ -1175,7 +1296,7 @@ test("custom routers restrict the selector to rule models ordered most expensive
     model: "openai/gpt-4.1-mini",
     thinking_level: "off",
   });
-  const systemPrompt = String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[0].content);
+  const systemPrompt = interactionMessageText(testState.selectorRequests[0], 0);
   expect(systemPrompt).toContain("custom_rules");
 
   expect(testState.ingestPayloads).toHaveLength(1);
@@ -1240,9 +1361,7 @@ test("custom routers honor different enabled thinking levels per model", async (
   });
 
   expect(response.status).toBe(200);
-  const selectorPayload = JSON.parse(
-    String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content),
-  );
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.candidate_pairs).toEqual([
     { model: "openai/gpt-4.1-mini", thinking_level: "off" },
     { model: "openai/gpt-5.5", thinking_level: "high" },
@@ -1526,6 +1645,22 @@ test("raw internal tokens do not impersonate agent organizations", async () => {
   expect(testState.providerCalls).toHaveLength(0);
   expect(testState.usageCalls).toHaveLength(0);
 });
+
+function selectAnthropic(): void {
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          selected_model: "anthropic/claude-sonnet-4-6",
+          reasoning_effort: "medium",
+          reason: "best fit",
+        }),
+      },
+    ],
+  };
+}
 
 function selectOpenAI(): void {
   testState.selectorResponse = {

@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import {
   isRecord,
   sameRoutingCandidate,
-  type ChatCompletionRequest,
   type PreviousDecision,
   type RouterPrefixHit,
   type RouterEval,
@@ -18,7 +17,6 @@ import {
   type ProductionRoutingExperiment,
 } from "../context/routing_state";
 import { internalBackendFetch } from "../platform/internal_backend";
-import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import type { InteractionRequest } from "../interaction/types";
 import {
   completeNonStreaming,
@@ -121,8 +119,8 @@ export type ExplicitRoutedInteractionArgs = {
 
 export type ProductionRoutedRuntimeExperiment = ProductionRoutingExperiment & {
   speculativeRouting: boolean;
-  runRoutedChatCompletion(args: {
-    request: ChatCompletionRequest;
+  runRoutedInteraction(args: {
+    interaction: InteractionRequest;
     evals: RouterEval[];
     selectorBackend: SelectorBackend;
     candidates?: RoutingCandidate[];
@@ -278,7 +276,7 @@ export async function loadProductionRoutedRuntimeExperiment(
     buildRoutingState: async (stateArgs) =>
       buildProductionRoutingState({
         routerId: args.routerId,
-        request: stateArgs.request,
+        interaction: stateArgs.interaction,
         credentials: buildCredentials({
           evals: stateArgs.evals,
           candidates: stateArgs.candidates,
@@ -286,10 +284,10 @@ export async function loadProductionRoutedRuntimeExperiment(
         }),
         previousDecision: stateArgs.previousDecision,
       }),
-    runRoutedChatCompletion: async (stateArgs) =>
+    runRoutedInteraction: async (stateArgs) =>
       runExplicitRoutedInteraction({
         routerId: args.routerId,
-        interaction: internalChatCompletionsToInteraction(stateArgs.request),
+        interaction: stateArgs.interaction,
         credentials: buildCredentials({
           evals: stateArgs.evals,
           candidates: stateArgs.candidates,
@@ -369,6 +367,7 @@ async function prepareRuntimeExecution(args: {
     prepared.reporter.attachServingDecision(adopted);
     prepared.reporter.attachDecisionDetails({
       decision_source: "prefetched_lease",
+      selector_lease_turns: prepared.routing.pendingLease?.turns ?? null,
       lease_prefetch_adopted: {
         model: adopted.selectedModel,
         reasoning_effort: adopted.reasoningEffort,
@@ -402,7 +401,13 @@ async function prepareRuntimeExecution(args: {
     const selected = leased
       ?? await selectDecision(prepared, null, args.selectorBackend);
     if (!leased) {
-      prepared.reporter.attachDecisionDetails({ decision_source: "selector" });
+      prepared.reporter.attachDecisionDetails({
+        decision_source: "selector",
+        selector_lease_turns:
+          selected.decision.leaseTurnsRemaining === undefined
+            ? null
+            : selected.decision.leaseTurnsRemaining + 1,
+      });
     }
     return selectedExecutionPlan(prepared, selected);
   }
@@ -547,6 +552,7 @@ async function selectDecision(
       previousDecision: routing.previousDecision,
       conversationId: routing.conversationId,
       selectorBackend,
+      leaseHistory: routing.leaseHistory,
     });
     if (routed.details) reporter.attachDecisionDetails(routed.details);
     if (servingDecision) {
@@ -556,6 +562,10 @@ async function selectDecision(
       reporter.attachSpeculativeSelectorRun(routed.run, servingDecision);
       reporter.attachDecisionDetails({
         decision_source: "speculative_selector",
+        selector_lease_turns:
+          routed.decision.leaseTurnsRemaining === undefined
+            ? null
+            : routed.decision.leaseTurnsRemaining + 1,
         speculative_routing: {
           serving_model: servingDecision.selectedModel,
           serving_reasoning_effort: servingDecision.reasoningEffort,

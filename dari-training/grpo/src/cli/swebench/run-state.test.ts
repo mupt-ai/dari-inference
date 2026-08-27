@@ -59,6 +59,98 @@ function catalogCard(index: number): JsonObject {
 }
 
 describe("SWE-bench GRPO run state", () => {
+  it("freezes exact group-plan rows, seeds, and content hash", async () => {
+    const root = await mkdtemp(join(tmpdir(), "grpo-group-plan-state-"));
+    roots.push(root);
+    const outDir = join(root, "run");
+    const setA = join(root, "setA.json");
+    const setB = join(root, "setB.json");
+    const evalCatalog = join(root, "eval-catalog.json");
+    const groupPlan = join(root, "groups.json");
+    await writeFile(setA, "{}\n", "utf8");
+    await writeFile(setB, "{}\n", "utf8");
+    await writeFile(
+      evalCatalog,
+      `${JSON.stringify(Array.from({ length: 12 }, (_, index) => catalogCard(index)))}\n`,
+      "utf8",
+    );
+    const rows = Array.from({ length: 8 }, (_, index) => ({
+      instance_id: `task-${index + 1}`,
+      _candidate_set: index % 2 === 0 ? "setA" : "setB",
+    }));
+    await writeFile(
+      groupPlan,
+      `${JSON.stringify({
+        schemaVersion: 1,
+        kind: "grpo_group_plan",
+        groups: rows.map((row, index) => ({ seed: 200 + index, row })),
+      }, null, 2)}\n`,
+      "utf8",
+    );
+    const flags = parseCli([
+      "run-swebench-grpo",
+      "--policy-endpoint",
+      "https://policy.example.test",
+      "--group-plan",
+      groupPlan,
+      "--candidate-sets",
+      `${setA},${setB}`,
+      "--eval-catalog",
+      evalCatalog,
+      "--out-dir",
+      outDir,
+    ]).flags;
+    const options = resolveOptions(flags);
+    const experiment: ProductionRoutingExperiment = {
+      publicEvalCatalog: Array.from({ length: 12 }, (_, index) => catalogCard(index)),
+      sourceRoutingStrategy: "slm",
+      speculativeRouting: false,
+      buildRoutingState: async () => {
+        throw new Error("not used by run-state creation");
+      },
+      runRoutedInteraction: async () => {
+        throw new Error("not used by run-state creation");
+      },
+    };
+
+    const state = await loadOrCreateRunState(
+      options,
+      flags,
+      experiment,
+      { health: vi.fn(async () => policyAtLaunch) } as never,
+    );
+
+    expect(state.rows).toEqual(rows);
+    expect(state.evalPermutations.map((permutation) => permutation.seed)).toEqual(
+      Array.from({ length: 8 }, (_, index) => 200 + index),
+    );
+    const manifest = JSON.parse(await readFile(join(outDir, "run-manifest.json"), "utf8")) as {
+      schemaVersion: number;
+      groupPlanSha256: string;
+    };
+    expect(manifest).toMatchObject({
+      schemaVersion: 4,
+      groupPlanSha256: options.groupPlan?.sha256,
+    });
+
+    const tamperedRows = [...rows];
+    [tamperedRows[0], tamperedRows[1]] = [tamperedRows[1]!, tamperedRows[0]!];
+    await writeFile(
+      join(outDir, "selected-rows.json"),
+      `${JSON.stringify(tamperedRows, null, 2)}\n`,
+      "utf8",
+    );
+
+    await expect(
+      loadOrCreateRunState(
+        options,
+        flags,
+        experiment,
+        { health: vi.fn(async () => policyAtLaunch) } as never,
+      ),
+    ).rejects.toThrow("task at index 0 does not match the immutable group plan");
+  });
+
   it("persists and validates exact group seeds in frozen run artifacts", async () => {
     const root = await mkdtemp(join(tmpdir(), "grpo-run-state-test-"));
     roots.push(root);
@@ -106,7 +198,7 @@ describe("SWE-bench GRPO run state", () => {
       buildRoutingState: async () => {
         throw new Error("not used by run-state creation");
       },
-      runRoutedChatCompletion: async () => {
+      runRoutedInteraction: async () => {
         throw new Error("not used by run-state creation");
       },
     };
@@ -126,7 +218,7 @@ describe("SWE-bench GRPO run state", () => {
       schemaVersion: number;
       groupSeeds: number[];
     };
-    expect(manifest).toMatchObject({ schemaVersion: 3, groupSeeds });
+    expect(manifest).toMatchObject({ schemaVersion: 4, groupSeeds });
     const persistedPermutations = (await readFile(join(outDir, "eval-groups.jsonl"), "utf8"))
       .trim()
       .split("\n")
@@ -254,11 +346,13 @@ function resumeOptions(outDir: string, budgetUsd: number): RunGrpoOptions {
     policyTimeoutMs: 60_000,
     runId: "run-1",
     outDir,
+    groupPlan: undefined,
     taskCount: 1,
     harborTaskCount: 0,
     harborDataset: "dari-ai/nextjs-selfbench",
     totalTaskCount: 1,
     evalPool: undefined,
+    evalCatalog: undefined,
     candidateSets: undefined,
     setsPerTask: 1,
     trajectoryCount: 2,

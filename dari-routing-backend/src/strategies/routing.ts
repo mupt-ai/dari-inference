@@ -18,6 +18,7 @@ import {
   type RoutingCandidate,
   type RoutingDecision,
   type SelectorInput,
+  type SelectorLeaseHistoryEntry,
 } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "../http/errors";
 import { executionProviderForModel } from "../models/execution_provider";
@@ -26,7 +27,12 @@ import { internalChatCompletionsToInteraction } from "../protocol/input/chat_com
 import { internalBackendFetch } from "../platform/internal_backend";
 import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 import { completeInteractionModel, modelContextWindow } from "../providers/pi";
-import type { ClientHarness, ResolvedRouter } from "../types";
+import type {
+  AwsSigV4ProviderAuth,
+  ClientHarness,
+  ProviderAuth,
+  ResolvedRouter,
+} from "../types";
 import { deriveFallbackDecision } from "./fallback_decision";
 
 // The backend enforces the same limit defensively. Fingerprint lookup variants
@@ -106,6 +112,10 @@ export type SelectorRun = SelectorTrace & {
 };
 
 export type SelectModelArgs = {
+  // The configured roster before pruning; anonymous-action selectors assign
+  // conversation-stable letters over it. Optional: absent, the active set is
+  // treated as the roster.
+  allCandidates?: RoutingCandidate[];
   messages: ChatMessage[];
   candidates: RoutingCandidate[];
   evals?: RouterEval[];
@@ -119,6 +129,13 @@ export type SelectModelArgs = {
   executionProviderForModel?: (model: string) => string;
   imputeEvalScores?: boolean;
   imputationReferenceEvals?: RouterEval[];
+  task?: ChatMessage | null;
+  leaseHistory?: SelectorLeaseHistoryEntry[];
+  // Absent means ENABLED — deliberate: training and experiment callers
+  // predate the flag and must keep lease-context behavior. When false, the
+  // selector input carries no task or lease_history keys (byte-identical to
+  // the pre-lease-context shape) and no task is derived from messages.
+  leaseContextEnabled?: boolean;
 };
 
 export type SelectorAdapterArgs = SelectModelArgs & {
@@ -187,6 +204,10 @@ export async function selectModel(
   const startedAt = Date.now();
   const contextWindowChars = await selectorBackend.contextWindowChars();
   const safeMessages = selectorSafeMessages(args.messages);
+  const leaseContextEnabled = args.leaseContextEnabled !== false;
+  const task = leaseContextEnabled
+    ? args.task ?? safeMessages.find((message) => message.role === "user") ?? null
+    : undefined;
   const { selectorInput, selectorRequest } = buildSizedSelectorRequest({
     candidates: args.candidates,
     evals: args.evals,
@@ -197,6 +218,9 @@ export async function selectModel(
     selectorModel,
     contextWindowChars,
     messages: selectorBackend.prepareMessages?.(safeMessages) ?? safeMessages,
+    ...(leaseContextEnabled
+      ? { task, leaseHistory: args.leaseHistory ?? [] }
+      : {}),
     modelFallbackEnabled: args.modelFallbackEnabled,
     fallbackRequiresDifferentProvider: args.fallbackRequiresDifferentProvider,
     imputeEvalScores: args.imputeEvalScores,
@@ -332,18 +356,57 @@ function requiredSelectorConfig(value: string, label: string): string {
   return normalized;
 }
 
-export function providerKeyForSelectedModel(args: {
+export function providerAuthForSelectedModel(args: {
   selectedModel: string;
   credentials: ResolvedRouter;
-}): string {
+}): ProviderAuth {
   const provider = executionProviderForModel(args.credentials, args.selectedModel);
+  const structured = args.credentials.provider_auth?.[provider];
   const key = args.credentials.provider_keys[provider]?.trim();
-  if (!key) {
-    const source = args.credentials.provider_key_sources?.[provider] ?? "user";
-    const prefix = source === "managed" ? "Dari-managed" : "stored";
-    throw new HttpError(401, `No ${prefix} ${providerLabel(provider)} provider key is configured for this router.`, "missing_provider_key");
+  if (structured !== undefined) {
+    if (
+      key
+      || provider !== "amazon-bedrock"
+      || !isAwsSigV4ProviderAuth(structured)
+    ) {
+      throw new HttpError(
+        500,
+        `Invalid ${providerLabel(provider)} provider authentication is configured for this router.`,
+        "provider_configuration_error",
+      );
+    }
+    return structured;
   }
-  return key;
+  if (key) return { type: "bearer", apiKey: key };
+  const source = args.credentials.provider_key_sources?.[provider] ?? "user";
+  const prefix = source === "managed" ? "Dari-managed" : "stored";
+  throw new HttpError(
+    401,
+    `No ${prefix} ${providerLabel(provider)} provider credential is configured for this router.`,
+    "missing_provider_key",
+  );
+}
+
+function isAwsSigV4ProviderAuth(
+  value: unknown,
+): value is AwsSigV4ProviderAuth {
+  return (
+    isRecord(value)
+    && value.type === "aws_sigv4"
+    && typeof value.access_key_id === "string"
+    && Boolean(value.access_key_id.trim())
+    && typeof value.secret_access_key === "string"
+    && Boolean(value.secret_access_key.trim())
+    && typeof value.region === "string"
+    && Boolean(value.region.trim())
+    && (
+      value.session_token == null
+      || (
+        typeof value.session_token === "string"
+        && Boolean(value.session_token.trim())
+      )
+    )
+  );
 }
 
 function assistantText(message: Record<string, unknown>): string {
@@ -424,4 +487,3 @@ function sumFiniteField(
   );
   return values.length > 0 ? values.reduce((sum, value) => sum + value, 0) : null;
 }
-

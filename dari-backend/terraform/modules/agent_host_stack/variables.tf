@@ -78,6 +78,17 @@ variable "routing_grpo_policy_model" {
   }
 }
 
+variable "routing_grpo_policy_timeout_ms" {
+  description = "Optional per-request timeout in milliseconds for the GRPO routing policy endpoint; empty uses the runtime default."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.routing_grpo_policy_timeout_ms == "" || can(regex("^[1-9][0-9]*$", var.routing_grpo_policy_timeout_ms))
+    error_message = "routing_grpo_policy_timeout_ms must be empty or a positive integer."
+  }
+}
+
 variable "routing_grpo_policy_token" {
   description = "Bearer token used by the routing service to authenticate to the GRPO policy endpoint."
   type        = string
@@ -114,6 +125,17 @@ variable "cloud_run_max_instances" {
 variable "routing_cloud_run_min_instances" {
   description = "Minimum Cloud Run instances for the Dari routing service."
   type        = number
+}
+
+variable "routing_memory_limit" {
+  description = "Memory limit for each Dari routing Cloud Run instance."
+  type        = string
+  default     = "1Gi"
+
+  validation {
+    condition     = can(regex("^[1-9][0-9]*(Mi|Gi)$", var.routing_memory_limit))
+    error_message = "routing_memory_limit must be a Cloud Run memory quantity such as 512Mi or 1Gi."
+  }
 }
 
 variable "routing_cloud_run_max_instances" {

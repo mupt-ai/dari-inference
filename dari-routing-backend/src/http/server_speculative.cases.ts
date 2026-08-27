@@ -1,10 +1,12 @@
-import { optionsFingerprints, prefixChain, type ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
+import type { ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
 import { expect, test } from "bun:test";
 
 import { interactionPrefixChain } from "../context/interaction_fingerprint";
+import { interactionOptionsFingerprints } from "../context/interaction_fingerprint_format";
 import { openAIResponsesToInteraction } from "../protocol/input/openai_responses";
 import type { ProviderIdentity } from "../interaction/types";
 import {
+  chatPrefixEvidence,
   DEFAULT_SELECTOR_MODEL,
   postChat,
   postResponses,
@@ -621,8 +623,7 @@ function chatPrefixEntry(
   payload: Record<string, unknown>,
   overrides: Record<string, unknown> = {},
 ): Record<string, unknown> {
-  const chain = prefixChain("rtr_managed", payload);
-  const fingerprints = optionsFingerprints(payload);
+  const { chain, fingerprints } = chatPrefixEvidence(payload);
   return prefixEntry(chain[1], fingerprints, overrides);
 }
 
@@ -632,15 +633,11 @@ function responsesPrefixEntry(
 ): Record<string, unknown> {
   const interaction = openAIResponsesToInteraction(payload);
   const chain = interactionPrefixChain("rtr_managed", interaction, OPENAI_TARGET);
-  const chat = {
-    model: "dari/routing",
-    messages: [
-      { role: "user", content: "hello" },
-      { role: "assistant", content: "hi" },
-      { role: "user", content: "harder follow-up" },
-    ],
-  };
-  return prefixEntry(chain[1], optionsFingerprints(chat), overrides);
+  return prefixEntry(
+    chain[1],
+    interactionOptionsFingerprints(interaction),
+    overrides,
+  );
 }
 
 function prefixEntry(

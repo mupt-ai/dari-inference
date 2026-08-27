@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import dataclasses
 from datetime import UTC, datetime, timedelta
+import json
 from pathlib import Path
 
 from sqlalchemy import event
@@ -370,6 +371,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 fallback_requires_different_provider=False,
                 eval_score_imputation=True,
                 image_capability_filtering=False,
+                lease_context_enabled=False,
             )
             preserved_imports = await router_service.update_router(
                 session,
@@ -479,6 +481,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert router.model_fallback_enabled is True
     assert router.fallback_requires_different_provider is True
     assert router.image_capability_filtering is True
+    assert router.lease_context_enabled is True
     assert router.model_thinking_levels == {
         "openai/gpt-5.6-sol": ["off"],
         "anthropic/claude-sonnet-5": ["medium", "high"],
@@ -504,6 +507,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert updated.fallback_requires_different_provider is False
     assert updated.eval_score_imputation is True
     assert updated.image_capability_filtering is False
+    assert updated.lease_context_enabled is False
     assert [item.id for item in preserved_imports.evals] == ["evl_router_benchmark"]
     assert preserved_imports.primary_retries == 2
     assert preserved_imports.model_fallback_enabled is False
@@ -526,6 +530,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert resolved.fallback_requires_different_provider is False
     assert resolved.eval_score_imputation is True
     assert resolved.image_capability_filtering is False
+    assert resolved.lease_context_enabled is False
     assert len(resolved.prefix_hits) == 1
     assert resolved.prefix_hits[0].reasoning_bucket == "high"
     assert resolved.prefix_hits[0].next_reasoning_effort == "high"
@@ -3775,5 +3780,160 @@ async def test_router_binds_canonical_model_to_openrouter() -> None:
                 resolved.model_configs["xai/grok-4.6"].native_model_id
                 == "x-ai/grok-4.6"
             )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_model_router_service_stores_bedrock_sigv4_credentials() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_bedrock_sigv4",
+                    email="bedrock-sigv4@example.test",
+                    display_name="Bedrock SigV4",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            sigv4_auth = {
+                "type": "aws_sigv4",
+                "access_key_id": "AKIAEXAMPLE",
+                "secret_access_key": "secret-example",
+                "session_token": "session-example",
+                "region": "us-east-1",
+            }
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Bedrock SigV4 Router",
+                enabled_models=["openai/gpt-5.6-sol"],
+                model_providers={"openai/gpt-5.6-sol": "amazon-bedrock"},
+                provider_keys={},
+                provider_auth={"amazon-bedrock": sigv4_auth},
+            )
+            assert router.providers == ("amazon-bedrock",)
+            assert router.provider_auth == {
+                "amazon-bedrock": {
+                    "type": "aws_sigv4",
+                    "region": "us-east-1",
+                }
+            }
+            assert "secret_access_key" not in str(router.provider_auth)
+
+            stored = await session.get(ModelRouter, router.id)
+            assert stored is not None
+            assert stored.provider_keys_ciphertext is not None
+            assert stored.provider_keys_kms_key_name is not None
+            for secret in (
+                "AKIAEXAMPLE",
+                "secret-example",
+                "session-example",
+            ):
+                assert secret not in stored.provider_keys_ciphertext
+            plaintext = await InsecureTestCredentialCipher().decrypt(
+                stored.provider_keys_ciphertext,
+                key_name=stored.provider_keys_kms_key_name,
+            )
+            assert json.loads(plaintext)["amazon-bedrock"]["auth"] == sigv4_auth
+
+            resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router.id,
+                organization_id=organization_id,
+            )
+            assert resolved.provider_keys == {}
+            assert resolved.provider_auth == {"amazon-bedrock": sigv4_auth}
+            assert resolved.provider_key_sources == {"amazon-bedrock": "user"}
+            assert (
+                resolved.model_configs["openai/gpt-5.6-sol"].provider
+                == "amazon-bedrock"
+            )
+
+            updated = await router_service.update_router(
+                session,
+                organization_id,
+                router.id,
+                user_id=bootstrapped.user_id,
+                name="Bedrock SigV4 Router",
+                enabled_models=["openai/gpt-5.6-sol"],
+                provider_keys={},
+                provider_auth={
+                    "amazon-bedrock": {
+                        "type": "aws_sigv4",
+                        "access_key_id": "",
+                        "secret_access_key": "",
+                        "region": "us-west-2",
+                    }
+                },
+            )
+            assert updated.provider_auth == {
+                "amazon-bedrock": {
+                    "type": "aws_sigv4",
+                    "region": "us-west-2",
+                }
+            }
+            resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router.id,
+                organization_id=organization_id,
+            )
+            assert resolved.provider_auth == {
+                "amazon-bedrock": {
+                    **sigv4_auth,
+                    "region": "us-west-2",
+                }
+            }
+
+            with pytest.raises(
+                ValueError, match="Choose exactly one credential method"
+            ):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Conflicting Bedrock Router",
+                    enabled_models=["openai/gpt-5.6-sol"],
+                    model_providers={"openai/gpt-5.6-sol": "amazon-bedrock"},
+                    provider_keys={"amazon-bedrock": "bedrock-bearer-token"},
+                    provider_auth={"amazon-bedrock": sigv4_auth},
+                )
+
+            with pytest.raises(ValueError, match="invalid AWS region"):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Invalid Region Router",
+                    enabled_models=["openai/gpt-5.6-sol"],
+                    model_providers={"openai/gpt-5.6-sol": "amazon-bedrock"},
+                    provider_keys={},
+                    provider_auth={
+                        "amazon-bedrock": {
+                            "type": "aws_sigv4",
+                            "access_key_id": "AKIAEXAMPLE",
+                            "secret_access_key": "secret-example",
+                            "region": "not-a-region",
+                        }
+                    },
+                )
+
+            with pytest.raises(
+                ValueError,
+                match="Structured provider authentication is not supported for OpenAI",
+            ):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Misplaced SigV4 Router",
+                    enabled_models=["openai/gpt-5.6-sol"],
+                    provider_keys={},
+                    provider_auth={"openai": sigv4_auth},
+                )
     finally:
         await engine.dispose()

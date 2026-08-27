@@ -109,6 +109,88 @@ def test_router_payload_accepts_existing_provider_credentials() -> None:
     assert update_payload.provider_credential_ids == {"openai": "cred_openai"}
 
 
+def test_router_payload_accepts_bedrock_sigv4_authentication() -> None:
+    payload = CreateRouterPayload(
+        name="Router",
+        enabled_models=["openai/gpt-5.6-sol"],
+        provider_auth={
+            "amazon-bedrock": {
+                "type": "aws_sigv4",
+                "access_key_id": "  AKIAEXAMPLE  ",
+                "secret_access_key": "  secret-example  ",
+                "session_token": "  session-example  ",
+                "region": "  us-east-1  ",
+            }
+        },
+        provider_key_sources={"amazon-bedrock": "user"},
+    )
+
+    auth = payload.provider_auth["amazon-bedrock"]
+    assert auth.access_key_id == "AKIAEXAMPLE"
+    assert auth.secret_access_key == "secret-example"
+    assert auth.session_token == "session-example"
+    assert auth.region == "us-east-1"
+
+    region_update = UpdateRouterPayload(
+        name="Router",
+        enabled_models=["openai/gpt-5.6-sol"],
+        provider_auth={
+            "amazon-bedrock": {
+                "type": "aws_sigv4",
+                "access_key_id": "",
+                "secret_access_key": "",
+                "region": "us-west-2",
+            }
+        },
+        provider_key_sources={"amazon-bedrock": "user"},
+    )
+    assert region_update.provider_auth["amazon-bedrock"].region == "us-west-2"
+
+    with pytest.raises(ValidationError, match="at least 1 character"):
+        CreateRouterPayload(
+            name="Router",
+            enabled_models=["openai/gpt-5.6-sol"],
+            provider_auth={
+                "amazon-bedrock": {
+                    "type": "aws_sigv4",
+                    "access_key_id": "",
+                    "secret_access_key": "",
+                    "region": "us-west-2",
+                }
+            },
+        )
+
+    with pytest.raises(ValidationError, match="Input should be 'aws_sigv4'"):
+        CreateRouterPayload(
+            name="Router",
+            enabled_models=["openai/gpt-5.6-sol"],
+            provider_auth={
+                "amazon-bedrock": {
+                    "type": "api_key",
+                    "access_key_id": "AKIAEXAMPLE",
+                    "secret_access_key": "secret-example",
+                    "region": "us-east-1",
+                }
+            },
+        )
+    with pytest.raises(
+        ValidationError,
+        match="Structured provider authentication is not supported for openai",
+    ):
+        CreateRouterPayload(
+            name="Router",
+            enabled_models=["openai/gpt-5.6-sol"],
+            provider_auth={
+                "openai": {
+                    "type": "aws_sigv4",
+                    "access_key_id": "AKIAEXAMPLE",
+                    "secret_access_key": "secret-example",
+                    "region": "us-east-1",
+                }
+            },
+        )
+
+
 def test_router_payload_rejects_ambiguous_provider_credential_updates() -> None:
     payloads = (CreateRouterPayload, UpdateRouterPayload)
 
@@ -197,6 +279,7 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert default_strategy.personal_oauth_fallback_enabled is True
     assert default_strategy.eval_score_imputation is False
     assert default_strategy.image_capability_filtering is True
+    assert default_strategy.lease_context_enabled is True
     assert speculative_routing_disabled.speculative_routing is False
     assert speculative_routing_disabled.personal_oauth_enabled is False
     assert speculative_routing_disabled.personal_oauth_fallback_enabled is False
@@ -212,6 +295,7 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert update_default.personal_oauth_enabled is None
     assert update_default.personal_oauth_fallback_enabled is None
     assert update_default.image_capability_filtering is None
+    assert update_default.lease_context_enabled is None
 
     with pytest.raises(ValidationError):
         CreateRouterPayload(
@@ -258,6 +342,32 @@ def test_resolve_router_response_defaults_to_slm_routing() -> None:
     assert response.model_prices == {}
     assert response.public_eval_catalog is None
     assert "public_eval_catalog" not in response.model_dump()
+
+
+def test_resolve_router_response_accepts_bedrock_sigv4_authentication() -> None:
+    response = ResolveRouterResponseBody(
+        router_id="rtr_1",
+        organization_id="org_1",
+        api_key_id=None,
+        attributed_user_id=None,
+        enabled_models=["openai/gpt-5.6-sol"],
+        provider_keys={},
+        provider_auth={
+            "amazon-bedrock": {
+                "type": "aws_sigv4",
+                "access_key_id": "AKIAEXAMPLE",
+                "secret_access_key": "secret-example",
+                "session_token": "session-example",
+                "region": "us-east-1",
+            }
+        },
+        provider_key_sources={"amazon-bedrock": "user"},
+        evals=[],
+    )
+
+    auth = response.provider_auth["amazon-bedrock"]
+    assert auth.type == "aws_sigv4"
+    assert auth.session_token == "session-example"
 
 
 def test_resolve_router_accepts_full_public_eval_catalog() -> None:

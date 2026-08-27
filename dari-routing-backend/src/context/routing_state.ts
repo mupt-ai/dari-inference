@@ -4,14 +4,13 @@ import {
   selectorSafeMessages,
   type CandidateCostEstimate,
   type CandidatePruningAudit,
-  type ChatCompletionRequest,
   type PreviousDecision,
   type RouterEval,
   type RouterPrefixHit,
   type RoutingCandidate,
   type SelectorInput,
 } from "@mupt-ai/dari-router/policy-engine";
-import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
+import type { InteractionRequest } from "../interaction/types";
 import { resolveRouter } from "../strategies/routing";
 import type { PublicEvalCatalogCard, ResolvedRouter } from "../types";
 import { publicCatalogSelectorEvals } from "./eval_catalog";
@@ -43,7 +42,7 @@ export type ProductionRoutingExperiment = {
   publicEvalCatalog: PublicEvalCatalogCard[];
   sourceRoutingStrategy: ResolvedRouter["routing_strategy"];
   buildRoutingState: (args: {
-    request: ChatCompletionRequest;
+    interaction: InteractionRequest;
     evals: RouterEval[];
     candidates?: RoutingCandidate[];
     prefixHits?: RouterPrefixHit[];
@@ -81,7 +80,7 @@ export async function loadProductionRoutingExperiment(
     buildRoutingState: async (stateArgs) =>
       await buildProductionRoutingState({
         routerId: args.routerId,
-        request: stateArgs.request,
+        interaction: stateArgs.interaction,
         credentials: {
           ...credentialsForCandidateSubset(experimentCredentials, stateArgs.candidates),
           evals: stateArgs.evals,
@@ -94,15 +93,14 @@ export async function loadProductionRoutingExperiment(
 
 export async function buildProductionRoutingState(args: {
   routerId: string;
-  request: ChatCompletionRequest;
+  interaction: InteractionRequest;
   credentials: ResolvedRouter;
   evals?: RouterEval[];
   previousDecision?: PreviousDecision;
 }): Promise<ProductionRoutingState> {
-  const interaction = chatCompletionsToInteraction(args.request);
   const context = await buildRoutingContext({
     routerId: args.routerId,
-    interaction,
+    interaction: args.interaction,
     credentials: args.credentials,
     previousDecision: args.previousDecision,
   });
@@ -112,6 +110,11 @@ export async function buildProductionRoutingState(args: {
       `GRPO production routing state requires the slm strategy, got ${resolution.strategy}`,
     );
   }
+  const safeSelectorMessages = selectorSafeMessages(context.selectorMessages);
+  // Absent means ON so training-side frozen resolves, which predate the key,
+  // keep lease-context behavior. Disabled routers must produce selector
+  // inputs without the task and lease_history keys at all.
+  const leaseContextEnabled = args.credentials.lease_context_enabled !== false;
   return {
     routing: {
       // Preserve the experiment-state wire field while production runtime
@@ -131,7 +134,13 @@ export async function buildProductionRoutingState(args: {
       evals: args.evals ?? args.credentials.evals ?? [],
       previousDecision: context.previousDecision ?? null,
       costEstimates: resolution.costEstimates,
-      messages: selectorSafeMessages(context.selectorMessages),
+      messages: safeSelectorMessages,
+      ...(leaseContextEnabled
+        ? {
+            task: safeSelectorMessages.find((message) => message.role === "user") ?? null,
+            leaseHistory: context.leaseHistory ?? [],
+          }
+        : {}),
       imputeEvalScores: args.credentials.eval_score_imputation ?? false,
       imputationReferenceEvals: args.credentials.eval_score_imputation === true
         ? publicCatalogSelectorEvals(args.credentials.public_eval_catalog)

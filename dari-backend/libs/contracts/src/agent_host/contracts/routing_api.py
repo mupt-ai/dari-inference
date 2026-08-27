@@ -104,11 +104,88 @@ class RouterCustomConfigBody(BaseModel):
         return self
 
 
+class AwsSigV4ProviderAuthBody(BaseModel):
+    """Explicit per-router AWS credentials used to sign Bedrock requests."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["aws_sigv4"]
+    access_key_id: str = Field(min_length=1, max_length=256)
+    secret_access_key: str = Field(min_length=1, max_length=4096)
+    session_token: str | None = Field(default=None, min_length=1, max_length=8192)
+    region: str = Field(
+        min_length=1,
+        max_length=64,
+        pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)+-[0-9]+$",
+    )
+
+    @field_validator(
+        "access_key_id",
+        "secret_access_key",
+        "session_token",
+        "region",
+        mode="before",
+    )
+    @classmethod
+    def strip_aws_credential_fields(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+
+class AwsSigV4ProviderAuthUpdateBody(BaseModel):
+    """AWS credentials update; blank secrets retain stored values."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["aws_sigv4"]
+    access_key_id: str = Field(default="", max_length=256)
+    secret_access_key: str = Field(default="", max_length=4096)
+    session_token: str | None = Field(default=None, min_length=1, max_length=8192)
+    region: str = Field(
+        min_length=1,
+        max_length=64,
+        pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)+-[0-9]+$",
+    )
+
+    @field_validator(
+        "access_key_id",
+        "secret_access_key",
+        "session_token",
+        "region",
+        mode="before",
+    )
+    @classmethod
+    def strip_aws_credential_fields(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def validate_secret_replacement(self) -> AwsSigV4ProviderAuthUpdateBody:
+        replacing_credentials = bool(
+            self.access_key_id or self.secret_access_key or self.session_token
+        )
+        if replacing_credentials and not (
+            self.access_key_id and self.secret_access_key
+        ):
+            raise ValueError(
+                "access_key_id and secret_access_key are both required when replacing AWS credentials."
+            )
+        return self
+
+
+class ProviderAuthSummaryBody(BaseModel):
+    """Non-secret provider authentication metadata safe for public responses."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["aws_sigv4"]
+    region: str
+
+
 class ProviderCredentialSelectionMixin(BaseModel):
-    """Reject ambiguous direct-key and saved-credential updates."""
+    """Reject ambiguous direct-key, saved-credential, and structured auth updates."""
 
     provider_keys: ProviderKeys = Field(default_factory=dict)
     provider_credential_ids: ProviderCredentialIds = Field(default_factory=dict)
+    provider_auth: dict[str, AwsSigV4ProviderAuthBody] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def validate_provider_credential_selection(
@@ -122,12 +199,23 @@ class ProviderCredentialSelectionMixin(BaseModel):
         credential_providers = {
             provider.strip().lower() for provider in self.provider_credential_ids
         }
-        duplicate_providers = key_providers & credential_providers
-        if duplicate_providers:
-            provider = sorted(duplicate_providers)[0]
+        auth_providers = {provider.strip().lower() for provider in self.provider_auth}
+        unsupported_auth_providers = auth_providers - {"amazon-bedrock"}
+        if unsupported_auth_providers:
+            provider = sorted(unsupported_auth_providers)[0]
+            raise ValueError(
+                f"Structured provider authentication is not supported for {provider}."
+            )
+        key_credential_duplicates = key_providers & credential_providers
+        if key_credential_duplicates:
+            provider = sorted(key_credential_duplicates)[0]
             raise ValueError(
                 f"Choose an existing credential or enter a new key for {provider}, not both."
             )
+        auth_duplicates = auth_providers & (key_providers | credential_providers)
+        if auth_duplicates:
+            provider = sorted(auth_duplicates)[0]
+            raise ValueError(f"Choose exactly one credential method for {provider}.")
         return self
 
 
@@ -163,6 +251,7 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     personal_oauth_fallback_enabled: bool = True
     eval_score_imputation: bool = False
     image_capability_filtering: bool = True
+    lease_context_enabled: bool = True
 
 
 class UpdateRouterPayload(ProviderCredentialSelectionMixin):
@@ -170,6 +259,9 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
 
     model_config = ConfigDict(extra="forbid")
 
+    provider_auth: dict[str, AwsSigV4ProviderAuthUpdateBody] = Field(
+        default_factory=dict
+    )
     name: str = Field(min_length=1, max_length=120)
     enabled_models: list[str] = Field(
         min_length=1, max_length=ROUTER_ENABLED_MODELS_MAX_COUNT
@@ -197,6 +289,7 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     personal_oauth_fallback_enabled: bool | None = None
     eval_score_imputation: bool | None = None
     image_capability_filtering: bool | None = None
+    lease_context_enabled: bool | None = None
 
 
 class RouterModelCostResponseBody(BaseModel):
@@ -311,6 +404,7 @@ class RouterResponseBody(BaseModel):
     providers: list[str]
     provider_key_sources: ProviderKeySources
     provider_credential_ids: ProviderCredentialIds
+    provider_auth: dict[str, ProviderAuthSummaryBody]
     zdr: bool
     speculative_routing: bool
     primary_retries: int
@@ -320,6 +414,7 @@ class RouterResponseBody(BaseModel):
     personal_oauth_fallback_enabled: bool
     eval_score_imputation: bool
     image_capability_filtering: bool
+    lease_context_enabled: bool
     evals: list[RouterEvalSummaryResponseBody]
     routing_strategy: RoutingStrategy
     custom_config: RouterCustomConfigBody | None
@@ -579,6 +674,7 @@ class ResolveRouterResponseBody(BaseModel):
     attributed_user_id: str | None
     enabled_models: list[str]
     provider_keys: ProviderKeys
+    provider_auth: dict[str, AwsSigV4ProviderAuthBody] = Field(default_factory=dict)
     provider_key_sources: ResolvedProviderKeySources
     zdr: bool = False
     speculative_routing: bool = True
@@ -588,6 +684,9 @@ class ResolveRouterResponseBody(BaseModel):
     evals: list[ResolveRouterEvalBody]
     eval_score_imputation: bool = False
     image_capability_filtering: bool = True
+    # The routing library treats an ABSENT key as enabled (training-side frozen
+    # resolves predate it); managed resolves always send the explicit value.
+    lease_context_enabled: bool = True
     public_eval_catalog: list[ResolvePublicEvalCatalogCardBody] | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
@@ -940,7 +1039,14 @@ class RecordRoutingUsagePayload(BaseModel):
     # managed-key support cannot silently drop spend records; openrouter and
     # xai are BYOK-only today.
     provider: Literal[
-        "fireworks", "openai", "anthropic", "meta", "openrouter", "xai", "dari"
+        "fireworks",
+        "openai",
+        "anthropic",
+        "meta",
+        "openrouter",
+        "xai",
+        "dari",
+        "amazon-bedrock",
     ]
     model: str = Field(min_length=1)
     provider_request_id: str = Field(min_length=1)

@@ -21,7 +21,6 @@ import {
   interactionPrefixContext,
   interactionPrefixLookupHashes,
 } from "./interaction_fingerprint";
-import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
 import {
   CLAUDE,
   interactionOutput,

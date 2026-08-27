@@ -245,12 +245,14 @@ def validated_prompt_token_ids(
     tokenizer: Any,
     messages: list[dict[str, Any]],
 ) -> list[int]:
-    encoded = tokenizer.apply_chat_template(
-        messages,
-        tokenize=True,
-        add_generation_prompt=True,
-        enable_thinking=SERVICE["max_thinking_tokens"] > 0,
-    )
+    template_kwargs: dict[str, Any] = {
+        "tokenize": True,
+        "add_generation_prompt": True,
+        "enable_thinking": SERVICE["max_thinking_tokens"] > 0,
+    }
+    if SERVICE.get("reasoning_strength"):
+        template_kwargs["reasoning_effort"] = SERVICE["reasoning_strength"]
+    encoded = tokenizer.apply_chat_template(messages, **template_kwargs)
     if hasattr(encoded, "keys") and "input_ids" in encoded:
         encoded = encoded["input_ids"]
     if hasattr(encoded, "tolist"):

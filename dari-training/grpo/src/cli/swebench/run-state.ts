@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import { isHarborRow } from "../../adapters/harbor/harbor_rows.js";
 import {
@@ -48,7 +49,7 @@ export interface GrpoRunState {
 }
 
 interface GrpoRunManifest {
-  schemaVersion: 1 | 2 | 3;
+  schemaVersion: 1 | 2 | 3 | 4;
   kind: "swebench_grpo_run";
   mode: "train" | "evaluation";
   continueGrpoCheckpoint: boolean;
@@ -56,6 +57,7 @@ interface GrpoRunManifest {
   routerId: string;
   sourceRoutingStrategy: string | null;
   frozenResolveSha256?: string | null;
+  groupPlanSha256?: string;
   experimentRoutingStrategy: "slm";
   identityKind: "organization_id";
   policyEndpoint: string;
@@ -92,6 +94,9 @@ interface GrpoRunManifest {
   evalPoolDistractorIds?: string[];
   evalPoolRelevantRange?: [number, number];
   evalPoolDistractorRange?: [number, number];
+  // Present only when the snapshot catalog was overridden via --eval-catalog
+  // (multi-set runs use the frozen union catalog).
+  evalCatalogSha256?: string;
   policyAtLaunch: GrpoPolicyHealth;
   createdAt: string;
 }
@@ -109,31 +114,25 @@ export async function loadOrCreateRunState(
 
   const policyAtLaunch = await policyClient.health();
   assertPolicyAtLaunch(options, policyAtLaunch);
-  const swebenchRows = await selectTaskRows(flags, options.taskCount);
-  if (swebenchRows.length !== options.taskCount) {
-    throw new Error(
-      `Requested ${options.taskCount} SWE-bench tasks but selected ${swebenchRows.length}`,
-    );
-  }
-  const harborRows = options.harborTaskCount === 0
-    ? []
-    : await selectHarborTaskRows({
-        dataset: options.harborDataset,
-        count: options.harborTaskCount,
-        seed: options.seed,
-      });
-  const baseRows = interleaveTaskRows(swebenchRows, harborRows);
-  const rows = expandRowsAcrossCandidateSets(baseRows, options);
+  const rows = options.groupPlan === undefined
+    ? await selectAndExpandRows(options, flags)
+    : options.groupPlan.rows.map((row) => ({ ...row }));
   if (rows.length !== options.totalTaskCount) {
     throw new Error(
       `Selected ${rows.length} task groups but the run expects ${options.totalTaskCount}`,
     );
   }
 
+  // Multi-set runs must pass --eval-catalog: each set's resolve filters the
+  // public catalog to its own models, so a single set's catalog would leave
+  // the other sets' candidates without score rows on every sampled card.
   const evalSnapshot = createEvalCatalogSnapshot({
     routerId: options.routerId,
     capturedAt: nowIso(),
-    catalog: poolFilteredCatalog(experiment.publicEvalCatalog, options),
+    catalog: poolFilteredCatalog(
+      options.evalCatalog?.catalog ?? experiment.publicEvalCatalog,
+      options,
+    ),
   });
   const strata = evalStrataForOptions(options);
   const evalPermutations = rows.map((_, index) => {
@@ -151,10 +150,30 @@ export async function loadOrCreateRunState(
     options,
     experiment,
     policyAtLaunch,
-    harborRevisionOfRows(harborRows),
+    harborRevisionOfRows(rows.filter(isHarborRow)),
   );
   await writeNewRunArtifacts(paths, rows, evalSnapshot, evalPermutations, manifest);
   return { rows, evalPermutations, policyAtLaunch };
+}
+
+async function selectAndExpandRows(
+  options: RunGrpoOptions,
+  flags: Flags,
+): Promise<SwebenchTaskRow[]> {
+  const swebenchRows = await selectTaskRows(flags, options.taskCount);
+  if (swebenchRows.length !== options.taskCount) {
+    throw new Error(
+      `Requested ${options.taskCount} SWE-bench tasks but selected ${swebenchRows.length}`,
+    );
+  }
+  const harborRows = options.harborTaskCount === 0
+    ? []
+    : await selectHarborTaskRows({
+        dataset: options.harborDataset,
+        count: options.harborTaskCount,
+        seed: options.seed,
+      });
+  return expandRowsAcrossCandidateSets(interleaveTaskRows(swebenchRows, harborRows), options);
 }
 
 async function loadRunState(
@@ -170,6 +189,7 @@ async function loadRunState(
   if (rows.length !== options.totalTaskCount || evalPermutations.length !== rows.length) {
     throw new Error("Frozen GRPO task/eval artifacts do not match the run manifest");
   }
+  assertGroupPlanRows(rows, options);
   assertFrozenTaskSources(rows, options, manifest.harborRevision);
   const mismatchedSeedIndex = evalPermutations.findIndex(
     (permutation, index) => permutation.seed !== manifest.groupSeeds[index],
@@ -181,6 +201,19 @@ async function loadRunState(
     );
   }
   return { rows, evalPermutations, policyAtLaunch: manifest.policyAtLaunch };
+}
+
+function assertGroupPlanRows(rows: SwebenchTaskRow[], options: RunGrpoOptions): void {
+  if (options.groupPlan === undefined) return;
+  const planRows = options.groupPlan.rows;
+  const mismatchIndex = rows.findIndex(
+    (row, index) => !isDeepStrictEqual(row, planRows[index]),
+  );
+  if (mismatchIndex !== -1) {
+    throw new Error(
+      `Frozen GRPO task at index ${mismatchIndex} does not match the immutable group plan`,
+    );
+  }
 }
 
 function assertPolicyAtLaunch(options: RunGrpoOptions, health: GrpoPolicyHealth): void {
@@ -218,7 +251,7 @@ function createRunManifest(
     throw new Error("Mixed-source GRPO runs require a pinned Harbor dataset revision");
   }
   return {
-    schemaVersion: 3,
+    schemaVersion: 4,
     kind: "swebench_grpo_run",
     mode: options.mode,
     continueGrpoCheckpoint: options.continueGrpoCheckpoint,
@@ -226,6 +259,7 @@ function createRunManifest(
     routerId: options.routerId,
     sourceRoutingStrategy: experiment.sourceRoutingStrategy,
     frozenResolveSha256: options.frozenResolveSha256 ?? null,
+    ...(options.groupPlan === undefined ? {} : { groupPlanSha256: options.groupPlan.sha256 }),
     experimentRoutingStrategy: "slm",
     identityKind: "organization_id",
     policyEndpoint: options.policyEndpoint,
@@ -270,6 +304,9 @@ function createRunManifest(
           evalPoolRelevantRange: options.evalPool.relevantRange,
           evalPoolDistractorRange: options.evalPool.distractorRange,
         }),
+    ...(options.evalCatalog === undefined
+      ? {}
+      : { evalCatalogSha256: options.evalCatalog.sha256 }),
     policyAtLaunch,
     createdAt: nowIso(),
   };
@@ -379,7 +416,7 @@ function assertRunManifest(
   options: RunGrpoOptions,
   experiment: ProductionRoutingExperiment,
 ): void {
-  if (![1, 2, 3].includes(manifest.schemaVersion)) {
+  if (![1, 2, 3, 4].includes(manifest.schemaVersion)) {
     throw new Error("Existing GRPO run manifest has an unsupported schema version");
   }
   const expected = createRunManifest(
