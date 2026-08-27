@@ -26,7 +26,7 @@
   "environment": "main",
   "apiSecretName": "router-slm-v3-prod",
   "modelCacheVolume": "router-grpo-huggingface-cache",
-  "gpu": "A100-80GB,H100",
+  "gpu": "H100,A100-80GB",
   "gpuMinContainers": 1,
   "gpuMaxContainers": 2,
   "gpuScaledownWindowSeconds": 300,

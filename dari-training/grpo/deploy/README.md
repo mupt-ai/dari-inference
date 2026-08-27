@@ -138,7 +138,7 @@ Deploy `dari-router-1.0` blue/green from its immutable Hugging Face revision:
 gh workflow run deploy-policy.yml \
   -f target=prod \
   -f policy=dari-router-1-0 \
-  -f adapter_revision=1841e8272b312d856bee75d88ecd7f2f9de2bcbc
+  -f adapter_revision=38e322da77e86d057e5c2f7d445e0f3ae4e66b39
 ```
 
 Before dispatching, create the configured `dari-router-1-0-prod` Modal API
@@ -155,6 +155,6 @@ normal release deployment:
 - `DARI_ROUTING_GRPO_POLICY_TOKEN` — the new Modal API secret value
 
 Publish the normal production release only after all three values are staged.
-Keep `router-slm-v2-prod` running through the observation window. Rollback is
+Keep `router-slm-v3-prod` running through the observation window. Rollback is
 to restore its endpoint, model, and token in the same GitHub environment and
 publish the corresponding production release.

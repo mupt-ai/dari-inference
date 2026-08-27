@@ -1,18 +1,18 @@
 {
  "schemaVersion": 1,
  "artifact": {
-  "expectedAdapterSha256": "45e538064ddda1f94d39c285fb9a4b8d150db31b4ba709c4da4e182ff6642256",
+  "expectedAdapterSha256": "5583279fd4b0ee09acfa6ecea58d6d349d30f0f5e16a9f615483510083813607",
   "baseModel": "Qwen/Qwen3.8-27B",
   "baseRevision": "1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0",
   "loraRank": 32,
   "loraAlpha": 64,
-  "mergedModelName": "dari-router-1-0-v21-1841e827",
-  "expectedMergedSha256": "c5d949eca0f7813be6a8c394f6a4221eb184368c70759cf46ed97a5e50229b06"
+  "mergedModelName": "dari-router-1-0-v25-38e322da",
+  "expectedMergedSha256": "4bf4ead6a3f848b62600c03d5eafe73c5cc660ba8098587ba7fcc900305e8a0a"
  },
  "huggingFace": {
   "repoId": "dari-ai/dari-router-1.0",
   "allowOverwrite": false,
-  "commitMessage": "Deploy checkpoint-0021 inference adapter"
+  "commitMessage": "Deploy checkpoint-0025 inference adapter"
  },
  "service": {
   "servedModel": "dari-router-1.0",
@@ -26,7 +26,7 @@
   "environment": "main",
   "apiSecretName": "dari-router-1-0-prod",
   "modelCacheVolume": "router-grpo-huggingface-cache",
-  "gpu": "A100-80GB,H100",
+  "gpu": "H100,A100-80GB",
   "gpuMinContainers": 1,
   "gpuMaxContainers": 2,
   "gpuScaledownWindowSeconds": 300,

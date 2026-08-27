@@ -17,8 +17,8 @@ class DeploymentConfigTest(unittest.TestCase):
         configs = {
             name: load_deployment_config(deploy_dir / f"{name}.json")
             for name in (
-                "router-slm-v2-dev",
-                "router-slm-v2-prod",
+                "router-slm-v3-dev",
+                "router-slm-v3-prod",
                 "dari-router-1-0-dev",
                 "dari-router-1-0-prod",
             )

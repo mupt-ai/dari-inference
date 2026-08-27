@@ -11,8 +11,8 @@ model cache volume, and prints the artifact path plus a sha256 manifest for
 the deployment config to pin.
 
 Usage:
-  uv run merge_adapter.py --adapter-repo dari-ai/router-slm-v2 --adapter-revision v40 \
-      --base Qwen/Qwen3.6-35B-A3B --base-revision <sha> --out router-slm-v2-v40-merged
+  uv run merge_adapter.py --adapter-repo dari-ai/router-slm-v3 --adapter-revision v40 \
+      --base Qwen/Qwen3.6-35B-A3B --base-revision <sha> --out router-slm-v3-v40-merged
 """
 
 from __future__ import annotations

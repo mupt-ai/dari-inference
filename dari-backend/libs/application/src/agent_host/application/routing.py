@@ -165,7 +165,7 @@ class ModelRouterSummary:
     personal_oauth_fallback_enabled: bool = True
     eval_score_imputation: bool = False
     image_capability_filtering: bool = True
-    lease_context_enabled: bool = False
+    lease_context_enabled: bool = True
 
 
 async def normalize_router_template_configuration(
@@ -340,7 +340,7 @@ class ResolvedModelRouter:
     fallback_requires_different_provider: bool = True
     eval_score_imputation: bool = False
     image_capability_filtering: bool = True
-    lease_context_enabled: bool = False
+    lease_context_enabled: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -824,7 +824,7 @@ class ModelRouterService:
                 else image_capability_filtering
             ),
             lease_context_enabled=(
-                False if lease_context_enabled is None else lease_context_enabled
+                True if lease_context_enabled is None else lease_context_enabled
             ),
             zdr=False,
             created_by_user_id=user_id,

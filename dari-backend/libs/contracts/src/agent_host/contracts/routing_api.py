@@ -250,7 +250,7 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     personal_oauth_fallback_enabled: bool = True
     eval_score_imputation: bool = False
     image_capability_filtering: bool = True
-    lease_context_enabled: bool = False
+    lease_context_enabled: bool = True
 
 
 class UpdateRouterPayload(ProviderCredentialSelectionMixin):
@@ -685,7 +685,7 @@ class ResolveRouterResponseBody(BaseModel):
     image_capability_filtering: bool = True
     # The routing library treats an ABSENT key as enabled (training-side frozen
     # resolves predate it); managed resolves always send the explicit value.
-    lease_context_enabled: bool = False
+    lease_context_enabled: bool = True
     public_eval_catalog: list[ResolvePublicEvalCatalogCardBody] | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
