@@ -214,7 +214,7 @@ function MostUsedCapabilities({
           ...filters,
           mode: "skills",
           sourceProtocols,
-          seriesMetric: "uses",
+          seriesMetric: "activity",
         },
         controller.signal,
       ),
