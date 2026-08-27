@@ -79,12 +79,15 @@ export function ToolsView({
   const [seriesIds, setSeriesIds] = useState<string[] | null>(null);
   const isTools = mode === "tools";
   const seriesMetric = isTools ? "uses" : "activity";
-  const requestedSeriesIds =
+  const filteredSeriesIds =
     seriesIds === null
       ? null
       : isTools
         ? seriesIds
         : seriesIds.filter((id) => id !== ALL_SKILLS_SERIES_ID);
+  const requestedSeriesIds = filteredSeriesIds?.length
+    ? filteredSeriesIds
+    : null;
   const filterScopeKey = activityFilterScopeKey(organizationId, filters);
   const activityScopeKey = JSON.stringify([
     filterScopeKey,
