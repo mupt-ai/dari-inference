@@ -405,6 +405,7 @@ export function ToolsView({
             <div className="mt-4">
               {isTools ? (
                 <ToolSkillTrendChart
+                  key={`${filterScopeKey}:${mode}`}
                   mode="tools"
                   aggregatePoints={activity?.aggregate_series ?? []}
                   points={activity?.series ?? []}
@@ -417,6 +418,7 @@ export function ToolsView({
                 />
               ) : (
                 <SkillActivityComparisonChart
+                  key={`${filterScopeKey}:${mode}`}
                   aggregatePoints={activity?.aggregate_series ?? []}
                   points={activity?.series ?? []}
                   items={activity?.items ?? []}
