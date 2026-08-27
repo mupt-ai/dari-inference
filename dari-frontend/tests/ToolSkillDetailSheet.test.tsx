@@ -14,6 +14,7 @@ const activityMetrics = await import(
 const routingActivitySources = await import(
   "../src/lib/routingActivitySources"
 );
+const reactRouterDom = await import("react-router-dom");
 const utils = await import("../src/lib/utils");
 
 mock.module("@/components/ui/sheet", () => ({
@@ -37,6 +38,7 @@ mock.module("@/routes/observability/ToolSkillTrendChart", () => ({
   }) => <div>{stackSkillActivity ? "Stacked Skill Activity" : "Trend"}</div>,
 }));
 mock.module("react-router-dom", () => ({
+  ...reactRouterDom,
   Link: ({
     children,
     to,
