@@ -1,7 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
 
 import { parseCli } from "../args.js";
 import { resolveOptions } from "./run-options.js";
+
+const roots: string[] = [];
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
 
 function options(...argv: string[]) {
   return resolveOptions(parseCli([
@@ -164,6 +174,70 @@ describe("SWE-bench GRPO options", () => {
     expect(() => options("--harbor-tasks", "48")).toThrow(
       "--harbor-tasks must be at most 47",
     );
+  });
+
+  it("loads exact mixed-source groups and seeds from a pinned group plan", () => {
+    const root = mkdtempSync(join(tmpdir(), "grpo-group-plan-options-"));
+    roots.push(root);
+    const setA = join(root, "setA.json");
+    const setB = join(root, "setB.json");
+    const evalCatalog = join(root, "eval-catalog.json");
+    const groupPlan = join(root, "groups.json");
+    writeFileSync(setA, "{}\n");
+    writeFileSync(setB, "{}\n");
+    writeFileSync(evalCatalog, "[]\n");
+    writeFileSync(
+      groupPlan,
+      `${JSON.stringify({
+        schemaVersion: 1,
+        kind: "grpo_group_plan",
+        groups: Array.from({ length: 8 }, (_, index) => ({
+          seed: 100 + index,
+          row: index < 5
+            ? { instance_id: `swe-${index}`, _candidate_set: index % 2 === 0 ? "setA" : "setB" }
+            : {
+                instance_id: `harbor-${index}`,
+                _task_source: "harbor",
+                _harbor_dataset: "dari-ai/nextjs-selfbench",
+                _harbor_revision: "revision-1",
+                _candidate_set: index % 2 === 0 ? "setA" : "setB",
+              },
+        })),
+      }, null, 2)}\n`,
+    );
+
+    expect(
+      options(
+        "--group-plan",
+        groupPlan,
+        "--candidate-sets",
+        `${setA},${setB}`,
+        "--eval-catalog",
+        evalCatalog,
+      ),
+    ).toMatchObject({
+      taskCount: 5,
+      harborTaskCount: 3,
+      totalTaskCount: 8,
+      setsPerTask: 1,
+      groupSeeds: [100, 101, 102, 103, 104, 105, 106, 107],
+      groupPlan: { path: groupPlan, sha256: expect.stringMatching(/^[a-f0-9]{64}$/) },
+    });
+    expect(() =>
+      options(
+        "--group-plan",
+        groupPlan,
+        "--candidate-sets",
+        `${setA},${setB}`,
+        "--eval-catalog",
+        evalCatalog,
+        "--tasks",
+        "8",
+      ),
+    ).toThrow("--group-plan cannot be combined with selection flags: --tasks");
+    expect(() =>
+      options("--group-plan", groupPlan, "--candidate-sets", `${setA},${setB}`)
+    ).toThrow("Multi-set runs require --eval-catalog");
   });
 
   it("marks a later training phase as a GRPO-checkpoint continuation", () => {

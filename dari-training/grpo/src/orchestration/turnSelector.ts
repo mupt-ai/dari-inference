@@ -27,6 +27,7 @@ import {
 } from "./actionPermutation.js";
 import { GrpoPolicyClient } from "./policyClient.js";
 import type { GrpoPolicySample } from "./policyProtocol.js";
+import { leaseHistoryForTurn } from "./leaseHistory.js";
 
 export interface GrpoTurnDecision extends JsonObject {
   schemaVersion: 1;
@@ -73,6 +74,10 @@ export class GrpoTrajectoryTurnSelector {
       groupId: string;
       groupSeed: number;
       trajectoryId: string;
+      // The group's full eligible candidate roster; anonymous action letters
+      // are assigned over it so they stay fixed for the whole trajectory even
+      // when context-window pruning shrinks the per-decision menu.
+      allCandidates?: ProductionRoutingCandidate[] | undefined;
       artifactsRoot: string;
       routerHistoryCharBudget?: number | undefined;
       // Turn commitments offered to the policy; empty routes one turn at a time.
@@ -127,6 +132,7 @@ export class GrpoTrajectoryTurnSelector {
     const prefixHits = [...this.prefixHits];
     const previousCandidate = this.previousCandidate();
     const routingState = await this.routingStateForInteraction(interaction, prefixHits);
+    const selectorState = this.selectorStateForTurn(routingState, nodeState, turnIndex);
     const candidates = routingCandidates(routingState);
     let lease = this.activeLease(turnIndex);
     // Production prunes candidates whose context window the conversation has
@@ -146,7 +152,7 @@ export class GrpoTrajectoryTurnSelector {
       const lag = this.options.decisionTurnLag ?? 0;
       const stashTurn = lease.endTurn - lag;
       if (lag > 0 && turnIndex === stashTurn && stashTurn > lease.decision.turnIndex) {
-        this.pendingLeaseObservation = routingState;
+        this.pendingLeaseObservation = selectorState;
         // Persisted so a resume between the stash and the post-lease decision
         // still decides from the lag-captured state the run trained on.
         await writeJson(this.leaseObservationPath(stashTurn), {
@@ -155,7 +161,7 @@ export class GrpoTrajectoryTurnSelector {
           trajectoryId: this.options.trajectoryId,
           turnIndex: stashTurn,
           forTurn: lease.endTurn,
-          state: routingState,
+          state: selectorState,
         });
       }
       return this.leasedSelectionForTurn(lease.decision, candidates, interaction);
@@ -173,7 +179,11 @@ export class GrpoTrajectoryTurnSelector {
     const selectorAdapter: ProductionSelectorAdapter = async (selectorArgs) => {
       sampledDecisionPromise ??= this.sampleDecisionForState(turnIndex, {
         routing: { candidates: selectorArgs.candidates },
-        selectorInput: selectorArgs.selectorInput,
+        selectorInput: {
+          ...selectorArgs.selectorInput,
+          task: selectorState.selectorInput["task"] ?? null,
+          lease_history: selectorState.selectorInput["lease_history"] ?? [],
+        },
       }).catch((error: unknown) => {
         sampledDecisionPromise = undefined;
         throw error;
@@ -245,6 +255,32 @@ export class GrpoTrajectoryTurnSelector {
       selectorInput: {
         ...state.selectorInput,
         messages: compactRoutingHistory(messages as JsonObject[], budget),
+      },
+    };
+  }
+
+  private selectorStateForTurn(
+    state: ProductionRoutingState,
+    nodeState: SandboxNodeState,
+    turnIndex: number,
+  ): ProductionRoutingState {
+    const candidateKeys = new Set(
+      routingCandidates(state).map((candidate) =>
+        `${candidate.model}\u0000${candidate.reasoningEffort}`
+      ),
+    );
+    const leaseHistory = leaseHistoryForTurn({
+      decisions: this.decisions,
+      messages: nodeState.messages,
+      turnIndex,
+    }).filter((entry) =>
+      candidateKeys.has(`${entry.candidate.model}\u0000${entry.candidate.thinking_level}`)
+    );
+    return {
+      ...state,
+      selectorInput: {
+        ...state.selectorInput,
+        lease_history: leaseHistory,
       },
     };
   }
@@ -333,11 +369,17 @@ export class GrpoTrajectoryTurnSelector {
     // expired, matching a deployment that prefetches the reroute.
     const observed = this.pendingLeaseObservation ?? routingState;
     const leaseMenu = this.options.leaseTurns ?? [];
-    const actionSeed = deriveSeed(this.options.groupSeed, `action-turn-${turnIndex}`);
+    const actionSeed = deriveSeed(
+      this.options.groupSeed,
+      `action-trajectory-${this.options.trajectoryId}`,
+    );
     const anonymousState = createGrpoAnonymousRoutingState({
       state: this.compactedSelectorState(observed),
       seed: actionSeed,
       leaseTurns: leaseMenu,
+      ...(this.options.allCandidates === undefined
+        ? {}
+        : { allCandidates: this.options.allCandidates }),
     });
     const sampleSeed = deriveSeed(
       this.options.groupSeed,
@@ -462,13 +504,16 @@ function selectorRunForDecision(
     decision: {
       selectedModel: decision.candidate.model,
       reasoningEffort: decision.candidate.reasoningEffort,
-      reason: `GRPO policy selected anonymous action ${decision.action}.`,
+      reason: decision.sample.reasoning?.trim() ||
+        `GRPO policy selected anonymous action ${decision.action}.`,
     },
     selectorModel: `grpo-policy-v${decision.sample.policyVersion}`,
     candidates: selectorArgs.candidates,
     selectorInput: selectorArgs.selectorInput,
     selectorRequest: selectorArgs.selectorRequest,
-    outputText: decision.sample.completion,
+    outputText: decision.sample.reasoning === undefined
+      ? decision.sample.completion
+      : `<think>${decision.sample.reasoning}</think>${decision.sample.completion}`,
     usage: {
       policy_version: decision.sample.policyVersion,
       completion_token_count: decision.sample.completionTokenIds.length,

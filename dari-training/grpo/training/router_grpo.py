@@ -89,6 +89,10 @@ class PolicySample:
     # transition plus the closer when it ran out. Forced tokens carry logprob 0
     # on both the sampling and recompute sides, so they never enter the ratio.
     forced_thinking_suffix_token_count: int = 0
+    # Decoded sampled reasoning only. Forced budget-transition and closer
+    # tokens are excluded so later lease history contains the policy's words,
+    # not protocol scaffolding.
+    reasoning: str = ""
 
 
 @dataclass(frozen=True)
@@ -211,13 +215,20 @@ def sample_constrained_actions(
         )
         completion = choices[row].completion_for_tokens(action_ids)
         action_logprobs = _row_logprobs(generated.scores, row, action_ids)
+        sampled_thinking_ids = (
+            thinking_ids[:-forced_suffix] if forced_suffix > 0 else thinking_ids
+        )
         samples.append(
             PolicySample(
-                completion,
-                thinking_ids + action_ids,
-                thinking_logprobs + action_logprobs,
-                len(thinking_ids),
-                forced_suffix,
+                completion=completion,
+                completion_token_ids=thinking_ids + action_ids,
+                token_logprobs=thinking_logprobs + action_logprobs,
+                thinking_token_count=len(thinking_ids),
+                forced_thinking_suffix_token_count=forced_suffix,
+                reasoning=tokenizer.decode(
+                    sampled_thinking_ids,
+                    skip_special_tokens=True,
+                ).strip(),
             )
         )
     return samples

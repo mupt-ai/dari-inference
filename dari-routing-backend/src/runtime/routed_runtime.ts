@@ -545,6 +545,7 @@ async function selectDecision(
       previousDecision: routing.previousDecision,
       conversationId: routing.conversationId,
       selectorBackend,
+      leaseHistory: routing.leaseHistory,
     });
     if (routed.details) reporter.attachDecisionDetails(routed.details);
     if (servingDecision) {

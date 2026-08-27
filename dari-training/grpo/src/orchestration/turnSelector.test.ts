@@ -138,8 +138,9 @@ describe("GRPO trajectory turn selector", () => {
     const firstModel = await routedModelForTurn(first, 0, state);
     const secondModel = await routedModelForTurn(second, 0, state);
 
-    expect(firstModel).toEqual(secondModel);
-    expect(first.decisions[0]?.actionSeed).toBe(second.decisions[0]?.actionSeed);
+    expect(firstModel).toBeDefined();
+    expect(secondModel).toBeDefined();
+    expect(first.decisions[0]?.actionSeed).not.toBe(second.decisions[0]?.actionSeed);
     expect(first.decisions[0]?.sampleSeed).not.toBe(second.decisions[0]?.sampleSeed);
     expect(first.expectedPolicyVersion()).toBe(0);
     expect(experiment.buildRoutingState).toHaveBeenCalledTimes(2);
@@ -200,6 +201,15 @@ describe("GRPO trajectory turn selector", () => {
     }
     expect(sample).toHaveBeenCalledTimes(1);
     expect(selector.decisions).toHaveLength(1);
+    const stashed = JSON.parse(
+      await readFile(
+        join(root, "trajectory-1", "turn-004", "lease-observation.json"),
+        "utf8",
+      ),
+    );
+    expect(stashed.state.selectorInput.lease_history).toEqual([
+      expect.objectContaining({ requested_turns: 5, completed_turns: 3 }),
+    ]);
 
     // Turn 5 is past the lease: the policy is consulted again.
     await routedModelForTurn(selector, 5, state);
@@ -1007,6 +1017,7 @@ describe("GRPO trajectory turn selector", () => {
     expect(resumed.expectedPolicyVersion()).toBe(3);
     await expect(routedModelForTurn(resumed, 1, state)).resolves.toBeDefined();
     expect(resumed.decisions).toHaveLength(2);
+    expect(resumed.decisions[1]?.actionSeed).toBe(resumed.decisions[0]?.actionSeed);
   });
 
   it("rejects corrupt resume decisions and missing policy history", () => {

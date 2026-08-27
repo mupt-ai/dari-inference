@@ -40,6 +40,7 @@ describe("GRPO policy client", () => {
       schemaVersion: 1,
       kind: "grpo_policy_sample",
       completion: '{"action":"A"}',
+      reasoning: "Action A is sufficient.",
       completionTokenIds: [7, 9, 4, 5],
       tokenLogprobs: [-0.4, 0, -0.1, -0.2],
       thinkingTokenCount: 2,
@@ -50,7 +51,11 @@ describe("GRPO policy client", () => {
 
     await expect(
       new GrpoPolicyClient(await serveJson(sample)).sample(request),
-    ).resolves.toMatchObject({ thinkingTokenCount: 2, forcedThinkingSuffixTokenCount: 1 });
+    ).resolves.toMatchObject({
+      reasoning: "Action A is sufficient.",
+      thinkingTokenCount: 2,
+      forcedThinkingSuffixTokenCount: 1,
+    });
   });
 
   it("returns the last durable update result from policy health", async () => {
@@ -102,6 +107,7 @@ describe("GRPO policy client", () => {
 
   it("sends an optional bearer token", async () => {
     let authorization = "";
+    let connection = "";
     const endpoint = await serveJson(
       {
         schemaVersion: 1,
@@ -115,11 +121,13 @@ describe("GRPO policy client", () => {
       },
       (request) => {
         authorization = String(request.headers.authorization ?? "");
+        connection = String(request.headers.connection ?? "");
       },
     );
 
     await new GrpoPolicyClient(endpoint, { bearerToken: "secret" }).health();
     expect(authorization).toBe("Bearer secret");
+    expect(connection).toBe("close");
   });
 
   it("reports decisions skipped by the bounded training window", async () => {

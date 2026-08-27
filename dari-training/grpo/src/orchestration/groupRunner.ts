@@ -14,7 +14,8 @@ import type { RunTrajectoryResult } from "../agent/trajectoryTypes.js";
 import type { SandboxRunOptions } from "../agent/types.js";
 import { DEFAULT_UPLOAD_EXCLUDES } from "../sandbox/defaults.js";
 import { resolveUploadExcludes } from "../sandbox/uploadExcludes.js";
-import type { ProductionRoutingState } from "../routing/productionRouting.js";
+import type {
+  ProductionRoutingCandidate, ProductionRoutingState } from "../routing/productionRouting.js";
 import { pathExists, writeJson } from "../storage/json.js";
 import type { JsonObject } from "../types.js";
 import { mapWithConcurrency } from "../utils/concurrency.js";
@@ -52,6 +53,9 @@ interface GroupContext {
   artifacts: TrajectoryArtifacts;
   rootSnapshotId: string;
   experiment: RunGrpoTaskGroupOptions["experiment"];
+  // The group's full eligible roster; anonymous action letters are assigned
+  // over it so each candidate keeps one letter for a whole trajectory.
+  eligibleCandidates: ProductionRoutingCandidate[];
 }
 
 interface TrajectoryProgress {
@@ -76,6 +80,7 @@ export async function runGrpoTaskGroup(
   const selectors = await createTurnSelectors(
     options,
     context.experiment,
+    context.eligibleCandidates,
     context.artifacts,
     progress.existing,
   );
@@ -188,7 +193,7 @@ async function prepareGroup(options: RunGrpoTaskGroupOptions): Promise<GroupCont
     rootSnapshotId,
     createdAt: existingManifest?.createdAt ?? nowIso(),
   });
-  return { run, artifacts, rootSnapshotId, experiment };
+  return { run, artifacts, rootSnapshotId, experiment, eligibleCandidates };
 }
 
 async function loadTrajectoryProgress(
@@ -258,6 +263,7 @@ async function hasRecordedDecisionPrefix(
 async function createTurnSelectors(
   options: RunGrpoTaskGroupOptions,
   experiment: RunGrpoTaskGroupOptions["experiment"],
+  eligibleCandidates: ProductionRoutingCandidate[],
   artifacts: TrajectoryArtifacts,
   existingResults: Array<RunTrajectoryResult | undefined>,
 ): Promise<GrpoTrajectoryTurnSelector[]> {
@@ -293,6 +299,7 @@ async function createTurnSelectors(
         : await readPrefixHits(artifacts.artifactsRoot, id);
       return new GrpoTrajectoryTurnSelector({
         experiment,
+        allCandidates: eligibleCandidates,
         evals: options.evalPermutation.evals,
         policyClient: options.policyClient,
         groupId: options.groupId,

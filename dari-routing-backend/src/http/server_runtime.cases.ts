@@ -1,3 +1,4 @@
+import type { InteractionRequest } from "../interaction/types";
 import { expect, test } from "bun:test";
 
 import { buildProductionRoutingState } from "../context/routing_state";
@@ -400,6 +401,56 @@ test("production routing state uses public evals only as imputation references",
   });
 
   expectImputedSelectedEval(nextState.selectorInput.imported_evals);
+});
+
+test("production routing state omits task and lease history when lease context is disabled", async () => {
+  const interaction: InteractionRequest = {
+    sourceProtocol: "openai_responses",
+    model: "dari/routing",
+    items: [
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "text", text: "debug this" }],
+        contentShape: "parts",
+      },
+      {
+        type: "message",
+        role: "assistant",
+        content: [{ type: "text", text: "hello" }],
+        contentShape: "parts",
+      },
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "text", text: "keep going" }],
+        contentShape: "parts",
+      },
+    ],
+    tools: [],
+    generation: {},
+    stream: false,
+  };
+  const disabled = await buildProductionRoutingState({
+    routerId: "rtr_managed",
+    interaction,
+    credentials: twoModelCredentials({ lease_context_enabled: false }),
+  });
+  expect("task" in disabled.selectorInput).toBe(false);
+  expect("lease_history" in disabled.selectorInput).toBe(false);
+
+  // Absent means enabled: frozen training resolves predate the key and must
+  // keep producing lease context.
+  const enabled = await buildProductionRoutingState({
+    routerId: "rtr_managed",
+    interaction,
+    credentials: twoModelCredentials(),
+  });
+  expect(enabled.selectorInput.task).toEqual({
+    role: "user",
+    content: [{ type: "text", text: "debug this" }],
+  });
+  expect(enabled.selectorInput.lease_history).toEqual([]);
 });
 
 test("production routing state consumes canonical interactions directly", async () => {

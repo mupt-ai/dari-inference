@@ -90,6 +90,12 @@ export type ResolvedRouter = {
   // Absent means ON: image-bearing requests exclude candidates whose model
   // cannot accept image input before strategy resolution.
   image_capability_filtering?: boolean;
+  // Absent means ON — deliberate: training-side frozen resolves predate the
+  // key and must keep lease-context behavior. The control plane always sends
+  // an explicit value for managed routers (default false). When off, selector
+  // inputs carry no task or lease_history keys and no lease history is
+  // reconstructed, matching the pre-lease-context wire shape exactly.
+  lease_context_enabled?: boolean;
   public_eval_catalog?: PublicEvalCatalogCard[] | null;
   prefix_hits?: RouterPrefixHit[];
   routing_strategy?: RoutingStrategy;

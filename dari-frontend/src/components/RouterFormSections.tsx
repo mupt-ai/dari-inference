@@ -187,6 +187,36 @@ export function RouterImageCapabilityFilteringField({
   );
 }
 
+export function RouterLeaseContextField({
+  checked,
+  onCheckedChange,
+  disabled,
+  id = "router-lease-context",
+}: {
+  checked: boolean;
+  onCheckedChange: (next: boolean) => void;
+  disabled?: boolean;
+  id?: string;
+}) {
+  return (
+    <BooleanPickerField
+      checked={checked}
+      onCheckedChange={onCheckedChange}
+      disabled={disabled}
+      id={id}
+      label="Lease Context"
+      helpLabel="Lease Context Help"
+      helpContent={
+        <>
+          Feeds the selector the original task and a summary of recent model
+          leases when deciding. The trained routing policy requires this; while
+          disabled, routing decisions come from the general selector instead.
+        </>
+      }
+    />
+  );
+}
+
 export function RouterPrimaryRetriesField({
   value,
   onValueChange,
@@ -499,6 +529,9 @@ export function RouterRoutingSection({
   imageCapabilityFiltering = true,
   onImageCapabilityFilteringChange,
   imageCapabilityFilteringId,
+  leaseContextEnabled = false,
+  onLeaseContextEnabledChange,
+  leaseContextId,
   models,
   modelGroups,
   strategy,
@@ -532,6 +565,9 @@ export function RouterRoutingSection({
   imageCapabilityFiltering?: boolean;
   onImageCapabilityFilteringChange?: (next: boolean) => void;
   imageCapabilityFilteringId?: string;
+  leaseContextEnabled?: boolean;
+  onLeaseContextEnabledChange?: (next: boolean) => void;
+  leaseContextId?: string;
   models: string[];
   modelGroups: RouterModelGroup[] | null;
   strategy: RoutingStrategy;
@@ -611,6 +647,17 @@ export function RouterRoutingSection({
             onCheckedChange={onImageCapabilityFilteringChange}
             disabled={disabled}
             id={imageCapabilityFilteringId}
+          />
+        </div>
+      ) : null}
+
+      {showRuntimeOptions && onLeaseContextEnabledChange ? (
+        <div className="mt-4">
+          <RouterLeaseContextField
+            checked={leaseContextEnabled}
+            onCheckedChange={onLeaseContextEnabledChange}
+            disabled={disabled}
+            id={leaseContextId}
           />
         </div>
       ) : null}

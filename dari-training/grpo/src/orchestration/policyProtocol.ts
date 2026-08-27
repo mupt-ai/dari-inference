@@ -6,6 +6,9 @@ export interface GrpoPolicySample extends JsonObject {
   schemaVersion: 1;
   kind: "grpo_policy_sample";
   completion: string;
+  // Decoded sampled reasoning, excluding forced protocol suffix tokens.
+  // Optional for resumed artifacts written before lease history existed.
+  reasoning?: string;
   completionTokenIds: number[];
   tokenLogprobs: number[];
   // Leading completion tokens forming the thinking segment; the rest is the
@@ -141,6 +144,9 @@ export function parsePolicySample(value: unknown): GrpoPolicySample {
     schemaVersion: 1,
     kind: "grpo_policy_sample",
     completion: requiredString(response["completion"], "GRPO policy sample completion"),
+    ...(response["reasoning"] === undefined
+      ? {}
+      : { reasoning: stringValue(response["reasoning"], "GRPO policy sample reasoning") }),
     completionTokenIds,
     tokenLogprobs,
     thinkingTokenCount,
@@ -150,6 +156,11 @@ export function parsePolicySample(value: unknown): GrpoPolicySample {
       "GRPO policy sample policyVersion",
     ),
   };
+}
+
+function stringValue(value: unknown, label: string): string {
+  if (typeof value !== "string") throw new Error(`${label} must be a string`);
+  return value;
 }
 
 export function parsePolicyUpdateResult(

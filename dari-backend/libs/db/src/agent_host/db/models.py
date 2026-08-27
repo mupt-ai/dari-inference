@@ -625,6 +625,12 @@ class ModelRouter(Base):
         default=True,
         server_default=text("true"),
     )
+    lease_context_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
     zdr: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,

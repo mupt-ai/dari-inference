@@ -204,6 +204,7 @@ class GrpoPolicyRuntime:
                     "schemaVersion": 1,
                     "kind": "grpo_policy_sample",
                     "completion": sampled.completion,
+                    "reasoning": sampled.reasoning,
                     "completionTokenIds": sampled.completion_token_ids,
                     "tokenLogprobs": sampled.token_logprobs,
                     "thinkingTokenCount": sampled.thinking_token_count,

@@ -214,9 +214,7 @@ class ProviderCredentialSelectionMixin(BaseModel):
         auth_duplicates = auth_providers & (key_providers | credential_providers)
         if auth_duplicates:
             provider = sorted(auth_duplicates)[0]
-            raise ValueError(
-                f"Choose exactly one credential method for {provider}."
-            )
+            raise ValueError(f"Choose exactly one credential method for {provider}.")
         return self
 
 
@@ -252,6 +250,7 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     personal_oauth_fallback_enabled: bool = True
     eval_score_imputation: bool = False
     image_capability_filtering: bool = True
+    lease_context_enabled: bool = False
 
 
 class UpdateRouterPayload(ProviderCredentialSelectionMixin):
@@ -289,6 +288,7 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     personal_oauth_fallback_enabled: bool | None = None
     eval_score_imputation: bool | None = None
     image_capability_filtering: bool | None = None
+    lease_context_enabled: bool | None = None
 
 
 class RouterModelCostResponseBody(BaseModel):
@@ -413,6 +413,7 @@ class RouterResponseBody(BaseModel):
     personal_oauth_fallback_enabled: bool
     eval_score_imputation: bool
     image_capability_filtering: bool
+    lease_context_enabled: bool
     evals: list[RouterEvalSummaryResponseBody]
     routing_strategy: RoutingStrategy
     custom_config: RouterCustomConfigBody | None
@@ -682,6 +683,9 @@ class ResolveRouterResponseBody(BaseModel):
     evals: list[ResolveRouterEvalBody]
     eval_score_imputation: bool = False
     image_capability_filtering: bool = True
+    # The routing library treats an ABSENT key as enabled (training-side frozen
+    # resolves predate it); managed resolves always send the explicit value.
+    lease_context_enabled: bool = False
     public_eval_catalog: list[ResolvePublicEvalCatalogCardBody] | None = Field(
         default=None,
         exclude_if=lambda value: value is None,

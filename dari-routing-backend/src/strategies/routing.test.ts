@@ -922,6 +922,82 @@ test("selector sees image placeholders, never base64 bytes", async () => {
   expect(serialized).toContain("what is in this image?");
 });
 
+test("disabled lease context keeps the selector input byte-identical to the pre-lease-context shape", async () => {
+  const messages = [
+    { role: "user", content: "original task" },
+    { role: "assistant", content: "a reply" },
+    { role: "user", content: "follow-up question" },
+  ];
+  const run = await selectModel({
+    messages,
+    candidates: mediumCandidates("openai/gpt-4.1-mini"),
+    leaseContextEnabled: false,
+  });
+
+  expect("task" in run.selectorInput).toBe(false);
+  expect("lease_history" in run.selectorInput).toBe(false);
+  expect(JSON.stringify(run.selectorInput)).toBe(
+    JSON.stringify({
+      candidate_pairs: [{ model: "openai/gpt-4.1-mini", thinking_level: "medium" }],
+      imported_evals: [],
+      previous_decision: null,
+      cost_estimates: null,
+      messages,
+    }),
+  );
+});
+
+test("lease context defaults to enabled with task fallback and empty lease history", async () => {
+  const messages = [
+    { role: "user", content: "original task" },
+    { role: "assistant", content: "a reply" },
+    { role: "user", content: "follow-up question" },
+  ];
+  const run = await selectModel({
+    messages,
+    candidates: mediumCandidates("openai/gpt-4.1-mini"),
+  });
+
+  expect(JSON.stringify(run.selectorInput)).toBe(
+    JSON.stringify({
+      candidate_pairs: [{ model: "openai/gpt-4.1-mini", thinking_level: "medium" }],
+      imported_evals: [],
+      previous_decision: null,
+      cost_estimates: null,
+      task: { role: "user", content: "original task" },
+      lease_history: [],
+      messages,
+    }),
+  );
+});
+
+test("enabled lease context forwards provided task and lease history entries", async () => {
+  const leaseHistory = [
+    {
+      candidate: { model: "openai/gpt-4.1-mini", thinking_level: "medium" as const },
+      requested_turns: 5,
+      completed_turns: 2,
+      rationale: "cheap model holds",
+      last_agent_thought: null,
+      last_tool_call: null,
+      last_tool_result: null,
+      tool_errors: null,
+      files_changed: null,
+      tests: null,
+    },
+  ];
+  const run = await selectModel({
+    messages: [{ role: "user", content: "follow-up question" }],
+    task: { role: "user", content: "original task" },
+    leaseHistory,
+    candidates: mediumCandidates("openai/gpt-4.1-mini"),
+  });
+
+  const input = run.selectorInput as Record<string, unknown>;
+  expect(input.task).toEqual({ role: "user", content: "original task" });
+  expect(input.lease_history).toEqual(leaseHistory);
+});
+
 test("oversized selector input trims oldest messages before the selector call", async () => {
   selectorContextWindows["openai/gpt-5.6-luna"] = 1_000;
   const run = await selectModel({
@@ -930,6 +1006,7 @@ test("oversized selector input trims oldest messages before the selector call", 
       { role: "assistant", content: "old reply" },
       { role: "user", content: "the question that matters" },
     ],
+    task: { role: "user", content: "original task" },
     candidates: mediumCandidates("openai/gpt-4.1-mini"),
   });
 
@@ -956,6 +1033,7 @@ test("selector sizing accounts for many model and thinking-level pairs", async (
       { role: "user", content: "x".repeat(30_000) },
       { role: "user", content: "route this final request" },
     ],
+    task: { role: "user", content: "original task" },
     candidates,
   });
 

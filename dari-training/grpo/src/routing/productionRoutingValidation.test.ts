@@ -1,3 +1,7 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { JsonObject } from "../types.js";
@@ -7,6 +11,7 @@ const RUNTIME_MODULE = "@dari/routing-backend/routed-runtime";
 
 afterEach(() => {
   vi.doUnmock(RUNTIME_MODULE);
+  vi.doUnmock("../models/codexAuth.js");
   vi.resetModules();
 });
 
@@ -152,7 +157,7 @@ describe("frozen resolve provider keys", () => {
     process.env.OPENAI_API_KEY = "sk-env";
     const { withEnvironmentProviderKeys } = await import("./productionRouting.js");
 
-    const credentials = withEnvironmentProviderKeys({
+    const credentials = await withEnvironmentProviderKeys({
       enabled_models: ["openai/gpt-test", "fireworks/model-x"],
       provider_keys: { fireworks: "fw-existing" },
     });
@@ -167,35 +172,131 @@ describe("frozen resolve provider keys", () => {
     delete process.env.ANTHROPIC_API_KEY;
     const { withEnvironmentProviderKeys } = await import("./productionRouting.js");
 
-    expect(() =>
+    await expect(
       withEnvironmentProviderKeys({ enabled_models: ["anthropic/claude-test"] }),
-    ).toThrow("Frozen resolve needs provider keys from the environment: ANTHROPIC_API_KEY");
+    ).rejects.toThrow("Frozen resolve needs provider keys from the environment: ANTHROPIC_API_KEY");
   });
 
   it("names unknown providers when no environment variable maps to them", async () => {
     const { withEnvironmentProviderKeys } = await import("./productionRouting.js");
 
-    expect(() =>
+    await expect(
       withEnvironmentProviderKeys({ enabled_models: ["mysteryco/model-y"] }),
-    ).toThrow("Frozen resolve needs provider keys from the environment: mysteryco");
+    ).rejects.toThrow("Frozen resolve needs provider keys from the environment: mysteryco");
   });
 
   it("refuses a resolve without enabled_models", async () => {
     const { withEnvironmentProviderKeys } = await import("./productionRouting.js");
 
-    expect(() => withEnvironmentProviderKeys({})).toThrow(
+    await expect(withEnvironmentProviderKeys({})).rejects.toThrow(
       "Frozen resolve has no enabled_models",
     );
   });
+
+  it("replaces redacted keys from the environment", async () => {
+    process.env.FIREWORKS_API_KEY = "fw-env";
+    const { withEnvironmentProviderKeys } = await import("./productionRouting.js");
+
+    const credentials = await withEnvironmentProviderKeys({
+      enabled_models: ["fireworks/model-x"],
+      provider_keys: { fireworks: "<redacted>" },
+    });
+
+    expect(credentials.provider_keys).toEqual({ fireworks: "fw-env" });
+  });
+
+  it("hydrates and refreshes Codex OAuth for every routed call", async () => {
+    const tokens = ["codex-initial", "codex-call-1", "codex-call-2"];
+    const getCodexAccessToken = vi.fn(async () => tokens.shift() ?? "codex-extra");
+    vi.doMock("../models/codexAuth.js", () => ({ getCodexAccessToken }));
+    const observedKeys: string[] = [];
+    const frozenResolve = {
+      enabled_models: ["openai/gpt-test"],
+      provider_keys: { openai: "<redacted>" },
+      model_configs: {
+        "openai/gpt-test": { provider: "openai", api: "openai-codex-responses" },
+      },
+    };
+    const directory = await mkdtemp(join(tmpdir(), "dari-frozen-codex-"));
+    const path = join(directory, "resolve.json");
+    await writeFile(path, JSON.stringify(frozenResolve));
+    try {
+      const experiment = await loadWithRuntime({
+        loadProductionRoutedRuntimeExperiment: async (args: Record<string, unknown>) => {
+          const credentials = args.frozenCredentials as JsonObject;
+          return {
+            publicEvalCatalog: [],
+            sourceRoutingStrategy: "slm",
+            speculativeRouting: false,
+            buildRoutingState: async () => ({ routing: {}, selectorInput: {} }),
+            runRoutedInteraction: async () => {
+              observedKeys.push(
+                String((credentials.provider_keys as Record<string, string>).openai),
+              );
+              return {
+                routing: {
+                  selectedModel: "openai/gpt-test",
+                  reasoningEffort: "low",
+                  reason: "test",
+                },
+                output: {},
+              };
+            },
+          };
+        },
+      }, { frozenResolvePath: path });
+
+      const args = {
+        interaction: {
+          sourceProtocol: "openai_chat" as const,
+          model: "dari/routing" as const,
+          items: [],
+          tools: [],
+          generation: {},
+          parallelToolCalls: false as const,
+          stream: false as const,
+        },
+        evals: [],
+        selectorBackend: {
+          selectorModel: "test",
+          contextWindowChars: async () => 1,
+          select: async () => { throw new Error("unused"); },
+        },
+      };
+      await experiment.runRoutedInteraction(args);
+      await experiment.runRoutedInteraction(args);
+
+      expect(getCodexAccessToken).toHaveBeenCalledTimes(3);
+      expect(observedKeys).toEqual(["codex-call-1", "codex-call-2"]);
+    } finally {
+      await rm(directory, { recursive: true });
+    }
+  });
+
+  it("rejects a frozen provider shared by Codex and API-key OpenAI models", async () => {
+    const { withEnvironmentProviderKeys } = await import("./productionRouting.js");
+
+    await expect(withEnvironmentProviderKeys({
+      enabled_models: ["openai/gpt-codex", "openai/gpt-api"],
+      model_configs: {
+        "openai/gpt-codex": { api: "openai-codex-responses" },
+        "openai/gpt-api": { api: "openai-responses" },
+      },
+    })).rejects.toThrow("mixes Codex OAuth and API-key OpenAI models");
+  });
 });
 
-async function loadWithRuntime(runtime: Record<string, unknown>) {
+async function loadWithRuntime(
+  runtime: Record<string, unknown>,
+  options: { frozenResolvePath?: string } = {},
+) {
   vi.resetModules();
   vi.doMock(RUNTIME_MODULE, () => runtime);
   const { loadProductionRoutingExperiment } = await import("./productionRouting.js");
   return loadProductionRoutingExperiment({
     routerId: "rtr_test",
     organizationId: "org_test",
+    ...options,
   });
 }
 

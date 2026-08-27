@@ -165,6 +165,7 @@ export async function prefetchNextLease(
       previousDecision: prepared.routing.previousDecision,
       conversationId: prepared.routing.conversationId,
       selectorBackend,
+      leaseHistory: prepared.routing.leaseHistory,
     });
     const remaining = routed.decision.leaseTurnsRemaining;
     if (remaining === undefined) {

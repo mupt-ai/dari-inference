@@ -85,6 +85,7 @@ export default function RouterDetail() {
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
   const [imageCapabilityFiltering, setImageCapabilityFiltering] =
     useState(true);
+  const [leaseContextEnabled, setLeaseContextEnabled] = useState(false);
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [custom, setCustom] = useState(customFormStateFromConfig(null));
@@ -136,6 +137,7 @@ export default function RouterDetail() {
         );
         setEvalScoreImputation(item.eval_score_imputation);
         setImageCapabilityFiltering(item.image_capability_filtering);
+        setLeaseContextEnabled(item.lease_context_enabled);
         setEvalIds(item.evals.map((evalCard) => evalCard.id));
         setStrategy(item.routing_strategy);
         setCustom(customFormStateFromConfig(item.custom_config));
@@ -251,6 +253,7 @@ export default function RouterDetail() {
         router.personal_oauth_fallback_enabled ||
       evalScoreImputation !== router.eval_score_imputation ||
       imageCapabilityFiltering !== router.image_capability_filtering ||
+      leaseContextEnabled !== router.lease_context_enabled ||
       !sameOrderedIds(evalIds, router.evals.map((evalCard) => evalCard.id)) ||
       strategy !== router.routing_strategy ||
       (strategy === "custom" &&
@@ -337,6 +340,7 @@ export default function RouterDetail() {
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
         eval_score_imputation: evalScoreImputation,
         image_capability_filtering: imageCapabilityFiltering,
+        lease_context_enabled: leaseContextEnabled,
       });
       setRouter(updated);
       setName(updated.name);
@@ -345,6 +349,7 @@ export default function RouterDetail() {
       setModelProviders(updated.model_providers);
       setEvalScoreImputation(updated.eval_score_imputation);
       setImageCapabilityFiltering(updated.image_capability_filtering);
+      setLeaseContextEnabled(updated.lease_context_enabled);
       setPrimaryRetries(updated.primary_retries);
       setModelFallbackEnabled(updated.model_fallback_enabled);
       setFallbackRequiresDifferentProvider(
@@ -640,6 +645,9 @@ export default function RouterDetail() {
           imageCapabilityFiltering={imageCapabilityFiltering}
           onImageCapabilityFilteringChange={setImageCapabilityFiltering}
           imageCapabilityFilteringId="router-detail-image-capability-filtering"
+          leaseContextEnabled={leaseContextEnabled}
+          onLeaseContextEnabledChange={setLeaseContextEnabled}
+          leaseContextId="router-detail-lease-context"
           models={models}
           modelGroups={modelGroups}
           strategy={strategy}

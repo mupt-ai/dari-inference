@@ -6,6 +6,7 @@ import { basename, join, resolve } from "node:path";
 import { FIXED_TURN_COST_PROJECTED_TURNS } from "@mupt-ai/dari-router/policy-engine";
 
 import { DEFAULT_HARBOR_DATASET } from "../../adapters/harbor/defaults.js";
+import type { JsonObject } from "../../types.js";
 import { DEFAULT_SWEBENCH_MAX_TURNS } from "../../adapters/swebench/defaults.js";
 import { defaultRunId } from "../../utils/ids.js";
 import {
@@ -17,6 +18,11 @@ import {
   stringValueFlag,
   type Flags,
 } from "../args.js";
+import {
+  assertGroupPlanCandidateSets,
+  resolveGroupPlan,
+  type GrpoGroupPlanConfig,
+} from "./group-plan.js";
 
 const DEFAULT_TASK_COUNT = 10;
 const MAX_TRAINING_TASK_COUNT = 40;
@@ -37,6 +43,7 @@ export const GRPO_RUN_FLAGS = [
   "policy-timeout-ms",
   "run-id",
   "out-dir",
+  "group-plan",
   "instance-id",
   "instances-file",
   "rows-file",
@@ -47,6 +54,7 @@ export const GRPO_RUN_FLAGS = [
   "harbor-tasks",
   "harbor-dataset",
   "eval-pool",
+  "eval-catalog",
   "candidate-sets",
   "sets-per-task",
   "trajectories",
@@ -82,11 +90,13 @@ export interface RunGrpoOptions {
   policyTimeoutMs: number;
   runId: string;
   outDir: string;
+  groupPlan: GrpoGroupPlanConfig | undefined;
   taskCount: number;
   harborTaskCount: number;
   harborDataset: string;
   totalTaskCount: number;
   evalPool: GrpoEvalPoolConfig | undefined;
+  evalCatalog: GrpoEvalCatalogConfig | undefined;
   candidateSets: GrpoCandidateSet[] | undefined;
   setsPerTask: number;
   trajectoryCount: number;
@@ -113,41 +123,74 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
   const generatedRunId = explicitRunId ?? defaultRunId("swebench_grpo");
   const outDir = resolve(stringValueFlag(flags, "out-dir") ?? join("runs", generatedRunId));
   const runId = explicitRunId ?? basename(outDir);
+  const groupPlan = resolveGroupPlan(stringValueFlag(flags, "group-plan"));
+  if (groupPlan !== undefined) assertGroupPlanSelectionFlags(flags);
 
-  const taskCount = positiveInteger(numberFlag(flags, "tasks") ?? DEFAULT_TASK_COUNT, "tasks");
+  const taskCount = groupPlan?.swebenchGroupCount ?? positiveInteger(
+    numberFlag(flags, "tasks") ?? DEFAULT_TASK_COUNT,
+    "tasks",
+  );
   const minimumTaskCount = mode === "evaluation" ? 1 : 8;
   const maximumTaskCount = mode === "evaluation"
     ? MAX_EVALUATION_TASK_COUNT
     : MAX_TRAINING_TASK_COUNT;
-  if (taskCount < minimumTaskCount || taskCount > maximumTaskCount) {
+  if (
+    groupPlan === undefined &&
+    (taskCount < minimumTaskCount || taskCount > maximumTaskCount)
+  ) {
     throw new Error(
       `--tasks must be between ${minimumTaskCount} and ${maximumTaskCount} in ${mode} mode`,
     );
   }
   const harborTaskFlag = numberFlag(flags, "harbor-tasks") ?? 0;
-  const harborTaskCount = harborTaskFlag === 0
-    ? 0
-    : positiveInteger(harborTaskFlag, "harbor-tasks");
+  const harborTaskCount = groupPlan?.harborGroupCount ?? (
+    harborTaskFlag === 0 ? 0 : positiveInteger(harborTaskFlag, "harbor-tasks")
+  );
   if (harborTaskCount > MAX_HARBOR_TASK_COUNT) {
     throw new Error(`--harbor-tasks must be at most ${MAX_HARBOR_TASK_COUNT}`);
   }
-  const harborDataset = stringValueFlag(flags, "harbor-dataset") ?? DEFAULT_HARBOR_DATASET;
+  const requestedHarborDataset = stringValueFlag(flags, "harbor-dataset");
+  const harborDataset =
+    requestedHarborDataset ?? groupPlan?.harborDataset ?? DEFAULT_HARBOR_DATASET;
+  if (
+    requestedHarborDataset !== undefined &&
+    groupPlan?.harborDataset !== undefined &&
+    requestedHarborDataset !== groupPlan.harborDataset
+  ) {
+    throw new Error(
+      `--harbor-dataset ${requestedHarborDataset} does not match group plan dataset ` +
+        groupPlan.harborDataset,
+    );
+  }
   const baseTaskCount = taskCount + harborTaskCount;
   if (baseTaskCount > MAX_TOTAL_TASK_COUNT) {
     throw new Error(`--tasks plus --harbor-tasks must be at most ${MAX_TOTAL_TASK_COUNT}`);
   }
   const candidateSets = resolveCandidateSets(stringValueFlag(flags, "candidate-sets"));
+  const evalCatalog = resolveEvalCatalog(stringValueFlag(flags, "eval-catalog"));
+  if ((candidateSets?.length ?? 0) > 1 && evalCatalog === undefined) {
+    throw new Error("Multi-set runs require --eval-catalog so every candidate set has score rows");
+  }
   const setsPerTaskFlag = numberFlag(flags, "sets-per-task");
   if (candidateSets === undefined && setsPerTaskFlag !== undefined) {
     throw new Error("--sets-per-task requires --candidate-sets");
   }
-  const setsPerTask = candidateSets === undefined
+  const setsPerTask = groupPlan !== undefined
     ? 1
-    : positiveInteger(setsPerTaskFlag ?? 2, "sets-per-task");
+    : candidateSets === undefined
+      ? 1
+      : positiveInteger(setsPerTaskFlag ?? 2, "sets-per-task");
   if (candidateSets !== undefined && setsPerTask > candidateSets.length) {
     throw new Error("--sets-per-task cannot exceed the number of candidate sets");
   }
-  const totalTaskCount = baseTaskCount * setsPerTask;
+  assertGroupPlanCandidateSets(groupPlan, candidateSets?.map((set) => set.key) ?? []);
+  const totalTaskCount = groupPlan?.rows.length ?? baseTaskCount * setsPerTask;
+  const minimumTotalTaskCount = mode === "evaluation" ? 1 : 8;
+  if (groupPlan !== undefined && totalTaskCount < minimumTotalTaskCount) {
+    throw new Error(
+      `--group-plan must contain at least ${minimumTotalTaskCount} groups in ${mode} mode`,
+    );
+  }
   if (totalTaskCount > MAX_TOTAL_GROUP_COUNT) {
     throw new Error(
       `The run would contain ${totalTaskCount} task groups; the cap is ${MAX_TOTAL_GROUP_COUNT}`,
@@ -182,7 +225,11 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
     throw new Error("--stop-after-tasks cannot exceed the total selected task count");
   }
   const seed = positiveInteger(numberFlag(flags, "seed") ?? DEFAULT_SEED, "seed");
-  const groupSeeds = resolveGroupSeeds(stringValueFlag(flags, "group-seeds"), totalTaskCount, seed);
+  const groupSeeds = groupPlan?.groupSeeds ?? resolveGroupSeeds(
+    stringValueFlag(flags, "group-seeds"),
+    totalTaskCount,
+    seed,
+  );
   const leaseTurns = (stringValueFlag(flags, "lease-turns") ?? "")
     .split(",")
     .map((entry) => entry.trim())
@@ -281,11 +328,13 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
     policyTimeoutMs,
     runId,
     outDir,
+    groupPlan,
     taskCount,
     harborTaskCount,
     harborDataset,
     totalTaskCount,
     evalPool: resolveEvalPool(stringValueFlag(flags, "eval-pool")),
+    evalCatalog,
     candidateSets,
     setsPerTask,
     trajectoryCount,
@@ -304,6 +353,26 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
     routerHistoryCharBudget,
     verbose: booleanFlag(flags, "verbose"),
   };
+}
+
+function assertGroupPlanSelectionFlags(flags: Flags): void {
+  const conflicting = [
+    "instance-id",
+    "instances-file",
+    "rows-file",
+    "row-file-template",
+    "offset",
+    "limit",
+    "tasks",
+    "harbor-tasks",
+    "sets-per-task",
+    "group-seeds",
+  ].filter((name) => flags[name] !== undefined);
+  if (conflicting.length > 0) {
+    throw new Error(
+      `--group-plan cannot be combined with selection flags: ${conflicting.map((name) => `--${name}`).join(", ")}`,
+    );
+  }
 }
 
 export interface GrpoCandidateSet {
@@ -342,6 +411,16 @@ export interface GrpoEvalPoolConfig {
   distractorRange: [number, number];
 }
 
+// A frozen public-eval catalog that overrides the resolve-carried one when
+// building the run's eval-permutation snapshot. Multi-set runs need this
+// because each set's resolve filters the catalog to its own models; the
+// snapshot must instead carry every set's rows (see unionCatalog.ts).
+export interface GrpoEvalCatalogConfig {
+  path: string;
+  sha256: string;
+  catalog: JsonObject[];
+}
+
 /**
  * A frozen eval pool: task-relevant cards plus deliberate distractors, with
  * per-group draw ranges. Pinned by content hash so a resume cannot silently
@@ -365,6 +444,20 @@ function resolveEvalPool(path: string | undefined): GrpoEvalPoolConfig | undefin
     distractorIds,
     relevantRange: countRange(parsed.relevantRange, [5, 7], "relevantRange"),
     distractorRange: countRange(parsed.distractorRange, [3, 5], "distractorRange"),
+  };
+}
+
+function resolveEvalCatalog(path: string | undefined): GrpoEvalCatalogConfig | undefined {
+  if (path === undefined) return undefined;
+  const bytes = readFileSync(path);
+  const parsed = JSON.parse(bytes.toString("utf8")) as unknown;
+  if (!Array.isArray(parsed)) {
+    throw new Error("--eval-catalog must point to a JSON array of public eval cards");
+  }
+  return {
+    path,
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    catalog: parsed as JsonObject[],
   };
 }
 

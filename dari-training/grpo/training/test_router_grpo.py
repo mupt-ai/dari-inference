@@ -324,6 +324,10 @@ class ScriptedTokenizer:
     def convert_tokens_to_ids(self, token):
         return 9 if token == "</think>" else 0
 
+    def decode(self, token_ids, skip_special_tokens=True):
+        del skip_special_tokens
+        return " ".join(str(token_id) for token_id in token_ids)
+
 
 class ScriptedModel:
     """Replays scripted generations; call one is thinking, call two the action."""
@@ -480,6 +484,8 @@ class SampleBatchedConstrainedActionTest(unittest.TestCase):
         self.assertEqual(samples[1].completion_token_ids, [7, 8, 8, 8, 11, 12, 9, 4, 6])
         self.assertEqual(samples[0].completion, '{"action":"A"}')
         self.assertEqual(samples[1].completion, '{"action":"B"}')
+        self.assertEqual(samples[0].reasoning, "7")
+        self.assertEqual(samples[1].reasoning, "7 8 8 8")
         # Each row's forced suffix still contributes nothing to the ratio.
         self.assertEqual(samples[0].token_logprobs[1], 0.0)
         self.assertEqual(samples[1].token_logprobs[4:7], [0.0, 0.0, 0.0])
@@ -597,6 +603,10 @@ class ScriptedMuseTokenizer:
     def convert_tokens_to_ids(self, token):
         return 9 if token == "<|eom|>" else 0
 
+    def decode(self, token_ids, skip_special_tokens=True):
+        del skip_special_tokens
+        return " ".join(str(token_id) for token_id in token_ids)
+
 
 class MetaFamilyTest(unittest.TestCase):
     def test_reasoning_strength_is_validated(self) -> None:
@@ -645,6 +655,8 @@ class MetaFamilyTest(unittest.TestCase):
         self.assertEqual(sampled.thinking_token_count, 5)
         self.assertEqual(sampled.forced_thinking_suffix_token_count, 4)
         self.assertEqual(sampled.token_logprobs[1:5], [0.0, 0.0, 0.0, 0.0])
+        # Sampled reasoning excludes the forced <|eom|>/header transition.
+        self.assertEqual(sampled.reasoning, "7")
 
 
 class ModelFamilyDispatchTest(unittest.TestCase):

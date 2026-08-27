@@ -115,6 +115,10 @@ export class GrpoPolicyClient {
         method: "POST",
         headers: {
           "content-type": "application/json",
+          // The directly attached trainer uses Python's HTTP/1.0 server,
+          // which closes every response. Bun otherwise tries to reuse that
+          // closed socket on the next request and deterministically resets it.
+          connection: "close",
           ...(this.bearerToken === undefined
             ? {}
             : { authorization: `Bearer ${this.bearerToken}` }),

@@ -125,3 +125,36 @@ python -m unittest discover -s grpo/deploy -p 'test_*.py'
 ```
 
 Tests do not contact Hugging Face, Modal, or any paid service.
+
+## Production promotion
+
+Policy deployment and production traffic cutover are deliberately separate.
+The manual `deploy-policy` workflow creates or updates the selected Modal app;
+it does not change the routing backend's endpoint, model, or bearer token.
+
+Deploy `dari-router-1.0` blue/green from its immutable Hugging Face revision:
+
+```bash
+gh workflow run deploy-policy.yml \
+  -f target=prod \
+  -f policy=dari-router-1-0 \
+  -f adapter_revision=1841e8272b312d856bee75d88ecd7f2f9de2bcbc
+```
+
+Before dispatching, create the configured `dari-router-1-0-prod` Modal API
+secret. The reviewed prod config keeps one GPU and one gateway warm, with a
+two-container ceiling and an A100-80GB/H100 fallback. Verify authenticated
+`/v1/models` and `/v1/chat/completions` against the new endpoint before any
+traffic change.
+
+Cutover happens through the GitHub `prod` environment values consumed by the
+normal release deployment:
+
+- `DARI_ROUTING_GRPO_POLICY_ENDPOINT` — the new Modal endpoint ending in `/v1`
+- `DARI_ROUTING_GRPO_POLICY_MODEL` — `dari-router-1.0`
+- `DARI_ROUTING_GRPO_POLICY_TOKEN` — the new Modal API secret value
+
+Publish the normal production release only after all three values are staged.
+Keep `router-slm-v2-prod` running through the observation window. Rollback is
+to restore its endpoint, model, and token in the same GitHub environment and
+publish the corresponding production release.

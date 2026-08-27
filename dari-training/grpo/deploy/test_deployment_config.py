@@ -12,6 +12,26 @@ from deployment_config import (
 
 
 class DeploymentConfigTest(unittest.TestCase):
+    def test_loads_reviewed_release_configs(self) -> None:
+        deploy_dir = Path(__file__).resolve().parent
+        configs = {
+            name: load_deployment_config(deploy_dir / f"{name}.json")
+            for name in (
+                "router-slm-v2-dev",
+                "router-slm-v2-prod",
+                "dari-router-1-0-dev",
+                "dari-router-1-0-prod",
+            )
+        }
+
+        prod = configs["dari-router-1-0-prod"]
+        self.assertEqual(prod.hugging_face.repo_id, "dari-ai/dari-router-1.0")
+        self.assertEqual(prod.service.served_model, "dari-router-1.0")
+        self.assertEqual(prod.modal.app_name, "dari-router-1-0-prod")
+        self.assertEqual(prod.modal.gpu_min_containers, 1)
+        self.assertEqual(prod.modal.gpu_max_containers, 2)
+        self.assertFalse(prod.hugging_face.allow_overwrite)
+
     def test_loads_config_and_builds_runtime_payload(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

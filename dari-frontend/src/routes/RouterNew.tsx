@@ -10,6 +10,7 @@ import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 import {
   RouterFallbackProviderField,
   RouterImageCapabilityFilteringField,
+  RouterLeaseContextField,
   RouterModelFallbackField,
   RouterModelsKeysSection,
   RouterEvalsSection,
@@ -81,6 +82,7 @@ export default function RouterNew() {
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
   const [imageCapabilityFiltering, setImageCapabilityFiltering] =
     useState(true);
+  const [leaseContextEnabled, setLeaseContextEnabled] = useState(false);
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [custom, setCustom] = useState(defaultCustomFormState());
@@ -137,6 +139,7 @@ export default function RouterNew() {
       setPersonalOAuthFallbackEnabled(true);
       setEvalScoreImputation(false);
       setImageCapabilityFiltering(true);
+      setLeaseContextEnabled(false);
       setEvalIds([]);
       setStrategy("slm");
       setCustom(defaultCustomFormState());
@@ -265,6 +268,7 @@ export default function RouterNew() {
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
         eval_score_imputation: evalScoreImputation,
         image_capability_filtering: imageCapabilityFiltering,
+        lease_context_enabled: leaseContextEnabled,
       });
       navigate(`/routers/${router.id}`);
     } catch (e) {
@@ -435,6 +439,12 @@ export default function RouterNew() {
                 onCheckedChange={setImageCapabilityFiltering}
                 disabled={formDisabled}
                 id="router-create-image-capability-filtering"
+              />
+              <RouterLeaseContextField
+                checked={leaseContextEnabled}
+                onCheckedChange={setLeaseContextEnabled}
+                disabled={formDisabled}
+                id="router-create-lease-context"
               />
               {models.some((model) => model.startsWith("openai/")) ? (
                   <RouterPersonalOAuthField
