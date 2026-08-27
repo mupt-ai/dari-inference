@@ -19,6 +19,7 @@
   "maxPromptTokens": 131072,
   "maxActions": 700,
   "maxThinkingTokens": 1024,
+  "reasoningStrength": "low",
   "leaseProtocol": true
  },
  "modal": {

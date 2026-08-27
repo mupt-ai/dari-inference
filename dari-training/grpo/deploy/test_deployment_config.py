@@ -31,6 +31,42 @@ class DeploymentConfigTest(unittest.TestCase):
         self.assertEqual(prod.modal.gpu_min_containers, 1)
         self.assertEqual(prod.modal.gpu_max_containers, 2)
         self.assertFalse(prod.hugging_face.allow_overwrite)
+        # Serving must render the same low-effort prompt the evals measured.
+        self.assertEqual(prod.service.reasoning_strength, "low")
+        self.assertEqual(
+            configs["dari-router-1-0-dev"].service.reasoning_strength, "low"
+        )
+
+    def test_reasoning_strength_defaults_to_template_effort(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, _ = write_fixture(root)
+
+            config = load_deployment_config(config_path)
+
+        self.assertIsNone(config.service.reasoning_strength)
+
+    def test_accepts_known_reasoning_strengths(self) -> None:
+        for strength in ("low", "medium", "xhigh"):
+            with tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                config_path, raw = write_fixture(root)
+                raw["service"]["reasoningStrength"] = strength
+                config_path.write_text(json.dumps(raw))
+
+                config = load_deployment_config(config_path)
+
+            self.assertEqual(config.service.reasoning_strength, strength)
+
+    def test_rejects_unknown_reasoning_strength(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, raw = write_fixture(root)
+            raw["service"]["reasoningStrength"] = "high"
+            config_path.write_text(json.dumps(raw))
+
+            with self.assertRaises(ValueError):
+                load_deployment_config(config_path)
 
     def test_loads_config_and_builds_runtime_payload(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
