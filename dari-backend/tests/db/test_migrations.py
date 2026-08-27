@@ -58,12 +58,12 @@ def test_skill_evidence_downgrade_converts_populated_rows_before_constraint() ->
 def test_skill_file_read_migration_enforces_distinct_event_pairing() -> None:
     upgrade_sql = render_migration_sql(
         "upgrade",
-        "401b0f303dc9:24e8be568b52",
+        "9bd8641fada2:24e8be568b52",
         "--sql",
     )
     downgrade_sql = render_migration_sql(
         "downgrade",
-        "24e8be568b52:401b0f303dc9",
+        "24e8be568b52:9bd8641fada2",
         "--sql",
     )
 
