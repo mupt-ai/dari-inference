@@ -2,6 +2,11 @@
 
 This is the sole repository-owned `AGENTS.md` for the Dari monorepo. Root `CLAUDE.md` points here.
 
+## Most important rules
+- At dari.dev, simplicity is gold. Do not add random, fancy little architectural things. Simple, fast, clean.
+- In a feature that has not been pushed to prod, we do not care about backwards compatibility. It is okay to break something that has 0 users.
+- Every frontend feature must have an accompanying API/CLI feature and vice-versa.
+
 ## Project boundaries
 
 - `dari-backend/` — private FastAPI control plane, shared Python libraries, and Terraform.
@@ -70,7 +75,7 @@ For managed-router examples, follow `dari-router/examples/managed/README.md`. Ro
 
 Install pre-commit hooks only at the monorepo root. When moving paths, update every matching reference in `.github/workflows/`.
 
-## Working rules
+## Other Rules
 
 - Do not revert unrelated user changes.
 - Prefer `??` when `null` or `undefined` means absent; preserve valid falsy values such as `0`.
