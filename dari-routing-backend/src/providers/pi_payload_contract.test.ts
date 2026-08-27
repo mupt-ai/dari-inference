@@ -151,6 +151,20 @@ const cases: PayloadCase[] = [
     level,
     expected: { reasoning_effort: level === "off" ? "none" : level },
   })),
+  ...(["low", "high", "max"] as const).map((level) => ({
+    model: "zai-org/GLM-5.3-Flash",
+    config: modelConfig(
+      "openrouter",
+      "z-ai/glm-5.3-flash",
+      "openai-completions",
+      1_048_576,
+      ["low", "high", "max"],
+      "max",
+      131_072,
+    ),
+    level,
+    expected: { reasoning: { effort: level } },
+  })),
   ...(["minimal", "low", "medium", "high", "xhigh"] as const).map((level) => ({
     model: "meta/muse-spark-1.1",
     config: modelConfig(
@@ -228,6 +242,9 @@ const defaultExpectations: Record<
   },
   "zai-org/GLM-5.2": {
     expected: { reasoning_effort: "max" },
+  },
+  "zai-org/GLM-5.3-Flash": {
+    expected: { reasoning: { effort: "max" } },
   },
   "meta/muse-spark-1.1": {
     expected: {
@@ -481,6 +498,8 @@ function modelConfig(
         ? "https://api.anthropic.com"
         : provider === "meta"
           ? "https://api.meta.ai/v1"
+          : provider === "openrouter"
+            ? "https://openrouter.ai/api/v1"
           : "https://api.fireworks.ai/inference/v1";
   return {
     provider,

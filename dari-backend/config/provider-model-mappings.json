@@ -621,6 +621,35 @@
       }
     },
     {
+      "model_id": "zai-org/GLM-5.3-Flash",
+      "provider": "openrouter",
+      "provider_label": "OpenRouter",
+      "native_model_id": "z-ai/glm-5.3-flash",
+      "base_url": "https://openrouter.ai/api/v1",
+      "api": "openai-completions",
+      "context_window": 1048576,
+      "max_output_tokens": 131072,
+      "supported_thinking_levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "default_thinking_level": "max",
+      "thinking_level_aliases": {
+        "off": "low",
+        "minimal": "low",
+        "medium": "high",
+        "xhigh": "max"
+      },
+      "supports_managed_key": false,
+      "cost": {
+        "input": 0.075,
+        "output": 0.25,
+        "cached_input": 0.015,
+        "cache_write": 0
+      }
+    },
+    {
       "model_id": "deepseek-ai/DeepSeek-V4-Pro-0813",
       "provider": "fireworks",
       "native_model_id": "accounts/fireworks/models/deepseek-v4-pro-0813",

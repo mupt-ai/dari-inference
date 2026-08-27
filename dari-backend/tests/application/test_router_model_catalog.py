@@ -27,6 +27,7 @@ def test_default_router_model_catalog_has_context_windows() -> None:
         "deepseek-ai/DeepSeek-V4-Pro-0813": 1_048_576,
         "deepseek-ai/DeepSeek-V4-Flash-0731": 1_000_000,
         "zai-org/GLM-5.2": 1_048_575,
+        "zai-org/GLM-5.3-Flash": 1_048_576,
         "moonshotai/Kimi-K3": 1_048_576,
         "xai/grok-4.6": 500_000,
     }.items() <= {entry.id: entry.context_window for entry in entries}.items()
@@ -52,6 +53,32 @@ def test_default_router_model_catalog_has_context_windows() -> None:
     assert kimi_k3.cost.output == 15.0
     assert kimi_k3.cost.cached_input == 0.3
     assert kimi_k3.cost.cache_write == 0.0
+
+    glm_flash = next(
+        entry for entry in entries if entry.id == "zai-org/GLM-5.3-Flash"
+    )
+    assert glm_flash.provider == "openrouter"
+    assert glm_flash.native_model_id == "z-ai/glm-5.3-flash"
+    assert glm_flash.max_output_tokens == 131_072
+    assert glm_flash.supported_thinking_levels == ("low", "high", "max")
+    assert glm_flash.default_thinking_level == "max"
+    assert glm_flash.thinking_level_aliases == {
+        "off": "low",
+        "minimal": "low",
+        "medium": "high",
+        "xhigh": "max",
+    }
+    assert glm_flash.average_output_tokens == {
+        "low": 64,
+        "high": 85,
+        "max": 270,
+    }
+    assert glm_flash.supports_managed_key is False
+    assert glm_flash.cost is not None
+    assert glm_flash.cost.input == 0.075
+    assert glm_flash.cost.output == 0.25
+    assert glm_flash.cost.cached_input == 0.015
+    assert glm_flash.cost.cache_write == 0.0
 
 
 def test_provider_mappings_reject_unknown_catalog_models(
