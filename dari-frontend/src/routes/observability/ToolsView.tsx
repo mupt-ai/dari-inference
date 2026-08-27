@@ -34,8 +34,10 @@ import {
   type InventorySort,
   type InventorySortColumn,
 } from "@/routes/observability/ToolSkillInventory";
+import { SkillActivityComparisonChart } from "@/routes/observability/SkillActivityComparisonChart";
 import { ToolSkillTrendChart } from "@/routes/observability/ToolSkillTrendChart";
 import { activityBucketSeconds } from "@/routes/observability/timeSeries";
+import { ALL_SKILLS_SERIES_ID } from "@/routes/observability/toolSkillTrendData";
 import type {
   DashboardFilters,
   TimeRange,
@@ -77,12 +79,18 @@ export function ToolsView({
   const [seriesIds, setSeriesIds] = useState<string[] | null>(null);
   const isTools = mode === "tools";
   const seriesMetric = isTools ? "uses" : "activity";
+  const requestedSeriesIds =
+    seriesIds === null
+      ? null
+      : isTools
+        ? seriesIds
+        : seriesIds.filter((id) => id !== ALL_SKILLS_SERIES_ID);
   const filterScopeKey = activityFilterScopeKey(organizationId, filters);
   const activityScopeKey = JSON.stringify([
     filterScopeKey,
     mode,
     seriesMetric,
-    seriesIds,
+    requestedSeriesIds,
   ]);
   const activityResource =
     useScopedActivityResource<RoutingToolSkillActivity>(activityScopeKey);
@@ -125,7 +133,7 @@ export function ToolsView({
           bucketSeconds,
           sourceProtocols,
           seriesMetric,
-          seriesIds: seriesIds ?? undefined,
+          seriesIds: requestedSeriesIds ?? undefined,
         },
         controller.signal,
       ),
@@ -232,7 +240,9 @@ export function ToolsView({
     rows.find((item) => item.capability_id === selectedId) ??
     activity?.items.find((item) => item.capability_id === selectedId) ??
     null;
-  const selectedSeriesIds = seriesIds ?? activity?.selected_series_ids ?? [];
+  const selectedSeriesIds =
+    seriesIds ??
+    (isTools ? activity?.selected_series_ids ?? [] : [ALL_SKILLS_SERIES_ID]);
   const topItem = activity?.items[0] ?? null;
   const activityLoading = activityResource.isLoading && !activity;
 
@@ -245,7 +255,7 @@ export function ToolsView({
   useEffect(() => {
     resetScope();
     setRequestedPage(1);
-  }, [filterScopeKey]);
+  }, [filterScopeKey, mode]);
   useEffect(() => {
     if (!inventory || requestedPage <= pageCount) return;
     setRequestedPage(pageCount);
@@ -359,16 +369,27 @@ export function ToolsView({
               }
             />
             <div className="mt-4">
-              <ToolSkillTrendChart
-                mode={mode}
-                points={activity?.series ?? []}
-                items={activity?.items ?? []}
-                selectedIds={selectedSeriesIds}
-                timeRange={timeRange}
-                loading={activityResource.isLoading && !activity}
-                stackSkillActivity={!isTools}
-                onSelectedIdsChange={setSeriesIds}
-              />
+              {isTools ? (
+                <ToolSkillTrendChart
+                  mode="tools"
+                  points={activity?.series ?? []}
+                  items={activity?.items ?? []}
+                  selectedIds={selectedSeriesIds}
+                  timeRange={timeRange}
+                  loading={activityLoading}
+                  onSelectedIdsChange={setSeriesIds}
+                />
+              ) : (
+                <SkillActivityComparisonChart
+                  aggregatePoints={activity?.aggregate_series ?? []}
+                  points={activity?.series ?? []}
+                  items={activity?.items ?? []}
+                  selectedIds={selectedSeriesIds}
+                  timeRange={timeRange}
+                  loading={activityLoading}
+                  onSelectedIdsChange={setSeriesIds}
+                />
+              )}
             </div>
           </Panel>
         </>

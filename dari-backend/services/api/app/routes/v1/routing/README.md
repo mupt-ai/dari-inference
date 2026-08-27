@@ -396,7 +396,9 @@ The list endpoint returns:
   five highest-read skills when `series_metric=file_reads`, the five skills
   with the most combined use and file-read events when
   `series_metric=activity`, or up to ten explicitly selected `series_id`
-  values;
+  values; and
+- an `aggregate_series` for Skills containing all filtered skill uses and file
+  reads, independent of the sparse comparison series above.
 - the same organization/time/dimension filter options used by Activity.
 
 The detail endpoint returns one item's focused series, complete person/key

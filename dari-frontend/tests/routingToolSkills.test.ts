@@ -76,6 +76,31 @@ test("serializes the selected source protocols for every Tools and Skills endpoi
   });
 });
 
+test("serializes more than five explicitly selected tool series", async () => {
+  requestedPaths.length = 0;
+  const seriesIds = [
+    "bash",
+    "read",
+    "edit",
+    "grep",
+    "write",
+    "find",
+    "list_tasks",
+  ];
+
+  await getRoutingToolSkillActivity("org_123", {
+    ...common,
+    mode: "tools",
+    bucketSeconds: 900,
+    sourceProtocols: ["openai_chat"],
+    seriesMetric: "uses",
+    seriesIds,
+  });
+
+  const url = new URL(requestedPaths[0], "http://activity.test");
+  expect(url.searchParams.getAll("series_id")).toEqual(seriesIds);
+});
+
 function pathParts(path: string): {
   pathname: string;
   sourceScope: string | null;

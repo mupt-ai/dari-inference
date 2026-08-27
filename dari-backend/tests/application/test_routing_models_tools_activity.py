@@ -1104,6 +1104,7 @@ async def test_tool_activity_aggregates_live_events_across_protocols(
     assert read.top_identity.id == f"person:{activity_env.user_id}"
     assert read.top_identity.uses == 2
     assert sum(point.uses for point in activity.series) == 4
+    assert activity.aggregate_series == ()
 
     inventory_filters = RoutingActivityModelsFilters(
         start=start,
@@ -1589,6 +1590,8 @@ async def test_skill_series_defaults_follow_the_selected_metric(
     assert combined_activity.items[0].capability_id == "read-only-skill"
     assert combined_activity.selected_series_ids[0] == "read-only-skill"
     assert sum(point.file_reads for point in combined_activity.series) == 2
+    assert sum(point.uses for point in combined_activity.aggregate_series) == 6
+    assert sum(point.file_reads for point in combined_activity.aggregate_series) == 2
 
     reads_activity = await activity_env.service.tool_skills(
         activity_env.session,
@@ -1612,6 +1615,8 @@ async def test_skill_series_defaults_follow_the_selected_metric(
         series_ids=("frequent-skill-5",),
     )
     assert explicitly_selected.selected_series_ids == ("frequent-skill-5",)
+    assert sum(point.uses for point in explicitly_selected.aggregate_series) == 6
+    assert sum(point.file_reads for point in explicitly_selected.aggregate_series) == 2
 
     inventory = await activity_env.service.tool_skill_inventory(
         activity_env.session,

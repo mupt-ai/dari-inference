@@ -9,6 +9,7 @@ from agent_host.application import (
     RoutingToolSkillItem,
 )
 from agent_host.contracts import (
+    RoutingToolSkillAggregateSeriesPointResponseBody,
     RoutingToolSkillActivityResponseBody,
     RoutingToolSkillDetailResponseBody,
     RoutingToolSkillIdentityApiKeyResponseBody,
@@ -42,6 +43,13 @@ def tool_skill_activity_response(
                 from_attributes=True,
             )
             for point in activity.series
+        ],
+        aggregate_series=[
+            RoutingToolSkillAggregateSeriesPointResponseBody.model_validate(
+                point,
+                from_attributes=True,
+            )
+            for point in activity.aggregate_series
         ],
         selected_series_ids=list(activity.selected_series_ids),
     )

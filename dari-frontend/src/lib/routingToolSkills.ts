@@ -38,6 +38,12 @@ export type RoutingToolSkillSeriesPoint = {
   file_reads: number;
 };
 
+export type RoutingToolSkillAggregateSeriesPoint = {
+  bucket_start: string;
+  uses: number;
+  file_reads: number;
+};
+
 export type RoutingToolSkillActivity = {
   from_at: string;
   to_at: string;
@@ -49,6 +55,7 @@ export type RoutingToolSkillActivity = {
   items_truncated: boolean;
   items: RoutingToolSkillItem[];
   series: RoutingToolSkillSeriesPoint[];
+  aggregate_series: RoutingToolSkillAggregateSeriesPoint[];
   selected_series_ids: string[];
 };
 

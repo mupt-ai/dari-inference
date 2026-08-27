@@ -15,6 +15,7 @@ export type MultiSelectOption = {
   value: string;
   label: string;
   detail?: string;
+  countsTowardLimit?: boolean;
 };
 
 export function SearchableMultiSelect({
@@ -49,13 +50,6 @@ export function SearchableMultiSelect({
   const isAllSelected = allWhenEmpty
     ? value.length === 0 || value.length === options.length
     : value.length === options.length;
-  const triggerLabel = isAllSelected
-    ? allLabel
-    : value.length === 0
-      ? `No ${countLabel}`
-      : value.length === 1
-        ? options.find((option) => option.value === value[0])?.label ?? `1 ${countLabel}`
-        : `${value.length} ${countLabel}`;
 
   const visibleOptions = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -64,12 +58,54 @@ export function SearchableMultiSelect({
       `${option.label} ${option.detail ?? ""}`.toLowerCase().includes(normalizedQuery)
     );
   }, [options, query]);
+  const committedOptions = useMemo(
+    () => options.filter((option) => value.includes(option.value)),
+    [options, value],
+  );
   const selectedOptions = useMemo(
     () => options.filter((option) => draft.includes(option.value)),
     [draft, options]
   );
+  const limitedSelectedCount = selectedOptions.filter(
+    (option) => option.countsTowardLimit !== false,
+  ).length;
+  const committedLimitedCount = committedOptions.filter(
+    (option) => option.countsTowardLimit !== false,
+  ).length;
+  const committedExemptLabels = committedOptions
+    .filter((option) => option.countsTowardLimit === false)
+    .map((option) => option.label);
+  const selectedExemptLabels = selectedOptions
+    .filter((option) => option.countsTowardLimit === false)
+    .map((option) => option.label);
+  const triggerLabel = committedExemptLabels.length
+    ? committedLimitedCount === 0
+      ? committedExemptLabels.join(" + ")
+      : `${committedExemptLabels.join(" + ")} + ${committedLimitedCount} ${countLabel}`
+    : isAllSelected
+      ? allLabel
+      : value.length === 0
+        ? `No ${countLabel}`
+        : value.length === 1
+          ? options.find((option) => option.value === value[0])?.label ??
+            `1 ${countLabel}`
+          : `${value.length} ${countLabel}`;
   const selectionLimitReached =
-    maxSelections !== undefined && draft.length >= maxSelections;
+    maxSelections !== undefined && limitedSelectedCount >= maxSelections;
+
+  const capSelections = (values: string[]) => {
+    let limitedCount = 0;
+    return options
+      .filter((option) => values.includes(option.value))
+      .filter((option) => {
+        if (option.countsTowardLimit === false || maxSelections === undefined) {
+          return true;
+        }
+        limitedCount += 1;
+        return limitedCount <= maxSelections;
+      })
+      .map((option) => option.value);
+  };
 
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
@@ -77,11 +113,7 @@ export function SearchableMultiSelect({
         allWhenEmpty && value.length === 0
           ? options.map((option) => option.value)
           : value;
-      setDraft(
-        maxSelections === undefined
-          ? nextDraft
-          : nextDraft.slice(0, maxSelections)
-      );
+      setDraft(capSelections(nextDraft));
       setQuery("");
     }
     setOpen(nextOpen);
@@ -92,7 +124,19 @@ export function SearchableMultiSelect({
       if (current.includes(optionValue)) {
         return current.filter((candidate) => candidate !== optionValue);
       }
-      if (maxSelections !== undefined && current.length >= maxSelections) {
+      const option = options.find(
+        (candidate) => candidate.value === optionValue,
+      );
+      const currentLimitedCount = options.filter(
+        (candidate) =>
+          candidate.countsTowardLimit !== false &&
+          current.includes(candidate.value),
+      ).length;
+      if (
+        option?.countsTowardLimit !== false &&
+        maxSelections !== undefined &&
+        currentLimitedCount >= maxSelections
+      ) {
         return current;
       }
       return [...current, optionValue];
@@ -181,9 +225,7 @@ export function SearchableMultiSelect({
                     type="button"
                     onClick={() =>
                       setDraft(
-                        options
-                          .slice(0, maxSelections ?? options.length)
-                          .map((option) => option.value)
+                        capSelections(options.map((option) => option.value))
                       )
                     }
                     className="text-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
@@ -199,7 +241,10 @@ export function SearchableMultiSelect({
                   {visibleOptions.length ? (
                     visibleOptions.map((option) => {
                       const checked = draft.includes(option.value);
-                      const disabled = !checked && selectionLimitReached;
+                      const disabled =
+                        !checked &&
+                        option.countsTowardLimit !== false &&
+                        selectionLimitReached;
                       return (
                         <label
                           key={option.value}
@@ -229,8 +274,11 @@ export function SearchableMultiSelect({
               <section className="min-w-0 border-t border-border py-4 md:flex md:min-h-0 md:flex-col md:border-l md:border-t-0 md:pl-5">
                 <div className="flex items-center justify-between gap-3 text-xs">
                   <h3 className="font-medium text-foreground">
-                    Selected ({selectedOptions.length}
-                    {maxSelections === undefined ? "" : ` of ${maxSelections}`})
+                    Selected (
+                    {maxSelections === undefined
+                      ? selectedOptions.length
+                      : `${selectedExemptLabels.length ? `${selectedExemptLabels.join(" + ")} + ` : ""}${limitedSelectedCount} of ${maxSelections}`}
+                    )
                   </h3>
                   <button
                     type="button"

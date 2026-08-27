@@ -33,6 +33,7 @@ from .tool_skill_types import (
     DEFAULT_SERIES_COUNT,
     MAX_ACTIVITY_ITEMS,
     RoutingToolSkillActivity,
+    RoutingToolSkillAggregateSeriesPoint,
     RoutingToolSkillDetail,
     RoutingToolSkillItem,
     RoutingToolSkillInventoryPage,
@@ -99,6 +100,26 @@ async def load_tool_skill_activity(
         else tuple(item.capability_id for item in items[:DEFAULT_SERIES_COUNT])
     )
     names = {item.capability_id: item.observed_name for item in items}
+    series = await _load_series(
+        session,
+        start=start,
+        bucket_seconds=bucket_seconds,
+        criteria=criteria,
+        mode=mode,
+        capability_ids=selected_ids,
+        names=names,
+    )
+    aggregate_series = (
+        await _load_aggregate_series(
+            session,
+            start=start,
+            bucket_seconds=bucket_seconds,
+            criteria=criteria,
+            mode=mode,
+        )
+        if mode == "skills"
+        else ()
+    )
     return RoutingToolSkillActivity(
         start=start,
         end=end,
@@ -109,15 +130,8 @@ async def load_tool_skill_activity(
         total_items=total_items,
         items_truncated=total_items > len(items),
         items=items,
-        series=await _load_series(
-            session,
-            start=start,
-            bucket_seconds=bucket_seconds,
-            criteria=criteria,
-            mode=mode,
-            capability_ids=selected_ids,
-            names=names,
-        ),
+        series=series,
+        aggregate_series=aggregate_series,
         selected_series_ids=selected_ids,
     )
 
@@ -423,6 +437,45 @@ async def _load_series(
             + timedelta(seconds=int(row.bucket_index) * bucket_seconds),
             capability_id=str(row.capability_id),
             observed_name=names.get(str(row.capability_id), str(row.capability_id)),
+            uses=int(row.uses or 0),
+            file_reads=int(row.file_reads or 0),
+        )
+        for row in rows
+    )
+
+
+async def _load_aggregate_series(
+    session: AsyncSession,
+    *,
+    start: datetime,
+    bucket_seconds: int,
+    criteria: ActivityCriteria,
+    mode: ToolSkillMode,
+) -> tuple[RoutingToolSkillAggregateSeriesPoint, ...]:
+    bucket_index = activity_bucket_index(session, start, bucket_seconds)
+    rows = (
+        await session.execute(
+            select(
+                bucket_index.label("bucket_index"),
+                tool_skill_usage_count(mode).label("uses"),
+                skill_file_read_count().label("file_reads"),
+            )
+            .join(
+                RoutingRequest,
+                RoutingRequest.id == RoutingToolSkillEvent.routing_request_id,
+            )
+            .where(
+                *criteria,
+                RoutingToolSkillEvent.event_type.in_(tool_skill_event_types(mode)),
+            )
+            .group_by(bucket_index)
+            .order_by(bucket_index)
+        )
+    ).all()
+    return tuple(
+        RoutingToolSkillAggregateSeriesPoint(
+            bucket_start=start
+            + timedelta(seconds=int(row.bucket_index) * bucket_seconds),
             uses=int(row.uses or 0),
             file_reads=int(row.file_reads or 0),
         )

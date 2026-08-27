@@ -53,6 +53,13 @@ class RoutingToolSkillSeriesPoint:
 
 
 @dataclass(frozen=True, slots=True)
+class RoutingToolSkillAggregateSeriesPoint:
+    bucket_start: datetime
+    uses: int
+    file_reads: int = 0
+
+
+@dataclass(frozen=True, slots=True)
 class RoutingToolSkillActivity:
     start: datetime
     end: datetime
@@ -63,6 +70,7 @@ class RoutingToolSkillActivity:
     items_truncated: bool
     items: tuple[RoutingToolSkillItem, ...]
     series: tuple[RoutingToolSkillSeriesPoint, ...]
+    aggregate_series: tuple[RoutingToolSkillAggregateSeriesPoint, ...]
     selected_series_ids: tuple[str, ...]
     total_file_reads: int = 0
 

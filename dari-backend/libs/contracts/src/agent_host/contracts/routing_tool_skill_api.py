@@ -52,6 +52,14 @@ class RoutingToolSkillSeriesPointResponseBody(BaseModel):
     file_reads: int = 0
 
 
+class RoutingToolSkillAggregateSeriesPointResponseBody(BaseModel):
+    """All logical skills observed within one activity bucket."""
+
+    bucket_start: datetime
+    uses: int
+    file_reads: int = 0
+
+
 class RoutingToolSkillActivityResponseBody(BaseModel):
     """Organization tool or skill usage for the selected activity filters."""
 
@@ -64,6 +72,7 @@ class RoutingToolSkillActivityResponseBody(BaseModel):
     items_truncated: bool
     items: list[RoutingToolSkillItemResponseBody]
     series: list[RoutingToolSkillSeriesPointResponseBody]
+    aggregate_series: list[RoutingToolSkillAggregateSeriesPointResponseBody]
     selected_series_ids: list[str]
     total_file_reads: int = 0
 

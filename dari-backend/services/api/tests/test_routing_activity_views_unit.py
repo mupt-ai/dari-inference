@@ -441,6 +441,7 @@ def _tool_skill_activity() -> RoutingToolSkillActivity:
                 uses=3,
             ),
         ),
+        aggregate_series=(),
         selected_series_ids=("mcp__repo__read_file",),
     )
 
