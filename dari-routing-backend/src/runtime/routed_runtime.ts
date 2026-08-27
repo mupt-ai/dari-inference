@@ -367,6 +367,7 @@ async function prepareRuntimeExecution(args: {
     prepared.reporter.attachServingDecision(adopted);
     prepared.reporter.attachDecisionDetails({
       decision_source: "prefetched_lease",
+      selector_lease_turns: prepared.routing.pendingLease?.turns ?? null,
       lease_prefetch_adopted: {
         model: adopted.selectedModel,
         reasoning_effort: adopted.reasoningEffort,
@@ -400,7 +401,13 @@ async function prepareRuntimeExecution(args: {
     const selected = leased
       ?? await selectDecision(prepared, null, args.selectorBackend);
     if (!leased) {
-      prepared.reporter.attachDecisionDetails({ decision_source: "selector" });
+      prepared.reporter.attachDecisionDetails({
+        decision_source: "selector",
+        selector_lease_turns:
+          selected.decision.leaseTurnsRemaining === undefined
+            ? null
+            : selected.decision.leaseTurnsRemaining + 1,
+      });
     }
     return selectedExecutionPlan(prepared, selected);
   }
@@ -555,6 +562,10 @@ async function selectDecision(
       reporter.attachSpeculativeSelectorRun(routed.run, servingDecision);
       reporter.attachDecisionDetails({
         decision_source: "speculative_selector",
+        selector_lease_turns:
+          routed.decision.leaseTurnsRemaining === undefined
+            ? null
+            : routed.decision.leaseTurnsRemaining + 1,
         speculative_routing: {
           serving_model: servingDecision.selectedModel,
           serving_reasoning_effort: servingDecision.reasoningEffort,

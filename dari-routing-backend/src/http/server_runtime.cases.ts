@@ -489,6 +489,7 @@ test("shared runtime speculatively serves the compatible previous decision while
         selectedModel: "anthropic/claude-sonnet-4-6",
         reasoningEffort: "medium",
         reason: "next turn should switch",
+        leaseTurnsRemaining: 4,
       },
       selectorModel: "grpo-test-selector",
       candidates: args.candidates,
@@ -527,6 +528,7 @@ test("shared runtime speculatively serves the compatible previous decision while
   const result = await resultPromise;
 
   expect(result.routing.selectedModel).toBe("openai/gpt-4.1-mini");
+  expect(reporter.decisionDetails.selector_lease_turns).toBe(5);
   expect(reporter.decisionDetails.speculative_routing).toMatchObject({
     serving_model: "openai/gpt-4.1-mini",
     next_model: "anthropic/claude-sonnet-4-6",

@@ -89,6 +89,9 @@ class RoutingConversationStepResponseBody(BaseModel):
     zdr: bool
     decision_source: str | None
     selector_reason: str | None
+    selector_selected_model: str | None
+    selector_selected_reasoning_effort: ReasoningEffort | None
+    selector_lease_turns: int | None
     client_request_url: str | None = None
     client_response_url: str | None = None
     selector_output_url: str | None = None

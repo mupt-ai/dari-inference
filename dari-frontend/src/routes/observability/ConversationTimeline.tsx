@@ -503,8 +503,10 @@ function SelectorDecision({ step }: { step: RoutingConversationStep }) {
 
   return (
     <div className="space-y-2">
-      {step.selector_reason ? (
-        <p className="text-[11px] text-muted-foreground">{step.selector_reason}</p>
+      {step.selector_selected_model ? (
+        <p className="text-[11px] text-muted-foreground">
+          {selectorDecisionSummary(step)}
+        </p>
       ) : null}
       {step.selector_output_url ? (
         <div>
@@ -534,6 +536,19 @@ function SelectorDecision({ step }: { step: RoutingConversationStep }) {
       ) : null}
     </div>
   );
+}
+
+function selectorDecisionSummary(step: RoutingConversationStep): string {
+  const model = step.selector_selected_model?.split("/").at(-1);
+  if (!model) return "Selector unresolved.";
+  const reasoning = step.selector_selected_reasoning_effort
+    ? ` ${step.selector_selected_reasoning_effort}`
+    : "";
+  const turns = step.selector_lease_turns;
+  const lease = turns === null
+    ? ""
+    : ` for ${turns} ${turns === 1 ? "turn" : "turns"}`;
+  return `Selected ${model}${reasoning}${lease}`;
 }
 
 // Selector output is the policy's literal completion: an optional

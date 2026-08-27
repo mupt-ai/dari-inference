@@ -206,6 +206,9 @@ def conversation_step(
             else None
         ),
         selector_reason=record.selector_reason,
+        selector_selected_model=_selector_selected_model(record),
+        selector_selected_reasoning_effort=_selector_selected_reasoning_effort(record),
+        selector_lease_turns=_selector_lease_turns(record),
         client_request_available=payload_available(
             record,
             kind="client_request",
@@ -230,6 +233,47 @@ def _selected_reasoning_effort(record: RoutingRequest) -> ReasoningEffort | None
     if isinstance(value, str) and value in REASONING_EFFORT_VALUES:
         return value
     return None
+
+
+def _selector_selected_model(record: RoutingRequest) -> str | None:
+    details = record.decision_details
+    if not isinstance(details, dict):
+        return None
+    if details.get("decision_source") != "speculative_selector":
+        return record.selected_model
+    speculative = details.get("speculative_routing")
+    if not isinstance(speculative, dict):
+        return None
+    value = speculative.get("next_model")
+    return value if isinstance(value, str) else None
+
+
+def _selector_selected_reasoning_effort(
+    record: RoutingRequest,
+) -> ReasoningEffort | None:
+    details = record.decision_details
+    if not isinstance(details, dict):
+        return None
+    if details.get("decision_source") != "speculative_selector":
+        return _selected_reasoning_effort(record)
+    speculative = details.get("speculative_routing")
+    if not isinstance(speculative, dict):
+        return None
+    value = speculative.get("next_reasoning_effort")
+    if isinstance(value, str) and value in REASONING_EFFORT_VALUES:
+        return value
+    return None
+
+
+def _selector_lease_turns(record: RoutingRequest) -> int | None:
+    if not isinstance(record.decision_details, dict):
+        return None
+    value = record.decision_details.get("selector_lease_turns")
+    return (
+        value
+        if isinstance(value, int) and not isinstance(value, bool) and value > 0
+        else None
+    )
 
 
 def payload_available(
