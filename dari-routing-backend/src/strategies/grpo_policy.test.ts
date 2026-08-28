@@ -134,6 +134,46 @@ test("keeps anonymous action assignments stable within one conversation", async 
   expect(new Set(selected).size).toBe(1);
 });
 
+test("compacts an oversized retained task within the 65K policy limit", async () => {
+  const selectorBackend = createGrpoPolicySelectorBackend({
+    endpoint: "https://policy.example.test",
+    bearerToken: "policy-secret",
+    model: policyModel,
+  });
+  let completions = 0;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith("/models")) {
+      return Response.json(modelsAdvertisement());
+    }
+    completions += 1;
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return Response.json(
+      policyResponse(JSON.stringify({ action: policyActions(body)[0] })),
+    );
+  }) as typeof fetch;
+
+  const run = await selectModel({
+    messages: [
+      { role: "user", content: `large-original-task-${"x".repeat(300_000)}` },
+      { role: "user", content: "fix this deadlock" },
+    ],
+    candidates: mediumCandidates(
+      "openai/gpt-4.1-mini",
+      "anthropic/claude-sonnet-4-6",
+    ),
+    selectorBackend,
+  });
+
+  const promptChars = JSON.stringify(run.selectorRequest.messages).length;
+  expect(promptChars).toBeLessThanOrEqual(65_536 * 4);
+  expect(String(run.selectorInput.task?.content)).toContain(
+    "...[original task truncated for routing]...",
+  );
+  expect(run.selectorInput.messages.at(-1)?.content).toBe("fix this deadlock");
+  expect(completions).toBe(1);
+  expect(run.decision.selectedModel).toBeDefined();
+});
+
 test("compacts long policy history exactly like GRPO training", async () => {
   const selectorBackend = createGrpoPolicySelectorBackend({
     endpoint: "https://policy.example.test",

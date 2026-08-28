@@ -27,6 +27,10 @@ import {
 } from "./routing";
 
 const DEFAULT_MAX_PROMPT_TOKENS = 65_536;
+// buildSizedSelectorRequest sizes the generic selector JSON. The GRPO adapter
+// then renders that input into its anonymous section format, so reserve a
+// little of the same policy window for formatting and chat-template framing.
+const POLICY_PROMPT_FORMATTING_RESERVE_CHARS = 4_096;
 // Bounds how long a request waits on the policy before the LLM selector
 // fallback takes over. Generous enough for decode batching/coalescing, but a
 // wedged or cold-starting worker (2026-08-03: ~14 minutes) must not hold
@@ -105,7 +109,11 @@ export function createGrpoPolicySelectorBackend(
   return {
     selectorModel: "grpo-policy",
     negotiatedLeaseTurns,
-    contextWindowChars: async () => config.maxPromptTokens * CHARS_PER_TOKEN,
+    contextWindowChars: async () =>
+      Math.max(
+        1,
+        config.maxPromptTokens * CHARS_PER_TOKEN - POLICY_PROMPT_FORMATTING_RESERVE_CHARS,
+      ),
     prepareMessages: (messages) =>
       compactRoutingHistory(messages, ROUTER_HISTORY_CHAR_BUDGET),
     select: (args) => callGrpoPolicy(args, config, negotiatedLeaseTurns),
