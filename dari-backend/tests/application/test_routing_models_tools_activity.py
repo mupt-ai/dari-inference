@@ -1319,6 +1319,14 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
                 api_key_id=activity_env.assigned_key_id,
                 attributed_user_id=activity_env.user_id,
             ),
+            make_request(
+                activity_env,
+                suffix="skill-read-codex",
+                received_at=start + timedelta(minutes=58),
+                source_protocol="openai_responses",
+                api_key_id=activity_env.assigned_key_id,
+                attributed_user_id=activity_env.user_id,
+            ),
         ]
     )
     await activity_env.session.flush()
@@ -1362,6 +1370,15 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
                 observed_name="implementation-journal",
                 evidence_source="skill_file_read",
             ),
+            make_tool_skill_event(
+                suffix="skill-read-codex",
+                request_suffix="skill-read-codex",
+                ordinal=0,
+                event_type="skill_load",
+                capability_id="codex:name:implementation-journal",
+                observed_name="implementation-journal",
+                evidence_source="skill_file_read",
+            ),
         ]
     )
     await activity_env.session.commit()
@@ -1380,17 +1397,17 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
         mode="skills",
     )
     assert activity.total_uses == 3
-    assert activity.total_file_reads == 1
+    assert activity.total_file_reads == 2
     assert activity.total_items == 1
     assert activity.items[0].capability_id == "implementation-journal"
     assert activity.items[0].observed_name == "implementation-journal"
-    assert activity.items[0].file_reads == 1
+    assert activity.items[0].file_reads == 2
     assert activity.items[0].top_identity is not None
     assert activity.items[0].top_identity.uses == 3
-    assert activity.items[0].top_identity.file_reads == 1
+    assert activity.items[0].top_identity.file_reads == 2
     assert [(point.uses, point.file_reads) for point in activity.series] == [
         (1, 0),
-        (2, 1),
+        (2, 2),
     ]
 
     detail = await activity_env.service.tool_skill_detail(
@@ -1403,12 +1420,12 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
     )
     assert detail is not None
     assert detail.identities[0].uses == 3
-    assert detail.identities[0].file_reads == 1
+    assert detail.identities[0].file_reads == 2
     assert {
         (version.version, version.uses, version.file_reads)
         for version in detail.versions
     } == {
-        (None, 1, 1),
+        (None, 1, 2),
         ("sha256:one", 1, 0),
         ("sha256:two", 1, 0),
     }
@@ -1418,7 +1435,7 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
         ("skill_content_injection", 1, 0),
         ("skill_command_expansion", 1, 0),
         ("skill_tool_activation", 1, 0),
-        ("skill_file_read", 0, 1),
+        ("skill_file_read", 0, 2),
     }
     assert {
         (
@@ -1458,6 +1475,13 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
             0,
             1,
         ),
+        (
+            "codex:name:implementation-journal",
+            "openai_responses",
+            "skill_file_read",
+            0,
+            1,
+        ),
     }
 
     responses_only_filters = RoutingActivityFilters(
@@ -1474,9 +1498,12 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
         mode="skills",
     )
     assert responses_only.total_uses == 1
-    assert responses_only.total_file_reads == 0
-    assert [(item.capability_id, item.uses) for item in responses_only.items] == [
-        ("implementation-journal", 1)
+    assert responses_only.total_file_reads == 1
+    assert [
+        (item.capability_id, item.uses, item.file_reads)
+        for item in responses_only.items
+    ] == [
+        ("implementation-journal", 1, 1)
     ]
 
     responses_detail = await activity_env.service.tool_skill_detail(
@@ -1488,12 +1515,20 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
         capability_id="implementation-journal",
     )
     assert responses_detail is not None
-    assert [
-        (version.version, version.uses) for version in responses_detail.versions
-    ] == [("sha256:one", 1)]
-    assert [(source.source, source.uses) for source in responses_detail.sources] == [
-        ("skill_content_injection", 1)
-    ]
+    assert {
+        (version.version, version.uses, version.file_reads)
+        for version in responses_detail.versions
+    } == {
+        (None, 0, 1),
+        ("sha256:one", 1, 0),
+    }
+    assert {
+        (source.source, source.uses, source.file_reads)
+        for source in responses_detail.sources
+    } == {
+        ("skill_content_injection", 1, 0),
+        ("skill_file_read", 0, 1),
+    }
     assert [
         (
             origin.capability_id,
@@ -1508,6 +1543,12 @@ async def test_skill_activity_preserves_explicit_versions_and_evidence(
             "openai_responses",
             "skill_content_injection",
             1,
+        ),
+        (
+            "codex:name:implementation-journal",
+            "openai_responses",
+            "skill_file_read",
+            0,
         )
     ]
 

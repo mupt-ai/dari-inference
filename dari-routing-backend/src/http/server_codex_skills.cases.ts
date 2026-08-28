@@ -13,6 +13,13 @@ const CODEX_SKILL_HEADERS = {
   }),
 };
 
+const CODEX_SKILL_PATH = "/Users/test/.codex/skills/openai-docs/SKILL.md";
+const CODEX_SKILL_CATALOG = `<skills_instructions>
+## Skills
+### Available skills
+- openai-docs: Use official OpenAI documentation. (file: ${CODEX_SKILL_PATH})
+</skills_instructions>`;
+
 test("codex responses report explicit current-turn skill injections", async () => {
   const skillPath = "/repo/.agents/skills/code-review/SKILL.md";
   const response = await postResponses({
@@ -120,4 +127,177 @@ test("generic Responses clients do not turn skill-shaped messages into analytics
   expect(response.status).toBe(200);
   await Bun.sleep(0);
   expect(testState.ingestPayloads.at(-1)?.tool_skill_events).toEqual([]);
+});
+
+test("codex responses report automatic skill reads from the exact catalog", async () => {
+  testState.completionResponseOverride = {
+    stopReason: "toolUse",
+    timestamp: 1_700_000_000_000,
+    responseId: "resp_codex_skill_read",
+    usage: { input: 5, output: 2, totalTokens: 7 },
+    content: [{
+      type: "toolCall",
+      id: "call_codex_skill_read",
+      name: "exec_command",
+      arguments: { cmd: `sed -n '1,240p' ${CODEX_SKILL_PATH}` },
+    }],
+  };
+  const response = await postResponses({
+    model: "dari/routing",
+    input: [
+      {
+        type: "message",
+        role: "developer",
+        content: [{ type: "input_text", text: CODEX_SKILL_CATALOG }],
+      },
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Use the matching skill." }],
+      },
+    ],
+    tools: [{
+      type: "function",
+      name: "exec_command",
+      description: "Run a shell command.",
+      parameters: {
+        type: "object",
+        properties: { cmd: { type: "string" } },
+        required: ["cmd"],
+      },
+    }],
+  }, CODEX_SKILL_HEADERS);
+
+  expect(response.status).toBe(200);
+  await Bun.sleep(0);
+  expect(testState.ingestPayloads.at(-1)?.tool_skill_events).toEqual([
+    {
+      event_type: "skill_load",
+      tool_call_id: "call_codex_skill_read",
+      exchange_context_hash: expect.any(String),
+      capability_id: "codex:name:openai-docs",
+      observed_name: "openai-docs",
+      skill_version: null,
+      evidence_source: "skill_file_read",
+      ordinal: 0,
+    },
+    {
+      event_type: "tool_call",
+      tool_call_id: "call_codex_skill_read",
+      exchange_context_hash: expect.any(String),
+      capability_id: "exec_command",
+      observed_name: "exec_command",
+      skill_version: null,
+      evidence_source: "model_tool_call",
+      ordinal: 1,
+    },
+  ]);
+});
+
+test("generic Responses clients do not infer automatic Codex skill reads", async () => {
+  testState.completionResponseOverride = {
+    stopReason: "toolUse",
+    timestamp: 1_700_000_000_000,
+    responseId: "resp_generic_skill_read",
+    usage: { input: 5, output: 2, totalTokens: 7 },
+    content: [{
+      type: "toolCall",
+      id: "call_generic_skill_read",
+      name: "exec_command",
+      arguments: { cmd: `cat ${CODEX_SKILL_PATH}` },
+    }],
+  };
+  const response = await postResponses({
+    model: "dari/routing",
+    input: [
+      {
+        type: "message",
+        role: "developer",
+        content: [{ type: "input_text", text: CODEX_SKILL_CATALOG }],
+      },
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Read the file." }],
+      },
+    ],
+  });
+
+  expect(response.status).toBe(200);
+  await Bun.sleep(0);
+  expect(testState.ingestPayloads.at(-1)?.tool_skill_events).toEqual([
+    expect.objectContaining({
+      event_type: "tool_call",
+      capability_id: "exec_command",
+    }),
+  ]);
+});
+
+test("codex streaming responses report automatic skill reads", async () => {
+  const toolCall = {
+    type: "toolCall" as const,
+    id: "call_codex_stream_skill_read",
+    name: "exec_command",
+    arguments: { cmd: `cat ${CODEX_SKILL_PATH}` },
+  };
+  testState.streamEvents = () =>
+    (async function* () {
+      yield {
+        type: "toolcall_end",
+        contentIndex: 0,
+        toolCall,
+      };
+      yield {
+        type: "done",
+        message: {
+          stopReason: "toolUse",
+          responseId: "resp_codex_stream_skill_read",
+          usage: { input: 5, output: 2, totalTokens: 7 },
+          content: [toolCall],
+        },
+      };
+    })();
+  const response = await postResponses({
+    model: "dari/routing",
+    stream: true,
+    input: [
+      {
+        type: "message",
+        role: "developer",
+        content: [{ type: "input_text", text: CODEX_SKILL_CATALOG }],
+      },
+      {
+        type: "message",
+        role: "user",
+        content: [{ type: "input_text", text: "Use the matching skill." }],
+      },
+    ],
+    tools: [{
+      type: "function",
+      name: "exec_command",
+      description: "Run a shell command.",
+      parameters: {
+        type: "object",
+        properties: { cmd: { type: "string" } },
+        required: ["cmd"],
+      },
+    }],
+  }, CODEX_SKILL_HEADERS);
+
+  expect(response.status).toBe(200);
+  await response.text();
+  await Bun.sleep(0);
+  expect(testState.ingestPayloads.at(-1)?.tool_skill_events).toEqual([
+    expect.objectContaining({
+      event_type: "skill_load",
+      tool_call_id: "call_codex_stream_skill_read",
+      capability_id: "codex:name:openai-docs",
+      evidence_source: "skill_file_read",
+    }),
+    expect.objectContaining({
+      event_type: "tool_call",
+      tool_call_id: "call_codex_stream_skill_read",
+      capability_id: "exec_command",
+    }),
+  ]);
 });
