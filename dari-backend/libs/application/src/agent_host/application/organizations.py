@@ -7,11 +7,10 @@ from datetime import UTC, datetime, timedelta
 import hashlib
 import secrets
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import aliased
 
 from agent_host.contracts import (
     BootstrapUserRequest,
@@ -52,11 +51,6 @@ from agent_host.observability import (
 
 from agent_host.contracts.helpers.datetimes import normalize_utc
 from .admin import ADMIN_EMAILS
-from .constants import (
-    DEFAULT_ORGANIZATION_TRIAL_CREDIT_EXPIRATION_DAYS,
-    DEFAULT_ORGANIZATION_TRIAL_CREDIT_USD,
-    TRIAL_CREDIT_ELIGIBLE_EMAIL_DOMAINS,
-)
 from .initial_router import create_initial_router
 from .errors import (
     OrganizationAccessError,
@@ -142,15 +136,6 @@ class OrganizationService:
             session,
             user,
         )
-        trial_credit_granted = False
-        if _is_trial_credit_eligible(
-            email=user.email,
-            email_verified=request.email_verified,
-        ):
-            trial_credit_granted = await self._ensure_personal_org_trial_credit(
-                session,
-                user,
-            )
         await session.commit()
         primary_org_id = organizations[0].id if organizations else None
         await identify_user(
@@ -171,7 +156,6 @@ class OrganizationService:
             properties={
                 "is_new_user": is_new_user,
                 "email_domain": _email_domain(user.email),
-                "trial_credit_granted": trial_credit_granted,
             },
         )
         return BootstrapUserResponse(
@@ -822,10 +806,18 @@ class OrganizationService:
                     role=OrganizationRole.OWNER,
                 )
             )
-            self._add_initial_trial_credit_grant(
-                session,
-                organization_id=organization.id,
-                created_by_user_id=user.id,
+            session.add(
+                OrganizationCreditGrant(
+                    id=generate_prefixed_id("ocg"),
+                    organization_id=organization.id,
+                    amount_usd=10,
+                    grant_kind="test",
+                    source_type="test",
+                    source_id="ensure_test_api_key",
+                    note="Synthetic test credits",
+                    created_by_user_id=user.id,
+                    expires_at=datetime.now(tz=UTC) + timedelta(days=30),
+                )
             )
             await session.flush()
             await create_initial_router(
@@ -964,135 +956,6 @@ class OrganizationService:
         )
         return organization
 
-    async def _ensure_personal_org_trial_credit(
-        self,
-        session: AsyncSession,
-        user: User,
-    ) -> bool:
-        """Grant the one-time trial credit to an eligible user's personal org.
-
-        Runs on every bootstrap so users who become eligible after their first
-        login (e.g. verify their email later) still receive the grant exactly
-        once. Returns True only when a new grant was inserted.
-        """
-        personal_org_id = await session.scalar(
-            select(Organization.id).where(
-                Organization.personal_owner_user_id == user.id,
-                Organization.deleted_at.is_(None),
-            )
-        )
-        if personal_org_id is None:
-            return False
-        await _lock_trial_email_key(session, user.trial_email_key)
-        existing_grant_id = await session.scalar(
-            select(OrganizationCreditGrant.id)
-            .where(
-                OrganizationCreditGrant.organization_id == personal_org_id,
-                OrganizationCreditGrant.source_type == "system",
-                OrganizationCreditGrant.source_id == "initial_trial",
-            )
-            .limit(1)
-        )
-        if existing_grant_id is not None:
-            await self._stamp_trial_grant_inbox_key(
-                session,
-                grant_id=existing_grant_id,
-                trial_email_key=user.trial_email_key,
-            )
-            return False
-        if await self._trial_credit_already_granted_to_alias(session, user):
-            return False
-        self._add_initial_trial_credit_grant(
-            session,
-            organization_id=personal_org_id,
-            created_by_user_id=user.id,
-            trial_email_key=user.trial_email_key,
-        )
-        return True
-
-    async def _stamp_trial_grant_inbox_key(
-        self,
-        session: AsyncSession,
-        *,
-        grant_id: str,
-        trial_email_key: str | None,
-    ) -> None:
-        """Retroactively burn the inbox for a grant issued before gating.
-
-        Pre-gating grants to non-gmail accounts carry no inbox key; if the
-        owner later switches to a verified gmail address, stamping their grant
-        on login keeps alias accounts of that inbox from earning a second
-        trial. Skipped when another grant already burned the key, so the
-        partial unique index cannot be violated.
-        """
-        if trial_email_key is None:
-            return
-        other_grant = aliased(OrganizationCreditGrant)
-        await session.execute(
-            update(OrganizationCreditGrant)
-            .where(
-                OrganizationCreditGrant.id == grant_id,
-                OrganizationCreditGrant.trial_email_key.is_(None),
-                ~select(other_grant.id)
-                .where(
-                    other_grant.trial_email_key == trial_email_key,
-                    other_grant.source_type == "system",
-                    other_grant.source_id == "initial_trial",
-                )
-                .exists(),
-            )
-            .values(trial_email_key=trial_email_key)
-        )
-
-    async def _trial_credit_already_granted_to_alias(
-        self,
-        session: AsyncSession,
-        user: User,
-    ) -> bool:
-        """Whether any account for the same physical inbox got the grant.
-
-        Gmail delivers dot/plus alias variants to one inbox, so alias accounts
-        can each pass real verification. The check reads the key stamped on the
-        grant itself, so changing an account's email later cannot un-burn the
-        inbox.
-        """
-        if user.trial_email_key is None:
-            return False
-        alias_grant_id = await session.scalar(
-            select(OrganizationCreditGrant.id)
-            .where(
-                OrganizationCreditGrant.trial_email_key == user.trial_email_key,
-                OrganizationCreditGrant.source_type == "system",
-                OrganizationCreditGrant.source_id == "initial_trial",
-            )
-            .limit(1)
-        )
-        return alias_grant_id is not None
-
-    def _add_initial_trial_credit_grant(
-        self,
-        session: AsyncSession,
-        *,
-        organization_id: str,
-        created_by_user_id: str,
-        trial_email_key: str | None = None,
-    ) -> None:
-        session.add(
-            OrganizationCreditGrant(
-                id=generate_prefixed_id("ocg"),
-                organization_id=organization_id,
-                amount_usd=DEFAULT_ORGANIZATION_TRIAL_CREDIT_USD,
-                grant_kind="trial",
-                source_type="system",
-                source_id="initial_trial",
-                trial_email_key=trial_email_key,
-                note="Initial trial credits",
-                created_by_user_id=created_by_user_id,
-                expires_at=datetime.now(tz=UTC)
-                + timedelta(days=DEFAULT_ORGANIZATION_TRIAL_CREDIT_EXPIRATION_DAYS),
-            )
-        )
-
     async def _allocate_unique_slug(
         self,
         session: AsyncSession,
@@ -1123,7 +986,6 @@ class OrganizationService:
         new_id = generate_prefixed_id("usr")
         bind = session.get_bind()
         insert_fn = sqlite_insert if bind.dialect.name == "sqlite" else pg_insert
-        trial_email_key = _trial_email_key(email)
         stmt = (
             insert_fn(User)
             .values(
@@ -1131,14 +993,12 @@ class OrganizationService:
                 supabase_user_id=supabase_user_id,
                 email=email,
                 display_name=display_name,
-                trial_email_key=trial_email_key,
             )
             .on_conflict_do_update(
                 index_elements=[User.supabase_user_id],
                 set_={
                     "email": email,
                     "display_name": display_name,
-                    "trial_email_key": trial_email_key,
                 },
             )
             .returning(User.id, (User.id == new_id).label("is_new_user"))
@@ -1282,48 +1142,6 @@ def _normalize_email(value: str) -> str:
 def _email_domain(email: str) -> str | None:
     _, sep, domain = email.partition("@")
     return domain if sep and domain else None
-
-
-async def _lock_trial_email_key(session: AsyncSession, key: str | None) -> None:
-    """Serialize concurrent grant checks for alias accounts of one inbox.
-
-    Two alias accounts bootstrapping in parallel would each pass the alias
-    dedup read before either commits. Row locks can't cover the alias set
-    without deadlocking against each transaction's own upsert row lock, so a
-    transaction-scoped advisory lock on the canonical key serializes them.
-    SQLite (tests) is single-writer and needs no lock.
-    """
-    if key is None:
-        return
-    if session.get_bind().dialect.name != "postgresql":
-        return
-    await session.execute(select(func.pg_advisory_xact_lock(func.hashtext(key))))
-
-
-def _is_trial_credit_eligible(*, email: str, email_verified: bool) -> bool:
-    if not email_verified:
-        return False
-    return _trial_email_key(email) is not None
-
-
-# Gmail treats googlemail.com as gmail.com and delivers all dot/plus alias
-# variants of a local part to the same inbox, so those variants must share one
-# canonical key or a single inbox could farm a grant per alias.
-_TRIAL_EMAIL_DOMAIN_ALIASES = {"googlemail.com": "gmail.com"}
-
-
-def _trial_email_key(email: str) -> str | None:
-    """Canonical inbox key for trial-credit dedup, or None when ineligible."""
-    local, sep, domain = email.lower().partition("@")
-    if not sep:
-        return None
-    domain = _TRIAL_EMAIL_DOMAIN_ALIASES.get(domain, domain)
-    if domain not in TRIAL_CREDIT_ELIGIBLE_EMAIL_DOMAINS:
-        return None
-    local = local.split("+", 1)[0].replace(".", "")
-    if not local:
-        return None
-    return f"{local}@{domain}"
 
 
 def _validate_creatable_api_key_type(key_type: str) -> str:

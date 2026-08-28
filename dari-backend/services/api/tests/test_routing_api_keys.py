@@ -567,8 +567,8 @@ def test_router_can_use_managed_provider_keys() -> None:
         "eval_score_imputation": False,
         "image_capability_filtering": True,
         "lease_context_enabled": True,
-        "credit_exhausted": False,
-        "org_credits_exhausted": False,
+        "credit_exhausted": True,
+        "org_credits_exhausted": True,
         "routing_strategy": "slm",
         "custom_config": None,
         "model_thinking_levels": {

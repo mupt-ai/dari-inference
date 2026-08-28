@@ -156,7 +156,7 @@ def _postgres_test_url() -> str | None:
     return f"postgresql+asyncpg://{user}:{password}@{host}:{port}/{name}"
 
 
-async def test_personal_organization_gets_initial_trial_credit_grant() -> None:
+async def test_personal_organization_gets_no_automatic_credit_grant() -> None:
     engine, session_factory = await build_sqlite_engine_and_factory()
     service = _organization_service()
     try:
@@ -167,212 +167,25 @@ async def test_personal_organization_gets_initial_trial_credit_grant() -> None:
                     supabase_user_id="sup_personal_credit",
                     email="personal-credit@gmail.com",
                     display_name="Personal Credit",
-                    email_verified=True,
                 ),
             )
             organization = response.organizations[0]
             grants = (
-                (
-                    await session.execute(
-                        select(OrganizationCreditGrant).where(
-                            OrganizationCreditGrant.organization_id == organization.id
-                        )
+                await session.scalars(
+                    select(OrganizationCreditGrant).where(
+                        OrganizationCreditGrant.organization_id == organization.id
                     )
                 )
-                .scalars()
-                .all()
-            )
+            ).all()
     finally:
         await engine.dispose()
 
     assert organization.is_personal is True
-    assert len(grants) == 1
-    assert grants[0].amount_usd > 0
-    assert grants[0].grant_kind == "trial"
-
-
-async def _bootstrap_and_count_personal_grants(
-    service: OrganizationService,
-    session: AsyncSession,
-    request: BootstrapUserRequest,
-) -> int:
-    response = await service.bootstrap_user(session, request)
-    return len(
-        (
-            await session.execute(
-                select(OrganizationCreditGrant).where(
-                    OrganizationCreditGrant.organization_id
-                    == response.organizations[0].id
-                )
-            )
-        )
-        .scalars()
-        .all()
-    )
+    assert grants == []
 
 
 @pytest.mark.asyncio
-async def test_trial_credit_requires_verified_allowlisted_email_domain() -> None:
-    engine, session_factory = await build_sqlite_engine_and_factory()
-    service = _organization_service()
-    try:
-        async with session_factory() as session:
-            unverified_gmail_grants = await _bootstrap_and_count_personal_grants(
-                service,
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_unverified_gmail",
-                    email="unverified@gmail.com",
-                    email_verified=False,
-                ),
-            )
-            verified_other_domain_grants = await _bootstrap_and_count_personal_grants(
-                service,
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_verified_other",
-                    email="verified@disposable.example",
-                    email_verified=True,
-                ),
-            )
-    finally:
-        await engine.dispose()
-
-    assert unverified_gmail_grants == 0
-    assert verified_other_domain_grants == 0
-
-
-@pytest.mark.asyncio
-async def test_trial_credit_granted_once_after_user_becomes_verified() -> None:
-    engine, session_factory = await build_sqlite_engine_and_factory()
-    service = _organization_service()
-    unverified = BootstrapUserRequest(
-        supabase_user_id="sup_becomes_verified",
-        email="late-verify@gmail.com",
-        email_verified=False,
-    )
-    verified = BootstrapUserRequest(
-        supabase_user_id="sup_becomes_verified",
-        email="late-verify@gmail.com",
-        email_verified=True,
-    )
-    try:
-        async with session_factory() as session:
-            first_login_grants = await _bootstrap_and_count_personal_grants(
-                service, session, unverified
-            )
-        async with session_factory() as session:
-            verified_login_grants = await _bootstrap_and_count_personal_grants(
-                service, session, verified
-            )
-        async with session_factory() as session:
-            repeat_login_grants = await _bootstrap_and_count_personal_grants(
-                service, session, verified
-            )
-    finally:
-        await engine.dispose()
-
-    assert first_login_grants == 0
-    assert verified_login_grants == 1
-    assert repeat_login_grants == 1
-
-
-@pytest.mark.asyncio
-async def test_trial_credit_deduped_across_gmail_alias_accounts() -> None:
-    engine, session_factory = await build_sqlite_engine_and_factory()
-    service = _organization_service()
-    try:
-        async with session_factory() as session:
-            original_grants = await _bootstrap_and_count_personal_grants(
-                service,
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_alias_original",
-                    email="farm.er+one@gmail.com",
-                    email_verified=True,
-                ),
-            )
-            dot_alias_grants = await _bootstrap_and_count_personal_grants(
-                service,
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_alias_dots",
-                    email="farmer@gmail.com",
-                    email_verified=True,
-                ),
-            )
-            googlemail_alias_grants = await _bootstrap_and_count_personal_grants(
-                service,
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_alias_googlemail",
-                    email="f.armer+two@googlemail.com",
-                    email_verified=True,
-                ),
-            )
-            distinct_inbox_grants = await _bootstrap_and_count_personal_grants(
-                service,
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_alias_distinct",
-                    email="someone-else@googlemail.com",
-                    email_verified=True,
-                ),
-            )
-    finally:
-        await engine.dispose()
-
-    assert original_grants == 1
-    assert dot_alias_grants == 0
-    assert googlemail_alias_grants == 0
-    assert distinct_inbox_grants == 1
-
-
-@pytest.mark.asyncio
-async def test_email_change_does_not_unburn_trial_inbox() -> None:
-    engine, session_factory = await build_sqlite_engine_and_factory()
-    service = _organization_service()
-    try:
-        async with session_factory() as session:
-            granted = await _bootstrap_and_count_personal_grants(
-                service,
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_email_changer",
-                    email="burner@gmail.com",
-                    email_verified=True,
-                ),
-            )
-        async with session_factory() as session:
-            # Same account switches its Supabase email to a different inbox,
-            # freeing burner@gmail.com from any live user row.
-            await service.bootstrap_user(
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_email_changer",
-                    email="new-identity@gmail.com",
-                    email_verified=True,
-                ),
-            )
-        async with session_factory() as session:
-            alias_grants = await _bootstrap_and_count_personal_grants(
-                service,
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_email_changer_alias",
-                    email="bur.ner+again@gmail.com",
-                    email_verified=True,
-                ),
-            )
-    finally:
-        await engine.dispose()
-
-    assert granted == 1
-    assert alias_grants == 0
-
-
-@pytest.mark.asyncio
-async def test_created_non_personal_organization_gets_no_initial_trial_credit_grant() -> (
+async def test_created_non_personal_organization_gets_no_automatic_credit_grant() -> (
     None
 ):
     engine, session_factory = await build_sqlite_engine_and_factory()
@@ -1445,77 +1258,3 @@ async def test_ensure_test_api_key_survives_prefix_collisions_and_revives_own_ke
             assert record.revoked_at is None
     finally:
         await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_pre_gating_grant_is_stamped_when_owner_switches_to_gmail() -> None:
-    engine, session_factory = await build_sqlite_engine_and_factory()
-    service = _organization_service()
-    try:
-        async with session_factory() as session:
-            # A pre-gating account: non-gmail email, grant without an inbox key.
-            user = User(
-                id="usr_pre_gating",
-                supabase_user_id="sup_pre_gating",
-                email="oldtimer@corp.example",
-            )
-            session.add(user)
-            await session.flush()
-            organization = Organization(
-                id="org_pre_gating",
-                name="Oldtimer Personal",
-                slug="oldtimer-personal",
-                created_by_user_id=user.id,
-                personal_owner_user_id=user.id,
-            )
-            session.add(organization)
-            session.add(
-                OrganizationMembership(
-                    organization_id="org_pre_gating",
-                    user_id=user.id,
-                    role=OrganizationRole.OWNER,
-                )
-            )
-            session.add(
-                OrganizationCreditGrant(
-                    id="ocg_pre_gating",
-                    organization_id="org_pre_gating",
-                    amount_usd=10,
-                    grant_kind="trial",
-                    source_type="system",
-                    source_id="initial_trial",
-                )
-            )
-            await session.commit()
-
-        async with session_factory() as session:
-            # The owner switches to a verified gmail address and logs in.
-            await service.bootstrap_user(
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_pre_gating",
-                    email="old.timer@gmail.com",
-                    email_verified=True,
-                ),
-            )
-            stamped_key = await session.scalar(
-                select(OrganizationCreditGrant.trial_email_key).where(
-                    OrganizationCreditGrant.id == "ocg_pre_gating"
-                )
-            )
-
-        async with session_factory() as session:
-            alias_grants = await _bootstrap_and_count_personal_grants(
-                service,
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_pre_gating_alias",
-                    email="oldtimer+again@gmail.com",
-                    email_verified=True,
-                ),
-            )
-    finally:
-        await engine.dispose()
-
-    assert stamped_key == "oldtimer@gmail.com"
-    assert alias_grants == 0

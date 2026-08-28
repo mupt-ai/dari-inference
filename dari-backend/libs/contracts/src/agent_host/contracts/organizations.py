@@ -19,7 +19,6 @@ class BootstrapUserRequest:
     supabase_user_id: str
     email: str
     display_name: str | None = None
-    email_verified: bool = False
 
 
 @dataclass(frozen=True, slots=True)

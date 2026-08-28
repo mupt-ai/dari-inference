@@ -104,8 +104,10 @@ def test_get_organization_usage_allows_member_jwt() -> None:
     assert body["scope_kind"] == "organization"
     assert body["scope_id"] == organization_id
     assert Decimal(body["total_cost_usd"]) == Decimal("0.2500000000")
+    assert Decimal(body["credit_granted_usd"]) == Decimal("0")
     assert Decimal(body["credit_used_usd"]) == Decimal("0.2500000000")
-    assert Decimal(body["credit_remaining_usd"]) == Decimal("9.7500000000")
+    assert Decimal(body["credit_remaining_usd"]) == Decimal("0")
+    assert body["credit_exhausted"] is True
     assert body["billing_plan"] == "free"
 
 
@@ -383,7 +385,7 @@ def _replace_credit_grants_for_test(
     asyncio.run(replace())
 
 
-def test_get_organization_usage_shows_zero_credit_for_unverified_user() -> None:
+def test_get_organization_usage_shows_zero_credit_for_new_user() -> None:
     with build_test_client() as client:
         user_token = install_test_supabase_user(
             client.app,
@@ -391,7 +393,6 @@ def test_get_organization_usage_shows_zero_credit_for_unverified_user() -> None:
             subject="sup_owner_unverified",
             email="unverified-owner@gmail.com",
             display_name="Unverified Owner",
-            email_verified=False,
         )
         bootstrap = client.post(
             "/v1/me/bootstrap",
