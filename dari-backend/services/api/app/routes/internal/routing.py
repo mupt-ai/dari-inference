@@ -13,6 +13,7 @@ from agent_host.application import (
     ModelRouterService,
     OrganizationCredentialNotFoundError,
     OrganizationNotFoundError,
+    PersonalSubscriptionUnavailableError,
     RoutingRequestLogService,
     RoutingConversationTitleService,
 )
@@ -101,6 +102,11 @@ async def resolve_model_router(
                 status_code=400,
                 detail="Either api_key or organization_id is required.",
             )
+    except PersonalSubscriptionUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_424_FAILED_DEPENDENCY,
+            detail={"code": exc.code, "message": str(exc)},
+        ) from exc
     except (
         OrganizationCredentialNotFoundError,
         OrganizationNotFoundError,

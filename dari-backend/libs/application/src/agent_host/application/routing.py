@@ -48,6 +48,7 @@ from .errors import (
     EvalNotFoundError,
     OrganizationCredentialNotFoundError,
     OrganizationNotFoundError,
+    PersonalSubscriptionUnavailableError,
 )
 from .organizations import (
     API_KEY_TYPE_ROUTING,
@@ -1867,8 +1868,10 @@ class ModelRouterService:
         if credential_user_id is None:
             if fallback_enabled:
                 return None
-            raise ValueError(
-                f"This router requires a user's {provider_name} subscription, but the request is not attributed to a user."
+            raise PersonalSubscriptionUnavailableError(
+                f"This router requires a personal {provider_name} subscription, "
+                "but this request is not attributed to a user. Attribute the API key "
+                "to a user or enable the router credential fallback."
             )
         if self._organization_credential_resolver is None:
             raise RuntimeError(
@@ -1892,8 +1895,10 @@ class ModelRouterService:
         except (OrganizationCredentialNotFoundError, RuntimeError, ValueError) as exc:
             if fallback_enabled:
                 return None
-            raise ValueError(
-                f"The user's {provider_name} subscription is unavailable and this router's fallback is disabled."
+            raise PersonalSubscriptionUnavailableError(
+                f"Your {provider_name} subscription is unavailable, and this router's "
+                "credential fallback is disabled. Reconnect it at "
+                "https://app.dari.dev/credentials, or enable the router credential fallback."
             ) from exc
 
         return _StoredProviderCredential(

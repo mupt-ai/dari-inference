@@ -22,6 +22,7 @@ from agent_host.application.routing_model_catalog import (
 from agent_host.application import (
     EvalNotFoundError,
     OrganizationCredentialService,
+    PersonalSubscriptionUnavailableError,
     OrganizationService,
     serialize_subscription_oauth_credential,
 )
@@ -1553,13 +1554,19 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
             assert fallback_after_delete.provider_keys == {
                 "openai": "sk-fallback-openai"
             }
-            with pytest.raises(ValueError, match="fallback is disabled"):
+            with pytest.raises(
+                PersonalSubscriptionUnavailableError,
+                match="credential fallback is disabled",
+            ):
                 await router_service.resolve_router(
                     session,
                     router_id=strict_router.id,
                     plaintext_api_key=routing_key.api_key,
                 )
-            with pytest.raises(ValueError, match="not attributed to a user"):
+            with pytest.raises(
+                PersonalSubscriptionUnavailableError,
+                match="not attributed to a user",
+            ):
                 await router_service.resolve_router_for_organization(
                     session,
                     router_id=strict_router.id,
@@ -1795,7 +1802,10 @@ async def test_personal_oauth_refresh_failure_uses_only_configured_fallback() ->
             )
             assert resolved is not None
             assert resolved.provider_keys == {"openai": "sk-refresh-fallback"}
-            with pytest.raises(ValueError, match="fallback is disabled"):
+            with pytest.raises(
+                PersonalSubscriptionUnavailableError,
+                match="credential fallback is disabled",
+            ):
                 await router_service.resolve_router_for_organization(
                     session,
                     router_id=strict_router.id,

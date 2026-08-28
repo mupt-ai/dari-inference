@@ -73,6 +73,8 @@ export async function resolveRouter(args: {
     if (response.status === 401) {
       throw new HttpError(401, "Missing or invalid router/API key.", "routing_key_resolution_failed");
     }
+    const expected = await expectedResolutionError(response);
+    if (expected) throw expected;
     throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
   }
   let resolved: unknown;
@@ -93,6 +95,27 @@ export async function resolveRouter(args: {
     throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
   }
   return resolved as ResolvedRouter;
+}
+
+async function expectedResolutionError(response: Response): Promise<HttpError | null> {
+  if (response.status !== 424) return null;
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    return null;
+  }
+  if (!isRecord(payload) || !isRecord(payload.detail)) return null;
+  const code = payload.detail.code;
+  const message = payload.detail.message;
+  if (
+    code !== "personal_subscription_unavailable"
+    || typeof message !== "string"
+    || !message.trim()
+  ) {
+    return null;
+  }
+  return new HttpError(424, message, code);
 }
 
 export type SelectorTrace = {

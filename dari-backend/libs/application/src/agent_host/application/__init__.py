@@ -3,6 +3,7 @@
 from .errors import (
     EvalNotFoundError,
     ExpectedUserError,
+    PersonalSubscriptionUnavailableError,
     UserInputError,
     OrganizationAccessError,
     OrganizationApiKeyNotFoundError,
@@ -177,6 +178,7 @@ __all__ = [
     "PublicEvalCatalogScore",
     "ExpectedUserError",
     "LlmCostBreakdown",
+    "PersonalSubscriptionUnavailableError",
     "UserInputError",
     "AuthenticatedOrganizationApiKey",
     "CredentialCipher",

@@ -25,6 +25,7 @@ export async function handleResponses(
       payload,
       responseBody: openAIResponsesResponse,
       streamBody: openAIResponsesSseStream,
+      errorResponse,
       selectorBackends,
       harnessConversationIdentity: codexConversationIdentity(
         request.headers,

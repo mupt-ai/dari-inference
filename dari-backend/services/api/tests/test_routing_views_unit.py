@@ -16,6 +16,7 @@ from agent_host.application import (
     OrganizationCredentialNotFoundError,
     OrganizationNotFoundError,
     OrganizationPermissionError,
+    PersonalSubscriptionUnavailableError,
     PublicEvalCatalogCard,
     PublicEvalCatalogScore,
     ResolvedModelRouter,
@@ -764,3 +765,22 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
             ),
             503,
         )
+
+    subscription_error = PersonalSubscriptionUnavailableError(
+        "Reconnect your Anthropic subscription."
+    )
+    with pytest.raises(HTTPException) as exc_info:
+        await internal_routing_views.resolve_model_router(
+            "rtr_123",
+            payload,
+            internal_token="internal-token",
+            settings=settings,
+            session=object(),
+            service=FakeRouterService(exc=subscription_error),
+            cost_event_service=FakeCostEventService(),
+        )
+    assert exc_info.value.status_code == 424
+    assert exc_info.value.detail == {
+        "code": "personal_subscription_unavailable",
+        "message": "Reconnect your Anthropic subscription.",
+    }
