@@ -464,6 +464,50 @@ test("Claude Code rejects malformed session identity without the legacy beta mar
   expect(testState.providerCalls).toHaveLength(0);
 });
 
+test("Claude Code subagents remain separate from their parent and each other", async () => {
+  routeToClaude();
+  const sessionId = "11111111-2222-4333-8444-555555555555";
+  const sessionHeaders = {
+    ...CLAUDE_CODE_HEADERS,
+    "x-claude-code-session-id": sessionId,
+  };
+  const request = {
+    model: "dari/routing",
+    max_tokens: 100,
+    metadata: claudeCodeMetadata(sessionId),
+    messages: [{ role: "user", content: "same prompt" }],
+  };
+
+  const main = await postAnthropic(request, sessionHeaders);
+  const firstSubagent = await postAnthropic(request, {
+    ...sessionHeaders,
+    "x-claude-code-agent-id": "a176918a3b6ce544b",
+  });
+  const repeatedSubagent = await postAnthropic(request, {
+    ...sessionHeaders,
+    "x-claude-code-agent-id": "a176918a3b6ce544b",
+  });
+  const otherSubagent = await postAnthropic(request, {
+    ...sessionHeaders,
+    "x-claude-code-agent-id": "b176918a3b6ce544b",
+  });
+
+  const mainId = (await main.json()).dari_routing.conversation_id;
+  const firstSubagentId = (
+    await firstSubagent.json()
+  ).dari_routing.conversation_id;
+  expect(firstSubagentId).toBe(
+    (await repeatedSubagent.json()).dari_routing.conversation_id,
+  );
+  expect(firstSubagentId).not.toBe(mainId);
+  expect((await otherSubagent.json()).dari_routing.conversation_id).not.toBe(
+    firstSubagentId,
+  );
+  // Conversation grouping changes, but Claude's own session cache affinity
+  // remains shared across the parent and its subagents.
+  expect(testState.providerCalls.at(-1)?.sessionId).toBe(sessionId);
+});
+
 test("Claude Code sessions remain separate", async () => {
   routeToClaude();
   const first = await postAnthropic(

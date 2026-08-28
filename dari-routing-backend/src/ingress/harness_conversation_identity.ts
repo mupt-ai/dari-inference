@@ -108,7 +108,21 @@ export function claudeCodeConversationIdentity(
       "x-claude-code-session-id",
     );
   }
-  return { kind: "claude_code_session", value: sessionId };
+  // Claude Code reuses the parent session UUID for every subagent, but gives
+  // each subagent a stable agent header. Keep the parent thread on the bare
+  // session identity and scope each subagent to its own composite identity.
+  // Treat this as an opaque Claude identifier. Besides ordinary subagent IDs,
+  // Claude may send labeled agents or Agent Teams identities such as
+  // `reviewer@backend`; Dari only needs a stable, bounded value to hash.
+  const agentId = boundedIdentity(
+    headers.get("x-claude-code-agent-id"),
+    "x-claude-code-agent-id",
+  );
+  return {
+    kind: "claude_code_session",
+    value: sessionId,
+    ...(agentId === undefined ? {} : { agentId }),
+  };
 }
 
 function boundedIdentity(value: unknown, field: string): string | undefined {
