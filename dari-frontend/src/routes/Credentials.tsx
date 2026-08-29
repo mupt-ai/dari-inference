@@ -5,11 +5,10 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type ReactNode,
 } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { useOutletContext } from "react-router-dom";
-import { ChevronRight, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Pencil, Plus, Trash2, X } from "lucide-react";
 
 import { ProviderCredentials } from "@/components/ProviderCredentials";
 import { SubscriptionCredentials } from "@/components/SubscriptionCredentials";
@@ -101,24 +100,6 @@ export default function Credentials() {
         .sort(compareCredentialNames),
     [credentials]
   );
-  const connectedSubscriptionNames = useMemo(
-    () =>
-      (credentials ?? [])
-        .filter(
-          (credential) =>
-            credential.credential_scope === "user" &&
-            credential.credential_kind === "oauth"
-        )
-        .map((credential) =>
-          credential.oauth_provider === "openai_codex"
-            ? "OpenAI Codex"
-            : credential.oauth_provider === "anthropic_claude_code"
-              ? "Claude Code"
-              : "Subscription"
-        ),
-    [credentials]
-  );
-
   function resetForm() {
     setName("");
     setValue("");
@@ -245,6 +226,28 @@ export default function Credentials() {
         ) : null}
 
         <section className="space-y-3">
+          <h2 className="text-sm font-medium">Personal Subscriptions</h2>
+          {credentials === null && !loadError ? (
+            <div className="text-sm text-muted-foreground">Loading…</div>
+          ) : (
+            <SubscriptionCredentials
+              organizationId={ctx.currentOrg.id}
+              credentials={credentials ?? []}
+              disabled={saving || removing || Boolean(loadError)}
+              onSaved={(credential) => {
+                setCredentials((current) =>
+                  upsertCredentialInList(current ?? [], credential).sort(
+                    compareCredentialNames,
+                  ),
+                );
+              }}
+              onRequestRemove={setPendingRemove}
+              onInfo={setInfo}
+            />
+          )}
+        </section>
+
+        <section className="space-y-3">
           {modelGroupsError ? <ErrorBanner message={modelGroupsError} /> : null}
           <ProviderCredentials
             organizationId={ctx.currentOrg.id}
@@ -265,38 +268,6 @@ export default function Credentials() {
             }}
           />
         </section>
-
-        <div className="divide-y divide-border border-y border-border">
-          <CredentialDisclosure
-            title="Personal Subscriptions"
-            summary={
-              credentials === null && !loadError
-                ? "Loading…"
-                : connectedSubscriptionNames.length > 0
-                  ? `${connectedSubscriptionNames.join(", ")} · Connected`
-                  : "Not Connected"
-            }
-          >
-            {credentials === null && !loadError ? (
-              <div className="text-sm text-muted-foreground">Loading…</div>
-            ) : (
-              <SubscriptionCredentials
-                organizationId={ctx.currentOrg.id}
-                credentials={credentials ?? []}
-                disabled={saving || removing || Boolean(loadError)}
-                onSaved={(credential) => {
-                  setCredentials((current) =>
-                    upsertCredentialInList(current ?? [], credential).sort(
-                      compareCredentialNames
-                    )
-                  );
-                }}
-                onRequestRemove={setPendingRemove}
-                onInfo={setInfo}
-              />
-            )}
-          </CredentialDisclosure>
-        </div>
 
         <section className="space-y-3">
           <div className="flex items-center justify-between gap-3">
@@ -332,9 +303,9 @@ export default function Credentials() {
               <table className="w-full min-w-[560px] table-fixed">
                 <thead>
                   <tr className="border-b border-border text-left text-[11px] uppercase tracking-widest text-muted-foreground">
-                    <th className="w-[46%] px-3 py-2 font-normal">Name</th>
-                    <th className="w-[22%] px-3 py-2 font-normal">Last Used</th>
-                    <th className="w-[24%] px-3 py-2 font-normal">Updated</th>
+                    <th className="w-[63%] px-3 py-2 font-normal">Name</th>
+                    <th className="w-[14%] px-3 py-2 font-normal">Last Used</th>
+                    <th className="w-[15%] px-3 py-2 font-normal">Updated</th>
                     <th className="w-[8%] px-3 py-2 font-normal">
                       <span className="sr-only">Actions</span>
                     </th>
@@ -521,32 +492,6 @@ export default function Credentials() {
         error={removeError}
       />
     </div>
-  );
-}
-
-function CredentialDisclosure({
-  title,
-  summary,
-  children,
-}: {
-  title: string;
-  summary: string;
-  children: ReactNode;
-}) {
-  return (
-    <details className="group">
-      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-4 px-1 text-sm transition-colors hover:bg-muted/20 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-        <span className="font-medium">{title}</span>
-        <span className="flex min-w-0 items-center gap-3 text-xs text-muted-foreground">
-          <span className="truncate">{summary}</span>
-          <ChevronRight
-            className="size-4 shrink-0 transition-transform group-open:rotate-90"
-            aria-hidden="true"
-          />
-        </span>
-      </summary>
-      <div className="border-t border-border px-3 py-4">{children}</div>
-    </details>
   );
 }
 
