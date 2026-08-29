@@ -12,6 +12,7 @@ from agent_host.db import (
     ModelRouter,
     ModelRouterEnabledModel,
     ModelRouterEvalImport,
+    ModelRouterProviderCredentialBinding,
 )
 from agent_host.domain import generate_prefixed_id
 
@@ -33,8 +34,6 @@ async def create_initial_router(
         name=config.name,
         is_default=True,
         provider_names=sorted(set(config.model_providers.values())),
-        provider_keys_ciphertext=None,
-        provider_keys_kms_key_name=None,
         routing_strategy="slm",
         custom_config_json=None,
         model_thinking_levels={
@@ -67,6 +66,17 @@ async def create_initial_router(
             fast_mode=False,
         )
         for index, model_id in enumerate(config.enabled_models)
+    )
+    session.add_all(
+        ModelRouterProviderCredentialBinding(
+            router_id=router.id,
+            provider=provider,
+            source="managed",
+            credential_id=None,
+            created_at=now,
+            updated_at=now,
+        )
+        for provider in sorted(set(config.model_providers.values()))
     )
     session.add_all(
         ModelRouterEvalImport(

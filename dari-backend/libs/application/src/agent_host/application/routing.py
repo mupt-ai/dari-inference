@@ -788,10 +788,6 @@ class ModelRouterService:
             name=normalized_name,
             is_default=False,
             provider_names=sorted(set(normalized_model_providers.values())),
-            provider_keys_ciphertext=await self._encrypt_provider_credentials(
-                provider_credentials
-            ),
-            provider_keys_kms_key_name=self._cipher.key_name,
             routing_strategy=strategy,
             custom_config_json=(
                 custom_config.to_json() if custom_config is not None else None
@@ -844,10 +840,6 @@ class ModelRouterService:
             credentials=provider_credentials,
             user_id=user_id,
         )
-        record.provider_keys_ciphertext = await self._encrypt_provider_credentials(
-            _legacy_compatible_provider_credentials(provider_credentials)
-        )
-        record.provider_keys_kms_key_name = self._cipher.key_name
         await _replace_router_enabled_models(
             session,
             router_id=record.id,
@@ -1042,10 +1034,6 @@ class ModelRouterService:
             credentials=provider_credentials,
             user_id=user_id,
         )
-        record.provider_keys_ciphertext = await self._encrypt_provider_credentials(
-            _legacy_compatible_provider_credentials(provider_credentials)
-        )
-        record.provider_keys_kms_key_name = self._cipher.key_name
         record.routing_strategy = strategy
         record.custom_config_json = (
             custom_config.to_json() if custom_config is not None else None
@@ -1744,45 +1732,26 @@ class ModelRouterService:
                 .order_by(ModelRouterProviderCredentialBinding.provider)
             )
         ).all()
-        if binding_rows:
-            credentials: dict[str, _StoredProviderCredential] = {}
-            for binding, credential in binding_rows:
-                if binding.source == "managed":
-                    credentials[binding.provider] = _StoredProviderCredential(
-                        source="managed"
-                    )
-                    continue
-                if credential is None or credential.deleted_at is not None:
-                    raise ValueError(
-                        f"Selected credential for {provider_label(binding.provider)} is unavailable."
-                    )
-                credentials[binding.provider] = await self._stored_provider_credential(
-                    credential,
-                )
-            return credentials
-
-        if record.provider_keys_ciphertext is None:
+        if not binding_rows:
             return {
                 provider: _StoredProviderCredential(source="managed")
                 for provider in record.provider_names
             }
-        plaintext = await self._cipher.decrypt(
-            record.provider_keys_ciphertext,
-            key_name=record.provider_keys_kms_key_name,
-        )
-        decoded = json.loads(plaintext)
-        if not isinstance(decoded, dict):
-            raise ValueError(
-                "Stored router provider credentials must be a JSON object."
+        credentials: dict[str, _StoredProviderCredential] = {}
+        for binding, credential in binding_rows:
+            if binding.source == "managed":
+                credentials[binding.provider] = _StoredProviderCredential(
+                    source="managed"
+                )
+                continue
+            if credential is None or credential.deleted_at is not None:
+                raise ValueError(
+                    f"Selected credential for {provider_label(binding.provider)} is unavailable."
+                )
+            credentials[binding.provider] = await self._stored_provider_credential(
+                credential,
             )
-        return _normalize_stored_provider_credentials(decoded)
-
-    async def _encrypt_provider_credentials(
-        self, credentials: dict[str, _StoredProviderCredential]
-    ) -> str:
-        return await self._cipher.encrypt(
-            json.dumps(_dump_provider_credentials(credentials))
-        )
+        return credentials
 
     async def _stored_provider_credential(
         self,
@@ -1838,7 +1807,7 @@ class ModelRouterService:
 
             credential_id = credential.credential_id
             if credential_id is None:
-                persisted = await self._upsert_migrated_router_credential(
+                persisted = await self._upsert_inline_provider_credential(
                     session,
                     record=record,
                     provider=provider,
@@ -1865,7 +1834,7 @@ class ModelRouterService:
         await session.flush()
         return stored
 
-    async def _upsert_migrated_router_credential(
+    async def _upsert_inline_provider_credential(
         self,
         session: AsyncSession,
         *,
@@ -1875,10 +1844,10 @@ class ModelRouterService:
         user_id: str,
         now: datetime,
     ) -> OrganizationCredential:
-        migration_key = f"router:{record.id}:provider:{provider}"
+        origin_key = f"router:{record.id}:provider:{provider}"
         persisted = await session.scalar(
             select(OrganizationCredential).where(
-                OrganizationCredential.migration_key == migration_key
+                OrganizationCredential.migration_key == origin_key
             )
         )
         if credential.aws_sigv4 is not None:
@@ -1900,13 +1869,13 @@ class ModelRouterService:
                 organization_id=record.organization_id,
                 owner_user_id=None,
                 scope="organization",
-                name=_migrated_router_credential_name(record.id, provider),
+                name=_inline_router_credential_name(record.id, provider),
                 label=f"{record.name} · {provider_label(provider)}",
                 provider=provider,
                 auth_scheme=auth_scheme,
                 safe_metadata=safe_metadata,
                 payload_version=1,
-                migration_key=migration_key,
+                migration_key=origin_key,
                 credential_kind="secret",
                 oauth_provider=None,
                 ciphertext=ciphertext,
@@ -3163,125 +3132,6 @@ def _normalize_provider_auth_updates(
 _AWS_REGION_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)+-[0-9]+$")
 
 
-def _normalize_stored_provider_credentials(
-    stored: dict[str, object],
-) -> dict[str, _StoredProviderCredential]:
-    normalized: dict[str, _StoredProviderCredential] = {}
-    for provider, value in stored.items():
-        name = normalize_provider_name(provider)
-        if isinstance(value, str):
-            key = value.strip()
-            if key:
-                normalized[name] = _StoredProviderCredential(source="user", key=key)
-            continue
-        if not isinstance(value, dict):
-            raise ValueError(
-                f"Stored router provider credential for {provider_label(name)} must be a string or object."
-            )
-        raw_source = value.get("source")
-        if not isinstance(raw_source, str):
-            raise ValueError(
-                f"Stored router provider credential for {provider_label(name)} is missing source."
-            )
-        source = raw_source.strip().lower()
-        if source not in SUPPORTED_PROVIDER_KEY_SOURCES:
-            raise ValueError(
-                f"Stored router provider credential for {provider_label(name)} has an unsupported source."
-            )
-        if source == "managed":
-            normalized[name] = _StoredProviderCredential(source="managed")
-            continue
-        raw_key = value.get("key")
-        raw_credential_id = value.get("credential_id")
-        raw_auth = value.get("auth")
-        key = raw_key.strip() if isinstance(raw_key, str) else None
-        credential_id = (
-            raw_credential_id.strip() if isinstance(raw_credential_id, str) else None
-        )
-        credential_methods = [bool(key), bool(credential_id), raw_auth is not None]
-        if sum(credential_methods) != 1:
-            raise ValueError(
-                f"Stored router provider credential for {provider_label(name)} must contain exactly one key or credential ID, or one structured authentication object."
-            )
-        if raw_auth is not None:
-            auth_credential = _normalize_provider_auth_updates({name: raw_auth})[name]
-            normalized[name] = auth_credential
-            continue
-        normalized[name] = _StoredProviderCredential(
-            source="user",
-            key=key,
-            credential_id=credential_id,
-        )
-    return normalized
-
-
-def _dump_provider_credentials(
-    credentials: dict[str, _StoredProviderCredential],
-) -> dict[str, dict[str, str]]:
-    serialized: dict[str, dict[str, str]] = {}
-    for provider in sorted(credentials):
-        credential = credentials[provider]
-        if credential.source == "managed":
-            serialized[provider] = {"source": "managed"}
-            continue
-        if credential.source == "subscription":
-            raise ValueError(
-                "Personal subscription credentials are resolved per request and "
-                "must not be stored on the router."
-            )
-        if credential.credential_id is not None:
-            serialized[provider] = {
-                "source": "user",
-                "credential_id": credential.credential_id,
-            }
-            continue
-        if credential.aws_sigv4 is not None:
-            serialized[provider] = {
-                "source": "user",
-                "auth": {
-                    "type": "aws_sigv4",
-                    "access_key_id": credential.aws_sigv4.access_key_id,
-                    "secret_access_key": credential.aws_sigv4.secret_access_key,
-                    **(
-                        {"session_token": credential.aws_sigv4.session_token}
-                        if credential.aws_sigv4.session_token is not None
-                        else {}
-                    ),
-                    "region": credential.aws_sigv4.region,
-                },
-            }
-            continue
-        if credential.key is None:
-            raise ValueError(
-                f"Provider key for {provider_label(provider)} is required by the enabled models."
-            )
-        serialized[provider] = {"source": "user", "key": credential.key}
-    return serialized
-
-
-def _legacy_compatible_provider_credentials(
-    credentials: dict[str, _StoredProviderCredential],
-) -> dict[str, _StoredProviderCredential]:
-    """Keep SigV4 inline until every deployed reader understands typed payloads.
-
-    The previous backend can resolve organization credential IDs as API keys,
-    but it would treat a structured AWS payload as a bearer key. New readers
-    use normalized bindings first; this encrypted legacy copy exists only for
-    rolling-deploy compatibility and is removed with the legacy router column.
-    """
-    return {
-        provider: (
-            _StoredProviderCredential(
-                source="user",
-                aws_sigv4=credential.aws_sigv4,
-            )
-            if credential.aws_sigv4 is not None
-            else credential
-        )
-        for provider, credential in credentials.items()
-    }
-
-
 def _provider_key_sources(
     credentials: dict[str, _StoredProviderCredential],
 ) -> dict[str, ResolvedProviderKeySource]:
@@ -3439,10 +3289,10 @@ def _resolved_organization_provider_credential(
     )
 
 
-def _migrated_router_credential_name(router_id: str, provider: str) -> str:
+def _inline_router_credential_name(router_id: str, provider: str) -> str:
     suffix = hashlib.sha256(f"{router_id}:{provider}".encode()).hexdigest()[:12]
     normalized_provider = re.sub(r"[^A-Z0-9]+", "_", provider.upper()).strip("_")
-    return f"MIGRATED_{normalized_provider}_{suffix.upper()}"
+    return f"ROUTER_{normalized_provider}_{suffix.upper()}"
 
 
 def _validate_organization_credential_provider(

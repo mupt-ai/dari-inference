@@ -278,8 +278,6 @@ async def test_credential_service_rejects_deleting_router_bound_credential() -> 
             organization_id="org_123",
             name="Bound Router",
             provider_names=["openai"],
-            provider_keys_ciphertext=None,
-            provider_keys_kms_key_name=None,
             created_by_user_id="usr_owner",
             created_at=datetime.now(UTC),
             updated_at=datetime.now(UTC),

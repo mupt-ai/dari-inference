@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import base64
 import dataclasses
 from datetime import UTC, datetime, timedelta
 import json
@@ -2130,48 +2129,7 @@ async def test_model_router_service_provider_source_validation_edges() -> None:
                 enabled_models=["openai/gpt-5.6-sol"],
                 provider_keys={"openai": "sk-openai"},
             )
-            routing_key = await _create_unassigned_routing_key(
-                session,
-                organization_service,
-                organization_id=organization_id,
-                user_id=bootstrapped.user_id,
-                label="resolve",
-            )
-            record = await session.get(ModelRouter, router.id)
-            assert record is not None
-            await session.execute(
-                delete(ModelRouterProviderCredentialBinding).where(
-                    ModelRouterProviderCredentialBinding.router_id == router.id
-                )
-            )
-            stored_error_cases = [
-                (b'{"bad":"sk-bad"}', "credentials for OpenAI are missing"),
-                (
-                    b'{"openai":123}',
-                    "must be a string or object",
-                ),
-                (b'{"openai":{}}', "is missing source"),
-                (
-                    b'{"openai":{"source":"other"}}',
-                    "unsupported source",
-                ),
-                (
-                    b'{"openai":{"source":"user"}}',
-                    "must contain exactly one key or credential ID",
-                ),
-                (b"{}", "credentials for OpenAI are missing"),
-            ]
-            for stored, message in stored_error_cases:
-                record.provider_keys_ciphertext = base64.b64encode(stored).decode(
-                    "ascii"
-                )
-                await session.commit()
-                with pytest.raises(ValueError, match=message):
-                    await router_service.resolve_router(
-                        session,
-                        router_id=router.id,
-                        plaintext_api_key=routing_key.api_key,
-                    )
+            assert router.provider_key_sources == {"openai": "user"}
     finally:
         await engine.dispose()
 
@@ -2401,31 +2359,6 @@ async def test_model_router_service_validation_edges() -> None:
                 enabled_models=["openai/gpt-5.6-sol"],
                 provider_keys={"openai": "sk-openai"},
             )
-            routing_key = await organization_service.create_api_key(
-                session,
-                organization_id,
-                CreateOrganizationApiKeyRequest(label="resolve", key_type="routing"),
-                user_id=bootstrapped.user_id,
-            )
-            record = await session.get(ModelRouter, router.id)
-            assert record is not None
-            await session.execute(
-                delete(ModelRouterProviderCredentialBinding).where(
-                    ModelRouterProviderCredentialBinding.router_id == router.id
-                )
-            )
-            record.provider_keys_ciphertext = base64.b64encode(b"[]").decode("ascii")
-            await session.commit()
-            with pytest.raises(ValueError, match="JSON object"):
-                await router_service.resolve_router(
-                    session,
-                    router_id=router.id,
-                    plaintext_api_key=routing_key.api_key,
-                )
-            record.provider_keys_ciphertext = base64.b64encode(
-                b'{"openai":"sk-openai"}'
-            ).decode("ascii")
-            await session.commit()
             with pytest.raises(ValueError, match="Provider key for Anthropic"):
                 await router_service.update_router(
                     session,
@@ -3859,21 +3792,6 @@ async def test_model_router_service_stores_bedrock_sigv4_credentials() -> None:
 
             stored = await session.get(ModelRouter, router.id)
             assert stored is not None
-            assert stored.provider_keys_ciphertext is not None
-            assert stored.provider_keys_kms_key_name is not None
-            for secret in (
-                "AKIAEXAMPLE",
-                "secret-example",
-                "session-example",
-            ):
-                assert secret not in stored.provider_keys_ciphertext
-            plaintext = await InsecureTestCredentialCipher().decrypt(
-                stored.provider_keys_ciphertext,
-                key_name=stored.provider_keys_kms_key_name,
-            )
-            legacy_credential = json.loads(plaintext)["amazon-bedrock"]
-            assert legacy_credential["source"] == "user"
-            assert legacy_credential["auth"] == sigv4_auth
             binding = await session.get(
                 ModelRouterProviderCredentialBinding,
                 (router.id, "amazon-bedrock"),

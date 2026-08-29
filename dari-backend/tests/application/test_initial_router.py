@@ -2,7 +2,7 @@ from __future__ import annotations
 
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
@@ -14,7 +14,11 @@ from agent_host.contracts import (
     BootstrapUserRequest,
     SubscriptionOAuthProvider,
 )
-from agent_host.db import ModelRouter, metadata
+from agent_host.db import (
+    ModelRouter,
+    ModelRouterProviderCredentialBinding,
+    metadata,
+)
 from agent_host.execution import InsecureTestCredentialCipher
 
 
@@ -101,6 +105,23 @@ async def test_initial_router_is_an_ordinary_editable_default_router() -> None:
             assert initial.is_default
             assert initial.enabled_models == config.enabled_models
             assert initial.provider_key_sources == {
+                "fireworks": "managed",
+                "openai": "managed",
+            }
+
+            await session.execute(
+                delete(ModelRouterProviderCredentialBinding).where(
+                    ModelRouterProviderCredentialBinding.router_id == initial.id
+                )
+            )
+            await session.commit()
+            legacy_initial = await service.get_router(
+                session,
+                organization_id,
+                initial.id,
+                user_id=user_id,
+            )
+            assert legacy_initial.provider_key_sources == {
                 "fireworks": "managed",
                 "openai": "managed",
             }

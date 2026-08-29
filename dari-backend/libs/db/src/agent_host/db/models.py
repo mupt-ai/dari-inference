@@ -515,10 +515,6 @@ class ModelRouter(Base):
             "primary_retries between 0 and 5",
             name="ck_model_routers_primary_retries_range",
         ),
-        CheckConstraint(
-            "(provider_keys_ciphertext IS NULL) = (provider_keys_kms_key_name IS NULL)",
-            name="ck_model_routers_provider_credentials_complete",
-        ),
         Index(
             "ix_model_routers_organization_id_created_at",
             "organization_id",
@@ -552,8 +548,6 @@ class ModelRouter(Base):
         server_default=false(),
     )
     provider_names: Mapped[list[str]] = mapped_column(JSON_TYPE, nullable=False)
-    provider_keys_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
-    provider_keys_kms_key_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     routing_strategy: Mapped[str] = mapped_column(
         Text, nullable=False, server_default="slm"
     )
