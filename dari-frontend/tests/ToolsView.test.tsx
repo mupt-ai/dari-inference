@@ -2,6 +2,8 @@ import { expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+const utils = await import("../src/lib/utils");
+
 import {
   activityFilterSearchParams,
   activityFiltersFromSearchParams,
@@ -52,11 +54,7 @@ test("keeps the inventory visible when activity metrics fail", async () => {
     getRoutingToolSkillDetail: () => Promise.reject(new Error("unused")),
     getRoutingToolSkillInventory: () => Promise.reject(new Error("unused")),
   }));
-  mock.module("@/lib/utils", () => ({
-    cn: (...values: Array<string | false | null | undefined>) =>
-      values.filter(Boolean).join(" "),
-    errorMessage: (error: unknown) => String(error),
-  }));
+  mock.module("@/lib/utils", () => utils);
   mock.module("@/routes/observability/activityComponents", () => ({
     ActivityErrorBanner: ({ message }: { message: string }) => (
       <div>{message}</div>

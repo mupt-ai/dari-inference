@@ -4,13 +4,11 @@ import { ListOrdered, Plus, X } from "lucide-react";
 import { HelpTooltip } from "@/components/EvalFormSections";
 import { RouterEvalChecklist } from "@/components/RouterEvalChecklist";
 import { RouterModelChecklist } from "@/components/RouterModelChecklist";
-import { RouterProviderCredentials } from "@/components/RouterProviderCredentials";
 import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import type {
-  AwsSigV4ProviderAuth,
   EvalSummary,
   OrganizationCredential,
   RouterModelGroup,
@@ -372,21 +370,14 @@ export function RouterModelsKeysSection({
   onFastModelsChange,
   modelProviders,
   onModelProvidersChange,
-  providers,
   credentials,
   credentialsError,
-  providerKeys,
   providerCredentialIds,
-  providerAwsAuth,
   providerKeyModes,
-  onProviderAwsAuthChange,
-  onProviderKeyChange,
   onProviderCredentialChange,
   onProviderKeyModeChange,
   missingUserKeyProviders,
   missingKeysAction,
-  configuredAwsAuthProviders,
-  configuredDirectKeyProviders,
   disabled,
 }: {
   modelGroups: RouterModelGroup[] | null;
@@ -399,28 +390,16 @@ export function RouterModelsKeysSection({
   onFastModelsChange: (next: string[]) => void;
   modelProviders: Record<string, string>;
   onModelProvidersChange: (next: Record<string, string>) => void;
-  providers: string[];
   credentials: OrganizationCredential[] | null;
   credentialsError: string | null;
-  providerKeys: Record<string, string>;
   providerCredentialIds: Record<string, string>;
-  providerAwsAuth: Record<string, AwsSigV4ProviderAuth>;
   providerKeyModes: Record<string, ProviderKeyMode>;
-  onProviderAwsAuthChange: (
-    provider: string,
-    field: Exclude<keyof AwsSigV4ProviderAuth, "type">,
-    value: string,
-  ) => void;
-  onProviderKeyChange: (provider: string, value: string) => void;
   onProviderCredentialChange: (provider: string, credentialId: string) => void;
   onProviderKeyModeChange: (provider: string, mode: ProviderKeyMode) => void;
   missingUserKeyProviders: string[];
   missingKeysAction: string;
-  configuredAwsAuthProviders?: string[];
-  configuredDirectKeyProviders?: string[];
   disabled: boolean;
 }) {
-  const models = Object.keys(modelThinkingLevels);
   return (
     <div>
       {modelCatalogError ? (
@@ -440,30 +419,15 @@ export function RouterModelsKeysSection({
           onFastModelsChange={onFastModelsChange}
           modelProviders={modelProviders}
           onModelProvidersChange={onModelProvidersChange}
+          credentials={credentials}
+          credentialsError={credentialsError}
+          providerCredentialIds={providerCredentialIds}
+          providerKeyModes={providerKeyModes}
+          onProviderCredentialChange={onProviderCredentialChange}
+          onProviderKeyModeChange={onProviderKeyModeChange}
           disabled={disabled}
         />
       )}
-
-      <Separator className="my-6" />
-
-      <RouterProviderCredentials
-        modelGroups={modelGroups}
-        selectedModels={models}
-        providers={providers}
-        credentials={credentials}
-        credentialsError={credentialsError}
-        providerKeys={providerKeys}
-        providerCredentialIds={providerCredentialIds}
-        providerAwsAuth={providerAwsAuth}
-        providerKeyModes={providerKeyModes}
-        onProviderAwsAuthChange={onProviderAwsAuthChange}
-        onProviderKeyChange={onProviderKeyChange}
-        onProviderCredentialChange={onProviderCredentialChange}
-        onProviderKeyModeChange={onProviderKeyModeChange}
-        configuredAwsAuthProviders={configuredAwsAuthProviders}
-        configuredDirectKeyProviders={configuredDirectKeyProviders}
-        disabled={disabled}
-      />
       {missingUserKeyProviders.length > 0 ? (
         <p className="mt-3 text-xs text-destructive">
           Add credentials for{" "}

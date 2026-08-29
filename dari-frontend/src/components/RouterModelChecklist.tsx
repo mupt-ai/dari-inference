@@ -1,6 +1,7 @@
 import { useMemo, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Search, Trash2, X } from "lucide-react";
+import { Link } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -8,6 +9,7 @@ import {
   DIALOG_CONTENT_CLASS,
   DIALOG_OVERLAY_CLASS,
 } from "@/components/ui/dialog-classes";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
 import {
   Tooltip,
@@ -15,7 +17,8 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import type { RouterModelGroup } from "@/lib/auth";
+import type { OrganizationCredential, RouterModelGroup } from "@/lib/auth";
+import type { ProviderKeyMode } from "@/lib/routerProviderCredentials";
 import {
   addCanonicalModels,
   canonicalModelRows,
@@ -31,7 +34,7 @@ import {
   type ReasoningEffort,
 } from "@/lib/reasoning";
 import { cn } from "@/lib/utils";
-import { formatCost } from "@/routes/routerModels";
+import { formatCost, providerCredentialId } from "@/routes/routerModels";
 
 export function RouterModelChecklist({
   groups,
@@ -41,6 +44,12 @@ export function RouterModelChecklist({
   onFastModelsChange,
   modelProviders,
   onModelProvidersChange,
+  credentials,
+  credentialsError,
+  providerCredentialIds,
+  providerKeyModes,
+  onProviderCredentialChange,
+  onProviderKeyModeChange,
   disabled,
   readonly,
   modelHref,
@@ -52,6 +61,12 @@ export function RouterModelChecklist({
   onFastModelsChange?: (next: string[]) => void;
   modelProviders?: Record<string, string>;
   onModelProvidersChange?: (next: Record<string, string>) => void;
+  credentials?: OrganizationCredential[] | null;
+  credentialsError?: string | null;
+  providerCredentialIds?: Record<string, string>;
+  providerKeyModes?: Record<string, ProviderKeyMode>;
+  onProviderCredentialChange?: (provider: string, credentialId: string) => void;
+  onProviderKeyModeChange?: (provider: string, mode: ProviderKeyMode) => void;
   disabled?: boolean;
   readonly?: boolean;
   modelHref?: (modelId: string) => string;
@@ -146,6 +161,12 @@ export function RouterModelChecklist({
               const supportedLevels = THINKING_LEVEL_OPTIONS.filter((level) =>
                 model?.supported_thinking_levels == null || model.supported_thinking_levels.includes(level.value),
               );
+              const credentialEditing =
+                !readonly &&
+                providerCredentialIds !== undefined &&
+                providerKeyModes !== undefined &&
+                onProviderCredentialChange !== undefined &&
+                onProviderKeyModeChange !== undefined;
               return (
                 <div key={row.id} className="border border-border bg-card px-3 pb-1 pt-3 sm:px-4 sm:pt-4">
                   <div className="flex items-start justify-between gap-4">
@@ -207,21 +228,40 @@ export function RouterModelChecklist({
                   ) : null}
 
                   <div className="mt-3 border-t border-border text-xs">
-                    <ControlGroup label="Provider">
-                      {readonly || (!unavailable && row.offerings.length === 1) ? (
-                        <span className="text-foreground">{unavailable ? `Unavailable: ${requestedProvider ?? "Model"}` : displayOffering?.providerLabel}</span>
-                      ) : row.offerings.length ? (
-                        <SegmentedControl ariaLabel={`Provider for ${row.displayName}`}>
-                          {row.offerings.map((item) => (
-                            <SegmentButton key={item.model.provider} selected={offering?.model.provider === item.model.provider} onClick={() => switchProvider(row, item.model.provider)} disabled={disabled}>
-                              {item.providerLabel}
-                            </SegmentButton>
-                          ))}
-                        </SegmentedControl>
-                      ) : (
-                        <span className="text-foreground">Unavailable: {requestedProvider ?? "Model"}</span>
-                      )}
-                    </ControlGroup>
+                    {credentialEditing && displayOffering ? (
+                      <ModelCredentialSourceRows
+                        row={row}
+                        currentProvider={displayOffering.model.provider}
+                        providerUnavailable={unavailable}
+                        groups={groups}
+                        credentials={credentials ?? null}
+                        credentialsError={credentialsError ?? null}
+                        providerCredentialIds={providerCredentialIds}
+                        providerKeyModes={providerKeyModes}
+                        onProviderChange={(provider) => switchProvider(row, provider)}
+                        onProviderCredentialChange={onProviderCredentialChange}
+                        onProviderKeyModeChange={onProviderKeyModeChange}
+                        disabled={disabled}
+                      />
+                    ) : null}
+
+                    {!credentialEditing ? (
+                      <ControlGroup label="Execution Provider">
+                        {readonly || (!unavailable && row.offerings.length === 1) ? (
+                          <span className="text-foreground">{unavailable ? `Unavailable: ${requestedProvider ?? "Model"}` : displayOffering?.providerLabel}</span>
+                        ) : row.offerings.length ? (
+                          <SegmentedControl ariaLabel={`Provider for ${row.displayName}`}>
+                            {row.offerings.map((item) => (
+                              <SegmentButton key={item.model.provider} selected={offering?.model.provider === item.model.provider} onClick={() => switchProvider(row, item.model.provider)} disabled={disabled}>
+                                {item.providerLabel}
+                              </SegmentButton>
+                            ))}
+                          </SegmentedControl>
+                        ) : (
+                          <span className="text-foreground">Unavailable: {requestedProvider ?? "Model"}</span>
+                        )}
+                      </ControlGroup>
+                    ) : null}
 
                     <ControlGroup label="Thinking">
                       {catalogReadOnly ? (
@@ -261,10 +301,11 @@ export function RouterModelChecklist({
             })}
           </div>
         ) : (
-          <div className="border border-border bg-muted/20 px-4 py-8 text-center">
+          <div className="border border-border bg-muted/20 px-4 py-6 text-center">
             <p className="text-sm font-medium">No Models Selected</p>
-            <p className="mt-1 text-xs text-muted-foreground">Add models that this router can choose from.</p>
-            {readonly ? null : <Button type="button" variant="outline" size="sm" className="mt-4" onClick={openAddModels} disabled={disabled}>Add Models</Button>}
+            <p className="mt-1 text-xs text-muted-foreground">
+              Add models that this router can choose from.
+            </p>
           </div>
         )}
 
@@ -330,6 +371,179 @@ export function RouterModelChecklist({
   );
 }
 
+function ModelCredentialSourceRows({
+  row,
+  currentProvider,
+  providerUnavailable,
+  groups,
+  credentials,
+  credentialsError,
+  providerCredentialIds,
+  providerKeyModes,
+  onProviderChange,
+  onProviderCredentialChange,
+  onProviderKeyModeChange,
+  disabled,
+}: {
+  row: CanonicalModelRow;
+  currentProvider: string;
+  providerUnavailable: boolean;
+  groups: RouterModelGroup[];
+  credentials: OrganizationCredential[] | null;
+  credentialsError: string | null;
+  providerCredentialIds: Record<string, string>;
+  providerKeyModes: Record<string, ProviderKeyMode>;
+  onProviderChange: (provider: string) => void;
+  onProviderCredentialChange: (provider: string, credentialId: string) => void;
+  onProviderKeyModeChange: (provider: string, mode: ProviderKeyMode) => void;
+  disabled?: boolean;
+}) {
+  const providers = new Map(
+    row.offerings.map((offering) => [
+      offering.model.provider,
+      offering.providerLabel,
+    ]),
+  );
+  const currentCatalogCredentialId = providerCredentialId(
+    currentProvider,
+    groups,
+    [row.id],
+  );
+  const mode =
+    currentCatalogCredentialId || providerKeyModes[currentProvider] !== "managed"
+      ? "existing"
+      : "managed";
+  const managedOffering =
+    row.offerings.find(
+      (offering) =>
+        offering.model.provider === currentProvider &&
+        offering.model.supports_managed_key,
+    ) ?? row.offerings.find((offering) => offering.model.supports_managed_key);
+  const savedCredentials = (credentials ?? []).filter(
+    (credential) =>
+      credential.credential_scope === "organization" &&
+      credential.credential_kind === "secret" &&
+      credential.provider !== null &&
+      providers.has(credential.provider) &&
+      (credential.provider === "amazon-bedrock" ||
+        credential.auth_scheme === "api_key"),
+  );
+  const catalogCredentials = row.offerings.flatMap((offering) => {
+    const credentialId = providerCredentialId(
+      offering.model.provider,
+      groups,
+      [row.id],
+    );
+    return credentialId
+      ? [{
+          value: `catalog:${offering.model.provider}`,
+          label:
+            providers.size > 1
+              ? `${credentialId} · ${offering.providerLabel}`
+              : credentialId,
+          provider: offering.model.provider,
+        }]
+      : [];
+  });
+  const savedOptions: Array<{
+    value: string;
+    label: string;
+    provider: string;
+    credentialId?: string;
+  }> = [
+    ...savedCredentials.map((credential) => ({
+      value: `credential:${credential.id}`,
+      label:
+        providers.size > 1
+          ? `${credential.label || credential.name} · ${providers.get(credential.provider!)}`
+          : credential.label || credential.name,
+      provider: credential.provider!,
+      credentialId: credential.id,
+    })),
+    ...catalogCredentials,
+  ];
+  const currentValue = providerUnavailable
+    ? ""
+    : currentCatalogCredentialId
+      ? `catalog:${currentProvider}`
+      : providerCredentialIds[currentProvider]
+        ? `credential:${providerCredentialIds[currentProvider]}`
+        : "";
+
+  const selectManaged = () => {
+    if (!managedOffering) return;
+    onProviderChange(managedOffering.model.provider);
+    onProviderKeyModeChange(managedOffering.model.provider, "managed");
+  };
+
+  const selectSaved = (value: string) => {
+    const selection = savedOptions.find((option) => option.value === value);
+    if (!selection) return;
+    onProviderChange(selection.provider);
+    onProviderKeyModeChange(selection.provider, "existing");
+    if (selection.credentialId) {
+      onProviderCredentialChange(selection.provider, selection.credentialId);
+    }
+  };
+
+  return (
+    <>
+      <ControlGroup label="Credential Source">
+        <SegmentedControl ariaLabel={`${row.displayName} Credential Source`}>
+          <SegmentButton
+            selected={mode === "managed"}
+            onClick={selectManaged}
+            disabled={disabled || !managedOffering}
+          >
+            Managed
+          </SegmentButton>
+          <SegmentButton
+            selected={mode === "existing"}
+            onClick={() => onProviderKeyModeChange(currentProvider, "existing")}
+            disabled={disabled}
+          >
+            Saved
+          </SegmentButton>
+        </SegmentedControl>
+      </ControlGroup>
+
+      {mode === "existing" ? (
+        <ControlGroup label="Saved Credential">
+          <div className="w-64 max-w-full sm:w-96">
+            <DropdownSelect
+              value={currentValue}
+              onValueChange={selectSaved}
+              options={savedOptions}
+              placeholder={
+                credentials === null && catalogCredentials.length === 0
+                  ? "Loading Credentials…"
+                  : savedOptions.length > 0
+                    ? "Choose Credential"
+                    : "No Saved Credentials"
+              }
+              ariaLabel={`${row.displayName} Saved Credential`}
+              disabled={disabled || savedOptions.length === 0}
+              className="h-8 w-full justify-between px-2 font-mono text-xs"
+            />
+            {credentialsError ? (
+              <p className="mt-1.5 text-xs text-destructive" role="alert">
+                Credentials could not be loaded.
+              </p>
+            ) : savedOptions.length === 0 && credentials !== null ? (
+              <Link
+                to="/credentials"
+                className="mt-1.5 inline-block text-xs text-brand hover:underline"
+              >
+                Add Credential
+              </Link>
+            ) : null}
+          </div>
+        </ControlGroup>
+      ) : null}
+    </>
+  );
+}
+
 function ControlGroup({ label, children }: { label: string; children: ReactNode }) {
   return <div className="flex min-h-10 items-center justify-between gap-4 border-b border-border py-1.5 last:border-b-0"><span className="uppercase tracking-widest text-muted-foreground">{label}</span><div className="flex min-w-0 items-center justify-end">{children}</div></div>;
 }
@@ -354,4 +568,3 @@ function modelFamilyLabel(modelId: string) {
   const family = modelId.split("/", 1)[0];
   return ({ openai: "OpenAI", anthropic: "Anthropic", xai: "xAI", meta: "Meta", fireworks: "Fireworks" } as Record<string, string>)[family] ?? family;
 }
-

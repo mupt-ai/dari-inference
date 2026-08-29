@@ -3,6 +3,7 @@ from sqlalchemy import CheckConstraint
 from agent_host.db import (
     ModelRouter,
     ModelRouterEnabledModel,
+    ModelRouterProviderCredentialBinding,
     Organization,
     OrganizationApiKey,
     OrganizationBillingSubscription,
@@ -41,6 +42,10 @@ def test_models_are_registered_with_metadata() -> None:
     assert (
         ModelRouterEnabledModel.__table__
         is metadata.tables["model_router_enabled_models"]
+    )
+    assert (
+        ModelRouterProviderCredentialBinding.__table__
+        is metadata.tables["model_router_provider_credential_bindings"]
     )
     assert (
         RoutingModelCatalogEntry.__table__
@@ -212,6 +217,12 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         "owner_user_id",
         "scope",
         "name",
+        "label",
+        "provider",
+        "auth_scheme",
+        "safe_metadata",
+        "payload_version",
+        "migration_key",
         "credential_kind",
         "oauth_provider",
         "ciphertext",
@@ -228,6 +239,7 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         "ix_organization_credentials_created_by_user_id",
         "ix_organization_credentials_organization_id",
         "ix_organization_credentials_organization_id_updated_at",
+        "ix_organization_credentials_organization_provider",
         "ix_organization_credentials_owner_user_id",
         "ix_organization_credentials_owner_user_id_updated_at",
         "ix_organization_credentials_updated_by_user_id",
@@ -238,4 +250,50 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         constraint.name
         for constraint in credential_table.constraints
         if getattr(constraint, "name", None)
-    } >= {"ck_organization_credentials_scope_owner"}
+    } >= {
+        "ck_organization_credentials_scope_owner",
+        "uq_organization_credentials_migration_key",
+    }
+
+
+def test_router_provider_credential_bindings_enforce_source_references() -> None:
+    table = ModelRouterProviderCredentialBinding.__table__
+
+    assert {
+        "router_id",
+        "provider",
+        "source",
+        "credential_id",
+        "created_at",
+        "updated_at",
+    } == set(table.c.keys())
+    assert [column.name for column in table.primary_key.columns] == [
+        "router_id",
+        "provider",
+    ]
+    assert {index.name for index in table.indexes} == {
+        "ix_model_router_provider_credentials_credential_id"
+    }
+    checks = {
+        constraint.name: str(constraint.sqltext)
+        for constraint in table.constraints
+        if isinstance(constraint, CheckConstraint)
+    }
+    assert set(checks) == {
+        "ck_model_router_provider_credentials_source_reference",
+        "ck_model_router_provider_credentials_source_values",
+    }
+    foreign_keys = {
+        constraint.name: (constraint.elements[0].target_fullname, constraint.ondelete)
+        for constraint in table.foreign_key_constraints
+    }
+    assert foreign_keys == {
+        "fk_model_router_provider_credentials_router_id_model_routers": (
+            "model_routers.id",
+            "CASCADE",
+        ),
+        "fk_router_provider_credentials_credential_id": (
+            "organization_credentials.id",
+            "RESTRICT",
+        ),
+    }

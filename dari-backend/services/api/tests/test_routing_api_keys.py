@@ -361,11 +361,114 @@ def test_router_create_reuses_existing_organization_credential() -> None:
     }
     assert credentials.status_code == 200
     assert credentials.json()["credentials"][0]["last_used_at"] is not None
-    assert removed.status_code == 200
-    assert resolved_after_removal.status_code == 503
-    assert resolved_after_removal.json()["detail"] == (
-        "Selected credential is unavailable for this organization."
+    assert removed.status_code == 400
+    assert "used by model router" in removed.json()["detail"]
+    assert resolved_after_removal.status_code == 200
+    assert resolved_after_removal.json()["provider_keys"] == {
+        "openai": "sk-rotated-openai"
+    }
+
+
+def test_router_reuses_and_resolves_saved_bedrock_credential() -> None:
+    sigv4_auth = {
+        "type": "aws_sigv4",
+        "access_key_id": "AKIAEXAMPLE",
+        "secret_access_key": "secret-example",
+        "session_token": "session-example",
+        "region": "us-east-1",
+    }
+    rotated_sigv4_auth = {
+        **sigv4_auth,
+        "secret_access_key": "rotated-secret-example",
+        "session_token": None,
+        "region": "us-west-2",
+    }
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.saved_bedrock_credential",
+            subject="sup_routing_saved_bedrock_credential",
+            email="routing-saved-bedrock-credential@example.test",
+        )
+        credential = client.post(
+            f"/v1/organizations/{organization_id}/credentials/provider-credentials",
+            headers=_auth_headers(token),
+            json={
+                "label": "Bedrock Production",
+                "provider": "amazon-bedrock",
+                "auth": sigv4_auth,
+            },
+        )
+        credential_id = credential.json()["id"]
+        router_payload = {
+            "name": "Saved Bedrock credential router",
+            "enabled_models": ["openai/gpt-5.6-sol"],
+            "model_providers": {"openai/gpt-5.6-sol": "amazon-bedrock"},
+            "provider_credential_ids": {"amazon-bedrock": credential_id},
+            "provider_key_sources": {"amazon-bedrock": "user"},
+        }
+        created = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json=router_payload,
+        )
+        router_id = created.json()["id"]
+        updated = client.put(
+            f"/v1/organizations/{organization_id}/routers/{router_id}",
+            headers=_auth_headers(token),
+            json=router_payload,
+        )
+        resolved = client.post(
+            f"/internal/routing/routers/{router_id}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"organization_id": organization_id},
+        )
+        rotated = client.put(
+            f"/v1/organizations/{organization_id}/credentials/provider-credentials/{credential_id}",
+            headers=_auth_headers(token),
+            json={
+                "label": "Bedrock Production",
+                "auth": rotated_sigv4_auth,
+            },
+        )
+        resolved_after_rotation = client.post(
+            f"/internal/routing/routers/{router_id}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"organization_id": organization_id},
+        )
+        credentials = client.get(
+            f"/v1/organizations/{organization_id}/credentials",
+            headers=_auth_headers(token),
+        )
+        removed = client.delete(
+            f"/v1/organizations/{organization_id}/credentials/provider-credentials/{credential_id}",
+            headers=_auth_headers(token),
+        )
+
+    assert credential.status_code == 201
+    assert created.status_code == 201
+    assert created.json()["provider_credential_ids"] == {
+        "amazon-bedrock": credential_id
+    }
+    assert updated.status_code == 200
+    assert updated.json()["provider_credential_ids"] == {
+        "amazon-bedrock": credential_id
+    }
+    assert resolved.status_code == 200
+    assert resolved.json()["provider_auth"] == {"amazon-bedrock": sigv4_auth}
+    assert rotated.status_code == 200
+    assert resolved_after_rotation.status_code == 200
+    assert resolved_after_rotation.json()["provider_auth"] == {
+        "amazon-bedrock": rotated_sigv4_auth
+    }
+    listed_credential = next(
+        item
+        for item in credentials.json()["credentials"]
+        if item["id"] == credential_id
     )
+    assert listed_credential["last_used_at"] is not None
+    assert removed.status_code == 400
+    assert "used by model router" in removed.json()["detail"]
 
 
 def test_router_custom_strategy_round_trip() -> None:

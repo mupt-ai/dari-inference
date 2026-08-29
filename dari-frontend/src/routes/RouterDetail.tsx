@@ -179,25 +179,16 @@ export default function RouterDetail() {
 
   const models = Object.keys(modelThinkingLevels);
   const {
-    configuredAwsAuthProviders,
-    configuredDirectKeyProviders,
     credentials,
     credentialsError,
-    handleProviderAwsAuthChange,
     handleProviderCredentialChange,
-    handleProviderKeyChange,
     handleProviderKeyModeChange,
     hasChanges: providerCredentialsHaveChanges,
     missingUserKeyProviders,
-    providerAuthUpdates,
-    providerAwsAuth,
     providerCredentialIds,
     providerCredentialIdUpdates,
-    providerKeys,
     providerKeyModes,
     providerKeySources,
-    providerKeyUpdates,
-    providers,
   } = useRouterProviderCredentials({
     organizationId: ctx.currentOrg.id,
     models,
@@ -314,9 +305,7 @@ export default function RouterDetail() {
         name: name.trim(),
         enabled_models: models,
         model_providers: modelProviders,
-        provider_keys: providerKeyUpdates,
         provider_credential_ids: providerCredentialIdUpdates,
-        provider_auth: providerAuthUpdates,
         provider_key_sources: providerKeySources,
         eval_ids: evalIds,
         routing_strategy: strategy,
@@ -578,21 +567,14 @@ export default function RouterDetail() {
           onFastModelsChange={setFastModels}
           modelProviders={modelProviders}
           onModelProvidersChange={setModelProviders}
-          providers={providers}
           credentials={credentials}
           credentialsError={credentialsError}
-          providerKeys={providerKeys}
           providerCredentialIds={providerCredentialIds}
-          providerAwsAuth={providerAwsAuth}
           providerKeyModes={providerKeyModes}
-          onProviderAwsAuthChange={handleProviderAwsAuthChange}
-          onProviderKeyChange={handleProviderKeyChange}
           onProviderCredentialChange={handleProviderCredentialChange}
           onProviderKeyModeChange={handleProviderKeyModeChange}
           missingUserKeyProviders={missingUserKeyProviders}
           missingKeysAction="save this router"
-          configuredAwsAuthProviders={configuredAwsAuthProviders}
-          configuredDirectKeyProviders={configuredDirectKeyProviders}
           disabled={saving}
         />
       ) : null}

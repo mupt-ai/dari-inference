@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+import json
 
 import pytest
 from sqlalchemy.ext.asyncio import (
@@ -19,11 +20,15 @@ from agent_host.application import (
 )
 from agent_host.contracts import (
     CreateOrganizationCredentialRequest,
+    CreateProviderCredentialRequest,
     SubscriptionOAuthCredential,
     SubscriptionOAuthProvider,
     UpsertOrganizationCredentialRequest,
+    UpdateProviderCredentialRequest,
 )
 from agent_host.db import (
+    ModelRouter,
+    ModelRouterProviderCredentialBinding,
     Organization,
     OrganizationCredential,
     OrganizationMembership,
@@ -132,6 +137,176 @@ async def test_credential_service_upserts_lists_and_soft_deletes_credentials() -
     assert recreated.id == created.credential.id
     assert recreated.deleted_at is None
     assert [item.name for item in relisted] == ["ACME_API_KEY", "OPENAI_API_KEY"]
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_provider_credentials_create_rotate_and_delete_by_stable_id() -> None:
+    session, engine = await build_session()
+    await seed_org(session)
+    cipher = InsecureTestCredentialCipher()
+    service = OrganizationCredentialService(cipher=cipher)
+
+    created = await service.create_provider_credential(
+        session,
+        "org_123",
+        CreateProviderCredentialRequest(
+            label="OpenRouter Production",
+            provider="OpenRouter",
+            auth_scheme="api_key",
+            value="or-initial",
+        ),
+        user_id="usr_owner",
+    )
+    aws_value = json.dumps(
+        {
+            "type": "aws_sigv4",
+            "access_key_id": "AKIAEXAMPLE",
+            "secret_access_key": "aws-secret",
+            "session_token": "aws-session-token",
+            "region": "us-east-1",
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    aws = await service.create_provider_credential(
+        session,
+        "org_123",
+        CreateProviderCredentialRequest(
+            label="Bedrock Production",
+            provider="amazon-bedrock",
+            auth_scheme="aws_sigv4",
+            value=aws_value,
+        ),
+        user_id="usr_owner",
+    )
+    rotated = await service.update_provider_credential(
+        session,
+        "org_123",
+        created.id,
+        UpdateProviderCredentialRequest(
+            label="OpenRouter Primary",
+            auth_scheme="api_key",
+            value="or-rotated",
+        ),
+        user_id="usr_owner",
+    )
+    aws_region_updated = await service.update_provider_credential(
+        session,
+        "org_123",
+        aws.id,
+        UpdateProviderCredentialRequest(
+            label="Bedrock Production",
+            region="us-west-2",
+        ),
+        user_id="usr_owner",
+    )
+
+    record = await session.get(OrganizationCredential, created.id)
+    aws_record = await session.get(OrganizationCredential, aws.id)
+    assert record is not None
+    assert aws_record is not None
+    assert created.provider == "openrouter"
+    assert created.auth_scheme == "api_key"
+    assert created.name.startswith("PROVIDER_OPENROUTER_")
+    assert rotated.id == created.id
+    assert rotated.label == "OpenRouter Primary"
+    assert await cipher.decrypt(record.ciphertext, key_name=record.kms_key_name) == (
+        "or-rotated"
+    )
+    assert aws.provider == "amazon-bedrock"
+    assert aws.auth_scheme == "aws_sigv4"
+    assert aws.safe_metadata == {"region": "us-east-1"}
+    assert aws_region_updated.safe_metadata == {"region": "us-west-2"}
+    assert json.loads(
+        await cipher.decrypt(
+            aws_record.ciphertext,
+            key_name=aws_record.kms_key_name,
+        )
+    ) == {
+        "type": "aws_sigv4",
+        "access_key_id": "AKIAEXAMPLE",
+        "secret_access_key": "aws-secret",
+        "session_token": "aws-session-token",
+        "region": "us-west-2",
+    }
+
+    with pytest.raises(
+        ValueError,
+        match="authentication type cannot change",
+    ):
+        await service.update_provider_credential(
+            session,
+            "org_123",
+            created.id,
+            UpdateProviderCredentialRequest(
+                label="OpenRouter Primary",
+                auth_scheme="aws_sigv4",
+                value=aws_value,
+            ),
+            user_id="usr_owner",
+        )
+
+    deleted = await service.delete_provider_credential(
+        session,
+        "org_123",
+        aws.id,
+        user_id="usr_owner",
+    )
+    assert deleted.deleted_at is not None
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_credential_service_rejects_deleting_router_bound_credential() -> None:
+    session, engine = await build_session()
+    await seed_org(session)
+    service = OrganizationCredentialService(cipher=InsecureTestCredentialCipher())
+    created = await service.create_credential(
+        session,
+        "org_123",
+        CreateOrganizationCredentialRequest(name="OPENAI_API_KEY", value="sk-test"),
+        user_id="usr_owner",
+    )
+    session.add(
+        ModelRouter(
+            id="rtr_bound",
+            organization_id="org_123",
+            name="Bound Router",
+            provider_names=["openai"],
+            provider_keys_ciphertext=None,
+            provider_keys_kms_key_name=None,
+            created_by_user_id="usr_owner",
+            created_at=datetime.now(UTC),
+            updated_at=datetime.now(UTC),
+            deleted_at=None,
+        )
+    )
+    await session.flush()
+    session.add(
+        ModelRouterProviderCredentialBinding(
+            router_id="rtr_bound",
+            provider="openai",
+            source="credential",
+            credential_id=created.id,
+        )
+    )
+    await session.commit()
+
+    with pytest.raises(ValueError, match="used by model router 'rtr_bound'"):
+        await service.delete_credential(
+            session,
+            "org_123",
+            "OPENAI_API_KEY",
+            user_id="usr_owner",
+        )
+    record = await session.get(OrganizationCredential, created.id)
+    assert record is not None
+    assert record.deleted_at is None
 
     await session.close()
     await engine.dispose()

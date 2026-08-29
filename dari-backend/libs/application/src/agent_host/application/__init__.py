@@ -43,7 +43,6 @@ from .evals import (
 from .credentials import (
     CredentialCipher,
     OrganizationCredentialService,
-    StoredOrganizationCredential,
     normalize_environment_variable_name,
 )
 from .subscription_oauth import (
@@ -289,7 +288,6 @@ __all__ = [
     "ModelRouterSummary",
     "StripeCheckoutClient",
     "StripeSdkCheckoutClient",
-    "StoredOrganizationCredential",
     "SubscriptionOAuthClient",
     "normalize_environment_variable_name",
     "deserialize_subscription_oauth_credential",

@@ -12,13 +12,16 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from agent_host.application import (
     CredentialCipher,
     OrganizationCredentialNotFoundError,
-    StoredOrganizationCredential,
     SubscriptionOAuthClient,
     deserialize_subscription_oauth_credential,
     normalize_environment_variable_name,
     serialize_subscription_oauth_credential,
 )
-from agent_host.contracts import SubscriptionOAuthCredential, SubscriptionOAuthProvider
+from agent_host.contracts import (
+    ResolvedOrganizationCredential,
+    SubscriptionOAuthCredential,
+    SubscriptionOAuthProvider,
+)
 from agent_host.db import OrganizationCredential
 
 
@@ -42,7 +45,7 @@ class OrganizationCredentialResolver:
         name: str,
         *,
         touch_last_used: bool = True,
-    ) -> StoredOrganizationCredential:
+    ) -> ResolvedOrganizationCredential:
         """Resolve one org credential by name."""
         resolved = await self.resolve_many(
             organization_id,
@@ -58,7 +61,7 @@ class OrganizationCredentialResolver:
         names: Sequence[str],
         *,
         touch_last_used: bool = True,
-    ) -> dict[str, StoredOrganizationCredential]:
+    ) -> dict[str, ResolvedOrganizationCredential]:
         """Resolve many org credentials, touching last-used only after full success."""
         normalized_names = [normalize_environment_variable_name(name) for name in names]
         unique_names = list(dict.fromkeys(normalized_names))
@@ -81,7 +84,7 @@ class OrganizationCredentialResolver:
                     "Missing credentials for this organization: " + ", ".join(missing)
                 )
 
-            resolved: dict[str, StoredOrganizationCredential] = {}
+            resolved: dict[str, ResolvedOrganizationCredential] = {}
             for name in unique_names:
                 record = records[name]
                 plaintext = await self._cipher.decrypt(
@@ -89,9 +92,11 @@ class OrganizationCredentialResolver:
                     key_name=record.kms_key_name,
                 )
                 value = await self._resolved_value(session, record, plaintext)
-                resolved[name] = StoredOrganizationCredential(
+                resolved[name] = ResolvedOrganizationCredential(
                     name=name,
                     value=value,
+                    provider=record.provider,
+                    auth_scheme=record.auth_scheme,
                     credential_kind=record.credential_kind,
                     credential_scope="organization",
                     owner_user_id=None,
@@ -117,7 +122,7 @@ class OrganizationCredentialResolver:
         credential_id: str,
         *,
         touch_last_used: bool = True,
-    ) -> StoredOrganizationCredential:
+    ) -> ResolvedOrganizationCredential:
         """Resolve one org credential by its stable ID."""
         async with self._session_factory() as session:
             record = await session.scalar(
@@ -141,9 +146,11 @@ class OrganizationCredentialResolver:
                 record.last_used_at = datetime.now(tz=UTC)
             if touch_last_used or session.dirty:
                 await session.commit()
-            return StoredOrganizationCredential(
+            return ResolvedOrganizationCredential(
                 name=record.name,
                 value=value,
+                provider=record.provider,
+                auth_scheme=record.auth_scheme,
                 credential_kind=record.credential_kind,
                 credential_scope="organization",
                 owner_user_id=None,
@@ -160,7 +167,7 @@ class OrganizationCredentialResolver:
         provider: SubscriptionOAuthProvider,
         *,
         touch_last_used: bool = True,
-    ) -> StoredOrganizationCredential:
+    ) -> ResolvedOrganizationCredential:
         """Resolve one global user-owned subscription credential."""
         async with self._session_factory() as session:
             record = await session.scalar(
@@ -185,9 +192,11 @@ class OrganizationCredentialResolver:
                 record.last_used_at = datetime.now(tz=UTC)
             if touch_last_used or session.dirty:
                 await session.commit()
-            return StoredOrganizationCredential(
+            return ResolvedOrganizationCredential(
                 name=record.name,
                 value=value,
+                provider=record.provider,
+                auth_scheme=record.auth_scheme,
                 credential_kind="oauth",
                 credential_scope="user",
                 owner_user_id=user_id,

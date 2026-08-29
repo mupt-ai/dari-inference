@@ -1,8 +1,14 @@
 import { expect, mock, test } from "bun:test";
-import React, { type ButtonHTMLAttributes, type InputHTMLAttributes } from "react";
+import React, {
+  type ButtonHTMLAttributes,
+  type InputHTMLAttributes,
+} from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import type { RouterModelGroup } from "../src/lib/auth";
+import type {
+  OrganizationCredential,
+  RouterModelGroup,
+} from "../src/lib/auth";
 
 mock.module("@/components/ui/button", () => ({
   Button: (props: ButtonHTMLAttributes<HTMLButtonElement>) => <button {...props} />,
@@ -42,10 +48,22 @@ mock.module("@/components/ui/input", () => ({
   Input: (props: InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
 }));
 
-mock.module("@/lib/utils", () => ({
-  cn: (...values: unknown[]) => values.filter(Boolean).join(" "),
-  errorMessage: (error: unknown) => String(error),
+mock.module("@/components/ui/dropdown-select", () => ({
+  DropdownSelect: ({
+    ariaLabel,
+    options,
+  }: {
+    ariaLabel: string;
+    options: { value: string; label: React.ReactNode }[];
+  }) => (
+    <button type="button" aria-label={ariaLabel}>
+      {options.map((option) => option.label)}
+    </button>
+  ),
 }));
+
+const utils = await import("../src/lib/utils");
+mock.module("@/lib/utils", () => utils);
 
 const actualReasoning = await import("../src/lib/reasoning");
 mock.module("@/lib/reasoning", () => actualReasoning);
@@ -85,7 +103,27 @@ const groups: RouterModelGroup[] = [
   },
 ];
 
-test("renders a compact selected-model row with segmented provider choices", async () => {
+const openRouterCredential: OrganizationCredential = {
+  id: "cred_openrouter",
+  name: "PROVIDER_OPENROUTER_123",
+  label: "Router Key",
+  provider: "openrouter",
+  auth_scheme: "api_key",
+  safe_metadata: {},
+  payload_version: 1,
+  credential_kind: "secret",
+  credential_scope: "organization",
+  owner_user_id: null,
+  oauth_provider: null,
+  created_by_user_id: "usr_owner",
+  updated_by_user_id: "usr_owner",
+  created_at: "2026-08-26T00:00:00Z",
+  updated_at: "2026-08-26T00:00:00Z",
+  last_used_at: null,
+  deleted_at: null,
+};
+
+test("renders saved credential selection on its own row", async () => {
   const { RouterModelChecklist } = await import("../src/components/RouterModelChecklist");
   const markup = renderToStaticMarkup(
     <RouterModelChecklist
@@ -94,14 +132,41 @@ test("renders a compact selected-model row with segmented provider choices", asy
       onChange={() => undefined}
       modelProviders={{ "openai/gpt-5.6-terra": "openrouter" }}
       onModelProvidersChange={() => undefined}
+      credentials={[openRouterCredential]}
+      providerCredentialIds={{ openrouter: openRouterCredential.id }}
+      providerKeyModes={{ openrouter: "existing" }}
+      onProviderCredentialChange={() => undefined}
+      onProviderKeyModeChange={() => undefined}
     />,
   );
 
   expect(markup).not.toContain("<table");
-  expect(markup).toContain('aria-label="Provider for GPT-5.6 Terra"');
+  expect(markup).toContain("Credential Source");
+  expect(markup).toContain("Managed");
+  expect(markup).toContain(">Saved<");
+  expect(markup).toContain("Saved Credential");
+  expect(markup).toContain('aria-label="GPT-5.6 Terra Saved Credential"');
+  expect(markup).toContain("Router Key · OpenRouter");
+  expect(markup).not.toContain("Execution Provider");
+  expect(markup).not.toContain('aria-label="Provider for GPT-5.6 Terra"');
   expect(markup).toContain('aria-pressed="true"');
   expect(markup).toContain("$3<span class=\"mx-1 text-muted-foreground/60\">·</span>$18<span class=\"ml-1 text-muted-foreground/60\">/M</span>");
   expect(markup).toContain("Cached Input: $0.3 /M");
+});
+
+test("renders an empty model box without a duplicate add action", async () => {
+  const { RouterModelChecklist } = await import("../src/components/RouterModelChecklist");
+  const markup = renderToStaticMarkup(
+    <RouterModelChecklist
+      groups={groups}
+      value={{}}
+      onChange={() => undefined}
+    />,
+  );
+
+  expect(markup.match(/>Add Models</g)).toHaveLength(1);
+  expect(markup).toContain("No Models Selected");
+  expect(markup).toContain("Add models that this router can choose from.");
 });
 
 test("surfaces an unavailable saved provider binding with repair controls", async () => {

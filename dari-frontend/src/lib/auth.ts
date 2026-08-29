@@ -139,6 +139,11 @@ export async function acceptOrganizationInvitation(
 export type OrganizationCredential = {
   id: string;
   name: string;
+  label: string | null;
+  provider: string | null;
+  auth_scheme: "api_key" | "aws_sigv4" | "oauth" | null;
+  safe_metadata: Record<string, string>;
+  payload_version: number;
   credential_kind: "secret" | "oauth";
   credential_scope: "organization" | "user";
   owner_user_id: string | null;
@@ -164,6 +169,22 @@ export type SubscriptionOAuthStart = {
 
 export type UpsertedOrganizationCredential = OrganizationCredential & {
   created: boolean;
+};
+
+export type ProviderCredentialAuth =
+  | { type: "api_key"; api_key: string }
+  | AwsSigV4ProviderAuth;
+
+export type CreateProviderCredentialInput = {
+  label: string;
+  provider: string;
+  auth: ProviderCredentialAuth;
+};
+
+export type UpdateProviderCredentialInput = {
+  label: string;
+  auth?: ProviderCredentialAuth;
+  region?: string;
 };
 
 type OrganizationApiKeyKind = "manual" | "managed_cli";
@@ -501,6 +522,37 @@ export async function upsertCredential(
   );
 }
 
+export async function createProviderCredential(
+  organizationId: string,
+  payload: CreateProviderCredentialInput
+): Promise<OrganizationCredential> {
+  return apiFetch<OrganizationCredential>(
+    `/v1/organizations/${organizationId}/credentials/provider-credentials`,
+    { method: "POST", body: payload }
+  );
+}
+
+export async function updateProviderCredential(
+  organizationId: string,
+  credentialId: string,
+  payload: UpdateProviderCredentialInput
+): Promise<OrganizationCredential> {
+  return apiFetch<OrganizationCredential>(
+    `/v1/organizations/${organizationId}/credentials/provider-credentials/${encodeURIComponent(credentialId)}`,
+    { method: "PUT", body: payload }
+  );
+}
+
+export async function deleteProviderCredential(
+  organizationId: string,
+  credentialId: string
+): Promise<OrganizationCredential> {
+  return apiFetch<OrganizationCredential>(
+    `/v1/organizations/${organizationId}/credentials/provider-credentials/${encodeURIComponent(credentialId)}`,
+    { method: "DELETE" }
+  );
+}
+
 export async function deleteCredential(
   organizationId: string,
   name: string,
@@ -683,7 +735,7 @@ export type CreateRouterInput = {
   name: string;
   enabled_models: string[];
   model_providers?: Record<string, string>;
-  provider_keys: Record<string, string>;
+  provider_keys?: Record<string, string>;
   provider_credential_ids?: Record<string, string>;
   provider_auth?: Record<string, AwsSigV4ProviderAuth>;
   provider_key_sources?: Record<string, ProviderKeySource>;
@@ -723,7 +775,7 @@ export async function updateRouter(
     name: string;
     enabled_models: string[];
     model_providers?: Record<string, string>;
-    provider_keys: Record<string, string>;
+    provider_keys?: Record<string, string>;
     provider_credential_ids?: Record<string, string>;
     provider_auth?: Record<string, AwsSigV4ProviderAuth>;
     provider_key_sources?: Record<string, ProviderKeySource>;

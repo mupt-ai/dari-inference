@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import json
 from pathlib import Path
 
-from sqlalchemy import event
+from sqlalchemy import delete, event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -78,6 +78,7 @@ from agent_host.db import (
     EvalScore,
     ModelRouter,
     ModelRouterEnabledModel,
+    ModelRouterProviderCredentialBinding,
     OrganizationApiKey,
     OrganizationCredential,
     RoutingPrefixEntry,
@@ -125,12 +126,16 @@ async def _add_credential(
     value: str,
     credential_kind: str = "secret",
     oauth_provider: str | None = None,
+    provider: str | None = None,
+    auth_scheme: str | None = None,
 ) -> OrganizationCredential:
     cipher = InsecureTestCredentialCipher()
     record = OrganizationCredential(
         id=credential_id,
         organization_id=organization_id,
         name=name,
+        provider=provider,
+        auth_scheme=auth_scheme,
         credential_kind=credential_kind,
         oauth_provider=oauth_provider,
         ciphertext=await cipher.encrypt(value),
@@ -1236,6 +1241,13 @@ async def test_model_router_service_uses_existing_organization_credential() -> N
                 provider_credential_ids={"OpenAI": credential.id},
                 provider_key_sources={"openai": "user"},
             )
+            binding = await session.get(
+                ModelRouterProviderCredentialBinding,
+                (router.id, "openai"),
+            )
+            assert binding is not None
+            assert binding.source == "credential"
+            assert binding.credential_id == credential.id
             resolved = await router_service.resolve_router_for_organization(
                 session,
                 router_id=router.id,
@@ -2127,6 +2139,11 @@ async def test_model_router_service_provider_source_validation_edges() -> None:
             )
             record = await session.get(ModelRouter, router.id)
             assert record is not None
+            await session.execute(
+                delete(ModelRouterProviderCredentialBinding).where(
+                    ModelRouterProviderCredentialBinding.router_id == router.id
+                )
+            )
             stored_error_cases = [
                 (b'{"bad":"sk-bad"}', "credentials for OpenAI are missing"),
                 (
@@ -2392,6 +2409,11 @@ async def test_model_router_service_validation_edges() -> None:
             )
             record = await session.get(ModelRouter, router.id)
             assert record is not None
+            await session.execute(
+                delete(ModelRouterProviderCredentialBinding).where(
+                    ModelRouterProviderCredentialBinding.router_id == router.id
+                )
+            )
             record.provider_keys_ciphertext = base64.b64encode(b"[]").decode("ascii")
             await session.commit()
             with pytest.raises(ValueError, match="JSON object"):
@@ -3849,7 +3871,29 @@ async def test_model_router_service_stores_bedrock_sigv4_credentials() -> None:
                 stored.provider_keys_ciphertext,
                 key_name=stored.provider_keys_kms_key_name,
             )
-            assert json.loads(plaintext)["amazon-bedrock"]["auth"] == sigv4_auth
+            legacy_credential = json.loads(plaintext)["amazon-bedrock"]
+            assert legacy_credential["source"] == "user"
+            assert legacy_credential["auth"] == sigv4_auth
+            binding = await session.get(
+                ModelRouterProviderCredentialBinding,
+                (router.id, "amazon-bedrock"),
+            )
+            assert binding is not None
+            assert binding.credential_id is not None
+            migrated_credential_id = binding.credential_id
+            migrated_credential = await session.get(
+                OrganizationCredential,
+                migrated_credential_id,
+            )
+            assert migrated_credential is not None
+            assert migrated_credential.provider == "amazon-bedrock"
+            assert migrated_credential.auth_scheme == "aws_sigv4"
+            assert migrated_credential.safe_metadata == {"region": "us-east-1"}
+            aws_plaintext = await InsecureTestCredentialCipher().decrypt(
+                migrated_credential.ciphertext,
+                key_name=migrated_credential.kms_key_name,
+            )
+            assert json.loads(aws_plaintext) == sigv4_auth
 
             resolved = await router_service.resolve_router_for_organization(
                 session,
@@ -3887,6 +3931,8 @@ async def test_model_router_service_stores_bedrock_sigv4_credentials() -> None:
                     "region": "us-west-2",
                 }
             }
+            await session.refresh(migrated_credential)
+            assert migrated_credential.safe_metadata == {"region": "us-west-2"}
             resolved = await router_service.resolve_router_for_organization(
                 session,
                 router_id=router.id,
@@ -3944,6 +3990,74 @@ async def test_model_router_service_stores_bedrock_sigv4_credentials() -> None:
                     enabled_models=["openai/gpt-5.6-sol"],
                     provider_keys={},
                     provider_auth={"openai": sigv4_auth},
+                )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_model_router_service_rejects_cross_organization_aws_binding() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    try:
+        async with session_factory() as session:
+            first = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_bedrock_first_org",
+                    email="bedrock-first@example.test",
+                    display_name="Bedrock First",
+                ),
+            )
+            second = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_bedrock_second_org",
+                    email="bedrock-second@example.test",
+                    display_name="Bedrock Second",
+                ),
+            )
+            first_organization_id = first.organizations[0].id
+            second_organization_id = second.organizations[0].id
+            sigv4 = {
+                "type": "aws_sigv4",
+                "access_key_id": "AKIASECOND",
+                "secret_access_key": "second-secret",
+                "region": "us-east-1",
+            }
+            other_credential = await _add_credential(
+                session,
+                organization_id=second_organization_id,
+                user_id=second.user_id,
+                credential_id="cred_second_org_bedrock",
+                name="SECOND_ORG_BEDROCK",
+                value=json.dumps(sigv4),
+                provider="amazon-bedrock",
+                auth_scheme="aws_sigv4",
+            )
+            router = await router_service.create_router(
+                session,
+                first_organization_id,
+                user_id=first.user_id,
+                name="First Org Bedrock",
+                enabled_models=["openai/gpt-5.6-sol"],
+                model_providers={"openai/gpt-5.6-sol": "amazon-bedrock"},
+                provider_keys={},
+                provider_auth={"amazon-bedrock": sigv4},
+            )
+            binding = await session.get(
+                ModelRouterProviderCredentialBinding,
+                (router.id, "amazon-bedrock"),
+            )
+            assert binding is not None
+            binding.credential_id = other_credential.id
+            await session.commit()
+
+            with pytest.raises(ValueError, match="is unavailable"):
+                await router_service.resolve_router_for_organization(
+                    session,
+                    router_id=router.id,
+                    organization_id=first_organization_id,
                 )
     finally:
         await engine.dispose()

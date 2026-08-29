@@ -671,6 +671,72 @@ class ModelRouter(Base):
         order_by="ModelRouterEnabledModel.row_index",
         passive_deletes=True,
     )
+    provider_credential_bindings: Mapped[
+        list["ModelRouterProviderCredentialBinding"]
+    ] = relationship(
+        back_populates="router",
+        cascade="all, delete-orphan",
+        foreign_keys="ModelRouterProviderCredentialBinding.router_id",
+        order_by="ModelRouterProviderCredentialBinding.provider",
+        passive_deletes=True,
+    )
+
+
+class ModelRouterProviderCredentialBinding(Base):
+    """One managed or organization-credential binding for a router provider."""
+
+    __tablename__ = "model_router_provider_credential_bindings"
+    __table_args__ = (
+        CheckConstraint(
+            "(source = 'managed' AND credential_id IS NULL) OR "
+            "(source = 'credential' AND credential_id IS NOT NULL)",
+            name="ck_model_router_provider_credentials_source_reference",
+        ),
+        CheckConstraint(
+            "source in ('managed', 'credential')",
+            name="ck_model_router_provider_credentials_source_values",
+        ),
+        Index(
+            "ix_model_router_provider_credentials_credential_id",
+            "credential_id",
+        ),
+    )
+
+    router_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "model_routers.id",
+            name="fk_model_router_provider_credentials_router_id_model_routers",
+            ondelete="CASCADE",
+        ),
+        primary_key=True,
+    )
+    provider: Mapped[str] = mapped_column(Text, primary_key=True)
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    credential_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "organization_credentials.id",
+            name="fk_router_provider_credentials_credential_id",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    router: Mapped[ModelRouter] = relationship(
+        back_populates="provider_credential_bindings",
+        foreign_keys=[router_id],
+    )
 
 
 class ModelRouterEnabledModel(Base):
@@ -1049,6 +1115,15 @@ class OrganizationCredential(Base):
             "owner_user_id",
             "updated_at",
         ),
+        Index(
+            "ix_organization_credentials_organization_provider",
+            "organization_id",
+            "provider",
+        ),
+        UniqueConstraint(
+            "migration_key",
+            name="uq_organization_credentials_migration_key",
+        ),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -1078,6 +1153,22 @@ class OrganizationCredential(Base):
         server_default="organization",
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
+    label: Mapped[str | None] = mapped_column(Text, nullable=True)
+    provider: Mapped[str | None] = mapped_column(Text, nullable=True)
+    auth_scheme: Mapped[str | None] = mapped_column(Text, nullable=True)
+    safe_metadata: Mapped[dict[str, Any]] = mapped_column(
+        JSON_TYPE,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    payload_version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+        server_default=text("1"),
+    )
+    migration_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     credential_kind: Mapped[str] = mapped_column(
         Text,
         nullable=False,

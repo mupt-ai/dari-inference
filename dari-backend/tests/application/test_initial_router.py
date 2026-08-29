@@ -7,8 +7,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
 from agent_host.application import OrganizationService
+from agent_host.contracts import ResolvedOrganizationCredential
 from agent_host.application.routing import ModelRouterService
-from agent_host.application.credentials import StoredOrganizationCredential
 from agent_host.application.routing_model_catalog import initial_router_configuration
 from agent_host.contracts import (
     BootstrapUserRequest,
@@ -36,8 +36,8 @@ class FakeUserOAuthResolver:
         self,
         user_id: str,
         provider: SubscriptionOAuthProvider,
-    ) -> StoredOrganizationCredential:
-        return StoredOrganizationCredential(
+    ) -> ResolvedOrganizationCredential:
+        return ResolvedOrganizationCredential(
             name="OPENAI_CODEX_OAUTH_TOKEN",
             value=f"oauth-access-token-{user_id}",
             credential_scope="user",
@@ -47,7 +47,7 @@ class FakeUserOAuthResolver:
 
     async def resolve_by_id(
         self, organization_id: str, credential_id: str
-    ) -> StoredOrganizationCredential:
+    ) -> ResolvedOrganizationCredential:
         raise AssertionError(f"unexpected resolve_by_id call for {credential_id}")
 
 
