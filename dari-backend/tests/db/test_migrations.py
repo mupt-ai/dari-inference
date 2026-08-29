@@ -33,6 +33,44 @@ def render_upgrade_sql() -> str:
     return render_migration_sql("upgrade", "head", "--sql")
 
 
+def test_provider_credential_cleanup_replaces_diagnostics_view_around_column_drop() -> None:
+    upgrade_sql = render_migration_sql(
+        "upgrade",
+        "2a3122419286:90d5d5991023",
+        "--sql",
+    )
+    downgrade_sql = render_migration_sql(
+        "downgrade",
+        "90d5d5991023:2a3122419286",
+        "--sql",
+    )
+
+    managed_backfill = (
+        "INSERT INTO public.model_router_provider_credential_bindings"
+    )
+    guard = "Active router provider credentials have not been fully migrated"
+    drop_view = "DROP VIEW IF EXISTS diagnostics.model_routers"
+    drop_column = "DROP COLUMN provider_keys_kms_key_name"
+    create_view = "CREATE VIEW diagnostics.model_routers"
+    grant_view = "GRANT SELECT ON diagnostics.model_routers"
+    assert upgrade_sql.index(managed_backfill) < upgrade_sql.index(guard)
+    assert "binding.provider = enabled.provider" in upgrade_sql
+    assert "router.provider_keys_ciphertext IS NULL" in upgrade_sql
+    assert upgrade_sql.index(guard) < upgrade_sql.index(drop_view)
+    assert upgrade_sql.index(drop_view) < upgrade_sql.index(create_view)
+    assert upgrade_sql.index(create_view) < upgrade_sql.index(drop_column)
+    assert upgrade_sql.index(create_view) < upgrade_sql.index(grant_view)
+    assert "provider_keys_kms_key_name" not in upgrade_sql[
+        upgrade_sql.index(create_view) : upgrade_sql.index(grant_view)
+    ]
+
+    add_column = "ADD COLUMN provider_keys_kms_key_name"
+    assert downgrade_sql.index(add_column) < downgrade_sql.index(drop_view)
+    assert "provider_keys_kms_key_name" in downgrade_sql[
+        downgrade_sql.index(create_view) : downgrade_sql.index(grant_view)
+    ]
+
+
 def test_skill_evidence_downgrade_converts_populated_rows_before_constraint() -> None:
     sql = render_migration_sql(
         "downgrade",
