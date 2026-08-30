@@ -213,6 +213,67 @@ test("Claude Code replay matches text returned by a Responses provider", () => {
   expect(replayChain[firstChain.length]).toBe(extension[0]);
 });
 
+test("Anthropic reply extension matches adjacent text blocks echoed in one assistant message", () => {
+  const initial = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    messages: [{ role: "user", content: "First turn." }],
+  });
+  const output = interactionOutput([
+    {
+      type: "message",
+      role: "assistant",
+      content: [{ type: "text", text: "First block." }],
+      contentShape: "parts",
+      source: CLAUDE,
+    },
+    {
+      type: "message",
+      role: "assistant",
+      content: [{ type: "text", text: "Second block." }],
+      contentShape: "parts",
+      source: CLAUDE,
+    },
+  ]);
+  const initialChain = interactionPrefixChain("rtr_1", initial, CLAUDE);
+  const extension = extendInteractionChain(
+    initialChain.at(-1) ?? "",
+    output,
+    CLAUDE,
+    { includeItemIds: false, sourceProtocol: "anthropic_messages" },
+  );
+  const initialLooseChain = interactionLooseChain("rtr_1", initial);
+  const looseExtension = extendInteractionLooseChain(
+    initialLooseChain.at(-1) ?? "",
+    output,
+    "anthropic_messages",
+  );
+  const next = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    messages: [
+      { role: "user", content: "First turn." },
+      {
+        role: "assistant",
+        content: [
+          { type: "text", text: "First block." },
+          { type: "text", text: "Second block." },
+        ],
+      },
+      { role: "user", content: "Second turn." },
+    ],
+  });
+  const nextChain = interactionPrefixChain("rtr_1", next, CLAUDE);
+  const nextLooseChain = interactionLooseChain("rtr_1", next);
+  const lookup = interactionPrefixLookupHashes("rtr_1", next);
+
+  expect(extension).toHaveLength(1);
+  expect(nextChain[initialChain.length]).toBe(extension[0]);
+  expect(nextLooseChain[initialLooseChain.length]).toBe(looseExtension[0]);
+  expect(lookup).toContain(extension[0]);
+  expect(lookup).toContain(looseExtension[0]);
+});
+
 test("Chat reasoning output extension matches the next client-carried turn", () => {
   const initial = chatCompletionsToInteraction({
     model: "dari/routing",

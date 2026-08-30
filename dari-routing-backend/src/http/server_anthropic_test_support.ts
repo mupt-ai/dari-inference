@@ -11,6 +11,7 @@ export const CLAUDE_CODE_CLIENT_HEADERS = {
 
 export function routeToClaude(
   resolveBodyCheck?: (body: Record<string, unknown>) => void,
+  prefixHits: Record<string, unknown>[] = [],
 ): void {
   testState.selectorResponse = {
     stopReason: "stop",
@@ -39,6 +40,7 @@ export function routeToClaude(
         ),
       },
       evals: [],
+      prefix_hits: prefixHits,
     },
   });
 }

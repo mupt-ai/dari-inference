@@ -191,6 +191,67 @@ test("Anthropic Messages endpoint routes images and returns client-carried think
   });
 });
 
+test("Anthropic Messages reuses the previous decision after a multi-block text reply", async () => {
+  routeToClaude();
+  testState.completionResponseOverride = {
+    responseId: "provider_message",
+    timestamp: 1_700_000_000_000,
+    stopReason: "stop",
+    usage: { input: 10, output: 4, totalTokens: 14 },
+    content: [
+      { type: "text", text: "First block." },
+      { type: "text", text: "Second block." },
+    ],
+  };
+  const firstRequest = {
+    model: "dari/routing",
+    max_tokens: 4096,
+    messages: [{ role: "user", content: "First turn." }],
+  };
+  const first = await postAnthropic(firstRequest);
+  const firstBody = await first.json();
+  await Bun.sleep(0);
+  const stored = testState.prefixStatePayloads.at(-1)?.prefix_entry as
+    | Record<string, unknown>
+    | undefined;
+  expect(stored).toBeDefined();
+  const {
+    prefix_hash: hash,
+    loose_prefix_hash: looseHash,
+    ...storedFields
+  } = stored!;
+
+  testState.selectorRequests = [];
+  routeToClaude(undefined, [{
+    ...storedFields,
+    hash,
+    loose_hash: looseHash,
+    updated_at: new Date().toISOString(),
+  }]);
+  const second = await postAnthropic({
+    ...firstRequest,
+    messages: [
+      ...firstRequest.messages,
+      { role: "assistant", content: firstBody.content },
+      { role: "user", content: "Second turn." },
+    ],
+  });
+
+  expect(second.status).toBe(200);
+  expect(testState.selectorRequests).toEqual([]);
+  expect(testState.providerCalls.at(-1)?.model).toBe(
+    "anthropic/claude-sonnet-4-6",
+  );
+  await Bun.sleep(0);
+  expect(testState.ingestPayloads.at(-1)?.decision_details).toMatchObject({
+    routing_lease: {
+      lease_turns: 10,
+      completed_turns: 1,
+      turn_in_lease: 2,
+    },
+  });
+});
+
 test("Anthropic Messages endpoint accepts the legacy Claude Code beta marker without a session", async () => {
   routeToClaude((body) => {
     expect(body.client_harness).toBe("claude_code");

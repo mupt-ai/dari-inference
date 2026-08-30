@@ -2,8 +2,10 @@ import { createHash } from "node:crypto";
 
 import { stableStringify } from "@mupt-ai/dari-router/policy-engine";
 
-import { assistantMessagePayload } from "../protocol/output/chat_completions";
+import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
 import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
+import { anthropicContent } from "../protocol/output/anthropic_messages_output";
+import { assistantMessagePayload } from "../protocol/output/chat_completions";
 import { compatibleProviderContinuation } from "../interaction/provider_continuation_state";
 import type {
   InteractionItem,
@@ -194,13 +196,7 @@ export function extendInteractionChain(
 ): string[] {
   let hash = lastHash;
   const extension: string[] = [];
-  const steps = policy.sourceProtocol === "openai_chat"
-    ? fingerprintChatEchoSteps(output, target)
-    : fingerprintSteps(output.items, target, target.api, {
-        includeItemIds: policy.includeItemIds,
-        includePhase: policy.sourceProtocol === "openai_responses",
-        canonicalizeFunctionArguments: true,
-      });
+  const steps = fingerprintClientEchoSteps(output, target, policy);
   for (const step of steps) {
     if (step.actor === "system" || step.actor === "developer") continue;
     hash = extendFingerprintHash(hash, step);
@@ -209,24 +205,45 @@ export function extendInteractionChain(
   return extension;
 }
 
-// A Chat client continues the conversation by echoing the assistant message it
-// received, and the next request's chain is fingerprinted from the parsed
-// echo. Round-trip the output through the exact wire payload and input parser
-// so the stored extension equals that future fingerprint by construction —
-// reasoning items regroup, envelope decoding, and composite tool-call ids
-// included.
-function fingerprintChatEchoSteps(
+function fingerprintClientEchoSteps(
   output: InteractionOutput,
   target: ProviderIdentity,
+  policy: {
+    includeItemIds: boolean;
+    sourceProtocol: InteractionRequest["sourceProtocol"];
+  },
 ): InteractionFingerprintStep[] {
-  return fingerprintChatInputSteps(chatEchoItems(output), target, target.api);
+  const items = clientEchoItems(output, policy.sourceProtocol);
+  if (policy.sourceProtocol === "openai_chat") {
+    return fingerprintChatInputSteps(items, target, target.api);
+  }
+  return fingerprintSteps(items, target, target.api, {
+    includeItemIds: policy.includeItemIds,
+    includePhase: policy.sourceProtocol === "openai_responses",
+    canonicalizeFunctionArguments: true,
+  });
 }
 
-function chatEchoItems(output: InteractionOutput): InteractionItem[] {
-  return internalChatCompletionsToInteraction({
-    model: "dari/routing",
-    messages: [assistantMessagePayload(output)],
-  }).items;
+// Prefix extensions must match the assistant output as the next client request
+// will carry it, not necessarily the provider's canonical output items.
+function clientEchoItems(
+  output: InteractionOutput,
+  sourceProtocol: InteractionRequest["sourceProtocol"],
+): InteractionItem[] {
+  if (sourceProtocol === "openai_chat") {
+    return internalChatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [assistantMessagePayload(output)],
+    }).items;
+  }
+  if (sourceProtocol === "anthropic_messages") {
+    return anthropicMessagesToInteraction({
+      model: "dari/routing",
+      max_tokens: 1,
+      messages: [{ role: "assistant", content: anthropicContent(output) }],
+    }).items;
+  }
+  return output.items;
 }
 
 // Loose-tier extension for the reply, mirroring interactionLooseChain's
@@ -239,7 +256,7 @@ export function extendInteractionLooseChain(
 ): string[] {
   let hash = lastHash;
   const extension: string[] = [];
-  const items = sourceProtocol === "openai_chat" ? chatEchoItems(output) : output.items;
+  const items = clientEchoItems(output, sourceProtocol);
   for (const step of looseFingerprintSteps(sourceProtocol, items)) {
     if (step.actor === "system" || step.actor === "developer") continue;
     hash = extendFingerprintHash(hash, step);
