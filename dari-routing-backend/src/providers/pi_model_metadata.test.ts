@@ -366,6 +366,48 @@ test("model metadata lookup uses Pi registry levels and local overrides", async 
   expect(clampThinkingLevel(terraPiModel, "max")).toBe("max");
 });
 
+test("builds Fireworks GLM 5.3 from resolved catalog metadata", () => {
+  const config: ResolvedRouterModelConfig = {
+    provider: "fireworks",
+    native_model_id: "accounts/fireworks/models/glm-5p3",
+    api: "openai-completions",
+    base_url: "https://api.fireworks.ai/inference/v1",
+    context_window: 1_048_576,
+    max_output_tokens: 131_072,
+    supported_thinking_levels: ["low", "high", "max"],
+    default_thinking_level: "max",
+    supports_managed_key: true,
+    cost: { input: 1.4, output: 4.4, cached_input: 0.26, cache_write: 0 },
+  };
+
+  const model = buildModel(piFixture, "zai-org/GLM-5.3", null, config);
+
+  expect(model).toMatchObject({
+    id: "accounts/fireworks/models/glm-5p3",
+    provider: "fireworks",
+    api: "openai-completions",
+    baseUrl: "https://api.fireworks.ai/inference/v1",
+    input: ["text"],
+    reasoning: true,
+    contextWindow: 1_048_576,
+    maxTokens: 131_072,
+    defaultThinkingLevel: "max",
+    supportedThinkingLevels: ["low", "high", "max"],
+    cost: { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 },
+    compat: {
+      sendSessionAffinityHeaders: true,
+      supportsDeveloperRole: false,
+    },
+  });
+  expect(model.thinkingLevelMap).toMatchObject({
+    off: null,
+    minimal: null,
+    medium: null,
+    xhigh: null,
+    max: "max",
+  });
+});
+
 test("Fireworks GLM pricing and config metadata are available to routing", async () => {
   const config: ResolvedRouterModelConfig = {
     provider: "fireworks",

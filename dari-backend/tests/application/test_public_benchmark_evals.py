@@ -1525,6 +1525,113 @@ def test_artificial_analysis_emits_one_score_per_reasoning_level() -> None:
         (
             AA_INTELLIGENCE_INDEX_EVAL_ID,
             INTELLIGENCE_INDEX_SPEC,
+            59.5134408119521,
+            59.5134408119521,
+        ),
+        (AA_CRITPT_EVAL_ID, CRITPT_SPEC, 0.191428571428571, 19.1428571428571),
+        (AA_GDPVAL_EVAL_ID, GDPVAL_SPEC, 1758.29, 1758.29),
+        (AA_HLE_EVAL_ID, HLE_SPEC, 0.422613531047266, 42.2613531047266),
+        (
+            AA_LONG_CONTEXT_REASONING_EVAL_ID,
+            LONG_CONTEXT_REASONING_SPEC,
+            0.763333333333333,
+            76.3333333333333,
+        ),
+        (AA_OMNISCIENCE_EVAL_ID, OMNISCIENCE_SPEC, 0.3385, 0.3385),
+        (AA_SCICODE_EVAL_ID, SCICODE_SPEC, 0.564814814814815, 56.4814814814815),
+    ),
+)
+def test_artificial_analysis_extracts_exact_glm_5_3_scores(
+    eval_id: str,
+    spec: ArtificialAnalysisBenchmarkSpec,
+    raw_score: float,
+    expected_score: float,
+) -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="artificial_analysis",
+        eval_id=eval_id,
+    )
+    upstream_score: object = raw_score
+    if spec is GDPVAL_SPEC:
+        upstream_score = [
+            {"@type": "PropertyValue", "name": "mid", "value": raw_score}
+        ]
+    source_text = _aa_source_text(
+        [],
+        json_ld_field=spec.json_ld_field,
+        json_ld_rows=[
+            {
+                "label": "GLM-5.3 (max)",
+                spec.json_ld_field: upstream_score,
+                "detailsUrl": "/models/glm-5-3",
+            }
+        ],
+    )
+
+    extraction = extract_artificial_analysis_results(source_text, spec, aliases)
+    glm_results = [
+        result
+        for result in extraction.results
+        if result.model_id == "zai-org/GLM-5.3"
+    ]
+
+    assert len(glm_results) == 1
+    assert glm_results[0].score == pytest.approx(expected_score)
+    assert glm_results[0].thinking_level == "max"
+    assert glm_results[0].row_name == "GLM-5.3 (max)"
+
+
+@pytest.mark.parametrize(
+    ("eval_id", "score", "updated"),
+    (
+        (VALS_GPQA_EVAL_ID, 88.132, "2026-08-26"),
+        (VALS_LEGAL_BENCH_EVAL_ID, 84.837, "2026-08-19"),
+        (VALS_LIVE_CODE_BENCH_EVAL_ID, 80.535, "2026-08-19"),
+        (VALS_MMLU_PRO_EVAL_ID, 86.77, "2026-08-19"),
+        (VALS_SWE_BENCH_VERIFIED_EVAL_ID, 95.4, "2026-08-26"),
+        (VALS_TERMINAL_BENCH_2_1_EVAL_ID, 71.536, "2026-08-26"),
+    ),
+)
+def test_vals_ai_extracts_exact_glm_5_3_scores(
+    eval_id: str, score: float, updated: str
+) -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="vals_ai",
+        eval_id=eval_id,
+    )
+    extraction = extract_vals_ai_results(
+        _vals_source_text(
+            {
+                "zai/glm-5.3": {
+                    "accuracy": score,
+                    "reasoning_effort": "max",
+                }
+            },
+            updated=updated,
+        ),
+        aliases,
+    )
+    glm_results = [
+        result
+        for result in extraction.results
+        if result.model_id == "zai-org/GLM-5.3"
+    ]
+
+    assert len(glm_results) == 1
+    assert glm_results[0].score == score
+    assert glm_results[0].thinking_level == "max"
+    assert glm_results[0].row_name == "zai/glm-5.3"
+    assert glm_results[0].date == updated
+
+
+@pytest.mark.parametrize(
+    ("eval_id", "spec", "raw_score", "expected_score"),
+    (
+        (
+            AA_INTELLIGENCE_INDEX_EVAL_ID,
+            INTELLIGENCE_INDEX_SPEC,
             57.4592004791323,
             57.4592004791323,
         ),

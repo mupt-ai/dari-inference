@@ -27,6 +27,7 @@ def test_default_router_model_catalog_has_context_windows() -> None:
         "deepseek-ai/DeepSeek-V4-Pro-0813": 1_048_576,
         "deepseek-ai/DeepSeek-V4-Flash-0731": 1_000_000,
         "zai-org/GLM-5.2": 1_048_575,
+        "zai-org/GLM-5.3": 1_048_576,
         "zai-org/GLM-5.3-Flash": 1_048_576,
         "moonshotai/Kimi-K3": 1_048_576,
         "xai/grok-4.6": 500_000,
@@ -53,6 +54,30 @@ def test_default_router_model_catalog_has_context_windows() -> None:
     assert kimi_k3.cost.output == 15.0
     assert kimi_k3.cost.cached_input == 0.3
     assert kimi_k3.cost.cache_write == 0.0
+
+    glm = next(entry for entry in entries if entry.id == "zai-org/GLM-5.3")
+    assert glm.provider == "fireworks"
+    assert glm.native_model_id == "accounts/fireworks/models/glm-5p3"
+    assert glm.max_output_tokens == 131_072
+    assert glm.supported_thinking_levels == ("low", "high", "max")
+    assert glm.default_thinking_level == "max"
+    assert glm.thinking_level_aliases == {
+        "off": "low",
+        "minimal": "low",
+        "medium": "high",
+        "xhigh": "max",
+    }
+    assert glm.average_output_tokens == {
+        "low": 59,
+        "high": 81,
+        "max": 441,
+    }
+    assert glm.supports_managed_key is True
+    assert glm.cost is not None
+    assert glm.cost.input == 1.4
+    assert glm.cost.output == 4.4
+    assert glm.cost.cached_input == 0.26
+    assert glm.cost.cache_write == 0.0
 
     glm_flash = next(
         entry for entry in entries if entry.id == "zai-org/GLM-5.3-Flash"

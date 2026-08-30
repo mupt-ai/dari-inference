@@ -50,6 +50,9 @@
       "low": "kimi-k3-low",
       "max": "kimi-k3"
     },
+    "zai-org/GLM-5.3": {
+      "max": "glm-5-3"
+    },
     "zai-org/GLM-5.3-Flash": {
       "max": "glm-5-3-flash"
     },

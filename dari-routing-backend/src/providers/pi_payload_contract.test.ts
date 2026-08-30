@@ -152,6 +152,20 @@ const cases: PayloadCase[] = [
     expected: { reasoning_effort: level === "off" ? "none" : level },
   })),
   ...(["low", "high", "max"] as const).map((level) => ({
+    model: "zai-org/GLM-5.3",
+    config: modelConfig(
+      "fireworks",
+      "accounts/fireworks/models/glm-5p3",
+      "openai-completions",
+      1_048_576,
+      ["low", "high", "max"],
+      "max",
+      131_072,
+    ),
+    level,
+    expected: { reasoning_effort: level },
+  })),
+  ...(["low", "high", "max"] as const).map((level) => ({
     model: "zai-org/GLM-5.3-Flash",
     config: modelConfig(
       "openrouter",
@@ -241,6 +255,9 @@ const defaultExpectations: Record<
     expected: { reasoning_effort: "high" },
   },
   "zai-org/GLM-5.2": {
+    expected: { reasoning_effort: "max" },
+  },
+  "zai-org/GLM-5.3": {
     expected: { reasoning_effort: "max" },
   },
   "zai-org/GLM-5.3-Flash": {
