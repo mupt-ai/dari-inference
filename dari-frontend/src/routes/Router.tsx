@@ -5,6 +5,7 @@ import {
   ArrowRight,
   BookOpen,
   Copy,
+  GitBranch,
   Plus,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -25,13 +26,7 @@ import {
   type RouterSection,
 } from "@/components/RouterSectionTabs";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import {
   createRouter,
   listPublishedRouterTemplates,
@@ -427,14 +422,22 @@ function RouterTemplateCardHeader({
   description: string;
 }) {
   return (
-    <CardHeader className="relative z-10 min-w-0 space-y-2 p-4 pb-3">
-      <CardTitle data-card-title className="truncate">
-        {item.name}
-      </CardTitle>
-      <CardDescription className="line-clamp-2 text-xs">
-        {description}
-      </CardDescription>
-    </CardHeader>
+    <header className="flex min-w-0 items-start gap-3 px-4 pb-2 pt-4">
+      <span className="mt-px grid h-10 w-10 shrink-0 place-items-center border border-brand/40 bg-brand/10 text-brand">
+        <GitBranch className="h-4 w-4" aria-hidden />
+      </span>
+      <div className="min-w-0 flex-1">
+        <h2
+          data-card-title
+          className="truncate text-sm font-medium transition-colors"
+        >
+          {item.name}
+        </h2>
+        <p className="mt-1 min-h-10 line-clamp-2 text-xs leading-5 text-muted-foreground">
+          {description}
+        </p>
+      </div>
+    </header>
   );
 }
 
@@ -446,37 +449,42 @@ function RouterTemplateCardMetadata({
   providers: string[];
 }) {
   const summaryItems = [
-    `${item.enabled_models.length} ${item.enabled_models.length === 1 ? "Model" : "Models"}`,
-    `${item.eval_ids.length} ${item.eval_ids.length === 1 ? "Eval" : "Evals"}`,
-    routerStrategyLabel(item.routing_strategy),
+    { label: "Models", value: String(item.enabled_models.length) },
+    { label: "Evals", value: String(item.eval_ids.length) },
+    { label: "Strategy", value: routerStrategyLabel(item.routing_strategy) },
   ];
 
   return (
-    <div className="text-xs text-muted-foreground">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        {summaryItems.map((value, index) => (
-          <span key={value} className="flex items-center gap-2 text-foreground">
-            {index > 0 ? (
-              <span aria-hidden className="text-border">
-                ·
-              </span>
-            ) : null}
-            {value}
-          </span>
+    <div className="border-y border-border px-4 py-3 text-xs">
+      <dl className="grid grid-cols-[minmax(0,0.7fr)_minmax(0,0.7fr)_minmax(0,1.6fr)] gap-4">
+        {summaryItems.map(({ label, value }) => (
+          <div key={label} className="min-w-0">
+            <dt className="text-[8px] uppercase tracking-widest text-muted-foreground">
+              {label}
+            </dt>
+            <dd className="mt-1 truncate text-[11px] text-foreground">
+              {value}
+            </dd>
+          </div>
         ))}
-      </div>
-      <div className="mt-2 flex min-w-0 items-start gap-2">
-        <span className="shrink-0 uppercase tracking-widest">Providers</span>
-        <span className="min-w-0 text-foreground">
-          {providers.length > 0
-            ? providers
-                .map(
-                  (provider) =>
-                    `${providerLabel(provider)} · ${providerKeySourceLabel(item.provider_key_sources[provider])}`,
-                )
-                .join(" / ")
-            : "None"}
-        </span>
+      </dl>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        {providers.length > 0 ? (
+          providers.map((provider) => (
+            <span
+              key={provider}
+              className="border border-border bg-background px-2 py-1 text-[9px] text-muted-foreground"
+            >
+              <span className="text-foreground">{providerLabel(provider)}</span>
+              {" / "}
+              {providerKeySourceLabel(item.provider_key_sources[provider])}
+            </span>
+          ))
+        ) : (
+          <span className="text-[9px] uppercase tracking-widest text-muted-foreground">
+            No Providers
+          </span>
+        )}
       </div>
     </div>
   );
@@ -714,15 +722,15 @@ function RouterTemplateActions({
   onCopyAndCustomize: () => void;
 }) {
   return (
-    <div className="mt-auto flex flex-wrap gap-2 pt-3">
+    <footer className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
       <Button
         type="button"
         size="sm"
         disabled={disabled}
         onClick={onUseTemplate}
       >
-        <Plus className="mr-1 h-4 w-4" />
         {creating ? "Creating…" : "Use Template"}
+        {!creating ? <ArrowRight className="ml-1.5 h-3.5 w-3.5" /> : null}
       </Button>
       <Button
         type="button"
@@ -734,7 +742,7 @@ function RouterTemplateActions({
         <Copy className="mr-1 h-4 w-4" />
         Copy &amp; Customize
       </Button>
-    </div>
+    </footer>
   );
 }
 
@@ -755,17 +763,15 @@ function RouterCard(props: RouterCardProps) {
   const description = props.item.description ?? "A Dari router starting point.";
 
   return (
-    <Card className="group relative flex h-full flex-col transition-colors hover:border-brand-dark hover:[&_[data-card-title]]:text-brand-dark">
+    <Card className="group overflow-hidden transition-colors hover:border-brand-dark hover:[&_[data-card-title]]:text-brand-dark">
       <RouterTemplateCardHeader item={props.item} description={description} />
-      <CardContent className="relative z-10 flex flex-1 flex-col px-4 pb-4 pt-0">
-        <RouterTemplateCardMetadata item={props.item} providers={providers} />
-        <RouterTemplateActions
-          disabled={props.actionsDisabled}
-          creating={props.creating}
-          onUseTemplate={props.onUseTemplate}
-          onCopyAndCustomize={props.onCopyAndCustomize}
-        />
-      </CardContent>
+      <RouterTemplateCardMetadata item={props.item} providers={providers} />
+      <RouterTemplateActions
+        disabled={props.actionsDisabled}
+        creating={props.creating}
+        onUseTemplate={props.onUseTemplate}
+        onCopyAndCustomize={props.onCopyAndCustomize}
+      />
     </Card>
   );
 }
@@ -835,7 +841,7 @@ function PublishedTemplates({
   return (
     <section aria-label="Router Templates">
       {searchControl}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
         {visibleTemplates.map((template) => (
           <RouterCard
             key={template.id}
