@@ -502,6 +502,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         primary_retries=2,
         model_fallback_enabled=False,
         fallback_requires_different_provider=False,
+        eval_score_imputation=False,
         routing_strategy="slm",
         model_prices={"openai/gpt-5.6-sol": RouterModelCost(input=0.4, output=1.6)},
         model_configs={

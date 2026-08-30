@@ -128,7 +128,7 @@ export default function RouterNew() {
       setSpeculativeRouting(true);
       setPersonalOAuthEnabled(true);
       setPersonalOAuthFallbackEnabled(true);
-      setEvalScoreImputation(false);
+      setEvalScoreImputation(true);
       setImageCapabilityFiltering(true);
       setEvalIds([]);
       setStrategy("slm");

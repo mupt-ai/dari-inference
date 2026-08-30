@@ -99,7 +99,7 @@ class RouterTemplateService:
         fallback_requires_different_provider: bool = True,
         personal_oauth_enabled: bool = True,
         personal_oauth_fallback_enabled: bool = True,
-        eval_score_imputation: bool = False,
+        eval_score_imputation: bool = True,
     ) -> RouterTemplateSummary:
         config = await normalize_router_template_configuration(
             session,
@@ -153,7 +153,7 @@ class RouterTemplateService:
         fallback_requires_different_provider: bool = True,
         personal_oauth_enabled: bool = True,
         personal_oauth_fallback_enabled: bool = True,
-        eval_score_imputation: bool = False,
+        eval_score_imputation: bool = True,
     ) -> RouterTemplateSummary:
         record = await self._get(session, template_id)
         config = await normalize_router_template_configuration(

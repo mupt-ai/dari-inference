@@ -60,7 +60,7 @@ def test_default_router_model_catalog_has_context_windows() -> None:
     assert glm.native_model_id == "accounts/fireworks/models/glm-5p3"
     assert glm.max_output_tokens == 131_072
     assert glm.supported_thinking_levels == ("low", "high", "max")
-    assert glm.default_thinking_level == "max"
+    assert glm.default_thinking_level == "high"
     assert glm.thinking_level_aliases == {
         "off": "low",
         "minimal": "low",
@@ -86,7 +86,7 @@ def test_default_router_model_catalog_has_context_windows() -> None:
     assert glm_flash.native_model_id == "accounts/fireworks/models/glm-5p3-flash"
     assert glm_flash.max_output_tokens is None
     assert glm_flash.supported_thinking_levels == ("low", "high", "max")
-    assert glm_flash.default_thinking_level == "max"
+    assert glm_flash.default_thinking_level == "high"
     assert glm_flash.thinking_level_aliases == {
         "off": "low",
         "minimal": "low",
@@ -167,14 +167,14 @@ def test_initial_router_configuration_uses_the_slm_policy_candidate_family() -> 
         "evl_public_aa_scicode",
     )
     assert config.enabled_models == (
-        "openai/gpt-5.6-luna",
         "openai/gpt-5.6-sol",
-        "zai-org/GLM-5.2",
+        "zai-org/GLM-5.3-Flash",
+        "zai-org/GLM-5.3",
     )
     assert config.model_thinking_levels == {
-        "openai/gpt-5.6-luna": ("medium",),
         "openai/gpt-5.6-sol": ("medium", "xhigh"),
-        "zai-org/GLM-5.2": ("high",),
+        "zai-org/GLM-5.3-Flash": ("high",),
+        "zai-org/GLM-5.3": ("high",),
     }
     assert config.speculative_routing is True
     assert config.primary_retries == 3

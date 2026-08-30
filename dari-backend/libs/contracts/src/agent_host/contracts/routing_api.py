@@ -249,7 +249,7 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     fallback_requires_different_provider: bool = True
     personal_oauth_enabled: bool = True
     personal_oauth_fallback_enabled: bool = True
-    eval_score_imputation: bool = False
+    eval_score_imputation: bool = True
     image_capability_filtering: bool = True
     lease_context_enabled: bool = True
 
@@ -682,7 +682,7 @@ class ResolveRouterResponseBody(BaseModel):
     model_fallback_enabled: bool = True
     fallback_requires_different_provider: bool = True
     evals: list[ResolveRouterEvalBody]
-    eval_score_imputation: bool = False
+    eval_score_imputation: bool = True
     image_capability_filtering: bool = True
     # The routing library treats an ABSENT key as enabled (training-side frozen
     # resolves predate it); managed resolves always send the explicit value.

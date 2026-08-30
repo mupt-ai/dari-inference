@@ -167,7 +167,7 @@ class ModelRouterSummary:
     fallback_requires_different_provider: bool = True
     personal_oauth_enabled: bool = True
     personal_oauth_fallback_enabled: bool = True
-    eval_score_imputation: bool = False
+    eval_score_imputation: bool = True
     image_capability_filtering: bool = True
     lease_context_enabled: bool = True
 
@@ -188,7 +188,7 @@ async def normalize_router_template_configuration(
     fallback_requires_different_provider: bool = True,
     personal_oauth_enabled: bool = True,
     personal_oauth_fallback_enabled: bool = True,
-    eval_score_imputation: bool = False,
+    eval_score_imputation: bool = True,
 ) -> RouterTemplateStoredConfigBody:
     """Validate a credential-free router template against global resources."""
     normalized_models = _normalize_models(
@@ -342,7 +342,7 @@ class ResolvedModelRouter:
     primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT
     model_fallback_enabled: bool = True
     fallback_requires_different_provider: bool = True
-    eval_score_imputation: bool = False
+    eval_score_imputation: bool = True
     image_capability_filtering: bool = True
     lease_context_enabled: bool = True
 
@@ -711,7 +711,7 @@ class ModelRouterService:
         fallback_requires_different_provider: bool | None = None,
         personal_oauth_enabled: bool | None = None,
         personal_oauth_fallback_enabled: bool | None = None,
-        eval_score_imputation: bool | None = None,
+        eval_score_imputation: bool | None = True,
         image_capability_filtering: bool | None = None,
         lease_context_enabled: bool | None = None,
     ) -> ModelRouterSummary:
@@ -816,7 +816,7 @@ class ModelRouterService:
                 else personal_oauth_fallback_enabled
             ),
             eval_score_imputation=(
-                False if eval_score_imputation is None else eval_score_imputation
+                True if eval_score_imputation is None else eval_score_imputation
             ),
             image_capability_filtering=(
                 True
