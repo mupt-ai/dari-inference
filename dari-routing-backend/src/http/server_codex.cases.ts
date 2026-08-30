@@ -12,6 +12,13 @@ import {
   testState,
 } from "./server_test_fixture";
 
+const CODEX_HEADERS = {
+  "thread-id": "019f930c-ba2d-7882-8dda-db915556b698",
+  "x-codex-turn-metadata": JSON.stringify({
+    thread_id: "019f930c-ba2d-7882-8dda-db915556b698",
+  }),
+};
+
 test("codex models endpoint authenticates and returns conservative model metadata", async () => {
   testState.modelMetadataById["openai/gpt-5.5"] = {
     model: { id: "gpt-5.5", provider: "openai", api: "openai-responses", reasoning: true, input: ["text", "image"] },
@@ -141,6 +148,84 @@ test("codex responses websocket probe returns 426 fallback", async () => {
   expect(response.headers.get("cache-control")).toBe("no-store");
   const body = await response.json();
   expect(body.error.code).toBe("unsupported_transport");
+});
+
+test("codex responses let the router choose reasoning despite Codex's global effort", async () => {
+  const model = "openai/gpt-codex-medium";
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [{
+      type: "text",
+      text: JSON.stringify({
+        selected_model: model,
+        reasoning_effort: "medium",
+        reason: "only enabled pair",
+      }),
+    }],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      evals: [],
+      enabled_models: [model],
+      model_thinking_levels: { [model]: ["medium"] },
+      model_configs: {
+        [model]: {
+          provider: "openai",
+          native_model_id: "gpt-codex-medium",
+          api: "openai-responses",
+          context_window: 128_000,
+          supported_thinking_levels: ["medium"],
+          default_thinking_level: "medium",
+          cost: { input: 1, output: 2 },
+        },
+      },
+    },
+  });
+
+  const ordinaryResponse = await postResponses({
+    model: "dari/routing",
+    input: "hello",
+    reasoning: { effort: "high" },
+  });
+  expect(ordinaryResponse.status).toBe(400);
+  expect(await ordinaryResponse.json()).toMatchObject({
+    error: { code: "unsupported_reasoning_effort" },
+  });
+
+  const codexResponse = await postResponses({
+    model: "dari/routing",
+    input: "hello",
+    reasoning: { effort: "high" },
+  }, CODEX_HEADERS);
+
+  expect(codexResponse.status).toBe(200);
+  expect(await codexResponse.json()).toMatchObject({
+    dari_routing: { selected_model: model, reasoning_effort: "medium" },
+  });
+  expect(testState.providerCalls).toHaveLength(2);
+  expect(testState.providerCalls[1]).toMatchObject({
+    model,
+    selectedReasoningEffort: "medium",
+  });
+  expect(testState.providerCalls[1]?.request?.reasoning).toBeUndefined();
+});
+
+test("codex responses still validate malformed reasoning controls", async () => {
+  const response = await postResponses({
+    model: "dari/routing",
+    input: "hello",
+    reasoning: { effort: "extreme" },
+  }, CODEX_HEADERS);
+
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({
+    error: {
+      code: "unsupported_reasoning_effort",
+      param: "reasoning.effort",
+    },
+  });
+  expect(testState.providerCalls).toHaveLength(0);
 });
 
 test("codex responses preserve prompt_cache_key for final provider call", async () => {

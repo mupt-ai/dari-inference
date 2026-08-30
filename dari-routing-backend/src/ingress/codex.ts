@@ -18,6 +18,15 @@ export async function handleResponses(
     const apiKey = bearerToken(request.headers);
     const rawPayload = await parseJsonRequest<Record<string, unknown>>(request);
     const payload = openAIResponsesToInteraction(rawPayload);
+    const harnessConversationIdentity = codexConversationIdentity(
+      request.headers,
+      rawPayload,
+    );
+    // Codex applies its global model_reasoning_effort setting to custom model
+    // providers. That preference describes a direct model, not a heterogeneous
+    // router, so let Dari select the reasoning effort for verified Codex turns.
+    // Parsing above still validates malformed Responses reasoning controls.
+    if (harnessConversationIdentity !== undefined) payload.reasoning = undefined;
     return await handleRoutedCompletion({
       request,
       routerId,
@@ -27,10 +36,7 @@ export async function handleResponses(
       streamBody: openAIResponsesSseStream,
       errorResponse,
       selectorBackends,
-      harnessConversationIdentity: codexConversationIdentity(
-        request.headers,
-        rawPayload,
-      ),
+      harnessConversationIdentity,
     });
   } catch (error) {
     const response = errorResponse(error);

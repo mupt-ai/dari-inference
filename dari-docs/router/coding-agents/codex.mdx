@@ -19,7 +19,7 @@ dari --codex exec "Fix the failing tests"
 dari --codex --sandbox workspace-write
 ```
 
-Codex sends Responses requests through your organization's default router at `/v1`. The launcher selects `dari/routing`, disables unsupported reasoning summaries, and leaves reasoning effort unset so Dari can choose it per request. Check **Activity** in the dashboard to see each selection.
+Codex sends Responses requests through your organization's default router at `/v1`. The launcher selects `dari/routing` and disables unsupported reasoning summaries. Codex may still copy a global reasoning-effort preference into the request, but Dari treats that model-specific preference as automatic so the router can choose the reasoning level per request. Check **Activity** in the dashboard to see each selection.
 
 Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key.
 
