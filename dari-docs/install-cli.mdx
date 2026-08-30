@@ -16,8 +16,19 @@ Then sign in:
 dari auth login
 ```
 
-The CLI can create routers from YAML, inspect router details, manage API keys, and send requests. Run `dari --help` to see all available commands. Run `dari --skill` to print the bundled managed-router instructions for a coding agent.
+The CLI can create routers from YAML, inspect router details, manage API keys, and send requests. It can also configure and launch installed coding agents through your default router while forwarding their native arguments:
 
+```bash
+dari --claude
+dari --codex
+dari --pi
+```
+
+Run `dari --help` to see all available commands. Run `dari --skill` to print the bundled managed-router instructions for a coding agent.
+
+- [Use Claude Code](/router/coding-agents/claude-code)
+- [Use Codex](/router/coding-agents/codex)
+- [Use Pi](/router/coding-agents/pi)
 - [Router Quickstart](/router/quickstart)
 - [Create A Router](/router/create-a-router)
 - [CLI Repository](https://github.com/mupt-ai/dari-cli)
