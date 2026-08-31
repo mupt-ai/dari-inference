@@ -204,14 +204,20 @@ export function removeOrganizationActivitySearchParams(
   params.delete("page");
   params.delete("focus_key");
   params.delete("focus_person");
+  params.delete("focus_skill");
 }
 
 export function hasOrganizationActivitySearchParams(
   params: URLSearchParams,
 ): boolean {
-  return ["router", "identity", "page", "focus_key", "focus_person"].some(
-    (key) => params.has(key),
-  );
+  return [
+    "router",
+    "identity",
+    "page",
+    "focus_key",
+    "focus_person",
+    "focus_skill",
+  ].some((key) => params.has(key));
 }
 
 function uniqueNonEmpty(values: string[]): string[] {

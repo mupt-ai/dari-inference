@@ -114,6 +114,7 @@ from .routing_activity_api import (
 )
 from .routing_conversation_api import (
     RoutingConversationResponseBody,
+    RoutingConversationSkillEventResponseBody,
     RoutingConversationStepResponseBody,
     RoutingConversationSummaryResponseBody,
     RoutingConversationsResponseBody,
@@ -176,6 +177,7 @@ from .routing_api import (
     RoutingRequestStatus,
     RoutingRequestKind,
     RoutingSourceProtocol,
+    RoutingSkillEvidenceSource,
     RoutingSelectorCandidateIngest,
     RoutingSelectorIngest,
     RoutingSelectorIngestEval,
@@ -410,6 +412,7 @@ __all__ = [
     "RoutingToolSkillTopIdentityResponseBody",
     "RoutingToolSkillVersionResponseBody",
     "RoutingConversationResponseBody",
+    "RoutingConversationSkillEventResponseBody",
     "RoutingConversationStepResponseBody",
     "RoutingConversationSummaryResponseBody",
     "RoutingConversationsResponseBody",
@@ -419,6 +422,7 @@ __all__ = [
     "RoutingRequestStatus",
     "RoutingRequestKind",
     "RoutingSourceProtocol",
+    "RoutingSkillEvidenceSource",
     "RoutingSelectorCandidateIngest",
     "RoutingSelectorIngest",
     "RoutingSelectorIngestEval",

@@ -1,5 +1,6 @@
 import { useDeferredValue, useEffect, useRef, useState } from "react";
 import { Activity, BookOpen, FileSearch, Wrench } from "lucide-react";
+import { useSearchParams } from "react-router-dom";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -74,6 +75,7 @@ export function ToolsView({
   refreshVersion: number;
   trackActivityRequest: TrackActivityRequest;
 }) {
+  const [searchParams, setSearchParams] = useSearchParams();
   const sourceProtocols = filters.sourceProtocols;
   const [searchQuery, setSearchQuery] = useState("");
   const deferredSearchQuery = useDeferredValue(searchQuery.trim());
@@ -83,6 +85,7 @@ export function ToolsView({
   const [skillActivityView, setSkillActivityView] =
     useState<SkillActivityViewMode>("aggregate");
   const isTools = mode === "tools";
+  const focusedSkillId = isTools ? null : searchParams.get("focus_skill");
   const seriesMetric = isTools ? "uses" : "activity";
   const filteredSeriesIds =
     seriesIds?.filter((id) => id !== ALL_TOOL_SKILL_SERIES_ID) ?? null;
@@ -243,21 +246,39 @@ export function ToolsView({
   const selectedItem =
     rows.find((item) => item.capability_id === selectedId) ??
     activity?.items.find((item) => item.capability_id === selectedId) ??
+    (detailResource.data?.item.capability_id === selectedId
+      ? detailResource.data.item
+      : null) ??
     null;
   const selectedSeriesIds = seriesIds ?? [ALL_TOOL_SKILL_SERIES_ID];
   const topItem = activity?.items[0] ?? null;
   const activityLoading = activityResource.isLoading && !activity;
 
-  const closeDetail = () => setSelectedId(null);
+  const closeDetail = () => {
+    setSelectedId(null);
+    if (!focusedSkillId) return;
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("focus_skill");
+        return next;
+      },
+      { replace: true },
+    );
+  };
   const resetScope = () => {
     setSeriesIds(null);
-    closeDetail();
+    setSelectedId(null);
   };
 
   useEffect(() => {
     resetScope();
     setRequestedPage(1);
   }, [filterScopeKey, mode]);
+  useEffect(() => {
+    if (!focusedSkillId) return;
+    setSelectedId(focusedSkillId);
+  }, [focusedSkillId]);
   useEffect(() => {
     if (!inventory || requestedPage <= pageCount) return;
     setRequestedPage(pageCount);

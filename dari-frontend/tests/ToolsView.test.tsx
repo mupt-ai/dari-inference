@@ -1,6 +1,7 @@
 import { expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 
 const utils = await import("../src/lib/utils");
 
@@ -118,24 +119,26 @@ test("keeps the inventory visible when activity metrics fail", async () => {
   try {
     resourceIndex = 0;
     const markup = renderToStaticMarkup(
-      <ToolsView
-        organizationId="org_123"
-        filters={{
-          range: "1w",
-          rangeStart: null,
-          rangeEnd: null,
-          routerId: "",
-          peopleOrKeys: [],
-          models: [],
-          provider: "",
-          status: "",
-          sourceProtocols: ["openai_chat"],
-        }}
-        timeRange={{ startMs: 0, endMs: 1 }}
-        mode="tools"
-        refreshVersion={0}
-        trackActivityRequest={async (_name, _scope, request) => request}
-      />,
+      <MemoryRouter>
+        <ToolsView
+          organizationId="org_123"
+          filters={{
+            range: "1w",
+            rangeStart: null,
+            rangeEnd: null,
+            routerId: "",
+            peopleOrKeys: [],
+            models: [],
+            provider: "",
+            status: "",
+            sourceProtocols: ["openai_chat"],
+          }}
+          timeRange={{ startMs: 0, endMs: 1 }}
+          mode="tools"
+          refreshVersion={0}
+          trackActivityRequest={async (_name, _scope, request) => request}
+        />
+      </MemoryRouter>,
     );
 
     expect(markup).toContain("Tool Activity Could Not Be Loaded");

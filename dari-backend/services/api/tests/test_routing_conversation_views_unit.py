@@ -9,6 +9,7 @@ from agent_host.application import (
     OrganizationPermissionError,
     RoutingConversationDetail,
     RoutingConversationPage,
+    RoutingConversationSkillEvent,
     RoutingConversationStep,
     RoutingConversationSummary,
 )
@@ -144,6 +145,15 @@ def _step() -> RoutingConversationStep:
         selector_output_available=True,
         client_request_format="chat_projection_v1",
         client_response_format="openai_chat",
+        skill_events=(
+            RoutingConversationSkillEvent(
+                event_type="skill_use",
+                capability_id="unattributed:name:openai-docs",
+                observed_name="openai-docs",
+                skill_version=None,
+                evidence_source="skill_command_expansion",
+            ),
+        ),
     )
 
 
@@ -248,6 +258,8 @@ async def test_conversation_detail_maps_lazy_content_urls() -> None:
     assert response.steps[0].source_protocol == "openai_chat"
     assert response.steps[0].client_request_format == "chat_projection_v1"
     assert response.steps[0].client_response_format == "openai_chat"
+    assert response.steps[0].skill_events[0].observed_name == "openai-docs"
+    assert response.steps[0].skill_events[0].event_type == "skill_use"
     assert response.has_more is False
     assert response.next_offset is None
     assert response.limit == 25

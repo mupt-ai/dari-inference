@@ -24,6 +24,10 @@ import {
   loadConversationStepPayloads,
   type ConversationStepPayloads,
 } from "@/routes/observability/conversationStepPayloads";
+import {
+  ConversationSkillActivity,
+  ConversationSkillSummary,
+} from "@/routes/observability/ConversationSkillActivity";
 import { conversationStepRouteMetadata } from "@/routes/observability/conversationStepMetadata";
 
 export function ConversationTimeline({
@@ -59,7 +63,7 @@ export function ConversationTimeline({
       <div className="border-b border-border px-4 py-3 sm:px-5">
         <h2 className="text-sm font-medium">Conversation Timeline</h2>
         <p className="mt-1 text-pretty text-xs text-muted-foreground">
-          {`Showing ${loadedCount} of ${totalSteps} ${totalSteps === 1 ? "Step" : "Steps"} · Expand a model step to load its retained input, response, tool calls, and usage.`}
+          {`Showing ${loadedCount} of ${totalSteps} ${totalSteps === 1 ? "Step" : "Steps"} · Expand a model step to load its retained input, response, tool calls, skill activity, and usage.`}
         </p>
       </div>
       {focusStepId && !focusFound ? (
@@ -222,6 +226,11 @@ function ConversationStepRow({
           <span className="mt-1.5 block text-[10px] text-muted-foreground">
             {conversationStepRouteMetadata(step)}
           </span>
+          {step.skill_events?.length ? (
+            <span className="mt-2 block">
+              <ConversationSkillSummary events={step.skill_events} />
+            </span>
+          ) : null}
         </span>
         <ChevronDown
           className={cn(
@@ -299,6 +308,8 @@ function ConversationStepRow({
                   zdr={step.zdr}
                 />
               )}
+
+              <ConversationSkillActivity events={step.skill_events} />
 
               {step.error_message ? (
                 <div className="border border-red-500/25 bg-red-500/5 p-3">

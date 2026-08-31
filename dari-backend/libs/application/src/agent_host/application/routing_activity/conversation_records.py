@@ -18,6 +18,7 @@ from ..routing_request_blobs import routing_request_blob_format
 from .conversation_types import (
     PayloadKind,
     RoutingConversationStep,
+    RoutingConversationSkillEvent,
     RoutingConversationSummary,
 )
 from .query import activity_source_protocol
@@ -173,6 +174,7 @@ def conversation_step(
     record: RoutingRequest,
     *,
     current_router_zdr: bool,
+    skill_events: tuple[RoutingConversationSkillEvent, ...] = (),
 ) -> RoutingConversationStep:
     source_protocol = activity_source_protocol(record.source_protocol)
     return RoutingConversationStep(
@@ -223,6 +225,7 @@ def conversation_step(
         ),
         client_request_format=routing_request_blob_format(record),
         client_response_format=source_protocol,
+        skill_events=skill_events,
     )
 
 

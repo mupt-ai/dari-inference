@@ -5,12 +5,13 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .reasoning_api import ReasoningEffort
 from .routing_api import (
     RoutingRequestBlobFormat,
     RoutingRequestStatus,
+    RoutingSkillEvidenceSource,
     RoutingSourceProtocol,
 )
 
@@ -59,6 +60,16 @@ class RoutingConversationsResponseBody(BaseModel):
     next_offset: int | None
 
 
+class RoutingConversationSkillEventResponseBody(BaseModel):
+    """One normalized skill observation attached to a routing step."""
+
+    event_type: Literal["skill_use", "skill_load"]
+    capability_id: str
+    observed_name: str
+    skill_version: str | None
+    evidence_source: RoutingSkillEvidenceSource
+
+
 class RoutingConversationStepResponseBody(BaseModel):
     """One persisted model step within a routed conversation."""
 
@@ -97,6 +108,9 @@ class RoutingConversationStepResponseBody(BaseModel):
     selector_output_url: str | None = None
     client_request_format: RoutingRequestBlobFormat | None
     client_response_format: RoutingSourceProtocol
+    skill_events: list[RoutingConversationSkillEventResponseBody] = Field(
+        default_factory=list
+    )
 
 
 class RoutingConversationResponseBody(BaseModel):
