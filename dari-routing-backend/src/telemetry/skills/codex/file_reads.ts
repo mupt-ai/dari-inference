@@ -1,14 +1,14 @@
 import type {
   InteractionOutput,
   InteractionRequest,
-} from "../interaction/types";
+} from "../../../interaction/types";
 import {
   codexExecCommand,
   readSkillsFromCodexCommand,
-} from "./codex_exec_file_reads";
-import { codexFileSkillCatalog } from "./codex_skill_catalog";
-import { codexSkillCapabilityId } from "./codex_skill_identity";
-import type { SkillObservation } from "./skill_observations";
+} from "./exec_file_reads";
+import { codexFileSkillCatalog } from "./catalog";
+import { codexSkillCapabilityId } from "./identity";
+import type { SkillObservation } from "../observations";
 
 /** Match model-emitted Codex file reads to the exact current skill catalog. */
 export function codexAutomaticSkillObservations(

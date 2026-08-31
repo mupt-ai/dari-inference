@@ -2,12 +2,12 @@ import type {
   InteractionContent,
   InteractionItem,
   InteractionRequest,
-} from "../interaction/types";
-import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
+} from "../../interaction/types";
+import type { HarnessConversationIdentity } from "../../runtime/harness_conversation_identity";
 import {
   extractInteractionObservability,
   hasMeaningfulUserContent,
-} from "./interaction_observability";
+} from "../requests/interaction_observability";
 
 const EXCERPT_EDGE_CHARACTERS = 512;
 export const TITLE_MAX_GRAPHEMES = 80;

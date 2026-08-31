@@ -1,9 +1,9 @@
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 
-import type { InteractionRequest } from "../interaction/types";
-import { internalBackendFetch } from "../platform/internal_backend";
-import { completeInteractionModel } from "../providers/pi";
-import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
+import type { InteractionRequest } from "../../interaction/types";
+import { internalBackendFetch } from "../../platform/internal_backend";
+import { completeInteractionModel } from "../../providers/pi";
+import type { HarnessConversationIdentity } from "../../runtime/harness_conversation_identity";
 import {
   conversationTitleContext,
   conversationTitleEvidence,
@@ -11,7 +11,7 @@ import {
   TITLE_MAX_GRAPHEMES,
   type ConversationTitleCandidate,
   type ConversationTitleContext,
-} from "./conversation_title_context";
+} from "./title_context";
 
 const TITLE_GENERATION_ATTEMPTS = 2;
 const TITLE_GENERATION_TIMEOUT_MS = 10_000;

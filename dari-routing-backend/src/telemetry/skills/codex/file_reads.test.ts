@@ -6,9 +6,9 @@ import type {
   InteractionOutput,
   InteractionRequest,
   ProviderIdentity,
-} from "../interaction/types";
-import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
-import { toolSkillEvents } from "./tool_observations";
+} from "../../../interaction/types";
+import type { HarnessConversationIdentity } from "../../../runtime/harness_conversation_identity";
+import { toolSkillEvents } from "../../tools/observations";
 
 const OPENAI: ProviderIdentity = {
   provider: "openai",

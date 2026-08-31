@@ -3,7 +3,7 @@ import type {
   InteractionRequest,
   InteractionToolChoice,
   ProviderContinuationState,
-} from "../interaction/types";
+} from "../../interaction/types";
 
 const SCHEMA_VERSION = 1 as const;
 

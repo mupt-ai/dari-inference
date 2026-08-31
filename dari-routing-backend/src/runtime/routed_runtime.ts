@@ -43,7 +43,7 @@ import { trackBackgroundTelemetry } from "../telemetry/background";
 import { estimateBenchmarkReplay } from "../telemetry/benchmark_replay";
 import { buildCompletedPrefixHit } from "../telemetry/prefix_state";
 import { scrubSecrets } from "../telemetry/scrub";
-import { conversationTitleTaskForRequest } from "../telemetry/conversation_title";
+import { conversationTitleTaskForRequest } from "../telemetry/conversations/title";
 import type { ResolvedRouter } from "../types";
 import type { PreparedRoutedCompletion } from "./prepare_routed_completion";
 import {

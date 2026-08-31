@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { encodeProviderContinuationState } from "../interaction/provider_continuation_state";
+import { encodeProviderContinuationState } from "../../interaction/provider_continuation_state";
 import type {
   InteractionRequest,
   ProviderIdentity,
-} from "../interaction/types";
-import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
-import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
-import { openAIResponsesToInteraction } from "../protocol/input/openai_responses";
+} from "../../interaction/types";
+import { anthropicMessagesToInteraction } from "../../protocol/input/anthropic_messages";
+import { chatCompletionsToInteraction } from "../../protocol/input/chat_completions";
+import { openAIResponsesToInteraction } from "../../protocol/input/openai_responses";
 import { extractInteractionObservability } from "./interaction_observability";
 
 const OPENAI: ProviderIdentity = {

@@ -1,12 +1,12 @@
 import type {
   InteractionMessage,
   InteractionRequest,
-} from "../interaction/types";
-import type { SkillObservation } from "./skill_observations";
+} from "../../../interaction/types";
+import type { SkillObservation } from "../observations";
 import {
   codexSkillCapabilityId,
   normalizedCodexSkillName,
-} from "./codex_skill_identity";
+} from "./identity";
 
 const MAX_SKILL_PATH_CHARS = 16 * 1024;
 const UNSAFE_DISPLAY_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;

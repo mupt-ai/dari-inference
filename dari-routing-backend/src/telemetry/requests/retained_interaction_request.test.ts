@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import type { InteractionRequest } from "../interaction/types";
+import type { InteractionRequest } from "../../interaction/types";
 import { encodeRetainedInteractionRequest } from "./retained_interaction_request";
 
 test("serializes the normalized interaction without projecting it through Chat", () => {
