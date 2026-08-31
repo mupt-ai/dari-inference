@@ -5,11 +5,11 @@ import type {
   InteractionRequest,
   InteractionToolCall,
   InteractionToolResult,
-} from "../interaction/types";
+} from "../../interaction/types";
 import type {
   SkillEvidenceSource,
   SkillObservation,
-} from "./skill_observations";
+} from "./observations";
 
 const MAX_CAPABILITY_ID_CHARS = 512;
 const MAX_SKILL_NAME_CHARS = 512;

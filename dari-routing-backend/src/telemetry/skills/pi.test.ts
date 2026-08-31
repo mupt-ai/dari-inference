@@ -4,9 +4,9 @@ import type {
   InteractionItem,
   InteractionOutput,
   InteractionRequest,
-} from "../interaction/types";
-import { piStyleExplicitSkillObservations } from "./skill_observations_chat";
-import { toolSkillEvents } from "./tool_observations";
+} from "../../interaction/types";
+import { toolSkillEvents } from "../tools/observations";
+import { piStyleExplicitSkillObservations } from "./pi";
 
 const EXPANDED_SKILL = `<skill name="openai-docs" location="/tmp/skills/openai-docs/SKILL.md">
 References are relative to /tmp/skills/openai-docs.

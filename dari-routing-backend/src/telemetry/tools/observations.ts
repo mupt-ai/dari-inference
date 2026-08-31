@@ -1,21 +1,21 @@
 import { isRecord, stableStringify } from "@mupt-ai/dari-router/policy-engine";
 
-import { interactionPrefixChain } from "../context/interaction_fingerprint";
+import { interactionPrefixChain } from "../../context/interaction_fingerprint";
 import type {
   InteractionContent,
   InteractionItem,
   InteractionOutput,
   InteractionRequest,
   InteractionToolResult,
-} from "../interaction/types";
-import { isProtocolToolCallId } from "../interaction/tool_identity";
-import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
-import { assistantMessagePayload } from "../protocol/output/chat_completions";
-import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
+} from "../../interaction/types";
+import { isProtocolToolCallId } from "../../interaction/tool_identity";
+import { internalChatCompletionsToInteraction } from "../../protocol/input/chat_completions";
+import { assistantMessagePayload } from "../../protocol/output/chat_completions";
+import type { HarnessConversationIdentity } from "../../runtime/harness_conversation_identity";
 import {
   inputSkillObservations,
   outputSkillObservations,
-} from "./skill_observations";
+} from "../skills/observations";
 
 const MAX_TOOL_SKILL_EVENTS = 1000;
 

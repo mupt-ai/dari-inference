@@ -1,16 +1,16 @@
 import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 
-import type { InteractionRequest, SourceProtocol } from "../interaction/types";
+import type { InteractionRequest, SourceProtocol } from "../../interaction/types";
 import {
   conversationTitleTaskForRequest,
   generateConversationTitle,
   processConversationTitleTask,
-} from "./conversation_title";
+} from "./title";
 import {
   conversationTitleContext,
   conversationTitleEvidence,
   sanitizeConversationTitle,
-} from "./conversation_title_context";
+} from "./title_context";
 
 let completionMessage: Record<string, unknown>;
 let completionError: Error | null;

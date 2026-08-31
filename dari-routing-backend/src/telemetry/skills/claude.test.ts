@@ -4,8 +4,8 @@ import type {
   InteractionContent,
   InteractionItem,
   InteractionRequest,
-} from "../interaction/types";
-import { claudeSkillObservations } from "./skill_observations_claude";
+} from "../../interaction/types";
+import { claudeSkillObservations } from "./claude";
 import {
   ANTHROPIC,
   CLAUDE,
@@ -15,7 +15,7 @@ import {
   message,
   output,
   request,
-} from "./skill_observations_claude_test_support";
+} from "./claude_test_support";
 
 test("Claude Code Skill attempts remain ordinary tool calls until activation", () => {
   const emitted = events({

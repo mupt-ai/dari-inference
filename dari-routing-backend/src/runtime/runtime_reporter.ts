@@ -1,6 +1,6 @@
 import type { RoutingDecision } from "@mupt-ai/dari-router/policy-engine";
 import type { InteractionOutput } from "../interaction/types";
-import type { ConversationTitleTask } from "../telemetry/conversation_title";
+import type { ConversationTitleTask } from "../telemetry/conversations/title";
 import type { SelectorRun } from "../strategies/routing";
 
 export type ReportableProviderOutcome =

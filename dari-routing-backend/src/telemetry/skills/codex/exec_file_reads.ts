@@ -1,18 +1,18 @@
-import type { InteractionOutput } from "../interaction/types";
-import type { CatalogSkill, CodexSkillCatalog } from "./codex_skill_catalog";
+import type { InteractionOutput } from "../../../interaction/types";
+import type { CatalogSkill, CodexSkillCatalog } from "./catalog";
 import {
   normalizedAbsoluteSkillPath,
   resolvedSkillPath,
   type NormalizedSkillPath,
   type PathPlatform,
-} from "./codex_skill_paths";
-import { interactionToolInput } from "./interaction_tool_input";
+} from "./paths";
+import { interactionToolInput } from "../../tools/input";
 import {
   executableCommand,
   restrictedShellSegments,
   trustedExecutableName,
   type ShellOperator,
-} from "./restricted_shell_words";
+} from "./shell_words";
 
 const MAX_COMMAND_CHARS = 64 * 1024;
 const MAX_SHELL_NESTING = 16;

@@ -40,8 +40,8 @@ import { estimateBenchmarkReplay } from "./benchmark_replay";
 import {
   processConversationTitleTask,
   type ConversationTitleTask,
-} from "./conversation_title";
-import { extractInteractionObservability } from "./interaction_observability";
+} from "./conversations/title";
+import { extractInteractionObservability } from "./requests/interaction_observability";
 import {
   costString,
   finiteNumber,
@@ -56,8 +56,8 @@ import {
   reportPrefixState,
 } from "./prefix_state";
 import { scrubSecrets } from "./scrub";
-import { encodeRetainedInteractionRequest } from "./retained_interaction_request";
-import { toolResultObservations, toolSkillEvents } from "./tool_observations";
+import { encodeRetainedInteractionRequest } from "./requests/retained_interaction_request";
+import { toolResultObservations, toolSkillEvents } from "./tools/observations";
 
 // The decision's candidate_pruning audit: core cache-aware pruning, extended
 // with models excluded up front for missing hard capabilities (image input).

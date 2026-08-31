@@ -2,9 +2,9 @@ import type {
   InteractionMessage,
   InteractionOutput,
   InteractionRequest,
-} from "../interaction/types";
-import { interactionToolInput } from "./interaction_tool_input";
-import type { SkillObservation } from "./skill_observations";
+} from "../../interaction/types";
+import { interactionToolInput } from "../tools/input";
+import type { SkillObservation } from "./observations";
 
 const CAPABILITY_PREFIX = "unattributed:name:";
 const MAX_CAPABILITY_ID_CHARS = 512;

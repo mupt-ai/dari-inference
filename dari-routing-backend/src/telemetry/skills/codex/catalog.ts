@@ -1,12 +1,12 @@
-import type { InteractionRequest } from "../interaction/types";
-import { normalizedCodexSkillName } from "./codex_skill_identity";
+import type { InteractionRequest } from "../../../interaction/types";
+import { normalizedCodexSkillName } from "./identity";
 import {
   joinedSkillPath,
   normalizedAbsoluteSkillPath,
   skillPathBasename,
   type NormalizedSkillPath,
   type PathPlatform,
-} from "./codex_skill_paths";
+} from "./paths";
 
 const MAX_CATALOG_ENTRIES = 2_000;
 const SKILLS_OPEN = "<skills_instructions>";

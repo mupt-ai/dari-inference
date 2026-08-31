@@ -1,12 +1,12 @@
-import type { InteractionOutput, InteractionRequest } from "../interaction/types";
-import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
+import type { InteractionOutput, InteractionRequest } from "../../interaction/types";
+import type { HarnessConversationIdentity } from "../../runtime/harness_conversation_identity";
 import {
   piStyleAutomaticSkillObservations,
   piStyleExplicitSkillObservations,
-} from "./skill_observations_chat";
-import { claudeSkillObservations } from "./skill_observations_claude";
-import { codexExplicitSkillObservations } from "./skill_observations_codex";
-import { codexAutomaticSkillObservations } from "./skill_observations_codex_reads";
+} from "./pi";
+import { claudeSkillObservations } from "./claude";
+import { codexExplicitSkillObservations } from "./codex/explicit";
+import { codexAutomaticSkillObservations } from "./codex/file_reads";
 
 export type SkillEvidenceSource =
   | "skill_content_injection"
