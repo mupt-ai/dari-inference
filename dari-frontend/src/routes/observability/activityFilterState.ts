@@ -167,6 +167,7 @@ export function useActivityFilters(
           next.delete("page");
           next.delete("focus_key");
           next.delete("focus_person");
+          next.delete("focus_skill");
           return next;
         },
         { replace: true },

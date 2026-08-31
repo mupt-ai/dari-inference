@@ -10,7 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import load_only
 from sqlalchemy.sql.selectable import Subquery
 
-from agent_host.db import ModelRouter, OrganizationApiKey, RoutingRequest, User
+from agent_host.db import (
+    ModelRouter,
+    OrganizationApiKey,
+    RoutingRequest,
+    RoutingToolSkillEvent,
+    User,
+)
 
 from .query import (
     ActivityCriterion,
@@ -24,6 +30,7 @@ from .conversation_types import (
     CONVERSATIONS_MAX_LIMIT,
     ConversationGroupKey,
     RoutingConversationFilters,
+    RoutingConversationSkillEvent,
 )
 from .sql import activity_conversation_key, nullable_columns_equal
 
@@ -39,6 +46,39 @@ class ConversationTotals:
 class ConversationGroupPage:
     groups: tuple[ConversationGroupKey, ...]
     totals: ConversationTotals
+
+
+async def load_conversation_skill_events(
+    session: AsyncSession,
+    request_ids: tuple[str, ...],
+) -> dict[str, tuple[RoutingConversationSkillEvent, ...]]:
+    if not request_ids:
+        return {}
+    rows = (
+        await session.execute(
+            select(RoutingToolSkillEvent)
+            .where(
+                RoutingToolSkillEvent.routing_request_id.in_(request_ids),
+                RoutingToolSkillEvent.event_type.in_(("skill_use", "skill_load")),
+            )
+            .order_by(
+                RoutingToolSkillEvent.routing_request_id,
+                RoutingToolSkillEvent.ordinal,
+            )
+        )
+    ).scalars()
+    grouped: dict[str, list[RoutingConversationSkillEvent]] = {}
+    for row in rows:
+        grouped.setdefault(row.routing_request_id, []).append(
+            RoutingConversationSkillEvent(
+                event_type=row.event_type,
+                capability_id=row.capability_id,
+                observed_name=row.observed_name,
+                skill_version=row.skill_version,
+                evidence_source=row.evidence_source,
+            )
+        )
+    return {request_id: tuple(events) for request_id, events in grouped.items()}
 
 
 def validated_conversation_filters(

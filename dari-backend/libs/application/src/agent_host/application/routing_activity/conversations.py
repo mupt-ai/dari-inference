@@ -16,6 +16,7 @@ from .conversation_query import (
     group_condition,
     load_conversation_group_page,
     load_conversation_group_records,
+    load_conversation_skill_events,
     load_conversation_titles,
     record_group_key,
     records_by_group,
@@ -162,11 +163,19 @@ class RoutingConversationService:
         end = total_steps - offset
         start = max(0, end - limit)
         page_records = all_records[start:end] if end > 0 else []
+        skill_events = await load_conversation_skill_events(
+            session,
+            tuple(record.id for record in page_records),
+        )
         has_more = start > 0
         return RoutingConversationDetail(
             conversation=conversation_summary(all_records, entities=entities),
             steps=tuple(
-                conversation_step(record, current_router_zdr=current_router_zdr)
+                conversation_step(
+                    record,
+                    current_router_zdr=current_router_zdr,
+                    skill_events=skill_events.get(record.id, ()),
+                )
                 for record in page_records
             ),
             limit=limit,

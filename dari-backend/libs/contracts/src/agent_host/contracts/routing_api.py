@@ -44,6 +44,12 @@ RoutingRequestBlobFormat = Literal[
     "interaction_request_v1",
 ]
 RoutingToolSkillEventType = Literal["tool_call", "skill_use", "skill_load"]
+RoutingSkillEvidenceSource = Literal[
+    "skill_content_injection",
+    "skill_command_expansion",
+    "skill_tool_activation",
+    "skill_file_read",
+]
 RoutingToolSkillEvidenceSource = Literal[
     "model_tool_call",
     "skill_content_injection",
