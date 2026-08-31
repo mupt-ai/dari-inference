@@ -88,6 +88,7 @@ This is the platform monorepo. Projects are kept side by side with their own bui
 | --- | --- | --- |
 | `dari-cli/` | Go CLI for router, credential, and organization workflows, including agent instructions exposed by `dari --skill` | Mirrored to [`mupt-ai/dari-cli`](https://github.com/mupt-ai/dari-cli) on release |
 | `dari-router/` | Pure TypeScript model-selection and cache-aware cost pipeline, plus managed-router YAML examples | Apache-2.0 package published as [`@mupt-ai/dari-router`](https://www.npmjs.com/package/@mupt-ai/dari-router) and mirrored to [`mupt-ai/dari-router`](https://github.com/mupt-ai/dari-router) |
+| `dari-pareto/` | Static and interactive React Pareto frontier plots for eval results | Apache-2.0 package prepared as `@mupt-ai/dari-pareto` and mirrored to [`mupt-ai/dari-pareto`](https://github.com/mupt-ai/dari-pareto) |
 | `dari-docs/` | Mintlify source for [docs.dari.dev](https://docs.dari.dev) | Public documentation source in this monorepo |
 | `dari-backend/` | Control plane API | Hosted platform code; not mirrored as a standalone public repository |
 | `dari-routing-backend/` | OpenAI-compatible routing runtime | Hosted platform code; not mirrored as a standalone public repository |
@@ -149,6 +150,9 @@ Run checks from the relevant project:
 # Routing core
 (cd dari-router && bun install --frozen-lockfile && bun run typecheck && bun test && bun run build)
 
+# Pareto plotting
+(cd dari-pareto && bun install --frozen-lockfile && bun run typecheck && bun test && bun run test:package)
+
 # Routing runtime
 (cd dari-routing-backend && bun install --frozen-lockfile && bun run typecheck && bun test)
 
@@ -165,4 +169,4 @@ Never commit API keys, provider credentials, source conversations, benchmark dat
 
 ## Licensing
 
-This monorepo does not currently declare one repository-wide license. `dari-router/` is licensed under Apache-2.0; do not assume that license applies to the other directories. The standalone public mirrors should be treated according to the license files present in those repositories.
+This monorepo does not currently declare one repository-wide license. `dari-router/` and `dari-pareto/` are licensed under Apache-2.0; do not assume that license applies to the other directories. The standalone public mirrors should be treated according to the license files present in those repositories.

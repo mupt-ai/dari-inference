@@ -14,12 +14,13 @@ This is the sole repository-owned `AGENTS.md` for the Dari monorepo. Root `CLAUD
 - `dari-landing-page/` — `dari.dev` developer marketing site.
 - `dari-business-landing-page/` — `usedari.com` business marketing site.
 - `dari-router/` — public Apache-2.0 TypeScript package, published as `@mupt-ai/dari-router`; owns the router framework and deterministic policy, not credentials, persistence, billing, or telemetry.
+- `dari-pareto/` — public Apache-2.0 React package, published as `@mupt-ai/dari-pareto`; renders static and interactive Pareto frontier plots from consumer-supplied data.
 - `dari-routing-backend/` — hosted Bun runtime around `@mupt-ai/dari-router`; owns auth, resolution, execution, billing, and telemetry.
 - `dari-training/` — private data collection and training experiments. It may import production routing behavior; production code must never import training code. Keep generated data, traces, checkpoints, and credentials untracked.
 - `dari-cli/` — public Go CLI. Private backend builds, tests, and images must not depend on this sibling checkout except in explicit end-to-end validation.
 - `dari-docs/` — Mintlify public documentation.
 
-`dari-cli/` and `dari-router/` are mirrored publicly with rewritten history. Never place secrets, internal documentation, or private control-plane details there.
+`dari-cli/`, `dari-router/`, and `dari-pareto/` are mirrored publicly with rewritten history. Never place secrets, internal documentation, or private control-plane details there.
 
 Build `dari-router` before validating `dari-routing-backend` or `dari-training`; both consume its compiled `dist/` through a `file:` dependency.
 
@@ -56,6 +57,7 @@ Run commands from the relevant subproject:
 (cd dari-landing-page && bun install --frozen-lockfile && bun run typecheck && bun run build)
 (cd dari-business-landing-page && bun install --frozen-lockfile && bun run typecheck && bun run build)
 (cd dari-router && bun install --frozen-lockfile && bun run typecheck && bun test && bun run build)
+(cd dari-pareto && bun install --frozen-lockfile && bun run typecheck && bun test && bun run test:package)
 (cd dari-routing-backend && bun install --frozen-lockfile && bun run typecheck && bun test)
 (cd dari-training && bun install --frozen-lockfile && bun run typecheck && bun run test:coverage && bun run build)
 ```

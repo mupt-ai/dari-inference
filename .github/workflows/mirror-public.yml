@@ -48,6 +48,8 @@ jobs:
             repo_name: dari-cli
           - prefix: dari-router
             repo_name: dari-router
+          - prefix: dari-pareto
+            repo_name: dari-pareto
     steps:
       - uses: actions/checkout@v4
         with:
