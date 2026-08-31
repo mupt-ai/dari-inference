@@ -25,6 +25,7 @@ from agent_host.application import (
     RouterModelCatalogEntry,
     RouterModelCatalogGroup,
     RouterModelCost,
+    RouterClientKeyConflictError,
     RouterRequestClientPayload,
     RouterRequestPage,
     RouterRequestStoredContentSummary,
@@ -93,6 +94,7 @@ def _router_summary(*, deleted: bool = False) -> ModelRouterSummary:
     return ModelRouterSummary(
         id="rtr_123",
         name="Router",
+        client_key=None,
         is_default=False,
         enabled_models=("openai/gpt-5.6-sol",),
         model_providers={"openai/gpt-5.6-sol": "openai"},
@@ -371,6 +373,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
     )
 
     assert response.status_code == 201
+    assert created.client_key is None
     assert created.provider_key_sources == {"openai": "managed"}
     assert created.provider_credential_ids == {}
     assert created.evals[0].id == "evl_123"
@@ -410,6 +413,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
                 (OrganizationPermissionError("admin"), 403),
                 (EvalNotFoundError("missing eval"), 404),
                 (OrganizationCredentialNotFoundError("missing credential"), 400),
+                (RouterClientKeyConflictError("duplicate client key"), 409),
                 (ValueError("bad router"), 400),
             ],
         ),

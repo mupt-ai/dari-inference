@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import json
 from pathlib import Path
 
-from sqlalchemy import delete, event
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -23,6 +23,7 @@ from agent_host.application import (
     OrganizationCredentialService,
     PersonalSubscriptionUnavailableError,
     OrganizationService,
+    RouterClientKeyConflictError,
     serialize_subscription_oauth_credential,
 )
 from agent_host.application.routing import (
@@ -565,6 +566,83 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert invalid_default_resolved is None
     assert deleted.deleted_at is not None
     assert deleted_resolved is None
+
+
+@pytest.mark.asyncio
+async def test_model_router_client_key_is_unique_per_active_organization() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    try:
+        async with session_factory() as session:
+            first_user = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_client_key_first",
+                    email="router-client-key-first@example.test",
+                    display_name="First Router Client Key",
+                ),
+            )
+            first_org_id = first_user.organizations[0].id
+            created = await router_service.create_router(
+                session,
+                first_org_id,
+                user_id=first_user.user_id,
+                name="Claude Code",
+                client_key="dari-cli:claude-code",
+                enabled_models=["anthropic/claude-sonnet-5"],
+                provider_keys={"anthropic": "sk-anthropic"},
+            )
+            assert created.client_key == "dari-cli:claude-code"
+
+            with pytest.raises(RouterClientKeyConflictError):
+                await router_service.create_router(
+                    session,
+                    first_org_id,
+                    user_id=first_user.user_id,
+                    name="Duplicate",
+                    client_key="dari-cli:claude-code",
+                    enabled_models=["anthropic/claude-sonnet-5"],
+                    provider_keys={"anthropic": "sk-anthropic"},
+                )
+
+            second_user = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_client_key_second",
+                    email="router-client-key-second@example.test",
+                    display_name="Second Router Client Key",
+                ),
+            )
+            second_org_id = second_user.organizations[0].id
+            other_org = await router_service.create_router(
+                session,
+                second_org_id,
+                user_id=second_user.user_id,
+                name="Same Key, Other Org",
+                client_key="dari-cli:claude-code",
+                enabled_models=["anthropic/claude-sonnet-5"],
+                provider_keys={"anthropic": "sk-anthropic"},
+            )
+            assert other_org.client_key == created.client_key
+
+            await router_service.delete_router(
+                session,
+                first_org_id,
+                created.id,
+                user_id=first_user.user_id,
+            )
+            replacement = await router_service.create_router(
+                session,
+                first_org_id,
+                user_id=first_user.user_id,
+                name="Replacement",
+                client_key="dari-cli:claude-code",
+                enabled_models=["anthropic/claude-sonnet-5"],
+                provider_keys={"anthropic": "sk-anthropic"},
+            )
+            assert replacement.id != created.id
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.asyncio

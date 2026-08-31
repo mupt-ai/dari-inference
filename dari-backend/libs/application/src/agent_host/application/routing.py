@@ -12,6 +12,7 @@ from collections.abc import Callable
 from typing import Any, Literal, Protocol
 
 from sqlalchemy import and_, delete, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
@@ -53,6 +54,7 @@ from .errors import (
     OrganizationCredentialNotFoundError,
     OrganizationNotFoundError,
     PersonalSubscriptionUnavailableError,
+    RouterClientKeyConflictError,
 )
 from .organizations import (
     API_KEY_TYPE_ROUTING,
@@ -142,6 +144,7 @@ class ModelRouterEvalSummary:
 class ModelRouterSummary:
     id: str
     name: str
+    client_key: str | None
     is_default: bool
     enabled_models: tuple[str, ...]
     model_providers: dict[str, str]
@@ -696,6 +699,7 @@ class ModelRouterService:
         name: str,
         enabled_models: list[str],
         provider_keys: dict[str, object],
+        client_key: str | None = None,
         provider_credential_ids: dict[str, object] | None = None,
         provider_auth: dict[str, object] | None = None,
         provider_key_sources: dict[str, object] | None = None,
@@ -720,6 +724,7 @@ class ModelRouterService:
             session, organization_id=organization_id, user_id=user_id
         )
         normalized_name = _normalize_name(name)
+        normalized_client_key = _normalize_client_key(client_key)
         catalog_model_ids = await router_model_ids(
             session, organization_id=organization_id
         )
@@ -787,6 +792,7 @@ class ModelRouterService:
             id=generate_prefixed_id("rtr"),
             organization_id=organization_id,
             name=normalized_name,
+            client_key=normalized_client_key,
             is_default=False,
             provider_names=sorted(set(normalized_model_providers.values())),
             routing_strategy=strategy,
@@ -834,7 +840,15 @@ class ModelRouterService:
             deleted_at=None,
         )
         session.add(record)
-        await session.flush()
+        try:
+            await session.flush()
+        except IntegrityError as exc:
+            if not _is_router_client_key_conflict(exc):
+                raise
+            await session.rollback()
+            raise RouterClientKeyConflictError(
+                f"An active router already uses client key {normalized_client_key!r}."
+            ) from exc
         provider_credentials = await self._replace_provider_credential_bindings(
             session,
             record=record,
@@ -1527,6 +1541,7 @@ class ModelRouterService:
         return ModelRouterSummary(
             id=record.id,
             name=record.name,
+            client_key=record.client_key,
             is_default=record.is_default,
             enabled_models=enabled_models,
             model_providers=model_providers,
@@ -2856,6 +2871,26 @@ def _normalize_name(value: str) -> str:
     if not normalized:
         raise ValueError("Router name must be non-empty.")
     return normalized
+
+
+def _normalize_client_key(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip()
+    if not normalized:
+        raise ValueError("Router client key must be non-empty when provided.")
+    return normalized
+
+
+def _is_router_client_key_conflict(exc: IntegrityError) -> bool:
+    message = str(exc.orig).lower()
+    return (
+        "uq_model_routers_active_client_key_per_organization" in message
+        or (
+            "model_routers.organization_id, model_routers.client_key" in message
+            and "unique" in message
+        )
+    )
 
 
 async def _router_model_settings_for(

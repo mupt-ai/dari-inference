@@ -91,6 +91,28 @@ def test_router_payload_accepts_imported_eval_ids() -> None:
     assert payload.eval_ids == ["evl_swe_bench"]
 
 
+def test_router_client_key_is_create_only_and_machine_readable() -> None:
+    payload = CreateRouterPayload(
+        name="Claude Code",
+        client_key="dari-cli:claude-code",
+        enabled_models=["openai/gpt-5.5"],
+    )
+    assert payload.client_key == "dari-cli:claude-code"
+
+    with pytest.raises(ValidationError):
+        CreateRouterPayload(
+            name="Router",
+            client_key="Human readable key",
+            enabled_models=["openai/gpt-5.5"],
+        )
+    with pytest.raises(ValidationError):
+        UpdateRouterPayload(
+            name="Router",
+            client_key="dari-cli:claude-code",
+            enabled_models=["openai/gpt-5.5"],
+        )
+
+
 def test_router_payload_accepts_existing_provider_credentials() -> None:
     create_payload = CreateRouterPayload(
         name="Router",

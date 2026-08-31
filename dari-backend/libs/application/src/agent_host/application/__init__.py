@@ -16,6 +16,7 @@ from .errors import (
     OrganizationMembershipLimitExceededError,
     OrganizationNotFoundError,
     OrganizationPermissionError,
+    RouterClientKeyConflictError,
     RouterTemplateNotFoundError,
 )
 from .admin import AdminService
@@ -198,6 +199,7 @@ __all__ = [
     "OrganizationMembershipLimitExceededError",
     "OrganizationNotFoundError",
     "OrganizationPermissionError",
+    "RouterClientKeyConflictError",
     "RouterTemplateNotFoundError",
     "OrganizationService",
     "PublicBenchmarkEvalService",

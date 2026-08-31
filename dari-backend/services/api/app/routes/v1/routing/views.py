@@ -19,6 +19,7 @@ from agent_host.application import (
     ModelRouterSummary,
     OrganizationCredentialNotFoundError,
     RouterRequestSummary,
+    RouterClientKeyConflictError,
     RouterTemplateService,
 )
 from agent_host.contracts import (
@@ -82,6 +83,7 @@ async def create_router(
             name=payload.name,
             enabled_models=payload.enabled_models,
             provider_keys=payload.provider_keys,
+            client_key=payload.client_key,
             provider_credential_ids=payload.provider_credential_ids,
             provider_auth={
                 provider: auth.model_dump()
@@ -117,6 +119,8 @@ async def create_router(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except RouterClientKeyConflictError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     response.status_code = status.HTTP_201_CREATED
@@ -479,6 +483,7 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
         {
             "id": item.id,
             "name": item.name,
+            "client_key": item.client_key,
             "is_default": item.is_default,
             "enabled_models": list(item.enabled_models),
             "model_providers": item.model_providers,
