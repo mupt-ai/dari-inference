@@ -9,12 +9,14 @@ from agent_host.application import (
     RoutingToolSkillItem,
 )
 from agent_host.contracts import (
+    RoutingToolSkillAggregateSeriesPointResponseBody,
     RoutingToolSkillActivityResponseBody,
     RoutingToolSkillDetailResponseBody,
     RoutingToolSkillIdentityApiKeyResponseBody,
     RoutingToolSkillIdentityResponseBody,
     RoutingToolSkillInventoryResponseBody,
     RoutingToolSkillItemResponseBody,
+    RoutingToolSkillOriginResponseBody,
     RoutingToolSkillSeriesPointResponseBody,
     RoutingToolSkillSourceResponseBody,
     RoutingToolSkillTopIdentityResponseBody,
@@ -31,6 +33,7 @@ def tool_skill_activity_response(
         bucket_seconds=activity.bucket_seconds,
         mode=activity.mode,
         total_uses=activity.total_uses,
+        total_file_reads=activity.total_file_reads,
         total_items=activity.total_items,
         items_truncated=activity.items_truncated,
         items=[tool_skill_item_response(item) for item in activity.items],
@@ -40,6 +43,13 @@ def tool_skill_activity_response(
                 from_attributes=True,
             )
             for point in activity.series
+        ],
+        aggregate_series=[
+            RoutingToolSkillAggregateSeriesPointResponseBody.model_validate(
+                point,
+                from_attributes=True,
+            )
+            for point in activity.aggregate_series
         ],
         selected_series_ids=list(activity.selected_series_ids),
     )
@@ -78,6 +88,7 @@ def tool_skill_detail_response(
                 name=identity.name,
                 detail=identity.detail,
                 uses=identity.uses,
+                file_reads=identity.file_reads,
                 latest_at=identity.latest_at,
                 api_keys=[
                     RoutingToolSkillIdentityApiKeyResponseBody.model_validate(
@@ -103,6 +114,13 @@ def tool_skill_detail_response(
             )
             for source in detail.sources
         ],
+        origins=[
+            RoutingToolSkillOriginResponseBody.model_validate(
+                origin,
+                from_attributes=True,
+            )
+            for origin in detail.origins
+        ],
     )
 
 
@@ -113,6 +131,7 @@ def tool_skill_item_response(
         capability_id=item.capability_id,
         observed_name=item.observed_name,
         uses=item.uses,
+        file_reads=item.file_reads,
         identity_count=item.identity_count,
         top_identity=(
             RoutingToolSkillTopIdentityResponseBody.model_validate(

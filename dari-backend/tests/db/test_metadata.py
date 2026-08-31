@@ -9,6 +9,7 @@ def test_metadata_export_matches_declarative_base() -> None:
         "evals",
         "model_router_enabled_models",
         "model_router_eval_imports",
+        "model_router_provider_credential_bindings",
         "organization_api_keys",
         "organization_billing_subscriptions",
         "organization_credentials",

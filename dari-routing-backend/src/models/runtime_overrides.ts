@@ -30,7 +30,7 @@ const MODEL_COMPAT_OVERRIDES: Record<string, Record<string, unknown>> = {
   // Kimi K3 is not in the installed Pi registry under the Fireworks provider.
   // Fireworks returns preserved thinking in reasoning_content and accepts the
   // model's documented low/high/max reasoning_effort values.
-  "fireworks/moonshotai/Kimi-K3": {
+  "moonshotai/Kimi-K3": {
     thinkingFormat: "deepseek",
     supportsReasoningEffort: true,
     requiresReasoningContentOnAssistantMessages: true,
@@ -38,7 +38,7 @@ const MODEL_COMPAT_OVERRIDES: Record<string, Record<string, unknown>> = {
   // DeepSeek V4 Flash 0731 is not in the installed Pi registry (new model),
   // so it needs the same compat overrides as Kimi K3 for correct deepseek-
   // format response parsing and multi-turn reasoning continuity.
-  "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": {
+  "deepseek-ai/DeepSeek-V4-Flash-0731": {
     thinkingFormat: "deepseek",
     supportsReasoningEffort: true,
     requiresReasoningContentOnAssistantMessages: true,
@@ -47,13 +47,14 @@ const MODEL_COMPAT_OVERRIDES: Record<string, Record<string, unknown>> = {
 
 // Models whose input modalities are not detectable from the Pi registry.
 const MODEL_INPUT_OVERRIDES: Record<string, string[]> = {
-  "fireworks/moonshotai/Kimi-K3": ["text", "image"],
+  "moonshotai/Kimi-K3": ["text", "image"],
+  "zai-org/GLM-5.3-Flash": ["text", "image"],
 };
 
 const MODEL_OFF_WIRE_NONE: ReadonlySet<string> = new Set([
-  "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+  "deepseek-ai/DeepSeek-V4-Pro-0813",
   "fireworks/deepseek-ai/DeepSeek-V4-Flash",
-  "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731",
+  "deepseek-ai/DeepSeek-V4-Flash-0731",
 ]);
 
 export function offRequiresWireNone(modelId: string): boolean {

@@ -180,6 +180,7 @@ test("clears organization-owned filters while preserving global filters", () => 
     ["range", "1mo"],
     ["page", "3"],
     ["focus_key", "oak_previous_org"],
+    ["focus_person", "usr_previous_org"],
     ["q", "customer support"],
   ]);
   expect(hasOrganizationActivitySearchParams(params)).toBe(true);
@@ -190,6 +191,7 @@ test("clears organization-owned filters while preserving global filters", () => 
   expect(params.getAll("identity")).toEqual([]);
   expect(params.get("page")).toBeNull();
   expect(params.get("focus_key")).toBeNull();
+  expect(params.get("focus_person")).toBeNull();
   expect(params.getAll("model")).toEqual(["openai/gpt-5.5"]);
   expect(params.get("provider")).toBe("openai");
   expect(params.get("status")).toBe("completed");

@@ -30,6 +30,23 @@ services:
         condition: service_healthy
     restart: "no"
 
+  public-evals:
+    profiles: ["public-evals"]
+    build:
+      context: ./dari-backend
+      dockerfile: Dockerfile.db-migrate
+    command: ["python", "scripts/sync_public_benchmark_evals.py"]
+    environment:
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: agent_host
+      DATABASE_USER: agent_host_app
+      DATABASE_PASSWORD: agent_host_dev
+    depends_on:
+      db-migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
   api:
     build:
       context: ./dari-backend
@@ -62,6 +79,9 @@ services:
       CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-}
       SENTRY_DSN: ${SENTRY_DSN:-}
       DARI_ENV: ${DARI_ENV:-local}
+      POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
+      POSTHOG_HOST: ${POSTHOG_HOST:-https://us.i.posthog.com}
+      POSTHOG_FEATURE_FLAGS_API_KEY: ${POSTHOG_FEATURE_FLAGS_API_KEY:-}
       DARI_WEB_APP_URL: ${DARI_WEB_APP_URL:-}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
@@ -121,6 +141,7 @@ services:
       VITE_API_URL: ${VITE_API_URL:-}
       VITE_ROUTING_URL: ${VITE_ROUTING_URL:-}
       VITE_API_PROXY_TARGET: http://api:8080
+      VITE_ROUTING_PROXY_TARGET: http://routing:8080
       VITE_ALLOWED_HOSTS: ${VITE_ALLOWED_HOSTS:-}
     ports:
       - "127.0.0.1:${WEB_HOST_PORT:-}:5173"

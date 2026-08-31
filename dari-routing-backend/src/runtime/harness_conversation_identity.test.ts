@@ -59,6 +59,45 @@ test("scoped conversation ids are deterministic, opaque, and tenant-bound", () =
   expect(otherRouter).not.toBe(first);
 });
 
+test("Claude Code subagents are separate from their parent and each other", () => {
+  const main = scopedHarnessConversationId({
+    identity: { kind: "claude_code_session", value: THREAD_ID },
+    sourceProtocol: "anthropic_messages",
+    scope: SCOPE,
+  });
+  const firstSubagent = scopedHarnessConversationId({
+    identity: {
+      kind: "claude_code_session",
+      value: THREAD_ID,
+      agentId: "a176918a3b6ce544b",
+    },
+    sourceProtocol: "anthropic_messages",
+    scope: SCOPE,
+  });
+  const repeatedSubagent = scopedHarnessConversationId({
+    identity: {
+      kind: "claude_code_session",
+      value: THREAD_ID,
+      agentId: "a176918a3b6ce544b",
+    },
+    sourceProtocol: "anthropic_messages",
+    scope: SCOPE,
+  });
+  const otherSubagent = scopedHarnessConversationId({
+    identity: {
+      kind: "claude_code_session",
+      value: THREAD_ID,
+      agentId: "b176918a3b6ce544b",
+    },
+    sourceProtocol: "anthropic_messages",
+    scope: SCOPE,
+  });
+
+  expect(firstSubagent).toBe(repeatedSubagent);
+  expect(firstSubagent).not.toBe(main);
+  expect(otherSubagent).not.toBe(firstSubagent);
+});
+
 test("runtime-token identities are scoped to their effective user or organization", () => {
   const identity = { kind: "claude_code_session", value: THREAD_ID } as const;
   const user = scopedHarnessConversationId({

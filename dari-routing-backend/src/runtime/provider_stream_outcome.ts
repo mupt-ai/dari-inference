@@ -1,5 +1,6 @@
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 import type { InteractionOutput } from "../interaction/types";
+import { scrubSecrets } from "../telemetry/scrub";
 
 export type ProviderStreamOutcome =
   | {
@@ -50,6 +51,11 @@ function caughtErrorMessage(error: unknown): string {
 
 export function providerFailure(message: string): Record<string, unknown> {
   return { stopReason: "error", errorMessage: message, content: [] };
+}
+
+export function providerFailureMessage(message: Record<string, unknown>): string {
+  const detail = stringValue(message.errorMessage);
+  return detail ? scrubSecrets(detail) : "Provider request failed.";
 }
 
 function stringValue(value: unknown): string | undefined {

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -36,6 +37,77 @@ async def _build_sqlite_engine_and_factory() -> tuple[
     async with engine.begin() as connection:
         await connection.run_sync(metadata.create_all)
     return engine, async_sessionmaker(engine, expire_on_commit=False)
+
+
+def test_router_template_loads_legacy_and_explicit_provider_bindings() -> None:
+    service = RouterTemplateService()
+    base_config = {
+        "enabled_models": [
+            "openai/gpt-5.6-sol",
+            "anthropic/claude-opus-5",
+        ],
+        "provider_key_sources": {
+            "openai": "managed",
+            "anthropic": "managed",
+        },
+    }
+
+    legacy = service._stored_config(SimpleNamespace(config_json=base_config))
+    assert legacy.model_providers == {
+        "openai/gpt-5.6-sol": "openai",
+        "anthropic/claude-opus-5": "anthropic",
+    }
+
+    explicit = service._stored_config(
+        SimpleNamespace(
+            config_json={
+                **base_config,
+                "model_providers": {
+                    "openai/gpt-5.6-sol": "openrouter",
+                    "anthropic/claude-opus-5": "anthropic",
+                },
+                "provider_key_sources": {
+                    "openrouter": "user",
+                    "anthropic": "managed",
+                },
+            }
+        )
+    )
+    assert explicit.model_providers == {
+        "openai/gpt-5.6-sol": "openrouter",
+        "anthropic/claude-opus-5": "anthropic",
+    }
+
+    migrated = service._stored_config(
+        SimpleNamespace(
+            config_json={
+                "enabled_models": ["zai-org/GLM-5.2"],
+                "model_providers": {"zai-org/GLM-5.2": "fireworks"},
+                "provider_key_sources": {"fireworks": "managed"},
+            }
+        )
+    )
+    assert migrated.model_providers == {"zai-org/GLM-5.2": "fireworks"}
+
+    partial = service._stored_config(
+        SimpleNamespace(
+            config_json={
+                "enabled_models": [
+                    "zai-org/GLM-5.2",
+                    "openai/gpt-5.6-sol",
+                ],
+                "model_providers": {"zai-org/GLM-5.2": "fireworks"},
+                "provider_key_sources": {
+                    "fireworks": "managed",
+                    "openai": "managed",
+                },
+            }
+        )
+    )
+    assert partial.model_providers == {
+        "zai-org/GLM-5.2": "fireworks",
+        "openai/gpt-5.6-sol": "openai",
+    }
 
 
 @pytest.mark.asyncio
@@ -83,9 +155,10 @@ async def test_router_template_publish_lifecycle_and_public_visibility() -> None
                 user_id=admin.user_id,
                 name=" Coding Router ",
                 description=" A strong default. ",
-                enabled_models=["openai/gpt-4.1-mini"],
+                enabled_models=["openai/gpt-5.6-sol"],
+                model_providers={"openai/gpt-5.6-sol": "openrouter"},
                 eval_ids=[public_eval.id],
-                model_thinking_levels={"openai/gpt-4.1-mini": ["off"]},
+                model_thinking_levels={"openai/gpt-5.6-sol": ["off"]},
                 primary_retries=3,
                 model_fallback_enabled=True,
                 fallback_requires_different_provider=False,
@@ -94,7 +167,10 @@ async def test_router_template_publish_lifecycle_and_public_visibility() -> None
             assert template.name == "Coding Router"
             assert template.description == "A strong default."
             assert template.published_at is None
-            assert template.config.provider_key_sources == {"openai": "managed"}
+            assert template.config.model_providers == {
+                "openai/gpt-5.6-sol": "openrouter"
+            }
+            assert template.config.provider_key_sources == {"openrouter": "user"}
             assert template.config.primary_retries == 3
             assert template.config.model_fallback_enabled is True
             assert template.config.fallback_requires_different_provider is False
@@ -116,17 +192,22 @@ async def test_router_template_publish_lifecycle_and_public_visibility() -> None
             assert published.published_at is not None
             assert [item.id for item in visible] == [template.id]
             assert visible[0].config.eval_ids == [public_eval.id]
+            assert visible[0].config.model_providers == {
+                "openai/gpt-5.6-sol": "openrouter"
+            }
 
             await service.update_template(
                 session,
                 template.id,
                 name="Updated Coding Router",
                 description=None,
-                enabled_models=["openai/gpt-4.1-mini"],
-                model_thinking_levels={"openai/gpt-4.1-mini": ["off"]},
+                enabled_models=["openai/gpt-5.6-sol"],
+                model_providers={"openai/gpt-5.6-sol": "openai"},
+                model_thinking_levels={"openai/gpt-5.6-sol": ["off"]},
             )
             updated = await service.get_admin_template(session, template.id)
             assert updated.name == "Updated Coding Router"
+            assert updated.config.model_providers == {"openai/gpt-5.6-sol": "openai"}
             assert updated.published_at is not None
 
             unpublished = await service.unpublish_template(session, template.id)
@@ -181,9 +262,9 @@ async def test_router_template_rejects_organization_owned_eval() -> None:
                     user_id=admin.user_id,
                     name="Invalid Template",
                     description=None,
-                    enabled_models=["openai/gpt-4.1-mini"],
+                    enabled_models=["openai/gpt-5.6-sol"],
                     eval_ids=[private_eval.id],
-                    model_thinking_levels={"openai/gpt-4.1-mini": ["off"]},
+                    model_thinking_levels={"openai/gpt-5.6-sol": ["off"]},
                 )
     finally:
         await engine.dispose()

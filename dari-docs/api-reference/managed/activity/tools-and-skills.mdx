@@ -27,7 +27,7 @@ curl "https://api.dari.dev/v1/organizations/current/routing/activity/tools-skill
 ```
 </RequestExample>
 
-The response contains `total_uses`, `total_items`, `items_truncated`, `items`, `series`, and `selected_series_ids`.
+The response contains `total_uses`, `total_items`, `items_truncated`, `items`, `series`, and `selected_series_ids`. Without explicit `series_id` values, the response includes at least five ranked series and expands up to ten until they represent 90% of the selected metric.
 
 ## Inventory
 

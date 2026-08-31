@@ -41,6 +41,71 @@ describe("runTrajectoryTurn", () => {
     await Promise.all(tempRoots.splice(0).map((path) => rm(path, { recursive: true, force: true })));
   });
 
+  it("retries a transient sandbox operation abort instead of ending the trajectory", async () => {
+    const artifactsRoot = await mkdtemp(join(tmpdir(), "trajectory-turn-"));
+    tempRoots.push(artifactsRoot);
+    const state = nodeState();
+    const sandbox = fakeSandbox(state);
+    const manager = {
+      createSandboxFromSnapshot: vi.fn()
+        .mockRejectedValueOnce(new Error("This operation was aborted"))
+        .mockResolvedValueOnce(sandbox),
+      snapshot: vi.fn(async () => "snap-next"),
+    };
+    mocks.runPiCoreSandboxTurn.mockImplementation(async (options: any) => {
+      const assistant = assistantMessage();
+      const messages = [...options.messages, assistant];
+      return {
+        messages,
+        events: [{ type: "turn_end", message: assistant, toolResults: [] }],
+        assistantMessage: assistant,
+        terminal: true,
+        stopReason: "stop",
+        toolCallCount: 0,
+        toolErrorCount: 0,
+        hadModelError: false,
+        hadToolError: false,
+        trace: {
+          schemaVersion: 1,
+          kind: "pi_agent_core_turn_trace",
+          model: options.modelRef,
+          thinkingLevel: "off",
+          startedAt: "2026-01-01T00:00:00.000Z",
+          durationMs: 1,
+          input: {
+            systemPrompt: options.systemPrompt,
+            messages: options.messages,
+            availableTools: [],
+          },
+          messagesAfterTurn: messages,
+          assistantMessage: assistant,
+          terminal: true,
+          toolCallCount: 0,
+          toolErrorCount: 0,
+          hadModelError: false,
+          hadToolError: false,
+          toolCalls: [],
+          eventCount: 1,
+        },
+      };
+    });
+
+    const result = await runTrajectoryTurn({
+      manager,
+      run: runOptions(artifactsRoot),
+      runId: "run-1",
+      trajectoryId: "traj-1",
+      policy: "grpo",
+      current: { snapshotId: "snap-start", depth: 0 },
+      artifactsRoot,
+      modelForTurn: async () => ({ provider: "openai", model: "gpt-test", thinkingLevel: "off" }),
+    });
+
+    expect(result.status).toBe("completed");
+    expect(manager.createSandboxFromSnapshot).toHaveBeenCalledTimes(2);
+    expect(mocks.runPiCoreSandboxTurn).toHaveBeenCalledOnce();
+  });
+
   it("does not resolve routed-stream placeholder models before shared routing runs", async () => {
     const artifactsRoot = await mkdtemp(join(tmpdir(), "trajectory-turn-"));
     tempRoots.push(artifactsRoot);

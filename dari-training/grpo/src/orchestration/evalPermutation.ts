@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 
-import { jsonRecord, requiredString } from "@mupt-ai/dari-router/policy-engine";
+import {
+  jsonRecord,
+  REASONING_EFFORTS,
+  requiredString,
+  type ReasoningEffort,
+} from "@mupt-ai/dari-router/policy-engine";
 
 import type { JsonObject } from "../types.js";
 import {
@@ -18,7 +23,7 @@ export interface PublicEvalCatalogScore extends JsonObject {
   model_id: string;
   score: number;
   notes: string | null;
-  thinking_level: string | null;
+  thinking_level: ReasoningEffort | null;
   source_row_name: string | null;
   source_date: string | null;
   last_synced_at: string | null;
@@ -76,6 +81,19 @@ export interface GrpoEvalPermutation extends JsonObject {
   evals: GrpoPermutedEvalCard[];
 }
 
+/**
+ * Stratified draw: every group's card set mixes task-relevant evals with
+ * deliberate distractors, so the policy learns to weigh on-domain evidence
+ * and ignore off-domain cards rather than treating any score as signal.
+ */
+export interface GrpoEvalStrata {
+  relevantIds: readonly string[];
+  distractorIds: readonly string[];
+  // Inclusive [min, max] cards drawn per stratum.
+  relevantRange: readonly [number, number];
+  distractorRange: readonly [number, number];
+}
+
 export function createEvalCatalogSnapshot(args: {
   routerId: string;
   capturedAt: string;
@@ -102,10 +120,8 @@ export function createEvalPermutation(args: {
   minCardCount?: number;
   maxCardCount?: number;
   syntheticJitterFraction?: number;
+  strata?: GrpoEvalStrata;
 }): GrpoEvalPermutation {
-  const minCardCount = args.minCardCount ?? MIN_EVAL_CARDS_PER_GROUP;
-  const maxCardCount = args.maxCardCount ?? MAX_EVAL_CARDS_PER_GROUP;
-  validateCardCountRange(minCardCount, maxCardCount);
   const syntheticJitterFraction =
     args.syntheticJitterFraction ?? DEFAULT_SYNTHETIC_JITTER_FRACTION;
   if (!Number.isFinite(syntheticJitterFraction) || syntheticJitterFraction < 0) {
@@ -113,11 +129,6 @@ export function createEvalPermutation(args: {
   }
 
   const usableCards = args.snapshot.cards.filter(isUsableEvalCatalogCard);
-  if (usableCards.length < minCardCount) {
-    throw new Error(
-      `GRPO requires at least ${minCardCount} usable public eval cards, got ${usableCards.length}`,
-    );
-  }
 
   const seeds = {
     count: deriveSeed(args.seed, "count"),
@@ -125,15 +136,37 @@ export function createEvalPermutation(args: {
     order: deriveSeed(args.seed, "order"),
     jitter: deriveSeed(args.seed, "jitter"),
   };
-  const availableMaximum = Math.min(maxCardCount, usableCards.length);
-  const countRng = createRng(seeds.count);
-  const cardCount =
-    minCardCount + Math.floor(countRng() * (availableMaximum - minCardCount + 1));
-  const sampled = sampleWithoutReplacement(
-    usableCards,
-    cardCount,
-    createRng(seeds.sample),
-  );
+
+  let minCardCount: number;
+  let maxCardCount: number;
+  let sampled: PublicEvalCatalogCard[];
+  if (args.strata !== undefined) {
+    const strata = validatedStrata(args.strata);
+    minCardCount = strata.relevantRange[0] + strata.distractorRange[0];
+    maxCardCount = strata.relevantRange[1] + strata.distractorRange[1];
+    sampled = [
+      ...sampleStratum(usableCards, strata.relevantIds, strata.relevantRange, seeds.count, seeds.sample, "relevant"),
+      ...sampleStratum(usableCards, strata.distractorIds, strata.distractorRange, deriveSeed(seeds.count, "distractor"), deriveSeed(seeds.sample, "distractor"), "distractor"),
+    ];
+  } else {
+    minCardCount = args.minCardCount ?? MIN_EVAL_CARDS_PER_GROUP;
+    maxCardCount = args.maxCardCount ?? MAX_EVAL_CARDS_PER_GROUP;
+    validateCardCountRange(minCardCount, maxCardCount);
+    if (usableCards.length < minCardCount) {
+      throw new Error(
+        `GRPO requires at least ${minCardCount} usable public eval cards, got ${usableCards.length}`,
+      );
+    }
+    const availableMaximum = Math.min(maxCardCount, usableCards.length);
+    const countRng = createRng(seeds.count);
+    const cardCount =
+      minCardCount + Math.floor(countRng() * (availableMaximum - minCardCount + 1));
+    sampled = sampleWithoutReplacement(
+      usableCards,
+      cardCount,
+      createRng(seeds.sample),
+    );
+  }
   const ordered = shuffled(sampled, createRng(seeds.order));
   const jitterRng = createRng(seeds.jitter);
   const evals = ordered.map((card) =>
@@ -233,14 +266,23 @@ function parseCatalogScore(
     sampleCountValue === null || sampleCountValue === undefined
       ? null
       : positiveInteger(sampleCountValue, `${label}.sample_count`);
+  const thinkingLevel = optionalString(
+    record["thinking_level"],
+    `${label}.thinking_level`,
+  );
+  if (
+    thinkingLevel !== null &&
+    !REASONING_EFFORTS.includes(thinkingLevel as ReasoningEffort)
+  ) {
+    throw new Error(
+      `${label}.thinking_level must be one of ${REASONING_EFFORTS.join(", ")}`,
+    );
+  }
   return {
     model_id: requiredString(record["model_id"], `${label}.model_id`),
     score,
     notes: optionalString(record["notes"], `${label}.notes`),
-    thinking_level: optionalString(
-      record["thinking_level"],
-      `${label}.thinking_level`,
-    ),
+    thinking_level: thinkingLevel as ReasoningEffort | null,
     source_row_name: optionalString(
       record["source_row_name"],
       `${label}.source_row_name`,
@@ -256,6 +298,46 @@ function parseCatalogScore(
 
 export function isUsableEvalCatalogCard(card: PublicEvalCatalogCard): boolean {
   return card.updated_at !== null && card.scores.length > 0;
+}
+
+function validatedStrata(strata: GrpoEvalStrata): GrpoEvalStrata {
+  const relevant = new Set(strata.relevantIds);
+  const distractors = new Set(strata.distractorIds);
+  if (relevant.size !== strata.relevantIds.length || distractors.size !== strata.distractorIds.length) {
+    throw new Error("Eval strata ids must be unique within each stratum");
+  }
+  for (const id of distractors) {
+    if (relevant.has(id)) throw new Error(`Eval ${id} cannot be both relevant and a distractor`);
+  }
+  for (const [label, [minimum, maximum]] of [
+    ["relevant", strata.relevantRange],
+    ["distractor", strata.distractorRange],
+  ] as const) {
+    if (!Number.isInteger(minimum) || !Number.isInteger(maximum) || minimum < 1 || minimum > maximum) {
+      throw new Error(`Eval strata ${label} range must be integers with 1 <= min <= max`);
+    }
+  }
+  return strata;
+}
+
+function sampleStratum(
+  usableCards: PublicEvalCatalogCard[],
+  ids: readonly string[],
+  range: readonly [number, number],
+  countSeed: number,
+  sampleSeed: number,
+  label: string,
+): PublicEvalCatalogCard[] {
+  const wanted = new Set(ids);
+  const cards = usableCards.filter((card) => wanted.has(card.id));
+  if (cards.length < range[0]) {
+    throw new Error(
+      `GRPO requires at least ${range[0]} usable ${label} eval cards, got ${cards.length}`,
+    );
+  }
+  const maximum = Math.min(range[1], cards.length);
+  const count = range[0] + Math.floor(createRng(countSeed)() * (maximum - range[0] + 1));
+  return sampleWithoutReplacement(cards, count, createRng(sampleSeed));
 }
 
 function validateCardCountRange(minimum: number, maximum: number): void {

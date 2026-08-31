@@ -85,8 +85,6 @@ async def _seed_admin_org(session: AsyncSession) -> None:
         organization_id=organization.id,
         name="admin-router",
         provider_names=["openai"],
-        provider_keys_ciphertext="e30=",
-        provider_keys_kms_key_name="test-kms://local",
         created_by_user_id=user.id,
         created_at=now,
         updated_at=now,
@@ -110,6 +108,7 @@ async def _seed_admin_org(session: AsyncSession) -> None:
         ModelRouterEnabledModel(
             router_id=router.id,
             model_id="openai/gpt-admin",
+            provider="openai",
             row_index=0,
         )
     )

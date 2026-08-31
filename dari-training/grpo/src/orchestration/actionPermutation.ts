@@ -9,7 +9,7 @@ import { createHash } from "node:crypto";
 import {
   ANONYMOUS_ACTION_SYSTEM_PROMPT,
   anonymizeSelectorInput,
-  assignAnonymousActions,
+  assignStableAnonymousActions,
   buildAnonymousPolicyPrompt,
   jsonRecord,
   parseAnonymousActionSelection,
@@ -66,10 +66,18 @@ export function createGrpoAnonymousRoutingState(args: {
   state: ProductionRoutingState;
   seed: number;
   leaseTurns?: readonly number[];
+  // The trajectory's full candidate roster. Letters are assigned over it so a
+  // candidate keeps one letter for the whole loop even when context-window
+  // pruning shrinks the active menu; omitted, the active set is the roster.
+  allCandidates?: readonly ProductionRoutingCandidate[];
 }): GrpoAnonymousRoutingState {
   assertSafeSeed(args.seed);
   const candidates = readRoutingCandidates(args.state);
-  const slots = assignAnonymousActions(candidates, createRng(deriveSeed(args.seed, "actions")));
+  const slots = assignStableAnonymousActions(
+    args.allCandidates ?? candidates,
+    candidates,
+    createRng(deriveSeed(args.seed, "actions")),
+  );
   const selectorInput = anonymizeSelectorInput(args.state.selectorInput, slots);
   const policyPrompt = buildAnonymousPolicyPrompt(selectorInput, slots);
 

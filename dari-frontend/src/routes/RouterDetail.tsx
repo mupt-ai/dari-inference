@@ -39,6 +39,7 @@ import {
   validateCustomForm,
 } from "@/lib/routerCustomRules";
 import { ROUTING_URL } from "@/lib/env";
+import { routerChatCompletionsEndpoint } from "@/lib/routingEndpoints";
 import { formatDateTime, formatDuration } from "@/lib/format";
 import {
   outputTokenOverridesEqual,
@@ -72,6 +73,7 @@ export default function RouterDetail() {
     Record<string, ReasoningEffort[]>
   >({});
   const [fastModels, setFastModels] = useState<string[]>([]);
+  const [modelProviders, setModelProviders] = useState<Record<string, string>>({});
   const [primaryRetries, setPrimaryRetries] = useState(1);
   const [modelFallbackEnabled, setModelFallbackEnabled] = useState(true);
   const [fallbackRequiresDifferentProvider, setFallbackRequiresDifferentProvider] =
@@ -81,6 +83,8 @@ export default function RouterDetail() {
   const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
     useState(true);
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
+  const [imageCapabilityFiltering, setImageCapabilityFiltering] =
+    useState(true);
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [custom, setCustom] = useState(customFormStateFromConfig(null));
@@ -119,6 +123,7 @@ export default function RouterDetail() {
         setName(item.name);
         setModelThinkingLevels(item.model_thinking_levels);
         setFastModels(item.fast_models);
+        setModelProviders(item.model_providers);
         setPrimaryRetries(item.primary_retries);
         setModelFallbackEnabled(item.model_fallback_enabled);
         setFallbackRequiresDifferentProvider(
@@ -130,6 +135,7 @@ export default function RouterDetail() {
           item.personal_oauth_fallback_enabled
         );
         setEvalScoreImputation(item.eval_score_imputation);
+        setImageCapabilityFiltering(item.image_capability_filtering);
         setEvalIds(item.evals.map((evalCard) => evalCard.id));
         setStrategy(item.routing_strategy);
         setCustom(customFormStateFromConfig(item.custom_config));
@@ -173,33 +179,28 @@ export default function RouterDetail() {
 
   const models = Object.keys(modelThinkingLevels);
   const {
-    configuredDirectKeyProviders,
     credentials,
     credentialsError,
     handleProviderCredentialChange,
-    handleProviderKeyChange,
     handleProviderKeyModeChange,
     hasChanges: providerCredentialsHaveChanges,
     missingUserKeyProviders,
     providerCredentialIds,
     providerCredentialIdUpdates,
-    providerKeys,
     providerKeyModes,
     providerKeySources,
-    providerKeyUpdates,
-    providers,
   } = useRouterProviderCredentials({
     organizationId: ctx.currentOrg.id,
     models,
     modelGroups,
+    modelProviders,
     router,
   });
   const missingUserProviderKeys =
     modelGroups === null || missingUserKeyProviders.length > 0;
-  const endpoint =
-    router && ROUTING_URL
-      ? `${ROUTING_URL}/${router.is_default ? "v1" : router.id}/chat/completions`
-      : "";
+  const endpoint = router
+    ? routerChatCompletionsEndpoint(ROUTING_URL, router.id, router.is_default)
+    : "";
   const curlExample = endpoint
     ? `curl -X POST "${endpoint}" \\
   -H "Authorization: Bearer <ROUTING_API_KEY>" \\
@@ -230,6 +231,7 @@ export default function RouterDetail() {
         router.model_thinking_levels,
       ) ||
       !sameIdSet(fastModels, router.fast_models) ||
+      JSON.stringify(modelProviders) !== JSON.stringify(router.model_providers) ||
       primaryRetries !== router.primary_retries ||
       modelFallbackEnabled !== router.model_fallback_enabled ||
       fallbackRequiresDifferentProvider !==
@@ -239,6 +241,7 @@ export default function RouterDetail() {
       personalOAuthFallbackEnabled !==
         router.personal_oauth_fallback_enabled ||
       evalScoreImputation !== router.eval_score_imputation ||
+      imageCapabilityFiltering !== router.image_capability_filtering ||
       !sameOrderedIds(evalIds, router.evals.map((evalCard) => evalCard.id)) ||
       strategy !== router.routing_strategy ||
       (strategy === "custom" &&
@@ -301,7 +304,7 @@ export default function RouterDetail() {
       const updated = await updateRouter(ctx.currentOrg.id, router.id, {
         name: name.trim(),
         enabled_models: models,
-        provider_keys: providerKeyUpdates,
+        model_providers: modelProviders,
         provider_credential_ids: providerCredentialIdUpdates,
         provider_key_sources: providerKeySources,
         eval_ids: evalIds,
@@ -322,12 +325,15 @@ export default function RouterDetail() {
         personal_oauth_enabled: personalOAuthEnabled,
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
         eval_score_imputation: evalScoreImputation,
+        image_capability_filtering: imageCapabilityFiltering,
       });
       setRouter(updated);
       setName(updated.name);
       setModelThinkingLevels(updated.model_thinking_levels);
       setFastModels(updated.fast_models);
+      setModelProviders(updated.model_providers);
       setEvalScoreImputation(updated.eval_score_imputation);
+      setImageCapabilityFiltering(updated.image_capability_filtering);
       setPrimaryRetries(updated.primary_retries);
       setModelFallbackEnabled(updated.model_fallback_enabled);
       setFallbackRequiresDifferentProvider(
@@ -559,20 +565,17 @@ export default function RouterDetail() {
           onModelThinkingLevelsChange={handleModelThinkingLevelsChange}
           fastModels={fastModels}
           onFastModelsChange={setFastModels}
-          providers={providers}
+          modelProviders={modelProviders}
+          onModelProvidersChange={setModelProviders}
           credentials={credentials}
           credentialsError={credentialsError}
-          providerKeys={providerKeys}
           providerCredentialIds={providerCredentialIds}
           providerKeyModes={providerKeyModes}
-          onProviderKeyChange={handleProviderKeyChange}
           onProviderCredentialChange={handleProviderCredentialChange}
           onProviderKeyModeChange={handleProviderKeyModeChange}
           missingUserKeyProviders={missingUserKeyProviders}
           missingKeysAction="save this router"
-          configuredDirectKeyProviders={configuredDirectKeyProviders}
           disabled={saving}
-          formId="router-settings-form"
         />
       ) : null}
 
@@ -616,6 +619,9 @@ export default function RouterDetail() {
             setPersonalOAuthFallbackEnabled
           }
           personalOAuthFallbackId="router-detail-personal-oauth-fallback"
+          imageCapabilityFiltering={imageCapabilityFiltering}
+          onImageCapabilityFilteringChange={setImageCapabilityFiltering}
+          imageCapabilityFilteringId="router-detail-image-capability-filtering"
           models={models}
           modelGroups={modelGroups}
           strategy={strategy}

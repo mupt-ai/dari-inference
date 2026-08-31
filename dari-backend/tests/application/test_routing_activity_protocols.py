@@ -51,7 +51,7 @@ async def test_people_keys_keeps_same_conversation_id_separate_by_protocol(
                 suffix="person-messages-protocol",
                 received_at=start + timedelta(seconds=2),
                 source_protocol="anthropic_messages",
-                model="anthropic/claude-sonnet-4-6",
+                model="anthropic/claude-fable-5",
                 provider="anthropic",
                 **common,
             ),
@@ -80,8 +80,8 @@ async def test_people_keys_keeps_same_conversation_id_separate_by_protocol(
     assert {
         (item.provider, item.model): item.model_steps for item in person.model_mix
     } == {
-        ("openai", "openai/gpt-4.1-mini"): 2,
-        ("anthropic", "anthropic/claude-sonnet-4-6"): 1,
+        ("openai", "openai/gpt-5.6-sol"): 2,
+        ("anthropic", "anthropic/claude-fable-5"): 1,
     }
 
     series = await activity_env.service.people_series(
@@ -246,7 +246,7 @@ async def test_models_separate_conversations_and_transitions_by_source_protocol(
                 suffix="models-chat-second",
                 received_at=start + timedelta(seconds=3),
                 source_protocol="openai_chat",
-                model="anthropic/claude-sonnet-4-6",
+                model="anthropic/claude-fable-5",
                 provider="anthropic",
                 **common,
             ),
@@ -256,7 +256,7 @@ async def test_models_separate_conversations_and_transitions_by_source_protocol(
                 received_at=start + timedelta(seconds=4),
                 source_protocol="openai_responses",
                 request_kind="tool_continuation",
-                model="anthropic/claude-sonnet-4-6",
+                model="anthropic/claude-fable-5",
                 provider="anthropic",
                 **common,
             ),
@@ -282,8 +282,8 @@ async def test_models_separate_conversations_and_transitions_by_source_protocol(
     assert activity.summary.cross_provider_switches == 2
     assert len(activity.transitions) == 1
     transition = activity.transitions[0]
-    assert transition.from_model == "openai/gpt-4.1-mini"
-    assert transition.to_model == "anthropic/claude-sonnet-4-6"
+    assert transition.from_model == "openai/gpt-5.6-sol"
+    assert transition.to_model == "anthropic/claude-fable-5"
     assert transition.occurrences == 2
     assert transition.conversations == 2
     assert transition.tool_continuations == 1

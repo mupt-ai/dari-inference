@@ -2,6 +2,8 @@ import { expect, mock, test } from "bun:test";
 import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+const utils = await import("../src/lib/utils");
+
 import {
   activityFilterSearchParams,
   activityFiltersFromSearchParams,
@@ -27,6 +29,7 @@ const resources = [
           capability_id: "bash",
           observed_name: "Bash",
           uses: 3,
+          file_reads: 0,
           identity_count: 1,
           top_identity: null,
           latest_at: "2026-08-05T12:00:00Z",
@@ -51,11 +54,7 @@ test("keeps the inventory visible when activity metrics fail", async () => {
     getRoutingToolSkillDetail: () => Promise.reject(new Error("unused")),
     getRoutingToolSkillInventory: () => Promise.reject(new Error("unused")),
   }));
-  mock.module("@/lib/utils", () => ({
-    cn: (...values: Array<string | false | null | undefined>) =>
-      values.filter(Boolean).join(" "),
-    errorMessage: (error: unknown) => String(error),
-  }));
+  mock.module("@/lib/utils", () => utils);
   mock.module("@/routes/observability/activityComponents", () => ({
     ActivityErrorBanner: ({ message }: { message: string }) => (
       <div>{message}</div>
@@ -77,6 +76,9 @@ test("keeps the inventory visible when activity metrics fail", async () => {
   }));
   mock.module("@/routes/observability/activityMetrics", () => ({
     formatPercent: (value: number) => String(value),
+    formatSkillActivityCounts: (uses: number, fileReads: number) =>
+      `${uses} Uses · ${fileReads} File Reads`,
+    formatShortDate: (value: string) => value,
   }));
   mock.module("@/routes/observability/activityFilterState", () => ({
     activityFilterSearchParams,
@@ -99,6 +101,12 @@ test("keeps the inventory visible when activity metrics fail", async () => {
   }));
   mock.module("@/routes/observability/ToolSkillTrendChart", () => ({
     ToolSkillTrendChart: () => <div>Trend</div>,
+  }));
+  mock.module("@/routes/observability/SkillActivityComparisonChart", () => ({
+    SkillActivityComparisonChart: () => <div>Skill Trend</div>,
+  }));
+  mock.module("@/routes/observability/toolSkillTrendData", () => ({
+    ALL_TOOL_SKILL_SERIES_ID: "$all",
   }));
   mock.module("@/routes/observability/timeSeries", () => ({
     activityBucketSeconds: () => 60,

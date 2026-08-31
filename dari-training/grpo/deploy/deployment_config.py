@@ -49,6 +49,10 @@ class ServiceConfig:
     # Advertised on /v1/models; the routing backend then offers its own
     # SELECTOR_LEASE_TURNS menu, so no lease lengths live in deploy config.
     lease_protocol: bool = False
+    # Qwen chat-template reasoning effort. Evals serve with this set, so a
+    # deploy without it renders a different prompt than the numbers were
+    # measured under. None keeps the template's default effort.
+    reasoning_strength: str | None = None
 
 
 @dataclass(frozen=True)
@@ -179,9 +183,16 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
     service = _object(raw["service"], "service")
     _exact_keys(
         service,
-        {"servedModel", "maxPromptTokens", "maxActions", "maxThinkingTokens", "leaseProtocol"},
+        {
+            "servedModel",
+            "maxPromptTokens",
+            "maxActions",
+            "maxThinkingTokens",
+            "leaseProtocol",
+            "reasoningStrength",
+        },
         "service",
-        optional={"leaseProtocol"},
+        optional={"leaseProtocol", "reasoningStrength"},
     )
     max_thinking_tokens = service["maxThinkingTokens"]
     # 0 answers with the action directly.
@@ -201,6 +212,7 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
         ),
         max_thinking_tokens=max_thinking_tokens,
         lease_protocol=_lease_protocol(service.get("leaseProtocol")),
+        reasoning_strength=_reasoning_strength(service.get("reasoningStrength")),
     )
 
     modal = _object(raw["modal"], "modal")
@@ -408,6 +420,15 @@ def _lease_protocol(value: Any) -> bool:
         return False
     if not isinstance(value, bool):
         raise ValueError("service.leaseProtocol must be a boolean")
+    return value
+
+
+def _reasoning_strength(value: Any) -> str | None:
+    if value is None:
+        return None
+    # Qwen3.8+ template efforts; there is no "high" (see model_family.py).
+    if value not in ("low", "medium", "xhigh"):
+        raise ValueError("service.reasoningStrength must be low, medium, or xhigh")
     return value
 
 

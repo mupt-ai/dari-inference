@@ -7,6 +7,7 @@ import {
   type ReasoningEffort,
 } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "../http/errors";
+import { defaultBaseUrl } from "../models/provider_defaults";
 import { contextWindowOverride, inputModalitiesOverride, runtimeCompat } from "../models/runtime_overrides";
 import { buildContext } from "./pi_context";
 import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
@@ -18,11 +19,8 @@ import {
   type SubscriptionUsageContext,
 } from "./subscription_usage";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
-import type { ResolvedRouterModelConfig } from "../types";
+import type { ProviderAuth, ResolvedRouterModelConfig } from "../types";
 
-const FIREWORKS_BASE_URL = "https://api.fireworks.ai/inference/v1";
-const OPENAI_BASE_URL = "https://api.openai.com/v1";
-const ANTHROPIC_BASE_URL = "https://api.anthropic.com";
 type PiAi = {
   completeSimple: (model: Record<string, unknown>, context: Record<string, unknown>, options: Record<string, unknown>) => Promise<Record<string, unknown>>;
   streamSimple: (model: Record<string, unknown>, context: Record<string, unknown>, options: Record<string, unknown>) => AsyncIterable<Record<string, unknown>>;
@@ -59,6 +57,7 @@ export async function completeInteractionModel(args: {
   model: string;
   request: InteractionRequest;
   apiKey: string;
+  auth?: ProviderAuth;
   pricing?: ModelPricing | null;
   config?: ResolvedRouterModelConfig;
   sessionId?: string;
@@ -71,7 +70,7 @@ export async function completeInteractionModel(args: {
   const context = buildContext(args.request, source);
   const options = buildOptions(
     args.request,
-    args.apiKey,
+    args.auth ?? args.apiKey,
     args.model,
     model,
     pi,
@@ -154,6 +153,7 @@ export async function streamInteractionModel(args: {
   model: string;
   request: InteractionRequest;
   apiKey: string;
+  auth?: ProviderAuth;
   pricing?: ModelPricing | null;
   config?: ResolvedRouterModelConfig;
   sessionId?: string;
@@ -169,7 +169,7 @@ export async function streamInteractionModel(args: {
         buildContext(args.request, source),
         buildOptions(
           args.request,
-          args.apiKey,
+          args.auth ?? args.apiKey,
           args.model,
           model,
           pi,
@@ -237,7 +237,10 @@ export function buildModel(
     throw new HttpError(502, `No base URL is configured for provider ${provider}.`, "provider_configuration_error");
   }
   const contextWindow = contextWindowForModel(modelId, registered, config) ?? 128000;
-  const compat = runtimeCompat(provider, registered, modelId);
+  const baseCompat = runtimeCompat(provider, registered, modelId);
+  const compat = config?.openrouter_routing
+    ? { ...(baseCompat ?? {}), openRouterRouting: config.openrouter_routing }
+    : baseCompat;
   return {
     ...(registered ?? {}),
     ...(compat !== undefined ? { compat } : {}),
@@ -345,14 +348,8 @@ function executionPricing(
 }
 
 function defaultApi(provider: string): string {
-  if (provider === "openai") return "openai-responses";
+  if (provider === "openai" || provider === "xai") return "openai-responses";
   if (provider === "anthropic") return "anthropic-messages";
+  if (provider === "amazon-bedrock") return "bedrock-converse-stream";
   return "openai-completions";
-}
-
-function defaultBaseUrl(provider: string): string | null {
-  if (provider === "openai") return OPENAI_BASE_URL;
-  if (provider === "anthropic") return ANTHROPIC_BASE_URL;
-  if (provider === "fireworks") return FIREWORKS_BASE_URL;
-  return null;
 }

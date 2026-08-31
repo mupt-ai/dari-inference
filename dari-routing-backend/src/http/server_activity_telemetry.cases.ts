@@ -1,7 +1,7 @@
-import { optionsFingerprints, prefixChain } from "@mupt-ai/dari-router/policy-engine";
 import { expect, test } from "bun:test";
 
 import {
+  chatPrefixEvidence,
   postAnthropic,
   postChat,
   routerBase,
@@ -46,7 +46,7 @@ test("generates and reports a title only for a new retained conversation", async
 
   expect(response.status).toBe(200);
   expect(testState.titleRequests).toHaveLength(1);
-  const titlePrompt = JSON.stringify(testState.titleRequests[0].messages ?? null);
+  const titlePrompt = JSON.stringify(testState.titleRequests[0].items);
   expect(titlePrompt).toContain("Inspect the routing cache implementation.");
   expect(titlePrompt).toContain("Focus on switch-back cache behavior.");
   expect(testState.titleUpdates).toEqual([
@@ -89,7 +89,6 @@ test("generates a title only on the first turn of a harness conversation", async
         next_model: stored.next_model,
         next_reasoning_effort: stored.next_reasoning_effort,
         message_depth: stored.message_depth,
-        block_depth: stored.block_depth,
         prompt_tokens: stored.prompt_tokens,
         input_tokens: stored.input_tokens,
         cache_read_tokens: stored.cache_read_tokens,
@@ -133,8 +132,7 @@ test("retries a missing title for a recovered conversation but never under ZDR",
       { role: "user", content: "Continue" },
     ],
   };
-  const chain = prefixChain("rtr_managed", recovered);
-  const fingerprints = optionsFingerprints(recovered);
+  const { chain, fingerprints } = chatPrefixEvidence(recovered);
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
@@ -144,7 +142,6 @@ test("retries a missing title for a recovered conversation but never under ZDR",
           conversation_id: "conversation-existing",
           model: "openai/gpt-4.1-mini",
           message_depth: 2,
-          block_depth: 2,
           prompt_tokens: 100,
           input_tokens: 100,
           cache_read_tokens: 0,

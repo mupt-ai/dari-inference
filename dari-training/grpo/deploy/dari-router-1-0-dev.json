@@ -1,0 +1,49 @@
+{
+ "schemaVersion": 1,
+ "artifact": {
+  "expectedAdapterSha256": "5583279fd4b0ee09acfa6ecea58d6d349d30f0f5e16a9f615483510083813607",
+  "baseModel": "Qwen/Qwen3.8-27B",
+  "baseRevision": "1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0",
+  "loraRank": 32,
+  "loraAlpha": 64,
+  "mergedModelName": "dari-router-1-0-v25-38e322da",
+  "expectedMergedSha256": "4bf4ead6a3f848b62600c03d5eafe73c5cc660ba8098587ba7fcc900305e8a0a"
+ },
+ "huggingFace": {
+  "repoId": "dari-ai/dari-router-1.0",
+  "allowOverwrite": false,
+  "commitMessage": "Deploy checkpoint-0025 inference adapter"
+ },
+ "service": {
+  "servedModel": "dari-router-1.0",
+  "maxPromptTokens": 131072,
+  "maxActions": 700,
+  "maxThinkingTokens": 1024,
+  "reasoningStrength": "low",
+  "leaseProtocol": true
+ },
+ "modal": {
+  "appName": "dari-router-1-0-dev",
+  "environment": "main",
+  "apiSecretName": "dari-router-1-0-dev",
+  "modelCacheVolume": "router-grpo-huggingface-cache",
+  "gpu": "H100,A100-80GB",
+  "gpuMinContainers": 0,
+  "gpuMaxContainers": 4,
+  "gpuScaledownWindowSeconds": 300,
+  "gpuStartupTimeoutSeconds": 1800,
+  "gpuTimeoutSeconds": 180,
+  "gpuEphemeralDiskMiB": 524288,
+  "gatewayMinContainers": 0,
+  "gatewayMaxContainers": 2,
+  "gatewayScaledownWindowSeconds": 30,
+  "gatewayTimeoutSeconds": 2400
+ },
+ "runtime": {
+  "python": "3.10",
+  "cudaImage": "nvidia/cuda:13.0.2-cudnn-devel-ubuntu22.04",
+  "transformers": "5.13.0",
+  "fastapi": ">=0.116,<1",
+  "vllm": "0.26.0"
+ }
+}

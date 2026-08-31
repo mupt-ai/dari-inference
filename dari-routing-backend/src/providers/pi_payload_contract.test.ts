@@ -119,8 +119,13 @@ const cases: PayloadCase[] = [
   ),
   ...["deepseek-v4-pro", "deepseek-v4-flash", "deepseek-v4-flash-0731"].flatMap((nativeName) => {
     const displayName = nativeName === "deepseek-v4-pro" ? "DeepSeek-V4-Pro" : nativeName === "deepseek-v4-flash-0731" ? "DeepSeek-V4-Flash-0731" : "DeepSeek-V4-Flash";
+    const model = nativeName === "deepseek-v4-pro"
+      ? "deepseek-ai/DeepSeek-V4-Pro-0813"
+      : nativeName === "deepseek-v4-flash-0731"
+        ? "deepseek-ai/DeepSeek-V4-Flash-0731"
+        : `fireworks/deepseek-ai/${displayName}`;
     return (["off", "high", "max"] as const).map((level) => ({
-      model: `fireworks/deepseek-ai/${displayName}`,
+      model,
       config: modelConfig(
         "fireworks",
         `accounts/fireworks/models/${nativeName}`,
@@ -134,7 +139,7 @@ const cases: PayloadCase[] = [
     }));
   }),
   ...(["off", "high", "max"] as const).map((level) => ({
-    model: "fireworks/zai-org/GLM-5.2",
+    model: "zai-org/GLM-5.2",
     config: modelConfig(
       "fireworks",
       "accounts/fireworks/models/glm-5p2",
@@ -145,6 +150,34 @@ const cases: PayloadCase[] = [
     ),
     level,
     expected: { reasoning_effort: level === "off" ? "none" : level },
+  })),
+  ...(["low", "high", "max"] as const).map((level) => ({
+    model: "zai-org/GLM-5.3",
+    config: modelConfig(
+      "fireworks",
+      "accounts/fireworks/models/glm-5p3",
+      "openai-completions",
+      1_048_576,
+      ["low", "high", "max"],
+      "max",
+      131_072,
+    ),
+    level,
+    expected: { reasoning_effort: level },
+  })),
+  ...(["low", "high", "max"] as const).map((level) => ({
+    model: "zai-org/GLM-5.3-Flash",
+    config: modelConfig(
+      "openrouter",
+      "z-ai/glm-5.3-flash",
+      "openai-completions",
+      1_048_576,
+      ["low", "high", "max"],
+      "max",
+      131_072,
+    ),
+    level,
+    expected: { reasoning: { effort: level } },
   })),
   ...(["minimal", "low", "medium", "high", "xhigh"] as const).map((level) => ({
     model: "meta/muse-spark-1.1",
@@ -212,17 +245,23 @@ const defaultExpectations: Record<
   "anthropic/claude-haiku-4-5": {
     expected: { thinking: { type: "disabled" } },
   },
-  "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+  "deepseek-ai/DeepSeek-V4-Pro-0813": {
     expected: { reasoning_effort: "high" },
   },
   "fireworks/deepseek-ai/DeepSeek-V4-Flash": {
     expected: { reasoning_effort: "high" },
   },
-  "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": {
+  "deepseek-ai/DeepSeek-V4-Flash-0731": {
     expected: { reasoning_effort: "high" },
   },
-  "fireworks/zai-org/GLM-5.2": {
+  "zai-org/GLM-5.2": {
     expected: { reasoning_effort: "max" },
+  },
+  "zai-org/GLM-5.3": {
+    expected: { reasoning_effort: "max" },
+  },
+  "zai-org/GLM-5.3-Flash": {
+    expected: { reasoning: { effort: "max" } },
   },
   "meta/muse-spark-1.1": {
     expected: {
@@ -476,6 +515,8 @@ function modelConfig(
         ? "https://api.anthropic.com"
         : provider === "meta"
           ? "https://api.meta.ai/v1"
+          : provider === "openrouter"
+            ? "https://openrouter.ai/api/v1"
           : "https://api.fireworks.ai/inference/v1";
   return {
     provider,

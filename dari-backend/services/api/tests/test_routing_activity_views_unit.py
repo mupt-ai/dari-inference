@@ -27,6 +27,9 @@ from agent_host.application import (
     RoutingActivityPeopleSeries,
     RoutingActivityPersonSeriesPoint,
     RoutingActivityRouterOption,
+    RoutingActivityRouterSeriesPoint,
+    RoutingActivityRouters,
+    RoutingActivityRouterSummary,
     RoutingActivitySeriesPoint,
     RoutingActivitySeries,
     RoutingActivitySummary,
@@ -39,6 +42,7 @@ from agent_host.application import (
     RoutingToolSkillIdentity,
     RoutingToolSkillIdentityApiKey,
     RoutingToolSkillItem,
+    RoutingToolSkillOrigin,
     RoutingToolSkillSeriesPoint,
     RoutingToolSkillSource,
     RoutingToolSkillTopIdentity,
@@ -89,6 +93,12 @@ class FakeActivityService:
             raise self.exc
         return self.result
 
+    async def routers(self, *args: Any, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        if self.exc is not None:
+            raise self.exc
+        return self.result
+
     async def people_keys(self, *args: Any, **kwargs: Any) -> Any:
         self.calls.append(kwargs)
         if self.exc is not None:
@@ -125,7 +135,7 @@ def _activity_query(*, filtered: bool = True) -> ActivityQuery:
         router_id="rtr_123" if filtered else None,
         api_key_ids=("oak_123",) if filtered else (),
         user_ids=("usr_123",) if filtered else (),
-        models=("openai/gpt-4.1-mini",) if filtered else (),
+        models=("openai/gpt-5.6-sol",) if filtered else (),
         provider="openai" if filtered else None,
         status="completed" if filtered else None,
         key_source="subscription" if filtered else None,
@@ -154,7 +164,7 @@ def _overview() -> RoutingActivityOverview:
         series=(
             RoutingActivitySeriesPoint(
                 bucket_start=NOW,
-                model="openai/gpt-4.1-mini",
+                model="openai/gpt-5.6-sol",
                 provider="openai",
                 messages_sent=2,
                 model_steps=3,
@@ -172,7 +182,7 @@ def _overview() -> RoutingActivityOverview:
         ),
         model_mix=(
             RoutingActivityModelMix(
-                model="openai/gpt-4.1-mini",
+                model="openai/gpt-5.6-sol",
                 provider="openai",
                 model_steps=3,
             ),
@@ -221,6 +231,32 @@ def _series() -> RoutingActivitySeries:
     )
 
 
+def _routers() -> RoutingActivityRouters:
+    return RoutingActivityRouters(
+        start=NOW,
+        end=NOW + timedelta(days=1),
+        bucket_seconds=3600,
+        routers=(
+            RoutingActivityRouterSummary(
+                router_id="rtr_123",
+                messages_sent=4,
+                completed_requests=3,
+                provider_error_requests=1,
+                selector_error_requests=0,
+                aborted_requests=0,
+                provider_spend_usd="0.006",
+                savings_vs_most_expensive_usd="0.014",
+                series=(
+                    RoutingActivityRouterSeriesPoint(
+                        bucket_start=NOW,
+                        messages_sent=4,
+                    ),
+                ),
+            ),
+        ),
+    )
+
+
 def _filter_options() -> RoutingActivityFilterOptions:
     return RoutingActivityFilterOptions(
         routers=(RoutingActivityRouterOption(id="rtr_123", name="Primary"),),
@@ -242,7 +278,7 @@ def _filter_options() -> RoutingActivityFilterOptions:
         ),
         models=(
             RoutingActivityModelOption(
-                id="openai/gpt-4.1-mini",
+                id="openai/gpt-5.6-sol",
                 providers=("openai",),
             ),
         ),
@@ -264,7 +300,7 @@ def _models() -> RoutingActivityModels:
         ),
         models=(
             RoutingActivityModel(
-                model="openai/gpt-4.1-mini",
+                model="openai/gpt-5.6-sol",
                 provider="openai",
                 model_steps=3,
                 provider_input_tokens=100,
@@ -282,9 +318,9 @@ def _models() -> RoutingActivityModels:
         ),
         transitions=(
             RoutingActivityModelTransition(
-                from_model="openai/gpt-4.1-mini",
+                from_model="openai/gpt-5.6-sol",
                 from_provider="openai",
-                to_model="anthropic/claude-sonnet-4-6",
+                to_model="anthropic/claude-fable-5",
                 to_provider="anthropic",
                 occurrences=2,
                 conversations=1,
@@ -328,7 +364,7 @@ def _people_keys() -> RoutingActivityPeopleKeys:
                 latest_at=NOW,
                 model_mix=(
                     RoutingActivityIdentityModelMix(
-                        model="openai/gpt-4.1-mini",
+                        model="openai/gpt-5.6-sol",
                         provider="openai",
                         model_steps=3,
                     ),
@@ -405,6 +441,7 @@ def _tool_skill_activity() -> RoutingToolSkillActivity:
                 uses=3,
             ),
         ),
+        aggregate_series=(),
         selected_series_ids=("mcp__repo__read_file",),
     )
 
@@ -464,7 +501,15 @@ def _tool_skill_detail() -> RoutingToolSkillDetail:
         ),
         sources=(
             RoutingToolSkillSource(
-                source="codex_explicit_injection",
+                source="skill_content_injection",
+                uses=3,
+            ),
+        ),
+        origins=(
+            RoutingToolSkillOrigin(
+                capability_id="codex:name:implementation-journal",
+                source_protocol="openai_responses",
+                evidence_source="skill_content_injection",
                 uses=3,
             ),
         ),
@@ -534,7 +579,7 @@ async def test_activity_overview_maps_filters_and_response() -> None:
     )
     assert filters.api_key_ids == ("oak_123",)
     assert filters.user_ids == ("usr_123",)
-    assert filters.models == ("openai/gpt-4.1-mini",)
+    assert filters.models == ("openai/gpt-5.6-sol",)
     assert filters.key_source == "subscription"
     assert response.summary.messages_sent == 2
     assert response.summary.provider_spend_usd == "0.00125"
@@ -560,7 +605,7 @@ async def test_activity_series_maps_filters_without_overview_only_data() -> None
         "openai_responses",
         "anthropic_messages",
     )
-    assert service.calls[0]["filters"].models == ("openai/gpt-4.1-mini",)
+    assert service.calls[0]["filters"].models == ("openai/gpt-5.6-sol",)
     assert response.summary.messages_sent == 2
     assert response.series[0].provider_cache_write_tokens == 50
 
@@ -584,6 +629,30 @@ async def test_activity_series_maps_selected_source_protocols() -> None:
 
 
 @pytest.mark.asyncio
+async def test_activity_routers_maps_filters_and_response() -> None:
+    service = FakeActivityService(result=_routers())
+    response = await activity_views.get_routing_activity_routers(
+        bucket_seconds=3600,
+        query=_activity_query(filtered=False),
+        session=object(),
+        org=_org_context(),
+        service=service,
+    )
+
+    filters = service.calls[0]["filters"]
+    assert filters.source_protocols == (
+        "openai_chat",
+        "openai_responses",
+        "anthropic_messages",
+    )
+    assert filters.bucket_seconds == 3600
+    assert response.routers[0].messages_sent == 4
+    assert response.routers[0].provider_spend_usd == "0.006"
+    assert response.routers[0].savings_vs_most_expensive_usd == "0.014"
+    assert response.routers[0].series[0].messages_sent == 4
+
+
+@pytest.mark.asyncio
 async def test_activity_models_maps_filters_and_response() -> None:
     service = FakeActivityService(result=_models())
     response = await activity_views.get_routing_activity_models(
@@ -601,7 +670,7 @@ async def test_activity_models_maps_filters_and_response() -> None:
     )
     assert filters.api_key_ids == ("oak_123",)
     assert filters.user_ids == ("usr_123",)
-    assert filters.models == ("openai/gpt-4.1-mini",)
+    assert filters.models == ("openai/gpt-5.6-sol",)
     assert response.summary.model_switches == 2
     assert response.summary.switched_conversation_rate == 0.5
     assert response.summary.cross_provider_switch_rate == 0.5
@@ -646,7 +715,7 @@ async def test_activity_people_keys_maps_range_and_response() -> None:
     assert filters.router_id == "rtr_123"
     assert filters.api_key_ids == ("oak_123",)
     assert filters.user_ids == ("usr_123",)
-    assert filters.models == ("openai/gpt-4.1-mini",)
+    assert filters.models == ("openai/gpt-5.6-sol",)
     assert filters.source_protocols == (
         "openai_chat",
         "openai_responses",
@@ -689,6 +758,7 @@ async def test_tool_skill_activity_maps_filters_series_and_response() -> None:
     response = await tool_views.get_routing_tool_skill_activity(
         mode="tools",
         bucket_seconds=900,
+        series_metric="uses",
         query=_activity_query(),
         series_id=["mcp__repo__read_file"],
         session=object(),
@@ -705,11 +775,30 @@ async def test_tool_skill_activity_maps_filters_series_and_response() -> None:
     assert filters.api_key_ids == ("oak_123",)
     assert filters.user_ids == ("usr_123",)
     assert service.calls[0]["mode"] == "tools"
+    assert service.calls[0]["series_metric"] == "uses"
     assert service.calls[0]["series_ids"] == ("mcp__repo__read_file",)
     assert response.total_uses == 3
     assert response.items[0].top_identity is not None
     assert response.items[0].top_identity.name == "Ada"
     assert response.series[0].capability_id == "mcp__repo__read_file"
+
+
+@pytest.mark.asyncio
+async def test_skill_activity_forwards_combined_series_ranking() -> None:
+    service = FakeActivityService(result=_tool_skill_activity())
+    await tool_views.get_routing_tool_skill_activity(
+        mode="skills",
+        bucket_seconds=900,
+        series_metric="activity",
+        query=_activity_query(),
+        series_id=None,
+        session=object(),
+        org=_org_context(),
+        service=service,
+    )
+
+    assert service.calls[0]["mode"] == "skills"
+    assert service.calls[0]["series_metric"] == "activity"
 
 
 @pytest.mark.asyncio
@@ -734,7 +823,9 @@ async def test_tool_skill_detail_maps_identity_versions_and_sources() -> None:
     assert response.item.observed_name == "Implementation Journal"
     assert response.identities[0].api_keys[0].id == "oak_123"
     assert response.versions[0].version == "sha256:example"
-    assert response.sources[0].source == "codex_explicit_injection"
+    assert response.sources[0].source == "skill_content_injection"
+    assert response.origins[0].capability_id == ("codex:name:implementation-journal")
+    assert response.origins[0].source_protocol == "openai_responses"
 
 
 @pytest.mark.asyncio
@@ -966,6 +1057,22 @@ def test_activity_people_series_is_wired_in_full_app() -> None:
 
     assert response.status_code == 200
     assert response.json()["people_series"] == []
+
+
+def test_activity_routers_is_wired_in_full_app() -> None:
+    with build_test_client() as client:
+        response = client.get(
+            "/v1/organizations/current/routing/activity/routers",
+            headers={"Authorization": "Bearer platform-management-key"},
+            params={
+                "from": NOW.isoformat(),
+                "to": (NOW + timedelta(days=1)).isoformat(),
+                "bucket_seconds": 3600,
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["routers"] == []
 
 
 def test_tool_skill_activity_is_wired_in_full_app() -> None:

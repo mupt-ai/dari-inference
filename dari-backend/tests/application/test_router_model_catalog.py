@@ -1,8 +1,11 @@
 import dataclasses
+from pathlib import Path
 
 import pytest
 
-import agent_host.application.routing_model_catalog as routing_model_catalog_module
+from agent_host.application.routing_model_catalog import (
+    loader as routing_model_catalog_loader,
+)
 from agent_host.application.routing_model_catalog import (
     RouterModelCatalogEntry,
     initial_router_configuration,
@@ -15,23 +18,22 @@ def test_default_router_model_catalog_has_context_windows() -> None:
 
     assert all(entry.context_window is not None for entry in entries)
     assert {
-        "openai/gpt-5.5": 1_050_000,
-        "openai/gpt-4.1-mini": 1_047_576,
-        "anthropic/claude-opus-4-8": 1_000_000,
+        "openai/gpt-5.6-sol": 1_050_000,
+        "openai/gpt-5.6-terra": 1_050_000,
+        "openai/gpt-5.6-luna": 1_050_000,
         "anthropic/claude-sonnet-5": 1_000_000,
         "anthropic/claude-opus-5": 1_000_000,
-        "anthropic/claude-sonnet-4-6": 1_000_000,
         "anthropic/claude-haiku-4-5": 200_000,
-        "fireworks/deepseek-ai/DeepSeek-V4-Pro": 1_000_000,
-        "fireworks/deepseek-ai/DeepSeek-V4-Flash": 1_000_000,
-        "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": 1_000_000,
-        "fireworks/zai-org/GLM-5.2": 1_048_575,
-        "fireworks/moonshotai/Kimi-K3": 1_048_576,
+        "deepseek-ai/DeepSeek-V4-Pro-0813": 1_048_576,
+        "deepseek-ai/DeepSeek-V4-Flash-0731": 1_000_000,
+        "zai-org/GLM-5.2": 1_048_575,
+        "zai-org/GLM-5.3": 1_048_576,
+        "zai-org/GLM-5.3-Flash": 1_048_576,
+        "moonshotai/Kimi-K3": 1_048_576,
+        "xai/grok-4.6": 500_000,
     }.items() <= {entry.id: entry.context_window for entry in entries}.items()
 
-    kimi_k3 = next(
-        entry for entry in entries if entry.id == "fireworks/moonshotai/Kimi-K3"
-    )
+    kimi_k3 = next(entry for entry in entries if entry.id == "moonshotai/Kimi-K3")
     assert kimi_k3.native_model_id == "accounts/fireworks/models/kimi-k3"
     assert kimi_k3.max_output_tokens == 131_072
     assert kimi_k3.supported_thinking_levels == ("low", "high", "max")
@@ -53,45 +55,140 @@ def test_default_router_model_catalog_has_context_windows() -> None:
     assert kimi_k3.cost.cached_input == 0.3
     assert kimi_k3.cost.cache_write == 0.0
 
+    glm = next(entry for entry in entries if entry.id == "zai-org/GLM-5.3")
+    assert glm.provider == "fireworks"
+    assert glm.native_model_id == "accounts/fireworks/models/glm-5p3"
+    assert glm.max_output_tokens == 131_072
+    assert glm.supported_thinking_levels == ("low", "high", "max")
+    assert glm.default_thinking_level == "high"
+    assert glm.thinking_level_aliases == {
+        "off": "low",
+        "minimal": "low",
+        "medium": "high",
+        "xhigh": "max",
+    }
+    assert glm.average_output_tokens == {
+        "low": 59,
+        "high": 81,
+        "max": 441,
+    }
+    assert glm.supports_managed_key is True
+    assert glm.cost is not None
+    assert glm.cost.input == 1.4
+    assert glm.cost.output == 4.4
+    assert glm.cost.cached_input == 0.26
+    assert glm.cost.cache_write == 0.0
+
+    glm_flash = next(
+        entry for entry in entries if entry.id == "zai-org/GLM-5.3-Flash"
+    )
+    assert glm_flash.provider == "fireworks"
+    assert glm_flash.native_model_id == "accounts/fireworks/models/glm-5p3-flash"
+    assert glm_flash.max_output_tokens is None
+    assert glm_flash.supported_thinking_levels == ("low", "high", "max")
+    assert glm_flash.default_thinking_level == "high"
+    assert glm_flash.thinking_level_aliases == {
+        "off": "low",
+        "minimal": "low",
+        "medium": "high",
+        "xhigh": "max",
+    }
+    assert glm_flash.average_output_tokens == {
+        "low": 64,
+        "high": 85,
+        "max": 270,
+    }
+    assert glm_flash.supports_managed_key is True
+    assert glm_flash.cost is not None
+    assert glm_flash.cost.input == 0.5
+    assert glm_flash.cost.output == 1.5
+    assert glm_flash.cost.cached_input == 0.05
+    assert glm_flash.cost.cache_write == 0.0
+
+
+def test_provider_mappings_reject_unknown_catalog_models(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    document = routing_model_catalog_loader.provider_model_mappings_document()
+    first = document.provider_model_mappings[0]
+    invalid_document = document.model_copy(
+        update={
+            "provider_model_mappings": (
+                first.model_copy(update={"model_id": "unknown/model"}),
+                *document.provider_model_mappings[1:],
+            )
+        }
+    )
+    monkeypatch.setattr(
+        routing_model_catalog_loader,
+        "provider_model_mappings_document",
+        lambda: invalid_document,
+    )
+    routing_model_catalog_loader.built_in_router_model_offerings.cache_clear()
+
+    with pytest.raises(ValueError, match="references unknown router model"):
+        routing_model_catalog_loader.built_in_router_model_offerings()
+
+    routing_model_catalog_loader.built_in_router_model_offerings.cache_clear()
+
+
+def test_initial_router_config_wraps_invalid_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    invalid_path = tmp_path / "initial-router.json"
+    invalid_path.write_text("not json", encoding="utf-8")
+    monkeypatch.setattr(
+        routing_model_catalog_loader,
+        "INITIAL_ROUTER_PATH",
+        invalid_path,
+    )
+    routing_model_catalog_loader.initial_router_config.cache_clear()
+
+    with pytest.raises(RuntimeError, match="Invalid initial router configuration"):
+        routing_model_catalog_loader.initial_router_config()
+
+    routing_model_catalog_loader.initial_router_config.cache_clear()
+
 
 def test_initial_router_configuration_uses_the_slm_policy_candidate_family() -> None:
     config = initial_router_configuration()
 
     assert config.alias == "default"
     assert config.eval_ids == (
-        "evl_public_aa_terminalbench_hard",
-        "evl_public_vals_terminal_bench_2_1",
-        "evl_public_aa_itbench",
-        "evl_public_aa_tau2_telecom",
-        "evl_public_aa_scicode",
-        "evl_public_vals_live_code_bench",
-        "evl_public_vals_swe_bench_verified",
-        "evl_public_vals_vibe_code_bench",
-        "evl_public_aa_intelligence_index",
         "evl_public_aa_long_context_reasoning",
+        "evl_public_designarena_code_overall",
+        "evl_public_aa_intelligence_index",
+        "evl_public_designarena_data_viz",
+        "evl_public_designarena_website",
+        "evl_public_aa_hle",
+        "evl_public_vals_terminal_bench_2_1",
+        "evl_public_vals_vibe_code_bench",
+        "evl_public_aa_gdpval",
+        "evl_public_aa_scicode",
     )
     assert config.enabled_models == (
         "openai/gpt-5.6-sol",
-        "fireworks/zai-org/GLM-5.2",
-        "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731",
+        "zai-org/GLM-5.3-Flash",
+        "zai-org/GLM-5.3",
     )
     assert config.model_thinking_levels == {
-        "openai/gpt-5.6-sol": ("medium", "high", "xhigh"),
-        "fireworks/zai-org/GLM-5.2": ("high",),
-        "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731": ("off", "high", "max"),
+        "openai/gpt-5.6-sol": ("medium", "xhigh"),
+        "zai-org/GLM-5.3-Flash": ("high",),
+        "zai-org/GLM-5.3": ("high",),
     }
     assert config.speculative_routing is True
-    assert config.model_fallback_enabled is False
-    assert config.personal_oauth_enabled is True
-    assert config.personal_oauth_fallback_enabled is True
+    assert config.primary_retries == 3
+    assert config.model_fallback_enabled is True
+    assert config.personal_oauth_enabled is False
+    assert config.personal_oauth_fallback_enabled is False
+    assert config.eval_score_imputation is True
 
 
 def test_initial_router_configuration_rejects_invalid_policy_catalogs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    document = routing_model_catalog_module._catalog_document()
     entries = built_in_router_model_catalog_entries()
-    base = document.initial_router
+    base = routing_model_catalog_loader.initial_router_config()
 
     def assert_invalid(
         update: dict[str, object],
@@ -99,17 +196,15 @@ def test_initial_router_configuration_rejects_invalid_policy_catalogs(
         *,
         catalog_entries: tuple[RouterModelCatalogEntry, ...] = entries,
     ) -> None:
-        invalid_document = document.model_copy(
-            update={"initial_router": base.model_copy(update=update)}
+        invalid_config = base.model_copy(update=update)
+        monkeypatch.setattr(
+            routing_model_catalog_loader,
+            "initial_router_config",
+            lambda: invalid_config,
         )
         monkeypatch.setattr(
-            routing_model_catalog_module,
-            "_catalog_document",
-            lambda: invalid_document,
-        )
-        monkeypatch.setattr(
-            routing_model_catalog_module,
-            "built_in_router_model_catalog_entries",
+            routing_model_catalog_loader,
+            "built_in_router_model_offerings",
             lambda: catalog_entries,
         )
         initial_router_configuration.cache_clear()
@@ -171,3 +266,55 @@ def test_initial_router_configuration_rejects_invalid_policy_catalogs(
     )
     assert_invalid({"primary_retries": -1}, "must be non-negative")
     initial_router_configuration.cache_clear()
+
+
+def test_amazon_bedrock_is_a_builtin_provider_with_converse_stream_defaults() -> None:
+    from agent_host.application.routing_model_catalog.providers import (
+        default_api,
+        default_base_url,
+        is_builtin_provider,
+        provider_label,
+    )
+
+    assert is_builtin_provider("amazon-bedrock")
+    assert provider_label("amazon-bedrock") == "Amazon Bedrock"
+    assert default_api("amazon-bedrock") == "bedrock-converse-stream"
+    assert (
+        default_base_url("amazon-bedrock")
+        == "https://bedrock-runtime.us-east-1.amazonaws.com"
+    )
+
+
+def test_amazon_bedrock_offerings_cover_openai_and_claude_models_byok_only() -> None:
+    offerings = routing_model_catalog_loader.built_in_router_model_offerings()
+    bedrock = {
+        entry.id: entry for entry in offerings if entry.provider == "amazon-bedrock"
+    }
+
+    assert set(bedrock) == {
+        "openai/gpt-5.6-sol",
+        "openai/gpt-5.6-terra",
+        "openai/gpt-5.6-luna",
+        "anthropic/claude-opus-5",
+        "anthropic/claude-sonnet-5",
+        "anthropic/claude-fable-5",
+        "anthropic/claude-haiku-4-5",
+    }
+    for entry in bedrock.values():
+        assert entry.api == "bedrock-converse-stream"
+        assert entry.base_url == "https://bedrock-runtime.us-east-1.amazonaws.com"
+        # Managed (Dari-owned) Bedrock credentials are not provisioned; these
+        # mappings serve BYOK Bedrock API keys only.
+        assert entry.supports_managed_key is False
+        assert entry.native_model_id.startswith("global.")
+        assert entry.cost is not None
+
+    sol = bedrock["openai/gpt-5.6-sol"]
+    assert sol.native_model_id == "global.openai.gpt-5.6-sol"
+    assert sol.context_window == 1_050_000
+    assert sol.max_output_tokens == 128_000
+
+    sonnet = bedrock["anthropic/claude-sonnet-5"]
+    assert sonnet.native_model_id == "global.anthropic.claude-sonnet-5"
+    assert sonnet.context_window == 1_000_000
+    assert sonnet.max_output_tokens == 128_000

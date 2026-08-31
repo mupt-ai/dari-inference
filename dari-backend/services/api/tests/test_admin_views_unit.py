@@ -58,9 +58,9 @@ def _router_template_summary() -> SimpleNamespace:
         name="Coding Router",
         description="Template description.",
         config=RouterTemplateStoredConfigBody(
-            enabled_models=["openai/gpt-4.1-mini"],
+            enabled_models=["openai/gpt-5.6-sol"],
             provider_key_sources={"openai": "managed"},
-            model_thinking_levels={"openai/gpt-4.1-mini": ["off"]},
+            model_thinking_levels={"openai/gpt-5.6-sol": ["off"]},
         ),
         created_by_user_id="admin_123",
         created_at=NOW,
@@ -80,8 +80,8 @@ async def test_admin_router_template_views_translate_successes_and_errors() -> N
     summary = _router_template_summary()
     payload = RouterTemplateMutationPayload(
         name="Coding Router",
-        enabled_models=["openai/gpt-4.1-mini"],
-        model_thinking_levels={"openai/gpt-4.1-mini": ["off"]},
+        enabled_models=["openai/gpt-5.6-sol"],
+        model_thinking_levels={"openai/gpt-5.6-sol": ["off"]},
     )
     session = object()
     service = FakeRouterTemplateService(result=summary)

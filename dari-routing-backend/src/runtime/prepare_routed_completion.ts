@@ -1,12 +1,15 @@
+import type { CandidatePruningAudit } from "@mupt-ai/dari-router/policy-engine";
+
 import {
   buildRoutingContext,
   derivePrefixLookupHashes,
+  type ImageCapabilityPrunedModel,
   type RoutingContext,
 } from "../context/routing_context";
 import { resolveArgs } from "../http/auth";
 import type { InteractionRequest } from "../interaction/types";
 import { resolveRouter } from "../strategies/routing";
-import { RequestReporter } from "../telemetry/report";
+import { RequestReporter, type ReportedCandidatePruning } from "../telemetry/report";
 import type { ClientHarness, ResolvedRouter } from "../types";
 import type { RoutedRuntimeReporter } from "./runtime_reporter";
 import type { RoutedProtocol } from "./routed_protocol";
@@ -46,9 +49,13 @@ export async function prepareRoutedCompletion(args: {
   // the stable public alias here; prefix lookup remains tenant-safe because the
   // control plane scopes every hash query to the resolved canonical router row.
   const prefixFingerprintRouterId = args.routerId;
-  const credentials = await resolveRouter({
+  const prefixHashes = derivePrefixLookupHashes(
+    prefixFingerprintRouterId,
+    args.interaction,
+  );
+  let credentials = await resolveRouter({
     ...resolveRequest,
-    prefixHashes: derivePrefixLookupHashes(prefixFingerprintRouterId, args.interaction),
+    prefixHashes,
     clientHarness: args.clientHarness,
   });
   const canonicalRouterId = credentials.router_id;
@@ -64,6 +71,22 @@ export async function prepareRoutedCompletion(args: {
           attributedUserId: credentials.attributed_user_id,
         },
       });
+  if (
+    harnessConversationId !== undefined &&
+    !(credentials.prefix_hits ?? []).some(
+      (hit) => hit.conversation_id === harnessConversationId,
+    )
+  ) {
+    // Claude Code can change its declared tool set between turns, which changes
+    // every content-derived prefix hash. Once authenticated, recover the same
+    // trusted harness conversation directly instead of rerunning selection.
+    credentials = await resolveRouter({
+      ...resolveRequest,
+      prefixHashes,
+      conversationId: harnessConversationId,
+      clientHarness: args.clientHarness,
+    });
+  }
   // Agent-session traffic authenticates with a scoped runtime token and is
   // billed by the session worker. Direct API-key traffic can bill org credits.
   const billable = resolveRequest.organizationId === undefined;
@@ -81,6 +104,7 @@ export async function prepareRoutedCompletion(args: {
     credentials,
     routerId: canonicalRouterId,
     interaction: args.interaction,
+    harnessConversationIdentity: args.harnessConversationIdentity,
     leaseDepth: routing.leaseDepth,
     providerBlockDepthFor: routing.providerBlockDepthFor,
     zdr: routing.zdr,
@@ -92,7 +116,10 @@ export async function prepareRoutedCompletion(args: {
     identityHit: routing.identityHit,
     hits: routing.hits,
     costEstimates: routing.reportingCostEstimates,
-    pruning: candidateResolution.pruning,
+    pruning: reportedPruning(
+      candidateResolution.pruning,
+      routing.imageCapabilityPrunedModels,
+    ),
     pricing: routing.pricing,
     chainByModel: routing.prefix.chainByModel,
     looseChain: routing.prefix.looseChain,
@@ -112,4 +139,17 @@ export async function prepareRoutedCompletion(args: {
     routing,
     reporter,
   };
+}
+
+// Core's cache-aware pruning audit, extended with the context layer's image
+// capability exclusions. The exclusions survive on their own when custom
+// routing produced no core audit (missing config), so the error path keeps
+// its candidate_pruning trail.
+function reportedPruning(
+  core: CandidatePruningAudit | null,
+  imagePruned: ImageCapabilityPrunedModel[] | undefined,
+): ReportedCandidatePruning | null {
+  if (imagePruned === undefined) return core;
+  const capability = { capability_pruned_models: imagePruned };
+  return core === null ? capability : { ...core, ...capability };
 }

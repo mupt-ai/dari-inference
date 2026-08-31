@@ -16,6 +16,21 @@ import type {
 // the managed-key billing path, and telemetry reports it as its own source.
 export type ProviderKeySource = "user" | "managed" | "subscription";
 
+export type BearerProviderAuth = {
+  type: "bearer";
+  apiKey: string;
+};
+
+export type AwsSigV4ProviderAuth = {
+  type: "aws_sigv4";
+  access_key_id: string;
+  secret_access_key: string;
+  session_token?: string | null;
+  region: string;
+};
+
+export type ProviderAuth = BearerProviderAuth | AwsSigV4ProviderAuth;
+
 export type PublicEvalCatalogScore = RouterEvalScore & {
   source_row_name?: string | null;
   source_date?: string | null;
@@ -48,6 +63,10 @@ export type ResolvedRouterModelConfig = {
   supports_managed_key?: boolean;
   fast_mode?: boolean;
   fast_mode_cost?: RouterModelPrice | null;
+  openrouter_routing?: {
+    data_collection: "deny";
+    zdr: true;
+  };
 };
 
 export type ResolvedRouter = {
@@ -57,6 +76,7 @@ export type ResolvedRouter = {
   attributed_user_id: string | null;
   enabled_models: string[];
   provider_keys: Partial<Record<Provider, string>>;
+  provider_auth?: Partial<Record<Provider, AwsSigV4ProviderAuth>>;
   provider_key_sources?: Partial<Record<Provider, ProviderKeySource>>;
   zdr?: boolean;
   speculative_routing?: boolean;
@@ -67,6 +87,15 @@ export type ResolvedRouter = {
   // When true, the selector prompt fills missing per-level eval scores by
   // linear interpolation between bracketing known levels.
   eval_score_imputation?: boolean;
+  // Absent means ON: image-bearing requests exclude candidates whose model
+  // cannot accept image input before strategy resolution.
+  image_capability_filtering?: boolean;
+  // Absent means ON — deliberate: training-side frozen resolves predate the
+  // key and must keep lease-context behavior. The control plane always sends
+  // an explicit value for managed routers (default false). When off, selector
+  // inputs carry no task or lease_history keys and no lease history is
+  // reconstructed, matching the pre-lease-context wire shape exactly.
+  lease_context_enabled?: boolean;
   public_eval_catalog?: PublicEvalCatalogCard[] | null;
   prefix_hits?: RouterPrefixHit[];
   routing_strategy?: RoutingStrategy;

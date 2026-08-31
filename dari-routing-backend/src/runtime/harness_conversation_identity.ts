@@ -9,7 +9,12 @@ export type HarnessConversationIdentity =
       userTurnId?: string;
     }
   | {
-      kind: "claude_code_session" | "openai_chat_session";
+      kind: "claude_code_session";
+      value: string;
+      agentId?: string;
+    }
+  | {
+      kind: "openai_chat_session";
       value: string;
     };
 
@@ -37,14 +42,17 @@ export function scopedHarnessConversationId(args: {
     : args.scope.attributedUserId !== null
       ? ["user", args.scope.attributedUserId]
       : ["organization_runtime", args.scope.organizationId];
+  const identity = args.identity.kind === "claude_code_session"
+    && args.identity.agentId !== undefined
+    ? [args.identity.kind, args.identity.value, args.identity.agentId]
+    : [args.identity.kind, args.identity.value];
   const digest = createHash("sha256")
     .update(JSON.stringify([
       args.scope.organizationId,
       args.scope.routerId,
       subject,
       args.sourceProtocol,
-      args.identity.kind,
-      args.identity.value,
+      ...identity,
     ]))
     .digest("hex");
   return `${PREFIX}${digest.slice(0, DIGEST_CHARS)}`;

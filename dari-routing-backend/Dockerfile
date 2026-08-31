@@ -4,8 +4,8 @@ FROM oven/bun:1.3-alpine
 # dependency is available at install time.
 WORKDIR /app
 
-COPY dari-router-core ./dari-router-core
-RUN cd dari-router-core && bun install --frozen-lockfile && bun run build && rm -rf node_modules
+COPY dari-router ./dari-router
+RUN cd dari-router && bun install --frozen-lockfile && bun run build && rm -rf node_modules
 
 WORKDIR /app/dari-routing-backend
 ENV NODE_ENV=production

@@ -18,6 +18,12 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", required=True)
     parser.add_argument("--model", default="Qwen/Qwen3.6-35B-A3B")
+    parser.add_argument(
+        "--reasoning-strength",
+        default=None,
+        choices=("low", "medium", "high", "xhigh"),
+        help="Muse chat-template reasoning level; required for Muse models",
+    )
     parser.add_argument("--resume-from-checkpoint", default=None)
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
@@ -42,6 +48,7 @@ def policy_config(args: argparse.Namespace) -> GrpoPolicyConfig:
     return GrpoPolicyConfig(
         output_dir=Path(args.out),
         model_name=args.model,
+        reasoning_strength=args.reasoning_strength,
         resume_checkpoint=(
             Path(args.resume_from_checkpoint)
             if args.resume_from_checkpoint is not None

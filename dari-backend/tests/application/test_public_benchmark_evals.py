@@ -63,7 +63,19 @@ from agent_host.application.public_benchmark_evals.benchmarks.registry import (
     PUBLIC_BENCHMARK_EVALS,
 )
 from agent_host.application.public_benchmark_evals.benchmarks.artificial_analysis.extractor import (
+    APEX_AGENTS_SPEC,
     CRITPT_SPEC,
+    GDPVAL_SPEC,
+    HLE_SPEC,
+    IFBENCH_SPEC,
+    INTELLIGENCE_INDEX_SPEC,
+    LONG_CONTEXT_REASONING_SPEC,
+    OMNISCIENCE_SPEC,
+    SCICODE_SPEC,
+    TAU2_TELECOM_SPEC,
+    TERMINALBENCH_HARD_SPEC,
+    ArtificialAnalysisBenchmarkSpec,
+    extract_apex_agents_results,
     extract_critpt_results,
     extract_artificial_analysis_results,
     extract_gdpval_results,
@@ -119,11 +131,11 @@ def _alias_mapping(
 AA_TEST_ALIASES = _alias_mapping(
     {
         "openai/gpt-5.5-pro": ("gpt-5-5-pro",),
-        "openai/gpt-5.5": (
-            "gpt-5-5",
-            ("gpt-5-5-high", "high"),
-            ("gpt-5-5-low", "low"),
-            ("gpt-5-5-non-reasoning", "off"),
+        "openai/gpt-5.6-sol": (
+            "gpt-5-6-sol",
+            ("gpt-5-6-sol-high", "high"),
+            ("gpt-5-6-sol-low", "low"),
+            ("gpt-5-6-sol-non-reasoning", "off"),
         ),
         "openai/gpt-4.1-mini": ("gpt-4-1-mini",),
         "openai/o3": ("o3",),
@@ -141,7 +153,7 @@ AA_TEST_ALIASES = _alias_mapping(
 )
 VALS_TEST_ALIASES = _alias_mapping(
     {
-        "openai/gpt-5.5": (("openai/gpt-5.5", None),),
+        "openai/gpt-5.6-sol": (("openai/gpt-5.6-sol", None),),
         "openai/gpt-4.1-mini": (("openai/gpt-4.1-mini-2025-04-14", "off"),),
         "openai/o4-mini": ("openai/o4-mini-2025-04-16",),
         "anthropic/claude-fable-5": ("anthropic/claude-fable-5",),
@@ -152,8 +164,7 @@ HIL_TEST_ALIASES = _alias_mapping(
         "openai/gpt-5.5": (("GPT-5.5", "medium"),),
         "openai/gpt-5.6-sol": (("GPT 5.6 Sol", "medium"),),
         "anthropic/claude-fable-5": (("Claude Fable 5", "high"),),
-        "anthropic/claude-opus-4-8": (("Claude Opus 4.8", "off"),),
-        "fireworks/zai-org/GLM-5.2": (("GLM 5.2", "max"),),
+        "zai-org/GLM-5.2": (("GLM 5.2", "max"),),
     }
 )
 MCP_ATLAS_TEST_ALIASES = _alias_mapping(
@@ -161,13 +172,11 @@ MCP_ATLAS_TEST_ALIASES = _alias_mapping(
         "openai/gpt-5.5": (("gpt-5.5 (xhigh)", "xhigh"),),
         "openai/gpt-5.6-sol": (("gpt-5.6 (sol)", "medium"),),
         "anthropic/claude-fable-5": (("Claude Fable 5", "high"),),
-        "anthropic/claude-opus-4-8": (("claude-opus-4-8 (max)", "max"),),
     }
 )
 SWE_ATLAS_QNA_TEST_ALIASES = _alias_mapping(
     {
         "openai/gpt-5.5": (("GPT 5.5 (Codex) xHigh", "xhigh"),),
-        "anthropic/claude-opus-4-8": (("Opus 4.8 (Claude Code) xhigh", "xhigh"),),
         "anthropic/claude-sonnet-4-6": (("Sonnet 4.6 (Claude Code)", "high"),),
     }
 )
@@ -175,7 +184,6 @@ SWE_ATLAS_REFACTORING_TEST_ALIASES = _alias_mapping(
     {
         "openai/gpt-5.5": (("GPT-5.5 (Codex) xHigh", "xhigh"),),
         "anthropic/claude-fable-5": (("Fable-5 (Claude Code) xHigh", "xhigh"),),
-        "anthropic/claude-opus-4-8": (("Opus 4.8 (Claude Code)", "high"),),
         "anthropic/claude-sonnet-4-6": (("Sonnet-4.6 (Claude Code)", "high"),),
     }
 )
@@ -183,11 +191,17 @@ SWE_ATLAS_TW_TEST_ALIASES = _alias_mapping(
     {
         "openai/gpt-5.5": (("GPT-5.5 (Codex) xHigh", "xhigh"),),
         "anthropic/claude-fable-5": (("Fable-5 (Claude Code) xHigh", "xhigh"),),
-        "anthropic/claude-opus-4-8": (("Opus 4.8 (Claude Code) xhigh", "xhigh"),),
         "anthropic/claude-sonnet-4-6": (("Sonnet-4.6 (Claude Code)", "high"),),
     }
 )
 SWE_ATLAS_REFACTORING_ENTRIES = [
+    {
+        "model": "Fable-5 (Claude Code) xHigh",
+        "rank": 1,
+        "score": 49.2,
+        "company": "anthropic",
+        "createdAt": "2026-07-15T19:04:43.000Z",
+    },
     {
         "model": "Opus 4.8 (Claude Code)\\n",
         "rank": 1,
@@ -226,6 +240,13 @@ SWE_ATLAS_REFACTORING_ENTRIES = [
 ]
 SWE_ATLAS_TW_ENTRIES = [
     {
+        "model": "GPT-5.6-Sol (Codex) xHigh*",
+        "rank": 1,
+        "score": 50.4,
+        "company": "openai",
+        "createdAt": "2026-07-15T19:04:43.000Z",
+    },
+    {
         "model": "Opus 4.8 (Claude Code)",
         "rank": 1,
         "score": 45.56,
@@ -255,6 +276,13 @@ SWE_ATLAS_TW_ENTRIES = [
     },
 ]
 SWE_ATLAS_QNA_ENTRIES = [
+    {
+        "model": "GPT-5.6-Sol (Codex) xHigh*",
+        "rank": 1,
+        "score": 52.1,
+        "company": "openai",
+        "createdAt": "2026-07-15T19:04:43.000Z",
+    },
     {
         "model": "Opus 4.8 (Claude Code)",
         "rank": 1,
@@ -512,7 +540,7 @@ HIL_SOURCE_TEXT = _scale_source_text(HIL_ENTRIES)
 MCP_ATLAS_SOURCE_TEXT = _scale_source_text(MCP_ATLAS_ENTRIES)
 VALS_SOURCE_TEXT = _vals_source_text(
     {
-        "openai/gpt-5.5": {"accuracy": 91.1, "reasoning_effort": "xhigh"},
+        "openai/gpt-5.6-sol": {"accuracy": 91.1, "reasoning_effort": "xhigh"},
         "openai/gpt-5.5-pro": 99.0,
         "openai/gpt-4.1-mini-2025-04-14": {
             "accuracy": 42.0,
@@ -547,8 +575,8 @@ AA_SOURCE_TEXT = _aa_source_text(
             },
         ),
         _aa_model_segment(
-            alias="gpt-5-5",
-            name="GPT-5.5 (xhigh)",
+            alias="gpt-5-6-sol",
+            name="GPT-5.6 Sol (max)",
             fields={
                 "apex_agents": 0.21,
                 "critpt": 0.271428571428571,
@@ -608,6 +636,7 @@ AA_SOURCE_TEXT = _aa_source_text(
         },
         {
             "label": "Claude Fable 5",
+            "ITBench-AA": 0.466572504708098,
             "gdpvalAaElo": [
                 {"@type": "PropertyValue", "name": "mid", "value": 1932.47},
                 {"@type": "PropertyValue", "name": "lower", "value": 1900.0},
@@ -933,8 +962,6 @@ def test_swe_atlas_refactoring_extractor_uses_only_reviewed_aliases() -> None:
     by_model = {result.model_id: result for result in results}
     assert by_model["openai/gpt-5.5"].score == 44.79
     assert by_model["openai/gpt-5.5"].thinking_level == "xhigh"
-    assert by_model["anthropic/claude-opus-4-8"].score == 46.67
-    assert by_model["anthropic/claude-opus-4-8"].thinking_level == "high"
     assert by_model["anthropic/claude-sonnet-4-6"].score == 32.21
     assert by_model["anthropic/claude-sonnet-4-6"].thinking_level == "high"
     assert "openai/gpt-5.4-mini" not in by_model
@@ -980,10 +1007,8 @@ def test_hil_extractor_uses_only_reviewed_aliases() -> None:
     assert by_model["openai/gpt-5.6-sol"].thinking_level == "medium"
     assert by_model["anthropic/claude-fable-5"].score == 56.33
     assert by_model["anthropic/claude-fable-5"].thinking_level == "high"
-    assert by_model["anthropic/claude-opus-4-8"].score == 22.33
-    assert by_model["anthropic/claude-opus-4-8"].thinking_level == "off"
-    assert by_model["fireworks/zai-org/GLM-5.2"].score == 43.67
-    assert by_model["fireworks/zai-org/GLM-5.2"].thinking_level == "max"
+    assert by_model["zai-org/GLM-5.2"].score == 43.67
+    assert by_model["zai-org/GLM-5.2"].thinking_level == "max"
     # Kimi K2.6 left the router catalog, so it has no reviewed alias.
     assert "baseten/moonshotai/Kimi-K2.6" not in by_model
     assert "fireworks/moonshotai/Kimi-K2.6" not in by_model
@@ -1002,8 +1027,6 @@ def test_mcp_atlas_extractor_uses_only_reviewed_aliases() -> None:
     assert by_model["openai/gpt-5.6-sol"].thinking_level == "medium"
     assert by_model["anthropic/claude-fable-5"].score == 74.8
     assert by_model["anthropic/claude-fable-5"].thinking_level == "high"
-    assert by_model["anthropic/claude-opus-4-8"].score == 82.2
-    assert by_model["anthropic/claude-opus-4-8"].thinking_level == "max"
     assert "openai/gpt-5.4-mini" not in by_model
     assert "anthropic/claude-sonnet-4-6" not in by_model
     assert "anthropic/claude-sonnet-4-5" not in by_model
@@ -1015,14 +1038,54 @@ def test_vals_ai_extractor_uses_only_reviewed_aliases() -> None:
     results = extract_vals_ai_results(VALS_SOURCE_TEXT, VALS_TEST_ALIASES).results
 
     by_model = {result.model_id: result for result in results}
-    assert by_model["openai/gpt-5.5"].score == 91.1
-    assert by_model["openai/gpt-5.5"].thinking_level == "xhigh"
+    assert by_model["openai/gpt-5.6-sol"].score == 91.1
+    assert by_model["openai/gpt-5.6-sol"].thinking_level == "xhigh"
     assert by_model["openai/gpt-4.1-mini"].score == 42.0
     assert by_model["openai/gpt-4.1-mini"].thinking_level == "off"
     assert by_model["openai/o4-mini"].score == 55.0
     assert "anthropic/claude-haiku-4-5" not in by_model
     assert "openai/gpt-5.5-pro" not in by_model
     assert "openai/gpt-5.4-mini" not in by_model
+
+
+def test_vals_ai_extractor_skips_compact_header_island() -> None:
+    # Live Vals AI pages render a compact chart-header BenchmarkView island
+    # before the full leaderboard. It also carries `benchmarkView`, but without
+    # the `default` view and without per-row reasoning fields; extraction must
+    # read the full island behind it.
+    compact_props = {
+        "benchmarkView": [
+            0,
+            {
+                "metadata": [0, {"updated": [0, "2026-08-12"]}],
+                "tasks": [
+                    0,
+                    {
+                        "overall": [
+                            0,
+                            {"openai/gpt-5.5": [0, {"accuracy": [0, 12.3]}]},
+                        ]
+                    },
+                ],
+            },
+        ],
+        "chart": [0, "pareto"],
+        "compactHeader": [0, True],
+    }
+    compact_island = (
+        '<astro-island component-url="/_astro/BenchmarkView.js" props="'
+        + html.escape(json.dumps(compact_props), quote=True)
+        + '"></astro-island>'
+    )
+
+    extraction = extract_vals_ai_results(
+        compact_island + VALS_SOURCE_TEXT, VALS_TEST_ALIASES
+    )
+
+    by_model = {result.model_id: result for result in extraction.results}
+    assert by_model["openai/gpt-5.6-sol"].score == 91.1
+    assert by_model["openai/gpt-5.6-sol"].thinking_level == "xhigh"
+    assert by_model["openai/gpt-5.6-sol"].date == "2026-06-09"
 
 
 def test_vals_ai_reviewed_mappings_restore_harness_rows_and_exclude_haiku() -> None:
@@ -1054,6 +1117,10 @@ def test_vals_ai_reviewed_mappings_restore_harness_rows_and_exclude_haiku() -> N
                 "accuracy": 67.041,
                 "reasoning": False,
             },
+            "grok/grok-4.6": {
+                "accuracy": 78.277,
+                "reasoning_effort": "high",
+            },
         }
     )
 
@@ -1062,16 +1129,14 @@ def test_vals_ai_reviewed_mappings_restore_harness_rows_and_exclude_haiku() -> N
         (result.model_id, result.thinking_level): result
         for result in terminal_extraction.results
     }
-    assert terminal_by_key[("openai/gpt-5.5", "high")].score == 76.404
-    assert terminal_by_key[("openai/gpt-5.5", "medium")].score == 57.303
     assert terminal_by_key[("anthropic/claude-fable-5", "max")].score == 80.524
-    assert terminal_by_key[("anthropic/claude-opus-4-8", "max")].score == 71.91
-    assert terminal_by_key[("anthropic/claude-opus-4-8", "high")].score == 69.663
     assert (
-        terminal_by_key[("fireworks/deepseek-ai/DeepSeek-V4-Flash-0731", "off")].score
-        == 67.041
+        terminal_by_key[("deepseek-ai/DeepSeek-V4-Flash-0731", "off")].score == 67.041
     )
+    assert terminal_by_key[("xai/grok-4.6", "high")].score == 78.277
     assert terminal_extraction.dropped_labels == ()
+    assert "openai/gpt-5.5" in terminal_extraction.unmapped_labels
+    assert "openai/gpt-5.5-factory" in terminal_extraction.unmapped_labels
     assert "openai/gpt-5.5-codex" in terminal_extraction.unmapped_labels
     assert (
         "anthropic/claude-haiku-4-5-20251001-thinking"
@@ -1095,20 +1160,18 @@ def test_vals_ai_reviewed_mappings_restore_harness_rows_and_exclude_haiku() -> N
         ),
         vibe_aliases,
     )
+    assert vibe_extraction.results == ()
     assert {
-        (result.model_id, result.thinking_level, result.score)
-        for result in vibe_extraction.results
-    } == {
-        ("anthropic/claude-sonnet-4-6", "high", 55.774),
-        ("anthropic/claude-sonnet-4-6", "max", 51.476),
-    }
+        "anthropic/claude-sonnet-4-6",
+        "anthropic/claude-sonnet-4-6-claude-code",
+    } <= set(vibe_extraction.unmapped_labels)
 
     corp_fin_aliases = resolve_model_mapping(
         index,
         source_id="vals_ai",
         eval_id=VALS_CORP_FIN_V2_EVAL_ID,
     )
-    corp_fin_results = extract_vals_ai_results(
+    corp_fin_extraction = extract_vals_ai_results(
         _vals_source_text(
             {
                 "openai/gpt-4.1-mini-2025-04-14": {
@@ -1118,10 +1181,9 @@ def test_vals_ai_reviewed_mappings_restore_harness_rows_and_exclude_haiku() -> N
             }
         ),
         corp_fin_aliases,
-    ).results
-    assert len(corp_fin_results) == 1
-    assert corp_fin_results[0].model_id == "openai/gpt-4.1-mini"
-    assert corp_fin_results[0].thinking_level == "off"
+    )
+    assert corp_fin_extraction.results == ()
+    assert "openai/gpt-4.1-mini-2025-04-14" in corp_fin_extraction.unmapped_labels
 
 
 def test_vals_ai_extractor_handles_malformed_and_sparse_props() -> None:
@@ -1397,7 +1459,7 @@ def test_artificial_analysis_fraction_extractor_scales_reviewed_aliases() -> Non
     by_model = {result.model_id: result for result in results}
     assert by_model["openai/gpt-5.5-pro"].score == pytest.approx(30.5714285714286)
     assert by_model["openai/gpt-5.5-pro"].row_name == "GPT-5.5 Pro (xhigh)"
-    assert by_model["openai/gpt-5.5"].score == pytest.approx(27.1428571428571)
+    assert by_model["openai/gpt-5.6-sol"].score == pytest.approx(27.1428571428571)
     assert by_model["openai/gpt-4.1-mini"].score == 0
     assert by_model["openai/o4-mini"].score == pytest.approx(1.0)
     assert by_model["openai/o4-mini"].row_name == "o4-mini"
@@ -1455,6 +1517,333 @@ def test_artificial_analysis_emits_one_score_per_reasoning_level() -> None:
     assert set(by_level) == {"high", "medium"}
     assert by_level["high"].score == 80.0
     assert by_level["medium"].score == 60.0
+
+
+@pytest.mark.parametrize(
+    ("eval_id", "spec", "raw_score", "expected_score"),
+    (
+        (
+            AA_INTELLIGENCE_INDEX_EVAL_ID,
+            INTELLIGENCE_INDEX_SPEC,
+            59.5134408119521,
+            59.5134408119521,
+        ),
+        (AA_CRITPT_EVAL_ID, CRITPT_SPEC, 0.191428571428571, 19.1428571428571),
+        (AA_GDPVAL_EVAL_ID, GDPVAL_SPEC, 1758.29, 1758.29),
+        (AA_HLE_EVAL_ID, HLE_SPEC, 0.422613531047266, 42.2613531047266),
+        (
+            AA_LONG_CONTEXT_REASONING_EVAL_ID,
+            LONG_CONTEXT_REASONING_SPEC,
+            0.763333333333333,
+            76.3333333333333,
+        ),
+        (AA_OMNISCIENCE_EVAL_ID, OMNISCIENCE_SPEC, 0.3385, 0.3385),
+        (AA_SCICODE_EVAL_ID, SCICODE_SPEC, 0.564814814814815, 56.4814814814815),
+    ),
+)
+def test_artificial_analysis_extracts_exact_glm_5_3_scores(
+    eval_id: str,
+    spec: ArtificialAnalysisBenchmarkSpec,
+    raw_score: float,
+    expected_score: float,
+) -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="artificial_analysis",
+        eval_id=eval_id,
+    )
+    upstream_score: object = raw_score
+    if spec is GDPVAL_SPEC:
+        upstream_score = [
+            {"@type": "PropertyValue", "name": "mid", "value": raw_score}
+        ]
+    source_text = _aa_source_text(
+        [],
+        json_ld_field=spec.json_ld_field,
+        json_ld_rows=[
+            {
+                "label": "GLM-5.3 (max)",
+                spec.json_ld_field: upstream_score,
+                "detailsUrl": "/models/glm-5-3",
+            }
+        ],
+    )
+
+    extraction = extract_artificial_analysis_results(source_text, spec, aliases)
+    glm_results = [
+        result
+        for result in extraction.results
+        if result.model_id == "zai-org/GLM-5.3"
+    ]
+
+    assert len(glm_results) == 1
+    assert glm_results[0].score == pytest.approx(expected_score)
+    assert glm_results[0].thinking_level == "max"
+    assert glm_results[0].row_name == "GLM-5.3 (max)"
+
+
+@pytest.mark.parametrize(
+    ("eval_id", "score", "updated"),
+    (
+        (VALS_GPQA_EVAL_ID, 88.132, "2026-08-26"),
+        (VALS_LEGAL_BENCH_EVAL_ID, 84.837, "2026-08-19"),
+        (VALS_LIVE_CODE_BENCH_EVAL_ID, 80.535, "2026-08-19"),
+        (VALS_MMLU_PRO_EVAL_ID, 86.77, "2026-08-19"),
+        (VALS_SWE_BENCH_VERIFIED_EVAL_ID, 95.4, "2026-08-26"),
+        (VALS_TERMINAL_BENCH_2_1_EVAL_ID, 71.536, "2026-08-26"),
+    ),
+)
+def test_vals_ai_extracts_exact_glm_5_3_scores(
+    eval_id: str, score: float, updated: str
+) -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="vals_ai",
+        eval_id=eval_id,
+    )
+    extraction = extract_vals_ai_results(
+        _vals_source_text(
+            {
+                "zai/glm-5.3": {
+                    "accuracy": score,
+                    "reasoning_effort": "max",
+                }
+            },
+            updated=updated,
+        ),
+        aliases,
+    )
+    glm_results = [
+        result
+        for result in extraction.results
+        if result.model_id == "zai-org/GLM-5.3"
+    ]
+
+    assert len(glm_results) == 1
+    assert glm_results[0].score == score
+    assert glm_results[0].thinking_level == "max"
+    assert glm_results[0].row_name == "zai/glm-5.3"
+    assert glm_results[0].date == updated
+
+
+@pytest.mark.parametrize(
+    ("eval_id", "spec", "raw_score", "expected_score"),
+    (
+        (
+            AA_INTELLIGENCE_INDEX_EVAL_ID,
+            INTELLIGENCE_INDEX_SPEC,
+            57.4592004791323,
+            57.4592004791323,
+        ),
+        (AA_CRITPT_EVAL_ID, CRITPT_SPEC, 0.154285714285714, 15.4285714285714),
+        (AA_GDPVAL_EVAL_ID, GDPVAL_SPEC, 1763.83, 1763.83),
+        (AA_HLE_EVAL_ID, HLE_SPEC, 0.398517145505097, 39.8517145505097),
+        (
+            AA_LONG_CONTEXT_REASONING_EVAL_ID,
+            LONG_CONTEXT_REASONING_SPEC,
+            0.78,
+            78.0,
+        ),
+        (AA_OMNISCIENCE_EVAL_ID, OMNISCIENCE_SPEC, 0.275, 0.275),
+        (AA_SCICODE_EVAL_ID, SCICODE_SPEC, 0.460648148148148, 46.0648148148148),
+    ),
+)
+def test_artificial_analysis_extracts_exact_glm_5_3_flash_scores(
+    eval_id: str,
+    spec: ArtificialAnalysisBenchmarkSpec,
+    raw_score: float,
+    expected_score: float,
+) -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="artificial_analysis",
+        eval_id=eval_id,
+    )
+    upstream_score: object = raw_score
+    if spec is GDPVAL_SPEC:
+        upstream_score = [
+            {"@type": "PropertyValue", "name": "mid", "value": raw_score}
+        ]
+    source_text = _aa_source_text(
+        [],
+        json_ld_field=spec.json_ld_field,
+        json_ld_rows=[
+            {
+                "label": "GLM-5.3-Flash",
+                spec.json_ld_field: upstream_score,
+                "detailsUrl": "/models/glm-5-3-flash",
+            }
+        ],
+    )
+
+    extraction = extract_artificial_analysis_results(source_text, spec, aliases)
+    flash_results = [
+        result
+        for result in extraction.results
+        if result.model_id == "zai-org/GLM-5.3-Flash"
+    ]
+
+    assert len(flash_results) == 1
+    assert flash_results[0].score == pytest.approx(expected_score)
+    assert flash_results[0].thinking_level == "max"
+    assert flash_results[0].row_name == "GLM-5.3-Flash"
+
+
+@pytest.mark.parametrize(
+    ("spec", "json_ld_field"),
+    (
+        (APEX_AGENTS_SPEC, "APEX-Agents-AA"),
+        (CRITPT_SPEC, "CritPt"),
+        (HLE_SPEC, "Humanity's Last Exam"),
+        (IFBENCH_SPEC, "IFBench"),
+        (LONG_CONTEXT_REASONING_SPEC, "AA-LCR"),
+        (SCICODE_SPEC, "SciCode"),
+        (TAU2_TELECOM_SPEC, "𝜏²-Bench Telecom"),
+        (TERMINALBENCH_HARD_SPEC, "Terminal-Bench Hard"),
+    ),
+)
+def test_artificial_analysis_uses_current_json_ld_score_keys(
+    spec: ArtificialAnalysisBenchmarkSpec, json_ld_field: str
+) -> None:
+    source_text = _aa_source_text(
+        [],
+        json_ld_field=json_ld_field,
+        json_ld_rows=[
+            {
+                "label": "Test model",
+                json_ld_field: 0.25,
+                "detailsUrl": "/models/test-model",
+            }
+        ],
+    )
+
+    extraction = extract_artificial_analysis_results(
+        source_text,
+        spec,
+        _alias_mapping({"test/model": ("test-model",)}),
+    )
+
+    assert extraction.results[0].score == 25.0
+    assert extraction.results[0].row_name == "Test model"
+    assert extraction.unmapped_labels == ()
+
+
+def test_artificial_analysis_apex_agents_uses_current_json_ld_score_shape() -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="artificial_analysis",
+        eval_id=AA_APEX_AGENTS_EVAL_ID,
+    )
+    source_text = _aa_source_text(
+        [],
+        json_ld_field=APEX_AGENTS_SPEC.json_ld_field,
+        json_ld_rows=[
+            {
+                "label": "Kimi K3 (max)",
+                "APEX-Agents-AA": 0.412979351032448,
+                "detailsUrl": "/models/kimi-k3",
+            }
+        ],
+    )
+
+    extraction = extract_apex_agents_results(source_text, aliases)
+
+    kimi_results = [
+        result
+        for result in extraction.results
+        if result.model_id == "moonshotai/Kimi-K3"
+    ]
+    assert len(kimi_results) == 1
+    assert kimi_results[0].score == pytest.approx(41.2979351032448)
+    assert kimi_results[0].row_name == "Kimi K3 (max)"
+    assert kimi_results[0].thinking_level == "max"
+    assert extraction.unmapped_labels == ()
+
+
+def test_artificial_analysis_apex_agents_prefers_metadata_score() -> None:
+    source_text = _aa_source_text(
+        [
+            _aa_model_segment(
+                alias="kimi-k3",
+                name="Kimi K3 (max)",
+                fields={"apex_agents": 0.412979351032448},
+            )
+        ],
+        json_ld_field=APEX_AGENTS_SPEC.json_ld_field,
+        json_ld_rows=[
+            {
+                "label": "Kimi K3 (max)",
+                "APEX-Agents-AA": 0.1,
+                "detailsUrl": "/models/kimi-k3",
+            }
+        ],
+    )
+
+    extraction = extract_apex_agents_results(
+        source_text,
+        _alias_mapping({"moonshotai/Kimi-K3": (("kimi-k3", "max"),)}),
+    )
+
+    assert len(extraction.results) == 1
+    assert extraction.results[0].score == pytest.approx(41.2979351032448)
+    assert extraction.results[0].row_name == "Kimi K3 (max)"
+
+
+def test_artificial_analysis_maps_grok_4_6_high() -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="artificial_analysis",
+        eval_id=AA_INTELLIGENCE_INDEX_EVAL_ID,
+    )
+    source_text = _aa_source_text(
+        [
+            _aa_model_segment(
+                alias="grok-4-6",
+                name="Grok 4.6 (high)",
+                fields={"intelligence_index": 60.92297113115},
+            )
+        ]
+    )
+
+    extraction = extract_intelligence_index_results(source_text, aliases)
+
+    grok_result = next(
+        result for result in extraction.results if result.model_id == "xai/grok-4.6"
+    )
+    assert grok_result.score == pytest.approx(60.92297113115)
+    assert grok_result.row_name == "Grok 4.6 (high)"
+    assert grok_result.thinking_level == "high"
+
+
+def test_artificial_analysis_maps_kimi_k3_efforts() -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="artificial_analysis",
+        eval_id=AA_INTELLIGENCE_INDEX_EVAL_ID,
+    )
+    source_text = _aa_source_text(
+        [
+            _aa_model_segment(
+                alias="kimi-k3-low",
+                name="Kimi K3 (low)",
+                fields={"intelligence_index": 48.25},
+            ),
+            _aa_model_segment(
+                alias="kimi-k3",
+                name="Kimi K3 (max)",
+                fields={"intelligence_index": 59.7},
+            ),
+        ]
+    )
+
+    extraction = extract_intelligence_index_results(source_text, aliases)
+
+    kimi_scores = {
+        result.thinking_level: result.score
+        for result in extraction.results
+        if result.model_id == "moonshotai/Kimi-K3"
+    }
+    assert kimi_scores == {"low": 48.25, "max": 59.7}
 
 
 def test_artificial_analysis_maps_every_claude_sonnet_5_effort() -> None:
@@ -1650,7 +2039,7 @@ def test_artificial_analysis_index_extractor_skips_null_scores() -> None:
 
     by_model = {result.model_id: result for result in results}
     assert "openai/gpt-5.5-pro" not in by_model
-    assert by_model["openai/gpt-5.5"].score == 61.25
+    assert by_model["openai/gpt-5.6-sol"].score == 61.25
     assert by_model["openai/gpt-4.1-mini"].score == 35.0
 
 
@@ -1659,7 +2048,7 @@ def test_artificial_analysis_gdpval_extractor_uses_elo_points() -> None:
 
     by_model = {result.model_id: result for result in results}
     assert by_model["openai/gpt-5.5-pro"].score == 1810.5
-    assert by_model["openai/gpt-5.5"].score == 1769.29
+    assert by_model["openai/gpt-5.6-sol"].score == 1769.29
     assert by_model["anthropic/claude-fable-5"].score == 1932.47
 
 
@@ -1712,20 +2101,20 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         await engine.dispose()
 
     by_result = {result.eval_id: result for result in results}
-    assert by_result[HIL_EVAL_ID].score_count == 5
-    assert by_result[MCP_ATLAS_EVAL_ID].score_count == 4
-    assert by_result[SWE_ATLAS_QNA_EVAL_ID].score_count == 2
-    assert by_result[SWE_ATLAS_REFACTORING_EVAL_ID].score_count == 3
-    assert by_result[SWE_ATLAS_TW_EVAL_ID].score_count == 2
-    assert by_result[AA_CRITPT_EVAL_ID].score_count == 2
-    assert by_result[AA_GDPVAL_EVAL_ID].score_count == 3
-    assert by_result[AA_INTELLIGENCE_INDEX_EVAL_ID].score_count == 2
+    assert by_result[HIL_EVAL_ID].score_count == 3
+    assert by_result[MCP_ATLAS_EVAL_ID].score_count == 2
+    assert by_result[SWE_ATLAS_QNA_EVAL_ID].score_count == 1
+    assert by_result[SWE_ATLAS_REFACTORING_EVAL_ID].score_count == 1
+    assert by_result[SWE_ATLAS_TW_EVAL_ID].score_count == 1
+    assert by_result[AA_CRITPT_EVAL_ID].score_count == 1
+    assert by_result[AA_GDPVAL_EVAL_ID].score_count == 2
+    assert by_result[AA_INTELLIGENCE_INDEX_EVAL_ID].score_count == 1
     assert by_result[AA_ITBENCH_EVAL_ID].score_count == 1
-    assert by_result[AA_OMNISCIENCE_EVAL_ID].score_count == 2
+    assert by_result[AA_OMNISCIENCE_EVAL_ID].score_count == 1
     for eval_id in VALS_EVAL_IDS:
-        assert by_result[eval_id].score_count == 2
+        assert by_result[eval_id].score_count == 1
     for eval_id in DESIGNARENA_EVAL_IDS:
-        assert by_result[eval_id].score_count == 4
+        assert by_result[eval_id].score_count == 3
     assert fetch_client.calls == len(PUBLIC_BENCHMARK_EVALS)
     eval_records = [
         hil_eval,
@@ -1752,30 +2141,20 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         )
     }
     assert [score.model_id for score in by_eval[SWE_ATLAS_REFACTORING_EVAL_ID]] == [
-        "anthropic/claude-opus-4-8",
-        "anthropic/claude-sonnet-4-6",
-        "openai/gpt-5.5",
+        "anthropic/claude-fable-5",
     ]
     assert [score.model_id for score in by_eval[MCP_ATLAS_EVAL_ID]] == [
         "anthropic/claude-fable-5",
-        "anthropic/claude-opus-4-8",
-        "openai/gpt-5.5",
         "openai/gpt-5.6-sol",
     ]
     assert [score.model_id for score in by_eval[VALS_LIVE_CODE_BENCH_EVAL_ID]] == [
-        "openai/gpt-4.1-mini",
-        "openai/gpt-5.5",
+        "openai/gpt-5.6-sol",
     ]
     assert [score.model_id for score in by_eval[AA_CRITPT_EVAL_ID]] == [
-        "openai/gpt-4.1-mini",
-        "openai/gpt-5.5",
+        "openai/gpt-5.6-sol",
     ]
     assert (
         by_eval[VALS_LIVE_CODE_BENCH_EVAL_ID][0].metadata_json["thinking_level"]
-        == "off"
-    )
-    assert (
-        by_eval[VALS_LIVE_CODE_BENCH_EVAL_ID][1].metadata_json["thinking_level"]
         == "xhigh"
     )
 
@@ -1794,7 +2173,7 @@ async def test_public_benchmark_service_marks_missing_rows_inactive() -> None:
                 [
                     entry
                     for entry in MCP_ATLAS_ENTRIES
-                    if entry["model"] != "gpt-5.5 (xhigh)"
+                    if entry["model"] != "gpt-5.6 (sol)"
                 ]
             )
             service = PublicBenchmarkEvalService(
@@ -1813,10 +2192,7 @@ async def test_public_benchmark_service_marks_missing_rows_inactive() -> None:
 
     by_model = {score.model_id: score for score in scores}
     assert results[0].inactive_score_count == 1
-    assert by_model["anthropic/claude-opus-4-8"].metadata_json["sync_status"] == (
-        "active"
-    )
-    assert by_model["openai/gpt-5.5"].metadata_json["sync_status"] == "inactive"
+    assert by_model["openai/gpt-5.6-sol"].metadata_json["sync_status"] == "inactive"
 
 
 @pytest.mark.asyncio

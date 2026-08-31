@@ -10,6 +10,7 @@ from typing import Any, Literal
 
 CredentialKind = Literal["secret", "oauth"]
 CredentialScope = Literal["organization", "user"]
+CredentialAuthScheme = Literal["api_key", "aws_sigv4", "oauth"]
 
 
 class SubscriptionOAuthProvider(StrEnum):
@@ -25,6 +26,11 @@ class OrganizationCredentialSummary:
 
     id: str
     name: str
+    label: str | None
+    provider: str | None
+    auth_scheme: CredentialAuthScheme | None
+    safe_metadata: dict[str, Any]
+    payload_version: int
     credential_kind: CredentialKind
     credential_scope: CredentialScope
     owner_user_id: str | None
@@ -35,6 +41,20 @@ class OrganizationCredentialSummary:
     updated_at: datetime
     last_used_at: datetime | None = None
     deleted_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedOrganizationCredential:
+    """A decrypted credential resolved for runtime use."""
+
+    name: str
+    value: str
+    provider: str | None = None
+    auth_scheme: CredentialAuthScheme | None = None
+    credential_kind: CredentialKind = "secret"
+    credential_scope: CredentialScope = "organization"
+    owner_user_id: str | None = None
+    oauth_provider: SubscriptionOAuthProvider | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +71,26 @@ class UpsertOrganizationCredentialRequest:
 
     name: str
     value: str
+
+
+@dataclass(frozen=True, slots=True)
+class CreateProviderCredentialRequest:
+    """Create one typed provider credential."""
+
+    label: str
+    provider: str
+    auth_scheme: CredentialAuthScheme
+    value: str
+
+
+@dataclass(frozen=True, slots=True)
+class UpdateProviderCredentialRequest:
+    """Update one typed provider credential."""
+
+    label: str
+    auth_scheme: CredentialAuthScheme | None = None
+    value: str | None = None
+    region: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

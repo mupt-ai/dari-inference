@@ -83,7 +83,7 @@ def test_current_org_routes_accept_platform_api_key() -> None:
             headers=headers,
             json={
                 "name": "CLI Benchmark",
-                "scores": [{"model_id": "openai/gpt-4.1-mini", "score": 77}],
+                "scores": [{"model_id": "openai/gpt-5.6-sol", "score": 77}],
             },
         )
         assert eval_card.status_code == 201
@@ -117,7 +117,7 @@ def test_current_org_routes_accept_platform_api_key() -> None:
     assert evals.status_code == 200
     assert any(item["id"] == eval_card.json()["id"] for item in evals.json()["evals"])
     assert fetched_eval.status_code == 200
-    assert fetched_eval.json()["scores"][0]["model_id"] == "openai/gpt-4.1-mini"
+    assert fetched_eval.json()["scores"][0]["model_id"] == "openai/gpt-5.6-sol"
 
     assert deleted_credential.status_code == 200
     assert deleted_credential.json()["deleted_at"] is not None

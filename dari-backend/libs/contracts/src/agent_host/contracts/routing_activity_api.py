@@ -104,6 +104,36 @@ class RoutingActivityFilterOptionsResponseBody(BaseModel):
     providers: list[str]
 
 
+class RoutingActivityRouterSeriesPointResponseBody(BaseModel):
+    """User messages for one router within one Activity time bucket."""
+
+    bucket_start: datetime
+    messages_sent: int
+
+
+class RoutingActivityRouterSummaryResponseBody(BaseModel):
+    """Compact request health for one router within the selected range."""
+
+    router_id: str
+    messages_sent: int
+    completed_requests: int
+    provider_error_requests: int
+    selector_error_requests: int
+    aborted_requests: int
+    provider_spend_usd: str | None
+    savings_vs_most_expensive_usd: str | None
+    series: list[RoutingActivityRouterSeriesPointResponseBody]
+
+
+class RoutingActivityRoutersResponseBody(BaseModel):
+    """Per-router Activity summaries for compact organization surfaces."""
+
+    from_at: datetime
+    to_at: datetime
+    bucket_seconds: int
+    routers: list[RoutingActivityRouterSummaryResponseBody]
+
+
 class RoutingActivityKeySourceResponseBody(BaseModel):
     """Usage for one way of paying for inference within the current filters.
 

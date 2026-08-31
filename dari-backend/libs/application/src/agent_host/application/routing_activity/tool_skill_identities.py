@@ -19,10 +19,17 @@ from agent_host.db import (
 
 from .query import ActivityCriteria
 from .sql import activity_identity_api_key, activity_identity_key
+from .tool_skill_grouping import (
+    skill_file_read_count,
+    tool_skill_event_types,
+    tool_skill_group_column,
+    tool_skill_usage_count,
+)
 from .tool_skill_types import (
     RoutingToolSkillIdentity,
     RoutingToolSkillIdentityApiKey,
     RoutingToolSkillTopIdentity,
+    ToolSkillMode,
 )
 
 
@@ -33,6 +40,7 @@ class _ToolSkillIdentityRow:
     identity_api_key_id: str | None
     api_key_id: str | None
     uses: int
+    file_reads: int
     latest_at: datetime
 
 
@@ -41,19 +49,21 @@ async def load_tool_skill_item_identities(
     *,
     organization_id: str,
     criteria: ActivityCriteria,
-    event_type: str,
+    mode: ToolSkillMode,
     capability_ids: tuple[str, ...],
 ) -> dict[str, tuple[RoutingToolSkillTopIdentity, ...]]:
     if not capability_ids:
         return {}
+    group_column = tool_skill_group_column(mode)
     identity_api_key = activity_identity_api_key()
     result_rows = (
         await session.execute(
             select(
-                RoutingToolSkillEvent.capability_id,
+                group_column.label("capability_id"),
                 RoutingRequest.attributed_user_id,
                 identity_api_key.label("identity_api_key_id"),
-                func.count(RoutingToolSkillEvent.id).label("uses"),
+                tool_skill_usage_count(mode).label("uses"),
+                skill_file_read_count().label("file_reads"),
                 func.max(RoutingRequest.received_at).label("latest_at"),
             )
             .join(
@@ -62,11 +72,11 @@ async def load_tool_skill_item_identities(
             )
             .where(
                 *criteria,
-                RoutingToolSkillEvent.event_type == event_type,
-                RoutingToolSkillEvent.capability_id.in_(capability_ids),
+                RoutingToolSkillEvent.event_type.in_(tool_skill_event_types(mode)),
+                group_column.in_(capability_ids),
             )
             .group_by(
-                RoutingToolSkillEvent.capability_id,
+                group_column,
                 RoutingRequest.attributed_user_id,
                 identity_api_key,
             )
@@ -89,6 +99,7 @@ async def load_tool_skill_item_identities(
             ),
             api_key_id=None,
             uses=int(row.uses or 0),
+            file_reads=int(row.file_reads or 0),
             latest_at=row.latest_at,
         )
         for row in result_rows
@@ -110,6 +121,7 @@ async def load_tool_skill_item_identities(
             for item in sorted(
                 values,
                 key=lambda item: (
+                    -(item[0].uses + item[0].file_reads),
                     -item[0].uses,
                     -_timestamp(item[1]),
                     item[0].name.casefold(),
@@ -126,9 +138,10 @@ async def load_tool_skill_detail_identities(
     *,
     organization_id: str,
     criteria: ActivityCriteria,
-    event_type: str,
+    mode: ToolSkillMode,
     capability_id: str,
 ) -> tuple[RoutingToolSkillIdentity, ...]:
+    group_column = tool_skill_group_column(mode)
     identity_api_key = activity_identity_api_key()
     result_rows = (
         await session.execute(
@@ -136,7 +149,8 @@ async def load_tool_skill_detail_identities(
                 RoutingRequest.attributed_user_id,
                 identity_api_key.label("identity_api_key_id"),
                 RoutingRequest.api_key_id,
-                func.count(RoutingToolSkillEvent.id).label("uses"),
+                tool_skill_usage_count(mode).label("uses"),
+                skill_file_read_count().label("file_reads"),
                 func.max(RoutingRequest.received_at).label("latest_at"),
             )
             .join(
@@ -145,8 +159,8 @@ async def load_tool_skill_detail_identities(
             )
             .where(
                 *criteria,
-                RoutingToolSkillEvent.event_type == event_type,
-                RoutingToolSkillEvent.capability_id == capability_id,
+                RoutingToolSkillEvent.event_type.in_(tool_skill_event_types(mode)),
+                group_column == capability_id,
             )
             .group_by(
                 RoutingRequest.attributed_user_id,
@@ -170,6 +184,7 @@ async def load_tool_skill_detail_identities(
             ),
             api_key_id=(str(row.api_key_id) if row.api_key_id is not None else None),
             uses=int(row.uses or 0),
+            file_reads=int(row.file_reads or 0),
             latest_at=row.latest_at,
         )
         for row in result_rows
@@ -195,6 +210,7 @@ async def load_tool_skill_detail_identities(
                 label=api_keys[row.api_key_id].label,
                 key_prefix=api_keys[row.api_key_id].key_prefix,
                 uses=row.uses,
+                file_reads=row.file_reads,
             )
             for row in sorted(
                 (
@@ -203,6 +219,7 @@ async def load_tool_skill_detail_identities(
                     if row.api_key_id is not None and row.api_key_id in api_keys
                 ),
                 key=lambda row: (
+                    -(row.uses + row.file_reads),
                     -row.uses,
                     api_keys[row.api_key_id].label.casefold(),
                     row.api_key_id,
@@ -216,6 +233,7 @@ async def load_tool_skill_detail_identities(
                 name=summary.name,
                 detail=summary.detail,
                 uses=sum(row.uses for row in identity_rows),
+                file_reads=sum(row.file_reads for row in identity_rows),
                 latest_at=max(row.latest_at for row in identity_rows),
                 api_keys=key_breakdown,
             )
@@ -224,6 +242,7 @@ async def load_tool_skill_detail_identities(
         sorted(
             identities,
             key=lambda identity: (
+                -(identity.uses + identity.file_reads),
                 -identity.uses,
                 -_timestamp(identity.latest_at),
                 identity.name.casefold(),
@@ -242,6 +261,7 @@ def tool_skill_top_identity(
         name=identity.name,
         detail=identity.detail,
         uses=identity.uses,
+        file_reads=identity.file_reads,
     )
 
 
@@ -309,6 +329,7 @@ def _summary_identity(
             name=(user.display_name or user.email) if user else "Deleted User",
             detail=user.email if user else "User No Longer Available",
             uses=row.uses,
+            file_reads=row.file_reads,
         )
     if api_key_id is not None:
         return RoutingToolSkillTopIdentity(
@@ -321,6 +342,7 @@ def _summary_identity(
                 else "API Key No Longer Available"
             ),
             uses=row.uses,
+            file_reads=row.file_reads,
         )
     return RoutingToolSkillTopIdentity(
         id="unattributed",
@@ -328,6 +350,7 @@ def _summary_identity(
         name="Unattributed",
         detail="No API Key Attribution",
         uses=row.uses,
+        file_reads=row.file_reads,
     )
 
 

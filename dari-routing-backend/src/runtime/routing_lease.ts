@@ -7,6 +7,7 @@ import {
 } from "@mupt-ai/dari-router/policy-engine";
 
 import { deriveFallbackDecision } from "../strategies/fallback_decision";
+import { executionProviderForModel } from "../models/execution_provider";
 import type { SelectorBackend } from "../strategies/routing";
 import {
   routeDecision,
@@ -66,7 +67,11 @@ export function leasedDecision(
   // incumbent cannot hide an available user-owned key behind the lease.
   if (prepared.billable && prepared.credentials.credit_exhausted) return null;
 
-  const fallbackDecision = fallbackForCommittedDecision(prepared, lease.decision);
+  const fallbackDecision = leaseFallbackDecision({
+    candidates: prepared.routing.candidateResolution.candidates,
+    decision: lease.decision,
+    credentials: prepared.credentials,
+  });
   // Use attachServingDecision rather than attachDecision so next_model
   // follows the model that actually serves.  When fallback handles a
   // primary failure, nextDecision would otherwise remain pinned to the
@@ -92,24 +97,30 @@ export function committedLeaseDecision(
   prepared: PreparedRoutedCompletion,
   decision: RoutingDecision,
 ): RoutedDecision {
-  const fallbackDecision = fallbackForCommittedDecision(prepared, decision);
+  const fallbackDecision = leaseFallbackDecision({
+    candidates: prepared.routing.candidateResolution.candidates,
+    decision,
+    credentials: prepared.credentials,
+  });
   if (fallbackDecision) prepared.reporter.attachFallbackDecision(fallbackDecision);
   return fallbackDecision ? { decision, fallbackDecision } : { decision };
 }
 
-function fallbackForCommittedDecision(
-  prepared: PreparedRoutedCompletion,
-  decision: RoutingDecision,
-): RoutingDecision | undefined {
+export function leaseFallbackDecision(args: {
+  candidates: PreparedRoutedCompletion["routing"]["candidateResolution"]["candidates"];
+  decision: RoutingDecision;
+  credentials: PreparedRoutedCompletion["credentials"];
+}): RoutingDecision | undefined {
   return deriveFallbackDecision({
-    candidates: prepared.routing.candidateResolution.candidates,
+    candidates: args.candidates,
     selected: {
-      model: decision.selectedModel,
-      reasoningEffort: decision.reasoningEffort,
+      model: args.decision.selectedModel,
+      reasoningEffort: args.decision.reasoningEffort,
     },
-    enabled: prepared.credentials.model_fallback_enabled !== false,
+    enabled: args.credentials.model_fallback_enabled !== false,
     requiresDifferentProvider:
-      prepared.credentials.fallback_requires_different_provider !== false,
+      args.credentials.fallback_requires_different_provider !== false,
+    providerForModel: (model) => executionProviderForModel(args.credentials, model),
   });
 }
 
@@ -154,6 +165,7 @@ export async function prefetchNextLease(
       previousDecision: prepared.routing.previousDecision,
       conversationId: prepared.routing.conversationId,
       selectorBackend,
+      leaseHistory: prepared.routing.leaseHistory,
     });
     const remaining = routed.decision.leaseTurnsRemaining;
     if (remaining === undefined) {

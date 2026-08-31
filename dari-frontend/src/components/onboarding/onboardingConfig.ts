@@ -1,5 +1,3 @@
-import { ROUTING_URL } from "@/lib/env";
-
 export const DOCS_QUICKSTART_URL =
   "https://docs.dari.dev/router/quickstart";
 export const KEY_PLACEHOLDER = "<ROUTING_API_KEY>";
@@ -29,10 +27,6 @@ export const AGENT_TOOLS = [
 ] as const;
 
 export type AgentTool = (typeof AGENT_TOOLS)[number]["value"];
-
-export function routingEndpointBase(): string {
-  return ROUTING_URL ? `${ROUTING_URL}/v1` : "";
-}
 
 export function buildSnippet(
   language: SnippetLanguage,

@@ -83,8 +83,13 @@ async def create_router(
             enabled_models=payload.enabled_models,
             provider_keys=payload.provider_keys,
             provider_credential_ids=payload.provider_credential_ids,
+            provider_auth={
+                provider: auth.model_dump()
+                for provider, auth in payload.provider_auth.items()
+            },
             provider_key_sources=payload.provider_key_sources,
             eval_ids=payload.eval_ids,
+            model_providers=payload.model_providers,
             routing_strategy=payload.routing_strategy,
             custom_config=(
                 payload.custom_config.model_dump()
@@ -103,6 +108,8 @@ async def create_router(
             personal_oauth_enabled=payload.personal_oauth_enabled,
             personal_oauth_fallback_enabled=payload.personal_oauth_fallback_enabled,
             eval_score_imputation=payload.eval_score_imputation,
+            image_capability_filtering=payload.image_capability_filtering,
+            lease_context_enabled=payload.lease_context_enabled,
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -384,8 +391,13 @@ async def update_router(
             enabled_models=payload.enabled_models,
             provider_keys=payload.provider_keys,
             provider_credential_ids=payload.provider_credential_ids,
+            provider_auth={
+                provider: auth.model_dump()
+                for provider, auth in payload.provider_auth.items()
+            },
             provider_key_sources=payload.provider_key_sources,
             eval_ids=payload.eval_ids,
+            model_providers=payload.model_providers,
             routing_strategy=payload.routing_strategy,
             custom_config=(
                 payload.custom_config.model_dump()
@@ -404,6 +416,8 @@ async def update_router(
             personal_oauth_enabled=payload.personal_oauth_enabled,
             personal_oauth_fallback_enabled=payload.personal_oauth_fallback_enabled,
             eval_score_imputation=payload.eval_score_imputation,
+            image_capability_filtering=payload.image_capability_filtering,
+            lease_context_enabled=payload.lease_context_enabled,
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -467,9 +481,11 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             "name": item.name,
             "is_default": item.is_default,
             "enabled_models": list(item.enabled_models),
+            "model_providers": item.model_providers,
             "providers": list(item.providers),
             "provider_key_sources": item.provider_key_sources,
             "provider_credential_ids": item.provider_credential_ids,
+            "provider_auth": item.provider_auth,
             "zdr": item.zdr,
             "evals": [
                 {
@@ -498,6 +514,8 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             "personal_oauth_enabled": item.personal_oauth_enabled,
             "personal_oauth_fallback_enabled": item.personal_oauth_fallback_enabled,
             "eval_score_imputation": item.eval_score_imputation,
+            "image_capability_filtering": item.image_capability_filtering,
+            "lease_context_enabled": item.lease_context_enabled,
             "created_by_user_id": item.created_by_user_id,
             "created_at": item.created_at,
             "updated_at": item.updated_at,

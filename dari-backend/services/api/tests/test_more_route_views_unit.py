@@ -17,12 +17,14 @@ from agent_host.application import (
 )
 from agent_host.contracts import (
     CompleteSubscriptionOAuthPayload,
+    CreateProviderCredentialPayload,
     OrganizationCredentialSummary,
     StartSubscriptionOAuthPayload,
     SubscriptionOAuthProvider,
     SubscriptionOAuthStart,
     UpsertOrganizationCredentialPayload,
     UpsertOrganizationCredentialResult,
+    UpdateProviderCredentialPayload,
 )
 from agent_host.execution import SubscriptionOAuthProviderError
 from app.dependencies import OrganizationRouteAuthContext
@@ -61,6 +63,11 @@ def _credential() -> OrganizationCredentialSummary:
     return OrganizationCredentialSummary(
         id="cred_123",
         name="FIREWORKS_API_KEY",
+        label=None,
+        provider=None,
+        auth_scheme=None,
+        safe_metadata={},
+        payload_version=1,
         credential_kind="secret",
         credential_scope="organization",
         owner_user_id=None,
@@ -119,6 +126,62 @@ def _cost_summary(scope_id: str) -> CostSummary:
                 (OrganizationAccessError("denied"), 403),
                 (OrganizationPermissionError("admin"), 403),
                 (ValueError("bad name"), 400),
+            ],
+        ),
+        (
+            "create_provider_credential",
+            (
+                CreateProviderCredentialPayload.model_validate(
+                    {
+                        "label": "OpenRouter Production",
+                        "provider": "openrouter",
+                        "auth": {"type": "api_key", "api_key": "secret"},
+                    }
+                ),
+            ),
+            _credential(),
+            [
+                (OrganizationNotFoundError("missing org"), 404),
+                (OrganizationAccessError("denied"), 403),
+                (OrganizationPermissionError("admin"), 403),
+                (ValueError("bad credential"), 400),
+            ],
+        ),
+        (
+            "update_provider_credential",
+            (
+                "cred_123",
+                UpdateProviderCredentialPayload.model_validate(
+                    {
+                        "label": "Bedrock Production",
+                        "auth": {
+                            "type": "aws_sigv4",
+                            "access_key_id": "AKIAEXAMPLE",
+                            "secret_access_key": "secret",
+                            "region": "us-east-1",
+                        },
+                    }
+                ),
+            ),
+            _credential(),
+            [
+                (OrganizationCredentialNotFoundError("missing cred"), 404),
+                (OrganizationNotFoundError("missing org"), 404),
+                (OrganizationAccessError("denied"), 403),
+                (OrganizationPermissionError("admin"), 403),
+                (ValueError("bad credential"), 400),
+            ],
+        ),
+        (
+            "delete_provider_credential",
+            ("cred_123",),
+            _credential(),
+            [
+                (OrganizationCredentialNotFoundError("missing cred"), 404),
+                (OrganizationNotFoundError("missing org"), 404),
+                (OrganizationAccessError("denied"), 403),
+                (OrganizationPermissionError("admin"), 403),
+                (ValueError("bound credential"), 400),
             ],
         ),
         (

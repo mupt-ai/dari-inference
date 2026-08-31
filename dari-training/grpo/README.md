@@ -26,6 +26,7 @@ The GPU policy has a separate, equally small path:
 HTTP or Modal request
   -> policy_requests.py validates the boundary
   -> GrpoPolicyRuntime.sample() or .update()
+  -> training_loop.py applies the optimizer step
   -> router_grpo.py constrains actions and computes the clipped loss
   -> policy_runtime.py saves the updated LoRA checkpoint
 ```
@@ -61,8 +62,9 @@ to paid executor/provider calls; each trajectory reward also records raw
   OpenAI-compatible Modal serving; see [`deploy/README.md`](deploy/README.md).
 - `training/router_model.py` — quantized Qwen loading and LoRA attachment.
 - `training/router_grpo.py` — constrained generation, action log-probabilities, and clipped GRPO loss.
+- `training/training_loop.py` — the isolated optimizer step: recompute probabilities, accumulate gradients, clip, and step.
 - `training/policy_requests.py` — typed HTTP request parsing.
-- `training/policy_runtime.py` — sampling, optimizer updates, policy versions, and checkpoints.
+- `training/policy_runtime.py` — sampling, policy versions, and checkpoints.
 - `training/serve_router_grpo.py` — directly attached GPU HTTP server.
 - `training/modal_serve_router_grpo.py` — Modal H100 deployment.
 - `training/serve_router_grpo_stages.py` — saved-checkpoint comparison server and dashboard.

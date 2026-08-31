@@ -7,7 +7,11 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from .routing_api import RoutingToolSkillEvidenceSource, RoutingToolSkillMode
+from .routing_api import (
+    RoutingSourceProtocol,
+    RoutingToolSkillEvidenceSource,
+    RoutingToolSkillMode,
+)
 
 
 class RoutingToolSkillTopIdentityResponseBody(BaseModel):
@@ -18,10 +22,16 @@ class RoutingToolSkillTopIdentityResponseBody(BaseModel):
     name: str
     detail: str
     uses: int
+    file_reads: int = 0
 
 
 class RoutingToolSkillItemResponseBody(BaseModel):
-    """Aggregate usage for one exact tool or skill identity."""
+    """Aggregate usage for one exact tool or logical skill-name group.
+
+    ``capability_id`` is the exact capability ID in Tools mode and the normalized
+    skill name used as the group key in Skills mode. Exact skill capability IDs
+    remain available in the detail response's ``origins``.
+    """
 
     capability_id: str
     observed_name: str
@@ -29,15 +39,25 @@ class RoutingToolSkillItemResponseBody(BaseModel):
     identity_count: int
     top_identity: RoutingToolSkillTopIdentityResponseBody | None
     latest_at: datetime
+    file_reads: int = 0
 
 
 class RoutingToolSkillSeriesPointResponseBody(BaseModel):
-    """One tool or skill usage total within one activity time bucket."""
+    """One tool identity or logical skill group within an activity bucket."""
 
     bucket_start: datetime
     capability_id: str
     observed_name: str
     uses: int
+    file_reads: int = 0
+
+
+class RoutingToolSkillAggregateSeriesPointResponseBody(BaseModel):
+    """All logical skills observed within one activity bucket."""
+
+    bucket_start: datetime
+    uses: int
+    file_reads: int = 0
 
 
 class RoutingToolSkillActivityResponseBody(BaseModel):
@@ -52,11 +72,13 @@ class RoutingToolSkillActivityResponseBody(BaseModel):
     items_truncated: bool
     items: list[RoutingToolSkillItemResponseBody]
     series: list[RoutingToolSkillSeriesPointResponseBody]
+    aggregate_series: list[RoutingToolSkillAggregateSeriesPointResponseBody]
     selected_series_ids: list[str]
+    total_file_reads: int = 0
 
 
 class RoutingToolSkillInventoryResponseBody(BaseModel):
-    """One searchable, sorted page of exact tool or skill identities."""
+    """One searchable page of exact tools or logical skill-name groups."""
 
     total_items: int
     items: list[RoutingToolSkillItemResponseBody]
@@ -70,6 +92,7 @@ class RoutingToolSkillIdentityApiKeyResponseBody(BaseModel):
     label: str
     key_prefix: str
     uses: int
+    file_reads: int = 0
 
 
 class RoutingToolSkillIdentityResponseBody(BaseModel):
@@ -82,21 +105,34 @@ class RoutingToolSkillIdentityResponseBody(BaseModel):
     uses: int
     latest_at: datetime
     api_keys: list[RoutingToolSkillIdentityApiKeyResponseBody]
+    file_reads: int = 0
 
 
 class RoutingToolSkillVersionResponseBody(BaseModel):
     version: str | None
     uses: int
     latest_at: datetime
+    file_reads: int = 0
 
 
 class RoutingToolSkillSourceResponseBody(BaseModel):
     source: RoutingToolSkillEvidenceSource
     uses: int
+    file_reads: int = 0
+
+
+class RoutingToolSkillOriginResponseBody(BaseModel):
+    """One exact harness capability contributing to a grouped skill."""
+
+    capability_id: str
+    source_protocol: RoutingSourceProtocol
+    evidence_source: RoutingToolSkillEvidenceSource
+    uses: int
+    file_reads: int = 0
 
 
 class RoutingToolSkillDetailResponseBody(BaseModel):
-    """Focused usage and attribution for one exact tool or skill identity."""
+    """Focused usage for one exact tool or logical skill-name group."""
 
     from_at: datetime
     to_at: datetime
@@ -107,3 +143,4 @@ class RoutingToolSkillDetailResponseBody(BaseModel):
     identities: list[RoutingToolSkillIdentityResponseBody]
     versions: list[RoutingToolSkillVersionResponseBody]
     sources: list[RoutingToolSkillSourceResponseBody]
+    origins: list[RoutingToolSkillOriginResponseBody]

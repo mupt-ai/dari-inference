@@ -37,7 +37,7 @@ class Probe:
 
 class StageRuntime:
     def __init__(self, args: argparse.Namespace) -> None:
-        from router_model import load_router_model
+        from model_family import model_family_for
 
         self.args = args
         self.manifest_path = Path(args.manifest).resolve()
@@ -77,11 +77,15 @@ class StageRuntime:
             raise ValueError(f"unknown default stage: {self.default_stage_id}")
         first_checkpoint = self.resolve_checkpoint(first_id)
         model_path = str(self.resolve(required_string(self.manifest.get("model"), "model")))
+        reasoning_strength = self.manifest.get("reasoningStrength")
         print(f"loading shared base and {first_id} on GPU1", flush=True)
-        self.tokenizer, self.model = load_router_model(
+        self.family = model_family_for(model_path, reasoning_strength)
+        self.tokenizer, self.model = self.family.load(
             model_path,
             str(first_checkpoint),
             trainable=False,
+            lora_r=32,
+            lora_alpha=64,
         )
         self.adapter_names[first_id] = "default"
         for stage in stages[1:]:
@@ -236,6 +240,7 @@ class StageRuntime:
             sampled = sample_constrained_actions(
                 self.model,
                 self.tokenizer,
+                self.family,
                 [ActionSampleRequest(messages, probe.actions, seed)],
                 self.args.temperature,
                 self.args.max_prompt_tokens,

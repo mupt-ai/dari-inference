@@ -133,6 +133,10 @@ class Settings(BaseSettings):
         default="https://us.i.posthog.com",
         validation_alias="POSTHOG_HOST",
     )
+    posthog_feature_flags_api_key: str | None = Field(
+        default=None,
+        validation_alias="POSTHOG_FEATURE_FLAGS_API_KEY",
+    )
     fireworks_api_key: str | None = Field(
         default=None,
         validation_alias="FIREWORKS_API_KEY",

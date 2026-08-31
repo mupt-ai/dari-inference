@@ -54,6 +54,17 @@ variable "routing_grpo_policy_model" {
   }
 }
 
+variable "routing_grpo_policy_timeout_ms" {
+  description = "Optional per-request timeout in milliseconds for the GRPO routing policy endpoint; empty uses the runtime default."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = var.routing_grpo_policy_timeout_ms == "" || can(regex("^[1-9][0-9]*$", var.routing_grpo_policy_timeout_ms))
+    error_message = "routing_grpo_policy_timeout_ms must be empty or a positive integer."
+  }
+}
+
 variable "routing_grpo_policy_token" {
   description = "Bearer token for the prod GRPO routing policy service."
   type        = string
@@ -83,6 +94,12 @@ variable "routing_cloud_run_min_instances" {
   description = "Minimum Dari routing Cloud Run instances in prod."
   type        = number
   default     = 1
+}
+
+variable "routing_memory_limit" {
+  description = "Memory limit for each Dari routing Cloud Run instance in prod."
+  type        = string
+  default     = "1Gi"
 }
 
 variable "routing_cloud_run_max_instances" {
@@ -138,6 +155,12 @@ variable "landing_page_ssl_certificate_name_prefix" {
   description = "Managed SSL certificate name prefix for landing page hostnames. Defaults to the previous web prefix so existing certificates can move modules without replacement."
   type        = string
   default     = "agent-host-web-prod-lb"
+}
+
+variable "business_landing_page_hostnames" {
+  description = "Public prod hostnames served by the usedari.com landing page bucket."
+  type        = list(string)
+  default     = ["usedari.com", "www.usedari.com"]
 }
 
 variable "web_ssl_certificate_name" {

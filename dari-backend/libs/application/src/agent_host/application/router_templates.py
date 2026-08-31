@@ -88,6 +88,7 @@ class RouterTemplateService:
         description: str | None,
         enabled_models: list[str],
         eval_ids: list[str] | None = None,
+        model_providers: dict[str, str] | None = None,
         routing_strategy: str | None = None,
         custom_config: dict[str, object] | None = None,
         model_thinking_levels: dict[str, list[str]] | None = None,
@@ -98,12 +99,13 @@ class RouterTemplateService:
         fallback_requires_different_provider: bool = True,
         personal_oauth_enabled: bool = True,
         personal_oauth_fallback_enabled: bool = True,
-        eval_score_imputation: bool = False,
+        eval_score_imputation: bool = True,
     ) -> RouterTemplateSummary:
         config = await normalize_router_template_configuration(
             session,
             enabled_models=enabled_models,
             eval_ids=eval_ids,
+            model_providers=model_providers,
             routing_strategy=routing_strategy,
             custom_config=custom_config,
             model_thinking_levels=model_thinking_levels,
@@ -140,6 +142,7 @@ class RouterTemplateService:
         description: str | None,
         enabled_models: list[str],
         eval_ids: list[str] | None = None,
+        model_providers: dict[str, str] | None = None,
         routing_strategy: str | None = None,
         custom_config: dict[str, object] | None = None,
         model_thinking_levels: dict[str, list[str]] | None = None,
@@ -150,13 +153,14 @@ class RouterTemplateService:
         fallback_requires_different_provider: bool = True,
         personal_oauth_enabled: bool = True,
         personal_oauth_fallback_enabled: bool = True,
-        eval_score_imputation: bool = False,
+        eval_score_imputation: bool = True,
     ) -> RouterTemplateSummary:
         record = await self._get(session, template_id)
         config = await normalize_router_template_configuration(
             session,
             enabled_models=enabled_models,
             eval_ids=eval_ids,
+            model_providers=model_providers,
             routing_strategy=routing_strategy,
             custom_config=custom_config,
             model_thinking_levels=model_thinking_levels,
@@ -187,6 +191,7 @@ class RouterTemplateService:
             session,
             enabled_models=config.enabled_models,
             eval_ids=config.eval_ids,
+            model_providers=config.model_providers,
             routing_strategy=config.routing_strategy,
             custom_config=(
                 config.custom_config.model_dump()

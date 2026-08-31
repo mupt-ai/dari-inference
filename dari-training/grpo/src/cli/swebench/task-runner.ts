@@ -27,6 +27,8 @@ export interface PreparedSwebenchTask {
   setupCommands: string[];
   rootSnapshotCache?: SandboxRootSnapshotCacheOptions | undefined;
   gradeTest: (result: SandboxTestResult) => Promise<boolean>;
+  // Task sources with slow official verifiers override the SWE-bench default.
+  testTimeoutMs?: number | undefined;
 }
 
 interface SwebenchTaskPreparationContext {

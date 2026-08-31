@@ -9,13 +9,54 @@ from agent_host.contracts import (
     CreateRouterPayload,
     ResolveRouterPayload,
     ResolveRouterResponseBody,
+    RecordRoutingUsagePayload,
     ROUTER_EVAL_IMPORTS_MAX_COUNT,
     ROUTING_PREFIX_HASHES_MAX_COUNT,
+    RoutingPrefixEntryIngest,
     RoutingRequestIngestPayload,
     RoutingToolResultObservationIngest,
     RouterModelCatalogResponseBody,
     UpdateRouterPayload,
 )
+
+
+def _prefix_entry_payload() -> dict[str, object]:
+    return {
+        "prefix_hash": "a" * 64,
+        "conversation_id": "conv_1",
+        "model": "openai/gpt-5.5",
+        "message_depth": 4,
+        "provider_block_depth": 5,
+        "prompt_anchor_depth": 3,
+        "input_tokens": 10,
+        "cache_read_tokens": 20,
+        "cache_write_tokens": 0,
+        "prompt_tokens": 30,
+        "tool_choice_fp": "t" * 64,
+        "response_format_fp": "r" * 64,
+    }
+
+
+def test_prefix_entry_accepts_lease_depth_and_rollout_alias() -> None:
+    payload = _prefix_entry_payload()
+
+    current = RoutingPrefixEntryIngest.model_validate({**payload, "lease_depth": 3})
+    previous = RoutingPrefixEntryIngest.model_validate({**payload, "block_depth": 2})
+
+    assert current.lease_depth == 3
+    assert previous.lease_depth == 2
+    assert "block_depth" not in current.model_dump()
+
+
+def test_prefix_entry_rejects_ambiguous_depth_fields() -> None:
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        RoutingPrefixEntryIngest.model_validate(
+            {
+                **_prefix_entry_payload(),
+                "lease_depth": 3,
+                "block_depth": 2,
+            }
+        )
 
 
 def test_router_model_catalog_response_accepts_provider_groups() -> None:
@@ -66,6 +107,88 @@ def test_router_payload_accepts_existing_provider_credentials() -> None:
 
     assert create_payload.provider_credential_ids == {"openai": "cred_openai"}
     assert update_payload.provider_credential_ids == {"openai": "cred_openai"}
+
+
+def test_router_payload_accepts_bedrock_sigv4_authentication() -> None:
+    payload = CreateRouterPayload(
+        name="Router",
+        enabled_models=["openai/gpt-5.6-sol"],
+        provider_auth={
+            "amazon-bedrock": {
+                "type": "aws_sigv4",
+                "access_key_id": "  AKIAEXAMPLE  ",
+                "secret_access_key": "  secret-example  ",
+                "session_token": "  session-example  ",
+                "region": "  us-east-1  ",
+            }
+        },
+        provider_key_sources={"amazon-bedrock": "user"},
+    )
+
+    auth = payload.provider_auth["amazon-bedrock"]
+    assert auth.access_key_id == "AKIAEXAMPLE"
+    assert auth.secret_access_key == "secret-example"
+    assert auth.session_token == "session-example"
+    assert auth.region == "us-east-1"
+
+    region_update = UpdateRouterPayload(
+        name="Router",
+        enabled_models=["openai/gpt-5.6-sol"],
+        provider_auth={
+            "amazon-bedrock": {
+                "type": "aws_sigv4",
+                "access_key_id": "",
+                "secret_access_key": "",
+                "region": "us-west-2",
+            }
+        },
+        provider_key_sources={"amazon-bedrock": "user"},
+    )
+    assert region_update.provider_auth["amazon-bedrock"].region == "us-west-2"
+
+    with pytest.raises(ValidationError, match="at least 1 character"):
+        CreateRouterPayload(
+            name="Router",
+            enabled_models=["openai/gpt-5.6-sol"],
+            provider_auth={
+                "amazon-bedrock": {
+                    "type": "aws_sigv4",
+                    "access_key_id": "",
+                    "secret_access_key": "",
+                    "region": "us-west-2",
+                }
+            },
+        )
+
+    with pytest.raises(ValidationError, match="Input should be 'aws_sigv4'"):
+        CreateRouterPayload(
+            name="Router",
+            enabled_models=["openai/gpt-5.6-sol"],
+            provider_auth={
+                "amazon-bedrock": {
+                    "type": "api_key",
+                    "access_key_id": "AKIAEXAMPLE",
+                    "secret_access_key": "secret-example",
+                    "region": "us-east-1",
+                }
+            },
+        )
+    with pytest.raises(
+        ValidationError,
+        match="Structured provider authentication is not supported for openai",
+    ):
+        CreateRouterPayload(
+            name="Router",
+            enabled_models=["openai/gpt-5.6-sol"],
+            provider_auth={
+                "openai": {
+                    "type": "aws_sigv4",
+                    "access_key_id": "AKIAEXAMPLE",
+                    "secret_access_key": "secret-example",
+                    "region": "us-east-1",
+                }
+            },
+        )
 
 
 def test_router_payload_rejects_ambiguous_provider_credential_updates() -> None:
@@ -154,11 +277,13 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert default_strategy.fallback_requires_different_provider is True
     assert default_strategy.personal_oauth_enabled is True
     assert default_strategy.personal_oauth_fallback_enabled is True
-    assert default_strategy.eval_score_imputation is False
+    assert default_strategy.eval_score_imputation is True
+    assert default_strategy.image_capability_filtering is True
+    assert default_strategy.lease_context_enabled is True
     assert speculative_routing_disabled.speculative_routing is False
     assert speculative_routing_disabled.personal_oauth_enabled is False
     assert speculative_routing_disabled.personal_oauth_fallback_enabled is False
-    assert speculative_routing_disabled.eval_score_imputation is False
+    assert speculative_routing_disabled.eval_score_imputation is True
     assert described.routing_strategy == "custom"
     assert described.custom_config is not None
     assert described.custom_config.rules[0].when == "planning and architecture"
@@ -169,6 +294,8 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert update_default.fallback_requires_different_provider is None
     assert update_default.personal_oauth_enabled is None
     assert update_default.personal_oauth_fallback_enabled is None
+    assert update_default.image_capability_filtering is None
+    assert update_default.lease_context_enabled is None
 
     with pytest.raises(ValidationError):
         CreateRouterPayload(
@@ -215,6 +342,32 @@ def test_resolve_router_response_defaults_to_slm_routing() -> None:
     assert response.model_prices == {}
     assert response.public_eval_catalog is None
     assert "public_eval_catalog" not in response.model_dump()
+
+
+def test_resolve_router_response_accepts_bedrock_sigv4_authentication() -> None:
+    response = ResolveRouterResponseBody(
+        router_id="rtr_1",
+        organization_id="org_1",
+        api_key_id=None,
+        attributed_user_id=None,
+        enabled_models=["openai/gpt-5.6-sol"],
+        provider_keys={},
+        provider_auth={
+            "amazon-bedrock": {
+                "type": "aws_sigv4",
+                "access_key_id": "AKIAEXAMPLE",
+                "secret_access_key": "secret-example",
+                "session_token": "session-example",
+                "region": "us-east-1",
+            }
+        },
+        provider_key_sources={"amazon-bedrock": "user"},
+        evals=[],
+    )
+
+    auth = response.provider_auth["amazon-bedrock"]
+    assert auth.type == "aws_sigv4"
+    assert auth.session_token == "session-example"
 
 
 def test_resolve_router_accepts_full_public_eval_catalog() -> None:
@@ -470,3 +623,29 @@ def test_routing_request_status_matches_db_check_constraint() -> None:
     from agent_host.db.models import ROUTING_REQUEST_STATUS_VALUES
 
     assert set(get_args(RoutingRequestStatus)) == set(ROUTING_REQUEST_STATUS_VALUES)
+
+
+def test_record_routing_usage_accepts_every_builtin_execution_provider() -> None:
+    # Managed billing must accept any built-in execution provider so a
+    # provider gaining managed-key support cannot silently drop spend records.
+    base = {
+        "organization_id": "org_1",
+        "router_id": "rtr_1",
+        "model": "deepseek-ai/DeepSeek-V4-Pro-0813",
+        "provider_request_id": "req-1",
+        "input_tokens": 10,
+        "output_tokens": 5,
+        "input_cost_usd": "0.001",
+        "cached_input_cost_usd": "0",
+        "output_cost_usd": "0.002",
+        "total_cost_usd": "0.003",
+        "started_at": "2026-08-16T00:00:00Z",
+        "ended_at": "2026-08-16T00:00:01Z",
+    }
+    for provider in ("fireworks", "openai", "anthropic", "meta", "openrouter", "xai"):
+        payload = RecordRoutingUsagePayload.model_validate(
+            {**base, "provider": provider}
+        )
+        assert payload.provider == provider
+    with pytest.raises(ValidationError):
+        RecordRoutingUsagePayload.model_validate({**base, "provider": "acme"})

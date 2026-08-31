@@ -12,6 +12,13 @@ import {
   testState,
 } from "./server_test_fixture";
 
+const CODEX_HEADERS = {
+  "thread-id": "019f930c-ba2d-7882-8dda-db915556b698",
+  "x-codex-turn-metadata": JSON.stringify({
+    thread_id: "019f930c-ba2d-7882-8dda-db915556b698",
+  }),
+};
+
 test("codex models endpoint authenticates and returns conservative model metadata", async () => {
   testState.modelMetadataById["openai/gpt-5.5"] = {
     model: { id: "gpt-5.5", provider: "openai", api: "openai-responses", reasoning: true, input: ["text", "image"] },
@@ -107,11 +114,11 @@ test("codex models endpoint advertises text-only input for text-only routers", a
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       organization_id: "org_1",
-      enabled_models: ["fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      enabled_models: ["deepseek-ai/DeepSeek-V4-Pro-0813"],
       provider_keys: { fireworks: "sk-fireworks" },
       provider_key_sources: { fireworks: "user" },
       model_configs: {
-        "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+        "deepseek-ai/DeepSeek-V4-Pro-0813": {
           provider: "fireworks",
           native_model_id: "accounts/fireworks/models/deepseek-v4-pro",
           api: "openai-completions",
@@ -143,6 +150,84 @@ test("codex responses websocket probe returns 426 fallback", async () => {
   expect(body.error.code).toBe("unsupported_transport");
 });
 
+test("codex responses let the router choose reasoning despite Codex's global effort", async () => {
+  const model = "openai/gpt-codex-medium";
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [{
+      type: "text",
+      text: JSON.stringify({
+        selected_model: model,
+        reasoning_effort: "medium",
+        reason: "only enabled pair",
+      }),
+    }],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      evals: [],
+      enabled_models: [model],
+      model_thinking_levels: { [model]: ["medium"] },
+      model_configs: {
+        [model]: {
+          provider: "openai",
+          native_model_id: "gpt-codex-medium",
+          api: "openai-responses",
+          context_window: 128_000,
+          supported_thinking_levels: ["medium"],
+          default_thinking_level: "medium",
+          cost: { input: 1, output: 2 },
+        },
+      },
+    },
+  });
+
+  const ordinaryResponse = await postResponses({
+    model: "dari/routing",
+    input: "hello",
+    reasoning: { effort: "high" },
+  });
+  expect(ordinaryResponse.status).toBe(400);
+  expect(await ordinaryResponse.json()).toMatchObject({
+    error: { code: "unsupported_reasoning_effort" },
+  });
+
+  const codexResponse = await postResponses({
+    model: "dari/routing",
+    input: "hello",
+    reasoning: { effort: "high" },
+  }, CODEX_HEADERS);
+
+  expect(codexResponse.status).toBe(200);
+  expect(await codexResponse.json()).toMatchObject({
+    dari_routing: { selected_model: model, reasoning_effort: "medium" },
+  });
+  expect(testState.providerCalls).toHaveLength(2);
+  expect(testState.providerCalls[1]).toMatchObject({
+    model,
+    selectedReasoningEffort: "medium",
+  });
+  expect(testState.providerCalls[1]?.request?.reasoning).toBeUndefined();
+});
+
+test("codex responses still validate malformed reasoning controls", async () => {
+  const response = await postResponses({
+    model: "dari/routing",
+    input: "hello",
+    reasoning: { effort: "extreme" },
+  }, CODEX_HEADERS);
+
+  expect(response.status).toBe(400);
+  expect(await response.json()).toMatchObject({
+    error: {
+      code: "unsupported_reasoning_effort",
+      param: "reasoning.effort",
+    },
+  });
+  expect(testState.providerCalls).toHaveLength(0);
+});
+
 test("codex responses preserve prompt_cache_key for final provider call", async () => {
   const response = await postResponses({
     model: "dari/routing",
@@ -172,15 +257,15 @@ test("codex responses preserve prompt_cache_key for final provider call", async 
   expect(testState.providerCalls[0].sessionId).toBe(conversationId);
   expect(testState.providerCalls[1].sessionId).toBe("codex-cache-key-1");
   expect(testState.providerCalls[1].request).toMatchObject({
-    source_protocol: "openai_responses",
-    prompt_cache_key: "codex-cache-key-1",
-    messages: [
-      { role: "system", content: "Be terse." },
-      { role: "user", content: [{ type: "text", text: "hello" }] },
+    sourceProtocol: "openai_responses",
+    instructions: "Be terse.",
+    promptCacheKey: "codex-cache-key-1",
+    items: [
+      { type: "message", role: "user", content: [{ type: "text", text: "hello" }] },
     ],
-    tools: [{ type: "function", function: { name: "read_file" } }],
+    tools: [{ kind: "function", name: "read_file" }],
   });
-  expect(testState.providerCalls[1].request?.routing).toBeUndefined();
+  expect(testState.providerCalls[1].request?.metadata?.routing).toBeUndefined();
   expect(testState.ingestPayloads).toHaveLength(1);
   expect(testState.ingestPayloads[0].conversation_id).toBe(conversationId);
   expect(testState.ingestPayloads[0]).toMatchObject({
@@ -264,9 +349,14 @@ test("codex responses decode zstd-encoded JSON request bodies", async () => {
   expect(testState.providerCalls).toHaveLength(2);
   expect(testState.providerCalls[1].sessionId).toBe("codex-zstd-cache");
   expect(testState.providerCalls[1].request).toMatchObject({
-    source_protocol: "openai_responses",
-    prompt_cache_key: "codex-zstd-cache",
-    messages: [{ role: "user", content: "hello from compressed interactive payload" }],
+    sourceProtocol: "openai_responses",
+    promptCacheKey: "codex-zstd-cache",
+    items: [{
+      type: "message",
+      role: "user",
+      content: [{ type: "text", text: "hello from compressed interactive payload" }],
+      contentShape: "string",
+    }],
   });
 });
 
@@ -428,8 +518,8 @@ test("codex responses preserve mixed local and hosted web search tools", async (
   expect(testState.providerCalls).toHaveLength(2);
   expect(testState.providerCalls[1].model).toBe("openai/gpt-4.1-mini");
   expect(testState.providerCalls[1].request?.tools).toEqual([
-    { type: "function", function: { name: "read_file", parameters: { type: "object" } } },
-    { type: "web_search" },
+    { kind: "function", name: "read_file", parameters: { type: "object" } },
+    { kind: "hosted", type: "web_search", config: { type: "web_search" } },
   ]);
 });
 
@@ -456,7 +546,7 @@ test("codex hosted search filters a mixed router to OpenAI Responses", async () 
       ...routerBase,
       evals: [],
       enabled_models: [
-        "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+        "deepseek-ai/DeepSeek-V4-Pro-0813",
         "anthropic/claude-sonnet-4-6",
         "openai/gpt-4.1-mini",
       ],
@@ -466,7 +556,7 @@ test("codex hosted search filters a mixed router to OpenAI Responses", async () 
         openai: "sk-openai",
       },
       model_configs: {
-        "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+        "deepseek-ai/DeepSeek-V4-Pro-0813": {
           provider: "fireworks",
           native_model_id: "deepseek-ai/DeepSeek-V4-Pro",
           api: "openai-completions",
@@ -508,7 +598,7 @@ test("codex hosted search filters a mixed router to OpenAI Responses", async () 
   expect(testState.providerCalls[1].model).toBe("openai/gpt-4.1-mini");
 });
 
-test("codex responses flatten namespace tools for the temporary chat bridge", async () => {
+test("codex responses preserve namespace tools in canonical input", async () => {
   const response = await postResponses({
     model: "dari/routing",
     input: [{ role: "user", content: [{ type: "input_text", text: "use a repo tool" }] }],
@@ -533,17 +623,17 @@ test("codex responses flatten namespace tools for the temporary chat bridge", as
   expect(response.status).toBe(200);
   expect(testState.providerCalls[1].request?.tools).toEqual([
     {
-      type: "function",
-      function: {
-        name: "mcp__repo__read_file",
-        description: "Read a file.",
-        parameters: { type: "object", properties: { path: { type: "string" } } },
-      },
+      kind: "function",
+      namespace: "mcp__repo",
+      name: "read_file",
+      description: "Read a file.",
+      parameters: { type: "object", properties: { path: { type: "string" } } },
     },
   ]);
-  expect(testState.providerCalls[1].request?.tool_choice).toEqual({
-    type: "function",
-    function: { name: "mcp__repo__read_file" },
+  expect(testState.providerCalls[1].request?.toolChoice).toEqual({
+    kind: "function",
+    namespace: "mcp__repo",
+    name: "read_file",
   });
 });
 
@@ -568,21 +658,33 @@ test("codex responses preserve function call and output ids in normalized histor
   });
 
   expect(response.status).toBe(200);
-  expect(testState.providerCalls[1].request?.messages).toEqual([
-    { role: "user", content: [{ type: "text", text: "read README" }] },
+  expect(testState.providerCalls[1].request?.items).toMatchObject([
     {
-      role: "assistant",
-      content: null,
-      tool_calls: [
-        {
-          id: "call_read_1",
-          type: "function",
-          function: { name: "read_file", arguments: "{\"path\":\"README.md\",\"lines\":[1,20]}" },
-        },
-      ],
+      type: "message",
+      role: "user",
+      content: [{ type: "text", text: "read README" }],
+      contentShape: "parts",
     },
-    { role: "tool", tool_call_id: "call_read_1", content: "contents" },
-    { role: "user", content: [{ type: "text", text: "summarize it" }] },
+    {
+      type: "tool_call",
+      callId: "call_read_1",
+      kind: "function",
+      name: "read_file",
+      input: "{\"path\":\"README.md\",\"lines\":[1,20]}",
+    },
+    {
+      type: "tool_result",
+      callId: "call_read_1",
+      kind: "function",
+      output: "contents",
+      outputShape: "string",
+    },
+    {
+      type: "message",
+      role: "user",
+      content: [{ type: "text", text: "summarize it" }],
+      contentShape: "parts",
+    },
   ]);
   await Bun.sleep(0);
   expect(testState.ingestPayloads[0].tool_result_observations).toEqual([]);
@@ -655,18 +757,20 @@ test("codex responses preserve input image object URL shapes", async () => {
   });
 
   expect(response.status).toBe(200);
-  expect(testState.providerCalls[1].request?.messages).toEqual([
+  expect(testState.providerCalls[1].request?.items).toEqual([
     {
+      type: "message",
       role: "user",
       content: [
         { type: "text", text: "describe this" },
-        { type: "image_url", image_url: { url: "data:image/png;base64,abc123" } },
+        { type: "image", url: "data:image/png;base64,abc123" },
       ],
+      contentShape: "parts",
     },
   ]);
 });
 
-test("codex responses map custom tools and history through the chat bridge", async () => {
+test("codex responses preserve custom tools and history in canonical input", async () => {
   const response = await postResponses({
     model: "dari/routing",
     input: [
@@ -697,38 +801,42 @@ test("codex responses map custom tools and history through the chat bridge", asy
   expect(response.status).toBe(200);
   expect(testState.providerCalls[1].request?.tools).toEqual([
     {
-      type: "function",
-      function: {
-        name: "apply_patch",
-        description: "Apply a patch.",
-        parameters: {
-          type: "object",
-          properties: { input: { type: "string" } },
-          required: ["input"],
-          additionalProperties: false,
-        },
-      },
+      kind: "custom",
+      name: "apply_patch",
+      description: "Apply a patch.",
     },
   ]);
-  expect(testState.providerCalls[1].request?.tool_choice).toEqual({
-    type: "function",
-    function: { name: "apply_patch" },
+  expect(testState.providerCalls[1].request?.toolChoice).toEqual({
+    kind: "custom",
+    name: "apply_patch",
   });
-  expect(testState.providerCalls[1].request?.messages).toEqual([
-    { role: "user", content: [{ type: "text", text: "apply this patch" }] },
+  expect(testState.providerCalls[1].request?.items).toEqual([
     {
-      role: "assistant",
-      content: null,
-      tool_calls: [
-        {
-          id: "call_patch_1",
-          type: "function",
-          function: { name: "apply_patch", arguments: "{\"input\":\"*** Begin Patch\\n*** End Patch\\n\"}" },
-        },
-      ],
+      type: "message",
+      role: "user",
+      content: [{ type: "text", text: "apply this patch" }],
+      contentShape: "parts",
     },
-    { role: "tool", tool_call_id: "call_patch_1", content: "Success." },
-    { role: "user", content: [{ type: "text", text: "what changed?" }] },
+    {
+      type: "tool_call",
+      callId: "call_patch_1",
+      kind: "custom",
+      name: "apply_patch",
+      input: "*** Begin Patch\n*** End Patch\n",
+    },
+    {
+      type: "tool_result",
+      callId: "call_patch_1",
+      kind: "custom",
+      output: "Success.",
+      outputShape: "string",
+    },
+    {
+      type: "message",
+      role: "user",
+      content: [{ type: "text", text: "what changed?" }],
+      contentShape: "parts",
+    },
   ]);
 });
 

@@ -29,7 +29,7 @@ https://dari.dev/cache-cost-curve/
 
 Inputs are deliberately explicit. The branch prefix is shared because both the current path and switched path send the same prior conversation at the branch point; the current model may read it from cache, while the switch candidate pays it cold on turn 1. The current cached model and switch candidate still have their own new input tokens per future turn, billed output tokens per future turn, and serialized assistant tokens per future turn. That keeps model-specific reasoning-token billing and hidden-vs-serialized thinking assumptions visible without implying a separate candidate cache exists before the switch.
 
-Built-in model IDs, labels, context windows, pricing, fast-mode pricing, supported thinking levels, defaults, and average output-token estimates come from [`dari-backend/config/router-model-catalog.json`](../../dari-backend/config/router-model-catalog.json) at build time. Selecting a model or thinking level applies its catalog output-token estimate to `Billed Output Tokens Per Turn`; that field remains editable. Selecting Fast Mode applies the catalog's fast-mode rates. Custom-rate presets remain available for OpenAI and Anthropic.
+Built-in model IDs, labels, defaults, and average output-token estimates come from [`dari-backend/config/router-model-catalog.json`](../../dari-backend/config/router-model-catalog.json) at build time. Provider-specific context windows, pricing, Fast Mode pricing, and supported thinking levels come from [`dari-backend/config/provider-model-mappings.json`](../../dari-backend/config/provider-model-mappings.json). Selecting a model or thinking level applies its catalog output-token estimate to `Billed Output Tokens Per Turn`; that field remains editable. Selecting Fast Mode applies the provider mapping's Fast Mode rates. Custom-rate presets remain available for OpenAI and Anthropic.
 
 The chart can use either future turns or reusable prefix tokens as its x-axis. Future-turn mode fixes the branch-prefix input and shows how cumulative cost evolves as the future-turn count grows. Token mode fixes the future-turn horizon and sweeps the starting branch-prefix size from `0` to `Token Axis Max`, using the per-model turn-shape inputs to compute cumulative cost at each token count. Token mode reports the prefix ranges where `Switch Then Warm` is cheaper than `Stay Cached`; if no range wins, the range marker is omitted, and if every sampled prefix wins, it reports `All Prefix Sizes`.
 
@@ -64,7 +64,7 @@ Historical cost before the branching point is treated as sunk cost for the defau
 
 Detailed provider mechanics, calculator mapping, known uncertainty, and source links live in [CACHING.md](./CACHING.md).
 
-OpenAI cache estimates apply the documented 1,024-token minimum and 128-token increment accounting. Built-in OpenAI presets mirror the router catalog, including GPT-5.6 Sol, Terra, and Luna. GPT-5.6 Sol uses the catalog's `$6.25/M` cache-write rate in Standard Mode and `$12.50/M` rate in Fast Mode; eligible cold prompts and fresh tails after warm prefixes are counted as writes. The calculator assumes `prompt_cache_key` is already set correctly for the traffic shape being modeled. OpenAI hits are still best-effort, so the default request hit probability is `95%` to represent residual routing, eviction, overflow, and prefix-stability uncertainty after correct keying. Do not use a per-request UUID or full-prompt hash as the key.
+OpenAI cache estimates apply the documented 1,024-token minimum and 128-token increment accounting. Built-in OpenAI presets mirror the router catalog, including GPT-5.6 Sol, Terra, and Luna. GPT-5.6 Sol uses the catalog's `$5/M` cache-write rate in Standard Mode and `$10/M` rate in Fast Mode; eligible cold prompts and fresh tails after warm prefixes are counted as writes. The calculator assumes `prompt_cache_key` is already set correctly for the traffic shape being modeled. OpenAI hits are still best-effort, so the default request hit probability is `95%` to represent residual routing, eviction, overflow, and prefix-stability uncertainty after correct keying. Do not use a per-request UUID or full-prompt hash as the key.
 
 Anthropic estimates assume automatic prompt caching for multi-turn conversations, not custom breakpoint placement. Built-in Anthropic presets mirror the router catalog. Conceptually, the readable cache is the prefix that appeared in prior request inputs. Anthropic cache misses create cache writes at the current automatic breakpoint, and later turns can read those entries when the prefix remains identical. The calculator does not simulate expiry by future turn; fold eviction, stale-cache gaps, and cadence uncertainty into the request hit probability when needed. The default request hit probability is `99%` for serialized warm conversations above the model's cache threshold.
 
@@ -111,7 +111,7 @@ The benchmark uses growing multi-turn conversations. The default `conversation-k
 <script type="module" src="/assets/dari-cache-cost-widget.js"></script>
 <dari-cache-cost-curve
   current-model="openai/gpt-5.6-sol"
-  candidate-model="fireworks/zai-org/GLM-5.2"
+  candidate-model="zai-org/GLM-5.2"
   current-thinking-level="medium"
   candidate-thinking-level="max"
   current-fast-mode="false"
@@ -129,10 +129,10 @@ The benchmark uses growing multi-turn conversations. The default `conversation-k
   current-hit-rate="0.95"
   candidate-hit-rate="0.88"
   anthropic-write-mode="5m"
-  current-input-rate="5"
-  current-cached-input-rate="0.5"
-  current-cache-write-rate="6.25"
-  current-output-rate="30"
+  current-input-rate="4"
+  current-cached-input-rate="0.4"
+  current-cache-write-rate="5"
+  current-output-rate="20"
   candidate-input-rate="1.4"
   candidate-cached-input-rate="0.14"
   candidate-output-rate="4.4">

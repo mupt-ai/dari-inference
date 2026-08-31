@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
 import type { EvalCsvMissingRouterModel } from "@/lib/evalCsv";
+import { thinkingLevelLabel } from "@/lib/reasoning";
 
 export function EvalCsvMissingRouterModelsWarning({
   missingModels,
@@ -19,13 +20,10 @@ export function EvalCsvMissingRouterModelsWarning({
   if (missingModels.length === 0) return null;
 
   const singleMissingModel = missingModels.length === 1;
-  const modelCountLabel = `${missingModels.length} router-available ${
+  const title = "Missing Router Model Scores";
+  const description = `This scorecard is missing score coverage for ${missingModels.length} router-available ${
     singleMissingModel ? "model" : "models"
-  }`;
-  const title = "Missing Router Model Scores.";
-  const description = `This scorecard is missing ${modelCountLabel} as the source does not include ${
-    singleMissingModel ? "it" : "them"
-  } right now.`;
+  }.`;
 
   return (
     <div
@@ -87,13 +85,28 @@ function MissingModelsList({
   className: string;
 }) {
   return (
-    <ul className={`${className} grid gap-1 md:grid-cols-2`}>
+    <ul className={`${className} divide-y divide-border border border-border`}>
       {missingModels.map((model) => (
-        <li key={model.id} className="min-w-0 text-xs text-muted-foreground">
-          <code className="font-mono text-foreground">{model.displayName}</code>
-          {model.displayName !== model.id ? (
-            <span className="ml-1 break-all">({model.id})</span>
-          ) : null}
+        <li
+          key={model.id}
+          className="grid min-w-0 gap-1 px-2.5 py-2 text-xs sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-4"
+        >
+          <span className="min-w-0">
+            <code className="font-mono text-foreground">{model.displayName}</code>
+            {model.displayName !== model.id ? (
+              <span className="ml-1 break-all text-muted-foreground">({model.id})</span>
+            ) : null}
+          </span>
+          <span className="text-muted-foreground sm:text-right">
+            <span className="mr-1.5 text-[10px] font-medium uppercase tracking-widest">
+              Missing
+            </span>
+            <span className="text-foreground">
+              {model.thinkingLevels.length > 0
+                ? model.thinkingLevels.map(thinkingLevelLabel).join(", ")
+                : "All Thinking Levels"}
+            </span>
+          </span>
         </li>
       ))}
     </ul>

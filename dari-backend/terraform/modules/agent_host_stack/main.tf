@@ -72,6 +72,8 @@ locals {
   landing_page_hostnames              = distinct(var.landing_page_hostnames)
   landing_page_origins                = [for hostname in local.landing_page_hostnames : "https://${hostname}"]
   landing_page_lb_configured          = var.landing_page_backend_bucket_id != null && length(local.landing_page_hostnames) > 0
+  business_landing_page_hostnames     = distinct(var.business_landing_page_hostnames)
+  business_landing_page_lb_configured = var.business_landing_page_backend_bucket_id != null && length(local.business_landing_page_hostnames) > 0
   effective_cors_allow_origins = distinct(concat(
     local.web_origins,
     local.landing_page_origins,
@@ -95,21 +97,27 @@ locals {
   sentry_api_dsn_configured              = var.sentry_dsn_api != null
   sentry_routing_dsn_configured          = var.sentry_dsn_routing != null
 
-  required_services = toset([
-    "artifactregistry.googleapis.com",
-    "cloudbuild.googleapis.com",
-    "cloudresourcemanager.googleapis.com",
-    "cloudscheduler.googleapis.com",
-    "cloudkms.googleapis.com",
-    "compute.googleapis.com",
-    "iam.googleapis.com",
-    "run.googleapis.com",
-    "secretmanager.googleapis.com",
-    "servicenetworking.googleapis.com",
-    "sqladmin.googleapis.com",
-    "storage.googleapis.com",
-    "vpcaccess.googleapis.com",
-  ])
+  required_services = toset(concat(
+    [
+      "artifactregistry.googleapis.com",
+      "cloudbuild.googleapis.com",
+      "cloudresourcemanager.googleapis.com",
+      "cloudscheduler.googleapis.com",
+      "cloudkms.googleapis.com",
+      "compute.googleapis.com",
+      "iam.googleapis.com",
+      "run.googleapis.com",
+      "secretmanager.googleapis.com",
+      "servicenetworking.googleapis.com",
+      "sqladmin.googleapis.com",
+      "storage.googleapis.com",
+      "vpcaccess.googleapis.com",
+    ],
+    var.human_database_readers_group_email == null ? [] : [
+      "iap.googleapis.com",
+      "oslogin.googleapis.com",
+    ],
+  ))
 }
 
 resource "google_project_service" "required" {
@@ -387,6 +395,15 @@ resource "google_sql_database_instance" "postgres" {
     backup_configuration {
       enabled                        = var.db_backup_enabled
       point_in_time_recovery_enabled = var.db_point_in_time_recovery_enabled
+    }
+
+    dynamic "database_flags" {
+      for_each = var.human_database_readers_group_email == null ? [] : [true]
+
+      content {
+        name  = "cloudsql.iam_authentication"
+        value = "on"
+      }
     }
 
     ip_configuration {
@@ -1248,6 +1265,22 @@ resource "google_compute_url_map" "api_lb" {
   }
 
   dynamic "host_rule" {
+    for_each = local.business_landing_page_lb_configured ? [1] : []
+    content {
+      hosts        = local.business_landing_page_hostnames
+      path_matcher = "business-landing-page"
+    }
+  }
+
+  dynamic "path_matcher" {
+    for_each = local.business_landing_page_lb_configured ? [1] : []
+    content {
+      name            = "business-landing-page"
+      default_service = var.business_landing_page_backend_bucket_id
+    }
+  }
+
+  dynamic "host_rule" {
     for_each = local.routing_lb_configured ? [1] : []
     content {
       hosts        = [var.routing_hostname]
@@ -1291,6 +1324,7 @@ resource "google_compute_target_https_proxy" "api_lb" {
     [google_compute_managed_ssl_certificate.api_lb[0].id],
     var.web_ssl_certificate_id == null ? [] : [var.web_ssl_certificate_id],
     var.landing_page_ssl_certificate_ids,
+    var.business_landing_page_ssl_certificate_ids,
     local.routing_lb_configured ? [google_compute_managed_ssl_certificate.routing_lb[0].id] : [],
   ))
 }

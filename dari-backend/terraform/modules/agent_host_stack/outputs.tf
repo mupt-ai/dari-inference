@@ -104,6 +104,16 @@ output "landing_page_url_map_name" {
   value       = local.landing_page_lb_configured ? try(google_compute_url_map.api_lb[0].name, null) : null
 }
 
+output "business_landing_page_load_balancer_ip_address" {
+  description = "Reserved global IPv4 address the business landing page hostnames should point at. Same IP as the shared front door."
+  value       = length(local.business_landing_page_hostnames) == 0 ? null : try(google_compute_global_address.api_lb[0].address, null)
+}
+
+output "business_landing_page_url_map_name" {
+  description = "Name of the shared URL map that hosts the business landing page host rule."
+  value       = local.business_landing_page_lb_configured ? try(google_compute_url_map.api_lb[0].name, null) : null
+}
+
 output "db_migration_job_name" {
   description = "Cloud Run database migration job name."
   value       = google_cloud_run_v2_job.db_migrate.name
@@ -137,6 +147,16 @@ output "cloud_sql_database_name" {
 output "cloud_sql_user_name" {
   description = "Application database user name."
   value       = google_sql_user.app.name
+}
+
+output "human_database_bastion_name" {
+  description = "Private IAP forwarding VM name when human database access is enabled."
+  value       = try(google_compute_instance.database_bastion[0].name, null)
+}
+
+output "human_database_bastion_zone" {
+  description = "Private IAP forwarding VM zone when human database access is enabled."
+  value       = local.human_database_access_enabled ? local.human_database_access_zone : null
 }
 
 output "app_data_bucket_name" {

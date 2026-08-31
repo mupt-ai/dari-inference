@@ -2,10 +2,8 @@ import { expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { StaticRouter } from "react-router-dom/server";
 
-mock.module("@/lib/utils", () => ({
-  cn: (...values: unknown[]) => values.filter(Boolean).join(" "),
-  errorMessage: (error: unknown) => String(error),
-}));
+const utils = await import("../src/lib/utils");
+mock.module("@/lib/utils", () => utils);
 
 const { RouterSectionTabs } = await import(
   "../src/components/RouterSectionTabs"

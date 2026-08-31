@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 
-import { optionsFingerprints, prefixChain } from "@mupt-ai/dari-router/policy-engine";
+import {
+  prefixChain,
+} from "@mupt-ai/dari-router/policy-engine";
 
 import type {
   InteractionOutput,
@@ -21,7 +23,9 @@ import {
   interactionPrefixContext,
   interactionPrefixLookupHashes,
 } from "./interaction_fingerprint";
-import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
+import {
+  interactionOptionsFingerprints,
+} from "./interaction_fingerprint_format";
 import {
   CLAUDE,
   interactionOutput,
@@ -29,7 +33,7 @@ import {
   request,
 } from "./interaction_fingerprint.fixtures";
 
-test("Chat-compatible requests retain the established prefix chain", () => {
+test("IR-native fingerprints use an explicit version reset", () => {
   const interaction: InteractionRequest = {
     sourceProtocol: "openai_chat",
     items: [
@@ -67,19 +71,78 @@ test("Chat-compatible requests retain the established prefix chain", () => {
     },
     stream: false,
   };
-  const projected = interactionToChatCompletions(interaction);
-  expect(interactionPrefixChain("rtr_1", interaction, OPENAI)).toEqual(
-    prefixChain("rtr_1", projected)
+  const chain = interactionPrefixChain("rtr_1", interaction, OPENAI);
+  const legacyChain = prefixChain("rtr_1", {
+    model: "dari/routing",
+    messages: [
+      { role: "system", content: "Be concise." },
+      { role: "user", content: "Hello" },
+      { role: "assistant", content: "Hi" },
+      { role: "user", content: "Next" },
+    ],
+  });
+
+  expect(chain).toHaveLength(3);
+  expect(chain).not.toEqual(legacyChain);
+  expect(chain.every((hash) => /^[a-f0-9]{64}$/.test(hash))).toBe(true);
+});
+
+test("IR-native heads include specialized tool semantics", () => {
+  const base = request();
+  base.tools = [{
+    kind: "custom",
+    namespace: "patches",
+    name: "apply_patch",
+    description: "Apply a patch.",
+    format: { type: "grammar", syntax: "lark", definition: "start: /.+/" },
+  }];
+  const changed: InteractionRequest = {
+    ...base,
+    tools: [{
+      kind: "custom",
+      namespace: "patches",
+      name: "apply_patch",
+      description: "Apply a patch.",
+      format: { type: "grammar", syntax: "lark", definition: "start: /diff/" },
+    }],
+  };
+
+  expect(interactionPrefixChain("rtr_1", base, OPENAI)).not.toEqual(
+    interactionPrefixChain("rtr_1", changed, OPENAI),
   );
+});
+
+test("option fingerprints use canonical Interaction controls", () => {
+  const base = request();
+  base.toolChoice = { kind: "function", namespace: "files", name: "read" };
+  base.responseFormat = {
+    type: "json_schema",
+    name: "answer",
+    schema: { type: "object" },
+  };
+  const same = structuredClone(base);
+  const changedChoice: InteractionRequest = { ...base, toolChoice: "required" };
+  const changedFormat: InteractionRequest = {
+    ...base,
+    responseFormat: { type: "json_object" },
+  };
+
+  expect(interactionOptionsFingerprints(same)).toEqual(
+    interactionOptionsFingerprints(base),
+  );
+  expect(interactionOptionsFingerprints(changedChoice).tool_choice_fp).not.toBe(
+    interactionOptionsFingerprints(base).tool_choice_fp,
+  );
+  expect(
+    interactionOptionsFingerprints(changedFormat).response_format_fp,
+  ).not.toBe(interactionOptionsFingerprints(base).response_format_fp);
   expect(
     interactionPrefixContext(
       "rtr_1",
-      interaction,
+      base,
       new Map([["openai/gpt-5.5", OPENAI]]),
     ).fingerprints,
-  ).toEqual(
-    optionsFingerprints(projected),
-  );
+  ).toEqual(interactionOptionsFingerprints(base));
 });
 
 test("Claude Code system reminders keep their prefix when replayed as strings", () => {
@@ -148,6 +211,67 @@ test("Claude Code replay matches text returned by a Responses provider", () => {
 
   expect(extension).toHaveLength(1);
   expect(replayChain[firstChain.length]).toBe(extension[0]);
+});
+
+test("Anthropic reply extension matches adjacent text blocks echoed in one assistant message", () => {
+  const initial = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    messages: [{ role: "user", content: "First turn." }],
+  });
+  const output = interactionOutput([
+    {
+      type: "message",
+      role: "assistant",
+      content: [{ type: "text", text: "First block." }],
+      contentShape: "parts",
+      source: CLAUDE,
+    },
+    {
+      type: "message",
+      role: "assistant",
+      content: [{ type: "text", text: "Second block." }],
+      contentShape: "parts",
+      source: CLAUDE,
+    },
+  ]);
+  const initialChain = interactionPrefixChain("rtr_1", initial, CLAUDE);
+  const extension = extendInteractionChain(
+    initialChain.at(-1) ?? "",
+    output,
+    CLAUDE,
+    { includeItemIds: false, sourceProtocol: "anthropic_messages" },
+  );
+  const initialLooseChain = interactionLooseChain("rtr_1", initial);
+  const looseExtension = extendInteractionLooseChain(
+    initialLooseChain.at(-1) ?? "",
+    output,
+    "anthropic_messages",
+  );
+  const next = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    messages: [
+      { role: "user", content: "First turn." },
+      {
+        role: "assistant",
+        content: [
+          { type: "text", text: "First block." },
+          { type: "text", text: "Second block." },
+        ],
+      },
+      { role: "user", content: "Second turn." },
+    ],
+  });
+  const nextChain = interactionPrefixChain("rtr_1", next, CLAUDE);
+  const nextLooseChain = interactionLooseChain("rtr_1", next);
+  const lookup = interactionPrefixLookupHashes("rtr_1", next);
+
+  expect(extension).toHaveLength(1);
+  expect(nextChain[initialChain.length]).toBe(extension[0]);
+  expect(nextLooseChain[initialLooseChain.length]).toBe(looseExtension[0]);
+  expect(lookup).toContain(extension[0]);
+  expect(lookup).toContain(looseExtension[0]);
 });
 
 test("Chat reasoning output extension matches the next client-carried turn", () => {
@@ -439,7 +563,7 @@ test("Chat hosted-search output extension omits a null provider status like repl
   expect(nextChain[initialChain.length]).toBe(extension[0]);
 });
 
-test("image detail stays aligned with Chat-shaped prefix hashes", () => {
+test("image detail participates directly in IR-native prefix hashes", () => {
   const withDetail = (detail: "low" | "high") => openAIResponsesToInteraction({
     model: "dari/routing",
     input: [{
@@ -455,7 +579,7 @@ test("image detail stays aligned with Chat-shaped prefix hashes", () => {
   const high = withDetail("high");
   const highChain = interactionPrefixChain("rtr_1", high, OPENAI);
 
-  expect(highChain).toEqual(prefixChain("rtr_1", interactionToChatCompletions(high)));
+  expect(highChain).toHaveLength(1);
   expect(highChain).not.toEqual(interactionPrefixChain("rtr_1", withDetail("low"), OPENAI));
 });
 
@@ -771,11 +895,7 @@ test("reasoning-first output matches Codex tool-first replay and normalized mess
     ],
   };
   const nextChain = interactionPrefixChain("rtr_1", next, OPENAI);
-  const normalizedMessageCount = (interactionToChatCompletions(next).messages ?? [])
-    .filter((message) => message.role !== "system" && message.role !== "developer")
-    .length;
-
   expect(extension).toHaveLength(1);
   expect(nextChain[initialChain.length + extension.length - 1]).toBe(extension.at(-1) ?? "");
-  expect(nextChain).toHaveLength(normalizedMessageCount);
+  expect(nextChain).toHaveLength(3);
 });

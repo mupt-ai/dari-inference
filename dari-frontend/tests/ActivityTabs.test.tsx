@@ -7,11 +7,9 @@ import {
   activityFiltersFromSearchParams,
 } from "../src/routes/observability/activityFilterParams";
 
-mock.module("@/lib/utils", () => ({
-  cn: (...values: Array<string | false | null | undefined>) =>
-    values.filter(Boolean).join(" "),
-  errorMessage: (error: unknown) => String(error),
-}));
+const utils = await import("../src/lib/utils");
+mock.module("@/lib/utils", () => utils);
+
 mock.module("@/routes/observability/activityFilterState", () => ({
   activityFilterSearchParams,
   activityFiltersFromSearchParams,

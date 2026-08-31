@@ -5,21 +5,20 @@ import { drainBackgroundTelemetry } from "../telemetry/background";
 import {
   handleRequest,
   postAnthropic,
+  routerBase,
   routerFetchMock,
   sseEvents,
-  testModelConfig,
   testState,
 } from "./server_test_fixture";
+import {
+  CLAUDE_CODE_CLIENT_HEADERS,
+  routeToClaude,
+} from "./server_anthropic_test_support";
 
 const CLAUDE = {
   provider: "anthropic",
   api: "anthropic-messages",
   model: "claude-sonnet-4-6",
-};
-
-const CLAUDE_CODE_CLIENT_HEADERS = {
-  "user-agent": "claude-cli/2.1.225 (external, cli)",
-  "x-app": "cli",
 };
 
 const CLAUDE_CODE_HEADERS = {
@@ -101,14 +100,15 @@ test("Anthropic Messages endpoint routes images and returns client-carried think
     model: "anthropic/claude-sonnet-4-6",
     selectedReasoningEffort: "high",
     request: {
-      source_protocol: "anthropic_messages",
-      messages: [
-        { role: "system", content: "Use tools." },
+      sourceProtocol: "anthropic_messages",
+      instructions: "Use tools.",
+      items: [
         {
+          type: "message",
           role: "user",
           content: [
             { type: "text", text: "Describe this." },
-            { type: "image_url", image_url: { url: "data:image/png;base64,aW1hZ2U=" } },
+            { type: "image", url: "data:image/png;base64,aW1hZ2U=" },
           ],
         },
       ],
@@ -191,129 +191,154 @@ test("Anthropic Messages endpoint routes images and returns client-carried think
   });
 });
 
-test("Claude Code parallel tool results correlate across the Anthropic client round-trip", async () => {
+test("Anthropic Messages reuses the previous decision after a multi-block text reply", async () => {
   routeToClaude();
-  const sessionId = "9a1f87cb-cb40-4ff7-9647-2dc1430b5327";
+  testState.completionResponseOverride = {
+    responseId: "provider_message",
+    timestamp: 1_700_000_000_000,
+    stopReason: "stop",
+    usage: { input: 10, output: 4, totalTokens: 14 },
+    content: [
+      { type: "text", text: "First block." },
+      { type: "text", text: "Second block." },
+    ],
+  };
+  const firstRequest = {
+    model: "dari/routing",
+    max_tokens: 4096,
+    messages: [{ role: "user", content: "First turn." }],
+  };
+  const first = await postAnthropic(firstRequest);
+  const firstBody = await first.json();
+  await Bun.sleep(0);
+  const stored = testState.prefixStatePayloads.at(-1)?.prefix_entry as
+    | Record<string, unknown>
+    | undefined;
+  expect(stored).toBeDefined();
+  const {
+    prefix_hash: hash,
+    loose_prefix_hash: looseHash,
+    ...storedFields
+  } = stored!;
+
+  testState.selectorRequests = [];
+  routeToClaude(undefined, [{
+    ...storedFields,
+    hash,
+    loose_hash: looseHash,
+    updated_at: new Date().toISOString(),
+  }]);
+  const second = await postAnthropic({
+    ...firstRequest,
+    messages: [
+      ...firstRequest.messages,
+      { role: "assistant", content: firstBody.content },
+      { role: "user", content: "Second turn." },
+    ],
+  });
+
+  expect(second.status).toBe(200);
+  expect(testState.selectorRequests).toEqual([]);
+  expect(testState.providerCalls.at(-1)?.model).toBe(
+    "anthropic/claude-sonnet-4-6",
+  );
+  await Bun.sleep(0);
+  expect(testState.ingestPayloads.at(-1)?.decision_details).toMatchObject({
+    routing_lease: {
+      lease_turns: 10,
+      completed_turns: 1,
+      turn_in_lease: 2,
+    },
+  });
+});
+
+test("Claude Code reuses its lease when the declared tools change", async () => {
+  routeToClaude();
+  testState.completionResponseOverride = {
+    responseId: "provider_message",
+    timestamp: 1_700_000_000_000,
+    stopReason: "toolUse",
+    usage: { input: 10, output: 4, totalTokens: 14 },
+    content: [
+      {
+        type: "thinking",
+        thinking: "Read the file first.",
+        thinkingSignature: "native-signature",
+      },
+      {
+        type: "toolCall",
+        id: "toolu_read",
+        name: "Read",
+        arguments: { file_path: "README.md" },
+      },
+    ],
+  };
+  const sessionId = "44444444-5555-4666-8777-888888888888";
   const headers = {
     ...CLAUDE_CODE_CLIENT_HEADERS,
     "x-claude-code-session-id": sessionId,
   };
-  const metadata = claudeCodeMetadata(sessionId);
-  const tools = [
-    { name: "read_file", input_schema: { type: "object" } },
-    { name: "list_files", input_schema: { type: "object" } },
-  ];
-  testState.completionResponseOverride = {
-    responseId: "provider_parallel_tools",
-    timestamp: 1_700_000_000_000,
-    stopReason: "toolUse",
-    usage: { input: 12, output: 6, totalTokens: 18 },
-    content: [
-      { type: "text", text: "I will inspect " },
-      { type: "text", text: "both paths." },
+  const firstRequest = {
+    model: "dari/routing",
+    max_tokens: 4096,
+    metadata: claudeCodeMetadata(sessionId),
+    tools: [{ name: "Read", input_schema: { type: "object" } }],
+    messages: [{ role: "user", content: "Inspect the README." }],
+  };
+  const first = await postAnthropic(firstRequest, headers);
+  const firstBody = await first.json();
+  await Bun.sleep(0);
+  const stored = testState.prefixStatePayloads.at(-1)?.prefix_entry as
+    | Record<string, unknown>
+    | undefined;
+  expect(stored).toBeDefined();
+  const {
+    prefix_hash: hash,
+    loose_prefix_hash: looseHash,
+    ...storedFields
+  } = stored!;
+
+  const resolveBodies: Record<string, unknown>[] = [];
+  testState.selectorRequests = [];
+  routeToClaude(
+    (body) => resolveBodies.push(body),
+    (body) => body.conversation_id === storedFields.conversation_id
+      ? [{
+          ...storedFields,
+          hash,
+          loose_hash: looseHash,
+          updated_at: new Date().toISOString(),
+        }]
+      : [],
+  );
+  const second = await postAnthropic({
+    ...firstRequest,
+    tools: [
+      ...firstRequest.tools,
+      { name: "Glob", input_schema: { type: "object" } },
+    ],
+    messages: [
+      ...firstRequest.messages,
+      { role: "assistant", content: firstBody.content },
       {
-        type: "toolCall",
-        id: "toolu_read_parallel",
-        name: "read_file",
-        arguments: { path: "README.md" },
-      },
-      {
-        type: "toolCall",
-        id: "toolu_list_parallel",
-        name: "list_files",
-        arguments: { path: "." },
+        role: "user",
+        content: [{
+          type: "tool_result",
+          tool_use_id: "toolu_read",
+          content: "README contents",
+        }],
       },
     ],
-  };
+  }, headers);
 
-  const first = await postAnthropic(
-    {
-      model: "dari/routing",
-      max_tokens: 256,
-      metadata,
-      tools,
-      messages: [{ role: "user", content: "Inspect both paths." }],
-    },
-    headers,
-  );
-  expect(first.status).toBe(200);
-  const firstBody = await first.json() as Record<string, unknown>;
-  await drainBackgroundTelemetry();
-  const emitted = testState.ingestPayloads[0]?.tool_skill_events as Array<{
-    tool_call_id: string;
-    exchange_context_hash: string;
-  }>;
-  expect(emitted.map((event) => event.tool_call_id)).toEqual([
-    "toolu_read_parallel",
-    "toolu_list_parallel",
-  ]);
-  expect(emitted[0]?.exchange_context_hash).toBeString();
-  expect(emitted[1]?.exchange_context_hash).toBe(
-    emitted[0]?.exchange_context_hash,
-  );
-
-  testState.completionResponseOverride = {
-    responseId: "provider_after_parallel_tools",
-    timestamp: 1_700_000_001_000,
-    stopReason: "stop",
-    usage: { input: 18, output: 2, totalTokens: 20 },
-    content: [{ type: "text", text: "Done." }],
-  };
-  const second = await postAnthropic(
-    {
-      model: "dari/routing",
-      max_tokens: 256,
-      metadata,
-      tools,
-      messages: [
-        { role: "user", content: "Inspect both paths." },
-        { role: "assistant", content: firstBody.content },
-        {
-          role: "user",
-          content: [
-            {
-              type: "text",
-              text: "<system-reminder>Tool results follow.</system-reminder>",
-            },
-            {
-              type: "tool_result",
-              tool_use_id: "toolu_read_parallel",
-              content: "README contents",
-            },
-            {
-              type: "tool_result",
-              tool_use_id: "toolu_list_parallel",
-              content: "README.md",
-            },
-            {
-              type: "text",
-              text: "<system-reminder>Continue the current task.</system-reminder>",
-            },
-          ],
-        },
-      ],
-    },
-    headers,
-  );
   expect(second.status).toBe(200);
-  await drainBackgroundTelemetry();
-
-  expect(testState.ingestPayloads).toHaveLength(2);
-  expect(testState.ingestPayloads[1]).toMatchObject({
-    source_protocol: "anthropic_messages",
-    request_kind: "tool_continuation",
-    tool_result_observations: [
-      {
-        tool_call_id: "toolu_read_parallel",
-        exchange_context_hash: emitted[0]?.exchange_context_hash,
-        ordinal: 5,
-      },
-      {
-        tool_call_id: "toolu_list_parallel",
-        exchange_context_hash: emitted[0]?.exchange_context_hash,
-        ordinal: 6,
-      },
-    ],
+  expect(resolveBodies.some(
+    (body) => body.conversation_id === storedFields.conversation_id,
+  )).toBe(true);
+  expect(testState.selectorRequests).toEqual([]);
+  await Bun.sleep(0);
+  expect(testState.ingestPayloads.at(-1)?.decision_details).toMatchObject({
+    decision_source: "lease_hold",
   });
 });
 
@@ -597,6 +622,50 @@ test("Claude Code rejects malformed session identity without the legacy beta mar
   expect(testState.providerCalls).toHaveLength(0);
 });
 
+test("Claude Code subagents remain separate from their parent and each other", async () => {
+  routeToClaude();
+  const sessionId = "11111111-2222-4333-8444-555555555555";
+  const sessionHeaders = {
+    ...CLAUDE_CODE_HEADERS,
+    "x-claude-code-session-id": sessionId,
+  };
+  const request = {
+    model: "dari/routing",
+    max_tokens: 100,
+    metadata: claudeCodeMetadata(sessionId),
+    messages: [{ role: "user", content: "same prompt" }],
+  };
+
+  const main = await postAnthropic(request, sessionHeaders);
+  const firstSubagent = await postAnthropic(request, {
+    ...sessionHeaders,
+    "x-claude-code-agent-id": "a176918a3b6ce544b",
+  });
+  const repeatedSubagent = await postAnthropic(request, {
+    ...sessionHeaders,
+    "x-claude-code-agent-id": "a176918a3b6ce544b",
+  });
+  const otherSubagent = await postAnthropic(request, {
+    ...sessionHeaders,
+    "x-claude-code-agent-id": "b176918a3b6ce544b",
+  });
+
+  const mainId = (await main.json()).dari_routing.conversation_id;
+  const firstSubagentId = (
+    await firstSubagent.json()
+  ).dari_routing.conversation_id;
+  expect(firstSubagentId).toBe(
+    (await repeatedSubagent.json()).dari_routing.conversation_id,
+  );
+  expect(firstSubagentId).not.toBe(mainId);
+  expect((await otherSubagent.json()).dari_routing.conversation_id).not.toBe(
+    firstSubagentId,
+  );
+  // Conversation grouping changes, but Claude's own session cache affinity
+  // remains shared across the parent and its subagents.
+  expect(testState.providerCalls.at(-1)?.sessionId).toBe(sessionId);
+});
+
 test("Claude Code sessions remain separate", async () => {
   routeToClaude();
   const first = await postAnthropic(
@@ -712,152 +781,7 @@ test("Anthropic Messages endpoint streams native event frames", async () => {
   ]);
 });
 
-test("Anthropic Messages streaming correlates a terminal tool call with its result", async () => {
-  routeToClaude();
-  const tool = {
-    type: "toolCall",
-    id: "toolu_stream_read",
-    name: "read_file",
-    arguments: { path: "README.md" },
-  };
-  const terminal = {
-    responseId: "provider_tool_message",
-    timestamp: 1_700_000_000_000,
-    stopReason: "toolUse",
-    usage: { input: 8, output: 3, totalTokens: 11 },
-    content: [{ type: "text", text: "Reading." }, tool],
-  };
-  testState.streamEvents = () => asyncEvents([
-    { type: "text_start", contentIndex: 0, partial: terminal },
-    { type: "text_delta", contentIndex: 0, delta: "Reading.", partial: terminal },
-    { type: "text_end", contentIndex: 0, partial: terminal },
-    {
-      type: "toolcall_start",
-      contentIndex: 1,
-      toolCallId: tool.id,
-      toolName: tool.name,
-      partial: terminal,
-    },
-    { type: "toolcall_end", contentIndex: 1, toolCall: tool, partial: terminal },
-    { type: "done", message: terminal },
-  ]);
-
-  const response = await postAnthropic({
-    model: "dari/routing",
-    max_tokens: 256,
-    stream: true,
-    tools: [{ name: "read_file", input_schema: { type: "object" } }],
-    messages: [{ role: "user", content: "Read README." }],
-  });
-
-  expect(response.status).toBe(200);
-  const events = sseEvents(await response.text());
-  expect(
-    events.filter((event) => event.data.type === "content_block_start"),
-  ).toHaveLength(2);
-  await drainBackgroundTelemetry();
-  expect(testState.ingestPayloads).toHaveLength(1);
-  expect(testState.ingestPayloads[0]).toMatchObject({
-    source_protocol: "anthropic_messages",
-    status: "completed",
-    tool_skill_events: [
-      {
-        event_type: "tool_call",
-        tool_call_id: "toolu_stream_read",
-        capability_id: "read_file",
-        observed_name: "read_file",
-        evidence_source: "model_tool_call",
-        ordinal: 1,
-      },
-    ],
-  });
-  const emitted = testState.ingestPayloads[0]?.tool_skill_events as Array<{
-    exchange_context_hash: string;
-  }>;
-
-  testState.completionResponseOverride = {
-    responseId: "provider_after_stream_tool",
-    timestamp: 1_700_000_001_000,
-    stopReason: "stop",
-    usage: { input: 11, output: 2, totalTokens: 13 },
-    content: [{ type: "text", text: "README is readable." }],
-  };
-  const continuation = await postAnthropic({
-    model: "dari/routing",
-    max_tokens: 256,
-    tools: [{ name: "read_file", input_schema: { type: "object" } }],
-    messages: [
-      { role: "user", content: "Read README." },
-      {
-        role: "assistant",
-        content: [
-          { type: "text", text: "Reading." },
-          {
-            type: "tool_use",
-            id: "toolu_stream_read",
-            name: "read_file",
-            input: { path: "README.md" },
-          },
-        ],
-      },
-      {
-        role: "user",
-        content: [{
-          type: "tool_result",
-          tool_use_id: "toolu_stream_read",
-          content: "README contents",
-        }],
-      },
-    ],
-  });
-  expect(continuation.status).toBe(200);
-  await drainBackgroundTelemetry();
-
-  expect(testState.ingestPayloads).toHaveLength(2);
-  expect(testState.ingestPayloads[1]?.tool_result_observations).toEqual([
-    {
-      tool_call_id: "toolu_stream_read",
-      exchange_context_hash: emitted[0]?.exchange_context_hash,
-      ordinal: 3,
-    },
-  ]);
-});
-
-test("Anthropic Messages streaming does not persist a partial failed tool call", async () => {
-  routeToClaude();
-  testState.streamEvents = () =>
-    (async function* () {
-      yield {
-        type: "toolcall_end",
-        contentIndex: 0,
-        toolCall: {
-          id: "toolu_partial_stream",
-          name: "read_file",
-          arguments: { path: "README.md" },
-        },
-      };
-      yield { type: "error", errorMessage: "provider failed before completion" };
-    })();
-
-  const response = await postAnthropic({
-    model: "dari/routing",
-    max_tokens: 256,
-    stream: true,
-    tools: [{ name: "read_file", input_schema: { type: "object" } }],
-    messages: [{ role: "user", content: "Read README." }],
-  });
-  await response.text();
-  await drainBackgroundTelemetry();
-
-  expect(testState.ingestPayloads).toHaveLength(1);
-  expect(testState.ingestPayloads[0]).toMatchObject({
-    source_protocol: "anthropic_messages",
-    status: "provider_error",
-    tool_skill_events: [],
-  });
-});
-
-test("Anthropic Messages endpoint sends flattened tool_reference text to the provider", async () => {
+test("Anthropic Messages endpoint preserves tool references in canonical input", async () => {
   routeToClaude();
 
   const response = await postAnthropic({
@@ -886,15 +810,21 @@ test("Anthropic Messages endpoint sends flattened tool_reference text to the pro
 
   expect(response.status).toBe(200);
   expect(testState.providerCalls.at(-1)?.request).toMatchObject({
-    messages: [
-      { role: "user", content: "Find the right tool." },
-      { role: "assistant" },
+    sourceProtocol: "anthropic_messages",
+    items: [
+      { type: "message", role: "user", content: [{ type: "text", text: "Find the right tool." }] },
       {
-        role: "tool",
-        tool_call_id: "toolu_search",
-        content: [
+        type: "tool_call",
+        callId: "toolu_search",
+        kind: "function",
+        name: "search_tools",
+      },
+      {
+        type: "tool_result",
+        callId: "toolu_search",
+        output: [
           { type: "text", text: "Matched 1 tool." },
-          { type: "text", text: "Referenced tool: repo_alpha" },
+          { type: "tool_reference", toolName: "repo_alpha" },
         ],
       },
     ],
@@ -941,40 +871,91 @@ test("Anthropic Messages endpoint uses Anthropic error envelopes", async () => {
   });
 });
 
-function routeToClaude(
-  resolveBodyCheck?: (body: Record<string, unknown>) => void,
-): void {
-  testState.selectorResponse = {
-    stopReason: "stop",
-    content: [{
-      type: "text",
-      text: JSON.stringify({
-        selected_model: "anthropic/claude-sonnet-4-6",
-        reasoning_effort: "high",
-        reason: "reasoning and images",
-      }),
-    }],
-  };
-  globalThis.fetch = routerFetchMock({
-    resolveBodyCheck,
-    resolveResponse: {
-      organization_id: "org_1",
-      enabled_models: ["anthropic/claude-sonnet-4-6"],
-      provider_keys: { anthropic: "sk-anthropic" },
-      provider_key_sources: { anthropic: "user" },
-      model_thinking_levels: { "anthropic/claude-sonnet-4-6": ["medium", "high"] },
-      model_configs: {
-        "anthropic/claude-sonnet-4-6": testModelConfig(
-          "anthropic/claude-sonnet-4-6",
-          { input: 3, output: 15 },
-          ["medium", "high"]
-        ),
-      },
-      evals: [],
-    },
-  });
-}
-
 async function* asyncEvents(events: Array<Record<string, unknown>>): AsyncIterable<Record<string, unknown>> {
   yield* events;
 }
+
+// —— Anthropic-compatible model discovery ————————————————————————————————
+// Claude Desktop / Cowork gateway configuration probes GET /v1/models with
+// the Anthropic SDK: x-api-key auth plus an anthropic-version header. The
+// endpoint must accept that auth form and answer in the Anthropic list
+// shape, while bare-bearer Codex discovery keeps the Codex catalog shape.
+
+const ANTHROPIC_MODELS_BODY = {
+  data: ["Mythos", "Opus", "Fable", "Sonnet", "Haiku"].map((tier) => ({
+    type: "model",
+    id: tier.toLowerCase(),
+    display_name: `Dari Routing (${tier} tier)`,
+    created_at: "2026-01-01T00:00:00Z",
+  })),
+  first_id: "mythos",
+  last_id: "haiku",
+  has_more: false,
+};
+
+function modelsRequest(headers: Record<string, string>): Promise<Response> {
+  return handleRequest(
+    new Request("https://routing.test/rtr_managed/v1/models", {
+      method: "GET",
+      headers,
+    }),
+  );
+}
+
+test("models discovery with x-api-key and anthropic-version returns the Anthropic list shape", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => {
+      expect(body.api_key).toBe("dak_router");
+    },
+    resolveResponse: { ...routerBase, evals: [] },
+  });
+
+  const response = await modelsRequest({
+    "x-api-key": "dak_router",
+    "anthropic-version": "2023-06-01",
+  });
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.json()).toEqual(ANTHROPIC_MODELS_BODY);
+});
+
+test("models discovery with x-api-key alone authenticates and returns the Anthropic list shape", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => {
+      expect(body.api_key).toBe("dak_router");
+    },
+    resolveResponse: { ...routerBase, evals: [] },
+  });
+
+  const response = await modelsRequest({ "x-api-key": "dak_router" });
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual(ANTHROPIC_MODELS_BODY);
+});
+
+test("models discovery with bearer auth and anthropic-version returns the Anthropic list shape", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => {
+      expect(body.api_key).toBe("dak_router");
+    },
+    resolveResponse: { ...routerBase, evals: [] },
+  });
+
+  const response = await modelsRequest({
+    Authorization: "Bearer dak_router",
+    "anthropic-version": "2023-06-01",
+  });
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual(ANTHROPIC_MODELS_BODY);
+});
+
+test("models discovery without any credential is rejected in the Anthropic error envelope", async () => {
+  const response = await modelsRequest({ "anthropic-version": "2023-06-01" });
+
+  expect(response.status).toBe(401);
+  const body = await response.json();
+  expect(body.type).toBe("error");
+  expect(body.error.type).toBe("authentication_error");
+});

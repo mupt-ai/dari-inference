@@ -16,6 +16,7 @@ from agent_host.observability.posthog import (
     ORGANIZATION_GROUP_TYPE,
     capture,
     capture_async,
+    get_feature_flag,
     group_identify,
     group_identify_async,
     identify_user,
@@ -30,6 +31,11 @@ class _FakeClient:
     captures: list[dict[str, Any]] = field(default_factory=list)
     sets: list[dict[str, Any]] = field(default_factory=list)
     group_identifies: list[dict[str, Any]] = field(default_factory=list)
+    feature_flag_calls: list[dict[str, Any]] = field(default_factory=list)
+    feature_flags: list[dict[str, Any]] = field(
+        default_factory=lambda: [{"key": "test-flag"}]
+    )
+    feature_flag_value: object = True
 
     def capture(self, **kwargs: Any) -> None:
         self.captures.append(kwargs)
@@ -39,6 +45,12 @@ class _FakeClient:
 
     def group_identify(self, **kwargs: Any) -> None:
         self.group_identifies.append(kwargs)
+
+    def get_feature_flag(self, key: str, distinct_id: str, **kwargs: Any) -> object:
+        self.feature_flag_calls.append(
+            {"key": key, "distinct_id": distinct_id, **kwargs}
+        )
+        return self.feature_flag_value
 
 
 @pytest.fixture
@@ -91,6 +103,56 @@ def test_init_posthog_uses_sync_mode(monkeypatch: pytest.MonkeyPatch) -> None:
     }
 
 
+def test_init_posthog_preloads_local_feature_flags(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created: dict[str, Any] = {}
+    load_calls = 0
+
+    class _FakePosthog:
+        def __init__(self, **kwargs: Any) -> None:
+            created.update(kwargs)
+
+        def load_feature_flags(self) -> None:
+            nonlocal load_calls
+            load_calls += 1
+
+    original_client = posthog_module._client
+    posthog_module._client = None
+    monkeypatch.setitem(sys.modules, "posthog", SimpleNamespace(Posthog=_FakePosthog))
+    try:
+        init_posthog(
+            api_key="phc_test",
+            feature_flags_api_key="phx_secure",
+        )
+    finally:
+        posthog_module._client = original_client
+
+    assert created["personal_api_key"] == "phx_secure"
+    assert load_calls == 1
+
+
+def test_init_posthog_load_failure_does_not_crash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _FakePosthog:
+        feature_flags: list[dict[str, Any]] = []
+
+        def __init__(self, **_: Any) -> None:
+            pass
+
+        def load_feature_flags(self) -> None:
+            raise RuntimeError("PostHog unavailable")
+
+    original_client = posthog_module._client
+    posthog_module._client = None
+    monkeypatch.setitem(sys.modules, "posthog", SimpleNamespace(Posthog=_FakePosthog))
+    try:
+        init_posthog(api_key="phc_test", feature_flags_api_key="phx_secure")
+    finally:
+        posthog_module._client = original_client
+
+
 def test_init_posthog_import_failure_is_noop(monkeypatch: pytest.MonkeyPatch) -> None:
     original_client = posthog_module._client
     posthog_module._client = None
@@ -107,6 +169,37 @@ def test_init_posthog_import_failure_is_noop(monkeypatch: pytest.MonkeyPatch) ->
         assert is_enabled() is False
     finally:
         posthog_module._client = original_client
+
+
+def test_feature_flag_evaluation_is_local_only(fake_client: _FakeClient) -> None:
+    value = get_feature_flag(
+        "test-flag",
+        "org_acme",
+        default=False,
+        groups={ORGANIZATION_GROUP_TYPE: "org_acme"},
+    )
+
+    assert value is True
+    assert fake_client.feature_flag_calls == [
+        {
+            "key": "test-flag",
+            "distinct_id": "org_acme",
+            "groups": {ORGANIZATION_GROUP_TYPE: "org_acme"},
+            "person_properties": {},
+            "group_properties": {},
+            "only_evaluate_locally": True,
+            "send_feature_flag_events": False,
+        }
+    ]
+
+
+def test_feature_flag_evaluation_uses_default_without_cached_flags(
+    fake_client: _FakeClient,
+) -> None:
+    fake_client.feature_flags = []
+
+    assert get_feature_flag("test-flag", "org_acme", default=False) is False
+    assert fake_client.feature_flag_calls == []
 
 
 def test_capture_sends_distinct_id_and_properties(fake_client: _FakeClient) -> None:

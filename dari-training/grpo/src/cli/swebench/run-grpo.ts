@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 
+import { ensureHarborTaskResources } from "../../adapters/harbor/harbor_tasks.js";
 import type { GrpoGroupResult } from "../../orchestration/groupTypes.js";
 import { GrpoPolicyClient } from "../../orchestration/policyClient.js";
 import { loadProductionRoutingExperiment } from "../../routing/productionRouting.js";
@@ -40,25 +41,56 @@ export async function main(argv: string[]): Promise<void> {
         ? {}
         : { bearerToken: options.policyBearerToken }),
     });
-    const experiment = await loadProductionRoutingExperiment({
-      routerId: options.routerId,
-      organizationId: options.organizationId,
-      ...(options.frozenResolvePath === undefined
-        ? {}
-        : {
-            frozenResolvePath: options.frozenResolvePath,
-            ...(options.frozenResolveSha256 === undefined
-              ? {}
-              : { frozenResolveSha256: options.frozenResolveSha256 }),
+    let experiment;
+    let experimentsBySet: Map<string, Awaited<ReturnType<typeof loadProductionRoutingExperiment>>> | undefined;
+    let imputationBySet: Map<string, boolean> | undefined;
+    if (options.candidateSets === undefined) {
+      experiment = await loadProductionRoutingExperiment({
+        routerId: options.routerId,
+        organizationId: options.organizationId,
+        ...(options.frozenResolvePath === undefined
+          ? {}
+          : {
+              frozenResolvePath: options.frozenResolvePath,
+              ...(options.frozenResolveSha256 === undefined
+                ? {}
+                : { frozenResolveSha256: options.frozenResolveSha256 }),
+            }),
+      });
+    } else {
+      experimentsBySet = new Map();
+      imputationBySet = new Map();
+      for (const set of options.candidateSets) {
+        experimentsBySet.set(
+          set.key,
+          await loadProductionRoutingExperiment({
+            routerId: options.routerId,
+            organizationId: options.organizationId,
+            frozenResolvePath: set.path,
+            frozenResolveSha256: set.sha256,
           }),
-    });
+        );
+        imputationBySet.set(set.key, await frozenResolveImputes(set.path));
+      }
+      // The public eval catalog and routing strategy are control-plane-wide;
+      // any set's resolve carries the same ones, so the first stands in for
+      // run-state creation.
+      experiment = experimentsBySet.values().next().value;
+      if (experiment === undefined) throw new Error("No candidate-set experiments loaded");
+    }
     const state = await loadOrCreateRunState(options, flags, experiment, policyClient);
     await assertPolicyContinuity(options, state.rows, state.policyAtLaunch, policyClient);
+    await ensureHarborTaskResources({ rows: state.rows, outDir: options.outDir, logger });
 
     const summary = await runTaskGroups({
       options,
       state,
       experiment,
+      experimentsBySet,
+      imputationBySet,
+      imputeEvalScores: options.frozenResolvePath === undefined
+        ? false
+        : await frozenResolveImputes(options.frozenResolvePath),
       policyClient,
       logger,
       groups,
@@ -74,7 +106,7 @@ export async function main(argv: string[]): Promise<void> {
     process.stdout.write(`${JSON.stringify(summary, null, 2)}\n`);
   } catch (error) {
     const message = formatErrorForLog(error, { verbose: options.verbose });
-    const summary = createRunSummary(options, options.taskCount, groups, "failed", message);
+    const summary = createRunSummary(options, options.totalTaskCount, groups, "failed", message);
     await writeRunSummary(options.outDir, summary).catch(() => undefined);
     await appendJsonl(statusPath, {
       event: "run_failed",
@@ -86,6 +118,11 @@ export async function main(argv: string[]): Promise<void> {
   } finally {
     logger.close();
   }
+}
+
+async function frozenResolveImputes(path: string): Promise<boolean> {
+  const parsed = JSON.parse(await readFile(path, "utf8")) as { eval_score_imputation?: unknown };
+  return parsed.eval_score_imputation === true;
 }
 
 if (isMainModule(import.meta.url)) {

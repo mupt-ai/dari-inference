@@ -23,29 +23,23 @@ const modelGroups: RouterModelGroup[] = [
   },
 ];
 
-test("defines one three-mode provider credential contract", () => {
+test("limits router credential sources to managed or saved credentials", () => {
   expect(PROVIDER_KEY_MODE_OPTIONS).toEqual([
     { value: "managed", label: "Managed" },
-    { value: "existing", label: "Existing" },
-    { value: "new", label: "New" },
+    { value: "existing", label: "Saved Credential" },
   ]);
 });
 
-test("initializes edit mode from the router's stored credential shape", () => {
+test("initializes router credential mode without inline-secret states", () => {
   const referenced = {
-    id: "rtr_existing",
-    updated_at: "2026-07-14T00:00:00Z",
     provider_key_sources: { openai: "user" as const },
     provider_credential_ids: { openai: "cred_openai" },
   };
-  const direct = {
-    ...referenced,
-    id: "rtr_direct",
+  const legacyDirect = {
+    provider_key_sources: { openai: "user" as const },
     provider_credential_ids: {},
   };
   const managed = {
-    ...referenced,
-    id: "rtr_managed",
     provider_key_sources: { openai: "managed" as const },
     provider_credential_ids: {},
   };
@@ -53,12 +47,16 @@ test("initializes edit mode from the router's stored credential shape", () => {
   expect(
     initialProviderKeyMode("openai", referenced, modelGroups, [
       "openai/gpt-5.5",
-    ])
+    ]),
   ).toBe("existing");
   expect(
-    initialProviderKeyMode("openai", direct, modelGroups, ["openai/gpt-5.5"])
-  ).toBe("new");
+    initialProviderKeyMode("openai", legacyDirect, modelGroups, [
+      "openai/gpt-5.5",
+    ]),
+  ).toBe("existing");
   expect(
-    initialProviderKeyMode("openai", managed, modelGroups, ["openai/gpt-5.5"])
+    initialProviderKeyMode("openai", managed, modelGroups, [
+      "openai/gpt-5.5",
+    ]),
   ).toBe("managed");
 });

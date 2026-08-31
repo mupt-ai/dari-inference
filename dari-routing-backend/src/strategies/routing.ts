@@ -4,7 +4,6 @@ import {
   buildSizedSelectorRequest,
   isRecord,
   parseSelectorDecision,
-  providerForModel,
   sameRoutingCandidate,
   selectorSafeMessages,
   type CandidateCostEstimate,
@@ -19,13 +18,21 @@ import {
   type RoutingCandidate,
   type RoutingDecision,
   type SelectorInput,
+  type SelectorLeaseHistoryEntry,
 } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "../http/errors";
+import { executionProviderForModel } from "../models/execution_provider";
+import { providerLabel } from "../models/provider_defaults";
 import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { internalBackendFetch } from "../platform/internal_backend";
 import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 import { completeInteractionModel, modelContextWindow } from "../providers/pi";
-import type { ClientHarness, ResolvedRouter } from "../types";
+import type {
+  AwsSigV4ProviderAuth,
+  ClientHarness,
+  ProviderAuth,
+  ResolvedRouter,
+} from "../types";
 import { deriveFallbackDecision } from "./fallback_decision";
 
 // The backend enforces the same limit defensively. Fingerprint lookup variants
@@ -37,6 +44,7 @@ export async function resolveRouter(args: {
   organizationId?: string;
   userId?: string;
   prefixHashes?: string[];
+  conversationId?: string;
   includePublicEvalCatalog?: boolean;
   clientHarness?: ClientHarness;
 }): Promise<ResolvedRouter> {
@@ -51,6 +59,7 @@ export async function resolveRouter(args: {
     ...(args.prefixHashes?.length
       ? { prefix_hashes: args.prefixHashes.slice(-ROUTING_PREFIX_HASHES_MAX_COUNT) }
       : {}),
+    ...(args.conversationId ? { conversation_id: args.conversationId } : {}),
     ...(args.includePublicEvalCatalog ? { include_public_eval_catalog: true } : {}),
     ...(args.clientHarness ? { client_harness: args.clientHarness } : {}),
   };
@@ -66,6 +75,8 @@ export async function resolveRouter(args: {
     if (response.status === 401) {
       throw new HttpError(401, "Missing or invalid router/API key.", "routing_key_resolution_failed");
     }
+    const expected = await expectedResolutionError(response);
+    if (expected) throw expected;
     throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
   }
   let resolved: unknown;
@@ -88,6 +99,27 @@ export async function resolveRouter(args: {
   return resolved as ResolvedRouter;
 }
 
+async function expectedResolutionError(response: Response): Promise<HttpError | null> {
+  if (response.status !== 424) return null;
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    return null;
+  }
+  if (!isRecord(payload) || !isRecord(payload.detail)) return null;
+  const code = payload.detail.code;
+  const message = payload.detail.message;
+  if (
+    code !== "personal_subscription_unavailable"
+    || typeof message !== "string"
+    || !message.trim()
+  ) {
+    return null;
+  }
+  return new HttpError(424, message, code);
+}
+
 export type SelectorTrace = {
   selectorModel: string;
   candidates: RoutingCandidate[];
@@ -105,6 +137,10 @@ export type SelectorRun = SelectorTrace & {
 };
 
 export type SelectModelArgs = {
+  // The configured roster before pruning; anonymous-action selectors assign
+  // conversation-stable letters over it. Optional: absent, the active set is
+  // treated as the roster.
+  allCandidates?: RoutingCandidate[];
   messages: ChatMessage[];
   candidates: RoutingCandidate[];
   evals?: RouterEval[];
@@ -115,7 +151,16 @@ export type SelectModelArgs = {
   sessionId?: string;
   modelFallbackEnabled?: boolean;
   fallbackRequiresDifferentProvider?: boolean;
+  executionProviderForModel?: (model: string) => string;
   imputeEvalScores?: boolean;
+  imputationReferenceEvals?: RouterEval[];
+  task?: ChatMessage | null;
+  leaseHistory?: SelectorLeaseHistoryEntry[];
+  // Absent means ENABLED — deliberate: training and experiment callers
+  // predate the flag and must keep lease-context behavior. When false, the
+  // selector input carries no task or lease_history keys (byte-identical to
+  // the pre-lease-context shape) and no task is derived from messages.
+  leaseContextEnabled?: boolean;
 };
 
 export type SelectorAdapterArgs = SelectModelArgs & {
@@ -184,6 +229,10 @@ export async function selectModel(
   const startedAt = Date.now();
   const contextWindowChars = await selectorBackend.contextWindowChars();
   const safeMessages = selectorSafeMessages(args.messages);
+  const leaseContextEnabled = args.leaseContextEnabled !== false;
+  const task = leaseContextEnabled
+    ? args.task ?? safeMessages.find((message) => message.role === "user") ?? null
+    : undefined;
   const { selectorInput, selectorRequest } = buildSizedSelectorRequest({
     candidates: args.candidates,
     evals: args.evals,
@@ -194,9 +243,13 @@ export async function selectModel(
     selectorModel,
     contextWindowChars,
     messages: selectorBackend.prepareMessages?.(safeMessages) ?? safeMessages,
+    ...(leaseContextEnabled
+      ? { task, leaseHistory: args.leaseHistory ?? [] }
+      : {}),
     modelFallbackEnabled: args.modelFallbackEnabled,
     fallbackRequiresDifferentProvider: args.fallbackRequiresDifferentProvider,
     imputeEvalScores: args.imputeEvalScores,
+    imputationReferenceEvals: args.imputationReferenceEvals,
   });
   const runArgs: SelectorAdapterArgs = {
     ...args,
@@ -313,6 +366,7 @@ function validateSelectorRun(run: SelectorRun, args: SelectModelArgs): SelectorR
     selected,
     enabled: args.modelFallbackEnabled,
     requiresDifferentProvider: args.fallbackRequiresDifferentProvider,
+    providerForModel: args.executionProviderForModel,
   });
   return fallbackDecision
     ? { ...primaryRun, fallbackDecision }
@@ -327,18 +381,57 @@ function requiredSelectorConfig(value: string, label: string): string {
   return normalized;
 }
 
-export function providerKeyForSelectedModel(args: {
+export function providerAuthForSelectedModel(args: {
   selectedModel: string;
   credentials: ResolvedRouter;
-}): string {
-  const provider = providerForModel(args.selectedModel);
+}): ProviderAuth {
+  const provider = executionProviderForModel(args.credentials, args.selectedModel);
+  const structured = args.credentials.provider_auth?.[provider];
   const key = args.credentials.provider_keys[provider]?.trim();
-  if (!key) {
-    const source = args.credentials.provider_key_sources?.[provider] ?? "user";
-    const prefix = source === "managed" ? "Dari-managed" : "stored";
-    throw new HttpError(401, `No ${prefix} ${providerLabel(provider)} provider key is configured for this router.`, "missing_provider_key");
+  if (structured !== undefined) {
+    if (
+      key
+      || provider !== "amazon-bedrock"
+      || !isAwsSigV4ProviderAuth(structured)
+    ) {
+      throw new HttpError(
+        500,
+        `Invalid ${providerLabel(provider)} provider authentication is configured for this router.`,
+        "provider_configuration_error",
+      );
+    }
+    return structured;
   }
-  return key;
+  if (key) return { type: "bearer", apiKey: key };
+  const source = args.credentials.provider_key_sources?.[provider] ?? "user";
+  const prefix = source === "managed" ? "Dari-managed" : "stored";
+  throw new HttpError(
+    401,
+    `No ${prefix} ${providerLabel(provider)} provider credential is configured for this router.`,
+    "missing_provider_key",
+  );
+}
+
+function isAwsSigV4ProviderAuth(
+  value: unknown,
+): value is AwsSigV4ProviderAuth {
+  return (
+    isRecord(value)
+    && value.type === "aws_sigv4"
+    && typeof value.access_key_id === "string"
+    && Boolean(value.access_key_id.trim())
+    && typeof value.secret_access_key === "string"
+    && Boolean(value.secret_access_key.trim())
+    && typeof value.region === "string"
+    && Boolean(value.region.trim())
+    && (
+      value.session_token == null
+      || (
+        typeof value.session_token === "string"
+        && Boolean(value.session_token.trim())
+      )
+    )
+  );
 }
 
 function assistantText(message: Record<string, unknown>): string {
@@ -418,15 +511,4 @@ function sumFiniteField(
       : [],
   );
   return values.length > 0 ? values.reduce((sum, value) => sum + value, 0) : null;
-}
-
-function providerLabel(provider: string): string {
-  if (provider === "openai") return "OpenAI";
-  if (provider === "anthropic") return "Anthropic";
-  if (provider === "fireworks") return "Fireworks";
-  return provider
-    .split(/[._-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ") || provider;
 }

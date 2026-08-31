@@ -13,6 +13,7 @@ from agent_host.application import (
     ModelRouterService,
     OrganizationCredentialNotFoundError,
     OrganizationNotFoundError,
+    PersonalSubscriptionUnavailableError,
     RoutingRequestLogService,
     RoutingConversationTitleService,
 )
@@ -85,6 +86,7 @@ async def resolve_model_router(
                 router_id=router_id,
                 plaintext_api_key=payload.api_key,
                 prefix_hashes=payload.prefix_hashes,
+                conversation_id=payload.conversation_id,
                 client_harness=payload.client_harness,
             )
         elif payload.organization_id is not None:
@@ -94,6 +96,7 @@ async def resolve_model_router(
                 organization_id=payload.organization_id,
                 user_id=payload.user_id,
                 prefix_hashes=payload.prefix_hashes,
+                conversation_id=payload.conversation_id,
                 client_harness=payload.client_harness,
             )
         else:
@@ -101,6 +104,11 @@ async def resolve_model_router(
                 status_code=400,
                 detail="Either api_key or organization_id is required.",
             )
+    except PersonalSubscriptionUnavailableError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_424_FAILED_DEPENDENCY,
+            detail={"code": exc.code, "message": str(exc)},
+        ) from exc
     except (
         OrganizationCredentialNotFoundError,
         OrganizationNotFoundError,
@@ -129,7 +137,10 @@ async def resolve_model_router(
         ):
             credit_exhausted = org_credits_exhausted
     public_eval_catalog = None
-    if payload.include_public_eval_catalog:
+    if payload.include_public_eval_catalog or (
+        resolved.eval_score_imputation and resolved.evals
+    ):
+        # Public evals calibrate imputation without becoming selector imports.
         public_eval_catalog = await eval_service.resolve_public_catalog(
             session,
             model_configs=resolved.model_configs,
@@ -141,6 +152,7 @@ async def resolve_model_router(
         attributed_user_id=resolved.attributed_user_id,
         enabled_models=list(resolved.enabled_models),
         provider_keys=resolved.provider_keys,
+        provider_auth=resolved.provider_auth,
         provider_key_sources=resolved.provider_key_sources,
         zdr=resolved.zdr,
         speculative_routing=resolved.speculative_routing,
@@ -150,6 +162,8 @@ async def resolve_model_router(
             resolved.fallback_requires_different_provider
         ),
         eval_score_imputation=resolved.eval_score_imputation,
+        image_capability_filtering=resolved.image_capability_filtering,
+        lease_context_enabled=resolved.lease_context_enabled,
         credit_exhausted=credit_exhausted,
         org_credits_exhausted=org_credits_exhausted,
         routing_strategy=resolved.routing_strategy,
@@ -260,10 +274,10 @@ async def resolve_model_router(
                 loose_hash=hit.loose_hash,
                 conversation_id=hit.conversation_id,
                 model=hit.model,
+                provider=hit.provider,
                 next_model=hit.next_model,
                 next_reasoning_effort=hit.next_reasoning_effort,
                 message_depth=hit.message_depth,
-                block_depth=hit.block_depth,
                 provider_block_depth=hit.provider_block_depth,
                 prompt_anchor_depth=hit.prompt_anchor_depth,
                 prompt_tokens=hit.prompt_tokens,

@@ -28,15 +28,12 @@ import {
 } from "@/components/ui/tooltip";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
 import {
-  createCredential,
   createCustomRouterModel,
-  deleteCredential,
   deleteCustomRouterModel,
   listCredentials,
   type OrganizationCredential,
   type RouterModel,
 } from "@/lib/auth";
-import { validateCredentialName } from "@/lib/credentials";
 import type { ReasoningEffort } from "@/lib/reasoning";
 import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
@@ -130,15 +127,10 @@ function ModelFormPage({
   const [baseUrl, setBaseUrl] = useState(initial.baseUrl);
   const [contextWindow, setContextWindow] = useState(initial.contextWindow);
   const [thinkingLevels, setThinkingLevels] = useState(initial.thinkingLevels);
-  const [credentialMode, setCredentialMode] = useState<"existing" | "new">(
-    "existing"
-  );
   const [credentials, setCredentials] = useState<OrganizationCredential[] | null>(
     null
   );
   const [credentialId, setCredentialId] = useState(initial.credentialId);
-  const [credentialName, setCredentialName] = useState("ACME_API_KEY");
-  const [credentialValue, setCredentialValue] = useState("");
   const [inputPrice, setInputPrice] = useState(initial.inputPrice);
   const [outputPrice, setOutputPrice] = useState(initial.outputPrice);
   const [cachedInputPrice, setCachedInputPrice] = useState(
@@ -170,7 +162,9 @@ function ModelFormPage({
         const organizationSecrets = items.filter(
           (credential) =>
             credential.credential_scope === "organization" &&
-            credential.credential_kind === "secret"
+            credential.credential_kind === "secret" &&
+            credential.provider !== null &&
+            credential.auth_scheme === "api_key"
         );
         setCredentials(organizationSecrets);
         setCredentialId((current) =>
@@ -190,17 +184,28 @@ function ModelFormPage({
 
   const credentialOptions = useMemo(
     () =>
-      (credentials ?? []).map((credential) => ({
-        value: credential.id,
-        label: `${credential.name} · ${credential.id}`,
-      })),
-    [credentials]
+      (credentials ?? [])
+        .filter(
+          (credential) =>
+            credential.provider === provider.trim().toLowerCase(),
+        )
+        .map((credential) => ({
+          value: credential.id,
+          label: credential.label || credential.name,
+        })),
+    [credentials, provider]
   );
+
+  useEffect(() => {
+    if (credentials === null) return;
+    if (credentialOptions.some((option) => option.value === credentialId)) return;
+    setCredentialId(credentialOptions[0]?.value ?? "");
+  }, [credentialId, credentialOptions, credentials]);
 
   const stepIndex = steps.findIndex((item) => item.key === step);
   const nextStep = steps[Math.min(stepIndex + 1, steps.length - 1)].key;
   const previousStep = steps[Math.max(stepIndex - 1, 0)].key;
-  const normalizedProvider = provider.trim();
+  const normalizedProvider = provider.trim().toLowerCase();
   const normalizedModelSlug = modelSlug.trim();
   const dariModelId = `${normalizedProvider}/${normalizedModelSlug}`;
   const endpointValid = Boolean(
@@ -211,10 +216,9 @@ function ModelFormPage({
       baseUrl.trim() &&
       positiveInteger(contextWindow)
   );
-  const credentialValid =
-    credentialMode === "existing"
-      ? Boolean(credentialId.trim())
-      : Boolean(!validateCredentialName(credentialName) && credentialValue.trim());
+  const credentialValid = credentialOptions.some(
+    (option) => option.value === credentialId,
+  );
   const pricesValid = pricingValid(
     inputPrice,
     outputPrice,
@@ -239,16 +243,7 @@ function ModelFormPage({
     if (!canSave) return;
     setSaving(true);
     setError(null);
-    let createdCredentialName: string | null = null;
     try {
-      const credential =
-        credentialMode === "new"
-          ? await createCredential(ctx.currentOrg.id, {
-              name: credentialName,
-              value: credentialValue,
-            })
-          : null;
-      createdCredentialName = credential?.name ?? null;
       await createCustomRouterModel(ctx.currentOrg.id, {
         id: dariModelId,
         provider: normalizedProvider,
@@ -256,7 +251,7 @@ function ModelFormPage({
         display_name: displayName.trim(),
         native_model_id: nativeModelId.trim(),
         base_url: baseUrl.trim(),
-        credential_id: credential?.id ?? credentialId,
+        credential_id: credentialId,
         context_window: Number(contextWindow),
         supported_thinking_levels:
           thinkingLevels.length > 0 ? thinkingLevels : null,
@@ -269,11 +264,6 @@ function ModelFormPage({
       });
       navigate("/models");
     } catch (e) {
-      if (createdCredentialName) {
-        await deleteCredential(ctx.currentOrg.id, createdCredentialName).catch(
-          () => undefined
-        );
-      }
       setError(errorMessage(e));
       setSaving(false);
     }
@@ -500,69 +490,34 @@ function ModelFormPage({
               Pick the encrypted org credential Dari should use for this provider.
             </p>
           </div>
-          <div className="flex gap-6 border-b border-border">
-            <TabButton
-              active={credentialMode === "existing"}
-              disabled={saving}
-              onClick={() => setCredentialMode("existing")}
-            >
-              Existing Credential
-            </TabButton>
-            <TabButton
-              active={credentialMode === "new"}
-              disabled={saving}
-              onClick={() => setCredentialMode("new")}
-            >
-              Create Credential
-            </TabButton>
-          </div>
-          {credentialMode === "existing" ? (
-            <Field
-              label="Credential"
-              hint="Select an encrypted org credential by its stable API ID."
-            >
-              <DropdownSelect
-                value={credentialId}
-                onValueChange={setCredentialId}
-                options={credentialOptions}
-                ariaLabel="Select Credential"
-                disabled={
-                  saving || credentials === null || credentialOptions.length === 0
-                }
-                placeholder={
-                  credentials === null ? "Loading Credentials…" : "No Credentials"
-                }
-                className="h-8 px-2 font-mono text-sm"
-              />
-            </Field>
-          ) : (
-            <div className="grid gap-3">
-              <Field
-                label="Credential Name"
-                hint="Display name for humans and API clients, e.g. ACME_API_KEY."
-              >
-                <Input
-                  value={credentialName}
-                  onChange={(event) => setCredentialName(event.target.value)}
-                  disabled={saving}
-                  className="h-8 px-2 font-mono text-sm"
-                />
-              </Field>
-              <Field
-                label="API Key"
-                hint="Stored encrypted. Dari uses it only when routers call this provider."
-              >
-                <Input
-                  type="password"
-                  value={credentialValue}
-                  onChange={(event) => setCredentialValue(event.target.value)}
-                  placeholder="sk-..."
-                  disabled={saving}
-                  className="h-8 px-2 font-mono text-sm"
-                />
-              </Field>
-            </div>
-          )}
+          <Field
+            label="Saved Credential"
+            hint="Choose a provider credential managed on the Credentials page."
+          >
+            <DropdownSelect
+              value={credentialId}
+              onValueChange={setCredentialId}
+              options={credentialOptions}
+              ariaLabel="Select Saved Credential"
+              disabled={
+                saving || credentials === null || credentialOptions.length === 0
+              }
+              placeholder={
+                credentials === null
+                  ? "Loading Credentials…"
+                  : credentialOptions.length > 0
+                    ? "Select Saved Credential"
+                    : `No ${provider.trim() || "Provider"} Credentials`
+              }
+              className="h-8 px-2 font-mono text-sm"
+            />
+          </Field>
+          <Link
+            to="/credentials"
+            className="inline-block text-xs text-brand hover:underline"
+          >
+            Manage Provider Credentials
+          </Link>
         </section>
       ) : null}
 

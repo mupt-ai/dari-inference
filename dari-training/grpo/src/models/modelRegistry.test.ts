@@ -32,7 +32,13 @@ import {
   resolveModel,
 } from "./modelRegistry.js";
 
-const ENV_KEYS = ["FIREWORKS_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_OAUTH_TOKEN"];
+const ENV_KEYS = [
+  "FIREWORKS_API_KEY",
+  "OPENAI_API_KEY",
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_OAUTH_TOKEN",
+  "OPENAI_CODEX_AUTH_FILE",
+];
 
 function withEnv<T>(values: Record<string, string | undefined>, fn: () => T): T {
   const previous = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
@@ -148,6 +154,7 @@ describe("model lookup", () => {
       api: "openai-responses",
       contextWindow: 1_050_000,
       thinkingLevelMap: { off: "none", max: "max" },
+      cost: { input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5 },
     });
   });
 
@@ -178,6 +185,27 @@ describe("model lookup", () => {
   it("prefers Anthropic OAuth tokens over API keys", () => {
     withEnv({ ANTHROPIC_API_KEY: "claude-api", ANTHROPIC_OAUTH_TOKEN: "claude-oauth" }, () => {
       expect(getModelApiKey(ANTHROPIC_PROVIDER)).toBe("claude-oauth");
+    });
+  });
+
+  it("serves gpt-5.6 executors through Codex only when the auth file is set", () => {
+    withEnv({}, () => {
+      const platform = resolveModel({ provider: OPENAI_PROVIDER, model: "gpt-5.6-sol" });
+      expect(platform.api).toBe("openai-responses");
+    });
+    withEnv({ OPENAI_CODEX_AUTH_FILE: "/tmp/auth.json" }, () => {
+      for (const id of ["gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"]) {
+        const codex = resolveModel({ provider: OPENAI_PROVIDER, model: id });
+        expect(codex.api).toBe("openai-codex-responses");
+        expect(codex.provider).toBe("openai-codex");
+        expect(codex.baseUrl).toBe("https://chatgpt.com/backend-api");
+        if (id === "gpt-5.6-sol") {
+          expect(codex.cost).toEqual({ input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5 });
+        }
+      }
+      // Non-codex OpenAI models keep the platform path even in codex mode.
+      const other = resolveModel({ provider: OPENAI_PROVIDER, model: "gpt-5.5" });
+      expect(other.api).not.toBe("openai-codex-responses");
     });
   });
 });

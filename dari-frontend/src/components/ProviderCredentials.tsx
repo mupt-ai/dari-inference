@@ -1,0 +1,626 @@
+import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { Pencil, Plus, Trash2, X } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import {
+  DIALOG_CONTENT_CLASS,
+  DIALOG_OVERLAY_CLASS,
+} from "@/components/ui/dialog-classes";
+import { DropdownSelect } from "@/components/ui/dropdown-select";
+import { Input } from "@/components/ui/input";
+import {
+  createProviderCredential,
+  deleteProviderCredential,
+  updateProviderCredential,
+  type OrganizationCredential,
+  type ProviderCredentialAuth,
+  type RouterModelGroup,
+} from "@/lib/auth";
+import { cn, errorMessage, formatDateTime } from "@/lib/utils";
+
+export type ProviderOption = { value: string; label: string };
+
+const CUSTOM_PROVIDER_VALUE = "__custom__";
+
+const FALLBACK_PROVIDERS: ProviderOption[] = [
+  { value: "openrouter", label: "OpenRouter" },
+  { value: "amazon-bedrock", label: "Amazon Bedrock" },
+  { value: "openai", label: "OpenAI" },
+  { value: "anthropic", label: "Anthropic" },
+  { value: "xai", label: "xAI" },
+  { value: "fireworks", label: "Fireworks" },
+  { value: "meta", label: "Meta" },
+];
+
+export function providerOptions(
+  groups: RouterModelGroup[] | null,
+  credentials: OrganizationCredential[],
+): ProviderOption[] {
+  const labels = new Map(FALLBACK_PROVIDERS.map((item) => [item.value, item.label]));
+  for (const group of groups ?? []) labels.set(group.provider, group.provider_label);
+  for (const credential of credentials) {
+    if (credential.provider && !labels.has(credential.provider)) {
+      labels.set(credential.provider, humanizeProvider(credential.provider));
+    }
+  }
+  return [...labels].map(([value, label]) => ({ value, label }));
+}
+
+export function ProviderCredentials({
+  organizationId,
+  credentials,
+  modelGroups,
+  disabled,
+  onChanged,
+}: {
+  organizationId: string;
+  credentials: OrganizationCredential[];
+  modelGroups: RouterModelGroup[] | null;
+  disabled: boolean;
+  onChanged: (credential: OrganizationCredential, deleted?: boolean) => void;
+}) {
+  const options = useMemo(
+    () => providerOptions(modelGroups, credentials),
+    [credentials, modelGroups],
+  );
+  const typed = credentials.filter(
+    (credential) =>
+      credential.credential_scope === "organization" &&
+      credential.credential_kind === "secret" &&
+      credential.provider !== null &&
+      (credential.auth_scheme === "api_key" ||
+        credential.auth_scheme === "aws_sigv4"),
+  ).sort((a, b) => {
+    const providerComparison = providerLabel(a.provider, options).localeCompare(
+      providerLabel(b.provider, options),
+    );
+    return (
+      providerComparison || credentialLabel(a).localeCompare(credentialLabel(b))
+    );
+  });
+  const [dialog, setDialog] = useState<{
+    provider: string;
+    credential: OrganizationCredential | null;
+  } | null>(null);
+  const [pendingRemove, setPendingRemove] =
+    useState<OrganizationCredential | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+
+  async function removeCredential() {
+    if (!pendingRemove) return;
+    setRemoving(true);
+    setRemoveError(null);
+    try {
+      const deleted = await deleteProviderCredential(
+        organizationId,
+        pendingRemove.id,
+      );
+      onChanged(deleted, true);
+      setPendingRemove(null);
+    } catch (error) {
+      setRemoveError(errorMessage(error));
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-sm font-medium">Saved Provider Credentials</h2>
+        <Button
+          type="button"
+          size="sm"
+          disabled={disabled}
+          onClick={() =>
+            setDialog({ provider: options[0]?.value ?? "openrouter", credential: null })
+          }
+        >
+          <Plus className="mr-2 size-3.5" aria-hidden="true" />
+          Add Credential
+        </Button>
+      </div>
+
+      {typed.length === 0 ? (
+        <div className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
+          No provider credentials saved yet.
+        </div>
+      ) : (
+        <div className="overflow-x-auto border border-border bg-card">
+          <table className="w-full min-w-[760px] table-fixed">
+            <thead>
+              <tr className="border-b border-border text-left text-[11px] uppercase tracking-widest text-muted-foreground">
+                <th className="w-[25%] px-3 py-2 font-normal">Name</th>
+                <th className="w-[20%] px-3 py-2 font-normal">Provider</th>
+                <th className="w-[18%] px-3 py-2 font-normal">Method</th>
+                <th className="w-[14%] px-3 py-2 font-normal">Last Used</th>
+                <th className="w-[15%] px-3 py-2 font-normal">Updated</th>
+                <th className="w-[8%] px-3 py-2 font-normal">
+                  <span className="sr-only">Actions</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {typed.map((credential) => (
+                <tr
+                  key={credential.id}
+                  className="transition-colors hover:bg-muted/30"
+                >
+                  <td className="px-3 py-2.5 text-xs font-medium text-foreground">
+                    <span className="block truncate">
+                      {credentialLabel(credential)}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5 text-xs text-muted-foreground">
+                    <span className="block truncate">
+                      {providerLabel(credential.provider, options)}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <span className="block text-xs text-foreground">
+                      {credential.auth_scheme === "aws_sigv4"
+                        ? "AWS IAM"
+                        : "API Key"}
+                    </span>
+                    {credential.auth_scheme === "aws_sigv4" ? (
+                      <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                        {credential.safe_metadata.region ?? "Region Unknown"}
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className="px-3 py-2.5 text-xs text-muted-foreground">
+                    {credential.last_used_at
+                      ? formatDateTime(credential.last_used_at)
+                      : "Never"}
+                  </td>
+                  <td className="px-3 py-2.5 text-xs text-muted-foreground">
+                    {formatDateTime(credential.updated_at)}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <div className="flex items-center justify-end gap-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-7"
+                        aria-label={`Edit ${credentialLabel(credential)}`}
+                        disabled={disabled}
+                        onClick={() =>
+                          setDialog({
+                            provider:
+                              credential.provider ??
+                              options[0]?.value ??
+                              "openrouter",
+                            credential,
+                          })
+                        }
+                      >
+                        <Pencil className="size-3.5" aria-hidden="true" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="size-7"
+                        aria-label={`Delete ${credentialLabel(credential)}`}
+                        disabled={disabled}
+                        onClick={() => {
+                          setRemoveError(null);
+                          setPendingRemove(credential);
+                        }}
+                      >
+                        <Trash2 className="size-3.5" aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {dialog ? (
+        <ProviderCredentialDialog
+          key={dialog.credential?.id ?? `new-${dialog.provider}`}
+          organizationId={organizationId}
+          provider={dialog.provider}
+          providerName={
+            options.find((option) => option.value === dialog.provider)?.label ??
+            dialog.provider
+          }
+          providerOptions={options}
+          credential={dialog.credential}
+          disabled={disabled}
+          onSaved={(credential) => {
+            onChanged(credential);
+            setDialog(null);
+          }}
+          onOpenChange={(open) => {
+            if (!open) setDialog(null);
+          }}
+        />
+      ) : null}
+
+      <ConfirmDialog
+        open={pendingRemove !== null}
+        onOpenChange={(open) => {
+          if (!open && !removing) {
+            setPendingRemove(null);
+            setRemoveError(null);
+          }
+        }}
+        title={`Delete ${pendingRemove ? credentialLabel(pendingRemove) : "Credential"}?`}
+        description="Routers and custom models must stop using this credential before it can be deleted."
+        confirmLabel="Delete"
+        cancelLabel="Cancel"
+        variant="destructive"
+        confirming={removing}
+        onConfirm={removeCredential}
+        error={removeError}
+      />
+    </>
+  );
+}
+
+function ProviderCredentialDialog({
+  organizationId,
+  provider,
+  providerName,
+  providerOptions,
+  credential,
+  disabled,
+  onSaved,
+  onOpenChange,
+}: {
+  organizationId: string;
+  provider: string;
+  providerName: string;
+  providerOptions: ProviderOption[];
+  credential: OrganizationCredential | null;
+  disabled: boolean;
+  onSaved: (credential: OrganizationCredential) => void;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const editing = credential !== null;
+  const [selectedProvider, setSelectedProvider] = useState(provider);
+  const [customProviderSlug, setCustomProviderSlug] = useState("");
+  const [label, setLabel] = useState(credentialLabel(credential));
+  const [authScheme, setAuthScheme] = useState<"api_key" | "aws_sigv4">(
+    credential?.auth_scheme === "aws_sigv4" ? "aws_sigv4" : "api_key",
+  );
+  const [apiKey, setApiKey] = useState("");
+  const [accessKeyId, setAccessKeyId] = useState("");
+  const [secretAccessKey, setSecretAccessKey] = useState("");
+  const [sessionToken, setSessionToken] = useState("");
+  const [region, setRegion] = useState(credential?.safe_metadata.region ?? "");
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const customProvider = selectedProvider === CUSTOM_PROVIDER_VALUE;
+  const effectiveProvider = customProvider
+    ? customProviderSlug.trim().toLowerCase()
+    : selectedProvider;
+  const effectiveProviderName = customProvider
+    ? customProviderSlug.trim() || "Custom Provider"
+    : providerOptions.find((option) => option.value === selectedProvider)?.label ??
+      providerName;
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const normalizedLabel = label.trim();
+    if (!normalizedLabel) {
+      setFormError("Enter a credential name.");
+      return;
+    }
+    const normalizedProvider = effectiveProvider.trim().toLowerCase();
+    if (!normalizedProvider) {
+      setFormError("Enter a provider slug.");
+      return;
+    }
+    let auth: ProviderCredentialAuth | undefined;
+    let regionUpdate: string | undefined;
+    if (authScheme === "api_key") {
+      if (!editing && !apiKey.trim()) {
+        setFormError("Enter an API key.");
+        return;
+      }
+      if (apiKey.trim()) {
+        auth = { type: "api_key", api_key: apiKey.trim() };
+      }
+    } else {
+      const normalizedRegion = region.trim();
+      if (!normalizedRegion) {
+        setFormError("Enter the AWS region used for Bedrock requests.");
+        return;
+      }
+      const replacingAwsCredentials = Boolean(
+        accessKeyId.trim() || secretAccessKey.trim() || sessionToken.trim(),
+      );
+      if (
+        (!editing || replacingAwsCredentials) &&
+        (!accessKeyId.trim() || !secretAccessKey.trim())
+      ) {
+        setFormError("Enter both the access key ID and secret access key.");
+        return;
+      }
+      if (!editing || replacingAwsCredentials) {
+        auth = {
+          type: "aws_sigv4",
+          access_key_id: accessKeyId.trim(),
+          secret_access_key: secretAccessKey.trim(),
+          ...(sessionToken.trim() ? { session_token: sessionToken.trim() } : {}),
+          region: normalizedRegion,
+        };
+      } else {
+        regionUpdate = normalizedRegion;
+      }
+    }
+    setSaving(true);
+    setFormError(null);
+    try {
+      let saved: OrganizationCredential;
+      if (editing) {
+        saved = await updateProviderCredential(organizationId, credential.id, {
+          label: normalizedLabel,
+          ...(auth ? { auth } : {}),
+          ...(regionUpdate ? { region: regionUpdate } : {}),
+        });
+      } else {
+        if (auth === undefined) {
+          setFormError("Enter the provider credential.");
+          return;
+        }
+        saved = await createProviderCredential(organizationId, {
+          label: normalizedLabel,
+          provider: normalizedProvider,
+          auth,
+        });
+      }
+      onSaved(saved);
+    } catch (error) {
+      setFormError(errorMessage(error));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <DialogPrimitive.Root open onOpenChange={onOpenChange}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
+        <DialogPrimitive.Content
+          className={cn(
+            DIALOG_CONTENT_CLASS,
+            "max-h-[calc(100vh-2rem)] max-w-lg overflow-y-auto border border-border p-0 shadow-none",
+          )}
+        >
+          <div className="flex items-center justify-between gap-4 border-b border-border px-4 py-3">
+            <div>
+              <DialogPrimitive.Title className="text-sm font-medium">
+                {editing ? "Edit Credential" : "Add Provider Credential"}
+              </DialogPrimitive.Title>
+              <DialogPrimitive.Description className="mt-1 text-xs text-muted-foreground">
+                Values remain write-only after save.
+              </DialogPrimitive.Description>
+            </div>
+            <DialogPrimitive.Close asChild>
+              <button
+                type="button"
+                aria-label="Close Credential Dialog"
+                disabled={saving}
+                className="inline-flex size-7 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </DialogPrimitive.Close>
+          </div>
+
+          <form onSubmit={handleSubmit}>
+            <fieldset className="space-y-4 px-4 py-4" disabled={disabled || saving}>
+              {!editing ? (
+                <Field label="Provider" htmlFor="provider-credential-provider">
+                  <DropdownSelect
+                    value={selectedProvider}
+                    onValueChange={(value) => {
+                      setSelectedProvider(value);
+                      if (value !== "amazon-bedrock") setAuthScheme("api_key");
+                    }}
+                    options={[
+                      ...providerOptions,
+                      { value: CUSTOM_PROVIDER_VALUE, label: "Custom Provider" },
+                    ]}
+                    ariaLabel="Provider"
+                    className="h-9 w-full justify-between px-2 text-sm"
+                  />
+                </Field>
+              ) : (
+                <div>
+                  <p className="text-[11px] uppercase tracking-widest text-muted-foreground">
+                    Provider
+                  </p>
+                  <p className="mt-1 text-sm">{effectiveProviderName}</p>
+                </div>
+              )}
+
+              {customProvider ? (
+                <Field label="Provider Slug" htmlFor="provider-credential-slug">
+                  <Input
+                    id="provider-credential-slug"
+                    value={customProviderSlug}
+                    onChange={(event) => setCustomProviderSlug(event.target.value)}
+                    placeholder="acme"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                  />
+                </Field>
+              ) : null}
+
+              <Field label="Credential Name" htmlFor="provider-credential-label">
+                <Input
+                  id="provider-credential-label"
+                  value={label}
+                  onChange={(event) => setLabel(event.target.value)}
+                  placeholder={`${effectiveProviderName} Production`}
+                  autoFocus
+                />
+              </Field>
+
+              {effectiveProvider === "amazon-bedrock" && !editing ? (
+                <div>
+                  <p className="mb-2 text-[11px] uppercase tracking-widest text-muted-foreground">
+                    Authentication
+                  </p>
+                  <div
+                    className="inline-flex h-9 border border-border bg-muted/30 text-xs"
+                    role="group"
+                    aria-label="Authentication Type"
+                  >
+                    {([
+                      ["api_key", "API Key"],
+                      ["aws_sigv4", "AWS IAM"],
+                    ] as const).map(([value, optionLabel]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={authScheme === value}
+                        onClick={() => setAuthScheme(value)}
+                        className={cn(
+                          "border-l border-border px-3 first:border-l-0",
+                          authScheme === value
+                            ? "bg-foreground/10 text-foreground"
+                            : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
+                        )}
+                      >
+                        {optionLabel}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              {authScheme === "api_key" ? (
+                <Field label="API Key" htmlFor="provider-credential-api-key">
+                  <Input
+                    id="provider-credential-api-key"
+                    type="password"
+                    autoComplete="new-password"
+                    value={apiKey}
+                    onChange={(event) => setApiKey(event.target.value)}
+                    placeholder={
+                      editing ? "Leave blank to keep current" : "Enter API key"
+                    }
+                  />
+                </Field>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <Field label="AWS Region" htmlFor="provider-credential-region">
+                    <Input
+                      id="provider-credential-region"
+                      value={region}
+                      onChange={(event) => setRegion(event.target.value)}
+                      placeholder="us-east-1"
+                    />
+                  </Field>
+                  <Field label="Access Key ID" htmlFor="provider-credential-access-key">
+                    <Input
+                      id="provider-credential-access-key"
+                      type="password"
+                      autoComplete="new-password"
+                      value={accessKeyId}
+                      onChange={(event) => setAccessKeyId(event.target.value)}
+                      placeholder={
+                        editing ? "Leave blank to keep current" : "AKIA…"
+                      }
+                    />
+                  </Field>
+                  <Field label="Secret Access Key" htmlFor="provider-credential-secret-key">
+                    <Input
+                      id="provider-credential-secret-key"
+                      type="password"
+                      autoComplete="new-password"
+                      value={secretAccessKey}
+                      onChange={(event) => setSecretAccessKey(event.target.value)}
+                      placeholder={
+                        editing ? "Leave blank to keep current" : "Enter secret access key"
+                      }
+                    />
+                  </Field>
+                  <Field label="Session Token" htmlFor="provider-credential-session-token">
+                    <Input
+                      id="provider-credential-session-token"
+                      type="password"
+                      autoComplete="new-password"
+                      value={sessionToken}
+                      onChange={(event) => setSessionToken(event.target.value)}
+                      placeholder="Optional"
+                    />
+                  </Field>
+                </div>
+              )}
+
+              {formError ? (
+                <p
+                  className="border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive"
+                  role="alert"
+                >
+                  {formError}
+                </p>
+              ) : null}
+            </fieldset>
+
+            <div className="flex justify-end border-t border-border px-4 py-3">
+              <Button type="submit" size="sm" disabled={disabled || saving}>
+                {saving ? "Saving…" : editing ? "Save Changes" : "Save Credential"}
+              </Button>
+            </div>
+          </form>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}
+
+function Field({
+  label,
+  htmlFor,
+  children,
+}: {
+  label: string;
+  htmlFor: string;
+  children: ReactNode;
+}) {
+  return (
+    <label htmlFor={htmlFor} className="block space-y-1.5">
+      <span className="text-[11px] uppercase tracking-widest text-muted-foreground">
+        {label}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+function credentialLabel(credential: OrganizationCredential | null): string {
+  return credential?.label || credential?.name || "";
+}
+
+function providerLabel(
+  provider: string | null,
+  options: ProviderOption[],
+): string {
+  if (!provider) return "Unknown Provider";
+  return (
+    options.find((option) => option.value === provider)?.label ??
+    humanizeProvider(provider)
+  );
+}
+
+function humanizeProvider(provider: string): string {
+  return provider
+    .split(/[-_]+/)
+    .filter(Boolean)
+    .map((part) => part[0]?.toUpperCase() + part.slice(1))
+    .join(" ");
+}

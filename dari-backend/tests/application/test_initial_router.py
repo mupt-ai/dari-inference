@@ -1,18 +1,24 @@
 from __future__ import annotations
 
+
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from agent_host.application import (
-    OrganizationCredentialNotFoundError,
-    OrganizationService,
-)
+from agent_host.application import OrganizationService
+from agent_host.contracts import ResolvedOrganizationCredential
 from agent_host.application.routing import ModelRouterService
 from agent_host.application.routing_model_catalog import initial_router_configuration
-from agent_host.contracts import BootstrapUserRequest
-from agent_host.db import ModelRouter, metadata
+from agent_host.contracts import (
+    BootstrapUserRequest,
+    SubscriptionOAuthProvider,
+)
+from agent_host.db import (
+    ModelRouter,
+    ModelRouterProviderCredentialBinding,
+    metadata,
+)
 from agent_host.execution import InsecureTestCredentialCipher
 
 
@@ -29,9 +35,24 @@ class UnexpectedInvitationEmailSender:
         raise AssertionError("this test should not send invitation emails")
 
 
-class MissingUserOAuthResolver:
-    async def resolve_user_oauth(self, *args: object, **kwargs: object) -> object:
-        raise OrganizationCredentialNotFoundError("No user OAuth credential.")
+class FakeUserOAuthResolver:
+    async def resolve_user_oauth(
+        self,
+        user_id: str,
+        provider: SubscriptionOAuthProvider,
+    ) -> ResolvedOrganizationCredential:
+        return ResolvedOrganizationCredential(
+            name="OPENAI_CODEX_OAUTH_TOKEN",
+            value=f"oauth-access-token-{user_id}",
+            credential_scope="user",
+            owner_user_id=user_id,
+            oauth_provider=provider,
+        )
+
+    async def resolve_by_id(
+        self, organization_id: str, credential_id: str
+    ) -> ResolvedOrganizationCredential:
+        raise AssertionError(f"unexpected resolve_by_id call for {credential_id}")
 
 
 @pytest.mark.asyncio
@@ -56,7 +77,7 @@ async def test_initial_router_is_an_ordinary_editable_default_router() -> None:
                 "OPENAI_API_KEY": "managed-openai",
             }
         ),
-        organization_credential_resolver=MissingUserOAuthResolver(),
+        organization_credential_resolver=FakeUserOAuthResolver(),
     )
 
     try:
@@ -88,6 +109,23 @@ async def test_initial_router_is_an_ordinary_editable_default_router() -> None:
                 "openai": "managed",
             }
 
+            await session.execute(
+                delete(ModelRouterProviderCredentialBinding).where(
+                    ModelRouterProviderCredentialBinding.router_id == initial.id
+                )
+            )
+            await session.commit()
+            legacy_initial = await service.get_router(
+                session,
+                organization_id,
+                initial.id,
+                user_id=user_id,
+            )
+            assert legacy_initial.provider_key_sources == {
+                "fireworks": "managed",
+                "openai": "managed",
+            }
+
             resolved = await service.resolve_router_for_organization(
                 session,
                 router_id="default",
@@ -102,7 +140,7 @@ async def test_initial_router_is_an_ordinary_editable_default_router() -> None:
                 organization_id,
                 user_id=user_id,
                 name="Second Router",
-                enabled_models=["openai/gpt-4.1-mini"],
+                enabled_models=["openai/gpt-5.6-sol"],
                 provider_keys={"openai": "sk-second"},
             )
             assert not second.is_default
@@ -138,7 +176,7 @@ async def test_initial_router_is_an_ordinary_editable_default_router() -> None:
                 second.id,
                 user_id=user_id,
                 name="Edited Default",
-                enabled_models=["openai/gpt-4.1-mini"],
+                enabled_models=["openai/gpt-5.6-sol"],
                 provider_keys={},
             )
             assert edited.name == "Edited Default"

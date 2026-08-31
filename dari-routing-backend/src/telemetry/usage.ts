@@ -1,7 +1,8 @@
-import { providerForModel, type Provider } from "@mupt-ai/dari-router/policy-engine";
+import type { Provider } from "@mupt-ai/dari-router/policy-engine";
 import { randomUUID } from "node:crypto";
 
 import { HttpError } from "../http/errors";
+import { executionProviderForModel } from "../models/execution_provider";
 import { internalBackendFetch } from "../platform/internal_backend";
 import type { ProviderKeySource, ResolvedRouter } from "../types";
 
@@ -50,7 +51,7 @@ export function usageContextFor(args: {
   return {
     organizationId: args.credentials.organization_id,
     routerId: args.routerId,
-    provider: providerForModel(args.selectedModel),
+    provider: executionProviderForModel(args.credentials, args.selectedModel),
     model: args.selectedModel,
     startedAt: new Date(),
   };

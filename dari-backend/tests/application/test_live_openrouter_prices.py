@@ -1,0 +1,138 @@
+"""Live OpenRouter price overlay on catalog serving paths."""
+
+from __future__ import annotations
+
+import pytest
+
+from agent_host.application.routing_model_catalog import live_prices
+from agent_host.application.routing_model_catalog.live_prices import (
+    configs_with_live_openrouter_prices,
+    entries_with_live_openrouter_prices,
+)
+from agent_host.application.routing_model_catalog.types import (
+    RouterModelCatalogEntry,
+    RouterModelCost,
+    RouterModelExecutionConfig,
+)
+from agent_host.application.routing_model_catalog.openrouter_prices import (
+    OpenRouterModelPrice,
+)
+
+
+class _StaticFeed:
+    def __init__(self, prices: dict[str, OpenRouterModelPrice]) -> None:
+        self._prices = prices
+
+    async def prices(self) -> dict[str, OpenRouterModelPrice]:
+        return self._prices
+
+
+def _entry(provider: str, native_model_id: str | None) -> RouterModelCatalogEntry:
+    return RouterModelCatalogEntry(
+        id="zai-org/GLM-5.2",
+        provider=provider,
+        native_model_id=native_model_id,
+        display_name="GLM 5.2",
+        cost=RouterModelCost(input=1.4, output=4.4, cached_input=0.14),
+    )
+
+
+def _config(provider: str) -> RouterModelExecutionConfig:
+    return RouterModelExecutionConfig(
+        provider=provider,
+        native_model_id="z-ai/glm-5.2",
+        api="openai-completions",
+        base_url="https://openrouter.ai/api/v1",
+        context_window=128_000,
+        max_output_tokens=None,
+        cost=RouterModelCost(input=1.4, output=4.4, cached_input=0.14),
+        supported_thinking_levels=("off",),
+        average_output_tokens={"off": 100},
+        default_thinking_level="off",
+        thinking_level_aliases=None,
+        supports_managed_key=False,
+        credential_id=None,
+        supports_fast_mode=False,
+        fast_mode_cost=None,
+    )
+
+
+@pytest.fixture()
+def live_glm_feed(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        live_prices,
+        "_feed",
+        _StaticFeed(
+            {
+                "z-ai/glm-5.2": OpenRouterModelPrice(
+                    input=0.7, output=2.2, cached_input=0.13, cache_write=None
+                )
+            }
+        ),
+    )
+
+
+async def test_openrouter_entries_get_marketplace_prices(live_glm_feed: None) -> None:
+    entries = (_entry("openrouter", "z-ai/GLM-5.2"),)
+
+    (updated,) = await entries_with_live_openrouter_prices(entries)
+
+    assert updated.cost.input == pytest.approx(0.7)
+    assert updated.cost.output == pytest.approx(2.2)
+    assert updated.cost.cached_input == pytest.approx(0.13)
+    # Marketplace publishes no cache-write rate; the snapshot decision holds.
+    assert updated.cost.cache_write == entries[0].cost.cache_write
+
+
+async def test_non_openrouter_entries_keep_snapshot_prices(live_glm_feed: None) -> None:
+    entries = (_entry("fireworks", "accounts/fireworks/models/glm-5p2"),)
+
+    assert await entries_with_live_openrouter_prices(entries) == entries
+
+
+async def test_unknown_marketplace_model_keeps_snapshot(live_glm_feed: None) -> None:
+    entries = (_entry("openrouter", "z-ai/unlisted-model"),)
+
+    (updated,) = await entries_with_live_openrouter_prices(entries)
+
+    assert updated.cost == entries[0].cost
+
+
+async def test_execution_configs_get_marketplace_prices(live_glm_feed: None) -> None:
+    configs = {"zai-org/GLM-5.2": _config("openrouter")}
+
+    updated = await configs_with_live_openrouter_prices(configs)
+
+    assert updated["zai-org/GLM-5.2"].cost.input == pytest.approx(0.7)
+
+
+async def test_empty_feed_serves_snapshots(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(live_prices, "_feed", _StaticFeed({}))
+    configs = {"zai-org/GLM-5.2": _config("openrouter")}
+
+    assert await configs_with_live_openrouter_prices(configs) == configs
+
+
+async def test_zero_marketplace_cache_rates_keep_snapshot_pricing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # OpenRouter reports "0" for cache fields it does not price rather than
+    # omitting them; a positive snapshot rate must not become free.
+    monkeypatch.setattr(
+        live_prices,
+        "_feed",
+        _StaticFeed(
+            {
+                "z-ai/glm-5.2": OpenRouterModelPrice(
+                    input=0.7, output=2.2, cached_input=0.0, cache_write=0.0
+                )
+            }
+        ),
+    )
+    entries = (_entry("openrouter", "z-ai/glm-5.2"),)
+
+    (updated,) = await entries_with_live_openrouter_prices(entries)
+
+    assert updated.cost.input == pytest.approx(0.7)
+    assert updated.cost.cached_input == entries[0].cost.cached_input
+    assert updated.cost.cache_write == entries[0].cost.cache_write

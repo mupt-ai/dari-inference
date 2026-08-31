@@ -1,6 +1,6 @@
 *
-!dari-router-core
+!dari-router
 !dari-routing-backend
-dari-router-core/node_modules
-dari-router-core/dist
+dari-router/node_modules
+dari-router/dist
 dari-routing-backend/node_modules

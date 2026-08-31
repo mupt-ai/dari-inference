@@ -8,6 +8,8 @@ from typing import Any, Sequence
 
 import torch
 
+from model_family import ModelFamily
+
 
 def action_completion(action: str, lease_turns: int | None = None) -> str:
     if not action or not action.isascii() or not action.isalpha() or not action.isupper():
@@ -74,66 +76,6 @@ def constrained_choices(
     return ConstrainedChoices(tuple(actions), completions, token_ids)
 
 
-THINKING_END_TOKEN = "</think>"
-
-# The Qwen3 report's sanctioned budget-exhaustion protocol: when thinking hits
-# the budget, this transition is inserted before the closer so the model
-# commits to an answer from its accumulated reasoning instead of being cut off
-# mid-thought. The ability is emergent from thinking-mode fusion, not trained,
-# but it is the interface the model family is documented to honor.
-THINKING_TRUNCATION_TEXT = (
-    "\nConsidering the limited time by the user, I have to give the solution"
-    " based on the thinking directly now.\n"
-)
-
-
-def thinking_truncation_token_ids(tokenizer: Any) -> list[int]:
-    token_ids = [
-        int(token)
-        for token in tokenizer.encode(THINKING_TRUNCATION_TEXT, add_special_tokens=False)
-    ]
-    if not token_ids:
-        raise ValueError("GRPO thinking truncation text must not tokenize to nothing")
-    return token_ids
-
-
-def thinking_end_token_id(tokenizer: Any) -> int:
-    """The token that closes a thinking segment.
-
-    Sampling always terminates thinking with this exact token, so a tokenizer
-    without it cannot support a thinking budget and must say so rather than
-    silently routing without one.
-    """
-    token_id = tokenizer.convert_tokens_to_ids(THINKING_END_TOKEN)
-    if token_id is None or token_id == getattr(tokenizer, "unk_token_id", None):
-        raise ValueError(
-            f"GRPO thinking requires a tokenizer with a {THINKING_END_TOKEN} token"
-        )
-    return int(token_id)
-
-
-def prompt_token_ids(
-    tokenizer: Any,
-    messages: list[dict[str, Any]],
-    enable_thinking: bool = False,
-) -> list[int]:
-    result = tokenizer.apply_chat_template(
-        messages,
-        tokenize=True,
-        add_generation_prompt=True,
-        enable_thinking=enable_thinking,
-    )
-    # Transformers 5 BatchEncoding is dict-like without always registering as
-    # a concrete dict or Mapping.
-    if hasattr(result, "keys") and "input_ids" in result:
-        result = result["input_ids"]
-    if isinstance(result, torch.Tensor):
-        result = result.tolist()
-    if result and isinstance(result[0], list):
-        result = result[0]
-    return [int(token) for token in result]
-
-
 @dataclass(frozen=True)
 class PolicySample:
     completion: str
@@ -147,6 +89,10 @@ class PolicySample:
     # transition plus the closer when it ran out. Forced tokens carry logprob 0
     # on both the sampling and recompute sides, so they never enter the ratio.
     forced_thinking_suffix_token_count: int = 0
+    # Decoded sampled reasoning only. Forced budget-transition and closer
+    # tokens are excluded so later lease history contains the policy's words,
+    # not protocol scaffolding.
+    reasoning: str = ""
 
 
 @dataclass(frozen=True)
@@ -162,6 +108,7 @@ class ActionSampleRequest:
 def sample_constrained_actions(
     model: Any,
     tokenizer: Any,
+    family: ModelFamily,
     requests: Sequence[ActionSampleRequest],
     temperature: float,
     max_prompt_tokens: int,
@@ -186,9 +133,7 @@ def sample_constrained_actions(
     thinking = max_thinking_tokens > 0
     prompts: list[list[int]] = []
     for request in requests:
-        prompt_ids = prompt_token_ids(
-            tokenizer, request.messages, enable_thinking=thinking
-        )
+        prompt_ids = family.prompt_token_ids(tokenizer, request.messages, thinking)
         if not prompt_ids or len(prompt_ids) > max_prompt_tokens:
             raise ValueError(
                 f"GRPO selector prompt has {len(prompt_ids)} tokens; limit is {max_prompt_tokens}"
@@ -216,6 +161,7 @@ def sample_constrained_actions(
             _sample_thinking_batch(
                 model,
                 tokenizer,
+                family,
                 prompts,
                 temperature,
                 max_thinking_tokens,
@@ -269,13 +215,20 @@ def sample_constrained_actions(
         )
         completion = choices[row].completion_for_tokens(action_ids)
         action_logprobs = _row_logprobs(generated.scores, row, action_ids)
+        sampled_thinking_ids = (
+            thinking_ids[:-forced_suffix] if forced_suffix > 0 else thinking_ids
+        )
         samples.append(
             PolicySample(
-                completion,
-                thinking_ids + action_ids,
-                thinking_logprobs + action_logprobs,
-                len(thinking_ids),
-                forced_suffix,
+                completion=completion,
+                completion_token_ids=thinking_ids + action_ids,
+                token_logprobs=thinking_logprobs + action_logprobs,
+                thinking_token_count=len(thinking_ids),
+                forced_thinking_suffix_token_count=forced_suffix,
+                reasoning=tokenizer.decode(
+                    sampled_thinking_ids,
+                    skip_special_tokens=True,
+                ).strip(),
             )
         )
     return samples
@@ -284,26 +237,27 @@ def sample_constrained_actions(
 def _sample_thinking_batch(
     model: Any,
     tokenizer: Any,
+    family: ModelFamily,
     prompts: Sequence[Sequence[int]],
     temperature: float,
     max_thinking_tokens: int,
     pad_token_id: int,
     device: Any,
 ) -> list[tuple[list[int], list[float], int]]:
-    """Samples a bounded thinking segment per row, each ending in `</think>`.
+    """Samples a bounded thinking segment per row, each ending in the family's
+    thinking stop token.
 
-    Rows that emit `</think>` within the budget keep their own reasoning and
-    get only the closer forced. Rows that exhaust the budget get the Qwen
-    budget-exhaustion transition forced in before the closer, so the model
-    answers from its accumulated thinking instead of an abrupt cut. Every
-    forced token carries logprob 0; recomputing those positions against
-    themselves also gives exactly 0, so forced text never enters the policy
-    ratio. Returns per row: token ids, logprobs, and how many trailing tokens
-    were forced. Rows that stop early are padded out by generation and are cut
-    back to their own closer here.
+    Rows that emit the stop token within the budget keep their own reasoning
+    and get only the family's forced closer; rows that exhaust the budget get
+    its budget-exhaustion suffix instead, so the model answers from its
+    accumulated thinking rather than an abrupt cut. Every forced token carries
+    logprob 0; recomputing those positions against themselves also gives
+    exactly 0, so forced text never enters the policy ratio. Returns per row:
+    token ids, logprobs, and how many trailing tokens were forced. Rows that
+    stop early are padded out by generation and are cut back to their own
+    closer here.
     """
-    end_token_id = thinking_end_token_id(tokenizer)
-    truncation_ids = thinking_truncation_token_ids(tokenizer)
+    end_token_id = family.thinking_stop_token_id(tokenizer)
     input_ids, attention_mask, width = _left_pad(prompts, pad_token_id, device)
     generated = model.generate(
         input_ids=input_ids,
@@ -323,7 +277,7 @@ def _sample_thinking_batch(
         produced = _truncate_at(raw, end_token_id)
         logprobs = _row_logprobs(generated.scores, row, produced)
         stopped_early = end_token_id in raw
-        forced = [end_token_id] if stopped_early else truncation_ids + [end_token_id]
+        forced = family.forced_thinking_suffix_ids(tokenizer, stopped_early)
         segments.append((produced + forced, logprobs + [0.0] * len(forced), len(forced)))
     return segments
 

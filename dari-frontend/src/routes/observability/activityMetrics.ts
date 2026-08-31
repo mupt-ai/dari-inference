@@ -90,6 +90,26 @@ export function formatPercent(value: number): string {
   }).format(value);
 }
 
+export function formatSkillActivityCounts(
+  uses: number,
+  fileReads: number,
+  omitZero = false,
+): string {
+  const counts = [
+    { value: uses, label: `${uses} ${uses === 1 ? "Use" : "Uses"}` },
+    {
+      value: fileReads,
+      label: `${fileReads} ${fileReads === 1 ? "File Read" : "File Reads"}`,
+    },
+  ];
+  const visibleCounts = omitZero
+    ? counts.filter(({ value }) => value > 0)
+    : counts;
+  return (visibleCounts.length > 0 ? visibleCounts : counts)
+    .map(({ label }) => label)
+    .join(" · ");
+}
+
 // Effective share of the most-expensive-model counterfactual that routing
 // saved: savings ÷ (observed spend + savings). The denominator reconstructs
 // the counterfactual total because persisted savings are exactly

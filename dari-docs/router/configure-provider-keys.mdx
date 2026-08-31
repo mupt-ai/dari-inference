@@ -1,24 +1,78 @@
 ---
-title: "Configure Provider Keys"
-description: "Choose managed or BYOK credentials for router traffic."
+title: "Configure Provider Credentials"
+description: "Save provider authentication once, then select it for routers and custom models."
 icon: "shield-halved"
 ---
 
-Each provider used by a router needs one key source:
+Provider credentials belong to your organization, not to an individual router. Save each API key or AWS IAM credential once on the **Credentials** page, then select it anywhere that provider is used.
 
-- `managed` uses Dari's provider account.
-- `user` uses your provider key.
+Each built-in router provider uses one of two sources:
 
-Configure both in `router.yml`. Read BYOK values from environment variables rather than storing secrets in YAML:
+- **Managed** uses Dari's provider account when the provider supports it.
+- **Saved Credential** uses an organization credential you created for that provider.
 
-```yaml
-provider_key_sources:
-  openai: managed
-  fireworks: user
-provider_key_envs:
-  fireworks: FIREWORKS_API_KEY
+OpenRouter, xAI, and Amazon Bedrock are BYOK-only. Custom models also select a saved credential for their provider.
+
+## Save An API Key
+
+In the dashboard, open **Credentials**, find the provider section, and choose **Add**. The value is write-only after save.
+
+You can also use the CLI without putting the secret in shell history:
+
+```bash
+printf '%s' "$OPENROUTER_API_KEY" | \
+  dari credentials provider add openrouter "OpenRouter Production" --value-stdin
 ```
 
-Your application still sends only its Dari Routing API key. Dari uses the configured provider credential after selecting a model.
+The response includes a stable credential ID such as `cred_...`. Select it in a router manifest:
 
-You can also choose key sources from the router's **Keys** page in the [Dari Dashboard](https://app.dari.dev). Organization-registered custom models use the credential saved with the model instead of a router-level provider key.
+```yaml
+name: Production Router
+enabled_models:
+  - openrouter/openai/gpt-5.6-sol
+provider_credential_ids:
+  openrouter: cred_...
+routing_strategy: slm
+```
+
+Or pass it directly:
+
+```bash
+dari router create "Production Router" \
+  --model openrouter/openai/gpt-5.6-sol \
+  --provider-credential openrouter=cred_...
+```
+
+## Amazon Bedrock
+
+Amazon Bedrock supports two saved authentication types:
+
+- **API Key** uses a [Bedrock API key](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html), equivalent to `AWS_BEARER_TOKEN_BEDROCK`. Its IAM identity needs `bedrock:CallWithBearerToken` permission.
+- **AWS IAM** signs each Bedrock request with AWS Signature Version 4. Save an access key ID, secret access key, optional session token, and AWS Region.
+
+Create an AWS IAM credential from environment variables:
+
+```bash
+dari credentials provider add amazon-bedrock "Bedrock Production" \
+  --aws-region us-east-1 \
+  --aws-access-key-id-env AWS_ACCESS_KEY_ID \
+  --aws-secret-access-key-env AWS_SECRET_ACCESS_KEY \
+  --aws-session-token-env AWS_SESSION_TOKEN
+```
+
+Omit `--aws-session-token-env` for long-lived credentials. The IAM identity must be allowed to invoke every selected model or inference profile. Role assumption, instance profiles, and ambient credential discovery are not supported for per-router authentication.
+
+Public API responses expose only non-secret metadata, including the authentication type and AWS Region. Dari does not install saved values in process-wide environment variables or use ambient AWS profiles.
+
+## Update Or Delete
+
+Updating preserves the credential ID, so every router and custom model using it receives the new value without being reconfigured:
+
+```bash
+printf '%s' "$OPENROUTER_API_KEY" | \
+  dari credentials provider update cred_... "OpenRouter Production" --value-stdin
+```
+
+Delete an unused credential with `dari credentials provider remove cred_...`. Dari rejects deletion while a router or custom model still references it.
+
+When a model is bound to OpenRouter via `model_providers`, Dari forwards strict zero-data-retention routing controls. Your application still sends only its Dari Routing API key; Dari resolves the saved provider credential after selecting a model.

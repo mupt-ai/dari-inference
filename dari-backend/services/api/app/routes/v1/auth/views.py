@@ -74,7 +74,6 @@ async def bootstrap_user(
                 supabase_user_id=verified_user.subject,
                 email=verified_user.email,
                 display_name=verified_user.display_name,
-                email_verified=verified_user.email_verified,
             ),
         )
     except ValueError as exc:

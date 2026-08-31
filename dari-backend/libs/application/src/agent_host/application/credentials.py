@@ -2,34 +2,42 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import UTC, datetime
 import hashlib
+import json
+import re
 from typing import Protocol
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
-    CredentialKind,
+    CredentialAuthScheme,
     CredentialScope,
     CreateOrganizationCredentialRequest,
+    CreateProviderCredentialRequest,
     OrganizationCredentialSummary,
     SubscriptionOAuthCredential,
     SubscriptionOAuthProvider,
     UpsertOrganizationCredentialRequest,
     UpsertOrganizationCredentialResult,
+    UpdateProviderCredentialRequest,
 )
 from agent_host.contracts.helpers.datetimes import normalize_utc
 from agent_host.contracts.environment_variables import (
     normalize_environment_variable_name as _normalize_environment_variable_name,
 )
-from agent_host.db import OrganizationCredential
+from agent_host.db import (
+    ModelRouter,
+    ModelRouterProviderCredentialBinding,
+    OrganizationCredential,
+)
 from agent_host.db import RoutingModelCatalogEntry as RoutingModelCatalogRecord
 from agent_host.domain import OrganizationRole, generate_prefixed_id
 
 from .errors import OrganizationCredentialNotFoundError
 from .organizations import _require_admin_membership, _require_membership
+from .routing_model_catalog import normalize_provider_name
 
 
 def _value_fingerprint(value: str) -> str:
@@ -40,27 +48,11 @@ class CredentialCipher(Protocol):
     """Encrypt and decrypt persisted credential values."""
 
     @property
-    def key_name(self) -> str:
-        """Return the canonical key name used for fresh writes."""
+    def key_name(self) -> str: ...
 
-    async def encrypt(self, plaintext: str) -> str:
-        """Encrypt a plaintext credential value for storage."""
+    async def encrypt(self, plaintext: str) -> str: ...
 
-    async def decrypt(self, ciphertext: str, *, key_name: str) -> str:
-        """Decrypt a stored credential value."""
-
-
-@dataclass(frozen=True, slots=True)
-class StoredOrganizationCredential:
-    """One resolved plaintext credential for runtime use."""
-
-    name: str
-    value: str
-    managed: bool = False
-    credential_kind: CredentialKind = "secret"
-    credential_scope: CredentialScope = "organization"
-    owner_user_id: str | None = None
-    oauth_provider: SubscriptionOAuthProvider | None = None
+    async def decrypt(self, ciphertext: str, *, key_name: str) -> str: ...
 
 
 class OrganizationCredentialService:
@@ -240,6 +232,156 @@ class OrganizationCredentialService:
             created=created,
         )
 
+    async def create_provider_credential(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        request: CreateProviderCredentialRequest,
+        *,
+        user_id: str,
+    ) -> OrganizationCredentialSummary:
+        """Create one provider-typed encrypted credential."""
+        await _require_admin_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        label, provider, safe_metadata = _normalize_provider_credential_request(
+            label=request.label,
+            provider=request.provider,
+            auth_scheme=request.auth_scheme,
+            value=request.value,
+        )
+        now = datetime.now(tz=UTC)
+        credential_id = generate_prefixed_id("cred")
+        ciphertext = await self._cipher.encrypt(request.value)
+        record = OrganizationCredential(
+            id=credential_id,
+            organization_id=organization_id,
+            owner_user_id=None,
+            scope="organization",
+            name=_provider_credential_name(provider, credential_id),
+            label=label,
+            provider=provider,
+            auth_scheme=request.auth_scheme,
+            safe_metadata=safe_metadata,
+            payload_version=1,
+            migration_key=None,
+            credential_kind="secret",
+            oauth_provider=None,
+            ciphertext=ciphertext,
+            kms_key_name=self._cipher.key_name,
+            value_fingerprint=_value_fingerprint(request.value),
+            created_by_user_id=user_id,
+            updated_by_user_id=user_id,
+            created_at=now,
+            updated_at=now,
+            last_used_at=None,
+            deleted_at=None,
+        )
+        session.add(record)
+        await session.commit()
+        return self._build_summary(record)
+
+    async def update_provider_credential(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        credential_id: str,
+        request: UpdateProviderCredentialRequest,
+        *,
+        user_id: str,
+    ) -> OrganizationCredentialSummary:
+        """Rotate one provider credential without changing its stable ID."""
+        await _require_admin_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        record = await self._get_provider_credential(
+            session,
+            organization_id=organization_id,
+            credential_id=credential_id,
+        )
+        if (
+            request.auth_scheme is not None
+            and record.auth_scheme != request.auth_scheme
+        ):
+            raise ValueError("Provider credential authentication type cannot change.")
+        auth_scheme = request.auth_scheme
+        if auth_scheme is None:
+            if record.auth_scheme not in {"api_key", "aws_sigv4"}:
+                raise ValueError(
+                    "Stored provider credential authentication is invalid."
+                )
+            auth_scheme = record.auth_scheme
+        value = request.value
+        if value is None:
+            value = await self._cipher.decrypt(
+                record.ciphertext,
+                key_name=record.kms_key_name,
+            )
+            if request.region is not None:
+                if auth_scheme != "aws_sigv4":
+                    raise ValueError("Only AWS SigV4 credentials have a region.")
+                try:
+                    material = json.loads(value)
+                except json.JSONDecodeError as exc:
+                    raise ValueError("Stored AWS SigV4 credential is invalid.") from exc
+                if not isinstance(material, dict):
+                    raise ValueError("Stored AWS SigV4 credential is invalid.")
+                material["region"] = request.region
+                value = json.dumps(material, sort_keys=True, separators=(",", ":"))
+        label, _provider, safe_metadata = _normalize_provider_credential_request(
+            label=request.label,
+            provider=record.provider or "",
+            auth_scheme=auth_scheme,
+            value=value,
+        )
+        now = datetime.now(tz=UTC)
+        record.label = label
+        record.safe_metadata = safe_metadata
+        record.payload_version = 1
+        record.ciphertext = await self._cipher.encrypt(value)
+        record.kms_key_name = self._cipher.key_name
+        record.value_fingerprint = _value_fingerprint(value)
+        record.updated_by_user_id = user_id
+        record.updated_at = now
+        await session.commit()
+        return self._build_summary(record)
+
+    async def delete_provider_credential(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        credential_id: str,
+        *,
+        user_id: str,
+    ) -> OrganizationCredentialSummary:
+        """Soft-delete one unreferenced provider credential by stable ID."""
+        await _require_admin_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        record = await self._get_provider_credential(
+            session,
+            organization_id=organization_id,
+            credential_id=credential_id,
+        )
+        await self._ensure_credential_not_referenced(
+            session,
+            organization_id=organization_id,
+            record=record,
+        )
+        if record.deleted_at is None:
+            now = datetime.now(tz=UTC)
+            record.deleted_at = now
+            record.updated_at = now
+            record.updated_by_user_id = user_id
+            await session.commit()
+        return self._build_summary(record)
+
     async def upsert_oauth_credential(
         self,
         session: AsyncSession,
@@ -333,16 +475,11 @@ class OrganizationCredentialService:
             name=name,
         )
         if credential_scope == "organization":
-            referenced = await session.scalar(
-                select(RoutingModelCatalogRecord).where(
-                    RoutingModelCatalogRecord.organization_id == organization_id,
-                    RoutingModelCatalogRecord.credential_id == record.id,
-                )
+            await self._ensure_credential_not_referenced(
+                session,
+                organization_id=organization_id,
+                record=record,
             )
-            if referenced is not None:
-                raise ValueError(
-                    f"Credential {record.name!r} is used by custom router provider {referenced.provider!r}."
-                )
         if record.deleted_at is None:
             now = datetime.now(tz=UTC)
             record.deleted_at = now
@@ -350,6 +487,65 @@ class OrganizationCredentialService:
             record.updated_by_user_id = user_id
             await session.commit()
         return self._build_summary(record)
+
+    async def _get_provider_credential(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+        credential_id: str,
+    ) -> OrganizationCredential:
+        record = await session.scalar(
+            select(OrganizationCredential).where(
+                OrganizationCredential.id == credential_id,
+                OrganizationCredential.scope == "organization",
+                OrganizationCredential.organization_id == organization_id,
+                OrganizationCredential.deleted_at.is_(None),
+            )
+        )
+        if (
+            record is None
+            or record.credential_kind != "secret"
+            or record.provider is None
+            or record.auth_scheme not in {"api_key", "aws_sigv4"}
+        ):
+            raise OrganizationCredentialNotFoundError(
+                f"Unknown provider credential {credential_id!r}."
+            )
+        return record
+
+    async def _ensure_credential_not_referenced(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+        record: OrganizationCredential,
+    ) -> None:
+        router_binding = await session.scalar(
+            select(ModelRouterProviderCredentialBinding)
+            .join(
+                ModelRouter,
+                ModelRouter.id == ModelRouterProviderCredentialBinding.router_id,
+            )
+            .where(
+                ModelRouterProviderCredentialBinding.credential_id == record.id,
+                ModelRouter.deleted_at.is_(None),
+            )
+        )
+        if router_binding is not None:
+            raise ValueError(
+                f"Credential {record.name!r} is used by model router {router_binding.router_id!r}."
+            )
+        referenced = await session.scalar(
+            select(RoutingModelCatalogRecord).where(
+                RoutingModelCatalogRecord.organization_id == organization_id,
+                RoutingModelCatalogRecord.credential_id == record.id,
+            )
+        )
+        if referenced is not None:
+            raise ValueError(
+                f"Credential {record.name!r} is used by custom router provider {referenced.provider!r}."
+            )
 
     async def _get_credential(
         self,
@@ -385,6 +581,13 @@ class OrganizationCredentialService:
         return OrganizationCredentialSummary(
             id=record.id,
             name=record.name,
+            label=record.label,
+            provider=record.provider,
+            auth_scheme=record.auth_scheme,
+            safe_metadata={
+                str(key): str(value) for key, value in record.safe_metadata.items()
+            },
+            payload_version=record.payload_version,
             credential_kind=(
                 "oauth" if record.credential_kind == "oauth" else "secret"
             ),
@@ -412,3 +615,56 @@ def normalize_environment_variable_name(value: str) -> str:
         empty_error="Credential name must be non-empty.",
         invalid_error="Credential name must match ^[A-Z_][A-Z0-9_]*$.",
     )
+
+
+def _normalize_provider_credential_request(
+    *,
+    label: str,
+    provider: str,
+    auth_scheme: CredentialAuthScheme,
+    value: str,
+) -> tuple[str, str, dict[str, str]]:
+    normalized_label = label.strip()
+    if not normalized_label:
+        raise ValueError("Credential label must be non-empty.")
+    if len(normalized_label) > 120:
+        raise ValueError("Credential label must be at most 120 characters.")
+    normalized_provider = normalize_provider_name(provider)
+    if auth_scheme not in {"api_key", "aws_sigv4"}:
+        raise ValueError(
+            "Provider credentials must use API key or AWS SigV4 authentication."
+        )
+    if auth_scheme == "aws_sigv4" and normalized_provider != "amazon-bedrock":
+        raise ValueError("AWS SigV4 credentials are only supported for Amazon Bedrock.")
+    if not value.strip():
+        raise ValueError("Credential value must be non-empty.")
+    if auth_scheme == "api_key":
+        return normalized_label, normalized_provider, {}
+
+    try:
+        material = json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise ValueError("AWS SigV4 credential payload is invalid.") from exc
+    if not isinstance(material, dict) or material.get("type") != "aws_sigv4":
+        raise ValueError("AWS SigV4 credential payload is invalid.")
+    region = material.get("region")
+    if (
+        not isinstance(region, str)
+        or re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)+-[0-9]+", region) is None
+    ):
+        raise ValueError("AWS SigV4 credential region is invalid.")
+    for field in ("access_key_id", "secret_access_key"):
+        if not isinstance(material.get(field), str) or not material[field].strip():
+            raise ValueError("AWS SigV4 credential payload is invalid.")
+    session_token = material.get("session_token")
+    if session_token is not None and (
+        not isinstance(session_token, str) or not session_token.strip()
+    ):
+        raise ValueError("AWS SigV4 credential payload is invalid.")
+    return normalized_label, normalized_provider, {"region": region}
+
+
+def _provider_credential_name(provider: str, credential_id: str) -> str:
+    normalized_provider = re.sub(r"[^A-Z0-9]+", "_", provider.upper()).strip("_")
+    suffix = re.sub(r"[^A-Z0-9]+", "", credential_id.upper())[-12:]
+    return f"PROVIDER_{normalized_provider}_{suffix}"

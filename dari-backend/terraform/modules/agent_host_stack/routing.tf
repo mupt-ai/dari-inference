@@ -58,6 +58,12 @@ resource "google_cloud_run_v2_service" "routing" {
     containers {
       image = var.routing_cloud_run_image
 
+      resources {
+        limits = {
+          memory = var.routing_memory_limit
+        }
+      }
+
       env {
         name  = "DARI_ENV"
         value = var.environment
@@ -139,6 +145,15 @@ resource "google_cloud_run_v2_service" "routing" {
       env {
         name  = "DARI_ROUTING_GRPO_POLICY_MODEL"
         value = var.routing_grpo_policy_model
+      }
+
+      dynamic "env" {
+        for_each = var.routing_grpo_policy_timeout_ms == "" ? [] : [var.routing_grpo_policy_timeout_ms]
+
+        content {
+          name  = "DARI_ROUTING_GRPO_POLICY_TIMEOUT_MS"
+          value = env.value
+        }
       }
 
       dynamic "env" {

@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Search, X } from "lucide-react";
+import { createThinkingLevelRatios } from "@mupt-ai/dari-router/eval-score-imputation";
 import { HelpTooltip } from "@/components/EvalFormSections";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -13,8 +14,10 @@ import { useEvalScoreCoverage } from "@/hooks/useEvalScoreCoverage";
 import type { EvalSummary } from "@/lib/auth";
 import {
   resolveEvalScore,
+  toRouterImputationEvals,
   type EvalScoreCoverageByEval,
   type ResolvedEvalScore,
+  type ThinkingLevelRatios,
 } from "@/lib/evalScoreCoverage";
 import { formatScore, formatScoreRange } from "@/lib/evalScoreRange";
 import {
@@ -66,12 +69,44 @@ export function RouterEvalChecklist({
   const selected = useMemo(() => new Set(value), [value]);
   const importLimitReached = selected.size >= ROUTER_EVAL_IMPORTS_MAX_COUNT;
   const evalIds = useMemo(() => evals.map((item) => item.id), [evals]);
-  const { scoreCoverage, error } = useEvalScoreCoverage(
+  const modelIds = useMemo(
+    () => Object.keys(modelThinkingLevels),
+    [modelThinkingLevels],
+  );
+  const { scoreCoverage, imputationReferences, error } = useEvalScoreCoverage(
     organizationId,
-    evalIds,
+    modelIds,
     evalIds.length > 0,
   );
 
+  const scoreRanges = useMemo(
+    () =>
+      Object.fromEntries(
+        evals.map((item) => [
+          item.id,
+          { minScore: item.min_score, maxScore: item.max_score },
+        ]),
+      ),
+    [evals],
+  );
+  const thinkingLevelRatios = useMemo(() => {
+    const calibrationCoverage: EvalScoreCoverageByEval = Object.fromEntries(
+      (imputationReferences ?? []).map((item) => [item.id, item.scores]),
+    );
+    const calibrationRanges: Record<string, { minScore: number; maxScore: number }> =
+      Object.fromEntries(
+        (imputationReferences ?? []).map((item) => [item.id, item.range]),
+      );
+    for (const evalId of selected) {
+      calibrationCoverage[evalId] = scoreCoverage?.[evalId] ?? [];
+      if (scoreRanges[evalId] !== undefined) {
+        calibrationRanges[evalId] = scoreRanges[evalId];
+      }
+    }
+    return createThinkingLevelRatios(
+      toRouterImputationEvals(calibrationCoverage, calibrationRanges),
+    );
+  }, [imputationReferences, scoreCoverage, scoreRanges, selected]);
   const columns = useMemo(
     () =>
       buildScoreColumns(
@@ -79,8 +114,15 @@ export function RouterEvalChecklist({
         evals,
         scoreCoverage,
         evalScoreImputation,
+        thinkingLevelRatios,
       ),
-    [evalScoreImputation, evals, modelThinkingLevels, scoreCoverage],
+    [
+      evalScoreImputation,
+      evals,
+      modelThinkingLevels,
+      scoreCoverage,
+      thinkingLevelRatios,
+    ],
   );
 
   const rows = useMemo(() => {
@@ -100,7 +142,12 @@ export function RouterEvalChecklist({
             scoreCoverage?.[item.id] ?? [],
             column.modelId,
             column.level,
-            { impute: evalScoreImputation },
+            {
+              impute: evalScoreImputation,
+              minScore: item.min_score,
+              maxScore: item.max_score,
+              ratios: thinkingLevelRatios,
+            },
           ),
         );
         return {
@@ -116,7 +163,15 @@ export function RouterEvalChecklist({
           a.item.name.localeCompare(b.item.name) ||
           a.originalIndex - b.originalIndex,
       );
-  }, [activeTab, columns, evalScoreImputation, evals, query, scoreCoverage]);
+  }, [
+    activeTab,
+    columns,
+    evalScoreImputation,
+    evals,
+    query,
+    scoreCoverage,
+    thinkingLevelRatios,
+  ]);
 
   const toggle = (evalId: string) => {
     const next = new Set(selected);
@@ -444,6 +499,7 @@ function buildScoreColumns(
   evals: readonly EvalSummary[],
   scoreCoverage: EvalScoreCoverageByEval | null,
   impute: boolean,
+  thinkingLevelRatios: ThinkingLevelRatios,
 ): ScoreColumn[] {
   return Object.entries(modelThinkingLevels)
     .map(([modelId, levels], originalIndex) => ({
@@ -456,6 +512,9 @@ function buildScoreColumns(
           levels.filter((level) =>
             resolveEvalScore(scoreCoverage?.[item.id] ?? [], modelId, level, {
               impute,
+              minScore: item.min_score,
+              maxScore: item.max_score,
+              ratios: thinkingLevelRatios,
             }),
           ).length,
         0,
@@ -521,9 +580,9 @@ function EvalScoreImputationToggle({
         <span id="router-eval-score-imputation-label">Impute Missing Scores</span>
         <HelpTooltip label="Impute Missing Scores Help">
           When a model and thinking level has no score and no generic “Any”
-          score, fill it by linear interpolation between the two known levels
-          that bracket the requested one. Models with only one known level, or
-          none, stay empty.
+          score, estimate it from the average relationship between thinking
+          levels across the imported eval scores. Models with no known level
+          stay empty.
         </HelpTooltip>
       </label>
     </div>

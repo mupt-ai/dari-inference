@@ -90,8 +90,8 @@ async def conversation_env() -> AsyncIterator[ConversationEnv]:
             user_id=owner.user_id,
             name="Conversation Router",
             enabled_models=[
-                "openai/gpt-4.1-mini",
-                "anthropic/claude-sonnet-4-6",
+                "openai/gpt-5.6-sol",
+                "anthropic/claude-fable-5",
             ],
             provider_keys={"openai": "sk-openai", "anthropic": "sk-anthropic"},
         )
@@ -135,7 +135,7 @@ def _request(
     conversation_id: str | None,
     api_key_id: str,
     kind: str = "user_message",
-    model: str | None = "openai/gpt-4.1-mini",
+    model: str | None = "openai/gpt-5.6-sol",
     provider: str | None = "openai",
     status: str = "completed",
     cost: str | None = "0.001",
@@ -179,12 +179,17 @@ def _request(
             f"selector-output/{suffix}.txt" if selector_output_blob else None
         ),
         selector_reason=(
-            "Policy leased openai/gpt-4.1-mini/medium for 5 turns."
+            "Policy leased openai/gpt-5.6-sol/medium for 5 turns."
             if selector_output_blob
             else None
         ),
         decision_details=(
-            {"decision_source": "selector", "strategy": "slm"}
+            {
+                "decision_source": "selector",
+                "strategy": "slm",
+                "selected_reasoning_effort": "medium",
+                "selector_lease_turns": 5,
+            }
             if selector_output_blob
             else None
         ),
@@ -221,7 +226,7 @@ async def _seed_conversations(env: ConversationEnv) -> None:
             conversation_id="shared-fingerprint",
             api_key_id=env.primary_key_id,
             kind="tool_continuation",
-            model="anthropic/claude-sonnet-4-6",
+            model="anthropic/claude-fable-5",
             provider="anthropic",
             cost="0.003",
             tokens=300,
@@ -235,7 +240,7 @@ async def _seed_conversations(env: ConversationEnv) -> None:
             at=START + timedelta(seconds=4),
             conversation_id="shared-fingerprint",
             api_key_id=env.primary_key_id,
-            model="openai/gpt-4.1-mini",
+            model="openai/gpt-5.6-sol",
             provider="openai",
             status="provider_error",
             cost=None,
@@ -274,7 +279,7 @@ async def _seed_conversations(env: ConversationEnv) -> None:
         bucket=BUCKET,
         object_key="selector-output/primary-first.txt",
         content_type="text/plain; charset=utf-8",
-        payload=b'<think>cheap model suffices</think>{"selected_model":"openai/gpt-4.1-mini"}',
+        payload=b'<think>cheap model suffices</think>{"selected_model":"openai/gpt-5.6-sol"}',
     )
     for suffix in ("primary-first", "primary-tool"):
         await env.object_store.write_object(
@@ -319,9 +324,9 @@ async def test_conversation_list_scopes_colliding_ids_and_computes_paths(
     assert first.model_steps == 3
     assert first.model_switches == 2
     assert first.model_path == (
-        "openai/gpt-4.1-mini",
-        "anthropic/claude-sonnet-4-6",
-        "openai/gpt-4.1-mini",
+        "openai/gpt-5.6-sol",
+        "anthropic/claude-fable-5",
+        "openai/gpt-5.6-sol",
     )
     assert first.provider_total_tokens == 420
     assert Decimal(first.provider_spend_usd or "0") == Decimal("0.004")
@@ -381,7 +386,7 @@ async def test_conversations_are_grouped_and_resolved_within_source_protocol(
             api_key_id=conversation_env.primary_key_id,
             source_protocol="openai_responses",
             kind="tool_continuation",
-            model="anthropic/claude-sonnet-4-6",
+            model="anthropic/claude-fable-5",
             provider="anthropic",
             request_blob=True,
             request_blob_format="interaction_request_v1",
@@ -506,6 +511,19 @@ async def test_conversations_are_grouped_and_resolved_within_source_protocol(
     )
 
     records[2].request_blob_format = "future_format_v2"
+    await conversation_env.session.commit()
+    with pytest.raises(RuntimeError, match="unsupported request blob format"):
+        await conversation_env.service.get_request_payload(
+            conversation_env.session,
+            conversation_env.organization_id,
+            records[2].id,
+            user_id=conversation_env.user_id,
+            kind="client_request",
+        )
+
+    # A retained blob whose format was never stamped (pre-format rollout
+    # writers) must be rejected the same way, not silently defaulted.
+    records[2].request_blob_format = None
     await conversation_env.session.commit()
     with pytest.raises(RuntimeError, match="unsupported request blob format"):
         await conversation_env.service.get_request_payload(
@@ -845,7 +863,7 @@ async def test_conversation_list_applies_shared_activity_dimensions(
             end=START + timedelta(hours=1),
             router_id=conversation_env.router_id,
             api_key_ids=(conversation_env.primary_key_id,),
-            models=("anthropic/claude-sonnet-4-6",),
+            models=("anthropic/claude-fable-5",),
             provider="anthropic",
             status="completed",
         ),
@@ -858,7 +876,7 @@ async def test_conversation_list_applies_shared_activity_dimensions(
     assert conversation.conversation_ref == "rreq_primary-tool"
     assert conversation.api_key_id == conversation_env.primary_key_id
     assert conversation.model_steps == 1
-    assert conversation.model_path == ("anthropic/claude-sonnet-4-6",)
+    assert conversation.model_path == ("anthropic/claude-fable-5",)
     assert conversation.provider_path == ("anthropic",)
     assert conversation.provider_total_tokens == 310
 
@@ -1136,6 +1154,11 @@ async def test_conversation_detail_and_payloads_are_lazy_and_policy_gated(
     assert detail.steps[2].client_response_available is False
     # The fixture stamps a plain strategy marker: a live selector grant.
     assert detail.steps[0].decision_source == "selector"
+    assert detail.steps[0].selected_reasoning_effort == "medium"
+    assert detail.steps[0].selector_selected_model == "openai/gpt-5.6-sol"
+    assert detail.steps[0].selector_selected_reasoning_effort == "medium"
+    assert detail.steps[0].selector_lease_turns == 5
+    assert detail.steps[1].selected_reasoning_effort is None
     assert detail.steps[0].selector_reason is not None
     assert detail.steps[0].selector_output_available is True
 
@@ -1211,7 +1234,7 @@ async def test_conversation_detail_paginates_from_newest_and_summarizes_complete
             at=START + timedelta(milliseconds=500),
             conversation_id="long-conversation",
             api_key_id=conversation_env.primary_key_id,
-            model="anthropic/claude-sonnet-4-6",
+            model="anthropic/claude-fable-5",
             provider="anthropic",
             status="aborted",
             cost="0.002",
@@ -1242,8 +1265,8 @@ async def test_conversation_detail_paginates_from_newest_and_summarizes_complete
     assert first_page.conversation.model_steps == 501
     assert first_page.conversation.model_switches == 1
     assert first_page.conversation.model_path == (
-        "openai/gpt-4.1-mini",
-        "anthropic/claude-sonnet-4-6",
+        "openai/gpt-5.6-sol",
+        "anthropic/claude-fable-5",
     )
     assert first_page.conversation.provider_total_tokens == 55_210
     assert first_page.conversation.provider_spend_usd == "0.502"

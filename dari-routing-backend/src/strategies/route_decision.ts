@@ -3,9 +3,11 @@ import type {
   PreviousDecision,
   RoutingDecision,
   StrategyCandidateResolution,
+  SelectorLeaseHistoryEntry,
 } from "@mupt-ai/dari-router/policy-engine";
 import { publicCatalogSelectorEvals } from "../context/eval_catalog";
 import { HttpError } from "../http/errors";
+import { executionProviderForModel } from "../models/execution_provider";
 import { selectModel, type SelectorBackend, type SelectorRun } from "./routing";
 import type { ResolvedRouter } from "../types";
 
@@ -23,6 +25,7 @@ type RouteDecisionArgs = {
   previousDecision?: PreviousDecision;
   conversationId: string;
   selectorBackend: SelectorBackend;
+  leaseHistory?: SelectorLeaseHistoryEntry[];
 };
 
 export async function routeDecision(
@@ -52,12 +55,11 @@ export async function routeDecision(
   const run = await selectModel({
     messages: args.selectorMessages,
     candidates: resolution.candidates,
-    evals: custom
-      ? credentials.evals ?? []
-      : [
-          ...(credentials.evals ?? []),
-          ...publicCatalogSelectorEvals(credentials.public_eval_catalog),
-        ],
+    allCandidates: resolution.allCandidates,
+    evals: credentials.evals ?? [],
+    imputationReferenceEvals: credentials.eval_score_imputation === true
+      ? publicCatalogSelectorEvals(credentials.public_eval_catalog)
+      : undefined,
     previousDecision: args.previousDecision,
     costEstimates: resolution.costEstimates,
     sessionId: args.conversationId,
@@ -68,7 +70,11 @@ export async function routeDecision(
     modelFallbackEnabled: credentials.model_fallback_enabled !== false,
     fallbackRequiresDifferentProvider:
       credentials.fallback_requires_different_provider !== false,
+    executionProviderForModel: (model) =>
+      executionProviderForModel(credentials, model),
     imputeEvalScores: credentials.eval_score_imputation === true,
+    leaseHistory: args.leaseHistory,
+    leaseContextEnabled: credentials.lease_context_enabled !== false,
   });
   return {
     decision: run.decision,
