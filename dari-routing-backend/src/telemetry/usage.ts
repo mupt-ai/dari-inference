@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import { HttpError } from "../http/errors";
 import { executionProviderForModel } from "../models/execution_provider";
+import { captureOperationalError } from "../observability/sentry";
 import { internalBackendFetch } from "../platform/internal_backend";
 import type { ProviderKeySource, ResolvedRouter } from "../types";
 
@@ -62,7 +63,8 @@ export function usageContextFor(args: {
  * plane. Stream billing calls this from the protocol stream's onFinal hook; the
  * non-stream path awaits it before responding. Never throws: the provider
  * spend already happened, so a recording failure must not fail an
- * otherwise-successful completion — it is logged instead.
+ * otherwise-successful completion — it is logged and reported operationally
+ * instead.
  */
 export async function reportRoutingUsage(context: RoutingUsageContext, message: Record<string, unknown>): Promise<void> {
   const payload = usagePayload(context, message);
@@ -72,11 +74,26 @@ export async function reportRoutingUsage(context: RoutingUsageContext, message: 
   try {
     const response = await internalBackendFetch("/internal/routing/usage", payload);
     if (!response.ok) {
-      console.error(`Routing usage not recorded: backend responded ${response.status}.`, usageLogFields(payload));
+      reportUsageFailure(
+        new Error(`Control plane rejected routing usage with HTTP ${response.status}.`),
+        payload,
+      );
     }
   } catch (error) {
-    console.error(`Routing usage not recorded: ${error instanceof Error ? error.message : String(error)}`, usageLogFields(payload));
+    reportUsageFailure(error, payload);
   }
+}
+
+function reportUsageFailure(
+  error: unknown,
+  payload: Record<string, unknown>,
+): void {
+  console.error("Routing usage not recorded.", usageLogFields(payload));
+  captureOperationalError(error, {
+    code: "billing_usage_report_failed",
+    routerId:
+      typeof payload.router_id === "string" ? payload.router_id : undefined,
+  });
 }
 
 function allProviderKeysManaged(credentials: ResolvedRouter): boolean {

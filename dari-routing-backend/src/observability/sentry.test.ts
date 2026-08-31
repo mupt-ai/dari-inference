@@ -3,6 +3,7 @@ import { Scope, type BunOptions, type ErrorEvent } from "@sentry/bun";
 
 import { HttpError } from "../http/errors";
 import {
+  captureOperationalError,
   captureRequestError,
   initSentry,
   sanitizeSentryEvent,
@@ -117,7 +118,7 @@ test("Sentry event sanitizer removes sensitive request and runtime data", () => 
     exception: {
       values: [
         {
-          type: "ProviderError",
+            type: "ProviderError-sk-secretkey12345",
           value: "private prompt and provider key",
           stacktrace: {
             frames: [
@@ -174,7 +175,7 @@ test("Sentry event sanitizer removes sensitive request and runtime data", () => 
     exception: {
       values: [
         {
-          type: "ProviderError",
+          type: "RouterRuntimeError",
           value: "Router runtime error",
           stacktrace: {
             frames: [
@@ -206,6 +207,7 @@ test("Sentry event sanitizer removes sensitive request and runtime data", () => 
     "private prompt",
     "secretkey",
     "authorization",
+    "ProviderError",
     "provider_keys",
     "private@example.test",
   ]) {
@@ -296,6 +298,35 @@ test("upstream 502 failures reach Sentry grouped by error code", () => {
   expect(tags.error_code).toBe("selector_execution_failed");
   expect(fingerprints).toEqual([
     ["dari-routing-backend", "502", "selector_execution_failed"],
+  ]);
+});
+
+test("caught operational failures use stable sanitized fingerprints", () => {
+  const tags: Record<string, string> = {};
+  const captured: unknown[] = [];
+  const fingerprints: string[][] = [];
+  const sdk = fakeSdk({ tags, captured, fingerprints });
+  initSentry({ SENTRY_DSN: "https://key@sentry.invalid/1" }, sdk);
+
+  captureOperationalError(new Error("private provider response"), {
+    code: "billing_usage_report_failed",
+    requestId: "req_1",
+    routerId: "rtr_1",
+  });
+
+  expect(captured).toHaveLength(1);
+  expect(tags).toEqual({
+    service: "dari-routing-backend",
+    error_code: "billing_usage_report_failed",
+    request_id: "req_1",
+    router_id: "rtr_1",
+  });
+  expect(fingerprints).toEqual([
+    [
+      "dari-routing-backend",
+      "operational",
+      "billing_usage_report_failed",
+    ],
   ]);
 });
 
