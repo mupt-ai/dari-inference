@@ -93,7 +93,8 @@ async def load_models_activity(
         model_switches,
         cross_provider_switches,
         switched_conversations,
-    ) = await _load_transition_summary(session, transition_rows)
+        transitions,
+    ) = await _load_transition_activity(session, transition_rows)
 
     # Compute savings vs most expensive model per router
     savings = await load_savings_estimates(
@@ -130,7 +131,7 @@ async def load_models_activity(
             savings_vs_most_expensive_usd=savings.total,
         ),
         models=models,
-        transitions=await _load_model_transitions(session, transition_rows),
+        transitions=transitions,
     )
 
 
@@ -369,35 +370,32 @@ def _transition_rows(
             ordered.c.conversation_id,
         )
         .cte("routing_transitions_per_conversation")
+        .prefix_with("MATERIALIZED", dialect="postgresql")
     )
 
 
-async def _load_transition_summary(
+async def _load_transition_activity(
     session: AsyncSession,
     transition_rows: CTE,
-) -> tuple[int, int, int]:
-    totals = (
-        await session.execute(
-            select(
-                func.coalesce(func.sum(transition_rows.c.occurrences), 0).label(
-                    "model_switches"
-                ),
-                func.coalesce(
-                    func.sum(
-                        case(
-                            (
-                                transition_rows.c.from_provider
-                                != transition_rows.c.to_provider,
-                                transition_rows.c.occurrences,
-                            ),
-                            else_=0,
-                        )
-                    ),
-                    0,
-                ).label("cross_provider_switches"),
-            ).select_from(transition_rows)
+) -> tuple[int, int, int, tuple[RoutingActivityModelTransition, ...]]:
+    grouped = (
+        select(
+            transition_rows.c.from_model,
+            transition_rows.c.from_provider,
+            transition_rows.c.to_model,
+            transition_rows.c.to_provider,
+            func.sum(transition_rows.c.occurrences).label("occurrences"),
+            func.count().label("conversations"),
+            func.sum(transition_rows.c.tool_continuations).label("tool_continuations"),
         )
-    ).one()
+        .group_by(
+            transition_rows.c.from_model,
+            transition_rows.c.from_provider,
+            transition_rows.c.to_model,
+            transition_rows.c.to_provider,
+        )
+        .subquery()
+    )
     switched = (
         select(
             transition_rows.c.router_id,
@@ -409,56 +407,52 @@ async def _load_transition_summary(
         .distinct()
         .subquery()
     )
-    switched_conversations = int(
-        (await session.execute(select(func.count()).select_from(switched))).scalar_one()
-    )
-    return (
-        int(totals.model_switches or 0),
-        int(totals.cross_provider_switches or 0),
-        switched_conversations,
-    )
-
-
-async def _load_model_transitions(
-    session: AsyncSession,
-    transition_rows: CTE,
-) -> tuple[RoutingActivityModelTransition, ...]:
     rows = (
         await session.execute(
             select(
-                transition_rows.c.from_model,
-                transition_rows.c.from_provider,
-                transition_rows.c.to_model,
-                transition_rows.c.to_provider,
-                func.sum(transition_rows.c.occurrences).label("occurrences"),
-                func.count().label("conversations"),
-                func.sum(transition_rows.c.tool_continuations).label(
-                    "tool_continuations"
-                ),
-            )
-            .group_by(
-                transition_rows.c.from_model,
-                transition_rows.c.from_provider,
-                transition_rows.c.to_model,
-                transition_rows.c.to_provider,
+                grouped,
+                func.sum(grouped.c.occurrences).over().label("model_switches"),
+                func.sum(
+                    case(
+                        (
+                            grouped.c.from_provider != grouped.c.to_provider,
+                            grouped.c.occurrences,
+                        ),
+                        else_=0,
+                    )
+                )
+                .over()
+                .label("cross_provider_switches"),
+                select(func.count())
+                .select_from(switched)
+                .scalar_subquery()
+                .label("switched_conversations"),
             )
             .order_by(
-                func.sum(transition_rows.c.occurrences).desc(),
-                transition_rows.c.from_model,
-                transition_rows.c.to_model,
+                grouped.c.occurrences.desc(),
+                grouped.c.from_model,
+                grouped.c.to_model,
             )
             .limit(MAX_MODEL_TRANSITIONS)
         )
     ).all()
-    return tuple(
-        RoutingActivityModelTransition(
-            from_model=str(row.from_model),
-            from_provider=str(row.from_provider),
-            to_model=str(row.to_model),
-            to_provider=str(row.to_provider),
-            occurrences=int(row.occurrences or 0),
-            conversations=int(row.conversations or 0),
-            tool_continuations=int(row.tool_continuations or 0),
-        )
-        for row in rows
+    if not rows:
+        return 0, 0, 0, ()
+    first = rows[0]
+    return (
+        int(first.model_switches or 0),
+        int(first.cross_provider_switches or 0),
+        int(first.switched_conversations or 0),
+        tuple(
+            RoutingActivityModelTransition(
+                from_model=str(row.from_model),
+                from_provider=str(row.from_provider),
+                to_model=str(row.to_model),
+                to_provider=str(row.to_provider),
+                occurrences=int(row.occurrences or 0),
+                conversations=int(row.conversations or 0),
+                tool_continuations=int(row.tool_continuations or 0),
+            )
+            for row in rows
+        ),
     )

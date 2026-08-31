@@ -25,14 +25,16 @@ import {
   withoutOrganizationActivityFilters,
 } from "@/routes/observability/activityFilterParams";
 import { useScopedActivityResource } from "@/routes/observability/activityDataState";
-import { resolveTimeRange } from "@/routes/observability/activityMetrics";
+import {
+  activityFilterOptionsNowMs,
+  activityRefreshIntervalMs,
+  resolveTimeRange,
+} from "@/routes/observability/activityMetrics";
 import {
   useActivityRefreshState,
   type TrackActivityRequest,
 } from "@/routes/observability/activityRefreshState";
 import type { DashboardFilters, TimeRange } from "@/routes/observability/types";
-
-const ACTIVITY_REFRESH_INTERVAL_MS = 60_000;
 
 export {
   activityFilterSearchFromParams,
@@ -104,6 +106,10 @@ export function useActivityFilters(
     () => resolveTimeRange(filters, nowMs),
     [filters.range, filters.rangeEnd, filters.rangeStart, nowMs],
   );
+  const filterOptionsTimeRange = useMemo(
+    () => resolveTimeRange(filters, activityFilterOptionsNowMs(nowMs)),
+    [filters.range, filters.rangeEnd, filters.rangeStart, nowMs],
+  );
   const requestGenerationKey = JSON.stringify([
     refreshScopeKey,
     activityFilterSearchParams(filters).toString(),
@@ -149,12 +155,10 @@ export function useActivityFilters(
   ]);
 
   useEffect(() => {
-    if (filters.range === "custom") return;
     setNowMs(Date.now());
-    const interval = window.setInterval(
-      () => setNowMs(Date.now()),
-      ACTIVITY_REFRESH_INTERVAL_MS,
-    );
+    const intervalMs = activityRefreshIntervalMs(filters.range);
+    if (intervalMs === null) return;
+    const interval = window.setInterval(() => setNowMs(Date.now()), intervalMs);
     return () => window.clearInterval(interval);
   }, [filters.range]);
 
@@ -189,8 +193,8 @@ export function useActivityFilters(
         getRoutingActivityFilterOptions(
           organizationId,
           {
-            start: new Date(timeRange.startMs),
-            end: new Date(timeRange.endMs),
+            start: new Date(filterOptionsTimeRange.startMs),
+            end: new Date(filterOptionsTimeRange.endMs),
             sourceProtocols: filters.sourceProtocols,
           },
           controller.signal,
@@ -210,8 +214,8 @@ export function useActivityFilters(
     refreshVersion,
     refreshState.trackActivityRequest,
     filters.sourceProtocols,
-    timeRange.endMs,
-    timeRange.startMs,
+    filterOptionsTimeRange.endMs,
+    filterOptionsTimeRange.startMs,
   ]);
 
   const filterOptions = useMemo(

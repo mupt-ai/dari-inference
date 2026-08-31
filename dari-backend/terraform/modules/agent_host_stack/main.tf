@@ -397,6 +397,14 @@ resource "google_sql_database_instance" "postgres" {
       point_in_time_recovery_enabled = var.db_point_in_time_recovery_enabled
     }
 
+    insights_config {
+      query_insights_enabled  = true
+      query_plans_per_minute  = 5
+      query_string_length     = 4500
+      record_application_tags = true
+      record_client_address   = false
+    }
+
     dynamic "database_flags" {
       for_each = var.human_database_readers_group_email == null ? [] : [true]
 
