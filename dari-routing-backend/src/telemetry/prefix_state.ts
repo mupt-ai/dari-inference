@@ -17,9 +17,7 @@ import { internalBackendFetch } from "../platform/internal_backend";
 import { tokenCount } from "./ingest_values";
 
 export type CompletedPrefixHit = Omit<RouterPrefixHit, "updated_at"> & {
-  // Keep the old wire name until the API accepting both names is the
-  // deployed rollback baseline. A following release renames this field.
-  block_depth: number;
+  lease_depth: number;
 };
 
 export function buildCompletedPrefixHit(args: {
@@ -63,7 +61,7 @@ export function buildCompletedPrefixHit(args: {
     next_model: args.nextModel,
     next_reasoning_effort: args.nextReasoningEffort,
     message_depth: args.chain.length + outputExtension.length,
-    block_depth: args.leaseDepth,
+    lease_depth: args.leaseDepth,
     provider_block_depth: args.providerBlockDepth,
     prompt_anchor_depth: args.chain.length,
     input_tokens: inputTokens,
