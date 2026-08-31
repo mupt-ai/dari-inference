@@ -9,7 +9,9 @@ import type {
   InteractionToolResult,
 } from "../../interaction/types";
 import { isProtocolToolCallId } from "../../interaction/tool_identity";
+import { anthropicMessagesToInteraction } from "../../protocol/input/anthropic_messages";
 import { internalChatCompletionsToInteraction } from "../../protocol/input/chat_completions";
+import { anthropicContent } from "../../protocol/output/anthropic_messages_output";
 import { assistantMessagePayload } from "../../protocol/output/chat_completions";
 import type { HarnessConversationIdentity } from "../../runtime/harness_conversation_identity";
 import {
@@ -135,13 +137,12 @@ export function toolResultObservations(args: {
   zdr: boolean;
 }): ToolResultObservationReport[] {
   if (args.zdr) return [];
-  const trailing = trailingToolResults(args.request);
-  if (trailing.length === 0) return [];
+  const submitted = newlySubmittedToolResults(args.request);
+  if (submitted.results.length === 0) return [];
 
-  const firstOrdinal = trailing[0].ordinal;
   const requestBeforeResults: InteractionRequest = {
     ...args.request,
-    items: args.request.items.slice(0, firstOrdinal),
+    items: args.request.items.slice(0, submitted.contextEnd),
   };
   const exchangeContextHash =
     interactionPrefixChain(
@@ -151,23 +152,62 @@ export function toolResultObservations(args: {
     ).at(-1) ??
     null;
 
-  return trailing.slice(0, 1000).map(({ item, ordinal }) => ({
+  return submitted.results.slice(0, 1000).map(({ item, ordinal }) => ({
     tool_call_id: item.callId,
     exchange_context_hash: exchangeContextHash,
     ordinal,
   }));
 }
 
-function trailingToolResults(
+function newlySubmittedToolResults(
   request: InteractionRequest
-): Array<{ item: InteractionToolResult; ordinal: number }> {
+): {
+  results: Array<{ item: InteractionToolResult; ordinal: number }>;
+  contextEnd: number;
+} {
+  if (request.sourceProtocol === "anthropic_messages") {
+    return currentAnthropicUserTurnResults(request.items);
+  }
+
   const results: Array<{ item: InteractionToolResult; ordinal: number }> = [];
   for (let ordinal = request.items.length - 1; ordinal >= 0; ordinal -= 1) {
     const item = request.items[ordinal];
     if (item.type !== "tool_result") break;
     if (isProtocolToolCallId(item.callId)) results.push({ item, ordinal });
   }
-  return results.reverse();
+  const ordered = results.reverse();
+  return {
+    results: ordered,
+    contextEnd: ordered[0]?.ordinal ?? request.items.length,
+  };
+}
+
+function currentAnthropicUserTurnResults(
+  items: InteractionItem[]
+): {
+  results: Array<{ item: InteractionToolResult; ordinal: number }>;
+  contextEnd: number;
+} {
+  const results: Array<{ item: InteractionToolResult; ordinal: number }> = [];
+  let contextEnd = 0;
+  for (let ordinal = items.length - 1; ordinal >= 0; ordinal -= 1) {
+    const item = items[ordinal];
+    if (isAssistantOutputItem(item)) {
+      contextEnd = ordinal + 1;
+      break;
+    }
+    if (item.type === "tool_result" && isProtocolToolCallId(item.callId)) {
+      results.push({ item, ordinal });
+    }
+  }
+  return { results: results.reverse(), contextEnd };
+}
+
+function isAssistantOutputItem(item: InteractionItem): boolean {
+  return item.type === "reasoning"
+    || item.type === "tool_call"
+    || item.type === "hosted_tool_call"
+    || (item.type === "message" && item.role === "assistant");
 }
 
 function outputExchangeContextHash(
@@ -175,12 +215,7 @@ function outputExchangeContextHash(
   request: InteractionRequest,
   output: InteractionOutput
 ): string | null {
-  const outputItems = request.sourceProtocol === "openai_chat"
-    ? internalChatCompletionsToInteraction({
-        model: "dari/routing",
-        messages: [assistantMessagePayload(output)],
-      }).items
-    : output.items;
+  const outputItems = clientVisibleOutputItems(request.sourceProtocol, output);
   const completedRequest = normalizeExchangeRequest({
     ...request,
     items: [...request.items, ...outputItems],
@@ -188,12 +223,37 @@ function outputExchangeContextHash(
   return interactionPrefixChain(routerId, completedRequest, null).at(-1) ?? null;
 }
 
+function clientVisibleOutputItems(
+  sourceProtocol: InteractionRequest["sourceProtocol"],
+  output: InteractionOutput,
+): InteractionItem[] {
+  if (sourceProtocol === "openai_chat") {
+    return internalChatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [assistantMessagePayload(output)],
+    }).items;
+  }
+  if (sourceProtocol === "anthropic_messages") {
+    return anthropicMessagesToInteraction({
+      model: "dari/routing",
+      max_tokens: 1,
+      messages: [{ role: "assistant", content: anthropicContent(output) }],
+    }).items;
+  }
+  return output.items;
+}
+
 function normalizeExchangeRequest(request: InteractionRequest): InteractionRequest {
+  // Claude Code may omit thinking blocks when it submits tool results even
+  // though those blocks were present in the preceding Anthropic response.
+  const items = request.sourceProtocol === "anthropic_messages"
+    ? request.items.filter((item) => item.type !== "reasoning")
+    : request.items;
   return {
     ...request,
     instructions: undefined,
     tools: [],
-    items: request.items.map(normalizeExchangeItem),
+    items: items.map(normalizeExchangeItem),
   };
 }
 

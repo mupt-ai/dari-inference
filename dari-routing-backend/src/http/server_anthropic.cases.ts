@@ -564,6 +564,13 @@ test("generic Anthropic tool results with genuine user text remain user turns", 
 
   expect(response.status).toBe(200);
   expect(testState.ingestPayloads.at(-1)?.request_kind).toBe("user_message");
+  expect(testState.ingestPayloads.at(-1)?.tool_result_observations).toEqual([
+    {
+      tool_call_id: "toolu_read",
+      exchange_context_hash: expect.any(String),
+      ordinal: 2,
+    },
+  ]);
 });
 
 test("Claude Code rejects conflicting header and metadata session identities", async () => {
@@ -772,67 +779,6 @@ test("Anthropic Messages endpoint streams native event frames", async () => {
     "message_delta",
     "message_stop",
   ]);
-});
-
-test("Anthropic Messages streaming records each terminal tool call once", async () => {
-  routeToClaude();
-  const tool = {
-    type: "toolCall",
-    id: "toolu_stream_read",
-    name: "read_file",
-    arguments: { path: "README.md" },
-  };
-  const terminal = {
-    responseId: "provider_tool_message",
-    timestamp: 1_700_000_000_000,
-    stopReason: "toolUse",
-    usage: { input: 8, output: 3, totalTokens: 11 },
-    content: [{ type: "text", text: "Reading." }, tool],
-  };
-  testState.streamEvents = () => asyncEvents([
-    { type: "text_start", contentIndex: 0, partial: terminal },
-    { type: "text_delta", contentIndex: 0, delta: "Reading.", partial: terminal },
-    { type: "text_end", contentIndex: 0, partial: terminal },
-    {
-      type: "toolcall_start",
-      contentIndex: 1,
-      toolCallId: tool.id,
-      toolName: tool.name,
-      partial: terminal,
-    },
-    { type: "toolcall_end", contentIndex: 1, toolCall: tool, partial: terminal },
-    { type: "done", message: terminal },
-  ]);
-
-  const response = await postAnthropic({
-    model: "dari/routing",
-    max_tokens: 256,
-    stream: true,
-    tools: [{ name: "read_file", input_schema: { type: "object" } }],
-    messages: [{ role: "user", content: "Read README." }],
-  });
-
-  expect(response.status).toBe(200);
-  const events = sseEvents(await response.text());
-  expect(
-    events.filter((event) => event.data.type === "content_block_start"),
-  ).toHaveLength(2);
-  await Bun.sleep(0);
-  expect(testState.ingestPayloads).toHaveLength(1);
-  expect(testState.ingestPayloads[0]).toMatchObject({
-    source_protocol: "anthropic_messages",
-    status: "completed",
-    tool_skill_events: [
-      {
-        event_type: "tool_call",
-        tool_call_id: "toolu_stream_read",
-        capability_id: "read_file",
-        observed_name: "read_file",
-        evidence_source: "model_tool_call",
-        ordinal: 1,
-      },
-    ],
-  });
 });
 
 test("Anthropic Messages endpoint preserves tool references in canonical input", async () => {

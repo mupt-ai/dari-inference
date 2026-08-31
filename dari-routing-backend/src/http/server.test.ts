@@ -9,6 +9,7 @@ await import("./server_codex.cases");
 await import("./server_codex_skills.cases");
 await import("./server_chat_skills.cases");
 await import("./server_anthropic.cases");
+await import("./server_anthropic_tool_telemetry.cases");
 await import("./server_anthropic_skills.cases");
 await import("./server_conversation_identity.cases");
 await import("./server_cache_telemetry.cases");

@@ -667,36 +667,39 @@ test("a result without preceding context remains explicitly uncorrelated", () =>
   ]);
 });
 
-test("ZDR suppresses both emitted call events and result observations", () => {
-  const firstRequest = request("openai_responses", [user]);
-  const continuation = request("openai_responses", [
-    user,
-    calls[0],
-    {
-      type: "tool_result",
-      callId: "call_read",
-      kind: "function",
-      output: "contents",
-      outputShape: "string",
-    },
-  ]);
+test.each(["openai_responses", "anthropic_messages"] as const)(
+  "%s ZDR suppresses both emitted call events and result observations",
+  (sourceProtocol) => {
+    const firstRequest = request(sourceProtocol, [user]);
+    const continuation = request(sourceProtocol, [
+      user,
+      calls[0],
+      {
+        type: "tool_result",
+        callId: "call_read",
+        kind: "function",
+        output: "contents",
+        outputShape: "string",
+      },
+    ]);
 
-  expect(
-    toolSkillEvents({
-      routerId: "rtr_1",
-      request: firstRequest,
-      output: output(calls),
-      zdr: true,
-    })
-  ).toEqual([]);
-  expect(
-    toolResultObservations({
-      routerId: "rtr_1",
-      request: continuation,
-      zdr: true,
-    })
-  ).toEqual([]);
-});
+    expect(
+      toolSkillEvents({
+        routerId: "rtr_1",
+        request: firstRequest,
+        output: output(calls),
+        zdr: true,
+      })
+    ).toEqual([]);
+    expect(
+      toolResultObservations({
+        routerId: "rtr_1",
+        request: continuation,
+        zdr: true,
+      })
+    ).toEqual([]);
+  },
+);
 
 test("unindexable provider call ids cannot discard the parent telemetry report", () => {
   const oversizedCall = {
