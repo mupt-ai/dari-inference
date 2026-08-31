@@ -819,8 +819,12 @@ test("lowers portable tool choice and parallel-call controls at the provider bou
     tool_choice: { type: "function", function: { name: "read_file" } },
     parallel_tool_calls: false,
   });
-  expect((openai.onPayload as (payload: unknown) => unknown)({ input: [] })).toEqual({
+  expect((openai.onPayload as (payload: unknown) => unknown)({
     input: [],
+    tools: [{ type: "function", name: "read_file" }],
+  })).toEqual({
+    input: [],
+    tools: [{ type: "function", name: "read_file" }],
     tool_choice: { type: "function", name: "read_file" },
     parallel_tool_calls: false,
   });
@@ -830,7 +834,10 @@ test("lowers portable tool choice and parallel-call controls at the provider bou
     messages: [{ role: "user", content: "hello" }],
     parallel_tool_calls: false,
   });
-  expect((anthropic.onPayload as (payload: unknown) => unknown)({})).toEqual({
+  expect((anthropic.onPayload as (payload: unknown) => unknown)({
+    tools: [{ name: "read_file" }],
+  })).toEqual({
+    tools: [{ name: "read_file" }],
     tool_choice: { type: "auto", disable_parallel_tool_use: true },
   });
 
@@ -840,9 +847,28 @@ test("lowers portable tool choice and parallel-call controls at the provider bou
     tool_choice: "none",
     parallel_tool_calls: false,
   });
-  expect((anthropicNone.onPayload as (payload: unknown) => unknown)({})).toEqual({
+  expect((anthropicNone.onPayload as (payload: unknown) => unknown)({
+    tools: [{ name: "read_file" }],
+  })).toEqual({
+    tools: [{ name: "read_file" }],
     tool_choice: { type: "none" },
   });
+});
+
+test("drops tool choice when the provider payload has no tools", () => {
+  for (const selectedModel of ["openai/gpt-4.1-mini", "anthropic/claude-fable-5"]) {
+    const options = buildModelOptions(selectedModel, {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+      tools: [],
+      tool_choice: "auto",
+    });
+
+    expect((options.onPayload as (payload: unknown) => unknown)({
+      input: [],
+      tool_choice: "auto",
+    })).toEqual({ input: [] });
+  }
 });
 
 test("lowers custom tool choices to the provider-visible emulated function kind", () => {

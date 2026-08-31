@@ -49,9 +49,13 @@ export async function prepareRoutedCompletion(args: {
   // the stable public alias here; prefix lookup remains tenant-safe because the
   // control plane scopes every hash query to the resolved canonical router row.
   const prefixFingerprintRouterId = args.routerId;
-  const credentials = await resolveRouter({
+  const prefixHashes = derivePrefixLookupHashes(
+    prefixFingerprintRouterId,
+    args.interaction,
+  );
+  let credentials = await resolveRouter({
     ...resolveRequest,
-    prefixHashes: derivePrefixLookupHashes(prefixFingerprintRouterId, args.interaction),
+    prefixHashes,
     clientHarness: args.clientHarness,
   });
   const canonicalRouterId = credentials.router_id;
@@ -67,6 +71,22 @@ export async function prepareRoutedCompletion(args: {
           attributedUserId: credentials.attributed_user_id,
         },
       });
+  if (
+    harnessConversationId !== undefined &&
+    !(credentials.prefix_hits ?? []).some(
+      (hit) => hit.conversation_id === harnessConversationId,
+    )
+  ) {
+    // Claude Code can change its declared tool set between turns, which changes
+    // every content-derived prefix hash. Once authenticated, recover the same
+    // trusted harness conversation directly instead of rerunning selection.
+    credentials = await resolveRouter({
+      ...resolveRequest,
+      prefixHashes,
+      conversationId: harnessConversationId,
+      clientHarness: args.clientHarness,
+    });
+  }
   // Agent-session traffic authenticates with a scoped runtime token and is
   // billed by the session worker. Direct API-key traffic can bill org credits.
   const billable = resolveRequest.organizationId === undefined;

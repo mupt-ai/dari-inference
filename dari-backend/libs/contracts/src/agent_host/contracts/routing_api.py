@@ -543,6 +543,7 @@ class ResolveRouterPayload(BaseModel):
         default=None,
         max_length=ROUTING_PREFIX_HASHES_MAX_COUNT,
     )
+    conversation_id: str | None = Field(default=None, min_length=1, max_length=200)
     include_public_eval_catalog: bool = False
 
     @model_validator(mode="after")

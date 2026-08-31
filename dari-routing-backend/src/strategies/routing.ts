@@ -44,6 +44,7 @@ export async function resolveRouter(args: {
   organizationId?: string;
   userId?: string;
   prefixHashes?: string[];
+  conversationId?: string;
   includePublicEvalCatalog?: boolean;
   clientHarness?: ClientHarness;
 }): Promise<ResolvedRouter> {
@@ -58,6 +59,7 @@ export async function resolveRouter(args: {
     ...(args.prefixHashes?.length
       ? { prefix_hashes: args.prefixHashes.slice(-ROUTING_PREFIX_HASHES_MAX_COUNT) }
       : {}),
+    ...(args.conversationId ? { conversation_id: args.conversationId } : {}),
     ...(args.includePublicEvalCatalog ? { include_public_eval_catalog: true } : {}),
     ...(args.clientHarness ? { client_harness: args.clientHarness } : {}),
   };

@@ -325,6 +325,14 @@ def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
                 "prefix_hashes": [PREFIX_HASH, "f" * 64],
             },
         )
+        resolved_by_conversation = client.post(
+            f"/internal/routing/routers/{router['id']}/resolve",
+            headers=INTERNAL_HEADERS,
+            json={
+                "organization_id": organization_id,
+                "conversation_id": "c-123",
+            },
+        )
 
         assert ingested.status_code == 202
         ingest_id = ingested.json()["id"]
@@ -395,6 +403,10 @@ def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
         assert "messages" not in stored_request
 
         assert resolved.status_code == 200
+        assert resolved_by_conversation.status_code == 200
+        assert [
+            hit["hash"] for hit in resolved_by_conversation.json()["prefix_hits"]
+        ] == [PREFIX_HASH]
         body = resolved.json()
         assert body["zdr"] is False
         assert len(body["prefix_hits"]) == 1
@@ -408,6 +420,50 @@ def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
         assert hit["provider_block_depth"] == 5
         assert hit["prompt_anchor_depth"] == 3
         assert hit["tool_choice_fp"] == "t" * 64
+
+
+def test_resolve_orders_tied_conversation_hits_by_depth() -> None:
+    # A warm cache read bumps a shallower row's updated_at to the serving
+    # turn's clock without rewriting its lease fields, so the touch ties the
+    # newest clock with the turn's own deeper write. Conversation resolves
+    # must surface the deeper row first: it carries the latest decision.
+    with build_test_client(routing_log_bucket="test-routing-logs") as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.ingest.resolve-tie",
+            subject="sup_ingest_resolve_tie",
+            email="ingest-resolve-tie@example.test",
+        )
+        router = _create_router(client, token=token, organization_id=organization_id)
+        received_at = datetime.now(tz=UTC).isoformat()
+
+        for request_id, hash, depth in (
+            ("chatcmpl-shallow", "b" * 64, 1),
+            ("chatcmpl-deep", "c" * 64, 5),
+        ):
+            payload = _ingest_payload(
+                organization_id=organization_id,
+                router_id=router["id"],
+                request_id=request_id,
+            )
+            payload["received_at"] = received_at
+            payload["completed_at"] = received_at
+            payload["prefix_entry"]["prefix_hash"] = hash
+            payload["prefix_entry"]["message_depth"] = depth
+            ingested = client.post(
+                "/internal/routing/requests", headers=INTERNAL_HEADERS, json=payload
+            )
+            assert ingested.status_code == 202
+
+        resolved = client.post(
+            f"/internal/routing/routers/{router['id']}/resolve",
+            headers=INTERNAL_HEADERS,
+            json={"organization_id": organization_id, "conversation_id": "c-123"},
+        )
+        assert resolved.status_code == 200
+        assert [
+            hit["hash"] for hit in resolved.json()["prefix_hits"]
+        ] == ["c" * 64, "b" * 64]
 
 
 def test_ingest_discards_malformed_metadata_without_losing_request() -> None:

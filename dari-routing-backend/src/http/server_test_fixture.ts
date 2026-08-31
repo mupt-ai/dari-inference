@@ -304,7 +304,9 @@ function missingLlmSelectorBackend(): SelectorBackend {
 export function routerFetchMock(args: {
   expectedRouterId?: string;
   resolveBodyCheck?: (body: Record<string, unknown>) => void;
-  resolveResponse: Record<string, unknown>;
+  resolveResponse:
+    | Record<string, unknown>
+    | ((body: Record<string, unknown>) => Record<string, unknown>);
 }): typeof fetch {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -352,9 +354,13 @@ export function routerFetchMock(args: {
       `https://api.internal/internal/routing/routers/${args.expectedRouterId ?? "rtr_managed"}/resolve`,
     );
     expect(init?.method).toBe("POST");
-    args.resolveBodyCheck?.(JSON.parse(String(init?.body)));
-    const enabledModels = args.resolveResponse.enabled_models;
-    const providedConfigs = args.resolveResponse.model_configs;
+    const resolveBody = JSON.parse(String(init?.body));
+    args.resolveBodyCheck?.(resolveBody);
+    const resolveResponse = typeof args.resolveResponse === "function"
+      ? args.resolveResponse(resolveBody)
+      : args.resolveResponse;
+    const enabledModels = resolveResponse.enabled_models;
+    const providedConfigs = resolveResponse.model_configs;
     const model_configs = Array.isArray(enabledModels)
       ? Object.fromEntries(
           enabledModels.map((model: string) => {
@@ -368,7 +374,7 @@ export function routerFetchMock(args: {
       api_key_id: null,
       attributed_user_id: null,
       model_fallback_enabled: false,
-      ...args.resolveResponse,
+      ...resolveResponse,
       model_configs,
     });
   }) as unknown as typeof fetch;

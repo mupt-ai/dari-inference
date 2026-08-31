@@ -562,6 +562,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
                 "router_id": "rtr_123",
                 "plaintext_api_key": "dak_router",
                 "prefix_hashes": None,
+                "conversation_id": None,
                 "client_harness": None,
             },
         )
@@ -617,6 +618,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
                 "organization_id": "org_123",
                 "user_id": "usr_attributed",
                 "prefix_hashes": None,
+                "conversation_id": None,
                 "client_harness": None,
             },
         )

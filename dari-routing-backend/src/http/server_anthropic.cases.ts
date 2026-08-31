@@ -252,6 +252,96 @@ test("Anthropic Messages reuses the previous decision after a multi-block text r
   });
 });
 
+test("Claude Code reuses its lease when the declared tools change", async () => {
+  routeToClaude();
+  testState.completionResponseOverride = {
+    responseId: "provider_message",
+    timestamp: 1_700_000_000_000,
+    stopReason: "toolUse",
+    usage: { input: 10, output: 4, totalTokens: 14 },
+    content: [
+      {
+        type: "thinking",
+        thinking: "Read the file first.",
+        thinkingSignature: "native-signature",
+      },
+      {
+        type: "toolCall",
+        id: "toolu_read",
+        name: "Read",
+        arguments: { file_path: "README.md" },
+      },
+    ],
+  };
+  const sessionId = "44444444-5555-4666-8777-888888888888";
+  const headers = {
+    ...CLAUDE_CODE_CLIENT_HEADERS,
+    "x-claude-code-session-id": sessionId,
+  };
+  const firstRequest = {
+    model: "dari/routing",
+    max_tokens: 4096,
+    metadata: claudeCodeMetadata(sessionId),
+    tools: [{ name: "Read", input_schema: { type: "object" } }],
+    messages: [{ role: "user", content: "Inspect the README." }],
+  };
+  const first = await postAnthropic(firstRequest, headers);
+  const firstBody = await first.json();
+  await Bun.sleep(0);
+  const stored = testState.prefixStatePayloads.at(-1)?.prefix_entry as
+    | Record<string, unknown>
+    | undefined;
+  expect(stored).toBeDefined();
+  const {
+    prefix_hash: hash,
+    loose_prefix_hash: looseHash,
+    ...storedFields
+  } = stored!;
+
+  const resolveBodies: Record<string, unknown>[] = [];
+  testState.selectorRequests = [];
+  routeToClaude(
+    (body) => resolveBodies.push(body),
+    (body) => body.conversation_id === storedFields.conversation_id
+      ? [{
+          ...storedFields,
+          hash,
+          loose_hash: looseHash,
+          updated_at: new Date().toISOString(),
+        }]
+      : [],
+  );
+  const second = await postAnthropic({
+    ...firstRequest,
+    tools: [
+      ...firstRequest.tools,
+      { name: "Glob", input_schema: { type: "object" } },
+    ],
+    messages: [
+      ...firstRequest.messages,
+      { role: "assistant", content: firstBody.content },
+      {
+        role: "user",
+        content: [{
+          type: "tool_result",
+          tool_use_id: "toolu_read",
+          content: "README contents",
+        }],
+      },
+    ],
+  }, headers);
+
+  expect(second.status).toBe(200);
+  expect(resolveBodies.some(
+    (body) => body.conversation_id === storedFields.conversation_id,
+  )).toBe(true);
+  expect(testState.selectorRequests).toEqual([]);
+  await Bun.sleep(0);
+  expect(testState.ingestPayloads.at(-1)?.decision_details).toMatchObject({
+    decision_source: "lease_hold",
+  });
+});
+
 test("Anthropic Messages endpoint accepts the legacy Claude Code beta marker without a session", async () => {
   routeToClaude((body) => {
     expect(body.client_harness).toBe("claude_code");

@@ -11,7 +11,9 @@ export const CLAUDE_CODE_CLIENT_HEADERS = {
 
 export function routeToClaude(
   resolveBodyCheck?: (body: Record<string, unknown>) => void,
-  prefixHits: Record<string, unknown>[] = [],
+  prefixHits:
+    | Record<string, unknown>[]
+    | ((body: Record<string, unknown>) => Record<string, unknown>[]) = [],
 ): void {
   testState.selectorResponse = {
     stopReason: "stop",
@@ -26,7 +28,7 @@ export function routeToClaude(
   };
   globalThis.fetch = routerFetchMock({
     resolveBodyCheck,
-    resolveResponse: {
+    resolveResponse: (body) => ({
       organization_id: "org_1",
       enabled_models: ["anthropic/claude-sonnet-4-6"],
       provider_keys: { anthropic: "sk-anthropic" },
@@ -40,7 +42,7 @@ export function routeToClaude(
         ),
       },
       evals: [],
-      prefix_hits: prefixHits,
-    },
+      prefix_hits: typeof prefixHits === "function" ? prefixHits(body) : prefixHits,
+    }),
   });
 }

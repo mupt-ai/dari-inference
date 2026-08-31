@@ -177,6 +177,7 @@ export async function buildRoutingContext(args: {
     prefixHits,
     nowMs: (args.receivedAt ?? new Date()).getTime(),
     looseChain: prefix.looseChain,
+    conversationId: args.explicitConversationId,
     toolChoiceFp: prefix.fingerprints.tool_choice_fp,
     responseFormatFp: prefix.fingerprints.response_format_fp,
     previousDecision: args.previousDecision,

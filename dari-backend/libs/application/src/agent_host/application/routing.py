@@ -21,6 +21,7 @@ from agent_host.contracts import (
     ROUTER_EVAL_IMPORTS_MAX_COUNT,
     ROUTER_PRIMARY_RETRIES_DEFAULT,
     ROUTER_PRIMARY_RETRIES_MAX,
+    ROUTING_PREFIX_HASHES_MAX_COUNT,
     ReasoningEffort,
     RoutingRequestBlobFormat,
     RouterTemplateStoredConfigBody,
@@ -1112,6 +1113,7 @@ class ModelRouterService:
         router_id: str,
         plaintext_api_key: str,
         prefix_hashes: list[str] | None = None,
+        conversation_id: str | None = None,
         client_harness: ClientHarness | None = None,
     ) -> ResolvedModelRouter | None:
         if router_id == DEFAULT_ROUTER_ALIAS:
@@ -1144,6 +1146,7 @@ class ModelRouterService:
             attributed_user_id=auth.credential_user_id,
             credential_user_id=auth.credential_user_id,
             prefix_hashes=prefix_hashes,
+            conversation_id=conversation_id,
             client_harness=client_harness,
         )
 
@@ -1155,6 +1158,7 @@ class ModelRouterService:
         organization_id: str,
         user_id: str | None = None,
         prefix_hashes: list[str] | None = None,
+        conversation_id: str | None = None,
         client_harness: ClientHarness | None = None,
     ) -> ResolvedModelRouter | None:
         if router_id == DEFAULT_ROUTER_ALIAS:
@@ -1173,6 +1177,7 @@ class ModelRouterService:
             router,
             credential_user_id=user_id,
             prefix_hashes=prefix_hashes,
+            conversation_id=conversation_id,
             client_harness=client_harness,
         )
 
@@ -1183,6 +1188,7 @@ class ModelRouterService:
         *,
         credential_user_id: str | None,
         prefix_hashes: list[str] | None = None,
+        conversation_id: str | None = None,
         client_harness: ClientHarness | None = None,
         api_key_id: str | None = None,
         attributed_user_id: str | None = None,
@@ -1300,6 +1306,7 @@ class ModelRouterService:
                 session,
                 router_id=router.id,
                 prefix_hashes=prefix_hashes,
+                conversation_id=conversation_id,
                 model_configs=model_configs,
             ),
             routing_strategy=router.routing_strategy,
@@ -1336,6 +1343,7 @@ class ModelRouterService:
         *,
         router_id: str,
         prefix_hashes: list[str] | None,
+        conversation_id: str | None,
         model_configs: dict[str, RouterModelExecutionConfig],
     ) -> tuple[ResolvedRoutingPrefixHit, ...]:
         """Entries matching the lookup hashes on either hash tier.
@@ -1344,18 +1352,31 @@ class ModelRouterService:
         warmth window: the runtime downgrades hits older than the warmth
         window to identity-only itself, using each hit's updated_at.
         """
-        if not prefix_hashes:
+        lookup_conditions = []
+        if prefix_hashes:
+            lookup_conditions.append(RoutingPrefixEntry.prefix_hash.in_(prefix_hashes))
+            lookup_conditions.append(
+                RoutingPrefixEntry.loose_prefix_hash.in_(prefix_hashes)
+            )
+        if conversation_id:
+            lookup_conditions.append(
+                RoutingPrefixEntry.conversation_id == conversation_id
+            )
+        if not lookup_conditions:
             return ()
         cutoff = datetime.now(tz=UTC) - ROUTING_CONVERSATION_LOOKBACK
         result = await session.execute(
-            select(RoutingPrefixEntry).where(
-                or_(
-                    RoutingPrefixEntry.prefix_hash.in_(prefix_hashes),
-                    RoutingPrefixEntry.loose_prefix_hash.in_(prefix_hashes),
-                ),
+            select(RoutingPrefixEntry)
+            .where(
+                or_(*lookup_conditions),
                 RoutingPrefixEntry.router_id == router_id,
                 RoutingPrefixEntry.updated_at > cutoff,
             )
+            .order_by(
+                RoutingPrefixEntry.updated_at.desc(),
+                RoutingPrefixEntry.message_depth.desc(),
+            )
+            .limit(ROUTING_PREFIX_HASHES_MAX_COUNT)
         )
         return tuple(
             ResolvedRoutingPrefixHit(

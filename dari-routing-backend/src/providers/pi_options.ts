@@ -160,6 +160,15 @@ export function buildOptions(
     // additionalModelRequestFields, not at the request root.
     payloadPatches.push((payload) => payloadWithBedrockOpenAIReasoning(payload, effectiveReasoning));
   }
+  if (
+    (requestedToolChoice !== undefined || parallelToolCalls !== undefined) &&
+    model.api !== "bedrock-converse-stream"
+  ) {
+    // Some clients send the default tool_choice even after omitting tools for
+    // a turn. OpenAI rejects every tool_choice value when the lowered payload
+    // has no tools, so enforce that provider invariant after all tool patches.
+    payloadPatches.push(payloadWithoutOrphanedToolChoice);
+  }
 
   if (payloadPatches.length > 0) {
     options.onPayload = (payload: unknown) => applyPayloadPatches(payload, payloadPatches);
@@ -303,6 +312,19 @@ function payloadWithToolChoice(
     ? openAiToolChoice(choice)
     : { type: "function", function: { name: toolWireName(choice.namespace, choice.name) } };
   return { ...payload, tool_choice: toolChoice };
+}
+
+function payloadWithoutOrphanedToolChoice(
+  payload: Record<string, unknown>,
+): Record<string, unknown> | undefined {
+  if (
+    !("tool_choice" in payload) ||
+    (Array.isArray(payload.tools) && payload.tools.length > 0)
+  ) {
+    return undefined;
+  }
+  const { tool_choice: _, ...withoutToolChoice } = payload;
+  return withoutToolChoice;
 }
 
 function bedrockToolChoice(choice: InteractionToolChoice): unknown {
