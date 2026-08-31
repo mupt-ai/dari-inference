@@ -67,6 +67,7 @@ export function toolSkillEvents(args: {
     : outputSkillObservations({
         request: args.request,
         output: args.output,
+        harnessConversationIdentity: args.harnessConversationIdentity,
         limit: MAX_TOOL_SKILL_EVENTS,
       }).filter(
         (skill) =>

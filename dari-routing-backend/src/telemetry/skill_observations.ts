@@ -6,6 +6,7 @@ import {
 } from "./skill_observations_chat";
 import { claudeSkillObservations } from "./skill_observations_claude";
 import { codexExplicitSkillObservations } from "./skill_observations_codex";
+import { codexAutomaticSkillObservations } from "./skill_observations_codex_reads";
 
 export type SkillEvidenceSource =
   | "skill_content_injection"
@@ -57,13 +58,25 @@ export function inputSkillObservations(args: {
 export function outputSkillObservations(args: {
   request: InteractionRequest;
   output: InteractionOutput;
+  harnessConversationIdentity?: HarnessConversationIdentity;
   limit: number;
 }): SkillObservation[] {
-  return args.request.sourceProtocol === "openai_chat"
-    ? piStyleAutomaticSkillObservations(
-        args.request,
-        args.output,
-        args.limit,
-      )
-    : [];
+  if (args.request.sourceProtocol === "openai_chat") {
+    return piStyleAutomaticSkillObservations(
+      args.request,
+      args.output,
+      args.limit,
+    );
+  }
+  if (
+    args.request.sourceProtocol === "openai_responses"
+    && args.harnessConversationIdentity?.kind === "codex_thread"
+  ) {
+    return codexAutomaticSkillObservations(
+      args.request,
+      args.output,
+      args.limit,
+    );
+  }
+  return [];
 }

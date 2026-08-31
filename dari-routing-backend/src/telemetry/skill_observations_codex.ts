@@ -3,13 +3,13 @@ import type {
   InteractionRequest,
 } from "../interaction/types";
 import type { SkillObservation } from "./skill_observations";
+import {
+  codexSkillCapabilityId,
+  normalizedCodexSkillName,
+} from "./codex_skill_identity";
 
-const MAX_CAPABILITY_ID_CHARS = 512;
-const MAX_SKILL_NAME_CHARS = 512;
 const MAX_SKILL_PATH_CHARS = 16 * 1024;
-const CAPABILITY_PREFIX = "codex:name:";
 const UNSAFE_DISPLAY_CHARACTERS = /[\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/u;
-const SKILL_NAME = /^[A-Za-z0-9][A-Za-z0-9_:-]*$/;
 const SKILL_MENTION = /\$([A-Za-z0-9][A-Za-z0-9_:-]*)/gu;
 
 export function codexExplicitSkillObservations(
@@ -66,7 +66,7 @@ function observation(name: string): SkillObservation {
   return {
     eventType: "skill_use",
     toolCallId: null,
-    capabilityId: `${CAPABILITY_PREFIX}${name}`,
+    capabilityId: codexSkillCapabilityId(name),
     observedName: name,
     evidenceSource: "skill_content_injection",
   };
@@ -93,25 +93,13 @@ function parseCodexSkillMessage(
     return undefined;
   }
 
-  const name = normalizedSkillName(text.slice(prefix.length, nameEnd));
+  const name = normalizedCodexSkillName(text.slice(prefix.length, nameEnd));
   const path = normalizedSkillPath(text.slice(pathStart, pathEnd));
   return name === undefined || path === undefined ? undefined : { name, path };
 }
 
 function skillInjectionKey(skill: { name: string; path: string }): string {
   return `${skill.name}\u0000${skill.path}`;
-}
-
-function normalizedSkillName(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
-  const normalized = value.normalize("NFC").trim();
-  return normalized.length > 0
-    && normalized.length <= MAX_SKILL_NAME_CHARS
-    && normalized.length <= MAX_CAPABILITY_ID_CHARS - CAPABILITY_PREFIX.length
-    && SKILL_NAME.test(normalized)
-    && !UNSAFE_DISPLAY_CHARACTERS.test(normalized)
-    ? normalized
-    : undefined;
 }
 
 function normalizedSkillPath(value: string): string | undefined {

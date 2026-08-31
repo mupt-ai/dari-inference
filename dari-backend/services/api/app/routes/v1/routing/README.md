@@ -425,6 +425,21 @@ evidence:
   unchanged. Repeated wrappers for the same name and path are deduplicated;
   two explicitly selected same-name skills at distinct paths remain two use
   rows while sharing the stable name-based capability identity.
+- Codex automatic skill-file loading is recorded separately from confirmed use
+  when a recognized Codex turn emits an `exec_command` read whose operand exactly
+  matches a `SKILL.md` file locator in the current developer/system skill
+  catalog. Direct and shell-wrapped `cat`, `sed`, `nl`, `head`, `tail`, `bat`,
+  `less`, `more`, and `awk` reads are recognized, along with equivalent
+  PowerShell reads for Windows catalogs. The row is stored as `skill_load` with
+  `skill_file_read` evidence and the correlated tool-call ID. The latest catalog
+  replaces stale historical catalogs, and short locators are expanded only from
+  the `### Skill roots` table in that same trusted block. Repeated reads of the
+  same catalog path in one response produce one load row while distinct
+  same-name installations remain separate observations. Each command remains
+  an ordinary tool-call event. This records the model-emitted read command; it
+  does not assert that a later client-side approval or filesystem execution
+  succeeded. Running a script under a skill directory without reading
+  `SKILL.md` is intentionally not labeled as a file read.
 - Claude Code direct `/skill` invocation is counted from its adjacent
   command and loaded-skill blocks. Plugin-qualified and discovered
   directory-scoped names (for example, `plugin:skill` and
@@ -461,11 +476,10 @@ evidence:
 
 Availability catalogs by themselves, declared tools, prompt-text mentions,
 skill-like tool names, failed activation attempts, historical full-context
-replay, and generic Responses or Messages clients are not counted. Codex
-automatic filesystem skill loading and print-mode direct Claude Code
-fork-context skill preload currently have no unambiguous provider-visible
-current-turn marker, so they remain excluded. Every skill row retains the
-mechanism that produced it: `skill_content_injection`,
+replay, and generic Responses or Messages clients are not counted. Print-mode
+direct Claude Code fork-context skill preload currently has no unambiguous
+provider-visible current-turn marker, so it remains excluded. Every skill row
+retains the mechanism that produced it: `skill_content_injection`,
 `skill_command_expansion`, or `skill_tool_activation` for confirmed uses, and
 `skill_file_read` for a catalog-matched read. Codex, Claude Code, and Pi do not
 currently supply a reliable skill version, so `skill_version` remains null.
