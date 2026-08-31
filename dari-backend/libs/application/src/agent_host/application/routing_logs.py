@@ -393,10 +393,6 @@ class RoutingRequestLogService:
                 ),
                 "next_reasoning_effort": entry.next_reasoning_effort,
                 "message_depth": entry.message_depth,
-                # Dual-write during the contract rollout. The deployed API no
-                # longer reads this column, so a later phase can stop writing
-                # it without making rollback unsafe.
-                "block_depth": entry.lease_depth,
                 "provider_block_depth": entry.provider_block_depth,
                 "prompt_anchor_depth": entry.prompt_anchor_depth,
                 "input_tokens": entry.input_tokens,
