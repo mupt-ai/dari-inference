@@ -40,6 +40,45 @@ test("masks backend resolve errors before returning them to clients", async () =
   );
 });
 
+test("surfaces expected personal subscription resolution errors", async () => {
+  configureInternalBackend();
+  globalThis.fetch = (async () =>
+    Response.json(
+      {
+        detail: {
+          code: "personal_subscription_unavailable",
+          message:
+            "Your Anthropic subscription is unavailable. Reconnect it at https://app.dari.dev/credentials.",
+        },
+      },
+      { status: 424 },
+    )) as unknown as typeof fetch;
+
+  await expect(
+    resolveRouter({ routerId: "rtr_1", organizationId: "org_1", userId: "usr_1" }),
+  ).rejects.toMatchObject({
+    status: 424,
+    code: "personal_subscription_unavailable",
+    message:
+      "Your Anthropic subscription is unavailable. Reconnect it at https://app.dari.dev/credentials.",
+  });
+});
+
+test("masks unrecognized failed-dependency details", async () => {
+  configureInternalBackend();
+  globalThis.fetch = (async () =>
+    Response.json(
+      { detail: { code: "database_error", message: "private database detail" } },
+      { status: 424 },
+    )) as unknown as typeof fetch;
+
+  await expect(resolveRouter({ routerId: "rtr_1", apiKey: "dak_1" })).rejects.toMatchObject({
+    status: 502,
+    code: "routing_key_resolution_failed",
+    message: "Router resolution failed.",
+  });
+});
+
 test("requires canonical router and explicit key attribution", async () => {
   configureInternalBackend();
   for (const body of [

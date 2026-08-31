@@ -9,6 +9,12 @@ class UserInputError(ValueError, ExpectedUserError):
     """Raised when application-level user input validation fails."""
 
 
+class PersonalSubscriptionUnavailableError(UserInputError):
+    """Raised when a router requires a personal subscription it cannot use."""
+
+    code = "personal_subscription_unavailable"
+
+
 class OrganizationNotFoundError(LookupError, ExpectedUserError):
     """Raised when an organization does not exist."""
 

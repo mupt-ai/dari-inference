@@ -97,24 +97,27 @@ type routerCustomConfig struct {
 }
 
 type routerCreateRequest struct {
-	Name                string              `json:"name"`
-	EnabledModels       []string            `json:"enabled_models"`
-	ProviderKeys        map[string]string   `json:"provider_keys,omitempty"`
-	ProviderKeySources  map[string]string   `json:"provider_key_sources,omitempty"`
-	EvalIDs             []string            `json:"eval_ids,omitempty"`
-	RoutingStrategy     string              `json:"routing_strategy,omitempty"`
-	CustomConfig        *routerCustomConfig `json:"custom_config,omitempty"`
-	ModelThinkingLevels map[string][]string `json:"model_thinking_levels,omitempty"`
-	FastModels          []string            `json:"fast_models,omitempty"`
+	Name                  string              `json:"name"`
+	EnabledModels         []string            `json:"enabled_models"`
+	ModelProviders        map[string]string   `json:"model_providers,omitempty"`
+	ProviderKeys          map[string]string   `json:"provider_keys,omitempty"`
+	ProviderCredentialIDs map[string]string   `json:"provider_credential_ids,omitempty"`
+	ProviderKeySources    map[string]string   `json:"provider_key_sources,omitempty"`
+	EvalIDs               []string            `json:"eval_ids,omitempty"`
+	RoutingStrategy       string              `json:"routing_strategy,omitempty"`
+	CustomConfig          *routerCustomConfig `json:"custom_config,omitempty"`
+	ModelThinkingLevels   map[string][]string `json:"model_thinking_levels,omitempty"`
+	FastModels            []string            `json:"fast_models,omitempty"`
 }
 
 type routerUpdateRequest struct {
-	Name               string            `json:"name"`
-	EnabledModels      []string          `json:"enabled_models"`
-	ProviderKeys       map[string]string `json:"provider_keys,omitempty"`
-	ProviderKeySources map[string]string `json:"provider_key_sources,omitempty"`
-	EvalIDs            *[]string         `json:"eval_ids,omitempty"`
-	RoutingStrategy    string            `json:"routing_strategy,omitempty"`
+	Name                  string            `json:"name"`
+	EnabledModels         []string          `json:"enabled_models"`
+	ProviderKeys          map[string]string `json:"provider_keys,omitempty"`
+	ProviderCredentialIDs map[string]string `json:"provider_credential_ids,omitempty"`
+	ProviderKeySources    map[string]string `json:"provider_key_sources,omitempty"`
+	EvalIDs               *[]string         `json:"eval_ids,omitempty"`
+	RoutingStrategy       string            `json:"routing_strategy,omitempty"`
 }
 
 type routerCurrent struct {
@@ -124,27 +127,30 @@ type routerCurrent struct {
 }
 
 type routerCreateManifest struct {
-	Name                string              `yaml:"name"`
-	EnabledModels       []string            `yaml:"enabled_models"`
-	ProviderKeys        map[string]string   `yaml:"provider_keys"`
-	ProviderKeyEnvs     map[string]string   `yaml:"provider_key_envs"`
-	ProviderKeySources  map[string]string   `yaml:"provider_key_sources"`
-	EvalIDs             []string            `yaml:"eval_ids"`
-	RoutingStrategy     string              `yaml:"routing_strategy"`
-	CustomConfig        *routerCustomConfig `yaml:"custom_config"`
-	ModelThinkingLevels map[string][]string `yaml:"model_thinking_levels"`
-	FastModels          []string            `yaml:"fast_models"`
+	Name                  string              `yaml:"name"`
+	EnabledModels         []string            `yaml:"enabled_models"`
+	ModelProviders        map[string]string   `yaml:"model_providers"`
+	ProviderKeys          map[string]string   `yaml:"provider_keys"`
+	ProviderKeyEnvs       map[string]string   `yaml:"provider_key_envs"`
+	ProviderCredentialIDs map[string]string   `yaml:"provider_credential_ids"`
+	ProviderKeySources    map[string]string   `yaml:"provider_key_sources"`
+	EvalIDs               []string            `yaml:"eval_ids"`
+	RoutingStrategy       string              `yaml:"routing_strategy"`
+	CustomConfig          *routerCustomConfig `yaml:"custom_config"`
+	ModelThinkingLevels   map[string][]string `yaml:"model_thinking_levels"`
+	FastModels            []string            `yaml:"fast_models"`
 }
 
 type routerConfigFlags struct {
-	models             []string
-	providerKeyPairs   []string
-	providerKeyEnvs    []string
-	managedKeyProvider []string
-	evalIDs            []string
-	clearEvals         bool
-	strategy           string
-	flagNames          []string
+	models              []string
+	providerKeyPairs    []string
+	providerKeyEnvs     []string
+	providerCredentials []string
+	managedKeyProvider  []string
+	evalIDs             []string
+	clearEvals          bool
+	strategy            string
+	flagNames           []string
 }
 
 func (rf *routerConfigFlags) register(cmd *cobra.Command) {
@@ -157,6 +163,7 @@ func (rf *routerConfigFlags) register(cmd *cobra.Command) {
 	cmd.Flags().StringSliceVar(&rf.models, name("model"), nil, "Enabled model ID (repeatable or comma-separated); run 'dari router models' for the catalog")
 	cmd.Flags().StringArrayVar(&rf.providerKeyPairs, name("provider-key"), nil, "Provider API key as provider=KEY, e.g. fireworks=sk-... (repeatable)")
 	cmd.Flags().StringArrayVar(&rf.providerKeyEnvs, name("provider-key-env"), nil, "Read a provider API key from the local environment as provider=ENV_VAR (repeatable)")
+	cmd.Flags().StringArrayVar(&rf.providerCredentials, name("provider-credential"), nil, "Use a saved provider credential as provider=CREDENTIAL_ID (repeatable)")
 	cmd.Flags().StringSliceVar(&rf.managedKeyProvider, name("managed-key"), nil, "Use the Dari-managed key for this provider (repeatable or comma-separated)")
 	cmd.Flags().StringSliceVar(&rf.evalIDs, name("eval"), nil, "Eval scorecard ID to import (repeatable or comma-separated); run 'dari eval list' for IDs")
 	cmd.Flags().StringVar(&rf.strategy, name("strategy"), "", "Routing strategy: slm; use a manifest for custom rules")
@@ -173,6 +180,7 @@ func (rf *routerConfigFlags) providerKeys(stderr io.Writer) (map[string]string, 
 		if err != nil {
 			return nil, err
 		}
+		provider = strings.ToLower(provider)
 		fmt.Fprintln(stderr, "Warning: passing provider keys on the command line can expose them via shell history and process arguments; prefer --provider-key-env.")
 		keys[provider] = value
 	}
@@ -181,6 +189,7 @@ func (rf *routerConfigFlags) providerKeys(stderr io.Writer) (map[string]string, 
 		if err != nil {
 			return nil, err
 		}
+		provider = strings.ToLower(provider)
 		value := os.Getenv(envName)
 		if strings.TrimSpace(value) == "" {
 			return nil, fmt.Errorf("--provider-key-env %s: environment variable %s is empty or unset", pair, envName)
@@ -196,9 +205,28 @@ func (rf *routerConfigFlags) providerKeySources() map[string]string {
 	}
 	sources := map[string]string{}
 	for _, provider := range rf.managedKeyProvider {
-		sources[strings.TrimSpace(provider)] = "managed"
+		sources[strings.ToLower(strings.TrimSpace(provider))] = "managed"
 	}
 	return sources
+}
+
+func (rf *routerConfigFlags) providerCredentialIDs() (map[string]string, error) {
+	if len(rf.providerCredentials) == 0 {
+		return nil, nil
+	}
+	ids := map[string]string{}
+	for _, pair := range rf.providerCredentials {
+		provider, credentialID, err := splitPair(pair, "--provider-credential", "provider=CREDENTIAL_ID")
+		if err != nil {
+			return nil, err
+		}
+		provider = strings.ToLower(provider)
+		if existing, exists := ids[provider]; exists && existing != credentialID {
+			return nil, fmt.Errorf("--provider-credential defines provider %s more than once", provider)
+		}
+		ids[provider] = credentialID
+	}
+	return ids, nil
 }
 
 func newRouterCreateCmd(gf *globalFlags) *cobra.Command {
@@ -240,7 +268,18 @@ func newRouterCreateCmd(gf *globalFlags) *cobra.Command {
 			if len(keys) > 0 {
 				body.ProviderKeys = keys
 			}
-			if sources := rf.providerKeySources(); sources != nil {
+			credentialIDs, err := rf.providerCredentialIDs()
+			if err != nil {
+				return err
+			}
+			if len(credentialIDs) > 0 {
+				body.ProviderCredentialIDs = credentialIDs
+			}
+			sources := rf.providerKeySources()
+			if err := validateProviderCredentialSelections(keys, credentialIDs, sources); err != nil {
+				return err
+			}
+			if sources != nil {
 				body.ProviderKeySources = sources
 			}
 			if len(rf.evalIDs) > 0 {
@@ -266,7 +305,13 @@ func newRouterCreateCmd(gf *globalFlags) *cobra.Command {
 }
 
 func createRouterFromManifest(cmd *cobra.Command, gf *globalFlags, path string) error {
-	body, err := loadRouterCreateRequestFromManifest(path)
+	manifest, resolvedPath, err := loadRouterManifest(path)
+	if err != nil {
+		return err
+	}
+	body, err := manifest.createRequest(resolvedPath, func() (map[string]string, error) {
+		return routerModelCatalogDefaults(cmd, gf)
+	})
 	if err != nil {
 		return err
 	}
@@ -310,7 +355,18 @@ func newRouterUpdateCmd(gf *globalFlags) *cobra.Command {
 			if len(keys) > 0 {
 				body.ProviderKeys = keys
 			}
-			if sources := rf.providerKeySources(); sources != nil {
+			credentialIDs, err := rf.providerCredentialIDs()
+			if err != nil {
+				return err
+			}
+			if len(credentialIDs) > 0 {
+				body.ProviderCredentialIDs = credentialIDs
+			}
+			sources := rf.providerKeySources()
+			if err := validateProviderCredentialSelections(keys, credentialIDs, sources); err != nil {
+				return err
+			}
+			if sources != nil {
 				body.ProviderKeySources = sources
 			}
 			switch {
@@ -338,6 +394,18 @@ func newRouterUpdateCmd(gf *globalFlags) *cobra.Command {
 	cmd.Flags().StringVar(&name, "name", "", "Rename the router")
 	cmd.Flags().BoolVar(&rf.clearEvals, "clear-evals", false, "Remove all imported eval scorecards")
 	return cmd
+}
+
+func validateProviderCredentialSelections(keys, credentialIDs, sources map[string]string) error {
+	for provider := range credentialIDs {
+		if strings.TrimSpace(keys[provider]) != "" {
+			return fmt.Errorf("provider %s cannot use both --provider-credential and an inline provider key", provider)
+		}
+		if sources[provider] == "managed" {
+			return fmt.Errorf("provider %s cannot use both --provider-credential and --managed-key", provider)
+		}
+	}
+	return nil
 }
 
 func newRouterDeleteCmd(gf *globalFlags) *cobra.Command {
@@ -430,14 +498,14 @@ func resolveRouterManifestPath(rawPath string) (string, error) {
 	return "", fmt.Errorf("router manifest directory %s must contain router.yml or router.yaml", path)
 }
 
-func loadRouterCreateRequestFromManifest(rawPath string) (routerCreateRequest, error) {
+func loadRouterManifest(rawPath string) (routerCreateManifest, string, error) {
 	path, err := resolveRouterManifestPath(rawPath)
 	if err != nil {
-		return routerCreateRequest{}, err
+		return routerCreateManifest{}, "", err
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return routerCreateRequest{}, fmt.Errorf("read router manifest %s: %w", path, err)
+		return routerCreateManifest{}, "", fmt.Errorf("read router manifest %s: %w", path, err)
 	}
 	var manifest routerCreateManifest
 	decoder := yaml.NewDecoder(bytes.NewReader(data))
@@ -445,12 +513,46 @@ func loadRouterCreateRequestFromManifest(rawPath string) (routerCreateRequest, e
 	// io.EOF means an empty manifest; let createRequest report the missing
 	// fields instead of surfacing a bare "EOF".
 	if err := decoder.Decode(&manifest); err != nil && !errors.Is(err, io.EOF) {
-		return routerCreateRequest{}, fmt.Errorf("parse router manifest %s: %w", path, err)
+		return routerCreateManifest{}, "", fmt.Errorf("parse router manifest %s: %w", path, err)
 	}
-	return manifest.createRequest(path)
+	return manifest, path, nil
 }
 
-func (manifest routerCreateManifest) createRequest(path string) (routerCreateRequest, error) {
+// routerModelCatalogDefaults fetches each catalog model's default execution
+// provider so manifests without model_providers validate against the same
+// bindings the control plane will apply.
+func routerModelCatalogDefaults(cmd *cobra.Command, gf *globalFlags) (map[string]string, error) {
+	var resp struct {
+		Groups []struct {
+			Models []struct {
+				ID              string `json:"id"`
+				Provider        string `json:"provider"`
+				DefaultProvider string `json:"default_provider"`
+			} `json:"models"`
+		} `json:"groups"`
+	}
+	if err := orgKeyRequest(cmd, gf, http.MethodGet, "/v1/organizations/current/routers/model-catalog", nil, &resp); err != nil {
+		return nil, err
+	}
+	defaults := map[string]string{}
+	for _, group := range resp.Groups {
+		for _, model := range group.Models {
+			provider := strings.ToLower(strings.TrimSpace(model.DefaultProvider))
+			if provider == "" {
+				provider = strings.ToLower(strings.TrimSpace(model.Provider))
+			}
+			if model.ID == "" || provider == "" {
+				continue
+			}
+			if _, exists := defaults[model.ID]; !exists || model.DefaultProvider != "" {
+				defaults[model.ID] = provider
+			}
+		}
+	}
+	return defaults, nil
+}
+
+func (manifest routerCreateManifest) createRequest(path string, resolveCatalogDefaults func() (map[string]string, error)) (routerCreateRequest, error) {
 	name := strings.TrimSpace(manifest.Name)
 	if name == "" {
 		return routerCreateRequest{}, fmt.Errorf("%s: name is required", path)
@@ -462,6 +564,10 @@ func (manifest routerCreateManifest) createRequest(path string) (routerCreateReq
 	if len(models) == 0 {
 		return routerCreateRequest{}, fmt.Errorf("%s: enabled_models must contain at least one model", path)
 	}
+	modelProviders, err := cleanModelProviders(path, manifest.ModelProviders, models)
+	if err != nil {
+		return routerCreateRequest{}, err
+	}
 	providerKeys, err := manifestProviderKeys(path, manifest.ProviderKeys, manifest.ProviderKeyEnvs)
 	if err != nil {
 		return routerCreateRequest{}, err
@@ -470,7 +576,25 @@ func (manifest routerCreateManifest) createRequest(path string) (routerCreateReq
 	if err != nil {
 		return routerCreateRequest{}, err
 	}
-	if err := validateManifestProviderKeys(path, providerKeySources, providerKeys, models); err != nil {
+	providerCredentialIDs, err := cleanProviderCredentialIDs(path, manifest.ProviderCredentialIDs, providerKeys, providerKeySources)
+	if err != nil {
+		return routerCreateRequest{}, err
+	}
+	validationKeys := make(map[string]string, len(providerKeys)+len(providerCredentialIDs))
+	validationSources := make(map[string]string, len(providerKeySources)+len(providerCredentialIDs))
+	for provider, source := range providerKeySources {
+		validationSources[provider] = source
+	}
+	for provider, value := range providerKeys {
+		validationKeys[provider] = value
+	}
+	for provider := range providerCredentialIDs {
+		validationKeys[provider] = "saved-credential"
+		if validationSources[provider] == "" {
+			validationSources[provider] = "user"
+		}
+	}
+	if err := validateManifestProviderKeys(path, validationSources, validationKeys, models, modelProviders, resolveCatalogDefaults); err != nil {
 		return routerCreateRequest{}, err
 	}
 	modelThinkingLevels, err := normalizeManifestModelThinkingLevels(
@@ -507,11 +631,15 @@ func (manifest routerCreateManifest) createRequest(path string) (routerCreateReq
 		return routerCreateRequest{}, err
 	}
 	body := routerCreateRequest{
-		Name:          name,
-		EnabledModels: models,
+		Name:           name,
+		EnabledModels:  models,
+		ModelProviders: modelProviders,
 	}
 	if len(providerKeys) > 0 {
 		body.ProviderKeys = providerKeys
+	}
+	if len(providerCredentialIDs) > 0 {
+		body.ProviderCredentialIDs = providerCredentialIDs
 	}
 	if len(providerKeySources) > 0 {
 		body.ProviderKeySources = providerKeySources
@@ -526,6 +654,28 @@ func (manifest routerCreateManifest) createRequest(path string) (routerCreateReq
 	body.ModelThinkingLevels = modelThinkingLevels
 	body.FastModels = fastModels
 	return body, nil
+}
+
+func cleanProviderCredentialIDs(path string, rawIDs, providerKeys, sources map[string]string) (map[string]string, error) {
+	ids := map[string]string{}
+	for rawProvider, rawID := range rawIDs {
+		provider := strings.ToLower(strings.TrimSpace(rawProvider))
+		credentialID := strings.TrimSpace(rawID)
+		if provider == "" || credentialID == "" {
+			return nil, fmt.Errorf("%s: provider_credential_ids entries must be provider: credential_id", path)
+		}
+		if _, exists := ids[provider]; exists {
+			return nil, fmt.Errorf("%s: provider_credential_ids defines provider %s more than once", path, provider)
+		}
+		if strings.TrimSpace(providerKeys[provider]) != "" {
+			return nil, fmt.Errorf("%s: provider %s cannot use both provider_credential_ids and inline provider keys", path, provider)
+		}
+		if sources[provider] == "managed" {
+			return nil, fmt.Errorf("%s: provider_credential_ids can only include providers marked as user; %s is managed", path, provider)
+		}
+		ids[provider] = credentialID
+	}
+	return ids, nil
 }
 
 func cleanRequiredStrings(values []string, path, field string) ([]string, error) {
@@ -593,10 +743,68 @@ func cleanProviderKeySources(path string, rawSources map[string]string) (map[str
 	return sources, nil
 }
 
-func validateManifestProviderKeys(path string, sources, keys map[string]string, models []string) error {
-	providers, err := providersForRouterModels(path, models)
+func cleanModelProviders(path string, raw map[string]string, models []string) (map[string]string, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	enabled := map[string]bool{}
+	for _, model := range models {
+		enabled[model] = true
+	}
+	cleaned := map[string]string{}
+	for rawModel, rawProvider := range raw {
+		model := strings.TrimSpace(rawModel)
+		provider := strings.ToLower(strings.TrimSpace(rawProvider))
+		if !enabled[model] {
+			return nil, fmt.Errorf("%s: model_providers.%s is not in enabled_models", path, model)
+		}
+		if provider == "" {
+			return nil, fmt.Errorf("%s: model_providers.%s must be non-empty", path, model)
+		}
+		if _, exists := cleaned[model]; exists {
+			return nil, fmt.Errorf("%s: model_providers defines model %s more than once", path, model)
+		}
+		cleaned[model] = provider
+	}
+	if len(cleaned) != len(enabled) {
+		return nil, fmt.Errorf("%s: model_providers must contain every enabled_models entry", path)
+	}
+	return cleaned, nil
+}
+
+// validateManifestProviderKeys validates provider key declarations against the
+// providers the enabled models resolve to. Without explicit model_providers it
+// first assumes each model's namespace serves it; only when that fails does it
+// consult the catalog defaults (a network call on the create path), because
+// owner-namespace models (deepseek-ai/…) do not name their serving provider.
+func validateManifestProviderKeys(path string, sources, keys map[string]string, models []string, modelProviders map[string]string, resolveCatalogDefaults func() (map[string]string, error)) error {
+	err := validateManifestProviderKeysWith(path, sources, keys, models, modelProviders, nil)
+	if err == nil || len(modelProviders) > 0 || resolveCatalogDefaults == nil {
+		return err
+	}
+	catalogDefaults, fetchErr := resolveCatalogDefaults()
+	if fetchErr != nil {
+		return errors.Join(err, fmt.Errorf("resolving default providers from the model catalog also failed (declare model_providers in %s): %w", path, fetchErr))
+	}
+	if len(catalogDefaults) == 0 {
+		return err
+	}
+	return validateManifestProviderKeysWith(path, sources, keys, models, modelProviders, catalogDefaults)
+}
+
+func validateManifestProviderKeysWith(path string, sources, keys map[string]string, models []string, modelProviders map[string]string, catalogDefaults map[string]string) error {
+	// Always resolves, even when model_providers overrides the result below:
+	// it also rejects enabled_models entries without a provider-prefixed shape.
+	providers, err := providersForRouterModels(path, models, catalogDefaults)
 	if err != nil {
 		return err
+	}
+	if len(modelProviders) > 0 {
+		// cleanModelProviders guarantees a non-empty provider per enabled model.
+		providers = make([]string, 0, len(models))
+		for _, model := range models {
+			providers = append(providers, modelProviders[model])
+		}
 	}
 	expected := map[string]bool{}
 	for _, provider := range providers {
@@ -639,26 +847,36 @@ func validateManifestProviderKeys(path string, sources, keys map[string]string, 
 	return nil
 }
 
-// Manifest validation is intentionally offline. Built-in router providers need
+// Structural manifest validation stays offline; only default-provider
+// resolution may consult the model catalog. Built-in router providers need
 // manifest-managed key selection, while org custom model providers resolve their
 // credentials from the model catalog and may omit manifest provider key fields.
 func manifestProviderUsesManifestCredentials(provider string) bool {
 	switch provider {
-	case "anthropic", "baseten", "fireworks", "openai":
+	case "anthropic", "baseten", "fireworks", "openai", "openrouter", "xai":
 		return true
 	default:
 		return false
 	}
 }
 
-func providersForRouterModels(path string, models []string) ([]string, error) {
+// providersForRouterModels resolves each model's execution provider when the
+// manifest declares no model_providers. Catalog defaults win because canonical
+// model ids carry the owner's namespace (deepseek-ai/…), which is not
+// necessarily the serving provider; the namespace covers models the catalog
+// does not know (org custom models).
+func providersForRouterModels(path string, models []string, catalogDefaults map[string]string) ([]string, error) {
 	seen := map[string]bool{}
 	providers := []string{}
 	for _, model := range models {
-		provider, _, ok := strings.Cut(model, "/")
-		provider = strings.ToLower(provider)
-		if !ok || provider == "" {
+		namespace, _, ok := strings.Cut(model, "/")
+		namespace = strings.ToLower(namespace)
+		if !ok || namespace == "" {
 			return nil, fmt.Errorf("%s: enabled_models entry %s must be a provider-prefixed model ID like openai/gpt-5.5", path, model)
+		}
+		provider := namespace
+		if fromCatalog := catalogDefaults[model]; fromCatalog != "" {
+			provider = fromCatalog
 		}
 		if seen[provider] {
 			continue

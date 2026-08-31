@@ -24,6 +24,7 @@ export async function handleChatCompletions(
       payload: chatCompletionsToInteraction({ ...payload, source_protocol: "openai_chat" }),
       responseBody: chatCompletionResponse,
       streamBody: chatCompletionsSseStream,
+      errorResponse,
       selectorBackends,
       harnessConversationIdentity: chatCompletionsConversationIdentity(
         request.headers,

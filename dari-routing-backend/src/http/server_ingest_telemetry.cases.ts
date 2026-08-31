@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
 
 import {
+  chatPrefixEvidence,
   DEFAULT_SELECTOR_MODEL,
+  interactionMessageText,
   postChat,
   postResponses,
   routerBase,
@@ -11,7 +13,6 @@ import {
 } from "./server_test_fixture";
 
 test("zdr reports carry content for the ingest boundary to scrub", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const turn2 = {
     model: "dari/routing",
     messages: [
@@ -20,8 +21,7 @@ test("zdr reports carry content for the ingest boundary to scrub", async () => {
       { role: "user", content: "next" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn2);
-  const fps = optionsFingerprints(turn2);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn2);
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
@@ -35,7 +35,6 @@ test("zdr reports carry content for the ingest boundary to scrub", async () => {
           model: "openai/gpt-4.1-mini",
           reasoning_bucket: "off",
           message_depth: 2,
-          block_depth: 1,
           prompt_tokens: 2000,
           input_tokens: 0,
           cache_read_tokens: 1500,
@@ -108,9 +107,7 @@ test("zdr reports carry content for the ingest boundary to scrub", async () => {
   expect(ingest.has_tools).toBe(false);
   expect(ingest.request_kind).toBe("user_message");
   expect(ingest.prefix_entry).not.toBeNull();
-  const selectorPayload = JSON.parse(
-    String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content),
-  );
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.previous_decision).toEqual({
     model: "openai/gpt-4.1-mini",
     thinking_level: "off",
@@ -192,7 +189,6 @@ test("post-selector provider throws are still reported", async () => {
 });
 
 test("switch-back touches the selected model's own hit and logs selector-visible evals", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const turn = {
     model: "dari/routing",
     messages: [
@@ -203,14 +199,12 @@ test("switch-back touches the selected model's own hit and logs selector-visible
       { role: "user", content: "next" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn);
-  const fps = optionsFingerprints(turn);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn);
   const hit = (hash: string, model: string, depth: number) => ({
     hash,
     conversation_id: "c-sb",
     model,
     message_depth: depth,
-    block_depth: depth - 1,
     prompt_tokens: 1000 * depth,
     input_tokens: 0,
     cache_read_tokens: 0,
@@ -310,7 +304,6 @@ test("reasoning replies keep the conversation sticky across turns", async () => 
           conversation_id: conversationId,
           model: "openai/gpt-4.1-mini",
           message_depth: prefixEntry.message_depth,
-          block_depth: prefixEntry.block_depth,
           prompt_tokens: 2000,
           input_tokens: 0,
           cache_read_tokens: 1500,
@@ -345,7 +338,6 @@ test("reasoning replies keep the conversation sticky across turns", async () => 
 // reuse the conversation id and previous decision while every candidate is
 // estimated cold and no freshness touch is issued.
 test("stale prefix hits reuse the conversation without claiming warmth", async () => {
-  const { optionsFingerprints, prefixChain } = await import("@mupt-ai/dari-router/policy-engine");
   const turn2 = {
     model: "dari/routing",
     messages: [
@@ -354,8 +346,7 @@ test("stale prefix hits reuse the conversation without claiming warmth", async (
       { role: "user", content: "back after a pause" },
     ],
   };
-  const chain = prefixChain("rtr_managed", turn2);
-  const fps = optionsFingerprints(turn2);
+  const { chain, fingerprints: fps } = chatPrefixEvidence(turn2);
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
@@ -387,7 +378,7 @@ test("stale prefix hits reuse the conversation without claiming warmth", async (
   expect(response.status).toBe(200);
   expect(response.headers.get("x-dari-conversation-id")).toBe("c-stale");
 
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   expect(selectorPayload.previous_decision).toEqual({
     model: "openai/gpt-4.1-mini",
     thinking_level: "off",
@@ -406,7 +397,6 @@ test("stale prefix hits reuse the conversation without claiming warmth", async (
 // An echo-mutating client misses every strict hash; the loose tier still
 // names the conversation, and warmth correctly stays cold.
 test("loose-tier hits reuse the conversation when strict chains miss", async () => {
-  const { optionsFingerprints } = await import("@mupt-ai/dari-router/policy-engine");
   const { chatCompletionsToInteraction } = await import("../protocol/input/chat_completions");
   const { interactionLooseChain } = await import("../context/interaction_fingerprint");
   const turn2 = {
@@ -421,7 +411,7 @@ test("loose-tier hits reuse the conversation when strict chains miss", async () 
     "rtr_managed",
     chatCompletionsToInteraction(turn2 as never),
   );
-  const fps = optionsFingerprints(turn2);
+  const { fingerprints: fps } = chatPrefixEvidence(turn2);
   turn2.messages.push(...Array.from({ length: 9 }, () => ({ role: "assistant", content: "pad" })));
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
@@ -453,7 +443,7 @@ test("loose-tier hits reuse the conversation when strict chains miss", async () 
   expect(response.status).toBe(200);
   expect(response.headers.get("x-dari-conversation-id")).toBe("c-loose");
 
-  const selectorPayload = JSON.parse(String((testState.selectorRequests[0].messages as Array<Record<string, unknown>>)[1].content));
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
   for (const estimate of selectorPayload.cost_estimates as Array<Record<string, unknown>>) {
     expect(estimate.warm_tokens).toBe(0);
   }

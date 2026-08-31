@@ -92,6 +92,30 @@ export type RoutingActivitySeries = {
   series: RoutingActivitySeriesPoint[];
 };
 
+export type RoutingActivityRouterSeriesPoint = {
+  bucket_start: string;
+  messages_sent: number;
+};
+
+export type RoutingActivityRouterSummary = {
+  router_id: string;
+  messages_sent: number;
+  completed_requests: number;
+  provider_error_requests: number;
+  selector_error_requests: number;
+  aborted_requests: number;
+  provider_spend_usd: string | null;
+  savings_vs_most_expensive_usd: string | null;
+  series: RoutingActivityRouterSeriesPoint[];
+};
+
+export type RoutingActivityRouters = {
+  from_at: string;
+  to_at: string;
+  bucket_seconds: number;
+  routers: RoutingActivityRouterSummary[];
+};
+
 export type RoutingActivityFilterOptions = {
   routers: Array<{ id: string; name: string }>;
   api_keys: Array<{
@@ -199,6 +223,20 @@ export function getRoutingActivitySeries(
   params.set("source_scope", activitySourceScopeParam(filters.sourceProtocols));
   return apiFetch<RoutingActivitySeries>(
     `/v1/organizations/${organizationId}/routing/activity/series?${params}`,
+    { signal },
+  );
+}
+
+export function getRoutingActivityRouters(
+  organizationId: string,
+  filters: RoutingActivitySeriesFilters,
+  signal?: AbortSignal,
+): Promise<RoutingActivityRouters> {
+  const params = routingActivityParams(filters);
+  params.set("bucket_seconds", String(filters.bucketSeconds));
+  params.set("source_scope", activitySourceScopeParam(filters.sourceProtocols));
+  return apiFetch<RoutingActivityRouters>(
+    `/v1/organizations/${organizationId}/routing/activity/routers?${params}`,
     { signal },
   );
 }

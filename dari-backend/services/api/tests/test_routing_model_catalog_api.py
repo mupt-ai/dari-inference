@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from agent_host.application.routing_model_catalog import provider_for_model
 from tests.helpers import build_test_client, install_test_supabase_user
 
 
@@ -65,6 +66,7 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
         model["id"]: model
         for group in catalog.json()["groups"]
         for model in group["models"]
+        if model["provider"] == provider_for_model(model["id"])
     }
     model_ids = set(catalog_models)
     assert {
@@ -74,7 +76,9 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
         "anthropic/claude-fable-5",
         "anthropic/claude-sonnet-5",
         "anthropic/claude-opus-5",
-        "meta/muse-spark-1.1",
+        "meta/muse-spark-1.2",
+        "zai-org/GLM-5.3",
+        "zai-org/GLM-5.3-Flash",
     } <= model_ids
     assert {
         "openai/gpt-5.5-pro",
@@ -85,20 +89,24 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
         "fireworks/nvidia/Nemotron-120B-A12B",
     }.isdisjoint(model_ids)
     assert all(model["context_window"] is not None for model in catalog_models.values())
-    assert catalog_models["openai/gpt-5.5"]["default_thinking_level"] == "medium"
+    assert catalog_models["openai/gpt-5.6-sol"]["default_thinking_level"] == "medium"
     assert (
         catalog_models["anthropic/claude-fable-5"]["default_thinking_level"] == "high"
     )
-    assert (
-        catalog_models["fireworks/zai-org/GLM-5.2"]["default_thinking_level"] == "max"
-    )
-    assert catalog_models["meta/muse-spark-1.1"] == {
-        "id": "meta/muse-spark-1.1",
+    assert catalog_models["zai-org/GLM-5.2"]["default_thinking_level"] == "max"
+    assert catalog_models["zai-org/GLM-5.2"]["default_provider"] == "fireworks"
+    assert catalog_models["zai-org/GLM-5.3"]["default_provider"] == "fireworks"
+    assert catalog_models["zai-org/GLM-5.3"]["supports_managed_key"] is True
+    assert catalog_models["zai-org/GLM-5.3-Flash"]["default_provider"] == "fireworks"
+    assert catalog_models["zai-org/GLM-5.3-Flash"]["supports_managed_key"] is True
+    assert catalog_models["meta/muse-spark-1.2"] == {
+        "id": "meta/muse-spark-1.2",
         "provider": "meta",
+        "default_provider": "meta",
         "provider_label": "Meta",
-        "display_name": "Muse Spark 1.1",
+        "display_name": "Muse Spark 1.2",
         "deprecated": False,
-        "native_model_id": "muse-spark-1.1",
+        "native_model_id": "muse-spark-1.2",
         "base_url": "https://api.meta.ai/v1",
         "credential_id": None,
         "api": "openai-completions",
@@ -113,11 +121,11 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
         ],
         "default_thinking_level": "medium",
         "average_output_tokens": {
-            "minimal": 1024,
-            "low": 1024,
-            "medium": 1024,
-            "high": 1024,
-            "xhigh": 1024,
+            "minimal": 193,
+            "low": 300,
+            "medium": 400,
+            "high": 578,
+            "xhigh": 771,
         },
         "supports_fast_mode": False,
         "supports_managed_key": True,
@@ -132,11 +140,11 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
     }
     assert catalog_models["openai/gpt-5.6-sol"]["average_output_tokens"] == {
         "off": 99,
-        "low": 236,
-        "medium": 236,
-        "high": 260,
-        "xhigh": 400,
-        "max": 260,
+        "low": 230,
+        "medium": 340,
+        "high": 480,
+        "xhigh": 700,
+        "max": 840,
     }
     assert catalog_models["openai/gpt-5.6-terra"]["supports_fast_mode"] is True
     assert catalog_models["openai/gpt-5.6-terra"]["fast_mode_cost"] == {
@@ -173,11 +181,11 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
     assert terra["default_thinking_level"] == "medium"
     assert terra["average_output_tokens"] == {
         "off": 99,
-        "low": 236,
-        "medium": 236,
-        "high": 260,
-        "xhigh": 260,
-        "max": 260,
+        "low": 240,
+        "medium": 380,
+        "high": 560,
+        "xhigh": 800,
+        "max": 950,
     }
     assert terra["fast_mode"] is True
     assert terra["fast_mode_cost"] == {

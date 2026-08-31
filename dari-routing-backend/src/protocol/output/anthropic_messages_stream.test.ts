@@ -66,6 +66,31 @@ test("streams Anthropic thinking signatures, text, tools, and terminal usage", a
   });
 });
 
+test("streams scrubbed provider error details", async () => {
+  const message = {
+    stopReason: "error",
+    errorMessage: "503 provider overloaded",
+    content: [],
+  };
+  const stream = anthropicMessagesSseStream({
+    id: "request_error",
+    model: "anthropic/claude-sonnet-4-6",
+    routing: {
+      selectedModel: "anthropic/claude-sonnet-4-6",
+      reasoningEffort: "high",
+      reason: "selected",
+    },
+    source: CLAUDE,
+    request: REQUEST,
+    events: asyncEvents([{ type: "error", error: message }]),
+  });
+
+  const events = parseSse(await new Response(stream).text());
+  expect(events.find((event) => event.event === "error")?.data).toMatchObject({
+    error: { type: "api_error", message: "503 provider overloaded" },
+  });
+});
+
 test("streams a portable signature instead of an empty fallback envelope", async () => {
   const terminal = piMessage([{ type: "thinking", thinking: "Portable thought." }]);
   const stream = anthropicMessagesSseStream({

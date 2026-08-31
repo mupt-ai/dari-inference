@@ -59,8 +59,11 @@ image = (
         }
     )
     .add_local_file(str(TRAINING_DIR / "router_grpo.py"), "/root/router_grpo.py")
-    .add_local_file(str(TRAINING_DIR / "router_model.py"), "/root/router_model.py")
+    .add_local_file(str(TRAINING_DIR / "model_family.py"), "/root/model_family.py")
+    .add_local_file(str(TRAINING_DIR / "qwen.py"), "/root/qwen.py")
+    .add_local_file(str(TRAINING_DIR / "meta.py"), "/root/meta.py")
     .add_local_file(str(TRAINING_DIR / "policy_requests.py"), "/root/policy_requests.py")
+    .add_local_file(str(TRAINING_DIR / "training_loop.py"), "/root/training_loop.py")
     .add_local_file(str(TRAINING_DIR / "policy_runtime.py"), "/root/policy_runtime.py")
 )
 

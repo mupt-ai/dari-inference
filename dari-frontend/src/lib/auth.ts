@@ -139,6 +139,11 @@ export async function acceptOrganizationInvitation(
 export type OrganizationCredential = {
   id: string;
   name: string;
+  label: string | null;
+  provider: string | null;
+  auth_scheme: "api_key" | "aws_sigv4" | "oauth" | null;
+  safe_metadata: Record<string, string>;
+  payload_version: number;
   credential_kind: "secret" | "oauth";
   credential_scope: "organization" | "user";
   owner_user_id: string | null;
@@ -166,6 +171,22 @@ export type UpsertedOrganizationCredential = OrganizationCredential & {
   created: boolean;
 };
 
+export type ProviderCredentialAuth =
+  | { type: "api_key"; api_key: string }
+  | AwsSigV4ProviderAuth;
+
+export type CreateProviderCredentialInput = {
+  label: string;
+  provider: string;
+  auth: ProviderCredentialAuth;
+};
+
+export type UpdateProviderCredentialInput = {
+  label: string;
+  auth?: ProviderCredentialAuth;
+  region?: string;
+};
+
 type OrganizationApiKeyKind = "manual" | "managed_cli";
 export type OrganizationApiKeyType = "management" | "routing";
 export type CreatableOrganizationApiKeyType = OrganizationApiKeyType;
@@ -189,6 +210,19 @@ export type OrganizationApiKey = {
 export type IssuedOrganizationApiKey = OrganizationApiKey & { api_key: string };
 
 export type ProviderKeySource = "user" | "managed";
+
+export type AwsSigV4ProviderAuth = {
+  type: "aws_sigv4";
+  access_key_id: string;
+  secret_access_key: string;
+  session_token?: string;
+  region: string;
+};
+
+export type ProviderAuthSummary = {
+  type: "aws_sigv4";
+  region: string;
+};
 // What served a request. A router is configured with a user or managed key,
 // but a personal Codex/Claude Code plan can serve the call instead, and that
 // traffic is not billed per token.
@@ -204,6 +238,7 @@ type RouterModelCost = {
 export type RouterModel = {
   id: string;
   provider: string;
+  default_provider?: string | null;
   provider_label?: string | null;
   display_name: string;
   cost: RouterModelCost;
@@ -259,9 +294,11 @@ export type Router = {
   name: string;
   is_default: boolean;
   enabled_models: string[];
+  model_providers: Record<string, string>;
   providers: string[];
   provider_key_sources: Record<string, ProviderKeySource>;
   provider_credential_ids: Record<string, string>;
+  provider_auth?: Record<string, ProviderAuthSummary>;
   zdr: boolean;
   speculative_routing: boolean;
   primary_retries: number;
@@ -270,6 +307,8 @@ export type Router = {
   personal_oauth_enabled: boolean;
   personal_oauth_fallback_enabled: boolean;
   eval_score_imputation: boolean;
+  image_capability_filtering: boolean;
+  lease_context_enabled: boolean;
   evals: RouterEvalSummary[];
   routing_strategy: RoutingStrategy;
   custom_config: RouterCustomConfig | null;
@@ -290,6 +329,7 @@ export type RouterTemplate = {
   name: string;
   description: string | null;
   enabled_models: string[];
+  model_providers: Record<string, string>;
   provider_key_sources: Record<string, ProviderKeySource>;
   eval_ids: string[];
   routing_strategy: RoutingStrategy;
@@ -432,6 +472,22 @@ export type Eval = EvalSummary & {
   scores: EvalScore[];
 };
 
+export type EvalImputationCard = {
+  id: string;
+  min_score: number;
+  max_score: number;
+  scores: Array<{
+    model_id: string;
+    score: number;
+    thinking_level: ReasoningEffort | null;
+  }>;
+};
+
+export type EvalScorePreviewInputs = {
+  evals: Eval[];
+  imputation_reference_evals: EvalImputationCard[];
+};
+
 type CredentialsResponse = {
   credentials: OrganizationCredential[];
 };
@@ -463,6 +519,37 @@ export async function upsertCredential(
   return apiFetch<UpsertedOrganizationCredential>(
     `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}`,
     { method: "PUT", body: { value } }
+  );
+}
+
+export async function createProviderCredential(
+  organizationId: string,
+  payload: CreateProviderCredentialInput
+): Promise<OrganizationCredential> {
+  return apiFetch<OrganizationCredential>(
+    `/v1/organizations/${organizationId}/credentials/provider-credentials`,
+    { method: "POST", body: payload }
+  );
+}
+
+export async function updateProviderCredential(
+  organizationId: string,
+  credentialId: string,
+  payload: UpdateProviderCredentialInput
+): Promise<OrganizationCredential> {
+  return apiFetch<OrganizationCredential>(
+    `/v1/organizations/${organizationId}/credentials/provider-credentials/${encodeURIComponent(credentialId)}`,
+    { method: "PUT", body: payload }
+  );
+}
+
+export async function deleteProviderCredential(
+  organizationId: string,
+  credentialId: string
+): Promise<OrganizationCredential> {
+  return apiFetch<OrganizationCredential>(
+    `/v1/organizations/${organizationId}/credentials/provider-credentials/${encodeURIComponent(credentialId)}`,
+    { method: "DELETE" }
   );
 }
 
@@ -647,8 +734,10 @@ export async function deleteCustomRouterModel(
 export type CreateRouterInput = {
   name: string;
   enabled_models: string[];
-  provider_keys: Record<string, string>;
+  model_providers?: Record<string, string>;
+  provider_keys?: Record<string, string>;
   provider_credential_ids?: Record<string, string>;
+  provider_auth?: Record<string, AwsSigV4ProviderAuth>;
   provider_key_sources?: Record<string, ProviderKeySource>;
   eval_ids?: string[];
   routing_strategy?: RoutingStrategy;
@@ -664,6 +753,7 @@ export type CreateRouterInput = {
   model_fallback_enabled?: boolean;
   fallback_requires_different_provider?: boolean;
   eval_score_imputation?: boolean;
+  image_capability_filtering?: boolean;
   personal_oauth_enabled?: boolean;
   personal_oauth_fallback_enabled?: boolean;
 };
@@ -684,8 +774,10 @@ export async function updateRouter(
   payload: {
     name: string;
     enabled_models: string[];
-    provider_keys: Record<string, string>;
+    model_providers?: Record<string, string>;
+    provider_keys?: Record<string, string>;
     provider_credential_ids?: Record<string, string>;
+    provider_auth?: Record<string, AwsSigV4ProviderAuth>;
     provider_key_sources?: Record<string, ProviderKeySource>;
     eval_ids?: string[];
     routing_strategy?: RoutingStrategy;
@@ -703,6 +795,7 @@ export async function updateRouter(
     personal_oauth_enabled?: boolean;
     personal_oauth_fallback_enabled?: boolean;
     eval_score_imputation?: boolean;
+    image_capability_filtering?: boolean;
   }
 ): Promise<Router> {
   return apiFetch<Router>(`/v1/organizations/${organizationId}/routers/${routerId}`, {
@@ -747,6 +840,16 @@ export async function getEval(
 ): Promise<Eval> {
   return apiFetch<Eval>(
     `/v1/organizations/${organizationId}/evals/${evalId}`
+  );
+}
+
+export async function getEvalScorePreviewInputs(
+  organizationId: string,
+  modelIds: string[],
+): Promise<EvalScorePreviewInputs> {
+  return apiFetch<EvalScorePreviewInputs>(
+    `/v1/organizations/${organizationId}/evals/score-preview-inputs`,
+    { method: "POST", body: { model_ids: modelIds } },
   );
 }
 

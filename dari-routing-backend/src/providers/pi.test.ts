@@ -37,6 +37,61 @@ test("Pi compatibility entrypoint exposes the runtime adapter surface", () => {
   expect(typeof getCompatSupportedThinkingLevels).toBe("function");
 });
 
+test("builds request-scoped AWS environment values for Bedrock SigV4", () => {
+  const options = buildOptions(
+    chatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [{ role: "user", content: "Sign this request." }],
+    }),
+    {
+      type: "aws_sigv4",
+      access_key_id: "AKIAEXAMPLE",
+      secret_access_key: "secret-example",
+      session_token: "session-example",
+      region: "eu-west-1",
+    },
+    "openai/gpt-5.6-sol",
+    {
+      ...modelFixtures["openai/gpt-5.6-sol"],
+      provider: "amazon-bedrock",
+      api: "bedrock-converse-stream",
+    },
+    piFixture,
+  );
+
+  expect(options.apiKey).toBeUndefined();
+  expect(options.env).toEqual({
+    AWS_ACCESS_KEY_ID: "AKIAEXAMPLE",
+    AWS_SECRET_ACCESS_KEY: "secret-example",
+    AWS_SESSION_TOKEN: "session-example",
+    AWS_REGION: "eu-west-1",
+    AWS_DEFAULT_REGION: "eu-west-1",
+    AWS_BEDROCK_FORCE_HTTP1: "1",
+    AWS_BEARER_TOKEN_BEDROCK: "",
+    AWS_PROFILE: "",
+  });
+});
+
+test("forces Bedrock HTTP/1 for bearer authentication under Bun", () => {
+  const options = buildOptions(
+    chatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [{ role: "user", content: "Use a Bedrock bearer token." }],
+    }),
+    "bedrock-api-key",
+    "openai/gpt-5.6-sol",
+    {
+      ...modelFixtures["openai/gpt-5.6-sol"],
+      provider: "amazon-bedrock",
+      api: "bedrock-converse-stream",
+    },
+    piFixture,
+  );
+
+  expect(options.apiKey).toBe("bedrock-api-key");
+  expect(options.env).toEqual({ AWS_BEDROCK_FORCE_HTTP1: "1" });
+});
+
 test("allows a caller to shorten the Pi timeout", () => {
   const options = buildOptions(
     chatCompletionsToInteraction({
@@ -205,13 +260,13 @@ test("preserves empty Chat user and assistant messages at the Pi boundary", () =
 
 test("maps reasoning_effort to Pi reasoning", async () => {
   const highOptions = buildReasoningOptions(
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    "deepseek-ai/DeepSeek-V4-Pro-0813",
     requestWithReasoning({ reasoning_effort: "high" })
   );
   expect(highOptions.reasoning).toBe("high");
 
   const maxOptions = buildReasoningOptions(
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    "deepseek-ai/DeepSeek-V4-Pro-0813",
     requestWithReasoning({ reasoning_effort: "max" })
   );
   expect(maxOptions.reasoning).toBe("max");
@@ -225,13 +280,13 @@ test("maps reasoning_effort to Pi reasoning", async () => {
 
 test("uses the cataloged provider default when reasoning is omitted", async () => {
   const options = buildReasoningOptions(
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    "deepseek-ai/DeepSeek-V4-Pro-0813",
     requestWithReasoning({})
   );
   expect(options.reasoning).toBe("high");
 
   expect(buildReasoningOptions(
-    "fireworks/zai-org/GLM-5.2",
+    "zai-org/GLM-5.2",
     requestWithReasoning({})
   ).reasoning).toBe("max");
 
@@ -258,7 +313,7 @@ test("uses the cataloged provider default when reasoning is omitted", async () =
 
 test("effective off injects wire none for models that keep thinking when the field is omitted", async () => {
   const options = buildReasoningOptions(
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    "deepseek-ai/DeepSeek-V4-Pro-0813",
     requestWithReasoning({ reasoning_effort: "off" })
   );
   expect(options.reasoning).toBeUndefined();
@@ -269,7 +324,7 @@ test("effective off injects wire none for models that keep thinking when the fie
   const defaultOff = buildOptions(
     chatCompletionsToInteraction(requestWithReasoning({})),
     "sk-test",
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    "deepseek-ai/DeepSeek-V4-Pro-0813",
     {
       api: "openai-completions",
       reasoning: true,
@@ -288,7 +343,7 @@ test("effective off injects wire none for models that keep thinking when the fie
 
   // GLM's Pi registry maps off to wire "none", so no app-level patch is needed.
   const glm = buildReasoningOptions(
-    "fireworks/zai-org/GLM-5.2",
+    "zai-org/GLM-5.2",
     requestWithReasoning({ reasoning_effort: "off" })
   );
   expect(glm.reasoning).toBeUndefined();
@@ -297,7 +352,7 @@ test("effective off injects wire none for models that keep thinking when the fie
   // DeepSeek V4 Flash 0731 is not in the Pi registry, so its off must be
   // injected as provider reasoning_effort "none" just like Flash/Pro.
   const flash0731 = buildReasoningOptions(
-    "fireworks/deepseek-ai/DeepSeek-V4-Flash-0731",
+    "deepseek-ai/DeepSeek-V4-Flash-0731",
     requestWithReasoning({ reasoning_effort: "off" })
   );
   expect(flash0731.reasoning).toBeUndefined();
@@ -351,7 +406,7 @@ test("defaults OpenAI Responses models without an off mapping to medium", async 
 
 test("rejects unsupported reasoning before provider execution", async () => {
   expect(buildReasoningOptions(
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    "deepseek-ai/DeepSeek-V4-Pro-0813",
     requestWithReasoning({ reasoning_effort: "off" })
   ).reasoning).toBeUndefined();
 
@@ -460,9 +515,83 @@ test("builds OpenAI subscription models with the Codex Responses transport", () 
   });
 });
 
+test("unregistered Bedrock model ids resolve the Converse Stream transport defaults", () => {
+  expect(
+    buildModel(piFixture, "amazon-bedrock/anthropic.claude-custom-v1", null, undefined)
+  ).toMatchObject({
+    id: "anthropic.claude-custom-v1",
+    provider: "amazon-bedrock",
+    api: "bedrock-converse-stream",
+    baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+  });
+});
+
+test("Bedrock nests OpenAI reasoning effort in additionalModelRequestFields", async () => {
+  const model = {
+    id: "global.openai.gpt-5.6-sol",
+    provider: "amazon-bedrock",
+    api: "bedrock-converse-stream",
+    baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+    reasoning: true,
+    supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh", "max"],
+    defaultThinkingLevel: "medium",
+  };
+
+  for (const level of ["off", "low", "medium", "high", "xhigh", "max"] as const) {
+    const options = buildOptions(
+      chatCompletionsToInteraction(requestWithReasoning({ reasoning_effort: level })),
+      "test-api-key",
+      "openai/gpt-5.6-sol",
+      model,
+      piFixture,
+    );
+    const payload = await (options.onPayload as (payload: unknown) => unknown | Promise<unknown>)({
+      modelId: model.id,
+      additionalModelRequestFields: { existing: true },
+    });
+
+    expect(payload).toEqual({
+      modelId: model.id,
+      additionalModelRequestFields: {
+        existing: true,
+        reasoning_effort: level === "off" ? "none" : level,
+      },
+    });
+  }
+});
+
+test("Bedrock tool choice rides options.toolChoice instead of a payload patch", () => {
+  const tools = [
+    {
+      type: "function" as const,
+      function: {
+        name: "get_weather",
+        parameters: { type: "object", properties: {} },
+      },
+    },
+  ];
+  const required = buildModelOptions("amazon-bedrock/global.anthropic.claude-sonnet-5", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    tools,
+    tool_choice: "required",
+  });
+  expect(required.toolChoice).toBe("required");
+  expect(required.onPayload).toBeUndefined();
+
+  const named = buildModelOptions("amazon-bedrock/global.anthropic.claude-sonnet-5", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    tools,
+    tool_choice: { type: "function", function: { name: "get_weather" } },
+  });
+  expect(named.toolChoice).toEqual({ type: "function", function: { name: "get_weather" } });
+  expect(named.onPayload).toBeUndefined();
+});
+
 test("passes Fireworks reasoning without provider-specific token budget guards", () => {
   expect(
-    buildReasoningOptions("fireworks/zai-org/GLM-5.2", {
+    buildReasoningOptions("zai-org/GLM-5.2", {
       ...requestWithReasoning({ reasoning_effort: "high" }),
       max_completion_tokens: 128,
     }).reasoning
@@ -483,7 +612,7 @@ test("injects response_format into OpenAI-compatible payloads", async () => {
       },
     },
   };
-  const options = buildModelOptions("fireworks/deepseek-ai/DeepSeek-V4-Pro", {
+  const options = buildModelOptions("deepseek-ai/DeepSeek-V4-Pro-0813", {
     model: "dari/routing",
     messages: [{ role: "user", content: "hello" }],
     response_format: format,
@@ -690,8 +819,12 @@ test("lowers portable tool choice and parallel-call controls at the provider bou
     tool_choice: { type: "function", function: { name: "read_file" } },
     parallel_tool_calls: false,
   });
-  expect((openai.onPayload as (payload: unknown) => unknown)({ input: [] })).toEqual({
+  expect((openai.onPayload as (payload: unknown) => unknown)({
     input: [],
+    tools: [{ type: "function", name: "read_file" }],
+  })).toEqual({
+    input: [],
+    tools: [{ type: "function", name: "read_file" }],
     tool_choice: { type: "function", name: "read_file" },
     parallel_tool_calls: false,
   });
@@ -701,7 +834,10 @@ test("lowers portable tool choice and parallel-call controls at the provider bou
     messages: [{ role: "user", content: "hello" }],
     parallel_tool_calls: false,
   });
-  expect((anthropic.onPayload as (payload: unknown) => unknown)({})).toEqual({
+  expect((anthropic.onPayload as (payload: unknown) => unknown)({
+    tools: [{ name: "read_file" }],
+  })).toEqual({
+    tools: [{ name: "read_file" }],
     tool_choice: { type: "auto", disable_parallel_tool_use: true },
   });
 
@@ -711,9 +847,28 @@ test("lowers portable tool choice and parallel-call controls at the provider bou
     tool_choice: "none",
     parallel_tool_calls: false,
   });
-  expect((anthropicNone.onPayload as (payload: unknown) => unknown)({})).toEqual({
+  expect((anthropicNone.onPayload as (payload: unknown) => unknown)({
+    tools: [{ name: "read_file" }],
+  })).toEqual({
+    tools: [{ name: "read_file" }],
     tool_choice: { type: "none" },
   });
+});
+
+test("drops tool choice when the provider payload has no tools", () => {
+  for (const selectedModel of ["openai/gpt-4.1-mini", "anthropic/claude-fable-5"]) {
+    const options = buildModelOptions(selectedModel, {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+      tools: [],
+      tool_choice: "auto",
+    });
+
+    expect((options.onPayload as (payload: unknown) => unknown)({
+      input: [],
+      tool_choice: "auto",
+    })).toEqual({ input: [] });
+  }
 });
 
 test("lowers custom tool choices to the provider-visible emulated function kind", () => {
@@ -843,7 +998,7 @@ test("preserves strict tool declarations in OpenAI provider payloads", () => {
     tools: [{ type: "function", name: "read_file", parameters: { type: "object" }, strict: true }],
   });
 
-  const completions = buildModelOptions("fireworks/deepseek-ai/DeepSeek-V4-Pro", {
+  const completions = buildModelOptions("deepseek-ai/DeepSeek-V4-Pro-0813", {
     model: "dari/routing",
     messages: [{ role: "user", content: "hello" }],
     tools: [
@@ -930,5 +1085,27 @@ test("anthropic strict tools patch preserves Pi's defer_loading placement", () =
       { name: "force_loaded_tool", input_schema: parameters },
       { name: "deferred_tool", input_schema: parameters, defer_loading: true },
     ],
+  });
+});
+
+test("adds strict OpenRouter routing controls to ZDR model config", () => {
+  const config: ResolvedRouterModelConfig = {
+    provider: "openrouter",
+    native_model_id: "x-ai/grok-4.5",
+    api: "openai-completions",
+    base_url: "https://openrouter.ai/api/v1",
+    context_window: 500000,
+    supported_thinking_levels: ["low", "medium", "high"],
+    default_thinking_level: "high",
+    cost: { input: 2, output: 6, cached_input: 0.3, cache_write: 0 },
+    openrouter_routing: { data_collection: "deny", zdr: true },
+  };
+
+  expect(buildModel(piFixture, "xai/grok-4.5", null, config)).toMatchObject({
+    provider: "openrouter",
+    id: "x-ai/grok-4.5",
+    compat: {
+      openRouterRouting: { data_collection: "deny", zdr: true },
+    },
   });
 });

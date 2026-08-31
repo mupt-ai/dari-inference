@@ -4,55 +4,19 @@ import type {
   RouterModelGroup,
   RoutingStrategy,
 } from "@/lib/auth";
-import {
-  THINKING_LEVEL_OPTIONS,
-  thinkingLevelLabel,
-  type ReasoningEffort,
-} from "../lib/reasoning";
+import { THINKING_LEVEL_OPTIONS, type ReasoningEffort } from "../lib/reasoning";
 
 const PROVIDER_LABELS: Record<string, string> = {
   openai: "OpenAI",
   anthropic: "Anthropic",
   fireworks: "Fireworks",
+  "amazon-bedrock": "Amazon Bedrock",
 };
 
 const ROUTER_STRATEGY_LABELS: Record<RoutingStrategy, string> = {
   slm: "Finetuned SLM",
   custom: "Custom",
 };
-
-const DEFAULT_ROUTER_CONTEXT_WINDOW = 128_000;
-
-export function providersForModels(
-  models: readonly string[],
-  groups?: RouterModelGroup[] | null,
-): string[] {
-  const lookup = modelProviderLookup(groups);
-  return [...new Set(models.map((model) => providerForModel(model, lookup)))];
-}
-
-function providerForModel(
-  model: string,
-  lookup?: Map<string, string>,
-): string {
-  const fromCatalog = lookup?.get(model);
-  if (fromCatalog) return fromCatalog;
-  const slash = model.indexOf("/");
-  return slash === -1 ? model : model.slice(0, slash);
-}
-
-function modelProviderLookup(
-  groups?: RouterModelGroup[] | null,
-): Map<string, string> | undefined {
-  if (!groups) return undefined;
-  const lookup = new Map<string, string>();
-  for (const group of groups) {
-    for (const model of group.models) {
-      lookup.set(model.id, model.provider);
-    }
-  }
-  return lookup;
-}
 
 export function providerLabel(
   provider: string,
@@ -145,48 +109,6 @@ export function catalogModelById(
   return null;
 }
 
-export function modelCostLabel(model: Pick<RouterModel, "cost">): string {
-  const cachedInput =
-    model.cost.cached_input == null
-      ? "Input Rate"
-      : `${formatCost(model.cost.cached_input)}/M`;
-  return `In ${formatCost(model.cost.input)}/M · Cached ${cachedInput} · Out ${formatCost(model.cost.output)}/M`;
-}
-
-export function effectiveRouterContextWindow(
-  models: readonly string[],
-  groups?: RouterModelGroup[] | null,
-): number | null {
-  if (models.length === 0) return null;
-  const catalog = new Map(
-    (groups ?? []).flatMap((group) =>
-      group.models.map((model) => [model.id, model] as const),
-    ),
-  );
-  const routableModels = models.flatMap((modelId) => {
-    const model = catalog.get(modelId);
-    return model ? [model] : [];
-  });
-  if (routableModels.length === 0) return DEFAULT_ROUTER_CONTEXT_WINDOW;
-  return Math.min(
-    ...routableModels.map((model) => {
-      const contextWindow =
-        model.context_window ?? DEFAULT_ROUTER_CONTEXT_WINDOW;
-      return Number.isFinite(contextWindow) && contextWindow > 0
-        ? Math.floor(contextWindow)
-        : DEFAULT_ROUTER_CONTEXT_WINDOW;
-    }),
-  );
-}
-
-export function formatContextWindow(contextWindow: number): string {
-  const tokens = new Intl.NumberFormat("en", {
-    notation: "compact",
-    maximumFractionDigits: 2,
-  }).format(contextWindow);
-  return `${tokens} Tokens`;
-}
-
 export function supportedThinkingLevelsForModel(
   model: Pick<RouterModel, "supported_thinking_levels"> | null | undefined,
 ): ReasoningEffort[] {
@@ -204,14 +126,6 @@ export function thinkingLevelForModel(
   if (requested && supported.includes(requested)) return requested;
   if (supported.includes("medium")) return "medium";
   return supported[0] ?? null;
-}
-
-export function modelThinkingLevelsLabel(
-  model: Pick<RouterModel, "supported_thinking_levels">,
-): string {
-  const levels = model.supported_thinking_levels;
-  if (!levels || levels.length === 0) return "Thinking Not Configured";
-  return `Thinking ${levels.map(thinkingLevelLabel).join("/")}`;
 }
 
 export function formatCost(value: number): string {

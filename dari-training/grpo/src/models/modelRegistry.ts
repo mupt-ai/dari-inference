@@ -1,10 +1,12 @@
 import { getModels, getProviders, type KnownProvider, type Model } from "@earendil-works/pi-ai";
 import { isSandboxThinkingLevel } from "../agent/thinking.js";
 import type { ModelRef } from "../types.js";
+import { codexAuthFilePath, getCodexAccessToken } from "./codexAuth.js";
 
 export const FIREWORKS_PROVIDER = "fireworks";
 export const OPENAI_PROVIDER = "openai";
 export const ANTHROPIC_PROVIDER = "anthropic";
+export const OPENAI_CODEX_PROVIDER = "openai-codex";
 
 const SUPPORTED_NATIVE_PROVIDERS = new Set([FIREWORKS_PROVIDER, OPENAI_PROVIDER, ANTHROPIC_PROVIDER]);
 
@@ -26,16 +28,50 @@ const PRODUCTION_MODEL_FALLBACKS = new Map<string, Model<any>>([
       } as Model<any>["thinkingLevelMap"] & Record<"max", string>,
       input: ["text", "image"],
       cost: {
-        input: 5,
-        output: 30,
-        cacheRead: 0.5,
-        cacheWrite: 6.25,
+        input: 4,
+        output: 20,
+        cacheRead: 0.4,
+        cacheWrite: 5,
       },
       contextWindow: 1_050_000,
       maxTokens: 128_000,
     },
   ],
 ]);
+
+// ChatGPT-subscription (Codex) variants of the gpt-5.6 executors, used when
+// OPENAI_CODEX_AUTH_FILE is set. Same routing slug and scoring identity as
+// the platform-API models; only transport and auth differ. Costs stay at
+// list price so budget accounting is conservative for subscription-served
+// tokens. Definitions mirror pi-ai 0.84's openai-codex catalog.
+const CODEX_MODEL_DEFINITIONS = new Map<string, Model<any>>(
+  (
+    [
+      ["gpt-5.6-sol", "GPT-5.6 Sol", { input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5 }],
+      ["gpt-5.6-terra", "GPT-5.6 Terra", { input: 2, output: 12, cacheRead: 0.2, cacheWrite: 2.5 }],
+      ["gpt-5.6-luna", "GPT-5.6 Luna", { input: 0.2, output: 1.2, cacheRead: 0.02, cacheWrite: 0.25 }],
+    ] as const
+  ).map(([id, name, cost]) => [
+    id,
+    {
+      id,
+      name,
+      api: "openai-codex-responses",
+      provider: OPENAI_CODEX_PROVIDER,
+      baseUrl: "https://chatgpt.com/backend-api",
+      reasoning: true,
+      thinkingLevelMap: {
+        xhigh: "xhigh",
+        max: "max",
+        minimal: "low",
+      } as Model<any>["thinkingLevelMap"] & Record<"max", string>,
+      input: ["text", "image"],
+      cost,
+      contextWindow: 272_000,
+      maxTokens: 128_000,
+    } as Model<any>,
+  ]),
+);
 
 const FIREWORKS_MODEL_ALIASES = new Map<string, string>([
   ...fireworksModelAliases("deepseek-v4-flash", ["deepseek-ai/deepseek-v4-flash"]),
@@ -89,12 +125,14 @@ export function canonicalModelRef(model: ModelRef): ModelRef {
   return { ...model, model: resolveFireworksModelId(model.model) };
 }
 
-export function getModelApiKey(provider: string): string | undefined {
+export function getModelApiKey(provider: string): string | undefined | Promise<string | undefined> {
   switch (provider) {
     case FIREWORKS_PROVIDER:
       return envValue("FIREWORKS_API_KEY");
     case OPENAI_PROVIDER:
       return envValue("OPENAI_API_KEY");
+    case OPENAI_CODEX_PROVIDER:
+      return getCodexAccessToken();
     case ANTHROPIC_PROVIDER:
       return envValue("ANTHROPIC_OAUTH_TOKEN") ?? envValue("ANTHROPIC_API_KEY");
     default:
@@ -116,6 +154,10 @@ export function resolveModel(ref: ModelRef): Model<any> {
 
   const provider = ref.provider;
   const resolvedId = provider === FIREWORKS_PROVIDER ? resolveFireworksModelId(ref.model) : ref.model;
+  if (provider === OPENAI_PROVIDER && codexAuthFilePath() !== undefined) {
+    const codexModel = CODEX_MODEL_DEFINITIONS.get(resolvedId);
+    if (codexModel !== undefined) return codexModel;
+  }
   const providerModels = getModels(provider);
   const model = providerModels.find((candidate) => candidate.id === resolvedId);
   const productionFallback = PRODUCTION_MODEL_FALLBACKS.get(`${provider}/${resolvedId}`);

@@ -149,7 +149,6 @@ export default function Models() {
               groups={visibleGroups}
               readonly
               modelHref={modelHref}
-              autoExpandDeprecated={searchQuery.trim().length > 0}
             />
           )}
         </div>
@@ -194,11 +193,6 @@ function buildVisibleModelGroups(
 ): RouterModelGroup[] {
   const query = searchQuery.trim().toLowerCase();
   const idSet = new Set(modelIds.map((m) => m.id));
-  // Match the checklist's display label override so searching "Open Source"
-  // finds Fireworks-hosted models.
-  const SECTION_LABEL_OVERRIDES: Record<string, string> = {
-    fireworks: "Open Source",
-  };
   return groups
     .map((group) => ({
       ...group,
@@ -211,7 +205,6 @@ function buildVisibleModelGroups(
                 model.display_name,
                 group.provider_label,
                 model.provider,
-                SECTION_LABEL_OVERRIDES[model.provider] ?? group.provider_label,
               ].some((value) => value?.toLowerCase().includes(query))
             : true),
       ),

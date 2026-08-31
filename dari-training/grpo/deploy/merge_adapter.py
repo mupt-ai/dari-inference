@@ -11,8 +11,8 @@ model cache volume, and prints the artifact path plus a sha256 manifest for
 the deployment config to pin.
 
 Usage:
-  uv run merge_adapter.py --adapter-repo dari-ai/router-slm-v2 --adapter-revision v40 \
-      --base Qwen/Qwen3.6-35B-A3B --base-revision <sha> --out router-slm-v2-v40-merged
+  uv run merge_adapter.py --adapter-repo dari-ai/router-slm-v3 --adapter-revision v40 \
+      --base Qwen/Qwen3.6-35B-A3B --base-revision <sha> --out router-slm-v3-v40-merged
 """
 
 from __future__ import annotations
@@ -28,6 +28,15 @@ APP_NAME = "router-adapter-merge"
 CACHE_VOLUME = os.environ.get(
     "MERGE_CACHE_VOLUME", "router-grpo-huggingface-cache"
 )
+HF_SECRET = os.environ.get("MERGE_HF_SECRET", "huggingface")
+
+
+def merge_hf_secret() -> modal.Secret:
+    token = os.environ.get("MERGE_HF_TOKEN")
+    if token:
+        return modal.Secret.from_dict({"HF_TOKEN": token})
+    return modal.Secret.from_name(HF_SECRET)
+
 
 app = modal.App(APP_NAME)
 cache = modal.Volume.from_name(CACHE_VOLUME, create_if_missing=False)
@@ -51,7 +60,7 @@ image = (
     memory=196_608,
     cpu=16,
     timeout=4 * 60 * 60,
-    secrets=[modal.Secret.from_name("huggingface")],
+    secrets=[merge_hf_secret()],
 )
 def merge(
     adapter_repo: str,

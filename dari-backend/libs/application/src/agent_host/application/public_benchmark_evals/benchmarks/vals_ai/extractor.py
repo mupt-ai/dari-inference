@@ -84,28 +84,23 @@ def extract_vals_ai_results(
 def _overall_results(
     source_text: str,
 ) -> tuple[Mapping[str, object] | None, str | None]:
-    props = _benchmark_view_props(source_text)
-    if props is None:
-        return None, None
-    benchmark_view = _mapping_value(props, "benchmarkView")
-    default_view = _mapping_value(benchmark_view, "default")
-    if default_view is None:
-        return None, None
-    tasks = _mapping_value(default_view, "tasks")
-    overall = _mapping_value(tasks, "overall")
-    metadata = _mapping_value(default_view, "metadata")
-    return overall, _string_value(metadata, "updated")
-
-
-def _benchmark_view_props(source_text: str) -> Mapping[str, object] | None:
+    # Vals AI pages render more than one island with a `benchmarkView` prop:
+    # a compact chart-header variant without the `default` view precedes the
+    # full leaderboard, and only the full island's rows carry the reasoning
+    # fields. Skip islands until one holds `benchmarkView.default.tasks.overall`.
     for match in PROPS_PATTERN.finditer(source_text):
-        decoded = _decode_serialized_props(match.group("props"))
-        if decoded is None:
+        props = _decode_serialized_props(match.group("props"))
+        if props is None:
             continue
-        benchmark_view = _mapping_value(decoded, "benchmarkView")
-        if benchmark_view is not None:
-            return decoded
-    return None
+        benchmark_view = _mapping_value(props, "benchmarkView")
+        default_view = _mapping_value(benchmark_view, "default")
+        tasks = _mapping_value(default_view, "tasks")
+        overall = _mapping_value(tasks, "overall")
+        if overall is None:
+            continue
+        metadata = _mapping_value(default_view, "metadata")
+        return overall, _string_value(metadata, "updated")
+    return None, None
 
 
 def _decode_serialized_props(raw_props: str) -> Mapping[str, object] | None:

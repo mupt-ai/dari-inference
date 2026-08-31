@@ -36,24 +36,9 @@ async def load_savings_estimates(
             select(
                 RoutingRequest.selected_model.label("model"),
                 RoutingRequest.selected_provider.label("provider"),
-                func.count(RoutingRequest.id).label("priced_rows"),
-                func.count(RoutingRequest.benchmark_replay_cost_usd).label(
-                    "estimated_rows"
-                ),
-                func.sum(RoutingRequest.benchmark_replay_cost_usd).label(
-                    "benchmark_total"
-                ),
-                func.sum(RoutingRequest.provider_total_cost_usd).label(
-                    "provider_total"
-                ),
+                *_savings_aggregate_columns(),
             )
-            .where(
-                *criteria,
-                RoutingRequest.selected_model.is_not(None),
-                RoutingRequest.selected_provider.is_not(None),
-                RoutingRequest.provider_pricing_known.is_(True),
-                RoutingRequest.provider_total_cost_usd.is_not(None),
-            )
+            .where(*_savings_criteria(criteria))
             .group_by(
                 RoutingRequest.selected_model,
                 RoutingRequest.selected_provider,
@@ -62,17 +47,82 @@ async def load_savings_estimates(
     ).all()
 
     savings_by_model: dict[tuple[str, str], str] = {}
-    total = Decimal("0")
     complete = bool(rows)
     for row in rows:
-        if row.estimated_rows != row.priced_rows or row.benchmark_total is None:
+        savings = _complete_savings_estimate(
+            priced_rows=row.priced_rows,
+            estimated_rows=row.estimated_rows,
+            benchmark_total=row.benchmark_total,
+            provider_total=row.provider_total,
+        )
+        if savings is None:
             complete = False
             continue
-        savings = Decimal(str(row.benchmark_total)) - Decimal(str(row.provider_total))
-        savings_by_model[(str(row.model), str(row.provider))] = str(savings)
-        total += savings
+        savings_by_model[(str(row.model), str(row.provider))] = savings
 
     return RoutingActivitySavings(
         by_model=savings_by_model,
-        total=str(total) if complete else None,
+        total=(
+            str(sum(map(Decimal, savings_by_model.values()), start=Decimal("0")))
+            if complete
+            else None
+        ),
     )
+
+
+async def load_router_savings_estimates(
+    session: AsyncSession,
+    *,
+    criteria: ActivityCriteria,
+) -> dict[str, str | None]:
+    """Return complete persisted savings estimates grouped by router."""
+    rows = (
+        await session.execute(
+            select(
+                RoutingRequest.router_id,
+                *_savings_aggregate_columns(),
+            )
+            .where(*_savings_criteria(criteria), RoutingRequest.router_id.is_not(None))
+            .group_by(RoutingRequest.router_id)
+        )
+    ).all()
+    return {
+        str(row.router_id): _complete_savings_estimate(
+            priced_rows=row.priced_rows,
+            estimated_rows=row.estimated_rows,
+            benchmark_total=row.benchmark_total,
+            provider_total=row.provider_total,
+        )
+        for row in rows
+    }
+
+
+def _savings_aggregate_columns():
+    return (
+        func.count(RoutingRequest.id).label("priced_rows"),
+        func.count(RoutingRequest.benchmark_replay_cost_usd).label("estimated_rows"),
+        func.sum(RoutingRequest.benchmark_replay_cost_usd).label("benchmark_total"),
+        func.sum(RoutingRequest.provider_total_cost_usd).label("provider_total"),
+    )
+
+
+def _savings_criteria(criteria: ActivityCriteria):
+    return (
+        *criteria,
+        RoutingRequest.selected_model.is_not(None),
+        RoutingRequest.selected_provider.is_not(None),
+        RoutingRequest.provider_pricing_known.is_(True),
+        RoutingRequest.provider_total_cost_usd.is_not(None),
+    )
+
+
+def _complete_savings_estimate(
+    *,
+    priced_rows: int,
+    estimated_rows: int,
+    benchmark_total: Decimal | None,
+    provider_total: Decimal,
+) -> str | None:
+    if estimated_rows != priced_rows or benchmark_total is None:
+        return None
+    return str(Decimal(str(benchmark_total)) - Decimal(str(provider_total)))

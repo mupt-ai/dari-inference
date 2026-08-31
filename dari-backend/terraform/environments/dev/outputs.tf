@@ -66,6 +66,14 @@ output "cloud_sql_private_ip" {
   value = module.agent_host_stack.cloud_sql_private_ip
 }
 
+output "human_database_bastion_name" {
+  value = module.agent_host_stack.human_database_bastion_name
+}
+
+output "human_database_bastion_zone" {
+  value = module.agent_host_stack.human_database_bastion_zone
+}
+
 output "app_data_bucket_name" {
   value = module.agent_host_stack.app_data_bucket_name
 }

@@ -23,7 +23,7 @@ const PROVIDERS: Record<SubscriptionOAuthProvider, SubscriptionProviderConfig> =
       title: "OpenAI Subscription",
       description:
         "Used for OpenAI requests attributed to you, in any organization.",
-      approvalLabel: "Open OpenAI",
+      approvalLabel: "Continue To OpenAI",
       connectedMessage: "Connected OpenAI Subscription.",
       callbackUrl: "http://localhost:1455/auth/callback",
     },
@@ -32,7 +32,7 @@ const PROVIDERS: Record<SubscriptionOAuthProvider, SubscriptionProviderConfig> =
       title: "Claude Code Subscription",
       description:
         "Used only when an attributed request comes from the Claude Code harness.",
-      approvalLabel: "Open Anthropic",
+      approvalLabel: "Continue To Anthropic",
       connectedMessage: "Connected Claude Code Subscription.",
       callbackUrl: "http://localhost:53692/callback",
     },
@@ -47,23 +47,38 @@ export function SubscriptionCredentials({
   onInfo,
 }: SubscriptionCredentialsProps) {
   return (
-    <section className="space-y-3">
-      {Object.values(PROVIDERS).map((config) => (
-        <SubscriptionCredentialCard
-          key={`${organizationId}:${config.provider}`}
-          organizationId={organizationId}
-          config={config}
-          credential={credentials.find(
-            (credential) =>
-              credential.credential_scope === "user" &&
-              credential.oauth_provider === config.provider,
-          )}
-          disabled={disabled}
-          onSaved={onSaved}
-          onRequestRemove={onRequestRemove}
-          onInfo={onInfo}
-        />
-      ))}
-    </section>
+    <div className="overflow-x-auto border border-border bg-card">
+      <table className="w-full min-w-[720px] table-fixed">
+        <thead>
+          <tr className="border-b border-border text-left text-[11px] uppercase tracking-widest text-muted-foreground">
+            <th className="w-[45%] px-3 py-2 font-normal">Subscription</th>
+            <th className="w-[18%] px-3 py-2 font-normal">Status</th>
+            <th className="w-[14%] px-3 py-2 font-normal">Last Used</th>
+            <th className="w-[15%] px-3 py-2 font-normal">Updated</th>
+            <th className="w-[8%] px-3 py-2 font-normal">
+              <span className="sr-only">Actions</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-border">
+          {Object.values(PROVIDERS).map((config) => (
+            <SubscriptionCredentialCard
+              key={`${organizationId}:${config.provider}`}
+              organizationId={organizationId}
+              config={config}
+              credential={credentials.find(
+                (credential) =>
+                  credential.credential_scope === "user" &&
+                  credential.oauth_provider === config.provider,
+              )}
+              disabled={disabled}
+              onSaved={onSaved}
+              onRequestRemove={onRequestRemove}
+              onInfo={onInfo}
+            />
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

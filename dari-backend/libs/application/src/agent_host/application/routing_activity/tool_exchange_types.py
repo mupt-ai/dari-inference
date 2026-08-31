@@ -27,22 +27,54 @@ class RoutingToolExchangeQuery:
 
 
 @dataclass(frozen=True, slots=True)
-class RoutingToolExchange:
-    state: ToolExchangeState
+class RoutingMatchedToolExchange:
+    state: Literal["matched"]
+    tool_call_id: str
+    capability_id: str
+    observed_name: str
+    source_protocol: RoutingSourceProtocol
+    router_id: str
+    api_key_id: str | None
+    call_event_id: str
+    call_request_id: str
+    call_received_at: datetime
+    call_completed_at: datetime
+    result_observation_id: str
+    result_request_id: str
+    result_observed_at: datetime
+    result_turnaround_ms: int
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingUnmatchedToolCall:
+    state: Literal["unmatched_call"]
     tool_call_id: str | None
-    capability_id: str | None
-    observed_name: str | None
+    capability_id: str
+    observed_name: str
     source_protocol: RoutingSourceProtocol
     router_id: str | None
     api_key_id: str | None
-    call_event_id: str | None
-    call_request_id: str | None
-    call_received_at: datetime | None
+    call_event_id: str
+    call_request_id: str
+    call_received_at: datetime
     call_completed_at: datetime | None
-    result_observation_id: str | None
-    result_request_id: str | None
-    result_observed_at: datetime | None
-    observed_latency_ms: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingOrphanToolResult:
+    state: Literal["orphan_result"]
+    tool_call_id: str
+    source_protocol: RoutingSourceProtocol
+    router_id: str | None
+    api_key_id: str | None
+    result_observation_id: str
+    result_request_id: str
+    result_observed_at: datetime
+
+
+RoutingToolExchange = (
+    RoutingMatchedToolExchange | RoutingUnmatchedToolCall | RoutingOrphanToolResult
+)
 
 
 @dataclass(frozen=True, slots=True)

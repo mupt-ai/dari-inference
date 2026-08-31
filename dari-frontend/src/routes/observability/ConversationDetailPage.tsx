@@ -21,15 +21,14 @@ import {
   type RoutingConversationDetail,
   type RoutingConversationStep,
 } from "@/lib/routingConversations";
-import { activitySourceProtocolLabel } from "@/lib/routingActivitySources";
-import { cn, errorMessage } from "@/lib/utils";
+import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 import { ConversationModelRoute } from "@/routes/observability/ConversationModelRoute";
 import { ConversationTimeline } from "@/routes/observability/ConversationTimeline";
 import { EmptyState } from "@/routes/observability/activityComponents";
+import { conversationHeaderContext } from "@/routes/observability/conversationHeaderContext";
 import {
   formatNumber,
-  formatShortDate,
   formatUsd,
 } from "@/routes/observability/activityMetrics";
 
@@ -201,6 +200,7 @@ function ConversationDetailContent({
             />
             <ConversationModelRoute
               steps={steps}
+              modelPath={conversation.model_path}
               totalModelSteps={conversation.model_steps}
             />
             <ConversationTimeline
@@ -250,39 +250,32 @@ function ConversationHeader({
   ];
 
   return (
-    <header className="mt-4 border-b border-border pb-4">
+    <header className="mt-4 border-b border-border pb-5">
       <h1 className="text-balance text-base font-medium sm:text-lg">{title}</h1>
-      <div className="mt-3 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground">
+      <div className="mt-4 border border-border bg-border">
+        <dl className="grid grid-cols-2 gap-px lg:grid-cols-5">
           {conversationHeaderContext(conversation).map((item) => (
-            <span
+            <div
               key={item.label}
-              className="min-w-0 max-w-80 truncate"
-              title={`${item.label}: ${item.value}`}
+              className="min-w-0 bg-card px-3 py-2.5 last:col-span-2 lg:last:col-span-1"
             >
-              <span className="text-foreground/60">{item.label}:</span>{" "}
-              {item.value}
-            </span>
+              <dt className="text-[9px] uppercase tracking-widest text-muted-foreground">
+                {item.label}
+              </dt>
+              <dd
+                className="mt-1 truncate text-xs text-foreground"
+                title={item.value}
+              >
+                {item.value}
+              </dd>
+            </div>
           ))}
-          <span className="whitespace-nowrap">
-            <span className="text-foreground/60">Started:</span>{" "}
-            {formatShortDate(conversation.first_at)}
-          </span>
-        </div>
-        <dl className="grid shrink-0 grid-cols-2 border-y border-border sm:grid-cols-4 lg:border-y-0">
-          {metrics.map((metric, index) => {
+        </dl>
+        <dl className="grid grid-cols-2 gap-px border-t border-border sm:grid-cols-4">
+          {metrics.map((metric) => {
             const Icon = metric.icon;
             return (
-              <div
-                key={metric.label}
-                className={cn(
-                  "flex min-w-0 items-center justify-between gap-3 px-3 py-2",
-                  index % 2 === 1 && "border-l border-border",
-                  index >= 2 && "border-t border-border sm:border-t-0",
-                  index > 0 && "sm:border-l sm:border-border",
-                  index === 0 && "lg:pl-0",
-                )}
-              >
+              <div key={metric.label} className="min-w-0 bg-card px-3 py-2.5">
                 <dt className="flex min-w-0 items-center gap-1.5 text-[10px] text-muted-foreground">
                   <Icon
                     className="size-3 shrink-0 text-brand"
@@ -290,7 +283,7 @@ function ConversationHeader({
                   />
                   <span className="truncate">{metric.label}</span>
                 </dt>
-                <dd className="shrink-0 text-xs font-medium tabular-nums text-foreground">
+                <dd className="mt-1 text-sm font-medium tabular-nums text-foreground">
                   {metric.value}
                 </dd>
               </div>
@@ -317,25 +310,6 @@ function ConversationDetailSkeleton() {
       <Skeleton className="h-36 w-full" />
       <Skeleton className="h-80 w-full" />
     </div>
-  );
-}
-
-function conversationHeaderContext(
-  conversation: RoutingConversationDetail["conversation"],
-): Array<{ label: string; value: string }> {
-  return [
-    {
-      label: "Owner",
-      value: conversation.attributed_user_name ?? "Shared / Unassigned",
-    },
-    { label: "API Key", value: conversation.api_key_label },
-    { label: "Router", value: conversation.router_name ?? "Deleted Router" },
-    {
-      label: "Protocol",
-      value: activitySourceProtocolLabel(conversation.source_protocol),
-    },
-  ].filter((item): item is { label: string; value: string } =>
-    Boolean(item.value),
   );
 }
 

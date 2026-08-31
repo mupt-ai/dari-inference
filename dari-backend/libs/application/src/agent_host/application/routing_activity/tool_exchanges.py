@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any, cast as type_cast
+from typing import Any, TypeVar, cast as type_cast
 
 from sqlalchemy import (
     DateTime,
     Text,
-    and_,
     cast,
     func,
     literal,
@@ -38,8 +36,13 @@ from .tool_exchange_types import (
     RoutingToolExchange,
     RoutingToolExchangePage,
     RoutingToolExchangeQuery,
+    RoutingMatchedToolExchange,
+    RoutingOrphanToolResult,
+    RoutingUnmatchedToolCall,
     ToolExchangeState,
 )
+
+_T = TypeVar("_T")
 
 
 async def load_tool_exchanges(
@@ -116,12 +119,7 @@ def _tool_exchange_rows(
     filters: RoutingActivityModelsFilters,
     states: tuple[ToolExchangeState, ...],
 ) -> Select[Any] | CompoundSelect[Any]:
-    ranked_results = _ranked_result_matches(organization_id, filters)
-    selected_results = (
-        select(ranked_results)
-        .where(ranked_results.c.match_rank == 1)
-        .cte("selected_tool_result_matches")
-    )
+    selected_results = _selected_result_matches(organization_id, filters)
     branches: list[Select[Any]] = []
     if "matched" in states:
         branches.append(_matched_rows(selected_results, filters))
@@ -144,59 +142,53 @@ def _tool_exchange_rows(
     return branches[0] if len(branches) == 1 else union_all(*branches)
 
 
-def _ranked_result_matches(
+def _selected_result_matches(
     organization_id: str,
     filters: RoutingActivityModelsFilters,
 ) -> CTE:
     call_request = aliased(RoutingRequest, name="candidate_call_request")
     result_request = aliased(RoutingRequest, name="candidate_result_request")
+    call_event = aliased(RoutingToolSkillEvent, name="candidate_call_event")
+    selected_call_event_id = (
+        select(call_event.id)
+        .select_from(call_event)
+        .join(call_request, call_request.id == call_event.routing_request_id)
+        .where(
+            call_event.event_type == "tool_call",
+            call_event.exchange_context_hash.is_not(None),
+            call_event.tool_call_id.is_not(None),
+            call_event.exchange_context_hash
+            == RoutingToolResultObservation.exchange_context_hash,
+            call_event.tool_call_id == RoutingToolResultObservation.tool_call_id,
+            call_request.organization_id == result_request.organization_id,
+            call_request.router_id == result_request.router_id,
+            call_request.api_key_id.is_not_distinct_from(result_request.api_key_id),
+            call_request.source_protocol == result_request.source_protocol,
+            call_request.zdr.is_(False),
+            call_request.completed_at.is_not(None),
+            call_request.completed_at <= result_request.received_at,
+        )
+        .order_by(
+            call_request.completed_at.desc(),
+            call_request.id.desc(),
+            call_event.id.desc(),
+        )
+        .limit(1)
+        .correlate(RoutingToolResultObservation, result_request)
+        .scalar_subquery()
+    )
     return (
         select(
             RoutingToolResultObservation.id.label("result_observation_id"),
-            RoutingToolSkillEvent.id.label("call_event_id"),
-            func.row_number()
-            .over(
-                partition_by=RoutingToolResultObservation.id,
-                order_by=(
-                    call_request.completed_at.desc(),
-                    call_request.id.desc(),
-                    RoutingToolSkillEvent.id.desc(),
-                ),
-            )
-            .label("match_rank"),
+            selected_call_event_id.label("call_event_id"),
         )
         .select_from(RoutingToolResultObservation)
         .join(
             result_request,
             result_request.id == RoutingToolResultObservation.routing_request_id,
         )
-        .join(
-            RoutingToolSkillEvent,
-            and_(
-                RoutingToolSkillEvent.event_type == "tool_call",
-                RoutingToolSkillEvent.exchange_context_hash.is_not(None),
-                RoutingToolSkillEvent.tool_call_id.is_not(None),
-                RoutingToolSkillEvent.exchange_context_hash
-                == RoutingToolResultObservation.exchange_context_hash,
-                RoutingToolSkillEvent.tool_call_id
-                == RoutingToolResultObservation.tool_call_id,
-            ),
-        )
-        .join(
-            call_request,
-            and_(
-                call_request.id == RoutingToolSkillEvent.routing_request_id,
-                call_request.organization_id == result_request.organization_id,
-                call_request.router_id == result_request.router_id,
-                call_request.api_key_id.is_not_distinct_from(result_request.api_key_id),
-                call_request.source_protocol == result_request.source_protocol,
-                call_request.zdr.is_(False),
-                call_request.completed_at.is_not(None),
-                call_request.completed_at <= result_request.received_at,
-            ),
-        )
         .where(*_result_window_criteria(result_request, organization_id, filters))
-        .cte("ranked_tool_result_matches")
+        .cte("selected_tool_result_matches")
     )
 
 
@@ -299,7 +291,8 @@ def _orphan_result_rows(
         select(literal(1))
         .select_from(selected_results)
         .where(
-            selected_results.c.result_observation_id == RoutingToolResultObservation.id
+            selected_results.c.result_observation_id == RoutingToolResultObservation.id,
+            selected_results.c.call_event_id.is_not(None),
         )
         .exists()
     )
@@ -367,28 +360,71 @@ def _datetime_null() -> Any:
 
 
 def _tool_exchange(row: Any) -> RoutingToolExchange:
-    call_completed_at = type_cast(datetime | None, row.call_completed_at)
-    result_observed_at = type_cast(datetime | None, row.result_observed_at)
-    observed_latency_ms = None
-    if call_completed_at is not None and result_observed_at is not None:
-        observed_latency_ms = max(
-            0,
-            int((result_observed_at - call_completed_at).total_seconds() * 1000),
+    source_protocol = activity_source_protocol(row.source_protocol)
+    if row.state == "matched":
+        call_completed_at = _required(row.call_completed_at, "call_completed_at")
+        result_observed_at = _required(
+            row.result_observed_at,
+            "result_observed_at",
         )
-    return RoutingToolExchange(
-        state=type_cast(ToolExchangeState, row.state),
-        tool_call_id=row.tool_call_id,
-        capability_id=row.capability_id,
-        observed_name=row.observed_name,
-        source_protocol=activity_source_protocol(row.source_protocol),
-        router_id=row.router_id,
-        api_key_id=row.api_key_id,
-        call_event_id=row.call_event_id,
-        call_request_id=row.call_request_id,
-        call_received_at=row.call_received_at,
-        call_completed_at=call_completed_at,
-        result_observation_id=row.result_observation_id,
-        result_request_id=row.result_request_id,
-        result_observed_at=result_observed_at,
-        observed_latency_ms=observed_latency_ms,
-    )
+        return RoutingMatchedToolExchange(
+            state="matched",
+            tool_call_id=_required(row.tool_call_id, "tool_call_id"),
+            capability_id=_required(row.capability_id, "capability_id"),
+            observed_name=_required(row.observed_name, "observed_name"),
+            source_protocol=source_protocol,
+            router_id=_required(row.router_id, "router_id"),
+            api_key_id=row.api_key_id,
+            call_event_id=_required(row.call_event_id, "call_event_id"),
+            call_request_id=_required(row.call_request_id, "call_request_id"),
+            call_received_at=_required(row.call_received_at, "call_received_at"),
+            call_completed_at=call_completed_at,
+            result_observation_id=_required(
+                row.result_observation_id,
+                "result_observation_id",
+            ),
+            result_request_id=_required(row.result_request_id, "result_request_id"),
+            result_observed_at=result_observed_at,
+            result_turnaround_ms=max(
+                0,
+                int((result_observed_at - call_completed_at).total_seconds() * 1000),
+            ),
+        )
+    if row.state == "unmatched_call":
+        return RoutingUnmatchedToolCall(
+            state="unmatched_call",
+            tool_call_id=row.tool_call_id,
+            capability_id=_required(row.capability_id, "capability_id"),
+            observed_name=_required(row.observed_name, "observed_name"),
+            source_protocol=source_protocol,
+            router_id=row.router_id,
+            api_key_id=row.api_key_id,
+            call_event_id=_required(row.call_event_id, "call_event_id"),
+            call_request_id=_required(row.call_request_id, "call_request_id"),
+            call_received_at=_required(row.call_received_at, "call_received_at"),
+            call_completed_at=row.call_completed_at,
+        )
+    if row.state == "orphan_result":
+        return RoutingOrphanToolResult(
+            state="orphan_result",
+            tool_call_id=_required(row.tool_call_id, "tool_call_id"),
+            source_protocol=source_protocol,
+            router_id=row.router_id,
+            api_key_id=row.api_key_id,
+            result_observation_id=_required(
+                row.result_observation_id,
+                "result_observation_id",
+            ),
+            result_request_id=_required(row.result_request_id, "result_request_id"),
+            result_observed_at=_required(
+                row.result_observed_at,
+                "result_observed_at",
+            ),
+        )
+    raise ValueError(f"Unsupported tool exchange state: {row.state!r}.")
+
+
+def _required(value: _T | None, field: str) -> _T:
+    if value is None:
+        raise ValueError(f"Tool exchange row is missing required field {field!r}.")
+    return value

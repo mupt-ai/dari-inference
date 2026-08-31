@@ -1,14 +1,29 @@
-import type { ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
 import { createHmac } from "node:crypto";
 import { afterAll, afterEach, beforeEach, expect, mock } from "bun:test";
+import type { ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "./errors";
-import { interactionToChatCompletions } from "../protocol/output/chat_completions_request";
+import { interactionPrefixChain } from "../context/interaction_fingerprint";
+import { interactionOptionsFingerprints } from "../context/interaction_fingerprint_format";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
+import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import type { ProviderCompletion, ProviderEventStream } from "../providers/pi";
 import type { SelectorBackend, SelectorBackends } from "../strategies/routing";
 import { drainBackgroundTelemetry } from "../telemetry/background";
 
 export const originalFetch = globalThis.fetch;
+
+export function chatPrefixEvidence(payload: Record<string, unknown>): {
+  chain: string[];
+  fingerprints: { tool_choice_fp: string; response_format_fp: string };
+} {
+  const interaction = chatCompletionsToInteraction(
+    payload as ChatCompletionRequest,
+  );
+  return {
+    chain: interactionPrefixChain("rtr_managed", interaction, null),
+    fingerprints: interactionOptionsFingerprints(interaction),
+  };
+}
 export const testState: {
   providerCalls: Array<{
     model: string;
@@ -16,10 +31,10 @@ export const testState: {
     pricing?: Record<string, unknown> | null;
     sessionId?: string;
     selectedReasoningEffort?: string;
-    request?: Record<string, unknown>;
+    request?: InteractionRequest;
   }>;
-  selectorRequests: Array<Record<string, unknown>>;
-  titleRequests: Array<Record<string, unknown>>;
+  selectorRequests: InteractionRequest[];
+  titleRequests: InteractionRequest[];
   selectorResponse: Record<string, unknown>;
   titleResponse: Record<string, unknown>;
   selectorDelayMs: number;
@@ -27,10 +42,11 @@ export const testState: {
   streamGapMsByModel: Record<string, number>;
   providerThrowOnceByModel: Record<string, Error>;
   providerSoftErrorOnceByModel: Set<string>;
+  providerSoftErrorMessageOnceByModel: Record<string, string>;
   providerSoftErrorCountByModel: Record<string, number>;
   providerUsageOverride: Record<string, unknown> | null;
   usageCalls: Array<{ token: string | null; body: Record<string, unknown> }>;
-  streamEvents: (() => AsyncIterable<Record<string, unknown>>) | null;
+  streamEvents: ((model: string) => AsyncIterable<Record<string, unknown>>) | null;
   completionResponseOverride: Record<string, unknown> | null;
   modelMetadataById: Record<string, {
     model: Record<string, unknown>;
@@ -59,6 +75,7 @@ export const testState: {
   streamGapMsByModel: {},
   providerThrowOnceByModel: {},
   providerSoftErrorOnceByModel: new Set(),
+  providerSoftErrorMessageOnceByModel: {},
   providerSoftErrorCountByModel: {},
   providerUsageOverride: null,
   usageCalls: [],
@@ -81,22 +98,15 @@ type ProviderMockArgs = {
   model: string;
   apiKey: string;
   pricing?: Record<string, unknown> | null;
-  request: ChatCompletionRequest | InteractionRequest;
+  request: InteractionRequest;
   sessionId?: string;
   selectedReasoningEffort?: string;
 };
 
-function recordedRequest(request: ProviderMockArgs["request"]): ChatCompletionRequest {
-  return "sourceProtocol" in request ? interactionToChatCompletions(request) : request;
-}
-
 async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCompletion> {
-  const request = recordedRequest(args.request);
-  const responseFormat = request.response_format;
-  const jsonSchema = responseFormat?.type === "json_schema"
-    ? responseFormat.json_schema
-    : undefined;
-  const isTitleRequest = jsonSchema?.name === "conversation_title";
+  const request = args.request;
+  const isTitleRequest = request.responseFormat?.type === "json_schema"
+    && request.responseFormat.name === "conversation_title";
   if (isTitleRequest) {
     testState.titleRequests.push(request);
     return {
@@ -141,6 +151,14 @@ async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCom
         source: mockProviderSource(args.model),
       };
     }
+    const softErrorMessage = testState.providerSoftErrorMessageOnceByModel[args.model];
+    if (softErrorMessage !== undefined) {
+      delete testState.providerSoftErrorMessageOnceByModel[args.model];
+      return {
+        message: { stopReason: "error", errorMessage: softErrorMessage, content: [] },
+        source: mockProviderSource(args.model),
+      };
+    }
     const softErrorCount = testState.providerSoftErrorCountByModel[args.model] ?? 0;
     if (softErrorCount > 0) {
       testState.providerSoftErrorCountByModel[args.model] = softErrorCount - 1;
@@ -178,14 +196,14 @@ async function streamProviderMock(args: ProviderMockArgs): Promise<ProviderEvent
     pricing: args.pricing,
     sessionId: args.sessionId,
     selectedReasoningEffort: args.selectedReasoningEffort,
-    request: recordedRequest(args.request),
+    request: args.request,
   });
   const providerError = testState.providerThrowOnceByModel[args.model];
   if (providerError) {
     delete testState.providerThrowOnceByModel[args.model];
     throw providerError;
   }
-  const events = testState.streamEvents ? testState.streamEvents() : defaultStreamEvents(args.model);
+  const events = testState.streamEvents ? testState.streamEvents(args.model) : defaultStreamEvents(args.model);
   return { events, source: mockProviderSource(args.model) };
 }
 
@@ -215,12 +233,18 @@ function mockProviderSource(model: string): ProviderIdentity {
 mock.module("../providers/pi", () => ({
   completeInteractionModel: completeProviderMock,
   streamInteractionModel: streamProviderMock,
-  modelContextWindow: async (modelId: string) => (modelId === "fireworks/deepseek-ai/DeepSeek-V4-Pro" ? 131000 : 128000),
-  modelMetadataLookup: async () => (modelId: string) => {
+  modelContextWindow: async (modelId: string) => (modelId === "deepseek-ai/DeepSeek-V4-Pro-0813" ? 131000 : 128000),
+  modelMetadataLookup: async (configs?: Record<string, Record<string, unknown>>) => (modelId: string) => {
     const source = mockProviderSource(modelId);
+    const config = configs?.[modelId];
+    const provider = typeof config?.provider === "string" ? config.provider : source.provider;
+    const api = typeof config?.api === "string" ? config.api : source.api;
+    const configuredLevels = config?.supported_thinking_levels;
     return testState.modelMetadataById[modelId] ?? {
-      model: { id: source.model, provider: source.provider, api: source.api, reasoning: false },
-      supportedThinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh"],
+      model: { id: source.model, provider, api, reasoning: false },
+      supportedThinkingLevels: Array.isArray(configuredLevels)
+        ? configuredLevels
+        : ["off", "minimal", "low", "medium", "high", "xhigh"],
     };
   },
 }));
@@ -238,6 +262,18 @@ export function handleRequest(request: Request): Promise<Response> {
 
 export function startServer(listenPort: number) {
   return startServerWithBackends(listenPort, selectorBackendsForTest());
+}
+
+export function interactionMessageText(
+  request: InteractionRequest,
+  index: number,
+): string {
+  const message = request.items.filter((item) => item.type === "message")[index];
+  if (!message) throw new Error(`Expected interaction message at index ${index}.`);
+  return message.content
+    .filter((part) => part.type === "text")
+    .map((part) => part.text)
+    .join("");
 }
 
 function selectorBackendsForTest(): SelectorBackends {
@@ -268,7 +304,9 @@ function missingLlmSelectorBackend(): SelectorBackend {
 export function routerFetchMock(args: {
   expectedRouterId?: string;
   resolveBodyCheck?: (body: Record<string, unknown>) => void;
-  resolveResponse: Record<string, unknown>;
+  resolveResponse:
+    | Record<string, unknown>
+    | ((body: Record<string, unknown>) => Record<string, unknown>);
 }): typeof fetch {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -316,13 +354,28 @@ export function routerFetchMock(args: {
       `https://api.internal/internal/routing/routers/${args.expectedRouterId ?? "rtr_managed"}/resolve`,
     );
     expect(init?.method).toBe("POST");
-    args.resolveBodyCheck?.(JSON.parse(String(init?.body)));
+    const resolveBody = JSON.parse(String(init?.body));
+    args.resolveBodyCheck?.(resolveBody);
+    const resolveResponse = typeof args.resolveResponse === "function"
+      ? args.resolveResponse(resolveBody)
+      : args.resolveResponse;
+    const enabledModels = resolveResponse.enabled_models;
+    const providedConfigs = resolveResponse.model_configs;
+    const model_configs = Array.isArray(enabledModels)
+      ? Object.fromEntries(
+          enabledModels.map((model: string) => {
+            const existing = (providedConfigs as Record<string, unknown> | undefined)?.[model];
+            return [model, existing ?? synthesizedModelConfig(model)];
+          }),
+        )
+      : providedConfigs;
     return Response.json({
       router_id: args.expectedRouterId ?? "rtr_managed",
       api_key_id: null,
       attributed_user_id: null,
       model_fallback_enabled: false,
-      ...args.resolveResponse,
+      ...resolveResponse,
+      model_configs,
     });
   }) as unknown as typeof fetch;
 }
@@ -364,12 +417,13 @@ export function testModelConfig(
     "medium",
     "high",
   ],
+  overrides: { provider?: string; api?: string } = {},
 ) {
-  const provider = model.slice(0, model.indexOf("/"));
+  const provider = overrides.provider ?? inferredTestProvider(model);
   return {
     provider,
     native_model_id: model.slice(model.indexOf("/") + 1),
-    api: provider === "anthropic" ? "anthropic-messages" : "openai-completions",
+    api: overrides.api ?? (provider === "anthropic" ? "anthropic-messages" : "openai-completions"),
     base_url: `https://${provider}.example.test`,
     context_window: 128_000,
     supported_thinking_levels: supportedThinkingLevels,
@@ -378,6 +432,22 @@ export function testModelConfig(
     ),
     cost,
   };
+}
+
+function inferredTestProvider(model: string): string {
+  // Canonical built-ins served through Fireworks keep an owner namespace id.
+  if (
+    model === "zai-org/GLM-5.2" ||
+    model === "moonshotai/Kimi-K3" ||
+    model.startsWith("deepseek-ai/")
+  ) {
+    return "fireworks";
+  }
+  return model.slice(0, model.indexOf("/"));
+}
+
+function synthesizedModelConfig(model: string) {
+  return testModelConfig(model, { input: 0, output: 0 });
 }
 
 export function postChat(body: Record<string, unknown>, headers?: Record<string, string>): Promise<Response> {
@@ -516,6 +586,7 @@ beforeEach(() => {
   testState.streamGapMsByModel = {};
   testState.providerThrowOnceByModel = {};
   testState.providerSoftErrorOnceByModel = new Set();
+  testState.providerSoftErrorMessageOnceByModel = {};
   testState.providerSoftErrorCountByModel = {};
   testState.providerUsageOverride = null;
   testState.ingestPayloads = [];
@@ -539,7 +610,7 @@ beforeEach(() => {
       },
       supportedThinkingLevels: ["off"],
     },
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+    "deepseek-ai/DeepSeek-V4-Pro-0813": {
       model: {
         id: "deepseek-ai/DeepSeek-V4-Pro",
         provider: "fireworks",

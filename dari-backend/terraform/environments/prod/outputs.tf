@@ -66,6 +66,14 @@ output "cloud_sql_private_ip" {
   value = module.agent_host_stack.cloud_sql_private_ip
 }
 
+output "human_database_bastion_name" {
+  value = module.agent_host_stack.human_database_bastion_name
+}
+
+output "human_database_bastion_zone" {
+  value = module.agent_host_stack.human_database_bastion_zone
+}
+
 output "app_data_bucket_name" {
   value = module.agent_host_stack.app_data_bucket_name
 }
@@ -137,4 +145,24 @@ output "landing_page_load_balancer_ip_address" {
 
 output "landing_page_url_map_name" {
   value = module.agent_host_stack.landing_page_url_map_name
+}
+
+output "business_landing_page_bucket_name" {
+  value = module.business_landing_page.bucket_name
+}
+
+output "business_landing_page_hostnames" {
+  value = module.business_landing_page.hostnames
+}
+
+output "business_landing_page_base_url" {
+  value = module.business_landing_page.base_url
+}
+
+output "business_landing_page_load_balancer_ip_address" {
+  value = module.agent_host_stack.business_landing_page_load_balancer_ip_address
+}
+
+output "business_landing_page_url_map_name" {
+  value = module.agent_host_stack.business_landing_page_url_map_name
 }

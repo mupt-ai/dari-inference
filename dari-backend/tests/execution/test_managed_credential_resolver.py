@@ -4,10 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from agent_host.application import (
-    OrganizationCredentialNotFoundError,
-    StoredOrganizationCredential,
-)
+from agent_host.application import OrganizationCredentialNotFoundError
+from agent_host.contracts import ResolvedOrganizationCredential
 from agent_host.execution import (
     ManagedCredentialResolver,
     ManagedKeyConfig,
@@ -25,13 +23,13 @@ class _FakeOrganizationResolver:
         name: str,
         *,
         touch_last_used: bool = True,
-    ) -> StoredOrganizationCredential:
+    ) -> ResolvedOrganizationCredential:
         del organization_id, touch_last_used
         if name not in self._values:
             raise OrganizationCredentialNotFoundError(
                 f"Missing credentials for this organization: {name}"
             )
-        return StoredOrganizationCredential(name=name, value=self._values[name])
+        return ResolvedOrganizationCredential(name=name, value=self._values[name])
 
     async def resolve_many(
         self,
@@ -47,7 +45,7 @@ class _FakeOrganizationResolver:
                 "Missing credentials for this organization: " + ", ".join(missing)
             )
         return {
-            name: StoredOrganizationCredential(name=name, value=self._values[name])
+            name: ResolvedOrganizationCredential(name=name, value=self._values[name])
             for name in names
         }
 

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import { drainBackgroundTelemetry } from "../telemetry/background";
 import {
+  interactionMessageText,
   postChat,
   postResponses,
   routerBase,
@@ -89,7 +90,7 @@ test("Codex title context uses the final user item from each client turn", async
   expect(response.status).toBe(200);
   await drainBackgroundTelemetry();
 
-  const titlePrompt = JSON.stringify(testState.titleRequests[0]?.messages ?? null);
+  const titlePrompt = JSON.stringify(testState.titleRequests[0]?.items ?? null);
   expect(titlePrompt).toContain("Implement the first genuine task");
   expect(titlePrompt).toContain("Implement the latest genuine task");
   expect(titlePrompt).not.toContain("Injected repository instructions");
@@ -167,7 +168,6 @@ test("Codex threads do not inherit routing continuity from matching foreign pref
         next_model: stored.next_model,
         next_reasoning_effort: stored.next_reasoning_effort,
         message_depth: stored.message_depth,
-        block_depth: stored.block_depth,
         prompt_tokens: stored.prompt_tokens,
         input_tokens: stored.input_tokens,
         cache_read_tokens: stored.cache_read_tokens,
@@ -212,8 +212,9 @@ test("Codex threads do not inherit routing continuity from matching foreign pref
     stored.conversation_id,
   );
   const sameThreadSelector = testState.selectorRequests.at(-1);
-  const sameThreadMessages = sameThreadSelector?.messages as Array<Record<string, unknown>>;
-  const sameThreadPayload = JSON.parse(String(sameThreadMessages[1].content));
+  const sameThreadPayload = JSON.parse(
+    sameThreadSelector ? interactionMessageText(sameThreadSelector, 1) : "",
+  );
   expect(sameThreadPayload.previous_decision).not.toBeNull();
   expect(testState.ingestPayloads.at(-1)?.prefix_match_depth).not.toBeNull();
 
@@ -229,8 +230,9 @@ test("Codex threads do not inherit routing continuity from matching foreign pref
   );
 
   const selectorRequest = testState.selectorRequests.at(-1);
-  const messages = selectorRequest?.messages as Array<Record<string, unknown>>;
-  const selectorPayload = JSON.parse(String(messages[1].content));
+  const selectorPayload = JSON.parse(
+    selectorRequest ? interactionMessageText(selectorRequest, 1) : "",
+  );
   expect(selectorPayload.previous_decision).toBeNull();
   for (const estimate of selectorPayload.cost_estimates as Array<Record<string, unknown>>) {
     expect(estimate.warm_tokens).toBe(0);

@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { ProductionRoutingCandidate } from "../routing/productionRouting.js";
+import type {
+  ProductionInteractionRequest,
+  ProductionRoutingCandidate,
+} from "../routing/productionRouting.js";
 import type { JsonObject } from "../types.js";
 import {
   auditCandidateEvalCoverage,
@@ -137,9 +140,66 @@ describe("GRPO candidate eval coverage", () => {
     expect(audit.eligibleCandidates).toEqual([candidates[0], candidates[2]]);
   });
 
+  it("counts an imputed card only when the full scorecard can resolve it", () => {
+    const target = {
+      model: "provider/target",
+      reasoningEffort: "medium",
+    } satisfies ProductionRoutingCandidate;
+    const snapshot = createEvalCatalogSnapshot({
+      routerId: "router",
+      capturedAt: "2026-07-20T00:00:00Z",
+      catalog: [
+        card(1, [{ model_id: target.model, thinking_level: "low" }]),
+        card(2, [
+          { model_id: "provider/ratio-source", thinking_level: "low" },
+          { model_id: "provider/ratio-source", thinking_level: "medium" },
+        ]),
+      ],
+    });
+
+    const audit = auditCandidateEvalCoverage({
+      cards: snapshot.cards,
+      candidates: [target],
+      minimumScoreCount: 1,
+      imputeEvalScores: true,
+    });
+
+    expect(audit.candidates[0]).toMatchObject({
+      scoredUsableCardCount: 1,
+      eligible: true,
+    });
+  });
+
+  it("does not treat model presence as successful imputation", () => {
+    const target = {
+      model: "provider/target",
+      reasoningEffort: "medium",
+    } satisfies ProductionRoutingCandidate;
+    const snapshot = createEvalCatalogSnapshot({
+      routerId: "router",
+      capturedAt: "2026-07-20T00:00:00Z",
+      catalog: [
+        card(1, [{ model_id: target.model, thinking_level: "high" }]),
+        card(2, [{ model_id: "provider/other", thinking_level: "high" }]),
+      ],
+    });
+
+    const audit = auditCandidateEvalCoverage({
+      cards: snapshot.cards,
+      candidates: [target],
+      minimumScoreCount: 1,
+      imputeEvalScores: true,
+    });
+
+    expect(audit.candidates[0]).toMatchObject({
+      scoredUsableCardCount: 0,
+      eligible: false,
+    });
+  });
+
   it("pins every production routing call to the audited candidate set", async () => {
     const buildRoutingState = vi.fn(async () => ({ routing: {}, selectorInput: {} }));
-    const runRoutedChatCompletion = vi.fn(async () => ({
+    const runRoutedInteraction = vi.fn(async () => ({
       routing: { selectedModel: candidates[0]!.model, reasoningEffort: "max", reason: "" },
       output: {},
     }));
@@ -149,18 +209,18 @@ describe("GRPO candidate eval coverage", () => {
         sourceRoutingStrategy: "slm",
         speculativeRouting: false,
         buildRoutingState,
-        runRoutedChatCompletion,
+        runRoutedInteraction,
       },
       [candidates[0]!, candidates[2]!],
     );
 
     await constrained.buildRoutingState({
-      request: {},
+      interaction: emptyInteraction(),
       evals: [],
       candidates: [candidates[1]!],
     });
-    await constrained.runRoutedChatCompletion({
-      request: {},
+    await constrained.runRoutedInteraction({
+      interaction: emptyInteraction(),
       evals: [],
       selectorBackend: {
         selectorModel: "test",
@@ -173,8 +233,20 @@ describe("GRPO candidate eval coverage", () => {
     expect(buildRoutingState).toHaveBeenCalledWith(
       expect.objectContaining({ candidates: [candidates[0], candidates[2]] }),
     );
-    expect(runRoutedChatCompletion).toHaveBeenCalledWith(
+    expect(runRoutedInteraction).toHaveBeenCalledWith(
       expect.objectContaining({ candidates: [candidates[0], candidates[2]] }),
     );
   });
 });
+
+function emptyInteraction(): ProductionInteractionRequest {
+  return {
+    sourceProtocol: "openai_chat",
+    model: "dari/routing",
+    items: [],
+    tools: [],
+    parallelToolCalls: false,
+    generation: {},
+    stream: false,
+  };
+}

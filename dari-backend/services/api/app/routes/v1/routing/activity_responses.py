@@ -13,6 +13,7 @@ from agent_host.application import (
     RoutingActivitySeries,
     RoutingActivitySeriesPoint,
     RoutingActivitySummary,
+    RoutingActivityRouters,
 )
 from agent_host.contracts import (
     RoutingActivityActivePeoplePointResponseBody,
@@ -33,6 +34,9 @@ from agent_host.contracts import (
     RoutingActivityPeopleSeriesResponseBody,
     RoutingActivityPersonSeriesPointResponseBody,
     RoutingActivityRouterOptionResponseBody,
+    RoutingActivityRouterSeriesPointResponseBody,
+    RoutingActivityRoutersResponseBody,
+    RoutingActivityRouterSummaryResponseBody,
     RoutingActivitySeriesPointResponseBody,
     RoutingActivitySeriesResponseBody,
     RoutingActivitySummaryResponseBody,
@@ -82,6 +86,36 @@ def series_response(
         bucket_seconds=activity.bucket_seconds,
         summary=_summary_response(activity.summary),
         series=_series_points_response(activity.series),
+    )
+
+
+def routers_response(
+    activity: RoutingActivityRouters,
+) -> RoutingActivityRoutersResponseBody:
+    return RoutingActivityRoutersResponseBody(
+        from_at=activity.start,
+        to_at=activity.end,
+        bucket_seconds=activity.bucket_seconds,
+        routers=[
+            RoutingActivityRouterSummaryResponseBody(
+                router_id=router.router_id,
+                messages_sent=router.messages_sent,
+                completed_requests=router.completed_requests,
+                provider_error_requests=router.provider_error_requests,
+                selector_error_requests=router.selector_error_requests,
+                aborted_requests=router.aborted_requests,
+                provider_spend_usd=router.provider_spend_usd,
+                savings_vs_most_expensive_usd=(router.savings_vs_most_expensive_usd),
+                series=[
+                    RoutingActivityRouterSeriesPointResponseBody.model_validate(
+                        point,
+                        from_attributes=True,
+                    )
+                    for point in router.series
+                ],
+            )
+            for router in activity.routers
+        ],
     )
 
 

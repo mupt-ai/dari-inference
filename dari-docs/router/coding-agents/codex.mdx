@@ -4,7 +4,28 @@ description: "Run Codex through a Dari Router."
 icon: "terminal"
 ---
 
-Create a [Routing API key](/api-keys#create-a-routing-key):
+Install the [Dari CLI](/install-cli), then launch Codex through your organization's default router:
+
+```bash
+dari --codex
+```
+
+On first use, Dari signs you in if needed, creates and privately caches a Routing key, and starts the installed `codex` executable with invocation-local Dari provider settings. Your existing Codex configuration is left intact.
+
+Every following argument is forwarded to Codex:
+
+```bash
+dari --codex exec "Fix the failing tests"
+dari --codex --sandbox workspace-write
+```
+
+Codex sends Responses requests through your organization's default router at `/v1`. The launcher selects `dari/routing` and disables unsupported reasoning summaries. Codex may still copy a global reasoning-effort preference into the request, but Dari treats that model-specific preference as automatic so the router can choose the reasoning level per request. Check **Activity** in the dashboard to see each selection.
+
+Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key.
+
+## Manual Configuration
+
+If you do not want to use the launcher, create a [Routing API key](/api-keys#create-a-routing-key):
 
 ```bash
 export DARI_ROUTING_API_KEY="dari_..."
@@ -28,6 +49,4 @@ wire_api = "responses"
 codex --profile dari
 ```
 
-Codex sends Responses requests through your organization's default router at `/v1`. `model_reasoning_summary = "none"` prevents Codex from requesting a summary that the router does not expose. The router chooses from its current managed model set. Omit `model_reasoning_effort` to let Dari choose the reasoning level, then check **Activity** in the dashboard to see each selection.
-
-To use a different model set, edit the default router or [Create A Router](/router/create-a-router) with public or [Custom Models](/router/configure-models#custom-models). Set that router as the default to keep this same configuration, or point `base_url` at `https://routing.dari.dev/{router_id}/v1`.
+To use a different model set, edit the default router or [Create A Router](/router/create-a-router) with public or [Custom Models](/router/configure-models#custom-models). Set that router as the default to keep this same launcher, or use the manual configuration and point `base_url` at `https://routing.dari.dev/{router_id}/v1`.

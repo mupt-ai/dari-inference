@@ -28,7 +28,7 @@ class ArtificialAnalysisBenchmarkSpec:
 
 
 CRITPT_SPEC = ArtificialAnalysisBenchmarkSpec(
-    field="critpt", json_ld_field="CritPt Benchmark Leaderboard", multiplier=100
+    field="critpt", json_ld_field="CritPt", multiplier=100
 )
 INTELLIGENCE_INDEX_SPEC = ArtificialAnalysisBenchmarkSpec(
     field="intelligence_index",
@@ -37,24 +37,22 @@ INTELLIGENCE_INDEX_SPEC = ArtificialAnalysisBenchmarkSpec(
 )
 LONG_CONTEXT_REASONING_SPEC = ArtificialAnalysisBenchmarkSpec(
     field="lcr",
-    json_ld_field="Artificial Analysis Long Context Reasoning Benchmark Leaderboard",
+    json_ld_field="AA-LCR",
     multiplier=100,
 )
 SCICODE_SPEC = ArtificialAnalysisBenchmarkSpec(
-    field="scicode", json_ld_field="SciCode Benchmark Leaderboard", multiplier=100
+    field="scicode", json_ld_field="SciCode", multiplier=100
 )
 TERMINALBENCH_HARD_SPEC = ArtificialAnalysisBenchmarkSpec(
     field="terminalbench_hard",
-    json_ld_field="Terminal-Bench Hard Benchmark Leaderboard",
+    json_ld_field="Terminal-Bench Hard",
     multiplier=100,
 )
 HLE_SPEC = ArtificialAnalysisBenchmarkSpec(
-    field="hle",
-    json_ld_field="Humanity's Last Exam Benchmark Leaderboard",
-    multiplier=100,
+    field="hle", json_ld_field="Humanity's Last Exam", multiplier=100
 )
 IFBENCH_SPEC = ArtificialAnalysisBenchmarkSpec(
-    field="ifbench", json_ld_field="IFBench Benchmark Leaderboard", multiplier=100
+    field="ifbench", json_ld_field="IFBench", multiplier=100
 )
 GDPVAL_SPEC = ArtificialAnalysisBenchmarkSpec(
     field="gdpval", json_ld_field="gdpvalAaElo", multiplier=1
@@ -64,7 +62,7 @@ OMNISCIENCE_SPEC = ArtificialAnalysisBenchmarkSpec(
 )
 TAU2_TELECOM_SPEC = ArtificialAnalysisBenchmarkSpec(
     field="tau2",
-    json_ld_field="𝜏²-Bench Telecom Benchmark Leaderboard",
+    json_ld_field="𝜏²-Bench Telecom",
     multiplier=100,
 )
 ITBENCH_SPEC = ArtificialAnalysisBenchmarkSpec(
@@ -74,7 +72,7 @@ ITBENCH_SPEC = ArtificialAnalysisBenchmarkSpec(
 )
 APEX_AGENTS_SPEC = ArtificialAnalysisBenchmarkSpec(
     field="apex_agents",
-    json_ld_field="APEX-Agents-AA Benchmark Leaderboard",
+    json_ld_field="APEX-Agents-AA",
     multiplier=100,
 )
 

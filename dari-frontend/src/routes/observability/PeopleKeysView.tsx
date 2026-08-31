@@ -68,6 +68,7 @@ export function PeopleKeysView({
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const focusedApiKeyId = searchParams.get("focus_key");
+  const focusedPersonId = searchParams.get("focus_person");
   const [searchQuery, setSearchQuery] = useState("");
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const [identityScope, setIdentityScope] = useState<IdentityScope>("all");
@@ -111,6 +112,7 @@ export function PeopleKeysView({
     setRequestedPage(1);
     setSelectedId(null);
     setDetailOpen(false);
+    openedIdentityRef.current = null;
   }, [filterScopeKey]);
 
   useEffect(() => {
@@ -207,15 +209,17 @@ export function PeopleKeysView({
   }, [identityPage, pageCount, requestedPage]);
 
   useEffect(() => {
-    if (
-      !focusedApiKeyId ||
-      openedIdentityRef.current === focusedApiKeyId
-    ) {
-      return;
-    }
-    const targetRow = rows.find((row) =>
-      row.apiKeys.some((key) => key.id === focusedApiKeyId),
-    );
+    const focusId = focusedPersonId
+      ? `person:${focusedPersonId}`
+      : focusedApiKeyId
+        ? `key:${focusedApiKeyId}`
+        : null;
+    if (!focusId || openedIdentityRef.current === focusId) return;
+    const targetRow = focusedPersonId
+      ? rows.find((row) => row.personId === focusedPersonId)
+      : rows.find((row) =>
+          row.apiKeys.some((key) => key.id === focusedApiKeyId),
+        );
     if (!targetRow) return;
 
     setSearchQuery("");
@@ -223,8 +227,8 @@ export function PeopleKeysView({
     setRequestedPage(1);
     setSelectedId(targetRow.id);
     setDetailOpen(true);
-    openedIdentityRef.current = focusedApiKeyId;
-  }, [focusedApiKeyId, rows]);
+    openedIdentityRef.current = focusId;
+  }, [focusedApiKeyId, focusedPersonId, rows]);
 
   const handleSort = (column: IdentitySortColumn) => {
     setSort((current) => nextIdentitySort(current, column));

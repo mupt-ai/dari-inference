@@ -46,13 +46,6 @@ class User(Base):
     supabase_user_id: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     email: Mapped[str] = mapped_column(Text, nullable=False, unique=True, index=True)
     display_name: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # Canonical inbox key (gmail dots/plus-suffix stripped) used to dedup the
-    # one-time trial credit across alias accounts of the same physical inbox.
-    trial_email_key: Mapped[str | None] = mapped_column(
-        Text,
-        nullable=True,
-        index=True,
-    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -522,10 +515,6 @@ class ModelRouter(Base):
             "primary_retries between 0 and 5",
             name="ck_model_routers_primary_retries_range",
         ),
-        CheckConstraint(
-            "(provider_keys_ciphertext IS NULL) = (provider_keys_kms_key_name IS NULL)",
-            name="ck_model_routers_provider_credentials_complete",
-        ),
         Index(
             "ix_model_routers_organization_id_created_at",
             "organization_id",
@@ -559,8 +548,6 @@ class ModelRouter(Base):
         server_default=false(),
     )
     provider_names: Mapped[list[str]] = mapped_column(JSON_TYPE, nullable=False)
-    provider_keys_ciphertext: Mapped[str | None] = mapped_column(Text, nullable=True)
-    provider_keys_kms_key_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     routing_strategy: Mapped[str] = mapped_column(
         Text, nullable=False, server_default="slm"
     )
@@ -619,6 +606,18 @@ class ModelRouter(Base):
         default=False,
         server_default=text("false"),
     )
+    image_capability_filtering: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+    )
+    lease_context_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+    )
     zdr: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -666,6 +665,72 @@ class ModelRouter(Base):
         order_by="ModelRouterEnabledModel.row_index",
         passive_deletes=True,
     )
+    provider_credential_bindings: Mapped[
+        list["ModelRouterProviderCredentialBinding"]
+    ] = relationship(
+        back_populates="router",
+        cascade="all, delete-orphan",
+        foreign_keys="ModelRouterProviderCredentialBinding.router_id",
+        order_by="ModelRouterProviderCredentialBinding.provider",
+        passive_deletes=True,
+    )
+
+
+class ModelRouterProviderCredentialBinding(Base):
+    """One managed or organization-credential binding for a router provider."""
+
+    __tablename__ = "model_router_provider_credential_bindings"
+    __table_args__ = (
+        CheckConstraint(
+            "(source = 'managed' AND credential_id IS NULL) OR "
+            "(source = 'credential' AND credential_id IS NOT NULL)",
+            name="ck_model_router_provider_credentials_source_reference",
+        ),
+        CheckConstraint(
+            "source in ('managed', 'credential')",
+            name="ck_model_router_provider_credentials_source_values",
+        ),
+        Index(
+            "ix_model_router_provider_credentials_credential_id",
+            "credential_id",
+        ),
+    )
+
+    router_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "model_routers.id",
+            name="fk_model_router_provider_credentials_router_id_model_routers",
+            ondelete="CASCADE",
+        ),
+        primary_key=True,
+    )
+    provider: Mapped[str] = mapped_column(Text, primary_key=True)
+    source: Mapped[str] = mapped_column(Text, nullable=False)
+    credential_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "organization_credentials.id",
+            name="fk_router_provider_credentials_credential_id",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    router: Mapped[ModelRouter] = relationship(
+        back_populates="provider_credential_bindings",
+        foreign_keys=[router_id],
+    )
 
 
 class ModelRouterEnabledModel(Base):
@@ -691,6 +756,7 @@ class ModelRouterEnabledModel(Base):
         primary_key=True,
     )
     model_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    provider: Mapped[str] = mapped_column(Text, nullable=False)
     row_index: Mapped[int] = mapped_column(Integer, nullable=False)
     fast_mode: Mapped[bool] = mapped_column(
         Boolean,
@@ -887,28 +953,6 @@ class OrganizationCreditGrant(Base):
             sqlite_where=text("source_type = 'stripe_invoice'"),
         ),
         Index(
-            "uq_organization_credit_grants_initial_trial",
-            "organization_id",
-            unique=True,
-            postgresql_where=text(
-                "source_type = 'system' AND source_id = 'initial_trial'"
-            ),
-            sqlite_where=text("source_type = 'system' AND source_id = 'initial_trial'"),
-        ),
-        Index(
-            "uq_organization_credit_grants_trial_email_key",
-            "trial_email_key",
-            unique=True,
-            postgresql_where=text(
-                "source_type = 'system' AND source_id = 'initial_trial' "
-                "AND trial_email_key IS NOT NULL"
-            ),
-            sqlite_where=text(
-                "source_type = 'system' AND source_id = 'initial_trial' "
-                "AND trial_email_key IS NOT NULL"
-            ),
-        ),
-        Index(
             "ix_organization_credit_grants_organization_id_expires_at",
             "organization_id",
             "expires_at",
@@ -930,10 +974,6 @@ class OrganizationCreditGrant(Base):
     grant_kind: Mapped[str] = mapped_column(Text, nullable=False)
     source_type: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_id: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # Canonical inbox key captured at grant time. Immutable once written, so a
-    # later email change on the user cannot un-burn the inbox for the one-time
-    # trial; the partial unique index above enforces one trial per key.
-    trial_email_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     note: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_by_user_id: Mapped[str | None] = mapped_column(
         Text,
@@ -1069,6 +1109,15 @@ class OrganizationCredential(Base):
             "owner_user_id",
             "updated_at",
         ),
+        Index(
+            "ix_organization_credentials_organization_provider",
+            "organization_id",
+            "provider",
+        ),
+        UniqueConstraint(
+            "migration_key",
+            name="uq_organization_credentials_migration_key",
+        ),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -1098,6 +1147,22 @@ class OrganizationCredential(Base):
         server_default="organization",
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
+    label: Mapped[str | None] = mapped_column(Text, nullable=True)
+    provider: Mapped[str | None] = mapped_column(Text, nullable=True)
+    auth_scheme: Mapped[str | None] = mapped_column(Text, nullable=True)
+    safe_metadata: Mapped[dict[str, Any]] = mapped_column(
+        JSON_TYPE,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'"),
+    )
+    payload_version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+        server_default=text("1"),
+    )
+    migration_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     credential_kind: Mapped[str] = mapped_column(
         Text,
         nullable=False,
@@ -1284,13 +1349,15 @@ class RoutingPrefixEntry(Base):
     router_id: Mapped[str] = mapped_column(Text, nullable=False, index=True)
     conversation_id: Mapped[str] = mapped_column(Text, nullable=False)
     model: Mapped[str] = mapped_column(Text, nullable=False)
+    # Execution provider that wrote the cache entry; nullable for legacy rows.
+    provider: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Selector recommendation for the next request. ``model`` remains the
     # provider that actually served this turn and owns the cache metadata.
     next_model: Mapped[str | None] = mapped_column(Text, nullable=True)
     next_reasoning_effort: Mapped[str | None] = mapped_column(Text, nullable=True)
     message_depth: Mapped[int] = mapped_column(Integer, nullable=False)
-    # Deprecated target-independent depth retained during the rolling contract
-    # window and used only to fence asynchronous lease writes.
+    # Legacy physical name retained while the lease-depth contract rolls out.
+    # New code must not read it; writers temporarily dual-write the fence.
     block_depth: Mapped[int] = mapped_column(Integer, nullable=False)
     # Exact serving-provider-visible block depth used for provider-cache
     # lookback. NULL on entries written before provider-aware accounting.
@@ -1582,19 +1649,24 @@ class RoutingRequest(Base):
 
 
 class RoutingToolSkillEvent(Base):
-    """One named tool call or explicitly proven skill use within a request."""
+    """One named tool call, proven skill use, or observed skill load."""
 
     __tablename__ = "routing_tool_skill_events"
     __table_args__ = (
         CheckConstraint(
-            "event_type in ('tool_call', 'skill_use')",
+            "event_type in ('tool_call', 'skill_use', 'skill_load')",
             name="ck_routing_tool_skill_events_type_valid",
         ),
         CheckConstraint(
             "evidence_source in "
-            "('model_tool_call', 'chat_skill_loader_tool', "
-            "'codex_explicit_injection', 'anthropic_skill_activation')",
+            "('model_tool_call', 'skill_content_injection', "
+            "'skill_command_expansion', 'skill_tool_activation', "
+            "'skill_file_read')",
             name="ck_routing_tool_skill_events_source_valid",
+        ),
+        CheckConstraint(
+            "(event_type = 'skill_load') = (evidence_source = 'skill_file_read')",
+            name="ck_routing_tool_skill_events_load_source_pair",
         ),
         CheckConstraint(
             "ordinal >= 0",
@@ -1609,6 +1681,11 @@ class RoutingToolSkillEvent(Base):
             "ix_routing_tool_skill_events_type_capability",
             "event_type",
             "capability_id",
+        ),
+        Index(
+            "ix_routing_tool_skill_events_type_observed_name",
+            "event_type",
+            "observed_name",
         ),
         Index(
             "ix_routing_tool_skill_events_exchange_context_call",

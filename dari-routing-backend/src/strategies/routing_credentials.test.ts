@@ -1,39 +1,40 @@
 import { expect, test } from "bun:test";
 
-import { providerKeyForSelectedModel } from "./routing";
+import type { AwsSigV4ProviderAuth } from "../types";
+import { providerAuthForSelectedModel } from "./routing";
 
-test("requires a stored provider key for the selected model", () => {
+test("requires stored provider authentication for the selected model", () => {
   expect(
-    providerKeyForSelectedModel({
-      selectedModel: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    providerAuthForSelectedModel({
+      selectedModel: "deepseek-ai/DeepSeek-V4-Pro-0813",
       credentials: credentials(
-        "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+        "deepseek-ai/DeepSeek-V4-Pro-0813",
         { fireworks: " sk-fireworks " },
         { fireworks: "managed" },
       ),
     }),
-  ).toBe("sk-fireworks");
+  ).toEqual({ type: "bearer", apiKey: "sk-fireworks" });
   expect(
-    providerKeyForSelectedModel({
-      selectedModel: "fireworks/zai-org/GLM-5.2",
+    providerAuthForSelectedModel({
+      selectedModel: "zai-org/GLM-5.2",
       credentials: credentials(
-        "fireworks/zai-org/GLM-5.2",
+        "zai-org/GLM-5.2",
         { fireworks: " sk-fireworks " },
         { fireworks: "managed" },
       ),
     }),
-  ).toBe("sk-fireworks");
+  ).toEqual({ type: "bearer", apiKey: "sk-fireworks" });
   expect(() =>
-    providerKeyForSelectedModel({
+    providerAuthForSelectedModel({
       selectedModel: "anthropic/claude-sonnet-4-6",
       credentials: credentials(
         "anthropic/claude-sonnet-4-6",
         { openai: "sk-openai" },
       ),
     }),
-  ).toThrow("No stored Anthropic provider key is configured for this router.");
+  ).toThrow("No stored Anthropic provider credential is configured for this router.");
   expect(() =>
-    providerKeyForSelectedModel({
+    providerAuthForSelectedModel({
       selectedModel: "openai/gpt-4.1-mini",
       credentials: credentials(
         "openai/gpt-4.1-mini",
@@ -41,13 +42,47 @@ test("requires a stored provider key for the selected model", () => {
         { openai: "managed" },
       ),
     }),
-  ).toThrow("No Dari-managed OpenAI provider key is configured for this router.");
+  ).toThrow("No Dari-managed OpenAI provider credential is configured for this router.");
+});
+
+test("uses request-scoped SigV4 authentication for Amazon Bedrock", () => {
+  const auth: AwsSigV4ProviderAuth = {
+    type: "aws_sigv4",
+    access_key_id: "AKIAEXAMPLE",
+    secret_access_key: "secret",
+    session_token: "session",
+    region: "us-east-1",
+  };
+  const bedrockCredentials = credentials(
+    "anthropic/claude-sonnet-4-6",
+    {},
+    { "amazon-bedrock": "user" },
+    { "amazon-bedrock": auth },
+    "amazon-bedrock",
+  );
+  expect(
+    providerAuthForSelectedModel({
+      selectedModel: "anthropic/claude-sonnet-4-6",
+      credentials: bedrockCredentials,
+    }),
+  ).toEqual(auth);
+  expect(() =>
+    providerAuthForSelectedModel({
+      selectedModel: "anthropic/claude-sonnet-4-6",
+      credentials: {
+        ...bedrockCredentials,
+        provider_keys: { "amazon-bedrock": "ambiguous-bearer-token" },
+      },
+    }),
+  ).toThrow("Invalid Amazon Bedrock provider authentication");
 });
 
 function credentials(
   model: string,
   providerKeys: Record<string, string>,
   providerKeySources?: Record<string, "managed" | "user">,
+  providerAuth?: Record<string, AwsSigV4ProviderAuth>,
+  executionProvider?: string,
 ) {
   return {
     router_id: "rtr_1",
@@ -56,6 +91,19 @@ function credentials(
     attributed_user_id: null,
     enabled_models: [model],
     provider_keys: providerKeys,
+    ...(providerAuth === undefined ? {} : { provider_auth: providerAuth }),
+    model_configs: {
+      [model]: {
+        provider: executionProvider ?? (
+          model === "zai-org/GLM-5.2" || model.startsWith("deepseek-ai/")
+            ? "fireworks"
+            : model.slice(0, model.indexOf("/"))
+        ),
+        native_model_id: model,
+        api: "openai-completions",
+        cost: { input: 0, output: 0 },
+      },
+    },
     ...(providerKeySources === undefined
       ? {}
       : { provider_key_sources: providerKeySources }),

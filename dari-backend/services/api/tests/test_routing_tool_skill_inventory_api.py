@@ -36,7 +36,7 @@ def _activity_query() -> ActivityQuery:
         router_id="rtr_123",
         api_key_ids=("oak_123",),
         user_ids=("usr_123",),
-        models=("openai/gpt-4.1-mini",),
+        models=("openai/gpt-5.6-sol",),
         provider="openai",
         status="completed",
         key_source="subscription",

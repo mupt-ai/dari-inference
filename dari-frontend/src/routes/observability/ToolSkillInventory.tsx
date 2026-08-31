@@ -11,11 +11,12 @@ import { Panel } from "@/routes/observability/activityComponents";
 import { ActivitySearchField } from "@/routes/observability/ActivitySearchField";
 import {
   formatNumber,
+  formatSkillActivityCounts,
   formatShortDate,
 } from "@/routes/observability/activityMetrics";
 import { SortableTableHeader } from "@/routes/observability/SortableTableHeader";
 
-export type InventorySortColumn = "name" | "uses" | "latest";
+export type InventorySortColumn = "name" | "uses" | "file_reads" | "latest";
 
 export type InventorySort = {
   column: InventorySortColumn;
@@ -57,6 +58,7 @@ export function ToolSkillInventory({
   const noun = isTools ? "Tools" : "Skills";
   const useLabel = isTools ? "Calls" : "Uses";
   const Icon = isTools ? Wrench : BookOpen;
+  const evidenceNoteId = `${mode}-activity-evidence-note`;
 
   return (
     <Panel>
@@ -76,18 +78,31 @@ export function ToolSkillInventory({
               : `Showing ${formatNumber(rows.length)} of ${formatNumber(totalCount)}`}
           </p>
         </div>
+        {!isTools ? (
+          <p
+            id={evidenceNoteId}
+            className="mt-2 text-[11px] text-muted-foreground"
+          >
+            Skill file reads usually mean the skill was loaded and likely used;
+            only explicit activations count as confirmed uses.
+          </p>
+        ) : null}
       </div>
 
       <div className="overflow-x-auto">
-        <table className="w-full table-fixed text-left text-xs">
+        <table
+          className="w-full table-fixed text-left text-xs"
+          aria-describedby={isTools ? undefined : evidenceNoteId}
+        >
           <caption className="sr-only">
             {noun} ranked by observed usage in the selected date range.
           </caption>
           <colgroup>
-            <col className="w-[72%] sm:w-[42%]" />
-            <col className="w-[28%] sm:w-[13%]" />
-            <col className="hidden w-[27%] md:table-column" />
-            <col className="hidden w-[18%] sm:table-column" />
+            <col className={isTools ? "w-[72%] sm:w-[42%]" : "w-[58%] sm:w-[34%]"} />
+            <col className={isTools ? "w-[28%] sm:w-[13%]" : "w-[21%] sm:w-[10%]"} />
+            {!isTools ? <col className="w-[21%] sm:w-[12%]" /> : null}
+            <col className={isTools ? "hidden w-[27%] md:table-column" : "hidden w-[26%] md:table-column"} />
+            <col className={isTools ? "hidden w-[18%] sm:table-column" : "hidden w-[18%] sm:table-column"} />
           </colgroup>
           <thead className="border-b border-border bg-muted/20 text-[11px] text-muted-foreground">
             <tr>
@@ -106,11 +121,21 @@ export function ToolSkillInventory({
                 align="right"
                 onSort={onSort}
               />
+              {!isTools ? (
+                <SortableTableHeader
+                  label="File Reads"
+                  column="file_reads"
+                  sort={sort}
+                  defaultDirection="desc"
+                  align="right"
+                  onSort={onSort}
+                />
+              ) : null}
               <th
                 scope="col"
                 className="hidden px-4 py-2 font-normal md:table-cell"
               >
-                Most Used By
+                {isTools ? "Most Used By" : "Most Activity By"}
               </th>
               <SortableTableHeader
                 label="Latest"
@@ -133,6 +158,11 @@ export function ToolSkillInventory({
                   <td className="px-4 py-3">
                     <Skeleton className="ml-auto h-4 w-8" />
                   </td>
+                  {!isTools ? (
+                    <td className="px-4 py-3">
+                      <Skeleton className="ml-auto h-4 w-8" />
+                    </td>
+                  ) : null}
                   <td className="hidden px-4 py-3 md:table-cell">
                     <Skeleton className="h-7 w-32" />
                   </td>
@@ -143,7 +173,7 @@ export function ToolSkillInventory({
               ))
             ) : error && rows.length === 0 ? (
               <tr>
-                <td colSpan={4} className="px-4 py-12 text-center">
+                <td colSpan={isTools ? 4 : 5} className="px-4 py-12 text-center">
                   <p className="text-sm text-destructive">
                     {noun} Could Not Be Loaded
                   </p>
@@ -152,7 +182,7 @@ export function ToolSkillInventory({
               </tr>
             ) : rows.length === 0 ? (
               <tr>
-                <td colSpan={4} className="px-4 py-12 text-center">
+                <td colSpan={isTools ? 4 : 5} className="px-4 py-12 text-center">
                   <p className="text-sm text-foreground">No Matching {noun}</p>
                 </td>
               </tr>
@@ -192,20 +222,17 @@ export function ToolSkillInventory({
                         >
                           {row.observed_name}
                         </span>
-                        {!isTools && row.capability_id !== row.observed_name ? (
-                          <span
-                            className="mt-0.5 block truncate font-mono text-[10px] text-muted-foreground transition-colors group-hover:text-brand"
-                            title={row.capability_id}
-                          >
-                            {row.capability_id}
-                          </span>
-                        ) : null}
                       </span>
                     </button>
                   </td>
                   <td className="px-4 py-3 text-right text-xs tabular-nums">
                     {row.uses}
                   </td>
+                  {!isTools ? (
+                    <td className="px-4 py-3 text-right text-xs tabular-nums">
+                      {row.file_reads}
+                    </td>
+                  ) : null}
                   <td className="hidden min-w-0 px-4 py-3 md:table-cell">
                     {row.top_identity ? (
                       <div className="min-w-0">
@@ -216,8 +243,12 @@ export function ToolSkillInventory({
                           {row.top_identity.name}
                         </div>
                         <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
-                          {row.top_identity.uses}{" "}
-                          {row.top_identity.uses === 1 ? "Use" : "Uses"}
+                          {isTools
+                            ? `${row.top_identity.uses} ${row.top_identity.uses === 1 ? "Call" : "Calls"}`
+                            : formatSkillActivityCounts(
+                                row.top_identity.uses,
+                                row.top_identity.file_reads,
+                              )}
                         </div>
                       </div>
                     ) : (

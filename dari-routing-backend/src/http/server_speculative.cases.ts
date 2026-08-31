@@ -1,10 +1,12 @@
-import { optionsFingerprints, prefixChain, type ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
+import type { ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
 import { expect, test } from "bun:test";
 
 import { interactionPrefixChain } from "../context/interaction_fingerprint";
+import { interactionOptionsFingerprints } from "../context/interaction_fingerprint_format";
 import { openAIResponsesToInteraction } from "../protocol/input/openai_responses";
 import type { ProviderIdentity } from "../interaction/types";
 import {
+  chatPrefixEvidence,
   DEFAULT_SELECTOR_MODEL,
   postChat,
   postResponses,
@@ -310,7 +312,7 @@ test("speculative recovery uses the selected route when the derived fallback is 
       {
         type: "text",
         text: JSON.stringify({
-          selected_model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+          selected_model: "deepseek-ai/DeepSeek-V4-Pro-0813",
           reasoning_effort: "high",
           reason: "best current route",
         }),
@@ -322,7 +324,7 @@ test("speculative recovery uses the selected route when the derived fallback is 
       organization_id: "org_1",
       enabled_models: [
         "openai/gpt-4.1-mini",
-        "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+        "deepseek-ai/DeepSeek-V4-Pro-0813",
         "anthropic/claude-sonnet-4-6",
       ],
       provider_keys: {
@@ -341,7 +343,7 @@ test("speculative recovery uses the selected route when the derived fallback is 
           { when: "simple", use: "openai/gpt-4.1-mini", thinking_level: "off" },
           {
             when: "complex",
-            use: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+            use: "deepseek-ai/DeepSeek-V4-Pro-0813",
             thinking_level: "high",
           },
           {
@@ -363,12 +365,12 @@ test("speculative recovery uses the selected route when the derived fallback is 
   const response = await postChat(payload);
   expect(response.status).toBe(200);
   expect(response.headers.get("x-dari-selected-model")).toBe(
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    "deepseek-ai/DeepSeek-V4-Pro-0813",
   );
   expect(testState.providerCalls.map((call) => call.model)).toEqual([
     "openai/gpt-4.1-mini",
     DEFAULT_SELECTOR_MODEL,
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    "deepseek-ai/DeepSeek-V4-Pro-0813",
   ]);
 });
 
@@ -381,7 +383,7 @@ test("speculative recovery does not skip the selected route for a later same-pro
       {
         type: "text",
         text: JSON.stringify({
-          selected_model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+          selected_model: "deepseek-ai/DeepSeek-V4-Pro-0813",
           reasoning_effort: "high",
           reason: "best current route",
         }),
@@ -393,7 +395,7 @@ test("speculative recovery does not skip the selected route for a later same-pro
       organization_id: "org_1",
       enabled_models: [
         "openai/gpt-4.1-mini",
-        "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+        "deepseek-ai/DeepSeek-V4-Pro-0813",
         "openai/gpt-5.5",
       ],
       provider_keys: {
@@ -410,7 +412,7 @@ test("speculative recovery does not skip the selected route for a later same-pro
           { when: "simple", use: "openai/gpt-4.1-mini", thinking_level: "off" },
           {
             when: "complex",
-            use: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+            use: "deepseek-ai/DeepSeek-V4-Pro-0813",
             thinking_level: "high",
           },
           { when: "fallback", use: "openai/gpt-5.5", thinking_level: "high" },
@@ -430,12 +432,12 @@ test("speculative recovery does not skip the selected route for a later same-pro
   const response = await postChat(payload);
   expect(response.status).toBe(200);
   expect(response.headers.get("x-dari-selected-model")).toBe(
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    "deepseek-ai/DeepSeek-V4-Pro-0813",
   );
   expect(testState.providerCalls.map((call) => call.model)).toEqual([
     "openai/gpt-4.1-mini",
     DEFAULT_SELECTOR_MODEL,
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    "deepseek-ai/DeepSeek-V4-Pro-0813",
   ]);
 });
 
@@ -621,8 +623,7 @@ function chatPrefixEntry(
   payload: Record<string, unknown>,
   overrides: Record<string, unknown> = {},
 ): Record<string, unknown> {
-  const chain = prefixChain("rtr_managed", payload);
-  const fingerprints = optionsFingerprints(payload);
+  const { chain, fingerprints } = chatPrefixEvidence(payload);
   return prefixEntry(chain[1], fingerprints, overrides);
 }
 
@@ -632,15 +633,11 @@ function responsesPrefixEntry(
 ): Record<string, unknown> {
   const interaction = openAIResponsesToInteraction(payload);
   const chain = interactionPrefixChain("rtr_managed", interaction, OPENAI_TARGET);
-  const chat = {
-    model: "dari/routing",
-    messages: [
-      { role: "user", content: "hello" },
-      { role: "assistant", content: "hi" },
-      { role: "user", content: "harder follow-up" },
-    ],
-  };
-  return prefixEntry(chain[1], optionsFingerprints(chat), overrides);
+  return prefixEntry(
+    chain[1],
+    interactionOptionsFingerprints(interaction),
+    overrides,
+  );
 }
 
 function prefixEntry(
@@ -654,7 +651,6 @@ function prefixEntry(
     model: "openai/gpt-4.1-mini",
     reasoning_bucket: "off",
     message_depth: 2,
-    block_depth: 1,
     prompt_tokens: 2000,
     input_tokens: 0,
     cache_read_tokens: 1500,
@@ -763,7 +759,7 @@ test("speculative recovery attributes the report and prefix entry to the serving
       {
         type: "text",
         text: JSON.stringify({
-          selected_model: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+          selected_model: "deepseek-ai/DeepSeek-V4-Pro-0813",
           reasoning_effort: "high",
           reason: "best current route",
         }),
@@ -773,7 +769,7 @@ test("speculative recovery attributes the report and prefix entry to the serving
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       organization_id: "org_1",
-      enabled_models: ["openai/gpt-4.1-mini", "fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+      enabled_models: ["openai/gpt-4.1-mini", "deepseek-ai/DeepSeek-V4-Pro-0813"],
       provider_keys: { openai: "sk-managed-openai", fireworks: "sk-managed-fireworks" },
       provider_key_sources: { openai: "managed", fireworks: "managed" },
       routing_strategy: "custom",
@@ -782,7 +778,7 @@ test("speculative recovery attributes the report and prefix entry to the serving
           { when: "simple", use: "openai/gpt-4.1-mini", thinking_level: "off" },
           {
             when: "complex",
-            use: "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+            use: "deepseek-ai/DeepSeek-V4-Pro-0813",
             thinking_level: "high",
           },
         ],
@@ -799,16 +795,16 @@ test("speculative recovery attributes the report and prefix entry to the serving
   const response = await postChat(payload);
   expect(response.status).toBe(200);
   expect(response.headers.get("x-dari-selected-model")).toBe(
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    "deepseek-ai/DeepSeek-V4-Pro-0813",
   );
   await Bun.sleep(0);
 
   expect(testState.ingestPayloads[0].selected_model).toBe(
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    "deepseek-ai/DeepSeek-V4-Pro-0813",
   );
   const entry = testState.ingestPayloads[0].prefix_entry as Record<string, unknown>;
-  expect(entry.model).toBe("fireworks/deepseek-ai/DeepSeek-V4-Pro");
-  expect(entry.next_model).toBe("fireworks/deepseek-ai/DeepSeek-V4-Pro");
+  expect(entry.model).toBe("deepseek-ai/DeepSeek-V4-Pro-0813");
+  expect(entry.next_model).toBe("deepseek-ai/DeepSeek-V4-Pro-0813");
   const fastEntry = testState.prefixStatePayloads[0].prefix_entry as Record<string, unknown>;
-  expect(fastEntry.model).toBe("fireworks/deepseek-ai/DeepSeek-V4-Pro");
+  expect(fastEntry.model).toBe("deepseek-ai/DeepSeek-V4-Pro-0813");
 });

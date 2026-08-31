@@ -12,11 +12,12 @@ from agent_host.db import (
     ModelRouter,
     ModelRouterEnabledModel,
     ModelRouterEvalImport,
+    ModelRouterProviderCredentialBinding,
 )
 from agent_host.domain import generate_prefixed_id
 
 from .public_benchmark_evals import PUBLIC_BENCHMARK_EVALS
-from .routing_model_catalog import initial_router_configuration, provider_for_model
+from .routing_model_catalog import initial_router_configuration
 
 
 async def create_initial_router(
@@ -32,11 +33,7 @@ async def create_initial_router(
         organization_id=organization_id,
         name=config.name,
         is_default=True,
-        provider_names=sorted(
-            {provider_for_model(model) for model in config.enabled_models}
-        ),
-        provider_keys_ciphertext=None,
-        provider_keys_kms_key_name=None,
+        provider_names=sorted(set(config.model_providers.values())),
         routing_strategy="slm",
         custom_config_json=None,
         model_thinking_levels={
@@ -64,10 +61,22 @@ async def create_initial_router(
         ModelRouterEnabledModel(
             router_id=router.id,
             model_id=model_id,
+            provider=config.model_providers[model_id],
             row_index=index,
             fast_mode=False,
         )
         for index, model_id in enumerate(config.enabled_models)
+    )
+    session.add_all(
+        ModelRouterProviderCredentialBinding(
+            router_id=router.id,
+            provider=provider,
+            source="managed",
+            credential_id=None,
+            created_at=now,
+            updated_at=now,
+        )
+        for provider in sorted(set(config.model_providers.values()))
     )
     session.add_all(
         ModelRouterEvalImport(

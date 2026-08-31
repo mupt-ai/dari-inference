@@ -6,8 +6,10 @@ from typing import Any
 import pytest
 
 from agent_host.application import (
-    RoutingToolExchange,
+    RoutingMatchedToolExchange,
+    RoutingOrphanToolResult,
     RoutingToolExchangePage,
+    RoutingUnmatchedToolCall,
 )
 
 from app.dependencies import OrganizationRouteAuthContext
@@ -45,9 +47,9 @@ def _activity_query() -> ActivityQuery:
 def _page() -> RoutingToolExchangePage:
     return RoutingToolExchangePage(
         total_items=3,
-        next_offset=20,
+        next_offset=None,
         items=(
-            RoutingToolExchange(
+            RoutingMatchedToolExchange(
                 state="matched",
                 tool_call_id="toolu_read_1",
                 capability_id="Read",
@@ -62,7 +64,30 @@ def _page() -> RoutingToolExchangePage:
                 result_observation_id="rtrso_123",
                 result_request_id="rreq_result",
                 result_observed_at=NOW + timedelta(seconds=3),
-                observed_latency_ms=2000,
+                result_turnaround_ms=2000,
+            ),
+            RoutingUnmatchedToolCall(
+                state="unmatched_call",
+                tool_call_id="toolu_write_2",
+                capability_id="Write",
+                observed_name="Write",
+                source_protocol="anthropic_messages",
+                router_id="rtr_123",
+                api_key_id="oak_123",
+                call_event_id="rtse_456",
+                call_request_id="rreq_unmatched",
+                call_received_at=NOW + timedelta(seconds=4),
+                call_completed_at=NOW + timedelta(seconds=5),
+            ),
+            RoutingOrphanToolResult(
+                state="orphan_result",
+                tool_call_id="toolu_unknown_3",
+                source_protocol="anthropic_messages",
+                router_id="rtr_123",
+                api_key_id="oak_123",
+                result_observation_id="rtrso_456",
+                result_request_id="rreq_orphan",
+                result_observed_at=NOW + timedelta(seconds=6),
             ),
         ),
     )
@@ -74,9 +99,9 @@ async def test_tool_exchange_route_maps_filters_query_and_response() -> None:
 
     response = await tool_views.get_routing_tool_exchanges(
         source_scope="openai_responses,anthropic_messages",
-        exchange_state=["matched", "orphan_result"],
+        exchange_state=["matched", "unmatched_call", "orphan_result"],
         limit=20,
-        offset=40,
+        offset=0,
         query=_activity_query(),
         session=object(),
         org=OrganizationRouteAuthContext(
@@ -94,11 +119,20 @@ async def test_tool_exchange_route_maps_filters_query_and_response() -> None:
     assert call["filters"].router_id == "rtr_123"
     assert call["filters"].api_key_ids == ("oak_123",)
     assert call["filters"].models == ("anthropic/claude-sonnet-4-6",)
-    assert call["query"].states == ("matched", "orphan_result")
+    assert call["query"].states == (
+        "matched",
+        "unmatched_call",
+        "orphan_result",
+    )
     assert call["query"].limit == 20
-    assert call["query"].offset == 40
+    assert call["query"].offset == 0
     assert response.total_items == 3
-    assert response.next_offset == 20
+    assert response.next_offset is None
+    assert [item.state for item in response.items] == [
+        "matched",
+        "unmatched_call",
+        "orphan_result",
+    ]
     assert response.items[0].model_dump() == {
         "state": "matched",
         "tool_call_id": "toolu_read_1",
@@ -114,7 +148,30 @@ async def test_tool_exchange_route_maps_filters_query_and_response() -> None:
         "result_observation_id": "rtrso_123",
         "result_request_id": "rreq_result",
         "result_observed_at": NOW + timedelta(seconds=3),
-        "observed_latency_ms": 2000,
+        "result_turnaround_ms": 2000,
+    }
+    assert response.items[1].model_dump() == {
+        "source_protocol": "anthropic_messages",
+        "router_id": "rtr_123",
+        "api_key_id": "oak_123",
+        "state": "unmatched_call",
+        "tool_call_id": "toolu_write_2",
+        "capability_id": "Write",
+        "observed_name": "Write",
+        "call_event_id": "rtse_456",
+        "call_request_id": "rreq_unmatched",
+        "call_received_at": NOW + timedelta(seconds=4),
+        "call_completed_at": NOW + timedelta(seconds=5),
+    }
+    assert response.items[2].model_dump() == {
+        "source_protocol": "anthropic_messages",
+        "router_id": "rtr_123",
+        "api_key_id": "oak_123",
+        "state": "orphan_result",
+        "tool_call_id": "toolu_unknown_3",
+        "result_observation_id": "rtrso_456",
+        "result_request_id": "rreq_orphan",
+        "result_observed_at": NOW + timedelta(seconds=6),
     }
 
 

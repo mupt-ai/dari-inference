@@ -10,6 +10,7 @@ const THREAD_ID = "019f930c-1ddf-7692-9c16-d09acb4e98fb";
 const OTHER_THREAD_ID = "019f930c-9394-7ca2-b53b-fde828de11ff";
 const TURN_ID = "019f930c-d1bb-75c3-a04d-5748442c220e";
 const OTHER_TURN_ID = "019f930c-ee08-7490-b06e-8f51fa605e09";
+const CLAUDE_AGENT_ID = "a176918a3b6ce544b";
 
 test("Codex identity accepts agreeing canonical, header, and flat thread projections", () => {
   expect(codexConversationIdentity(
@@ -132,6 +133,26 @@ test("Claude Code identity accepts canonical UUID syntax and normalizes case", (
   });
 });
 
+test("Claude Code includes opaque subagent ids in conversation identity", () => {
+  for (const agentId of [
+    CLAUDE_AGENT_ID,
+    "a-reviewer176918a3b6ce544b",
+    "reviewer@backend",
+  ]) {
+    expect(claudeCodeConversationIdentity(
+      new Headers({
+        "x-claude-code-session-id": THREAD_ID,
+        "x-claude-code-agent-id": ` ${agentId} `,
+      }),
+      THREAD_ID,
+    )).toEqual({
+      kind: "claude_code_session",
+      value: THREAD_ID,
+      agentId,
+    });
+  }
+});
+
 test("Claude Code rejects conflicting header and metadata sessions", () => {
   expect(() => claudeCodeConversationIdentity(
     new Headers({ "x-claude-code-session-id": THREAD_ID }),
@@ -199,6 +220,12 @@ test("client identity fields reject malformed and overlong values", () => {
     new Headers(),
     overlong,
   )).toThrow("metadata.user_id.session_id must not exceed 200 characters");
+  expect(() => claudeCodeConversationIdentity(
+    new Headers({
+      "x-claude-code-session-id": THREAD_ID,
+      "x-claude-code-agent-id": overlong,
+    }),
+  )).toThrow("x-claude-code-agent-id must not exceed 200 characters");
   expect(() => chatCompletionsConversationIdentity(
     new Headers({ "x-session-affinity": overlong }),
   )).toThrow("x-session-affinity must not exceed 200 characters");

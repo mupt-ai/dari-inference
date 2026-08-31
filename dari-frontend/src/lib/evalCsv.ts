@@ -1,5 +1,5 @@
 import type { EvalScoreInput } from "./auth";
-import { isReasoningEffort } from "./reasoning";
+import { isReasoningEffort, type ReasoningEffort } from "./reasoning";
 
 const EVAL_SCORE_CSV_MAX_BYTES = 1_000_000;
 export const EVAL_SCORE_CSV_MAX_BYTES_LABEL = "1 MB";
@@ -10,11 +10,13 @@ const EVAL_SCORE_NOTES_MAX_CHARS = 2_000;
 export type EvalCsvRouterModelCatalogEntry = {
   id: string;
   display_name: string;
+  supported_thinking_levels?: ReasoningEffort[] | null;
 };
 
 export type EvalCsvMissingRouterModel = {
   id: string;
   displayName: string;
+  thinkingLevels: ReasoningEffort[];
 };
 
 export async function readEvalScoreCsvFile(file: File): Promise<EvalScoreInput[]> {
@@ -25,20 +27,44 @@ export async function readEvalScoreCsvFile(file: File): Promise<EvalScoreInput[]
 }
 
 export function missingRouterModelsForScores(
-  scores: readonly Pick<EvalScoreInput, "model_id">[],
+  scores: readonly Pick<EvalScoreInput, "model_id" | "thinking_level">[],
   catalog: readonly EvalCsvRouterModelCatalogEntry[]
 ): EvalCsvMissingRouterModel[] {
-  const scoreModelIds = new Set(
-    scores
-      .map((score) => normalizeEvalScoreModelId(score.model_id))
-      .filter((modelId) => modelId !== "")
-  );
-  return catalog
-    .filter((model) => !scoreModelIds.has(normalizeEvalScoreModelId(model.id)))
-    .map((model) => ({
-      id: normalizeEvalScoreModelId(model.id),
-      displayName: displayNameForRouterModel(model),
-    }));
+  const scoreCoverage = new Map<string, Set<ReasoningEffort | null>>();
+  for (const score of scores) {
+    const modelId = normalizeEvalScoreModelId(score.model_id);
+    if (!modelId) continue;
+    const levels = scoreCoverage.get(modelId) ?? new Set();
+    levels.add(score.thinking_level ?? null);
+    scoreCoverage.set(modelId, levels);
+  }
+
+  const catalogModels = new Map<string, EvalCsvMissingRouterModel>();
+  for (const model of catalog) {
+    const modelId = normalizeEvalScoreModelId(model.id);
+    if (!modelId) continue;
+    const existing = catalogModels.get(modelId);
+    const thinkingLevels = new Set(existing?.thinkingLevels ?? []);
+    for (const level of model.supported_thinking_levels ?? []) {
+      thinkingLevels.add(level);
+    }
+    catalogModels.set(modelId, {
+      id: modelId,
+      displayName: existing?.displayName ?? displayNameForRouterModel(model),
+      thinkingLevels: [...thinkingLevels],
+    });
+  }
+
+  return [...catalogModels.values()].flatMap((model) => {
+    const coveredLevels = scoreCoverage.get(model.id);
+    if (coveredLevels?.has(null)) return [];
+    const missingLevels = model.thinkingLevels.filter(
+      (level) => !coveredLevels?.has(level)
+    );
+    if (model.thinkingLevels.length > 0 && missingLevels.length === 0) return [];
+    if (model.thinkingLevels.length === 0 && coveredLevels) return [];
+    return [{ ...model, thinkingLevels: missingLevels }];
+  });
 }
 
 export function normalizeEvalScoreModelId(modelId: string): string {

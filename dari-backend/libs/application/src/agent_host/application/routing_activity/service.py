@@ -24,6 +24,7 @@ from .query import (
     validated_filters,
     validated_models_filters,
 )
+from .routers import RoutingActivityRouters, load_router_activity
 from .models import (
     RoutingActivityModels,
     load_models_activity,
@@ -50,6 +51,7 @@ from .tool_skill_types import (
     RoutingToolSkillInventoryPage,
     RoutingToolSkillInventoryQuery,
     ToolSkillMode,
+    ToolSkillSeriesMetric,
 )
 from .tool_exchange_types import (
     RoutingToolExchangePage,
@@ -159,6 +161,29 @@ class RoutingActivityService:
             filtered_criteria=filtered,
         )
 
+    async def routers(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        user_id: str,
+        filters: RoutingActivityFilters,
+    ) -> RoutingActivityRouters:
+        await _require_admin_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        normalized = validated_filters(filters)
+        return await load_router_activity(
+            session,
+            filters=normalized,
+            criteria=[
+                *base_criteria(organization_id, normalized),
+                *dimension_criteria(normalized),
+            ],
+        )
+
     async def people_keys(
         self,
         session: AsyncSession,
@@ -222,6 +247,7 @@ class RoutingActivityService:
         user_id: str,
         filters: RoutingActivityFilters,
         mode: ToolSkillMode,
+        series_metric: ToolSkillSeriesMetric = "uses",
         series_ids: tuple[str, ...] = (),
     ) -> RoutingToolSkillActivity:
         await _require_admin_membership(
@@ -237,6 +263,7 @@ class RoutingActivityService:
             end=normalized.end,
             bucket_seconds=normalized.bucket_seconds,
             mode=mode,
+            series_metric=_validated_series_metric(mode, series_metric),
             criteria=[
                 *base_criteria(organization_id, normalized),
                 *dimension_criteria(normalized),
@@ -334,13 +361,22 @@ def _validated_series_ids(series_ids: tuple[str, ...]) -> tuple[str, ...]:
     return normalized
 
 
+def _validated_series_metric(
+    mode: ToolSkillMode,
+    metric: ToolSkillSeriesMetric,
+) -> ToolSkillSeriesMetric:
+    if mode == "tools" and metric != "uses":
+        raise ValueError("Tool series can only be ranked by uses.")
+    return metric
+
+
 def _validated_inventory_query(
     query: RoutingToolSkillInventoryQuery,
 ) -> RoutingToolSkillInventoryQuery:
     search = query.search.strip()
     if len(search) > 200:
         raise ValueError("Tool or skill search must be at most 200 characters.")
-    if query.sort_by not in {"name", "uses", "latest"}:
+    if query.sort_by not in {"name", "uses", "file_reads", "latest"}:
         raise ValueError("Unsupported tool or skill sort column.")
     if query.sort_direction not in {"asc", "desc"}:
         raise ValueError("Unsupported tool or skill sort direction.")

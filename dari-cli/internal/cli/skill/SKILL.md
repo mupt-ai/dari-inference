@@ -38,6 +38,17 @@ dari router create ./router.yml
 
 The command accepts a file or a directory containing `router.yml` or `router.yaml`. The CLI strictly parses and validates the manifest before sending it to the managed API.
 
+Models default to the provider shown by `dari router models`; the CLI resolves those defaults from the model catalog during create. Bind a model to a different provider with `model_providers` (when present, it must cover every enabled model):
+
+```yaml
+enabled_models:
+  - openai/gpt-5.6-sol
+  - zai-org/GLM-5.3
+model_providers:
+  openai/gpt-5.6-sol: openai
+  zai-org/GLM-5.3: fireworks
+```
+
 ## Provider Keys
 
 Use Dari-managed keys when available:
@@ -74,7 +85,7 @@ custom_config:
     - when: planning and architecture
       use: openai/gpt-5.6-sol
       thinking_level: high
-  default: fireworks/deepseek-ai/DeepSeek-V4-Flash-0731
+  default: deepseek-ai/DeepSeek-V4-Flash-0731
   default_thinking_level: off
 ```
 
@@ -83,12 +94,28 @@ When `model_thinking_levels` is present, it must list every enabled model:
 ```yaml
 model_thinking_levels:
   openai/gpt-5.6-sol: [low, medium, high]
-  fireworks/deepseek-ai/DeepSeek-V4-Flash-0731: [off]
+  deepseek-ai/DeepSeek-V4-Flash-0731: [off]
 ```
 
 ## Evals
 
-List available scorecards and use their exact IDs:
+Create an organization scorecard from a CSV whose first two columns are `model_id,score`. Optional columns are `thinking_level`, `notes`, and `metadata_json`:
+
+```bash
+dari eval create --name "SWE-bench Verified" --file scores.csv
+```
+
+Each `(model_id, thinking_level)` pair must be unique. Use `--file -` to read the CSV from standard input.
+
+`model_id` values must be the exact provider-prefixed IDs from the router model catalog — run `dari router models` first and copy IDs from its output. Do not invent aliases, bare provider names, or IDs the catalog does not list:
+
+```csv
+model_id,score,thinking_level,notes
+openai/gpt-5.6-sol,87,high,Strong public run
+anthropic/claude-fable-5,81,,Generic score
+```
+
+Then list scorecards and use their exact IDs:
 
 ```bash
 dari eval list
@@ -120,6 +147,24 @@ curl https://routing.dari.dev/rtr_.../chat/completions \
 
 The response is OpenAI-compatible and includes `dari_routing` metadata with the selected model and reasoning effort.
 
+## Launch A Coding Agent
+
+Use an installed local coding agent through the organization's default router without editing its configuration:
+
+```bash
+dari --claude
+dari --codex
+dari --pi
+```
+
+The first launch creates and privately caches a Routing key. Set `DARI_ROUTING_API_KEY` to supply one explicitly. Every following argument is forwarded to the selected agent, and Dari's provider/model settings take precedence:
+
+```bash
+dari --claude --print "Review this diff"
+dari --codex exec "Fix the failing tests"
+dari --pi -p "Review this repository"
+```
+
 ## Inspect, Update, Delete
 
 ```bash
@@ -131,7 +176,7 @@ dari router delete <router-id-or-endpoint>
 
 ## Examples
 
-- Managed-router manifests: https://github.com/mupt-ai/dari-router-core/tree/main/examples/managed
+- Managed-router manifests: https://github.com/mupt-ai/dari-router/tree/main/examples/managed
 - Router Framework documentation: https://docs.dari.dev/framework/overview
-- Router Framework examples: https://github.com/mupt-ai/dari-router-core/tree/main/examples
+- Router Framework examples: https://github.com/mupt-ai/dari-router/tree/main/examples
 - Managed router docs: https://docs.dari.dev/router/create-a-router

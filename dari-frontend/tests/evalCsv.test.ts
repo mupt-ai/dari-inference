@@ -60,12 +60,24 @@ test("warns for router models missing from parsed score rows", () => {
     missingRouterModelsForScores(
       parseEvalScoreCsv("model_id,score\n openai/gpt-5.5 ,91\n"),
       [
-        { id: "openai/gpt-5.5", display_name: "GPT 5.5" },
-        { id: "anthropic/claude-sonnet-4-6", display_name: "Claude Sonnet" },
+        {
+          id: "openai/gpt-5.5",
+          display_name: "GPT 5.5",
+          supported_thinking_levels: ["low", "high"],
+        },
+        {
+          id: "anthropic/claude-sonnet-4-6",
+          display_name: "Claude Sonnet",
+          supported_thinking_levels: ["low", "high"],
+        },
       ]
     )
   ).toEqual([
-    { id: "anthropic/claude-sonnet-4-6", displayName: "Claude Sonnet" },
+    {
+      id: "anthropic/claude-sonnet-4-6",
+      displayName: "Claude Sonnet",
+      thinkingLevels: ["low", "high"],
+    },
   ]);
 });
 
@@ -74,7 +86,56 @@ test("uses exact router model ids when checking missing score warnings", () => {
     missingRouterModelsForScores([{ model_id: "gpt-5.5" }], [
       { id: "openai/gpt-5.5", display_name: "GPT 5.5" },
     ])
-  ).toEqual([{ id: "openai/gpt-5.5", displayName: "GPT 5.5" }]);
+  ).toEqual([
+    { id: "openai/gpt-5.5", displayName: "GPT 5.5", thinkingLevels: [] },
+  ]);
+});
+
+test("reports exact missing thinking levels once per model", () => {
+  expect(
+    missingRouterModelsForScores(
+      [
+        {
+          model_id: "openai/gpt-5.5",
+          score: 91,
+          thinking_level: "low",
+        },
+      ],
+      [
+        {
+          id: "openai/gpt-5.5",
+          display_name: "GPT 5.5",
+          supported_thinking_levels: ["low", "medium"],
+        },
+        {
+          id: "openai/gpt-5.5",
+          display_name: "GPT 5.5",
+          supported_thinking_levels: ["high", "medium"],
+        },
+      ]
+    )
+  ).toEqual([
+    {
+      id: "openai/gpt-5.5",
+      displayName: "GPT 5.5",
+      thinkingLevels: ["medium", "high"],
+    },
+  ]);
+});
+
+test("treats a generic model score as covering every thinking level", () => {
+  expect(
+    missingRouterModelsForScores(
+      [{ model_id: "openai/gpt-5.5", score: 91 }],
+      [
+        {
+          id: "openai/gpt-5.5",
+          display_name: "GPT 5.5",
+          supported_thinking_levels: ["low", "medium", "high"],
+        },
+      ]
+    )
+  ).toEqual([]);
 });
 
 test("enforces the frontend eval score row cap", () => {

@@ -17,39 +17,46 @@ provider "google" {
 module "agent_host_stack" {
   source = "../../modules/agent_host_stack"
 
-  api_hostname                       = var.api_hostname
-  web_hostname                       = var.web_hostname
-  web_backend_bucket_id              = module.web_frontend.backend_bucket_id
-  web_ssl_certificate_id             = module.web_frontend.ssl_certificate_id
-  landing_page_hostnames             = var.landing_page_hostnames
-  landing_page_backend_bucket_id     = module.landing_page.backend_bucket_id
-  landing_page_ssl_certificate_ids   = module.landing_page.ssl_certificate_ids
-  db_migration_image                 = var.db_migration_image
-  cloud_run_image                    = var.cloud_run_image
-  cloud_run_max_instances            = var.cloud_run_max_instances
-  cloud_run_min_instances            = var.cloud_run_min_instances
-  routing_hostname                   = var.routing_hostname
-  routing_cloud_run_image            = var.routing_cloud_run_image
-  routing_cloud_run_max_instances    = var.routing_cloud_run_max_instances
-  routing_cloud_run_min_instances    = var.routing_cloud_run_min_instances
-  routing_grpo_policy_endpoint       = var.routing_grpo_policy_endpoint
-  routing_grpo_policy_model          = var.routing_grpo_policy_model
-  routing_grpo_policy_token          = var.routing_grpo_policy_token
-  db_availability_type               = "ZONAL"
-  db_backup_enabled                  = true
-  db_deletion_protection             = true
-  db_disk_size_gb                    = 50
-  db_edition                         = "ENTERPRISE"
-  db_point_in_time_recovery_enabled  = true
-  db_tier                            = var.db_tier
-  environment                        = var.environment
-  network_cidr                       = "10.20.0.0/24"
-  private_service_cidr_prefix_length = 16
-  project_id                         = var.project_id
-  region                             = var.region
-  supabase_publishable_key           = var.supabase_publishable_key
-  resend_api_key                     = var.resend_api_key
-  supabase_url                       = var.supabase_url
+  api_hostname                              = var.api_hostname
+  web_hostname                              = var.web_hostname
+  web_backend_bucket_id                     = module.web_frontend.backend_bucket_id
+  web_ssl_certificate_id                    = module.web_frontend.ssl_certificate_id
+  landing_page_hostnames                    = var.landing_page_hostnames
+  landing_page_backend_bucket_id            = module.landing_page.backend_bucket_id
+  landing_page_ssl_certificate_ids          = module.landing_page.ssl_certificate_ids
+  business_landing_page_hostnames           = var.business_landing_page_hostnames
+  business_landing_page_backend_bucket_id   = module.business_landing_page.backend_bucket_id
+  business_landing_page_ssl_certificate_ids = module.business_landing_page.ssl_certificate_ids
+  db_migration_image                        = var.db_migration_image
+  cloud_run_image                           = var.cloud_run_image
+  cloud_run_max_instances                   = var.cloud_run_max_instances
+  cloud_run_min_instances                   = var.cloud_run_min_instances
+  routing_hostname                          = var.routing_hostname
+  routing_cloud_run_image                   = var.routing_cloud_run_image
+  routing_cloud_run_max_instances           = var.routing_cloud_run_max_instances
+  routing_cloud_run_min_instances           = var.routing_cloud_run_min_instances
+  routing_memory_limit                      = var.routing_memory_limit
+  routing_grpo_policy_endpoint              = var.routing_grpo_policy_endpoint
+  routing_grpo_policy_model                 = var.routing_grpo_policy_model
+  routing_grpo_policy_timeout_ms            = var.routing_grpo_policy_timeout_ms
+  routing_grpo_policy_token                 = var.routing_grpo_policy_token
+  db_availability_type                      = "ZONAL"
+  db_backup_enabled                         = true
+  db_deletion_protection                    = true
+  db_disk_size_gb                           = 50
+  db_edition                                = "ENTERPRISE"
+  db_point_in_time_recovery_enabled         = true
+  db_tier                                   = var.db_tier
+  environment                               = var.environment
+  human_database_access_zone                = "us-central1-a"
+  human_database_readers_group_email        = "production-db-readers@mupt.ai"
+  network_cidr                              = "10.20.0.0/24"
+  private_service_cidr_prefix_length        = 16
+  project_id                                = var.project_id
+  region                                    = var.region
+  supabase_publishable_key                  = var.supabase_publishable_key
+  resend_api_key                            = var.resend_api_key
+  supabase_url                              = var.supabase_url
   secret_names = concat(
     ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "FIREWORKS_API_KEY", "META_AI_API_KEY", "INTERNAL_API_TOKEN", "DARI_ROUTING_GRPO_POLICY_TOKEN"],
     ["E2B_API_KEY", "MODAL_TOKEN"],
@@ -101,4 +108,16 @@ module "landing_page" {
   environment                 = var.environment
   hostnames                   = var.landing_page_hostnames
   ssl_certificate_name_prefix = var.landing_page_ssl_certificate_name_prefix
+}
+
+module "business_landing_page" {
+  source = "../../modules/landing_page_stack"
+
+  project_id              = var.project_id
+  region                  = var.region
+  environment             = var.environment
+  site_name               = "usedari"
+  hostnames               = var.business_landing_page_hostnames
+  not_found_page          = "404.html"
+  manage_project_services = false
 }

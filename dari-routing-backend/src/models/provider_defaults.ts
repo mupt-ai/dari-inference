@@ -1,0 +1,45 @@
+// Built-in execution provider presentation and endpoint defaults. Mirrors the
+// control plane's provider defaults in
+// dari-backend/libs/application/.../routing_model_catalog/providers.py; keep
+// the two in sync when adding a provider.
+
+const PROVIDER_LABELS: Record<string, string> = {
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+  fireworks: "Fireworks",
+  meta: "Meta",
+  openrouter: "OpenRouter",
+  xai: "xAI",
+  dari: "Dari",
+  "amazon-bedrock": "Amazon Bedrock",
+};
+
+/** Display label for a provider slug; custom slugs title-case per segment. */
+export function providerLabel(provider: string): string {
+  const known = PROVIDER_LABELS[provider.toLowerCase()];
+  if (known) return known;
+  return (
+    provider
+      .split(/[._-]+/)
+      .filter(Boolean)
+      .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+      .join(" ") || provider
+  );
+}
+
+const PROVIDER_BASE_URLS: Record<string, string> = {
+  openai: "https://api.openai.com/v1",
+  anthropic: "https://api.anthropic.com",
+  fireworks: "https://api.fireworks.ai/inference/v1",
+  openrouter: "https://openrouter.ai/api/v1",
+  xai: "https://api.x.ai/v1",
+  // Pi-ai derives the effective AWS region from the endpoint unless the
+  // model config overrides base_url or the native id is an inference profile
+  // ARN, so this default only pins us-east-1 when nothing else is configured.
+  "amazon-bedrock": "https://bedrock-runtime.us-east-1.amazonaws.com",
+};
+
+/** Endpoint fallback when neither the resolved config nor the registry has one. */
+export function defaultBaseUrl(provider: string): string | null {
+  return PROVIDER_BASE_URLS[provider.toLowerCase()] ?? null;
+}

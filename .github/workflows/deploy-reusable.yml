@@ -79,7 +79,7 @@ jobs:
         run: bash dari-backend/scripts/run_predeploy_checks.sh
 
       - name: Run router core checks
-        working-directory: dari-router-core
+        working-directory: dari-router
         run: |
           bun install --frozen-lockfile
           bun run typecheck
@@ -156,6 +156,7 @@ jobs:
       TF_VAR_meta_ai_api_key: ${{ secrets.META_AI_API_KEY }}
       TF_VAR_routing_grpo_policy_endpoint: ${{ vars.DARI_ROUTING_GRPO_POLICY_ENDPOINT }}
       TF_VAR_routing_grpo_policy_model: ${{ vars.DARI_ROUTING_GRPO_POLICY_MODEL }}
+      TF_VAR_routing_grpo_policy_timeout_ms: ${{ vars.DARI_ROUTING_GRPO_POLICY_TIMEOUT_MS }}
       TF_VAR_routing_grpo_policy_token: ${{ secrets.DARI_ROUTING_GRPO_POLICY_TOKEN }}
       TF_VAR_resend_api_key: ${{ secrets.RESEND_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}
@@ -655,6 +656,10 @@ jobs:
           URL_MAP=$(terraform output -raw web_frontend_url_map_name)
           echo "web_bucket=${WEB_BUCKET}" >> "$GITHUB_OUTPUT"
           echo "landing_bucket=${LANDING_BUCKET}" >> "$GITHUB_OUTPUT"
+          if [ "${{ inputs.target_environment }}" = "prod" ]; then
+            BUSINESS_LANDING_BUCKET=$(terraform output -raw business_landing_page_bucket_name)
+            echo "business_landing_bucket=${BUSINESS_LANDING_BUCKET}" >> "$GITHUB_OUTPUT"
+          fi
           echo "api_base_url=${API_BASE_URL}" >> "$GITHUB_OUTPUT"
           echo "routing_base_url=${ROUTING_BASE_URL}" >> "$GITHUB_OUTPUT"
           echo "url_map=${URL_MAP}" >> "$GITHUB_OUTPUT"
@@ -713,6 +718,34 @@ jobs:
           gcloud storage cp dari-landing-page/dist/index.html "gs://${BUCKET}/index.html" \
             --cache-control="no-cache, must-revalidate"
 
+      - name: Install business landing page dependencies
+        if: inputs.target_environment == 'prod'
+        working-directory: dari-business-landing-page
+        run: bun install --frozen-lockfile
+
+      - name: Build business landing page bundle
+        if: inputs.target_environment == 'prod'
+        working-directory: dari-business-landing-page
+        run: bun run build
+
+      - name: Sync business landing page build output to GCS bucket
+        if: inputs.target_environment == 'prod'
+        env:
+          BUCKET: ${{ steps.targets.outputs.business_landing_bucket }}
+        run: |
+          set -euo pipefail
+          gcloud storage rsync dari-business-landing-page/dist "gs://${BUCKET}" \
+            --recursive \
+            --exclude='^(index|404)\.html$'
+
+          gcloud storage objects update "gs://${BUCKET}/assets/**" \
+            --cache-control="public, max-age=31536000, immutable"
+
+          gcloud storage cp dari-business-landing-page/dist/index.html "gs://${BUCKET}/index.html" \
+            --cache-control="no-cache, must-revalidate"
+          gcloud storage cp dari-business-landing-page/dist/404.html "gs://${BUCKET}/404.html" \
+            --cache-control="no-cache, must-revalidate"
+
       - name: Install cache graphing dependencies
         working-directory: cache-graphing/tool
         run: bun install --frozen-lockfile
@@ -757,6 +790,18 @@ jobs:
             --path "/${CACHE_GRAPHING_PREFIX}/*" \
             --project "${GCP_PROJECT_ID}" \
             --async
+          if [ "${{ inputs.target_environment }}" = "prod" ]; then
+            gcloud compute url-maps invalidate-cdn-cache "${URL_MAP}" \
+              --host "usedari.com" \
+              --path "/*" \
+              --project "${GCP_PROJECT_ID}" \
+              --async
+            gcloud compute url-maps invalidate-cdn-cache "${URL_MAP}" \
+              --host "www.usedari.com" \
+              --path "/*" \
+              --project "${GCP_PROJECT_ID}" \
+              --async
+          fi
 
   verify:
     name: verify
@@ -783,6 +828,7 @@ jobs:
       TF_VAR_meta_ai_api_key: ${{ secrets.META_AI_API_KEY }}
       TF_VAR_routing_grpo_policy_endpoint: ${{ vars.DARI_ROUTING_GRPO_POLICY_ENDPOINT }}
       TF_VAR_routing_grpo_policy_model: ${{ vars.DARI_ROUTING_GRPO_POLICY_MODEL }}
+      TF_VAR_routing_grpo_policy_timeout_ms: ${{ vars.DARI_ROUTING_GRPO_POLICY_TIMEOUT_MS }}
       TF_VAR_routing_grpo_policy_token: ${{ secrets.DARI_ROUTING_GRPO_POLICY_TOKEN }}
       TF_VAR_resend_api_key: ${{ secrets.RESEND_API_KEY }}
       TF_VAR_sentry_dsn_api: ${{ vars.SENTRY_DSN_API }}

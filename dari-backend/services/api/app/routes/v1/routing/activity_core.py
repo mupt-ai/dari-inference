@@ -20,6 +20,7 @@ from agent_host.contracts import (
     RoutingActivityOverviewResponseBody,
     RoutingActivityPeopleKeysResponseBody,
     RoutingActivityPeopleSeriesResponseBody,
+    RoutingActivityRoutersResponseBody,
     RoutingActivitySeriesResponseBody,
 )
 from app.dependencies import (
@@ -40,6 +41,7 @@ from app.routes.v1.routing.activity_responses import (
     overview_response,
     people_keys_response,
     people_series_response,
+    routers_response,
     series_response,
 )
 
@@ -123,6 +125,32 @@ async def get_routing_activity_series(
             ),
         )
     return series_response(activity)
+
+
+@router.get("/routers", response_model=RoutingActivityRoutersResponseBody)
+async def get_routing_activity_routers(
+    bucket_seconds: int = Query(ge=60),
+    source_scope: Annotated[str | None, Query(max_length=128)] = None,
+    query: ActivityQuery = Depends(get_activity_query),
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    service: RoutingActivityService = Depends(get_routing_activity_service),
+) -> RoutingActivityRoutersResponseBody:
+    with activity_error_boundary():
+        selected_protocols = activity_source_protocols(
+            source_scope,
+            default=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+        )
+        activity = await service.routers(
+            session,
+            org.organization_id,
+            user_id=org.user_id,
+            filters=query.activity_filters(
+                bucket_seconds=bucket_seconds,
+                source_protocols=selected_protocols,
+            ),
+        )
+    return routers_response(activity)
 
 
 @router.get("/models", response_model=RoutingActivityModelsResponseBody)

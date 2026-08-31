@@ -14,7 +14,6 @@ import { cn, errorMessage } from "@/lib/utils";
 import { Panel } from "@/routes/observability/activityComponents";
 import {
   formatNumber,
-  formatShortDate,
   formatUsd,
 } from "@/routes/observability/activityMetrics";
 import {
@@ -25,6 +24,7 @@ import {
   loadConversationStepPayloads,
   type ConversationStepPayloads,
 } from "@/routes/observability/conversationStepPayloads";
+import { conversationStepRouteMetadata } from "@/routes/observability/conversationStepMetadata";
 
 export function ConversationTimeline({
   steps,
@@ -219,10 +219,8 @@ function ConversationStepRow({
               </span>
             ) : null}
           </span>
-          <span className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-muted-foreground">
-            <span>{step.selected_model ?? "Selector Unresolved"}</span>
-            {step.selected_provider ? <span>{step.selected_provider}</span> : null}
-            <span>{formatShortDate(step.received_at)}</span>
+          <span className="mt-1.5 block text-[10px] text-muted-foreground">
+            {conversationStepRouteMetadata(step)}
           </span>
         </span>
         <ChevronDown
@@ -505,8 +503,10 @@ function SelectorDecision({ step }: { step: RoutingConversationStep }) {
 
   return (
     <div className="space-y-2">
-      {step.selector_reason ? (
-        <p className="text-[11px] text-muted-foreground">{step.selector_reason}</p>
+      {step.selector_selected_model ? (
+        <p className="text-[11px] text-muted-foreground">
+          {selectorDecisionSummary(step)}
+        </p>
       ) : null}
       {step.selector_output_url ? (
         <div>
@@ -536,6 +536,19 @@ function SelectorDecision({ step }: { step: RoutingConversationStep }) {
       ) : null}
     </div>
   );
+}
+
+function selectorDecisionSummary(step: RoutingConversationStep): string {
+  const model = step.selector_selected_model?.split("/").at(-1);
+  if (!model) return "Selector unresolved.";
+  const reasoning = step.selector_selected_reasoning_effort
+    ? ` ${step.selector_selected_reasoning_effort}`
+    : "";
+  const turns = step.selector_lease_turns;
+  const lease = turns === null
+    ? ""
+    : ` for ${turns} ${turns === 1 ? "turn" : "turns"}`;
+  return `Selected ${model}${reasoning}${lease}`;
 }
 
 // Selector output is the policy's literal completion: an optional

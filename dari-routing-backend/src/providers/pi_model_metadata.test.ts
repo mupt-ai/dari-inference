@@ -91,7 +91,7 @@ test("resolved model config overrides Pi registry execution metadata", () => {
 
   const model = buildModel(
     pi,
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    "deepseek-ai/DeepSeek-V4-Pro-0813",
     { input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 },
     config
   );
@@ -222,7 +222,7 @@ test("Fireworks Kimi K3 applies DeepSeek thinking format, image input, and low/h
     cost: { input: 3, output: 15, cached_input: 0.3, cache_write: 0 },
   };
 
-  const model = buildModel(piFixture, "fireworks/moonshotai/Kimi-K3", null, kimiConfig);
+  const model = buildModel(piFixture, "moonshotai/Kimi-K3", null, kimiConfig);
   expect(model.compat).toMatchObject({
     sendSessionAffinityHeaders: true,
     supportsDeveloperRole: false,
@@ -236,6 +236,45 @@ test("Fireworks Kimi K3 applies DeepSeek thinking format, image input, and low/h
   expect(model.defaultThinkingLevel).toBe("max");
   // Unsupported levels must be nulled out, and "max" needs the explicit
   // provider-native spelling because Pi does not infer extended levels.
+  expect(model.thinkingLevelMap).toMatchObject({
+    off: null,
+    minimal: null,
+    medium: null,
+    xhigh: null,
+    max: "max",
+  });
+});
+
+test("builds OpenRouter GLM 5.3 Flash with local multimodal metadata", () => {
+  const config: ResolvedRouterModelConfig = {
+    provider: "openrouter",
+    native_model_id: "z-ai/glm-5.3-flash",
+    api: "openai-completions",
+    base_url: "https://openrouter.ai/api/v1",
+    context_window: 1_048_576,
+    max_output_tokens: 131_072,
+    supported_thinking_levels: ["low", "high", "max"],
+    default_thinking_level: "max",
+    supports_managed_key: false,
+    cost: { input: 0.075, output: 0.25, cached_input: 0.015, cache_write: 0 },
+  };
+
+  const model = buildModel(piFixture, "zai-org/GLM-5.3-Flash", null, config);
+
+  expect(model).toMatchObject({
+    id: "z-ai/glm-5.3-flash",
+    provider: "openrouter",
+    api: "openai-completions",
+    baseUrl: "https://openrouter.ai/api/v1",
+    input: ["text", "image"],
+    reasoning: true,
+    contextWindow: 1_048_576,
+    maxTokens: 131_072,
+    defaultThinkingLevel: "max",
+    supportedThinkingLevels: ["low", "high", "max"],
+    cost: { input: 0.075, output: 0.25, cacheRead: 0.015, cacheWrite: 0 },
+  });
+  expect(model.compat).toBeUndefined();
   expect(model.thinkingLevelMap).toMatchObject({
     off: null,
     minimal: null,
@@ -269,7 +308,7 @@ test("model metadata lookup uses Pi registry levels and local overrides", async 
       supports_managed_key: true,
       cost: { input: 10, output: 50, cached_input: 1, cache_write: 12.5 },
     },
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+    "deepseek-ai/DeepSeek-V4-Pro-0813": {
       provider: "fireworks",
       native_model_id: "accounts/fireworks/models/deepseek-v4-pro",
       api: "openai-completions",
@@ -283,7 +322,7 @@ test("model metadata lookup uses Pi registry levels and local overrides", async 
   });
   // Live Fireworks rejects reasoning_effort=minimal; the override drops it so
   // the router filters it before provider execution.
-  expect(metadata("fireworks/deepseek-ai/DeepSeek-V4-Pro").supportedThinkingLevels).toEqual([
+  expect(metadata("deepseek-ai/DeepSeek-V4-Pro-0813").supportedThinkingLevels).toEqual([
     "off",
     "high",
     "max",
@@ -327,6 +366,48 @@ test("model metadata lookup uses Pi registry levels and local overrides", async 
   expect(clampThinkingLevel(terraPiModel, "max")).toBe("max");
 });
 
+test("builds Fireworks GLM 5.3 from resolved catalog metadata", () => {
+  const config: ResolvedRouterModelConfig = {
+    provider: "fireworks",
+    native_model_id: "accounts/fireworks/models/glm-5p3",
+    api: "openai-completions",
+    base_url: "https://api.fireworks.ai/inference/v1",
+    context_window: 1_048_576,
+    max_output_tokens: 131_072,
+    supported_thinking_levels: ["low", "high", "max"],
+    default_thinking_level: "max",
+    supports_managed_key: true,
+    cost: { input: 1.4, output: 4.4, cached_input: 0.26, cache_write: 0 },
+  };
+
+  const model = buildModel(piFixture, "zai-org/GLM-5.3", null, config);
+
+  expect(model).toMatchObject({
+    id: "accounts/fireworks/models/glm-5p3",
+    provider: "fireworks",
+    api: "openai-completions",
+    baseUrl: "https://api.fireworks.ai/inference/v1",
+    input: ["text"],
+    reasoning: true,
+    contextWindow: 1_048_576,
+    maxTokens: 131_072,
+    defaultThinkingLevel: "max",
+    supportedThinkingLevels: ["low", "high", "max"],
+    cost: { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 },
+    compat: {
+      sendSessionAffinityHeaders: true,
+      supportsDeveloperRole: false,
+    },
+  });
+  expect(model.thinkingLevelMap).toMatchObject({
+    off: null,
+    minimal: null,
+    medium: null,
+    xhigh: null,
+    max: "max",
+  });
+});
+
 test("Fireworks GLM pricing and config metadata are available to routing", async () => {
   const config: ResolvedRouterModelConfig = {
     provider: "fireworks",
@@ -340,7 +421,7 @@ test("Fireworks GLM pricing and config metadata are available to routing", async
     cost: { input: 1.4, output: 4.4, cached_input: 0.14, cache_write: 0 },
   };
 
-  const model = buildModel(piFixture, "fireworks/zai-org/GLM-5.2", null, config);
+  const model = buildModel(piFixture, "zai-org/GLM-5.2", null, config);
   expect(model).toMatchObject({
     id: "accounts/fireworks/models/glm-5p2",
     provider: "fireworks",
@@ -351,8 +432,8 @@ test("Fireworks GLM pricing and config metadata are available to routing", async
     cost: { input: 1.4, output: 4.4, cacheRead: 0.14, cacheWrite: 0 },
   });
 
-  const metadata = await modelMetadataLookup({ "fireworks/zai-org/GLM-5.2": config });
-  expect(metadata("fireworks/zai-org/GLM-5.2").model).toMatchObject({
+  const metadata = await modelMetadataLookup({ "zai-org/GLM-5.2": config });
+  expect(metadata("zai-org/GLM-5.2").model).toMatchObject({
     id: "accounts/fireworks/models/glm-5p2",
     provider: "fireworks",
     api: "openai-completions",
@@ -360,7 +441,7 @@ test("Fireworks GLM pricing and config metadata are available to routing", async
     contextWindow: 1_048_575,
     defaultThinkingLevel: "max",
   });
-  expect(metadata("fireworks/zai-org/GLM-5.2").supportedThinkingLevels).toEqual([
+  expect(metadata("zai-org/GLM-5.2").supportedThinkingLevels).toEqual([
     "off",
     "high",
     "max",
@@ -369,7 +450,7 @@ test("Fireworks GLM pricing and config metadata are available to routing", async
 
 test("Fireworks DeepSeek pricing uses resolved catalog cache rates", async () => {
   const configs: Record<string, ResolvedRouterModelConfig> = {
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro": {
+    "deepseek-ai/DeepSeek-V4-Pro-0813": {
       provider: "fireworks",
       native_model_id: "accounts/fireworks/models/deepseek-v4-pro",
       api: "openai-completions",
@@ -391,9 +472,9 @@ test("Fireworks DeepSeek pricing uses resolved catalog cache rates", async () =>
 
   const pro = buildModel(
     piFixture,
-    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+    "deepseek-ai/DeepSeek-V4-Pro-0813",
     null,
-    configs["fireworks/deepseek-ai/DeepSeek-V4-Pro"]
+    configs["deepseek-ai/DeepSeek-V4-Pro-0813"]
   );
   const flash = buildModel(
     piFixture,

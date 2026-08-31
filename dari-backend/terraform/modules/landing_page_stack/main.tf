@@ -14,28 +14,42 @@ provider "google" {
   region  = var.region
 }
 
+moved {
+  from = google_project_service.compute
+  to   = google_project_service.compute[0]
+}
+
+moved {
+  from = google_project_service.storage
+  to   = google_project_service.storage[0]
+}
+
 locals {
-  bucket_name                 = "${var.project_id}-landing-page"
-  lb_prefix                   = "agent-host-landing-${var.environment}-lb"
+  bucket_name                 = var.site_name == "landing" ? "${var.project_id}-landing-page" : "${var.project_id}-${var.site_name}-landing-page"
+  lb_prefix                   = var.site_name == "landing" ? "agent-host-landing-${var.environment}-lb" : "agent-host-${var.site_name}-${var.environment}-lb"
   lb_backend_name             = "${local.lb_prefix}-backend"
   ssl_certificate_name_prefix = coalesce(var.ssl_certificate_name_prefix, local.lb_prefix)
   hostnames                   = toset(var.hostnames)
 }
 
 resource "google_project_service" "compute" {
+  count = var.manage_project_services ? 1 : 0
+
   project            = var.project_id
   service            = "compute.googleapis.com"
   disable_on_destroy = false
 }
 
 resource "google_project_service" "storage" {
+  count = var.manage_project_services ? 1 : 0
+
   project            = var.project_id
   service            = "storage.googleapis.com"
   disable_on_destroy = false
 }
 
-# Standalone static landing page bucket. CI syncs `dari-landing-page/dist/`
-# here independently from the authenticated app frontend bundle.
+# Standalone static landing page bucket. CI syncs a static site bundle here
+# independently from the authenticated app frontend bundle.
 resource "google_storage_bucket" "landing_page" {
   name                        = local.bucket_name
   project                     = var.project_id
@@ -46,7 +60,7 @@ resource "google_storage_bucket" "landing_page" {
 
   website {
     main_page_suffix = "index.html"
-    not_found_page   = "index.html"
+    not_found_page   = var.not_found_page
   }
 
   cors {

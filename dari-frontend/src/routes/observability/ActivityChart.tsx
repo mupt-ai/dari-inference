@@ -14,9 +14,13 @@ import type { RoutingActivitySeriesPoint } from "@/lib/routingActivity";
 import {
   formatNumber,
   formatUsd,
-  sum,
   unique,
 } from "@/routes/observability/activityMetrics";
+import {
+  activityMetricLabels,
+  activityMetricValue,
+  type ActivityMetric,
+} from "@/routes/observability/activityModelMix";
 import { modelColorMap } from "@/routes/observability/modelColors";
 import {
   buildTimeBuckets,
@@ -26,32 +30,11 @@ import {
 import type { TimeRange } from "@/routes/observability/types";
 import { cn } from "@/lib/utils";
 
-type Metric = "messages" | "tokens" | "spend";
 type ChartRow = {
   key: string;
   label: string;
   tooltipLabel: string;
 } & Record<string, string | number>;
-
-const metricLabels: Record<Metric, string> = {
-  messages: "Messages Sent",
-  tokens: "Tokens",
-  spend: "Provider Spend",
-};
-
-const metricValue = (
-  points: RoutingActivitySeriesPoint[],
-  metric: Metric,
-): number | null => {
-  if (metric === "messages")
-    return sum(points.map((point) => point.messages_sent));
-  if (metric === "tokens")
-    return sum(points.map((point) => point.provider_total_tokens));
-  const priced = points.flatMap((point) =>
-    point.provider_spend_usd === null ? [] : [Number(point.provider_spend_usd)],
-  );
-  return priced.length > 0 ? sum(priced) : null;
-};
 
 export function ActivityChart({
   series,
@@ -61,6 +44,8 @@ export function ActivityChart({
   description = null,
   modelOrder,
   modelColors,
+  metric,
+  onMetricChange,
 }: {
   series: RoutingActivitySeriesPoint[];
   timeRange: TimeRange;
@@ -69,8 +54,9 @@ export function ActivityChart({
   description?: string | null;
   modelOrder?: string[];
   modelColors?: Map<string, string>;
+  metric: ActivityMetric;
+  onMetricChange: (metric: ActivityMetric) => void;
 }) {
-  const [metric, setMetric] = useState<Metric>("messages");
   const [hoveredSegmentKey, setHoveredSegmentKey] = useState<string | null>(
     null,
   );
@@ -81,6 +67,7 @@ export function ActivityChart({
   const {
     rows,
     segmentSlots,
+    stackOrderKey,
     tickInterval,
   } = useMemo(() => {
     const fallbackOrder = modelsByAverageDailyMessages(series, timeRange);
@@ -116,7 +103,7 @@ export function ActivityChart({
       const bucketPoints = pointsByBucket[bucketIndex];
       visible.forEach((model, index) => {
         row[`slot${index}`] =
-          metricValue(
+          activityMetricValue(
             bucketPoints.filter((point) => point.model === model),
             metric,
           ) ?? 0;
@@ -128,6 +115,8 @@ export function ActivityChart({
     return {
       rows: chartRows,
       segmentSlots: visible.map((_, index) => index),
+      // Recharts registers stack layers on mount, so order changes must remount.
+      stackOrderKey: JSON.stringify(visible),
       tickInterval: chartTickInterval(chartRows.length),
     };
   }, [hiddenModels, metric, modelColors, modelOrder, series, timeRange]);
@@ -148,23 +137,25 @@ export function ActivityChart({
           role="group"
           aria-label="Chart metric"
         >
-          {(Object.keys(metricLabels) as Metric[]).map((option, index) => (
-            <button
-              key={option}
-              type="button"
-              onClick={() => setMetric(option)}
-              aria-pressed={metric === option}
-              className={cn(
-                "h-7 px-2 text-[11px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
-                index > 0 && "border-l border-border",
-                metric === option
-                  ? "bg-foreground text-background"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {metricLabels[option]}
-            </button>
-          ))}
+          {(Object.keys(activityMetricLabels) as ActivityMetric[]).map(
+            (option, index) => (
+              <button
+                key={option}
+                type="button"
+                onClick={() => onMetricChange(option)}
+                aria-pressed={metric === option}
+                className={cn(
+                  "h-7 px-2 text-[11px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                  index > 0 && "border-l border-border",
+                  metric === option
+                    ? "bg-foreground text-background"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {activityMetricLabels[option]}
+              </button>
+            ),
+          )}
         </div>
       </div>
 
@@ -174,6 +165,7 @@ export function ActivityChart({
       >
         <ResponsiveContainer width="100%" height="100%">
           <BarChart
+            key={stackOrderKey}
             data={rows}
             margin={{ top: 8, right: 4, bottom: 0, left: 0 }}
           >

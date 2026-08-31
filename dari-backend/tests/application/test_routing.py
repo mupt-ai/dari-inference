@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import base64
 import dataclasses
 from datetime import UTC, datetime, timedelta
+import json
 from pathlib import Path
 
-from sqlalchemy import event
+from sqlalchemy import delete, event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -15,10 +15,13 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.pool import StaticPool
 import pytest
 
-import agent_host.application.routing_model_catalog as routing_model_catalog_module
+from agent_host.application.routing_model_catalog import (
+    loader as routing_model_catalog_loader,
+)
 from agent_host.application import (
     EvalNotFoundError,
     OrganizationCredentialService,
+    PersonalSubscriptionUnavailableError,
     OrganizationService,
     serialize_subscription_oauth_credential,
 )
@@ -36,23 +39,29 @@ from agent_host.application.routing_model_catalog import (
     RouterModelCatalogEntry,
     RouterModelCost,
     RouterModelExecutionConfig,
-    _default_api,
-    _default_base_url,
-    _execution_native_model_id,
-    _normalize_average_output_tokens,
-    _normalize_default_thinking_level,
-    _normalize_supported_thinking_levels,
-    _normalize_thinking_level_aliases,
-    _optional_base_url,
-    _optional_string,
-    _required_string,
-    _validate_platform_execution_metadata,
-    _validate_provider_name,
     built_in_router_model_catalog_entries,
     delete_custom_router_model,
     list_router_model_catalog,
     provider_for_model,
     router_model_execution_configs,
+)
+from agent_host.application.routing_model_catalog.execution import (
+    execution_config_from_entry as _execution_config_from_entry,
+    validate_platform_execution_metadata as _validate_platform_execution_metadata,
+)
+from agent_host.application.routing_model_catalog.providers import (
+    default_api as _default_api,
+    default_base_url as _default_base_url,
+    validate_provider_name as _validate_provider_name,
+)
+from agent_host.application.routing_model_catalog.validation import (
+    _optional_base_url,
+    _optional_string,
+    _required_string,
+    normalize_average_output_tokens as _normalize_average_output_tokens,
+    normalize_default_thinking_level as _normalize_default_thinking_level,
+    normalize_supported_thinking_levels as _normalize_supported_thinking_levels,
+    normalize_thinking_level_aliases as _normalize_thinking_level_aliases,
 )
 from agent_host.contracts import (
     BootstrapUserRequest,
@@ -68,6 +77,7 @@ from agent_host.db import (
     EvalScore,
     ModelRouter,
     ModelRouterEnabledModel,
+    ModelRouterProviderCredentialBinding,
     OrganizationApiKey,
     OrganizationCredential,
     RoutingPrefixEntry,
@@ -115,12 +125,16 @@ async def _add_credential(
     value: str,
     credential_kind: str = "secret",
     oauth_provider: str | None = None,
+    provider: str | None = None,
+    auth_scheme: str | None = None,
 ) -> OrganizationCredential:
     cipher = InsecureTestCredentialCipher()
     record = OrganizationCredential(
         id=credential_id,
         organization_id=organization_id,
         name=name,
+        provider=provider,
+        auth_scheme=auth_scheme,
         credential_kind=credential_kind,
         oauth_provider=oauth_provider,
         ciphertext=await cipher.encrypt(value),
@@ -276,7 +290,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                         id="evr_router_benchmark_fireworks_low",
                         eval_id=benchmark.id,
                         row_index=0,
-                        model_id="fireworks/deepseek-ai/DeepSeek-V4-Pro",
+                        model_id="deepseek-ai/DeepSeek-V4-Pro-0813",
                         score=92.0,
                         notes="legacy low run",
                         metadata_json={"thinking_level": "low"},
@@ -286,7 +300,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                         id="evr_router_benchmark_fireworks_medium",
                         eval_id=benchmark.id,
                         row_index=1,
-                        model_id="fireworks/deepseek-ai/DeepSeek-V4-Pro",
+                        model_id="deepseek-ai/DeepSeek-V4-Pro-0813",
                         score=94.0,
                         notes="legacy medium run",
                         metadata_json={"thinking_level": "medium"},
@@ -296,7 +310,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                         id="evr_router_benchmark_fireworks_high",
                         eval_id=benchmark.id,
                         row_index=2,
-                        model_id="fireworks/deepseek-ai/DeepSeek-V4-Pro",
+                        model_id="deepseek-ai/DeepSeek-V4-Pro-0813",
                         score=96.0,
                         notes="canonical high run",
                         metadata_json={"thinking_level": "high"},
@@ -310,14 +324,14 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 user_id=bootstrapped.user_id,
                 name="  Service Router  ",
                 enabled_models=[
-                    " openai/gpt-4.1-mini ",
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
+                    " openai/gpt-5.6-sol ",
+                    "openai/gpt-5.6-sol",
+                    "anthropic/claude-sonnet-5",
                 ],
                 provider_keys={"OpenAI": " sk-openai ", "anthropic": "sk-anthropic"},
                 model_thinking_levels={
-                    "openai/gpt-4.1-mini": ["off"],
-                    "anthropic/claude-sonnet-4-6": ["medium", "high"],
+                    "openai/gpt-5.6-sol": ["off"],
+                    "anthropic/claude-sonnet-5": ["medium", "high"],
                 },
                 eval_ids=[benchmark.id],
             )
@@ -326,7 +340,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 organization_id,
                 user_id=bootstrapped.user_id,
                 name="Off-Only Router",
-                enabled_models=["openai/gpt-4.1-mini"],
+                enabled_models=["openai/gpt-5.6-sol"],
                 provider_keys={"openai": "sk-openai"},
             )
             listed = await router_service.list_routers(
@@ -342,8 +356,8 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                     router.id,
                     user_id=bootstrapped.user_id,
                     name="Invalid Router",
-                    enabled_models=["openai/gpt-4.1-mini"],
-                    model_thinking_levels={"openai/gpt-4.1-mini": ["high"]},
+                    enabled_models=["openai/gpt-5.6-sol"],
+                    model_thinking_levels={"openai/gpt-5.6-sol": ["minimal"]},
                     provider_keys={"openai": ""},
                 )
             updated = await router_service.update_router(
@@ -352,10 +366,8 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 router.id,
                 user_id=bootstrapped.user_id,
                 name="Updated Router",
-                enabled_models=["fireworks/deepseek-ai/DeepSeek-V4-Pro"],
-                model_thinking_levels={
-                    "fireworks/deepseek-ai/DeepSeek-V4-Pro": ["high"]
-                },
+                enabled_models=["deepseek-ai/DeepSeek-V4-Pro-0813"],
+                model_thinking_levels={"deepseek-ai/DeepSeek-V4-Pro-0813": ["high"]},
                 provider_keys={"fireworks": "sk-fireworks", "openai": ""},
                 eval_ids=[benchmark.id],
                 speculative_routing=False,
@@ -363,6 +375,8 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 model_fallback_enabled=False,
                 fallback_requires_different_provider=False,
                 eval_score_imputation=True,
+                image_capability_filtering=False,
+                lease_context_enabled=False,
             )
             preserved_imports = await router_service.update_router(
                 session,
@@ -370,7 +384,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 router.id,
                 user_id=bootstrapped.user_id,
                 name="Updated Router Preserved",
-                enabled_models=["fireworks/deepseek-ai/DeepSeek-V4-Pro"],
+                enabled_models=["deepseek-ai/DeepSeek-V4-Pro-0813"],
                 provider_keys={"fireworks": ""},
             )
             prefix_hash = "a" * 64
@@ -379,8 +393,8 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                     prefix_hash=prefix_hash,
                     router_id=router.id,
                     conversation_id="conv_legacy_fireworks_effort",
-                    model="fireworks/deepseek-ai/DeepSeek-V4-Pro",
-                    next_model="fireworks/deepseek-ai/DeepSeek-V4-Pro",
+                    model="deepseek-ai/DeepSeek-V4-Pro-0813",
+                    next_model="deepseek-ai/DeepSeek-V4-Pro-0813",
                     next_reasoning_effort="medium",
                     message_depth=2,
                     block_depth=2,
@@ -461,21 +475,25 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
         await engine.dispose()
 
     openai_catalog = next(group for group in catalog if group.provider == "openai")
-    assert any(model.id == "openai/gpt-5.5" for model in openai_catalog.models)
+    assert any(model.id == "openai/gpt-5.6-terra" for model in openai_catalog.models)
     assert router.name == "Service Router"
     assert router.enabled_models == (
-        "openai/gpt-4.1-mini",
-        "anthropic/claude-sonnet-4-6",
+        "openai/gpt-5.6-sol",
+        "anthropic/claude-sonnet-5",
     )
     assert router.providers == ("anthropic", "openai")
     assert router.primary_retries == 1
     assert router.model_fallback_enabled is True
     assert router.fallback_requires_different_provider is True
+    assert router.image_capability_filtering is True
+    assert router.lease_context_enabled is True
     assert router.model_thinking_levels == {
-        "openai/gpt-4.1-mini": ["off"],
-        "anthropic/claude-sonnet-4-6": ["medium", "high"],
+        "openai/gpt-5.6-sol": ["off"],
+        "anthropic/claude-sonnet-5": ["medium", "high"],
     }
-    assert off_only_router.model_thinking_levels == {"openai/gpt-4.1-mini": ["off"]}
+    assert off_only_router.model_thinking_levels == {
+        "openai/gpt-5.6-sol": ["off", "low", "medium", "high", "xhigh", "max"]
+    }
     assert [item.id for item in router.evals] == ["evl_router_benchmark"]
     assert {item.id for item in listed} == {
         initial_default_id,
@@ -483,9 +501,9 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
         off_only_router.id,
     }
     assert found.id == router.id
-    assert updated.enabled_models == ("fireworks/deepseek-ai/DeepSeek-V4-Pro",)
+    assert updated.enabled_models == ("deepseek-ai/DeepSeek-V4-Pro-0813",)
     assert updated.model_thinking_levels == {
-        "fireworks/deepseek-ai/DeepSeek-V4-Pro": ["high"]
+        "deepseek-ai/DeepSeek-V4-Pro-0813": ["high"]
     }
     assert updated.providers == ("fireworks",)
     assert updated.speculative_routing is False
@@ -493,6 +511,8 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert updated.model_fallback_enabled is False
     assert updated.fallback_requires_different_provider is False
     assert updated.eval_score_imputation is True
+    assert updated.image_capability_filtering is False
+    assert updated.lease_context_enabled is False
     assert [item.id for item in preserved_imports.evals] == ["evl_router_benchmark"]
     assert preserved_imports.primary_retries == 2
     assert preserved_imports.model_fallback_enabled is False
@@ -504,9 +524,9 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert unassigned_resolved is not None
     assert unassigned_resolved.api_key_id == routing_key.metadata.id
     assert unassigned_resolved.attributed_user_id is None
-    assert resolved.enabled_models == ("fireworks/deepseek-ai/DeepSeek-V4-Pro",)
+    assert resolved.enabled_models == ("deepseek-ai/DeepSeek-V4-Pro-0813",)
     assert resolved.model_thinking_levels == {
-        "fireworks/deepseek-ai/DeepSeek-V4-Pro": ["high"]
+        "deepseek-ai/DeepSeek-V4-Pro-0813": ["high"]
     }
     assert resolved.provider_keys == {"fireworks": "sk-fireworks"}
     assert resolved.speculative_routing is False
@@ -514,6 +534,8 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert resolved.model_fallback_enabled is False
     assert resolved.fallback_requires_different_provider is False
     assert resolved.eval_score_imputation is True
+    assert resolved.image_capability_filtering is False
+    assert resolved.lease_context_enabled is False
     assert len(resolved.prefix_hits) == 1
     assert resolved.prefix_hits[0].reasoning_bucket == "high"
     assert resolved.prefix_hits[0].next_reasoning_effort == "high"
@@ -521,9 +543,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert len(resolved.evals) == 1
     assert resolved.evals[0].name == "Router Benchmark"
     assert len(resolved.evals[0].scores) == 1
-    assert (
-        resolved.evals[0].scores[0].model_id == "fireworks/deepseek-ai/DeepSeek-V4-Pro"
-    )
+    assert resolved.evals[0].scores[0].model_id == "deepseek-ai/DeepSeek-V4-Pro-0813"
     assert resolved.evals[0].scores[0].score == 96.0
     assert resolved.evals[0].scores[0].notes == "canonical high run"
     assert resolved.evals[0].scores[0].thinking_level == "high"
@@ -670,6 +690,17 @@ async def test_model_router_service_custom_models_are_org_scoped_and_resolvable(
                 CreateOrganizationApiKeyRequest(label="custom", key_type="routing"),
                 user_id=bootstrapped.user_id,
             )
+            with pytest.raises(ValueError, match="only available through Acme"):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Invalid Custom Provider",
+                    enabled_models=["acme/qwen3-coder"],
+                    model_providers={"acme/qwen3-coder": "openrouter"},
+                    provider_keys={},
+                    provider_key_sources={"openrouter": "user"},
+                )
             router = await router_service.create_router(
                 session,
                 organization_id,
@@ -679,6 +710,7 @@ async def test_model_router_service_custom_models_are_org_scoped_and_resolvable(
                 provider_keys={},
                 provider_key_sources={"acme": "user"},
             )
+            assert router.model_providers == {"acme/qwen3-coder": "acme"}
             resolved = await router_service.resolve_router(
                 session,
                 router_id=router.id,
@@ -979,11 +1011,14 @@ async def test_builtin_catalog_ignores_legacy_global_database_rows() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     try:
         async with session_factory() as session:
+            # Legacy rows carry an explicit native id since the provider
+            # binding migration backfilled it; resolution does not derive one.
             session.add(
                 RoutingModelCatalogRecord(
                     id="openai/o3",
                     organization_id=None,
                     provider="openai",
+                    native_model_id="o3",
                     display_name="OpenAI o3",
                     supported_thinking_levels=["off", "low", "medium", "high"],
                     input_cost_per_mtok=1,
@@ -1002,11 +1037,11 @@ async def test_builtin_catalog_ignores_legacy_global_database_rows() -> None:
         assert configs["openai/o3"].native_model_id == "o3"
         assert configs["openai/gpt-5.6-terra"].average_output_tokens == {
             "off": 99,
-            "low": 236,
-            "medium": 236,
-            "high": 260,
-            "xhigh": 260,
-            "max": 260,
+            "low": 240,
+            "medium": 380,
+            "high": 560,
+            "xhigh": 800,
+            "max": 950,
         }
     finally:
         await engine.dispose()
@@ -1066,7 +1101,7 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                         id="evr_public_claude_sonnet",
                         eval_id=public_eval.id,
                         row_index=0,
-                        model_id="anthropic/claude-sonnet-4-6",
+                        model_id="anthropic/claude-sonnet-5",
                         score=43.6,
                         notes="active upstream row",
                         metadata_json={
@@ -1079,7 +1114,7 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                         id="evr_public_openai_old",
                         eval_id=public_eval.id,
                         row_index=1,
-                        model_id="openai/gpt-4.1-mini",
+                        model_id="openai/gpt-5.6-sol",
                         score=42.0,
                         notes="stale upstream row",
                         metadata_json={
@@ -1092,7 +1127,7 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                         id="evr_terminal_claude_sonnet",
                         eval_id=second_public_eval.id,
                         row_index=0,
-                        model_id="anthropic/claude-sonnet-4-6",
+                        model_id="anthropic/claude-sonnet-5",
                         score=51.2,
                         notes="active terminal row",
                         metadata_json={
@@ -1108,7 +1143,7 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                 organization_id,
                 user_id=bootstrapped.user_id,
                 name="Benchmarked Router",
-                enabled_models=["anthropic/claude-sonnet-4-6"],
+                enabled_models=["anthropic/claude-sonnet-5"],
                 provider_keys={},
                 provider_key_sources={"anthropic": "managed"},
                 eval_ids=[public_eval.id, second_public_eval.id],
@@ -1149,7 +1184,7 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
     assert router.evals[0].row_count == 1
     assert resolved is not None
     assert [score.model_id for score in resolved.evals[0].scores] == [
-        "anthropic/claude-sonnet-4-6"
+        "anthropic/claude-sonnet-5"
     ]
     assert [resolved_eval.id for resolved_eval in resolved.evals] == [
         public_eval.id,
@@ -1200,11 +1235,18 @@ async def test_model_router_service_uses_existing_organization_credential() -> N
                 organization_id,
                 user_id=bootstrapped.user_id,
                 name="Existing Credential Router",
-                enabled_models=["openai/gpt-4.1-mini"],
+                enabled_models=["openai/gpt-5.6-sol"],
                 provider_keys={},
                 provider_credential_ids={"OpenAI": credential.id},
                 provider_key_sources={"openai": "user"},
             )
+            binding = await session.get(
+                ModelRouterProviderCredentialBinding,
+                (router.id, "openai"),
+            )
+            assert binding is not None
+            assert binding.source == "credential"
+            assert binding.credential_id == credential.id
             resolved = await router_service.resolve_router_for_organization(
                 session,
                 router_id=router.id,
@@ -1232,7 +1274,7 @@ async def test_model_router_service_uses_existing_organization_credential() -> N
                 router.id,
                 user_id=bootstrapped.user_id,
                 name=router.name,
-                enabled_models=["openai/gpt-4.1-mini"],
+                enabled_models=["openai/gpt-5.6-sol"],
                 provider_keys={},
                 provider_credential_ids={
                     "openai": replacement_credential.id,
@@ -1251,7 +1293,7 @@ async def test_model_router_service_uses_existing_organization_credential() -> N
                     organization_id,
                     user_id=bootstrapped.user_id,
                     name="Duplicate Credential Router",
-                    enabled_models=["openai/gpt-4.1-mini"],
+                    enabled_models=["openai/gpt-5.6-sol"],
                     provider_keys={"openai": "sk-new-openai"},
                     provider_credential_ids={"openai": credential.id},
                 )
@@ -1279,7 +1321,7 @@ async def test_model_router_service_uses_existing_organization_credential() -> N
                     organization_id,
                     user_id=bootstrapped.user_id,
                     name="Mismatched OAuth Credential Router",
-                    enabled_models=["openai/gpt-4.1-mini"],
+                    enabled_models=["openai/gpt-5.6-sol"],
                     provider_keys={},
                     provider_credential_ids={"openai": incompatible_credential.id},
                 )
@@ -1307,7 +1349,7 @@ async def test_model_router_service_uses_existing_organization_credential() -> N
                     organization_id,
                     user_id=bootstrapped.user_id,
                     name="Organization OAuth Credential Router",
-                    enabled_models=["openai/gpt-4.1-mini"],
+                    enabled_models=["openai/gpt-5.6-sol"],
                     provider_keys={},
                     provider_credential_ids={"openai": oauth_credential.id},
                 )
@@ -1458,7 +1500,16 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
             )
             for resolved in (hosted, assigned):
                 assert resolved is not None
-                assert resolved.provider_keys == {"openai": "personal-oauth-access"}
+                # The runtime looks keys up by the serving provider, so the
+                # subscription credential must resolve under both names.
+                assert resolved.provider_keys == {
+                    "openai": "personal-oauth-access",
+                    "openai-codex": "personal-oauth-access",
+                }
+                assert (
+                    resolved.provider_key_sources["openai-codex"]
+                    == resolved.provider_key_sources["openai"]
+                )
                 assert resolved.fast_models == ()
                 runtime_config = resolved.model_configs["openai/gpt-5.6-terra"]
                 assert runtime_config.provider == "openai-codex"
@@ -1494,7 +1545,8 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
             )
             assert oauth_enabled_resolved is not None
             assert oauth_enabled_resolved.provider_keys == {
-                "openai": "personal-oauth-access"
+                "openai": "personal-oauth-access",
+                "openai-codex": "personal-oauth-access",
             }
 
             await credential_service.delete_credential(
@@ -1513,13 +1565,19 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
             assert fallback_after_delete.provider_keys == {
                 "openai": "sk-fallback-openai"
             }
-            with pytest.raises(ValueError, match="fallback is disabled"):
+            with pytest.raises(
+                PersonalSubscriptionUnavailableError,
+                match="credential fallback is disabled",
+            ):
                 await router_service.resolve_router(
                     session,
                     router_id=strict_router.id,
                     plaintext_api_key=routing_key.api_key,
                 )
-            with pytest.raises(ValueError, match="not attributed to a user"):
+            with pytest.raises(
+                PersonalSubscriptionUnavailableError,
+                match="not attributed to a user",
+            ):
                 await router_service.resolve_router_for_organization(
                     session,
                     router_id=strict_router.id,
@@ -1564,9 +1622,9 @@ async def test_claude_code_harness_scopes_anthropic_personal_oauth() -> None:
                 organization_id,
                 user_id=bootstrapped.user_id,
                 name="Claude Code OAuth Router",
-                enabled_models=["anthropic/claude-opus-4-8"],
+                enabled_models=["anthropic/claude-opus-5"],
                 provider_keys={"anthropic": "sk-ant-api-fallback"},
-                fast_models=["anthropic/claude-opus-4-8"],
+                fast_models=["anthropic/claude-opus-5"],
             )
             credential = SubscriptionOAuthCredential(
                 provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
@@ -1599,7 +1657,7 @@ async def test_claude_code_harness_scopes_anthropic_personal_oauth() -> None:
 
             assert generic is not None
             assert generic.provider_keys == {"anthropic": "sk-ant-api-fallback"}
-            assert generic.fast_models == ("anthropic/claude-opus-4-8",)
+            assert generic.fast_models == ("anthropic/claude-opus-5",)
             assert generic.provider_key_sources == {"anthropic": "user"}
             assert claude_code is not None
             assert claude_code.provider_keys == {"anthropic": "sk-ant-oat-personal"}
@@ -1607,7 +1665,7 @@ async def test_claude_code_harness_scopes_anthropic_personal_oauth() -> None:
             # The subscription served this request, not the router's own key,
             # and it bills no tokens — telemetry must be able to tell them apart.
             assert claude_code.provider_key_sources == {"anthropic": "subscription"}
-            config = claude_code.model_configs["anthropic/claude-opus-4-8"]
+            config = claude_code.model_configs["anthropic/claude-opus-5"]
             assert config.provider == "anthropic"
             assert config.api == "anthropic-messages"
             assert config.base_url == "https://api.anthropic.com"
@@ -1734,7 +1792,7 @@ async def test_personal_oauth_refresh_failure_uses_only_configured_fallback() ->
                 organization_id,
                 user_id=bootstrapped.user_id,
                 name="Refresh Fallback Router",
-                enabled_models=["openai/gpt-4.1-mini"],
+                enabled_models=["openai/gpt-5.6-sol"],
                 provider_keys={"openai": "sk-refresh-fallback"},
             )
             strict_router = await router_service.create_router(
@@ -1742,7 +1800,7 @@ async def test_personal_oauth_refresh_failure_uses_only_configured_fallback() ->
                 organization_id,
                 user_id=bootstrapped.user_id,
                 name="Refresh Strict Router",
-                enabled_models=["openai/gpt-4.1-mini"],
+                enabled_models=["openai/gpt-5.6-sol"],
                 provider_keys={"openai": "sk-unused-fallback"},
                 personal_oauth_fallback_enabled=False,
             )
@@ -1755,7 +1813,10 @@ async def test_personal_oauth_refresh_failure_uses_only_configured_fallback() ->
             )
             assert resolved is not None
             assert resolved.provider_keys == {"openai": "sk-refresh-fallback"}
-            with pytest.raises(ValueError, match="fallback is disabled"):
+            with pytest.raises(
+                PersonalSubscriptionUnavailableError,
+                match="credential fallback is disabled",
+            ):
                 await router_service.resolve_router_for_organization(
                     session,
                     router_id=strict_router.id,
@@ -1797,7 +1858,7 @@ async def test_model_router_service_uses_managed_provider_keys() -> None:
                 organization_id,
                 user_id=bootstrapped.user_id,
                 name="Managed Router",
-                enabled_models=["openai/gpt-4.1-mini"],
+                enabled_models=["openai/gpt-5.6-sol"],
                 provider_keys={},
                 provider_key_sources={"openai": "managed"},
             )
@@ -1813,8 +1874,8 @@ async def test_model_router_service_uses_managed_provider_keys() -> None:
                 user_id=bootstrapped.user_id,
                 name="Mixed Router",
                 enabled_models=[
-                    "openai/gpt-4.1-mini",
-                    "fireworks/deepseek-ai/DeepSeek-V4-Pro",
+                    "openai/gpt-5.6-sol",
+                    "deepseek-ai/DeepSeek-V4-Pro-0813",
                 ],
                 provider_keys={"fireworks": "sk-user-fireworks"},
                 provider_key_sources={
@@ -1873,13 +1934,13 @@ async def test_model_router_service_clamps_stale_catalog_thinking_levels() -> No
                 organization_id,
                 user_id=bootstrapped.user_id,
                 name="Stale Thinking Router",
-                enabled_models=["openai/gpt-5.5"],
+                enabled_models=["openai/gpt-5.6-terra"],
                 provider_keys={},
                 provider_key_sources={"openai": "managed"},
             )
             record = await session.get(ModelRouter, router.id)
             assert record is not None
-            record.model_thinking_levels = {"openai/gpt-5.5": ["max"]}
+            record.model_thinking_levels = {"openai/gpt-5.6-terra": ["minimal"]}
             await session.commit()
 
             summary = await router_service.get_router(
@@ -1896,9 +1957,9 @@ async def test_model_router_service_clamps_stale_catalog_thinking_levels() -> No
     finally:
         await engine.dispose()
 
-    assert summary.model_thinking_levels == {"openai/gpt-5.5": ["xhigh"]}
+    assert summary.model_thinking_levels == {"openai/gpt-5.6-terra": ["off"]}
     assert resolved is not None
-    assert resolved.model_thinking_levels == {"openai/gpt-5.5": ["xhigh"]}
+    assert resolved.model_thinking_levels == {"openai/gpt-5.6-terra": ["off"]}
 
 
 @pytest.mark.asyncio
@@ -1923,13 +1984,13 @@ async def test_model_router_service_omits_models_missing_execution_configs() -> 
                 organization_id,
                 user_id=bootstrapped.user_id,
                 name="Delisted Model Router",
-                enabled_models=["openai/gpt-4.1-mini", "openai/gpt-5.5"],
+                enabled_models=["openai/gpt-5.6-sol", "openai/gpt-5.6-terra"],
                 provider_keys={},
                 provider_key_sources={"openai": "managed"},
             )
             removed_link = await session.get(
                 ModelRouterEnabledModel,
-                (router.id, "openai/gpt-5.5"),
+                (router.id, "openai/gpt-5.6-terra"),
             )
             assert removed_link is not None
             await session.delete(removed_link)
@@ -1938,6 +1999,7 @@ async def test_model_router_service_omits_models_missing_execution_configs() -> 
                 ModelRouterEnabledModel(
                     router_id=router.id,
                     model_id="openai/delisted-model",
+                    provider="openai",
                     row_index=removed_link.row_index,
                 )
             )
@@ -1958,13 +2020,15 @@ async def test_model_router_service_omits_models_missing_execution_configs() -> 
         await engine.dispose()
 
     assert summary.enabled_models == (
-        "openai/gpt-4.1-mini",
+        "openai/gpt-5.6-sol",
         "openai/delisted-model",
     )
     assert resolved is not None
-    assert resolved.enabled_models == ("openai/gpt-4.1-mini",)
-    assert resolved.model_thinking_levels == {"openai/gpt-4.1-mini": ["off"]}
-    assert set(resolved.model_configs) == {"openai/gpt-4.1-mini"}
+    assert resolved.enabled_models == ("openai/gpt-5.6-sol",)
+    assert resolved.model_thinking_levels == {
+        "openai/gpt-5.6-sol": ["off", "low", "medium", "high", "xhigh", "max"]
+    }
+    assert set(resolved.model_configs) == {"openai/gpt-5.6-sol"}
 
 
 @pytest.mark.asyncio
@@ -1989,7 +2053,7 @@ async def test_model_router_service_rejects_provider_key_with_managed_source() -
                     bootstrapped.organizations[0].id,
                     user_id=bootstrapped.user_id,
                     name="Managed Router",
-                    enabled_models=["openai/gpt-4.1-mini"],
+                    enabled_models=["openai/gpt-5.6-sol"],
                     provider_keys={"openai": "sk-user-openai"},
                     provider_key_sources={"openai": "managed"},
                 )
@@ -2017,7 +2081,7 @@ async def test_model_router_service_rejects_missing_managed_provider_key() -> No
                     bootstrapped.organizations[0].id,
                     user_id=bootstrapped.user_id,
                     name="Managed Router",
-                    enabled_models=["openai/gpt-4.1-mini"],
+                    enabled_models=["openai/gpt-5.6-sol"],
                     provider_keys={},
                     provider_key_sources={"openai": "managed"},
                 )
@@ -2052,7 +2116,7 @@ async def test_model_router_service_provider_source_validation_edges() -> None:
                         organization_id,
                         user_id=bootstrapped.user_id,
                         name="Router",
-                        enabled_models=["openai/gpt-4.1-mini"],
+                        enabled_models=["openai/gpt-5.6-sol"],
                         provider_keys={},
                         provider_key_sources=provider_key_sources,
                     )
@@ -2062,46 +2126,10 @@ async def test_model_router_service_provider_source_validation_edges() -> None:
                 organization_id,
                 user_id=bootstrapped.user_id,
                 name="Router",
-                enabled_models=["openai/gpt-4.1-mini"],
+                enabled_models=["openai/gpt-5.6-sol"],
                 provider_keys={"openai": "sk-openai"},
             )
-            routing_key = await _create_unassigned_routing_key(
-                session,
-                organization_service,
-                organization_id=organization_id,
-                user_id=bootstrapped.user_id,
-                label="resolve",
-            )
-            record = await session.get(ModelRouter, router.id)
-            assert record is not None
-            stored_error_cases = [
-                (b'{"bad":"sk-bad"}', "credentials for OpenAI are missing"),
-                (
-                    b'{"openai":123}',
-                    "must be a string or object",
-                ),
-                (b'{"openai":{}}', "is missing source"),
-                (
-                    b'{"openai":{"source":"other"}}',
-                    "unsupported source",
-                ),
-                (
-                    b'{"openai":{"source":"user"}}',
-                    "must contain exactly one key or credential ID",
-                ),
-                (b"{}", "credentials for OpenAI are missing"),
-            ]
-            for stored, message in stored_error_cases:
-                record.provider_keys_ciphertext = base64.b64encode(stored).decode(
-                    "ascii"
-                )
-                await session.commit()
-                with pytest.raises(ValueError, match=message):
-                    await router_service.resolve_router(
-                        session,
-                        router_id=router.id,
-                        plaintext_api_key=routing_key.api_key,
-                    )
+            assert router.provider_key_sources == {"openai": "user"}
     finally:
         await engine.dispose()
 
@@ -2143,8 +2171,8 @@ async def test_model_router_service_allows_unrelated_update_after_managed_key_re
                 user_id=bootstrapped.user_id,
                 name="Mixed Router",
                 enabled_models=[
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
+                    "openai/gpt-5.6-sol",
+                    "anthropic/claude-sonnet-5",
                 ],
                 provider_keys={"anthropic": "sk-anthropic"},
                 provider_key_sources={
@@ -2160,8 +2188,8 @@ async def test_model_router_service_allows_unrelated_update_after_managed_key_re
                 user_id=bootstrapped.user_id,
                 name="Mixed Router Renamed",
                 enabled_models=[
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
+                    "openai/gpt-5.6-sol",
+                    "anthropic/claude-sonnet-5",
                 ],
                 provider_keys={"anthropic": "sk-anthropic-rotated"},
                 provider_key_sources={
@@ -2219,7 +2247,7 @@ async def test_model_router_service_reports_managed_key_removed_after_create() -
                 organization_id,
                 user_id=bootstrapped.user_id,
                 name="Managed Router",
-                enabled_models=["openai/gpt-4.1-mini"],
+                enabled_models=["openai/gpt-5.6-sol"],
                 provider_keys={},
                 provider_key_sources={"openai": "managed"},
             )
@@ -2255,7 +2283,7 @@ async def test_model_router_service_validation_edges() -> None:
                     organization_id,
                     user_id=bootstrapped.user_id,
                     name="Router",
-                    enabled_models=["openai/gpt-4.1-mini"],
+                    enabled_models=["openai/gpt-5.6-sol"],
                     provider_keys={"openai": "sk-openai"},
                     eval_ids=["evl_missing"],
                 )
@@ -2265,7 +2293,7 @@ async def test_model_router_service_validation_edges() -> None:
                     organization_id,
                     user_id=bootstrapped.user_id,
                     name=" ",
-                    enabled_models=["openai/gpt-4.1-mini"],
+                    enabled_models=["openai/gpt-5.6-sol"],
                     provider_keys={"openai": "sk-openai"},
                 )
             with pytest.raises(ValueError, match="At least one model"):
@@ -2293,7 +2321,7 @@ async def test_model_router_service_validation_edges() -> None:
                     organization_id,
                     user_id=bootstrapped.user_id,
                     name="Router",
-                    enabled_models=["openai/gpt-4.1-mini"],
+                    enabled_models=["openai/gpt-5.6-sol"],
                     provider_keys={"bad": "sk-bad"},
                 )
             with pytest.raises(ValueError, match="At least one provider key"):
@@ -2302,7 +2330,7 @@ async def test_model_router_service_validation_edges() -> None:
                     organization_id,
                     user_id=bootstrapped.user_id,
                     name="Router",
-                    enabled_models=["openai/gpt-4.1-mini"],
+                    enabled_models=["openai/gpt-5.6-sol"],
                     provider_keys={"openai": ""},
                 )
             with pytest.raises(ValueError, match="do not match any enabled model"):
@@ -2311,7 +2339,7 @@ async def test_model_router_service_validation_edges() -> None:
                     organization_id,
                     user_id=bootstrapped.user_id,
                     name="Router",
-                    enabled_models=["openai/gpt-4.1-mini"],
+                    enabled_models=["openai/gpt-5.6-sol"],
                     provider_keys={"anthropic": "sk-anthropic"},
                 )
             with pytest.raises(ValueError, match="must be a string"):
@@ -2320,7 +2348,7 @@ async def test_model_router_service_validation_edges() -> None:
                     organization_id,
                     user_id=bootstrapped.user_id,
                     name="Router",
-                    enabled_models=["openai/gpt-4.1-mini"],
+                    enabled_models=["openai/gpt-5.6-sol"],
                     provider_keys={"openai": 123},
                 )
             router = await router_service.create_router(
@@ -2328,29 +2356,9 @@ async def test_model_router_service_validation_edges() -> None:
                 organization_id,
                 user_id=bootstrapped.user_id,
                 name="Router",
-                enabled_models=["openai/gpt-4.1-mini"],
+                enabled_models=["openai/gpt-5.6-sol"],
                 provider_keys={"openai": "sk-openai"},
             )
-            routing_key = await organization_service.create_api_key(
-                session,
-                organization_id,
-                CreateOrganizationApiKeyRequest(label="resolve", key_type="routing"),
-                user_id=bootstrapped.user_id,
-            )
-            record = await session.get(ModelRouter, router.id)
-            assert record is not None
-            record.provider_keys_ciphertext = base64.b64encode(b"[]").decode("ascii")
-            await session.commit()
-            with pytest.raises(ValueError, match="JSON object"):
-                await router_service.resolve_router(
-                    session,
-                    router_id=router.id,
-                    plaintext_api_key=routing_key.api_key,
-                )
-            record.provider_keys_ciphertext = base64.b64encode(
-                b'{"openai":"sk-openai"}'
-            ).decode("ascii")
-            await session.commit()
             with pytest.raises(ValueError, match="Provider key for Anthropic"):
                 await router_service.update_router(
                     session,
@@ -2358,7 +2366,7 @@ async def test_model_router_service_validation_edges() -> None:
                     router.id,
                     user_id=bootstrapped.user_id,
                     name="Router",
-                    enabled_models=["anthropic/claude-sonnet-4-6"],
+                    enabled_models=["anthropic/claude-sonnet-5"],
                     provider_keys={"anthropic": ""},
                 )
     finally:
@@ -2366,11 +2374,11 @@ async def test_model_router_service_validation_edges() -> None:
 
 
 def test_provider_for_model() -> None:
-    assert provider_for_model("openai/gpt-4.1-mini") == "openai"
+    assert provider_for_model("openai/gpt-5.6-sol") == "openai"
     assert provider_for_model("anthropic/claude-fable-5") == "anthropic"
-    assert provider_for_model("anthropic/claude-sonnet-4-6") == "anthropic"
-    assert provider_for_model("fireworks/deepseek-ai/DeepSeek-V4-Pro") == "fireworks"
-    assert provider_for_model("meta/muse-spark-1.1") == "meta"
+    assert provider_for_model("anthropic/claude-sonnet-5") == "anthropic"
+    assert provider_for_model("deepseek-ai/DeepSeek-V4-Pro-0813") == "fireworks"
+    assert provider_for_model("meta/muse-spark-1.2") == "meta"
     with pytest.raises(ValueError, match="Unsupported routing model"):
         provider_for_model("gpt-4.1-mini")
 
@@ -2434,18 +2442,18 @@ def test_model_thinking_levels_apply_catalog_aliases_to_stale_state() -> None:
 
     assert _normalize_model_thinking_levels(
         None,
-        models=("fireworks/zai-org/GLM-5.2",),
-        model_configs={"fireworks/zai-org/GLM-5.2": config},
-        current={"fireworks/zai-org/GLM-5.2": ["low", "medium"]},
-    ) == {"fireworks/zai-org/GLM-5.2": ["high"]}
+        models=("zai-org/GLM-5.2",),
+        model_configs={"zai-org/GLM-5.2": config},
+        current={"zai-org/GLM-5.2": ["low", "medium"]},
+    ) == {"zai-org/GLM-5.2": ["high"]}
 
 
 def test_normalize_model_output_token_overrides_explicit_and_sparse() -> None:
     thinking_levels = {
-        "openai/gpt-4.1-mini": ["off"],
-        "anthropic/claude-sonnet-4-6": ["medium", "high"],
+        "openai/gpt-5.6-sol": ["off"],
+        "anthropic/claude-sonnet-5": ["medium", "high"],
     }
-    models = ("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6")
+    models = ("openai/gpt-5.6-sol", "anthropic/claude-sonnet-5")
 
     assert (
         _normalize_model_output_token_overrides(
@@ -2458,17 +2466,17 @@ def test_normalize_model_output_token_overrides_explicit_and_sparse() -> None:
     # Sparse by design: one model, one level, and level keys normalize to the
     # canonical effort ordering.
     assert _normalize_model_output_token_overrides(
-        {"anthropic/claude-sonnet-4-6": {" HIGH ": 900, "medium": 700}},
+        {"anthropic/claude-sonnet-5": {" HIGH ": 900, "medium": 700}},
         models=models,
         model_thinking_levels=thinking_levels,
-    ) == {"anthropic/claude-sonnet-4-6": {"medium": 700, "high": 900}}
+    ) == {"anthropic/claude-sonnet-5": {"medium": 700, "high": 900}}
     # An explicit empty object clears every override.
     assert (
         _normalize_model_output_token_overrides(
             {},
             models=models,
             model_thinking_levels=thinking_levels,
-            current={"openai/gpt-4.1-mini": {"off": 123}},
+            current={"openai/gpt-5.6-sol": {"off": 123}},
         )
         == {}
     )
@@ -2484,28 +2492,28 @@ def test_normalize_model_output_token_overrides_explicit_and_sparse() -> None:
             "may only contain the router's enabled models",
         ),
         (
-            {"openai/gpt-4.1-mini": ["off"]},
+            {"openai/gpt-5.6-sol": ["off"]},
             "must be an object keyed by thinking level",
         ),
-        ({"openai/gpt-4.1-mini": {2: 5}}, "levels for model .* must be strings"),
+        ({"openai/gpt-5.6-sol": {2: 5}}, "levels for model .* must be strings"),
         (
-            {"openai/gpt-4.1-mini": {"bogus": 5}},
+            {"openai/gpt-5.6-sol": {"bogus": 5}},
             "must be one of",
         ),
         (
-            {"openai/gpt-4.1-mini": {"high": 5}},
+            {"openai/gpt-5.6-sol": {"high": 5}},
             "is not an enabled thinking level",
         ),
-        ({"openai/gpt-4.1-mini": {"off": 0}}, "must be a positive integer"),
-        ({"openai/gpt-4.1-mini": {"off": -3}}, "must be a positive integer"),
-        ({"openai/gpt-4.1-mini": {"off": True}}, "must be a positive integer"),
-        ({"openai/gpt-4.1-mini": {"off": 1.5}}, "must be a positive integer"),
+        ({"openai/gpt-5.6-sol": {"off": 0}}, "must be a positive integer"),
+        ({"openai/gpt-5.6-sol": {"off": -3}}, "must be a positive integer"),
+        ({"openai/gpt-5.6-sol": {"off": True}}, "must be a positive integer"),
+        ({"openai/gpt-5.6-sol": {"off": 1.5}}, "must be a positive integer"),
         (
-            {"openai/gpt-4.1-mini": {"off": ROUTER_OUTPUT_TOKEN_OVERRIDE_MAX + 1}},
+            {"openai/gpt-5.6-sol": {"off": ROUTER_OUTPUT_TOKEN_OVERRIDE_MAX + 1}},
             "must be a positive integer",
         ),
         (
-            {"openai/gpt-4.1-mini": {"off": 5, "OFF": 6}},
+            {"openai/gpt-5.6-sol": {"off": 5, "OFF": 6}},
             "duplicate thinking level",
         ),
     ],
@@ -2516,8 +2524,8 @@ def test_normalize_model_output_token_overrides_validation_errors(
     with pytest.raises(ValueError, match=message):
         _normalize_model_output_token_overrides(
             value,
-            models=("openai/gpt-4.1-mini",),
-            model_thinking_levels={"openai/gpt-4.1-mini": ["off"]},
+            models=("openai/gpt-5.6-sol",),
+            model_thinking_levels={"openai/gpt-5.6-sol": ["off"]},
         )
 
 
@@ -2526,22 +2534,22 @@ def test_normalize_model_output_token_overrides_prunes_stale_state() -> None:
     # malformed stored values are discarded instead of failing the router.
     assert _normalize_model_output_token_overrides(
         None,
-        models=("openai/gpt-4.1-mini",),
-        model_thinking_levels={"openai/gpt-4.1-mini": ["off"]},
+        models=("openai/gpt-5.6-sol",),
+        model_thinking_levels={"openai/gpt-5.6-sol": ["off"]},
         current={
-            "openai/gpt-4.1-mini": {"off": 150, "high": 260, "max": 0},
-            "anthropic/claude-sonnet-4-6": {"high": 465},
+            "openai/gpt-5.6-sol": {"off": 150, "high": 260, "max": 0},
+            "anthropic/claude-sonnet-5": {"high": 465},
             "openai/broken": "not-a-dict",
         },
-    ) == {"openai/gpt-4.1-mini": {"off": 150}}
+    ) == {"openai/gpt-5.6-sol": {"off": 150}}
 
 
 def test_normalize_model_output_token_overrides_never_fails_on_stored_garbage() -> None:
     # A corrupted row must degrade to no-override on read-back, never raise:
     # summary and resolve replay stored state on every request.
     kwargs = {
-        "models": ("openai/gpt-4.1-mini",),
-        "model_thinking_levels": {"openai/gpt-4.1-mini": ["off"]},
+        "models": ("openai/gpt-5.6-sol",),
+        "model_thinking_levels": {"openai/gpt-5.6-sol": ["off"]},
     }
     assert (
         _normalize_model_output_token_overrides(None, current="garbage", **kwargs) == {}
@@ -2553,16 +2561,16 @@ def test_normalize_model_output_token_overrides_never_fails_on_stored_garbage() 
     )
     assert (
         _normalize_model_output_token_overrides(
-            None, current={"openai/gpt-4.1-mini": {3: 5, "bogus": 7}}, **kwargs
+            None, current={"openai/gpt-5.6-sol": {3: 5, "bogus": 7}}, **kwargs
         )
         == {}
     )
     # Case-duplicate stored levels keep the first occurrence instead of raising.
     assert _normalize_model_output_token_overrides(
         None,
-        current={"openai/gpt-4.1-mini": {"off": 5, " OFF ": 9}},
+        current={"openai/gpt-5.6-sol": {"off": 5, " OFF ": 9}},
         **kwargs,
-    ) == {"openai/gpt-4.1-mini": {"off": 5}}
+    ) == {"openai/gpt-5.6-sol": {"off": 5}}
 
 
 def test_merged_average_output_tokens() -> None:
@@ -2579,7 +2587,7 @@ def test_merged_average_output_tokens() -> None:
 
 
 def test_stored_custom_router_config_applies_catalog_thinking_level_aliases() -> None:
-    model_id = "fireworks/zai-org/GLM-5.2"
+    model_id = "zai-org/GLM-5.2"
     config = RouterModelExecutionConfig(
         provider="fireworks",
         native_model_id="accounts/fireworks/models/glm-5p2",
@@ -2722,8 +2730,9 @@ def test_catalog_default_thinking_level_validation_errors(
 
 
 def test_catalog_execution_metadata_validation_errors() -> None:
+    # Every catalog entry must declare its provider-native id explicitly.
     fireworks = RouterModelCatalogEntry(
-        id="fireworks/example/model",
+        id="example-ai/model",
         provider="fireworks",
         display_name="Example",
         cost=RouterModelCost(input=1, output=2),
@@ -2731,12 +2740,14 @@ def test_catalog_execution_metadata_validation_errors() -> None:
     custom = RouterModelCatalogEntry(
         id="acme/example",
         provider="acme",
+        native_model_id="example",
         display_name="Example",
         cost=RouterModelCost(input=1, output=2),
     )
     built_in = RouterModelCatalogEntry(
         id="openai/example",
         provider="openai",
+        native_model_id="example",
         display_name="Example",
         supported_thinking_levels=("off",),
         cost=RouterModelCost(input=1, output=2),
@@ -2745,7 +2756,7 @@ def test_catalog_execution_metadata_validation_errors() -> None:
     with pytest.raises(ValueError, match="missing native_model_id"):
         _validate_platform_execution_metadata(fireworks)
     with pytest.raises(ValueError, match="missing native_model_id"):
-        _execution_native_model_id(fireworks)
+        _execution_config_from_entry(fireworks)
     with pytest.raises(ValueError, match="missing base_url"):
         _validate_platform_execution_metadata(custom)
     with pytest.raises(ValueError, match="missing context_window"):
@@ -2780,14 +2791,30 @@ def test_router_catalog_wraps_invalid_json(
     invalid_path = tmp_path / "router-model-catalog.json"
     invalid_path.write_text("not json", encoding="utf-8")
     monkeypatch.setattr(
-        routing_model_catalog_module,
+        routing_model_catalog_loader,
         "ROUTER_MODEL_CATALOG_PATH",
         invalid_path,
     )
-    routing_model_catalog_module._catalog_document.cache_clear()
+    routing_model_catalog_loader.catalog_document.cache_clear()
 
     with pytest.raises(RuntimeError, match="Invalid router model catalog"):
-        routing_model_catalog_module._catalog_document()
+        routing_model_catalog_loader.catalog_document()
+
+
+def test_router_provider_model_mappings_wrap_invalid_json(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    invalid_path = tmp_path / "provider-model-mappings.json"
+    invalid_path.write_text("not json", encoding="utf-8")
+    monkeypatch.setattr(
+        routing_model_catalog_loader,
+        "ROUTER_PROVIDER_MODEL_MAPPINGS_PATH",
+        invalid_path,
+    )
+    routing_model_catalog_loader.provider_model_mappings_document.cache_clear()
+
+    with pytest.raises(RuntimeError, match="Invalid router provider model mappings"):
+        routing_model_catalog_loader.provider_model_mappings_document()
 
 
 def test_default_router_model_catalog_includes_claude_fable() -> None:
@@ -2841,12 +2868,12 @@ def test_default_router_model_catalog_includes_claude_opus_5() -> None:
     )
     assert opus.default_thinking_level == "high"
     assert opus.average_output_tokens == {
-        "off": 155,
-        "low": 291,
-        "medium": 372,
-        "high": 465,
-        "xhigh": 539,
-        "max": 620,
+        "off": 250,
+        "low": 450,
+        "medium": 700,
+        "high": 1400,
+        "xhigh": 2800,
+        "max": 3400,
     }
     assert opus.supports_fast_mode is True
     assert opus.fast_mode_cost == RouterModelCost(
@@ -2892,12 +2919,12 @@ def test_default_router_model_catalog_includes_claude_sonnet_5() -> None:
 
 def test_default_router_model_catalog_includes_meta_muse_spark() -> None:
     muse_spark = {entry.id: entry for entry in built_in_router_model_catalog_entries()}[
-        "meta/muse-spark-1.1"
+        "meta/muse-spark-1.2"
     ]
 
     assert muse_spark.provider == "meta"
     assert muse_spark.provider_label == "Meta"
-    assert muse_spark.native_model_id == "muse-spark-1.1"
+    assert muse_spark.native_model_id == "muse-spark-1.2"
     assert muse_spark.base_url == "https://api.meta.ai/v1"
     assert muse_spark.api == "openai-completions"
     assert muse_spark.context_window == 1_048_576
@@ -2911,11 +2938,11 @@ def test_default_router_model_catalog_includes_meta_muse_spark() -> None:
     )
     assert muse_spark.default_thinking_level == "medium"
     assert muse_spark.average_output_tokens == {
-        "minimal": 1024,
-        "low": 1024,
-        "medium": 1024,
-        "high": 1024,
-        "xhigh": 1024,
+        "minimal": 193,
+        "low": 300,
+        "medium": 400,
+        "high": 578,
+        "xhigh": 771,
     }
     assert muse_spark.cost == RouterModelCost(
         input=1.25,
@@ -2928,7 +2955,14 @@ def test_default_router_model_catalog_includes_meta_muse_spark() -> None:
 def test_default_router_model_catalog_exposes_supported_thinking_levels() -> None:
     entries = {entry.id: entry for entry in built_in_router_model_catalog_entries()}
 
-    assert entries["openai/gpt-4.1-mini"].supported_thinking_levels == ("off",)
+    assert entries["openai/gpt-5.6-sol"].supported_thinking_levels == (
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    )
     assert entries["openai/gpt-5.6-terra"].supported_thinking_levels == (
         "off",
         "low",
@@ -2945,23 +2979,18 @@ def test_default_router_model_catalog_exposes_supported_thinking_levels() -> Non
         "xhigh",
         "max",
     )
-    assert entries["anthropic/claude-sonnet-4-6"].supported_thinking_levels == (
+    assert entries["deepseek-ai/DeepSeek-V4-Pro-0813"].supported_thinking_levels == (
         "off",
-        "low",
-        "medium",
         "high",
         "max",
     )
-    assert entries[
-        "fireworks/deepseek-ai/DeepSeek-V4-Pro"
-    ].supported_thinking_levels == ("off", "high", "max")
-    assert entries["fireworks/deepseek-ai/DeepSeek-V4-Pro"].thinking_level_aliases == {
+    assert entries["deepseek-ai/DeepSeek-V4-Pro-0813"].thinking_level_aliases == {
         "low": "high",
         "medium": "high",
     }
     assert entries["anthropic/claude-fable-5"].default_thinking_level == "high"
-    assert entries["anthropic/claude-opus-4-8"].default_thinking_level == "off"
-    assert entries["fireworks/zai-org/GLM-5.2"].default_thinking_level == "max"
+    assert entries["anthropic/claude-opus-5"].default_thinking_level == "high"
+    assert entries["zai-org/GLM-5.2"].default_thinking_level == "max"
 
 
 def test_default_router_model_catalog_has_current_openai_models() -> None:
@@ -2973,11 +3002,24 @@ def test_default_router_model_catalog_has_current_openai_models() -> None:
         "openai/gpt-5.6-terra",
         "openai/gpt-5.6-luna",
     } <= model_ids
-    assert "openai/gpt-5.5-pro" not in model_ids
+    assert "openai/gpt-5.6-terra-pro" not in model_ids
     assert "openai/o3" not in model_ids
     assert "openai/o4-mini" not in model_ids
     assert "openai/gpt-5.4-mini" not in model_ids
     assert "openai/gpt-5.4-nano" not in model_ids
+    assert entries["openai/gpt-5.6-sol"].cost == RouterModelCost(
+        input=4,
+        output=20,
+        cached_input=0.4,
+        cache_write=5,
+    )
+    assert entries["openai/gpt-5.6-sol"].supports_fast_mode is True
+    assert entries["openai/gpt-5.6-sol"].fast_mode_cost == RouterModelCost(
+        input=8,
+        output=40,
+        cached_input=0.8,
+        cache_write=10,
+    )
     assert entries["openai/gpt-5.6-terra"].supports_fast_mode is True
     assert entries["openai/gpt-5.6-terra"].fast_mode_cost == RouterModelCost(
         input=4,
@@ -2985,14 +3027,14 @@ def test_default_router_model_catalog_has_current_openai_models() -> None:
         cached_input=0.4,
         cache_write=5,
     )
-    assert entries["anthropic/claude-opus-4-8"].supports_fast_mode is True
-    assert entries["anthropic/claude-opus-4-8"].fast_mode_cost == RouterModelCost(
+    assert entries["anthropic/claude-opus-5"].supports_fast_mode is True
+    assert entries["anthropic/claude-opus-5"].fast_mode_cost == RouterModelCost(
         input=10,
         output=50,
         cached_input=1,
         cache_write=12.5,
     )
-    assert entries["anthropic/claude-sonnet-4-6"].supports_fast_mode is False
+    assert entries["anthropic/claude-sonnet-5"].supports_fast_mode is False
 
 
 def test_normalize_fast_models_validates_capability_and_enabled_models() -> None:
@@ -3009,7 +3051,7 @@ def test_normalize_fast_models_validates_capability_and_enabled_models() -> None
             supports_fast_mode=True,
             fast_mode_cost=RouterModelCost(input=5, output=30),
         ),
-        "openai/gpt-4.1-mini": RouterModelExecutionConfig(
+        "openai/gpt-5.6-sol": RouterModelExecutionConfig(
             provider="openai",
             native_model_id="gpt-4.1-mini",
             api="openai-responses",
@@ -3020,7 +3062,7 @@ def test_normalize_fast_models_validates_capability_and_enabled_models() -> None
             supports_managed_key=True,
         ),
     }
-    models = ("openai/gpt-5.6-terra", "openai/gpt-4.1-mini")
+    models = ("openai/gpt-5.6-terra", "openai/gpt-5.6-sol")
 
     assert _normalize_fast_models(
         ["openai/gpt-5.6-terra", "openai/gpt-5.6-terra"],
@@ -3029,13 +3071,13 @@ def test_normalize_fast_models_validates_capability_and_enabled_models() -> None
     ) == ("openai/gpt-5.6-terra",)
     with pytest.raises(ValueError, match="does not support Fast Mode"):
         _normalize_fast_models(
-            ["openai/gpt-4.1-mini"],
+            ["openai/gpt-5.6-sol"],
             models=models,
             model_configs=configs,
         )
     with pytest.raises(ValueError, match="must be one of the router's enabled models"):
         _normalize_fast_models(
-            ["anthropic/claude-opus-4-8"],
+            ["anthropic/claude-opus-5"],
             models=models,
             model_configs=configs,
         )
@@ -3043,7 +3085,7 @@ def test_normalize_fast_models_validates_capability_and_enabled_models() -> None
     assert (
         _normalize_fast_models(
             None,
-            models=("openai/gpt-4.1-mini",),
+            models=("openai/gpt-5.6-sol",),
             model_configs=configs,
             current=("openai/gpt-5.6-terra",),
         )
@@ -3058,32 +3100,65 @@ async def test_router_model_execution_configs_skip_unknown_models() -> None:
         async with session_factory() as session:
             configs = await router_model_execution_configs(
                 session,
-                ("openai/gpt-4.1-mini", "openai/not-in-catalog"),
+                ("openai/gpt-5.6-sol", "openai/not-in-catalog"),
             )
     finally:
         await engine.dispose()
-    assert set(configs) == {"openai/gpt-4.1-mini"}
-    assert configs["openai/gpt-4.1-mini"].cost.input == 0.4
-    assert configs["openai/gpt-4.1-mini"].cost.output == 1.6
-    assert configs["openai/gpt-4.1-mini"].average_output_tokens == {"off": 99}
+    assert set(configs) == {"openai/gpt-5.6-sol"}
+    assert configs["openai/gpt-5.6-sol"].cost == RouterModelCost(
+        input=4,
+        output=20,
+        cached_input=0.4,
+        cache_write=5,
+    )
+    assert configs["openai/gpt-5.6-sol"].average_output_tokens == {
+        "off": 99,
+        "low": 230,
+        "medium": 340,
+        "high": 480,
+        "xhigh": 700,
+        "max": 840,
+    }
+
+
+@pytest.mark.asyncio
+async def test_router_model_execution_configs_skip_unavailable_provider_bindings() -> (
+    None
+):
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    try:
+        async with session_factory() as session:
+            configs = await router_model_execution_configs(
+                session,
+                ("openai/gpt-5.6-sol", "anthropic/claude-fable-5"),
+                model_providers={
+                    "openai/gpt-5.6-sol": "removed-provider",
+                    "anthropic/claude-fable-5": "openrouter",
+                },
+            )
+    finally:
+        await engine.dispose()
+
+    assert set(configs) == {"anthropic/claude-fable-5"}
+    assert configs["anthropic/claude-fable-5"].provider == "openrouter"
 
 
 def test_custom_router_config_validation_edges() -> None:
     enabled = {
-        "openai/gpt-4.1-mini": ["off"],
-        "anthropic/claude-sonnet-4-6": ["medium", "high"],
+        "openai/gpt-5.6-sol": ["off"],
+        "anthropic/claude-sonnet-5": ["medium", "high"],
     }
     canonical = CustomRouterConfig.normalize(
         {
             "rules": [
                 {
                     "when": "  planning and architecture  ",
-                    "use": "anthropic/claude-sonnet-4-6",
+                    "use": "anthropic/claude-sonnet-5",
                     "thinking_level": "medium",
                 },
                 {
                     "when": "implementation",
-                    "use": " openai/gpt-4.1-mini ",
+                    "use": " openai/gpt-5.6-sol ",
                     "thinking_level": "off",
                 },
             ],
@@ -3094,12 +3169,12 @@ def test_custom_router_config_validation_edges() -> None:
         "rules": [
             {
                 "when": "planning and architecture",
-                "use": "anthropic/claude-sonnet-4-6",
+                "use": "anthropic/claude-sonnet-5",
                 "thinking_level": "medium",
             },
             {
                 "when": "implementation",
-                "use": "openai/gpt-4.1-mini",
+                "use": "openai/gpt-5.6-sol",
                 "thinking_level": "off",
             },
         ],
@@ -3111,16 +3186,16 @@ def test_custom_router_config_validation_edges() -> None:
             "rules": [
                 {
                     "when": "planning",
-                    "use": "anthropic/claude-sonnet-4-6",
+                    "use": "anthropic/claude-sonnet-5",
                     "thinking_level": "medium",
                 }
             ],
-            "default": "openai/gpt-4.1-mini",
+            "default": "openai/gpt-5.6-sol",
             "default_thinking_level": "off",
         },
         enabled,
     )
-    assert with_default.default == "openai/gpt-4.1-mini"
+    assert with_default.default == "openai/gpt-5.6-sol"
 
     for config, message in [
         ({"rules": []}, r"rules must be a non-empty array"),
@@ -3130,7 +3205,7 @@ def test_custom_router_config_validation_edges() -> None:
                 "rules": [
                     {
                         "when": "planning",
-                        "use": "openai/gpt-4.1-mini",
+                        "use": "openai/gpt-5.6-sol",
                         "thinking_level": "off",
                     }
                 ]
@@ -3143,7 +3218,7 @@ def test_custom_router_config_validation_edges() -> None:
                 "rules": [
                     {
                         "when": "planning",
-                        "use": "openai/gpt-4.1-mini",
+                        "use": "openai/gpt-5.6-sol",
                         "thinking_level": "off",
                     }
                 ],
@@ -3152,7 +3227,7 @@ def test_custom_router_config_validation_edges() -> None:
             r"Unknown custom_config fields: extra",
         ),
         (
-            {"rules": [{"when": "planning", "use": "openai/gpt-4.1-mini", "x": 1}]},
+            {"rules": [{"when": "planning", "use": "openai/gpt-5.6-sol", "x": 1}]},
             r"Unknown custom_config.rules\[0\] fields: x",
         ),
         (
@@ -3160,7 +3235,7 @@ def test_custom_router_config_validation_edges() -> None:
                 "rules": [
                     {
                         "when": "  ",
-                        "use": "openai/gpt-4.1-mini",
+                        "use": "openai/gpt-5.6-sol",
                         "thinking_level": "off",
                     }
                 ]
@@ -3168,7 +3243,7 @@ def test_custom_router_config_validation_edges() -> None:
             r"rules\[0\].when",
         ),
         (
-            {"rules": [{"when": "p" * 501, "use": "openai/gpt-4.1-mini"}]},
+            {"rules": [{"when": "p" * 501, "use": "openai/gpt-5.6-sol"}]},
             r"at most 500 characters",
         ),
         ({"rules": [{"when": "planning", "use": ""}]}, r"rules\[0\].use"),
@@ -3189,7 +3264,7 @@ def test_custom_router_config_validation_edges() -> None:
                 "rules": [
                     {
                         "when": "planning",
-                        "use": "openai/gpt-4.1-mini",
+                        "use": "openai/gpt-5.6-sol",
                         "thinking_level": "high",
                     }
                 ]
@@ -3201,7 +3276,7 @@ def test_custom_router_config_validation_edges() -> None:
                 "rules": [
                     {
                         "when": "planning",
-                        "use": "openai/gpt-4.1-mini",
+                        "use": "openai/gpt-5.6-sol",
                         "thinking_level": "off",
                     }
                 ],
@@ -3215,7 +3290,7 @@ def test_custom_router_config_validation_edges() -> None:
                 "rules": [
                     {
                         "when": "planning",
-                        "use": "openai/gpt-4.1-mini",
+                        "use": "openai/gpt-5.6-sol",
                         "thinking_level": "off",
                     }
                 ],
@@ -3236,10 +3311,10 @@ def test_custom_router_config_from_storage_defaults_legacy_targets_to_auto() -> 
             "rules": [
                 {
                     "when": "planning",
-                    "use": "openai/gpt-4.1-mini",
+                    "use": "openai/gpt-5.6-sol",
                 }
             ],
-            "default": "openai/gpt-4.1-mini",
+            "default": "openai/gpt-5.6-sol",
             "legacy_field": True,
         }
     )
@@ -3248,11 +3323,11 @@ def test_custom_router_config_from_storage_defaults_legacy_targets_to_auto() -> 
         "rules": [
             {
                 "when": "planning",
-                "use": "openai/gpt-4.1-mini",
+                "use": "openai/gpt-5.6-sol",
                 "thinking_level": None,
             }
         ],
-        "default": "openai/gpt-4.1-mini",
+        "default": "openai/gpt-5.6-sol",
         "default_thinking_level": None,
     }
 
@@ -3265,16 +3340,16 @@ async def test_model_router_service_custom_strategy_lifecycle() -> None:
         "rules": [
             {
                 "when": "planning and architecture",
-                "use": "anthropic/claude-sonnet-4-6",
+                "use": "anthropic/claude-sonnet-5",
                 "thinking_level": "medium",
             },
             {
                 "when": "implementation",
-                "use": "openai/gpt-4.1-mini",
+                "use": "openai/gpt-5.6-sol",
                 "thinking_level": "off",
             },
         ],
-        "default": "openai/gpt-4.1-mini",
+        "default": "openai/gpt-5.6-sol",
         "default_thinking_level": "off",
     }
     try:
@@ -3295,8 +3370,8 @@ async def test_model_router_service_custom_strategy_lifecycle() -> None:
                 user_id=bootstrapped.user_id,
                 name="Custom Router",
                 enabled_models=[
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
+                    "openai/gpt-5.6-sol",
+                    "anthropic/claude-sonnet-5",
                 ],
                 provider_keys={"openai": "sk-openai", "anthropic": "sk-anthropic"},
                 routing_strategy="custom",
@@ -3315,8 +3390,8 @@ async def test_model_router_service_custom_strategy_lifecycle() -> None:
                 user_id=bootstrapped.user_id,
                 name="Custom Router Renamed",
                 enabled_models=[
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
+                    "openai/gpt-5.6-sol",
+                    "anthropic/claude-sonnet-5",
                 ],
                 provider_keys={},
             )
@@ -3328,7 +3403,7 @@ async def test_model_router_service_custom_strategy_lifecycle() -> None:
                     custom_router.id,
                     user_id=bootstrapped.user_id,
                     name="Custom Router Renamed",
-                    enabled_models=["openai/gpt-4.1-mini"],
+                    enabled_models=["openai/gpt-5.6-sol"],
                     provider_keys={},
                 )
             switched_to_slm = await router_service.update_router(
@@ -3338,8 +3413,8 @@ async def test_model_router_service_custom_strategy_lifecycle() -> None:
                 user_id=bootstrapped.user_id,
                 name="Custom Router Renamed",
                 enabled_models=[
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
+                    "openai/gpt-5.6-sol",
+                    "anthropic/claude-sonnet-5",
                 ],
                 provider_keys={},
                 routing_strategy="slm",
@@ -3352,8 +3427,8 @@ async def test_model_router_service_custom_strategy_lifecycle() -> None:
                     user_id=bootstrapped.user_id,
                     name="Custom Router Renamed",
                     enabled_models=[
-                        "openai/gpt-4.1-mini",
-                        "anthropic/claude-sonnet-4-6",
+                        "openai/gpt-5.6-sol",
+                        "anthropic/claude-sonnet-5",
                     ],
                     provider_keys={},
                     routing_strategy="custom",
@@ -3365,8 +3440,8 @@ async def test_model_router_service_custom_strategy_lifecycle() -> None:
                 user_id=bootstrapped.user_id,
                 name="Custom Router Renamed",
                 enabled_models=[
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
+                    "openai/gpt-5.6-sol",
+                    "anthropic/claude-sonnet-5",
                 ],
                 provider_keys={},
                 routing_strategy="custom",
@@ -3378,7 +3453,7 @@ async def test_model_router_service_custom_strategy_lifecycle() -> None:
                     organization_id,
                     user_id=bootstrapped.user_id,
                     name="Bad Router",
-                    enabled_models=["openai/gpt-4.1-mini"],
+                    enabled_models=["openai/gpt-5.6-sol"],
                     provider_keys={"openai": "sk-openai"},
                     custom_config=dict(custom_config),
                 )
@@ -3388,7 +3463,7 @@ async def test_model_router_service_custom_strategy_lifecycle() -> None:
                     organization_id,
                     user_id=bootstrapped.user_id,
                     name="Bad Router",
-                    enabled_models=["openai/gpt-4.1-mini"],
+                    enabled_models=["openai/gpt-5.6-sol"],
                     provider_keys={"openai": "sk-openai"},
                     routing_strategy="custom",
                 )
@@ -3463,10 +3538,10 @@ async def test_model_router_service_output_token_overrides_lifecycle() -> None:
                     organization_id,
                     user_id=bootstrapped.user_id,
                     name="Invalid Overrides",
-                    enabled_models=["openai/gpt-4.1-mini"],
+                    enabled_models=["openai/gpt-5.6-sol"],
                     provider_keys={"openai": "sk-openai"},
-                    model_thinking_levels={"openai/gpt-4.1-mini": ["off"]},
-                    model_output_token_overrides={"openai/gpt-4.1-mini": {"high": 400}},
+                    model_thinking_levels={"openai/gpt-5.6-sol": ["off"]},
+                    model_output_token_overrides={"openai/gpt-5.6-sol": {"high": 400}},
                 )
 
             router = await router_service.create_router(
@@ -3475,23 +3550,23 @@ async def test_model_router_service_output_token_overrides_lifecycle() -> None:
                 user_id=bootstrapped.user_id,
                 name="Override Router",
                 enabled_models=[
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
+                    "openai/gpt-5.6-sol",
+                    "anthropic/claude-sonnet-5",
                     "acme/qwen3-coder",
                 ],
                 provider_keys={"openai": "sk-openai", "anthropic": "sk-anthropic"},
                 model_thinking_levels={
-                    "openai/gpt-4.1-mini": ["off"],
-                    "anthropic/claude-sonnet-4-6": ["medium", "high"],
+                    "openai/gpt-5.6-sol": ["off"],
+                    "anthropic/claude-sonnet-5": ["medium", "high"],
                     "acme/qwen3-coder": ["off"],
                 },
                 model_output_token_overrides={
-                    "anthropic/claude-sonnet-4-6": {"high": 900},
+                    "anthropic/claude-sonnet-5": {"high": 900},
                     "acme/qwen3-coder": {"off": 512},
                 },
             )
             assert router.model_output_token_overrides == {
-                "anthropic/claude-sonnet-4-6": {"high": 900},
+                "anthropic/claude-sonnet-5": {"high": 900},
                 "acme/qwen3-coder": {"off": 512},
             }
 
@@ -3501,7 +3576,7 @@ async def test_model_router_service_output_token_overrides_lifecycle() -> None:
                 organization_id=organization_id,
             )
             assert resolved is not None
-            sonnet = resolved.model_configs["anthropic/claude-sonnet-4-6"]
+            sonnet = resolved.model_configs["anthropic/claude-sonnet-5"]
             assert sonnet.average_output_tokens is not None
             # Overridden level wins; untouched levels keep catalog averages.
             assert sonnet.average_output_tokens["high"] == 900
@@ -3519,14 +3594,14 @@ async def test_model_router_service_output_token_overrides_lifecycle() -> None:
                 user_id=bootstrapped.user_id,
                 name="Override Router",
                 enabled_models=[
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
+                    "openai/gpt-5.6-sol",
+                    "anthropic/claude-sonnet-5",
                     "acme/qwen3-coder",
                 ],
                 provider_keys={},
             )
             assert preserved.model_output_token_overrides == {
-                "anthropic/claude-sonnet-4-6": {"high": 900},
+                "anthropic/claude-sonnet-5": {"high": 900},
                 "acme/qwen3-coder": {"off": 512},
             }
 
@@ -3538,13 +3613,13 @@ async def test_model_router_service_output_token_overrides_lifecycle() -> None:
                 user_id=bootstrapped.user_id,
                 name="Override Router",
                 enabled_models=[
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
+                    "openai/gpt-5.6-sol",
+                    "anthropic/claude-sonnet-5",
                 ],
                 provider_keys={},
             )
             assert pruned.model_output_token_overrides == {
-                "anthropic/claude-sonnet-4-6": {"high": 900},
+                "anthropic/claude-sonnet-5": {"high": 900},
             }
 
             # Disabling the overridden thinking level prunes that override.
@@ -3555,12 +3630,12 @@ async def test_model_router_service_output_token_overrides_lifecycle() -> None:
                 user_id=bootstrapped.user_id,
                 name="Override Router",
                 enabled_models=[
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
+                    "openai/gpt-5.6-sol",
+                    "anthropic/claude-sonnet-5",
                 ],
                 model_thinking_levels={
-                    "openai/gpt-4.1-mini": ["off"],
-                    "anthropic/claude-sonnet-4-6": ["medium"],
+                    "openai/gpt-5.6-sol": ["off"],
+                    "anthropic/claude-sonnet-5": ["medium"],
                 },
                 provider_keys={},
             )
@@ -3577,18 +3652,18 @@ async def test_model_router_service_output_token_overrides_lifecycle() -> None:
                 user_id=bootstrapped.user_id,
                 name="Override Router",
                 enabled_models=[
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
+                    "openai/gpt-5.6-sol",
+                    "anthropic/claude-sonnet-5",
                 ],
                 model_thinking_levels={
-                    "openai/gpt-4.1-mini": ["off"],
-                    "anthropic/claude-sonnet-4-6": ["medium", "high"],
+                    "openai/gpt-5.6-sol": ["off"],
+                    "anthropic/claude-sonnet-5": ["medium", "high"],
                 },
-                model_output_token_overrides={"openai/gpt-4.1-mini": {"off": 150}},
+                model_output_token_overrides={"openai/gpt-5.6-sol": {"off": 150}},
                 provider_keys={},
             )
             assert recreated.model_output_token_overrides == {
-                "openai/gpt-4.1-mini": {"off": 150}
+                "openai/gpt-5.6-sol": {"off": 150}
             }
             cleared = await router_service.update_router(
                 session,
@@ -3597,8 +3672,8 @@ async def test_model_router_service_output_token_overrides_lifecycle() -> None:
                 user_id=bootstrapped.user_id,
                 name="Override Router",
                 enabled_models=[
-                    "openai/gpt-4.1-mini",
-                    "anthropic/claude-sonnet-4-6",
+                    "openai/gpt-5.6-sol",
+                    "anthropic/claude-sonnet-5",
                 ],
                 model_output_token_overrides={},
                 provider_keys={},
@@ -3613,13 +3688,294 @@ async def test_model_router_service_output_token_overrides_lifecycle() -> None:
                     user_id=bootstrapped.user_id,
                     name="Override Router",
                     enabled_models=[
-                        "openai/gpt-4.1-mini",
-                        "anthropic/claude-sonnet-4-6",
+                        "openai/gpt-5.6-sol",
+                        "anthropic/claude-sonnet-5",
                     ],
-                    model_output_token_overrides={
-                        "fireworks/zai-org/GLM-5.2": {"high": 300}
-                    },
+                    model_output_token_overrides={"zai-org/GLM-5.2": {"high": 300}},
                     provider_keys={},
+                )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_router_binds_canonical_model_to_openrouter() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_openrouter_binding",
+                    email="openrouter-binding@example.test",
+                    display_name="OpenRouter Binding",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="OpenRouter Router",
+                enabled_models=["openai/gpt-5.6-sol", "xai/grok-4.6"],
+                model_providers={
+                    "openai/gpt-5.6-sol": "openrouter",
+                    "xai/grok-4.6": "openrouter",
+                },
+                provider_keys={"openrouter": "test-openrouter-key"},
+                provider_key_sources={"openrouter": "user"},
+            )
+            assert router.model_providers == {
+                "openai/gpt-5.6-sol": "openrouter",
+                "xai/grok-4.6": "openrouter",
+            }
+            assert router.providers == ("openrouter",)
+
+            resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router.id,
+                organization_id=organization_id,
+            )
+            assert resolved is not None
+            assert resolved.provider_keys == {"openrouter": "test-openrouter-key"}
+            assert resolved.model_configs["openai/gpt-5.6-sol"].provider == "openrouter"
+            assert resolved.model_configs["xai/grok-4.6"].provider == "openrouter"
+            assert (
+                resolved.model_configs["xai/grok-4.6"].native_model_id
+                == "x-ai/grok-4.6"
+            )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_model_router_service_stores_bedrock_sigv4_credentials() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_bedrock_sigv4",
+                    email="bedrock-sigv4@example.test",
+                    display_name="Bedrock SigV4",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            sigv4_auth = {
+                "type": "aws_sigv4",
+                "access_key_id": "AKIAEXAMPLE",
+                "secret_access_key": "secret-example",
+                "session_token": "session-example",
+                "region": "us-east-1",
+            }
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Bedrock SigV4 Router",
+                enabled_models=["openai/gpt-5.6-sol"],
+                model_providers={"openai/gpt-5.6-sol": "amazon-bedrock"},
+                provider_keys={},
+                provider_auth={"amazon-bedrock": sigv4_auth},
+            )
+            assert router.providers == ("amazon-bedrock",)
+            assert router.provider_auth == {
+                "amazon-bedrock": {
+                    "type": "aws_sigv4",
+                    "region": "us-east-1",
+                }
+            }
+            assert "secret_access_key" not in str(router.provider_auth)
+
+            stored = await session.get(ModelRouter, router.id)
+            assert stored is not None
+            binding = await session.get(
+                ModelRouterProviderCredentialBinding,
+                (router.id, "amazon-bedrock"),
+            )
+            assert binding is not None
+            assert binding.credential_id is not None
+            migrated_credential_id = binding.credential_id
+            migrated_credential = await session.get(
+                OrganizationCredential,
+                migrated_credential_id,
+            )
+            assert migrated_credential is not None
+            assert migrated_credential.provider == "amazon-bedrock"
+            assert migrated_credential.auth_scheme == "aws_sigv4"
+            assert migrated_credential.safe_metadata == {"region": "us-east-1"}
+            aws_plaintext = await InsecureTestCredentialCipher().decrypt(
+                migrated_credential.ciphertext,
+                key_name=migrated_credential.kms_key_name,
+            )
+            assert json.loads(aws_plaintext) == sigv4_auth
+
+            resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router.id,
+                organization_id=organization_id,
+            )
+            assert resolved.provider_keys == {}
+            assert resolved.provider_auth == {"amazon-bedrock": sigv4_auth}
+            assert resolved.provider_key_sources == {"amazon-bedrock": "user"}
+            assert (
+                resolved.model_configs["openai/gpt-5.6-sol"].provider
+                == "amazon-bedrock"
+            )
+
+            updated = await router_service.update_router(
+                session,
+                organization_id,
+                router.id,
+                user_id=bootstrapped.user_id,
+                name="Bedrock SigV4 Router",
+                enabled_models=["openai/gpt-5.6-sol"],
+                provider_keys={},
+                provider_auth={
+                    "amazon-bedrock": {
+                        "type": "aws_sigv4",
+                        "access_key_id": "",
+                        "secret_access_key": "",
+                        "region": "us-west-2",
+                    }
+                },
+            )
+            assert updated.provider_auth == {
+                "amazon-bedrock": {
+                    "type": "aws_sigv4",
+                    "region": "us-west-2",
+                }
+            }
+            await session.refresh(migrated_credential)
+            assert migrated_credential.safe_metadata == {"region": "us-west-2"}
+            resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router.id,
+                organization_id=organization_id,
+            )
+            assert resolved.provider_auth == {
+                "amazon-bedrock": {
+                    **sigv4_auth,
+                    "region": "us-west-2",
+                }
+            }
+
+            with pytest.raises(
+                ValueError, match="Choose exactly one credential method"
+            ):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Conflicting Bedrock Router",
+                    enabled_models=["openai/gpt-5.6-sol"],
+                    model_providers={"openai/gpt-5.6-sol": "amazon-bedrock"},
+                    provider_keys={"amazon-bedrock": "bedrock-bearer-token"},
+                    provider_auth={"amazon-bedrock": sigv4_auth},
+                )
+
+            with pytest.raises(ValueError, match="invalid AWS region"):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Invalid Region Router",
+                    enabled_models=["openai/gpt-5.6-sol"],
+                    model_providers={"openai/gpt-5.6-sol": "amazon-bedrock"},
+                    provider_keys={},
+                    provider_auth={
+                        "amazon-bedrock": {
+                            "type": "aws_sigv4",
+                            "access_key_id": "AKIAEXAMPLE",
+                            "secret_access_key": "secret-example",
+                            "region": "not-a-region",
+                        }
+                    },
+                )
+
+            with pytest.raises(
+                ValueError,
+                match="Structured provider authentication is not supported for OpenAI",
+            ):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Misplaced SigV4 Router",
+                    enabled_models=["openai/gpt-5.6-sol"],
+                    provider_keys={},
+                    provider_auth={"openai": sigv4_auth},
+                )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_model_router_service_rejects_cross_organization_aws_binding() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    try:
+        async with session_factory() as session:
+            first = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_bedrock_first_org",
+                    email="bedrock-first@example.test",
+                    display_name="Bedrock First",
+                ),
+            )
+            second = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_bedrock_second_org",
+                    email="bedrock-second@example.test",
+                    display_name="Bedrock Second",
+                ),
+            )
+            first_organization_id = first.organizations[0].id
+            second_organization_id = second.organizations[0].id
+            sigv4 = {
+                "type": "aws_sigv4",
+                "access_key_id": "AKIASECOND",
+                "secret_access_key": "second-secret",
+                "region": "us-east-1",
+            }
+            other_credential = await _add_credential(
+                session,
+                organization_id=second_organization_id,
+                user_id=second.user_id,
+                credential_id="cred_second_org_bedrock",
+                name="SECOND_ORG_BEDROCK",
+                value=json.dumps(sigv4),
+                provider="amazon-bedrock",
+                auth_scheme="aws_sigv4",
+            )
+            router = await router_service.create_router(
+                session,
+                first_organization_id,
+                user_id=first.user_id,
+                name="First Org Bedrock",
+                enabled_models=["openai/gpt-5.6-sol"],
+                model_providers={"openai/gpt-5.6-sol": "amazon-bedrock"},
+                provider_keys={},
+                provider_auth={"amazon-bedrock": sigv4},
+            )
+            binding = await session.get(
+                ModelRouterProviderCredentialBinding,
+                (router.id, "amazon-bedrock"),
+            )
+            assert binding is not None
+            binding.credential_id = other_credential.id
+            await session.commit()
+
+            with pytest.raises(ValueError, match="is unavailable"):
+                await router_service.resolve_router_for_organization(
+                    session,
+                    router_id=router.id,
+                    organization_id=first_organization_id,
                 )
     finally:
         await engine.dispose()

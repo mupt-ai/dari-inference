@@ -4,7 +4,28 @@ description: "Run Claude Code through a Dari Router."
 icon: "terminal"
 ---
 
-Create a [Routing API key](/api-keys#create-a-routing-key), then start Claude Code with your organization's default router:
+Install the [Dari CLI](/install-cli), then launch Claude Code through your organization's default router:
+
+```bash
+dari --claude
+```
+
+On first use, Dari signs you in if needed, creates and privately caches a Routing key, and starts the installed `claude` executable with the Dari endpoint and `dari/routing` model. Your existing Claude Code configuration is left intact.
+
+Every following argument is forwarded to Claude Code:
+
+```bash
+dari --claude --print "Review this diff"
+dari --claude --dangerously-skip-permissions
+```
+
+Claude Code sends Anthropic Messages requests to `/v1/messages`. The launcher prevents a saved effort setting from overriding the router and pins subagents to `dari/routing`, so delegated work stays on the router. The default router chooses from its current managed model set, including a reasoning level for each request. Check **Activity** in the dashboard to see each selection.
+
+Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key.
+
+## Manual Configuration
+
+If you do not want to use the launcher, create a [Routing API key](/api-keys#create-a-routing-key) and configure the same environment yourself:
 
 ```bash
 export DARI_ROUTING_API_KEY="dari_..."
@@ -13,35 +34,11 @@ ANTHROPIC_BASE_URL="https://routing.dari.dev" \
 ANTHROPIC_AUTH_TOKEN="$DARI_ROUTING_API_KEY" \
 ANTHROPIC_API_KEY="" \
 CLAUDE_CODE_EFFORT_LEVEL="auto" \
+CLAUDE_CODE_MAX_CONTEXT_TOKENS="1000000" \
 CLAUDE_CODE_SUBAGENT_MODEL="dari/routing" \
 claude --model dari/routing
 ```
 
-Claude Code sends Anthropic Messages requests to `/v1/messages`. `CLAUDE_CODE_EFFORT_LEVEL="auto"` prevents a saved local effort setting from overriding the router. `CLAUDE_CODE_SUBAGENT_MODEL="dari/routing"` pins every subagent to the router — it overrides both a per-invocation `model` and a custom agent definition's `model`, so delegated work stays on the router instead of falling back to the claude.ai/Anthropic namespace. The default router chooses from its current managed model set, including a reasoning level for each request. Check **Activity** in the dashboard to see each selection.
+`--model dari/routing` selects the router for the main session and `CLAUDE_CODE_SUBAGENT_MODEL="dari/routing"` pins subagents to it. Routing `dari/routing` selects the router's model set—it does not force one particular upstream model. The router picks the model and reasoning level per request.
 
-### Reusable shell function
-
-For a one-word launcher that keeps all of the environment in one place, wrap the invocation in a shell function:
-
-```bash
-claude-dari() {
-  # Read your Routing key from wherever you keep secrets locally.
-  local key
-  key="$(cat "$DARI_ROUTING_KEY_FILE" 2>/dev/null)"
-  if [[ -z "$key" ]]; then
-    echo "claude-dari: set DARI_ROUTING_KEY_FILE to your Routing key" >&2
-    return 1
-  fi
-
-  ANTHROPIC_BASE_URL="https://routing.dari.dev" \
-  ANTHROPIC_AUTH_TOKEN="$key" \
-  ANTHROPIC_API_KEY="" \
-  CLAUDE_CODE_EFFORT_LEVEL="auto" \
-  CLAUDE_CODE_SUBAGENT_MODEL="dari/routing" \
-    command claude --model dari/routing "$@"
-}
-```
-
-`--model dari/routing` selects the router for the main session and `CLAUDE_CODE_SUBAGENT_MODEL="dari/routing"` pins subagents to it. Routing `dari/routing` selects the router's model set — it does not force one particular upstream model. The router picks the model and reasoning level per request.
-
-To use a different model set, edit the default router or [Create A Router](/router/create-a-router) with public or [Custom Models](/router/configure-models#custom-models). Set that router as the default to keep this same configuration, or point `ANTHROPIC_BASE_URL` at `https://routing.dari.dev/{router_id}`.
+To use a different model set, edit the default router or [Create A Router](/router/create-a-router) with public or [Custom Models](/router/configure-models#custom-models). Set that router as the default to keep this same launcher, or use the manual configuration and point `ANTHROPIC_BASE_URL` at `https://routing.dari.dev/{router_id}`.

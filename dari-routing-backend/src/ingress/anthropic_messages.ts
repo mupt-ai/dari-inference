@@ -45,6 +45,7 @@ export async function handleAnthropicMessages(
       payload,
       responseBody: anthropicMessagesResponse,
       streamBody: anthropicMessagesSseStream,
+      errorResponse: anthropicErrorResponse,
       selectorBackends,
       clientHarness: isClaudeCode ? "claude_code" : undefined,
       harnessConversationIdentity: isClaudeCode
@@ -90,7 +91,17 @@ export function anthropicErrorResponse(error: unknown): Response {
   const message =
     error instanceof Error ? error.message : "Internal server error";
   return Response.json(
-    { type: "error", error: { type: anthropicErrorType(status), message } },
+    {
+      type: "error",
+      error: {
+        type: anthropicErrorType(status),
+        message,
+        ...(error instanceof HttpError
+          && error.code === "personal_subscription_unavailable"
+          ? { code: error.code }
+          : {}),
+      },
+    },
     { status },
   );
 }

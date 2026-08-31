@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 
 import { jsonRecord, requiredString } from "@mupt-ai/dari-router/policy-engine";
 
+import { getCodexAccessToken } from "../models/codexAuth.js";
 import type { JsonObject, JsonValue } from "../types.js";
 
 const ROUTED_RUNTIME_MODULE = "@dari/routing-backend/routed-runtime";
@@ -19,6 +20,20 @@ export interface ProductionRoutingCandidate extends JsonObject {
 
 export interface ProductionRoutingPreviousDecision extends ProductionRoutingCandidate {
   reason: string;
+}
+
+// The production runtime is loaded dynamically, so training owns a JSON-only
+// view of the canonical interaction fields it emits across that boundary.
+export interface ProductionInteractionRequest extends JsonObject {
+  sourceProtocol: "openai_chat";
+  model: "dari/routing";
+  items: JsonObject[];
+  tools: JsonObject[];
+  parallelToolCalls: false;
+  generation: JsonObject;
+  promptCacheKey?: string;
+  stream: false;
+  metadata?: JsonObject;
 }
 
 export interface ProductionSelectorRun extends JsonObject {
@@ -42,7 +57,7 @@ export interface ProductionSelectorRun extends JsonObject {
 }
 
 export interface ProductionSelectorAdapterArgs {
-  request: JsonObject;
+  messages: JsonObject[];
   candidates: ProductionRoutingCandidate[];
   evals?: JsonObject[];
   previousDecision?: ProductionRoutingPreviousDecision;
@@ -83,14 +98,14 @@ export interface ProductionRoutingExperiment {
   sourceRoutingStrategy: string | null;
   speculativeRouting: boolean;
   buildRoutingState(args: {
-    request: JsonObject;
+    interaction: ProductionInteractionRequest;
     evals: JsonObject[];
     candidates?: ProductionRoutingCandidate[];
     prefixHits?: JsonObject[];
     previousDecision?: ProductionRoutingPreviousDecision;
   }): Promise<ProductionRoutingState>;
-  runRoutedChatCompletion(args: {
-    request: JsonObject;
+  runRoutedInteraction(args: {
+    interaction: ProductionInteractionRequest;
     evals: JsonObject[];
     selectorBackend: ProductionSelectorBackend;
     candidates?: ProductionRoutingCandidate[];
@@ -130,7 +145,7 @@ export async function loadProductionRoutingExperiment(
         );
       }
     }
-    frozenCredentials = withEnvironmentProviderKeys(
+    frozenCredentials = await withEnvironmentProviderKeys(
       JSON.parse(bytes.toString("utf8")) as JsonObject,
     );
   }
@@ -154,9 +169,9 @@ export async function loadProductionRoutingExperiment(
   if (typeof buildRoutingState !== "function") {
     throw new Error("Production routing experiment does not expose buildRoutingState");
   }
-  const runRoutedChatCompletion = loaded["runRoutedChatCompletion"];
-  if (typeof runRoutedChatCompletion !== "function") {
-    throw new Error("Production routing experiment does not expose runRoutedChatCompletion");
+  const runRoutedInteraction = loaded["runRoutedInteraction"];
+  if (typeof runRoutedInteraction !== "function") {
+    throw new Error("Production routing experiment does not expose runRoutedInteraction");
   }
   const speculativeRouting = loaded["speculativeRouting"];
   if (typeof speculativeRouting !== "boolean") {
@@ -168,22 +183,26 @@ export async function loadProductionRoutingExperiment(
     speculativeRouting,
     buildRoutingState: async (stateArgs) =>
       productionRoutingState(await buildRoutingState(stateArgs)),
-    runRoutedChatCompletion: async (runtimeArgs) =>
-      productionRoutedInteractionResult(await runRoutedChatCompletion(runtimeArgs)),
+    runRoutedInteraction: async (runtimeArgs) => {
+      if (frozenCredentials !== undefined) {
+        await refreshCodexProviderKey(frozenCredentials);
+      }
+      return productionRoutedInteractionResult(await runRoutedInteraction(runtimeArgs));
+    },
   };
 }
 
 // A frozen resolve is an artifact that gets copied around and committed by
-// accident, so it carries no provider keys. The run supplies them from the
-// environment instead, and fails loudly here rather than as a 401 from the
-// provider partway through a trajectory.
+// accident, so archived copies omit or redact provider keys. The run supplies
+// them from the environment instead, and fails here rather than as a 401 from
+// the provider partway through a trajectory.
 const FROZEN_PROVIDER_KEY_ENV: Record<string, string> = {
   openai: "OPENAI_API_KEY",
   anthropic: "ANTHROPIC_API_KEY",
   fireworks: "FIREWORKS_API_KEY",
 };
 
-export function withEnvironmentProviderKeys(credentials: JsonObject): JsonObject {
+export async function withEnvironmentProviderKeys(credentials: JsonObject): Promise<JsonObject> {
   const enabledModels = credentials["enabled_models"] as string[] | undefined ?? [];
   if (enabledModels.length === 0) {
     throw new Error(
@@ -206,9 +225,14 @@ export function withEnvironmentProviderKeys(credentials: JsonObject): JsonObject
   const keys: Record<string, string> = {
     ...((credentials["provider_keys"] as Record<string, string> | undefined) ?? {}),
   };
+  const codexOpenAI = codexOpenAIProvider(credentials, enabledModels);
   const missing: string[] = [];
   for (const provider of providers) {
-    if (keys[provider]) continue;
+    if (provider === "openai" && codexOpenAI) {
+      keys[provider] = await getCodexAccessToken();
+      continue;
+    }
+    if (usableProviderKey(keys[provider])) continue;
     const variable = FROZEN_PROVIDER_KEY_ENV[provider];
     const value = variable === undefined ? undefined : process.env[variable];
     if (value === undefined || value.length === 0) {
@@ -223,6 +247,38 @@ export function withEnvironmentProviderKeys(credentials: JsonObject): JsonObject
     );
   }
   return { ...credentials, provider_keys: keys };
+}
+
+function codexOpenAIProvider(credentials: JsonObject, enabledModels: string[]): boolean {
+  const openAIModels = enabledModels.filter((model) => model.startsWith("openai/"));
+  if (openAIModels.length === 0) return false;
+  const configs = credentials["model_configs"] as Record<string, JsonObject> | undefined;
+  const codexModels = openAIModels.filter(
+    (model) => configs?.[model]?.["api"] === "openai-codex-responses",
+  );
+  if (codexModels.length > 0 && codexModels.length !== openAIModels.length) {
+    throw new Error(
+      "Frozen resolve mixes Codex OAuth and API-key OpenAI models; one provider credential cannot serve both",
+    );
+  }
+  return codexModels.length > 0;
+}
+
+async function refreshCodexProviderKey(credentials: JsonObject): Promise<void> {
+  const enabledModels = credentials["enabled_models"] as string[] | undefined ?? [];
+  if (!codexOpenAIProvider(credentials, enabledModels)) return;
+  const keys = credentials["provider_keys"] as Record<string, string> | undefined;
+  if (keys === undefined) {
+    throw new Error("Frozen Codex resolve lost its hydrated provider_keys");
+  }
+  // The routed runtime shallow-copies the frozen resolve, so it retains this
+  // nested map. Mutating the existing map refreshes the credential seen by
+  // provider execution without changing the immutable on-disk artifact.
+  keys.openai = await getCodexAccessToken();
+}
+
+function usableProviderKey(value: string | undefined): boolean {
+  return value !== undefined && value.length > 0 && value !== "<redacted>";
 }
 
 async function routedRuntime(): Promise<RoutedRuntime> {

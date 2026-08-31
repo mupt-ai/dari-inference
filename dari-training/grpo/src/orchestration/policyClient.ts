@@ -54,15 +54,32 @@ export class GrpoPolicyClient {
     seed: number;
     leaseTurns?: number[];
   }): Promise<GrpoPolicySample> {
-    return parsePolicySample(
-      await this.request("/sample", {
-        schemaVersion: 1,
-        messages: args.messages,
-        actions: args.actions,
-        seed: args.seed,
-        leaseTurns: args.leaseTurns ?? [],
-      }),
-    );
+    const body = {
+      schemaVersion: 1,
+      messages: args.messages,
+      actions: args.actions,
+      seed: args.seed,
+      leaseTurns: args.leaseTurns ?? [],
+    };
+    // The policy server is reached over an SSH tunnel that can blip during a
+    // multi-day run. A lost /sample response is safe to retry: the request is
+    // stateless server-side and the recorded decision uses whichever response
+    // actually arrives.
+    let lastError: unknown;
+    for (let attempt = 1; attempt <= SAMPLE_CONNECTION_RETRY_ATTEMPTS; attempt += 1) {
+      try {
+        return parsePolicySample(await this.request("/sample", body));
+      } catch (error) {
+        lastError = error;
+        if (!isTransientConnectionError(error) || attempt === SAMPLE_CONNECTION_RETRY_ATTEMPTS) {
+          throw error;
+        }
+        await new Promise((resolve) =>
+          setTimeout(resolve, SAMPLE_CONNECTION_RETRY_BACKOFF_MS * attempt),
+        );
+      }
+    }
+    throw lastError instanceof Error ? lastError : new Error(String(lastError));
   }
 
   async update(args: {
@@ -98,6 +115,10 @@ export class GrpoPolicyClient {
         method: "POST",
         headers: {
           "content-type": "application/json",
+          // The directly attached trainer uses Python's HTTP/1.0 server,
+          // which closes every response. Bun otherwise tries to reuse that
+          // closed socket on the next request and deterministically resets it.
+          connection: "close",
           ...(this.bearerToken === undefined
             ? {}
             : { authorization: `Bearer ${this.bearerToken}` }),
@@ -139,4 +160,12 @@ async function sleep(delayMs: number): Promise<void> {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+const SAMPLE_CONNECTION_RETRY_ATTEMPTS = 4;
+const SAMPLE_CONNECTION_RETRY_BACKOFF_MS = 5_000;
+
+function isTransientConnectionError(error: unknown): boolean {
+  const message = errorMessage(error);
+  return /socket|ECONNRESET|ECONNREFUSED|closed unexpectedly|network|fetch failed/i.test(message);
 }

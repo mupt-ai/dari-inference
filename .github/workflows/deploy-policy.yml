@@ -13,6 +13,14 @@ on:
         options:
           - dev
           - prod
+      policy:
+        description: Which frozen policy release to deploy
+        type: choice
+        required: true
+        default: router-slm-v3
+        options:
+          - router-slm-v3
+          - dari-router-1-0
       adapter_revision:
         description: >-
           Revision of the config's huggingFace repo to serve (branch, tag, or
@@ -36,7 +44,7 @@ jobs:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
       HF_TOKEN: ${{ secrets.HF_TOKEN }}
-      CONFIG: dari-training/grpo/deploy/router-slm-v2-${{ inputs.target }}.json
+      CONFIG: dari-training/grpo/deploy/${{ inputs.policy }}-${{ inputs.target }}.json
     steps:
       - uses: actions/checkout@v4
 
@@ -76,6 +84,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: deploy-manifest-${{ inputs.target }}-${{ github.run_id }}
+          name: deploy-manifest-${{ inputs.policy }}-${{ inputs.target }}-${{ github.run_id }}
           path: dari-training/grpo/deploy/deploy-manifest.json
           if-no-files-found: ignore

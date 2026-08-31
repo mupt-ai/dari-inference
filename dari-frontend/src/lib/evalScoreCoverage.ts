@@ -1,5 +1,11 @@
+import {
+  createThinkingLevelRatios,
+  resolveRouterEvalScore,
+  type EvalForImputation,
+  type EvalScoreForImputation,
+  type ThinkingLevelRatios,
+} from "@mupt-ai/dari-router/eval-score-imputation";
 import type { ReasoningEffort } from "./reasoning";
-import { REASONING_EFFORTS } from "./reasoning";
 
 export type EvalScoreCoverageRow = {
   modelId: string;
@@ -20,6 +26,9 @@ export type EvalScoreCoverageByEval = Record<
   readonly EvalScoreValueRow[]
 >;
 
+export type EvalScoreRange = { minScore: number; maxScore: number };
+export type { ThinkingLevelRatios };
+
 export type MissingModelScoreCoverage = {
   modelId: string;
   modelHasScores: boolean;
@@ -37,9 +46,16 @@ export function missingEvalScoreCoverage(
   evalIds: readonly string[],
   scoreCoverage: EvalScoreCoverageByEval,
   modelThinkingLevels: Readonly<Record<string, readonly ReasoningEffort[]>>,
-  options?: { impute?: boolean },
+  options?: {
+    impute?: boolean;
+    scoreRanges?: Readonly<Record<string, EvalScoreRange>>;
+  },
 ): MissingEvalScoreCoverage[] {
   const impute = options?.impute ?? false;
+  const ranges = options?.scoreRanges ?? inferredScoreRanges(scoreCoverage);
+  const ratios = createThinkingLevelRatios(
+    toRouterImputationEvals(scoreCoverage, ranges),
+  );
   return evalIds.flatMap((evalId) => {
     const rows = scoreCoverage[evalId] ?? [];
     const missingModels = Object.entries(modelThinkingLevels).flatMap(
@@ -58,82 +74,102 @@ export function missingEvalScoreCoverage(
         if (missingLevels.length === 0) return [];
 
         const imputableLevels = impute
-          ? missingLevels.filter((level) =>
-              canInterpolate(level, coveredLevels),
+          ? missingLevels.filter(
+              (level) =>
+                resolveEvalScore(rows, modelId, level, {
+                  impute: true,
+                  minScore: ranges[evalId]?.minScore,
+                  maxScore: ranges[evalId]?.maxScore,
+                  ratios,
+                }) !== null,
             )
           : [];
+        const imputableSet = new Set(imputableLevels);
         const stillMissing = impute
-          ? missingLevels.filter((level) => !canInterpolate(level, coveredLevels))
+          ? missingLevels.filter((level) => !imputableSet.has(level))
           : missingLevels;
 
         if (stillMissing.length === 0 && imputableLevels.length === 0) return [];
-        return [
-          {
-            modelId,
-            modelHasScores: modelRows.length > 0,
-            thinkingLevels: stillMissing,
-            imputableThinkingLevels: imputableLevels,
-            knownLevels: [...coveredLevels],
-          },
-        ];
+        return [{
+          modelId,
+          modelHasScores: modelRows.length > 0,
+          thinkingLevels: stillMissing,
+          imputableThinkingLevels: imputableLevels,
+          knownLevels: [...coveredLevels],
+        }];
       },
     );
-    return missingModels.length > 0
-      ? [{ evalId, models: missingModels }]
-      : [];
+    return missingModels.length > 0 ? [{ evalId, models: missingModels }] : [];
   });
 }
 
-/**
- * Whether a missing thinking level can be linear-interpolated from two
- * bracketing known levels. Matches the router-core interpolation rule:
- * the level must have at least one known level strictly below and one
- * strictly above it in the REASONING_EFFORTS ordering.
- */
 export function resolveEvalScore(
   rows: readonly EvalScoreValueRow[],
   modelId: string,
   level: ReasoningEffort,
-  options?: { impute?: boolean },
+  options?: {
+    impute?: boolean;
+    minScore?: number;
+    maxScore?: number;
+    ratios?: ThinkingLevelRatios;
+  },
 ): ResolvedEvalScore | null {
-  const modelRows = rows.filter((row) => row.modelId === modelId);
-  const exact = modelRows.find((row) => row.thinkingLevel === level);
-  const generic = modelRows.find((row) => row.thinkingLevel === null);
-  const match = exact ?? generic;
-  if (match) return { score: match.score, imputed: false };
-  if (!(options?.impute ?? false)) return null;
-
-  const requestedIndex = REASONING_EFFORTS.indexOf(level);
-  let below: { index: number; score: number } | null = null;
-  let above: { index: number; score: number } | null = null;
-  for (const row of modelRows) {
-    if (row.thinkingLevel === null) continue;
-    const index = REASONING_EFFORTS.indexOf(row.thinkingLevel);
-    if (index < requestedIndex && (below === null || index > below.index)) {
-      below = { index, score: row.score };
-    } else if (
-      index > requestedIndex &&
-      (above === null || index < above.index)
-    ) {
-      above = { index, score: row.score };
-    }
-  }
-  if (below === null || above === null) return null;
-
-  const ratio =
-    (requestedIndex - below.index) / (above.index - below.index);
-  return {
-    score: Math.round((below.score + (above.score - below.score) * ratio) * 100) / 100,
-    imputed: true,
+  const range = {
+    minScore: options?.minScore ?? inferScoreRange(rows).minScore,
+    maxScore: options?.maxScore ?? inferScoreRange(rows).maxScore,
   };
+  return resolveRouterEvalScore({
+    scores: toRouterScores(rows),
+    modelId,
+    thinkingLevel: level,
+    minScore: range.minScore,
+    maxScore: range.maxScore,
+    impute: options?.impute,
+    ratios:
+      options?.ratios ??
+      createThinkingLevelRatios(
+        toRouterImputationEvals({ current: rows }, { current: range }),
+      ),
+  });
 }
 
-export function canInterpolate(
-  level: ReasoningEffort,
-  knownLevels: ReadonlySet<ReasoningEffort>,
-): boolean {
-  const idx = REASONING_EFFORTS.indexOf(level);
-  const hasBelow = REASONING_EFFORTS.slice(0, idx).some((l) => knownLevels.has(l));
-  const hasAbove = REASONING_EFFORTS.slice(idx + 1).some((l) => knownLevels.has(l));
-  return hasBelow && hasAbove;
+export function toRouterImputationEvals(
+  scoreCoverage: EvalScoreCoverageByEval,
+  scoreRanges: Readonly<Record<string, EvalScoreRange>>,
+): EvalForImputation[] {
+  return Object.entries(scoreCoverage).flatMap(([evalId, rows]) => {
+    const range = scoreRanges[evalId];
+    if (range === undefined) return [];
+    return [{
+      min_score: range.minScore,
+      max_score: range.maxScore,
+      scores: toRouterScores(rows),
+    } satisfies EvalForImputation];
+  });
+}
+
+function toRouterScores(
+  rows: readonly EvalScoreValueRow[],
+): EvalScoreForImputation[] {
+  return rows.map((row) => ({
+    model_id: row.modelId,
+    thinking_level: row.thinkingLevel,
+    score: row.score,
+  }));
+}
+
+function inferredScoreRanges(
+  coverage: EvalScoreCoverageByEval,
+): Record<string, EvalScoreRange> {
+  return Object.fromEntries(
+    Object.entries(coverage).map(([evalId, rows]) => [evalId, inferScoreRange(rows)]),
+  );
+}
+
+function inferScoreRange(rows: readonly EvalScoreValueRow[]): EvalScoreRange {
+  const scores = rows.map((row) => row.score).filter(Number.isFinite);
+  return {
+    minScore: scores.length === 0 ? 0 : Math.min(0, ...scores),
+    maxScore: scores.length === 0 ? 0 : Math.max(...scores),
+  };
 }

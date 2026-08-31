@@ -16,7 +16,11 @@ import type {
 import { internalBackendFetch } from "../platform/internal_backend";
 import { tokenCount } from "./ingest_values";
 
-export type CompletedPrefixHit = Omit<RouterPrefixHit, "updated_at">;
+export type CompletedPrefixHit = Omit<RouterPrefixHit, "updated_at"> & {
+  // Keep the old wire name until the API accepting both names is the
+  // deployed rollback baseline. A following release renames this field.
+  block_depth: number;
+};
 
 export function buildCompletedPrefixHit(args: {
   request: InteractionRequest;
@@ -55,11 +59,10 @@ export function buildCompletedPrefixHit(args: {
     loose_hash: looseOutputHash(args.looseChain, args.output, args.request.sourceProtocol),
     conversation_id: args.conversationId,
     model: args.model,
+    provider: args.target.provider,
     next_model: args.nextModel,
     next_reasoning_effort: args.nextReasoningEffort,
     message_depth: args.chain.length + outputExtension.length,
-    // Kept during the rolling contract window as the lease-generation fence;
-    // cache warmth no longer reads this legacy field.
     block_depth: args.leaseDepth,
     provider_block_depth: args.providerBlockDepth,
     prompt_anchor_depth: args.chain.length,

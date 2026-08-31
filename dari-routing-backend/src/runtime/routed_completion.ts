@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 
-import { errorResponse } from "../http/errors";
 import type { InteractionRequest } from "../interaction/types";
 import { captureRequestError } from "../observability/sentry";
 import type { SelectorBackends } from "../strategies/routing";
@@ -18,6 +17,7 @@ export async function handleRoutedCompletion(args: {
   payload: InteractionRequest;
   responseBody: RoutedProtocol["responseBody"];
   streamBody: RoutedProtocol["streamBody"];
+  errorResponse: (error: unknown) => Response;
   selectorBackends: SelectorBackends;
   clientHarness?: ClientHarness;
   harnessConversationIdentity?: HarnessConversationIdentity;
@@ -39,7 +39,7 @@ export async function handleRoutedCompletion(args: {
     harnessConversationIdentity: args.harnessConversationIdentity,
   }).catch((error: unknown) => ({ error }));
   if ("error" in prepared) {
-    const response = errorResponse(prepared.error);
+    const response = args.errorResponse(prepared.error);
     captureRequestError(prepared.error, {
       request: args.request,
       routerId: args.routerId,
@@ -59,7 +59,7 @@ export async function handleRoutedCompletion(args: {
     return responseWithRequestId(response, requestId);
   } catch (error) {
     prepared.reporter.reportFailure(error);
-    const response = errorResponse(error);
+    const response = args.errorResponse(error);
     captureRequestError(error, {
       request: args.request,
       routerId: prepared.routerId,

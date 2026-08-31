@@ -7,7 +7,7 @@ import {
   subscriptionCacheWriteUsage,
 } from "./subscription_usage";
 
-const SOL_PRICING = { input: 5, output: 30, cacheRead: 0.5, cacheWrite: 6.25 };
+const SOL_PRICING = { input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5 };
 const SOL = { api: "openai-codex-responses", model: "openai/gpt-5.6-sol", pricing: SOL_PRICING };
 
 // A subscription turn mid-conversation: cached prefix read back, fresh tail
@@ -20,11 +20,11 @@ function subscriptionUsage() {
     cacheWrite: 0,
     totalTokens: 77687,
     cost: {
-      input: 0.036605,
-      output: 0.00666,
-      cacheRead: 0.035072,
+      input: 0.029284,
+      output: 0.00444,
+      cacheRead: 0.0280576,
       cacheWrite: 0,
-      total: 0.078337,
+      total: 0.0617816,
     },
   };
 }
@@ -44,9 +44,9 @@ test("reprices the moved tokens at the cache-write rate", () => {
   };
 
   expect(usage.cost.input).toBe(0);
-  expect(usage.cost.cacheWrite).toBeCloseTo(0.04575625, 10);
-  expect(usage.cost.cacheRead).toBeCloseTo(0.035072, 10);
-  expect(usage.cost.total).toBeCloseTo(0.04575625 + 0.035072 + 0.00666, 10);
+  expect(usage.cost.cacheWrite).toBeCloseTo(0.036605, 10);
+  expect(usage.cost.cacheRead).toBeCloseTo(0.0280576, 10);
+  expect(usage.cost.total).toBeCloseTo(0.036605 + 0.0280576 + 0.00444, 10);
 });
 
 test("leaves usage alone when the backend reported its own cache writes", () => {
@@ -63,7 +63,7 @@ test("leaves API-served calls alone", () => {
 
 test("leaves models without a cache-write premium alone", () => {
   const usage = subscriptionUsage();
-  const flat = { ...SOL, pricing: { input: 5, output: 30, cacheRead: 0.5, cacheWrite: 5 } };
+  const flat = { ...SOL, pricing: { input: 4, output: 20, cacheRead: 0.4, cacheWrite: 4 } };
 
   expect(subscriptionCacheWriteUsage(usage, flat)).toBe(usage);
 });

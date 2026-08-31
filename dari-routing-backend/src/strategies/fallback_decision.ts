@@ -9,14 +9,16 @@ export function deriveFallbackDecision(args: {
   selected: RoutingCandidate;
   enabled?: boolean;
   requiresDifferentProvider?: boolean;
+  providerForModel?: (model: string) => string;
 }): RoutingDecision | undefined {
   if (!args.enabled) return undefined;
-  const selectedProvider = providerForModel(args.selected.model);
+  const resolveProvider = args.providerForModel ?? providerForModel;
+  const selectedProvider = resolveProvider(args.selected.model);
   const fallback = args.candidates.find(
     (candidate) =>
       candidate.model !== args.selected.model &&
       (!args.requiresDifferentProvider ||
-        providerForModel(candidate.model) !== selectedProvider),
+        resolveProvider(candidate.model) !== selectedProvider),
   );
   return fallback
     ? {

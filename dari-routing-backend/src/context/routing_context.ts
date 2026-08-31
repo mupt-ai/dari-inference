@@ -1,5 +1,4 @@
 import {
-  conversationBlockCount,
   prepareCandidates,
   type ActiveLease,
   type PendingLease,
@@ -8,12 +7,15 @@ import {
   type ChainHits,
   type PrefixHit,
   type ChatMessage,
+  type HardCapability,
   type PreviousDecision,
   type PricingLookup,
+  type SelectorLeaseHistoryEntry,
   type StrategyCandidateResolution,
 } from "@mupt-ai/dari-router/policy-engine";
 import { randomUUID } from "node:crypto";
 
+import { HttpError } from "../http/errors";
 import { requiredCapabilitiesFor } from "../interaction/capabilities";
 import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
@@ -33,6 +35,13 @@ import {
 } from "./interaction_fingerprint";
 import { pricingLookupForRouter } from "./pricing";
 import { providerPromptAccounting } from "./provider_prompt_accounting";
+import { leaseHistoryFromPrefixHits } from "./lease_history";
+import { interactionLeaseFenceDepth } from "./interaction_lease_depth";
+
+export type ImageCapabilityPrunedModel = {
+  model: string;
+  reason: "image_input_unsupported";
+};
 
 export type RoutingContext = {
   // Target-independent request depth used only to fence asynchronous lease
@@ -55,9 +64,15 @@ export type RoutingContext = {
   identityHit?: PrefixHit;
   zdr: boolean;
   candidateResolution: StrategyCandidateResolution;
+  // Models excluded before strategy resolution because the pending request
+  // carries image content they cannot accept; absent when nothing was pruned.
+  imageCapabilityPrunedModels?: ImageCapabilityPrunedModel[];
   prefix: InteractionPrefixContext;
   targetsByModel: ReadonlyMap<string, ProviderIdentity>;
   selectorMessages: ChatMessage[];
+  // Absent when the router has lease context disabled: no reconstruction runs
+  // and downstream selector inputs must stay in the pre-lease-context shape.
+  leaseHistory?: SelectorLeaseHistoryEntry[];
   providerBlockDepthFor: (model: string) => number;
 };
 
@@ -89,7 +104,7 @@ export async function buildRoutingContext(args: {
     args.credentials.enabled_models,
   );
   const selectorMessages = selectorMessagesForInteraction(args.interaction);
-  const leaseDepth = conversationBlockCount({ messages: selectorMessages });
+  const leaseDepth = interactionLeaseFenceDepth(args.interaction);
   const metadataLookup = await modelMetadataLookup(args.credentials.model_configs);
   const targetsByModel = new Map<string, ProviderIdentity>();
   for (const model of configuredCandidateModels) {
@@ -109,6 +124,16 @@ export async function buildRoutingContext(args: {
       supportedThinkingLevels: metadata.supportedThinkingLevels,
     };
   };
+  // Image capability filtering (router setting, absent = ON) narrows the
+  // candidate set before strategy resolution — an image-bearing conversation
+  // must not route (or hold a lease) to a text-only model. Prefix chains and
+  // provider accounting still cover every configured model.
+  const imageFilter = resolveImageCapableCandidates({
+    candidateModels: configuredCandidateModels,
+    requiredCapabilities: requiredCapabilitiesFor(args.interaction),
+    enabled: args.credentials.image_capability_filtering !== false,
+    supportsImageInput: (model) => capabilityLookup(model).supportsImageInput,
+  });
   const prefix = derivePrefixContext({
     routerId: args.routerId,
     interaction: args.interaction,
@@ -127,9 +152,9 @@ export async function buildRoutingContext(args: {
       || hit.conversation_id === args.explicitConversationId,
   );
   const prepared = prepareCandidates({
-    candidateModels: configuredCandidateModels,
+    candidateModels: imageFilter.candidateModels,
     metadataLookup: capabilityLookup,
-    requiredCapabilities: requiredCapabilitiesFor(args.interaction),
+    requiredCapabilities: imageFilter.requiredCapabilities,
     requestedReasoningEffort: args.interaction.reasoning?.effort,
     thinkingEnabled: args.interaction.reasoning?.enabled === true,
     toolChoice: args.interaction.toolChoice,
@@ -152,6 +177,7 @@ export async function buildRoutingContext(args: {
     prefixHits,
     nowMs: (args.receivedAt ?? new Date()).getTime(),
     looseChain: prefix.looseChain,
+    conversationId: args.explicitConversationId,
     toolChoiceFp: prefix.fingerprints.tool_choice_fp,
     responseFormatFp: prefix.fingerprints.response_format_fp,
     previousDecision: args.previousDecision,
@@ -168,6 +194,18 @@ export async function buildRoutingContext(args: {
   // Prefix lookup is already scoped to that id; no recovered conversation
   // therefore means this is its first observed turn.
   const isNewConversation = prepared.conversationId === null;
+  // Lease context (router setting, absent = ON) feeds the selector the
+  // original task and reconstructed lease history. Disabled routers skip the
+  // reconstruction entirely so their selector inputs stay byte-identical to
+  // the pre-lease-context behavior.
+  const leaseHistory = args.credentials.lease_context_enabled !== false
+    ? leaseHistoryFromPrefixHits({
+        prefixHits,
+        conversationId,
+        candidates: prepared.candidateResolution.candidates,
+        messages: selectorMessages,
+      })
+    : undefined;
   return {
     leaseDepth,
     hits: prepared.hits,
@@ -186,10 +224,61 @@ export async function buildRoutingContext(args: {
       : {}),
     zdr: args.credentials.zdr === true,
     candidateResolution: prepared.candidateResolution,
+    ...(imageFilter.prunedModels.length > 0
+      ? { imageCapabilityPrunedModels: imageFilter.prunedModels }
+      : {}),
     prefix,
     targetsByModel,
     selectorMessages,
+    ...(leaseHistory !== undefined ? { leaseHistory } : {}),
     providerBlockDepthFor: promptAccounting.providerBlockDepthFor,
+  };
+}
+
+// When the filter is disabled, "image_input" is also dropped from the hard
+// capabilities so core preparation keeps today's pass-through behavior instead
+// of re-applying the same exclusion. When enabled, the capability stays as a
+// core-side invariant over the already-narrowed set.
+function resolveImageCapableCandidates(args: {
+  candidateModels: string[];
+  requiredCapabilities: HardCapability[];
+  enabled: boolean;
+  supportsImageInput: (model: string) => boolean;
+}): {
+  candidateModels: string[];
+  requiredCapabilities: HardCapability[];
+  prunedModels: ImageCapabilityPrunedModel[];
+} {
+  if (!args.requiredCapabilities.includes("image_input")) {
+    return {
+      candidateModels: args.candidateModels,
+      requiredCapabilities: args.requiredCapabilities,
+      prunedModels: [],
+    };
+  }
+  if (!args.enabled) {
+    return {
+      candidateModels: args.candidateModels,
+      requiredCapabilities: args.requiredCapabilities.filter(
+        (capability) => capability !== "image_input",
+      ),
+      prunedModels: [],
+    };
+  }
+  const capable = args.candidateModels.filter(args.supportsImageInput);
+  if (capable.length === 0) {
+    throw new HttpError(
+      400,
+      "This conversation contains image input, but no enabled model on this router accepts images.",
+      "no_image_capable_candidates",
+    );
+  }
+  return {
+    candidateModels: capable,
+    requiredCapabilities: args.requiredCapabilities,
+    prunedModels: args.candidateModels
+      .filter((model) => !args.supportsImageInput(model))
+      .map((model) => ({ model, reason: "image_input_unsupported" as const })),
   };
 }
 

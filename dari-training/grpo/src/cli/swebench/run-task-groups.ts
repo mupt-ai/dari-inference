@@ -1,5 +1,7 @@
 import { join } from "node:path";
 
+import { isHarborRow } from "../../adapters/harbor/harbor_rows.js";
+import { prepareHarborTask } from "../../adapters/harbor/harbor_tasks.js";
 import {
   DEFAULT_SWEBENCH_MODEL_TIMEOUT_MS,
   DEFAULT_SWEBENCH_SNAPSHOT_TTL_MS,
@@ -39,6 +41,7 @@ import { swebenchSnapshotCachePath } from "./flags.js";
 import type { RunGrpoOptions } from "./run-options.js";
 import {
   assertEvaluationPolicyVersion,
+  rowTaskKey,
   taskGroupId,
   type GrpoRunState,
 } from "./run-state.js";
@@ -75,6 +78,12 @@ export async function runTaskGroups(args: {
   options: RunGrpoOptions;
   state: GrpoRunState;
   experiment: ProductionRoutingExperiment;
+  // Per-candidate-set experiments; groups fall back to `experiment` when their
+  // row carries no set key.
+  experimentsBySet?: ReadonlyMap<string, ProductionRoutingExperiment> | undefined;
+  // Per-set (or single-resolve) router imputation flags for coverage audits.
+  imputationBySet?: ReadonlyMap<string, boolean> | undefined;
+  imputeEvalScores?: boolean | undefined;
   policyClient: GrpoPolicyClient;
   logger: ProgressLogger;
   groups: GrpoGroupResult[];
@@ -88,7 +97,7 @@ export async function runTaskGroups(args: {
   args.logger.update({ taskTotal: state.rows.length, completed: 0, failed: 0, skipped: 0 });
 
   for (const [index, row] of state.rows.entries()) {
-    const taskId = requiredRowString(row, "instance_id");
+    const taskId = rowTaskKey(row);
     const groupId = taskGroupId(options.runId, index);
     const groupOutDir = join(options.outDir, "tasks", taskId, "grpo");
     const existing = await readCompletedGroup(groupOutDir, groupId);
@@ -112,6 +121,8 @@ export async function runTaskGroups(args: {
 
     const group = await runTaskGroup({
       ...args,
+      experiment: experimentForRow(row, args),
+      imputeEvalScores: imputationForRow(row, args),
       row,
       index,
       taskId,
@@ -136,10 +147,41 @@ export async function runTaskGroups(args: {
   return createRunSummary(options, state.rows.length, groups, "completed");
 }
 
+function imputationForRow(
+  row: GrpoRunState["rows"][number],
+  args: {
+    imputeEvalScores?: boolean | undefined;
+    imputationBySet?: ReadonlyMap<string, boolean> | undefined;
+  },
+): boolean {
+  const setKey = row["_candidate_set"];
+  if (typeof setKey === "string" && setKey.length > 0) {
+    return args.imputationBySet?.get(setKey) ?? false;
+  }
+  return args.imputeEvalScores ?? false;
+}
+
+function experimentForRow(
+  row: GrpoRunState["rows"][number],
+  args: {
+    experiment: ProductionRoutingExperiment;
+    experimentsBySet?: ReadonlyMap<string, ProductionRoutingExperiment> | undefined;
+  },
+): ProductionRoutingExperiment {
+  const setKey = row["_candidate_set"];
+  if (typeof setKey !== "string" || setKey.length === 0) return args.experiment;
+  const experiment = args.experimentsBySet?.get(setKey);
+  if (experiment === undefined) {
+    throw new Error(`No candidate-set experiment loaded for ${setKey}`);
+  }
+  return experiment;
+}
+
 async function runTaskGroup(args: {
   options: RunGrpoOptions;
   state: GrpoRunState;
   experiment: ProductionRoutingExperiment;
+  imputeEvalScores?: boolean | undefined;
   policyClient: GrpoPolicyClient;
   logger: ProgressLogger;
   row: GrpoRunState["rows"][number];
@@ -180,6 +222,7 @@ function createGroupOptions(
     options: RunGrpoOptions;
     state: GrpoRunState;
     experiment: ProductionRoutingExperiment;
+    imputeEvalScores?: boolean | undefined;
     policyClient: GrpoPolicyClient;
     logger: ProgressLogger;
     index: number;
@@ -200,6 +243,7 @@ function createGroupOptions(
     outDir: args.groupOutDir,
     manager,
     experiment: args.experiment,
+    ...(args.imputeEvalScores === undefined ? {} : { imputeEvalScores: args.imputeEvalScores }),
     evalPermutation,
     policyClient: args.policyClient,
     trajectoryCount: args.options.trajectoryCount,
@@ -231,7 +275,7 @@ function createGroupOptions(
       maxTurns: args.options.maxTurns,
       modelTimeoutMs: DEFAULT_SWEBENCH_MODEL_TIMEOUT_MS,
       toolTimeoutMs: DEFAULT_SWEBENCH_TOOL_TIMEOUT_MS,
-      testTimeoutMs: DEFAULT_SWEBENCH_TEST_TIMEOUT_MS,
+      testTimeoutMs: prepared.testTimeoutMs ?? DEFAULT_SWEBENCH_TEST_TIMEOUT_MS,
       sandboxOperationTimeoutMs: DEFAULT_SANDBOX_OPERATION_TIMEOUT_MS,
       setupHeartbeatIntervalMs: DEFAULT_BASE_SNAPSHOT_HEARTBEAT_INTERVAL_MS,
       setupStaleWarningMs: DEFAULT_BASE_SNAPSHOT_STALE_WARNING_MS,
@@ -258,6 +302,15 @@ async function prepareTaskEnvironment(args: {
   statusPath: string;
   logger: ProgressLogger;
 }) {
+  if (isHarborRow(args.row)) {
+    return await prepareHarborTask({
+      row: args.row,
+      outDir: args.options.outDir,
+      uploadExcludes: args.uploadExcludes,
+      logger: args.logger,
+      appendStatus: async (record) => await appendJsonl(args.statusPath, record),
+    });
+  }
   const modal: ModalSandboxConfig = {
     appName: DEFAULT_MODAL_APP,
     baseImage: OFFICIAL_SWEBENCH_PER_TASK_IMAGE,
@@ -358,7 +411,7 @@ async function recordCompletedGroup(
   });
   await writeRunSummary(
     options.outDir,
-    createRunSummary(options, options.taskCount, groups, "running"),
+    createRunSummary(options, options.totalTaskCount, groups, "running"),
   );
 }
 
