@@ -34,4 +34,4 @@ USER app
 
 EXPOSE 8080
 
-CMD ["uv", "run", "python", "-m", "app"]
+CMD ["/app/services/api/.venv/bin/python", "-m", "app"]
