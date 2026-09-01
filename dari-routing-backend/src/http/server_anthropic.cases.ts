@@ -361,7 +361,7 @@ test("Anthropic Messages endpoint accepts the legacy Claude Code beta marker wit
   expect(response.status).toBe(200);
 });
 
-test("Claude Code auto-mode security checks use isolated lease identities", async () => {
+test("Claude Code auto-mode security checks group only by their transcript prefix", async () => {
   const sessionId = "99999999-aaaa-4bbb-8ccc-dddddddddddd";
   const request = {
     model: "dari/routing",
@@ -398,7 +398,7 @@ test("Claude Code auto-mode security checks use isolated lease identities", asyn
   expect(firstBody.dari_routing.conversation_id).toMatch(
     /^hconv_[0-9a-f]{58}$/,
   );
-  expect(secondBody.dari_routing.conversation_id).not.toBe(
+  expect(secondBody.dari_routing.conversation_id).toBe(
     firstBody.dari_routing.conversation_id,
   );
   expect(testState.ingestPayloads.map((payload) => payload.request_kind)).toEqual([
@@ -408,7 +408,7 @@ test("Claude Code auto-mode security checks use isolated lease identities", asyn
   expect(testState.titleEligibilityRequests).toEqual([]);
 });
 
-test("Claude Code title and coding requests share identity without duplicate Dari titles", async () => {
+test("Claude Code title and coding requests use separate prefix identities without duplicate Dari titles", async () => {
   routeToClaude();
   const sessionId = "11111111-2222-4333-8444-555555555555";
   const [first, second] = await Promise.all([
@@ -454,7 +454,7 @@ test("Claude Code title and coding requests share identity without duplicate Dar
 
   const firstBody = await first.json();
   const secondBody = await second.json();
-  expect(firstBody.dari_routing.conversation_id).toBe(
+  expect(firstBody.dari_routing.conversation_id).not.toBe(
     secondBody.dari_routing.conversation_id,
   );
   expect(firstBody.dari_routing.conversation_id).toMatch(

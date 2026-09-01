@@ -1,8 +1,8 @@
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 
-import { HttpError } from "../http/errors";
-import type { InteractionRequestPurpose } from "../interaction/types";
-import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
+import { HttpError } from "../../http/errors";
+import type { InteractionRequestPurpose } from "../../interaction/types";
+import type { HarnessConversationIdentity } from "./conversation";
 
 const MAX_ID_CHARS = 200;
 
@@ -123,7 +123,7 @@ export function claudeCodeConversationIdentity(
   return {
     kind: "claude_code_session",
     value: sessionId,
-    ...(agentId === undefined ? {} : { agentId }),
+    ...(agentId === undefined ? {} : { qualifiers: [agentId] }),
   };
 }
 

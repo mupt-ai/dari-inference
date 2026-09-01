@@ -1,21 +1,23 @@
 import { createHash } from "node:crypto";
 
-import type { SourceProtocol } from "../interaction/types";
+import type { SourceProtocol } from "../../interaction/types";
 
 export type HarnessConversationIdentity =
   | {
       kind: "codex_thread";
       value: string;
+      qualifiers?: string[];
       userTurnId?: string;
     }
   | {
       kind: "claude_code_session";
       value: string;
-      agentId?: string;
+      qualifiers?: string[];
     }
   | {
       kind: "openai_chat_session";
       value: string;
+      qualifiers?: string[];
     };
 
 export type HarnessConversationScope = {
@@ -36,20 +38,18 @@ export function scopedHarnessConversationId(args: {
   identity: HarnessConversationIdentity;
   sourceProtocol: SourceProtocol;
   scope: HarnessConversationScope;
-  requestInstanceId?: string;
+  conversationPrefix: string;
 }): string {
   const subject = args.scope.apiKeyId !== null
     ? ["api_key", args.scope.apiKeyId]
     : args.scope.attributedUserId !== null
       ? ["user", args.scope.attributedUserId]
       : ["organization_runtime", args.scope.organizationId];
-  const identity = args.identity.kind === "claude_code_session"
-    && args.identity.agentId !== undefined
-    ? [args.identity.kind, args.identity.value, args.identity.agentId]
-    : [args.identity.kind, args.identity.value];
-  const requestInstance = args.requestInstanceId === undefined
-    ? []
-    : ["request", args.requestInstanceId];
+  const identity = [
+    args.identity.kind,
+    args.identity.value,
+    ...(args.identity.qualifiers ?? []),
+  ];
   const digest = createHash("sha256")
     .update(JSON.stringify([
       args.scope.organizationId,
@@ -57,7 +57,7 @@ export function scopedHarnessConversationId(args: {
       subject,
       args.sourceProtocol,
       ...identity,
-      ...requestInstance,
+      args.conversationPrefix,
     ]))
     .digest("hex");
   return `${PREFIX}${digest.slice(0, DIGEST_CHARS)}`;

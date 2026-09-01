@@ -10,7 +10,7 @@ import type { SelectorBackends } from "../strategies/routing";
 import {
   codexConversationIdentity,
   codexRequestPurpose,
-} from "./harness_conversation_identity";
+} from "../runtime/harness_identity";
 
 export async function handleResponses(
   request: Request,

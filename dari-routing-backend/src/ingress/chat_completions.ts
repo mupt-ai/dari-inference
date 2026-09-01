@@ -6,7 +6,7 @@ import { chatCompletionResponse, chatCompletionsSseStream } from "../protocol/ou
 import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
 import type { SelectorBackends } from "../strategies/routing";
-import { chatCompletionsConversationIdentity } from "./harness_conversation_identity";
+import { chatCompletionsConversationIdentity } from "../runtime/harness_identity";
 import { parseJsonRequest } from "./json";
 
 export async function handleChatCompletions(

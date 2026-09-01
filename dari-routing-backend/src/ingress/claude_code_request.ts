@@ -38,7 +38,7 @@ function isClaudeCodeSecurityCheck(payload: Record<string, unknown>): boolean {
 
 function isClaudeCodeTitleRequest(payload: Record<string, unknown>): boolean {
   if (
-    payload.thinking !== undefined ||
+    !isDisabledOrAbsentThinking(payload.thinking) ||
     payload.context_management !== undefined ||
     !hasNoDeclaredTools(payload.tools)
   ) {
@@ -89,6 +89,10 @@ function latestUserMessageContainsToolResult(value: unknown): boolean {
     );
   }
   return false;
+}
+
+function isDisabledOrAbsentThinking(value: unknown): boolean {
+  return value === undefined || (isRecord(value) && value.type === "disabled");
 }
 
 function hasNoDeclaredTools(value: unknown): boolean {

@@ -13,7 +13,7 @@ import { anthropicMessagesToInteraction } from "../../protocol/input/anthropic_m
 import { internalChatCompletionsToInteraction } from "../../protocol/input/chat_completions";
 import { anthropicContent } from "../../protocol/output/anthropic_messages_output";
 import { assistantMessagePayload } from "../../protocol/output/chat_completions";
-import type { HarnessConversationIdentity } from "../../runtime/harness_conversation_identity";
+import type { HarnessConversationIdentity } from "../../runtime/harness_identity";
 import {
   inputSkillObservations,
   outputSkillObservations,

@@ -1,5 +1,6 @@
 import type { CandidatePruningAudit } from "@mupt-ai/dari-router/policy-engine";
 
+import { interactionConversationPrefix } from "../context/interaction_fingerprint";
 import {
   buildRoutingContext,
   derivePrefixLookupHashes,
@@ -16,7 +17,7 @@ import type { RoutedProtocol } from "./routed_protocol";
 import {
   scopedHarnessConversationId,
   type HarnessConversationIdentity,
-} from "./harness_conversation_identity";
+} from "./harness_identity";
 
 export type PreparedRoutedCompletion = {
   requestId: string;
@@ -70,11 +71,7 @@ export async function prepareRoutedCompletion(args: {
           apiKeyId: credentials.api_key_id,
           attributedUserId: credentials.attributed_user_id,
         },
-        requestInstanceId:
-          args.interaction.requestPurpose === "security_check" ||
-            args.interaction.requestPurpose === "memory_extraction"
-            ? args.requestId
-            : undefined,
+        conversationPrefix: interactionConversationPrefix(args.interaction),
       });
   if (
     harnessConversationId !== undefined &&
@@ -82,9 +79,9 @@ export async function prepareRoutedCompletion(args: {
       (hit) => hit.conversation_id === harnessConversationId,
     )
   ) {
-    // Claude Code can change its declared tool set between turns, which changes
-    // every content-derived prefix hash. Once authenticated, recover the same
-    // trusted harness conversation directly instead of rerunning selection.
+    // Cache-head changes such as a different declared tool set can change every
+    // cache hash. Recover the prefix-qualified harness conversation directly;
+    // unrelated work under the same harness session has a different id.
     credentials = await resolveRouter({
       ...resolveRequest,
       prefixHashes,

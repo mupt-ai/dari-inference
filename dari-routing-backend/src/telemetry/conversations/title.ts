@@ -3,7 +3,7 @@ import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 import type { InteractionRequest } from "../../interaction/types";
 import { internalBackendFetch } from "../../platform/internal_backend";
 import { completeInteractionModel } from "../../providers/pi";
-import type { HarnessConversationIdentity } from "../../runtime/harness_conversation_identity";
+import type { HarnessConversationIdentity } from "../../runtime/harness_identity";
 import {
   conversationTitleContext,
   conversationTitleEvidence,

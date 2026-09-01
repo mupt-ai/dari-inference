@@ -9,7 +9,7 @@ import type { SelectorBackends } from "../strategies/routing";
 import { claudeCodeRequestPurpose } from "./claude_code_request";
 import {
   claudeCodeConversationIdentity,
-} from "./harness_conversation_identity";
+} from "../runtime/harness_identity";
 import { parseJsonRequest } from "./json";
 
 type AnthropicErrorType =

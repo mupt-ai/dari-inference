@@ -1,0 +1,11 @@
+export {
+  scopedHarnessConversationId,
+  type HarnessConversationIdentity,
+  type HarnessConversationScope,
+} from "./conversation";
+export {
+  chatCompletionsConversationIdentity,
+  claudeCodeConversationIdentity,
+  codexConversationIdentity,
+  codexRequestPurpose,
+} from "./extract";

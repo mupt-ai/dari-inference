@@ -5,7 +5,7 @@ import { captureRequestError } from "../observability/sentry";
 import type { SelectorBackends } from "../strategies/routing";
 import type { ClientHarness } from "../types";
 import { assertCreditAvailableBeforeRouting } from "../telemetry/usage";
-import type { HarnessConversationIdentity } from "./harness_conversation_identity";
+import type { HarnessConversationIdentity } from "./harness_identity";
 import { prepareRoutedCompletion } from "./prepare_routed_completion";
 import type { RoutedProtocol } from "./routed_protocol";
 import { runPreparedRoutedCompletion } from "./routed_runtime";
