@@ -70,6 +70,11 @@ export async function prepareRoutedCompletion(args: {
           apiKeyId: credentials.api_key_id,
           attributedUserId: credentials.attributed_user_id,
         },
+        requestInstanceId:
+          args.interaction.requestPurpose === "security_check" ||
+            args.interaction.requestPurpose === "memory_extraction"
+            ? args.requestId
+            : undefined,
       });
   if (
     harnessConversationId !== undefined &&

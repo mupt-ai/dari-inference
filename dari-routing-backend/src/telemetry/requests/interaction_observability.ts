@@ -185,7 +185,11 @@ function interactionObservabilityMetadata(
 function interactionRequestKind(
   request: InteractionRequest,
 ): InteractionRequestKind {
-  if (request.requestPurpose === "conversation_title") return "other";
+  if (
+    request.requestPurpose === "conversation_title" ||
+    request.requestPurpose === "memory_extraction" ||
+    request.requestPurpose === "security_check"
+  ) return "other";
   if (request.requestPurpose === "tool_continuation") {
     return "tool_continuation";
   }

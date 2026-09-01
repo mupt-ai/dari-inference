@@ -1,9 +1,40 @@
 import { expect, test } from "bun:test";
 
 import {
+  activityFilterOptionsNowMs,
+  activityRefreshIntervalMs,
   formatSkillActivityCounts,
+  resolveTimeRange,
   savingsRate,
 } from "../src/routes/observability/activityMetrics";
+
+test("activity ranges align live requests to minute boundaries", () => {
+  const nowMs = Date.parse("2026-08-31T18:35:47.123Z");
+  const range = resolveTimeRange(
+    { range: "15m", rangeStart: null, rangeEnd: null },
+    nowMs,
+  );
+
+  expect(range.endMs).toBe(Date.parse("2026-08-31T18:36:00.000Z"));
+  expect(range.startMs).toBe(Date.parse("2026-08-31T18:21:00.000Z"));
+});
+
+test("long and custom activity ranges do not poll automatically", () => {
+  expect(activityRefreshIntervalMs("15m")).toBe(60_000);
+  expect(activityRefreshIntervalMs("1w")).toBe(60_000);
+  expect(activityRefreshIntervalMs("1mo")).toBeNull();
+  expect(activityRefreshIntervalMs("1y")).toBeNull();
+  expect(activityRefreshIntervalMs("custom")).toBeNull();
+});
+
+test("filter option ranges advance every fifteen minutes", () => {
+  expect(
+    activityFilterOptionsNowMs(Date.parse("2026-08-31T18:44:59.999Z")),
+  ).toBe(Date.parse("2026-08-31T18:30:00.000Z"));
+  expect(
+    activityFilterOptionsNowMs(Date.parse("2026-08-31T18:45:00.000Z")),
+  ).toBe(Date.parse("2026-08-31T18:45:00.000Z"));
+});
 
 test("formatSkillActivityCounts preserves both counts and can omit zeros", () => {
   expect(formatSkillActivityCounts(1, 2)).toBe("1 Use · 2 File Reads");

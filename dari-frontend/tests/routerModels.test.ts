@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import type { RouterModel } from "../src/lib/auth";
 import {
+  modelsSupportPersonalSubscriptions,
   routerStrategyLabel,
   supportedThinkingLevelsForModel,
   thinkingLevelForModel,
@@ -10,6 +11,20 @@ import {
 test("uses one display label for each router strategy", () => {
   expect(routerStrategyLabel("slm")).toBe("Finetuned SLM");
   expect(routerStrategyLabel("custom")).toBe("Custom");
+});
+
+test("recognizes model owners with supported personal subscriptions", () => {
+  expect(modelsSupportPersonalSubscriptions(["anthropic/claude-opus-5"])).toBe(
+    true,
+  );
+  expect(modelsSupportPersonalSubscriptions(["openai/gpt-5.6-sol"])).toBe(true);
+  expect(
+    modelsSupportPersonalSubscriptions([
+      "zai-org/GLM-5.3-Flash",
+      "anthropic/claude-fable-5",
+    ]),
+  ).toBe(true);
+  expect(modelsSupportPersonalSubscriptions(["zai-org/GLM-5.3"])).toBe(false);
 });
 
 test("returns only the selected model's supported thinking levels", () => {

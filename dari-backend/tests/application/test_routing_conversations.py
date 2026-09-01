@@ -21,7 +21,7 @@ from agent_host.application import (
 )
 from agent_host.application.routing import ModelRouterService
 from agent_host.contracts import BootstrapUserRequest, CreateOrganizationApiKeyRequest
-from agent_host.db import ModelRouter, RoutingRequest, metadata
+from agent_host.db import ModelRouter, RoutingRequest, RoutingToolSkillEvent, metadata
 from agent_host.execution import InMemoryObjectStore, InsecureTestCredentialCipher
 
 BUCKET = "conversation-payloads"
@@ -1173,7 +1173,6 @@ async def test_conversation_detail_and_payloads_are_lazy_and_policy_gated(
     assert b"selected_model" in b"".join(
         [chunk async for chunk in selector_output.chunks]
     )
-
     payload = await conversation_env.service.get_request_payload(
         conversation_env.session,
         conversation_env.organization_id,
@@ -1211,6 +1210,72 @@ async def test_conversation_detail_and_payloads_are_lazy_and_policy_gated(
     assert b"".join([chunk async for chunk in replay.chunks]) == (
         b'{"request":"primary-first"}'
     )
+
+
+@pytest.mark.asyncio
+async def test_conversation_detail_includes_normalized_skill_activity(
+    conversation_env: ConversationEnv,
+) -> None:
+    request = _request(
+        conversation_env,
+        suffix="pi-skill-step",
+        at=START,
+        conversation_id="pi-skill-conversation",
+        api_key_id=conversation_env.primary_key_id,
+    )
+    conversation_env.session.add(request)
+    conversation_env.session.add_all(
+        [
+            RoutingToolSkillEvent(
+                id="rtse_pi_skill_use",
+                routing_request_id=request.id,
+                event_type="skill_use",
+                capability_id="unattributed:name:thermo-nuclear-code-quality-review",
+                observed_name="thermo-nuclear-code-quality-review",
+                skill_version=None,
+                evidence_source="skill_command_expansion",
+                ordinal=0,
+            ),
+            RoutingToolSkillEvent(
+                id="rtse_pi_skill_read",
+                routing_request_id=request.id,
+                event_type="skill_load",
+                capability_id="unattributed:name:thermo-nuclear-code-quality-review",
+                observed_name="thermo-nuclear-code-quality-review",
+                skill_version="2",
+                evidence_source="skill_file_read",
+                ordinal=1,
+            ),
+            RoutingToolSkillEvent(
+                id="rtse_pi_read_tool",
+                routing_request_id=request.id,
+                event_type="tool_call",
+                capability_id="read",
+                observed_name="read",
+                skill_version=None,
+                evidence_source="model_tool_call",
+                ordinal=2,
+            ),
+        ]
+    )
+    await conversation_env.session.commit()
+
+    detail = await conversation_env.service.get_conversation(
+        conversation_env.session,
+        conversation_env.organization_id,
+        request.id,
+        user_id=conversation_env.user_id,
+    )
+
+    assert [event.event_type for event in detail.steps[0].skill_events] == [
+        "skill_use",
+        "skill_load",
+    ]
+    assert [event.observed_name for event in detail.steps[0].skill_events] == [
+        "thermo-nuclear-code-quality-review",
+        "thermo-nuclear-code-quality-review",
+    ]
+    assert detail.steps[0].skill_events[1].skill_version == "2"
 
 
 @pytest.mark.asyncio

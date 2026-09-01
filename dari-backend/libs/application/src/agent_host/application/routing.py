@@ -12,6 +12,7 @@ from collections.abc import Callable
 from typing import Any, Literal, Protocol
 
 from sqlalchemy import and_, delete, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
@@ -53,6 +54,7 @@ from .errors import (
     OrganizationCredentialNotFoundError,
     OrganizationNotFoundError,
     PersonalSubscriptionUnavailableError,
+    RouterClientKeyConflictError,
 )
 from .organizations import (
     API_KEY_TYPE_ROUTING,
@@ -142,6 +144,7 @@ class ModelRouterEvalSummary:
 class ModelRouterSummary:
     id: str
     name: str
+    client_key: str | None
     is_default: bool
     enabled_models: tuple[str, ...]
     model_providers: dict[str, str]
@@ -696,6 +699,7 @@ class ModelRouterService:
         name: str,
         enabled_models: list[str],
         provider_keys: dict[str, object],
+        client_key: str | None = None,
         provider_credential_ids: dict[str, object] | None = None,
         provider_auth: dict[str, object] | None = None,
         provider_key_sources: dict[str, object] | None = None,
@@ -720,6 +724,7 @@ class ModelRouterService:
             session, organization_id=organization_id, user_id=user_id
         )
         normalized_name = _normalize_name(name)
+        normalized_client_key = _normalize_client_key(client_key)
         catalog_model_ids = await router_model_ids(
             session, organization_id=organization_id
         )
@@ -787,6 +792,7 @@ class ModelRouterService:
             id=generate_prefixed_id("rtr"),
             organization_id=organization_id,
             name=normalized_name,
+            client_key=normalized_client_key,
             is_default=False,
             provider_names=sorted(set(normalized_model_providers.values())),
             routing_strategy=strategy,
@@ -834,7 +840,15 @@ class ModelRouterService:
             deleted_at=None,
         )
         session.add(record)
-        await session.flush()
+        try:
+            await session.flush()
+        except IntegrityError as exc:
+            if not _is_router_client_key_conflict(exc):
+                raise
+            await session.rollback()
+            raise RouterClientKeyConflictError(
+                f"An active router already uses client key {normalized_client_key!r}."
+            ) from exc
         provider_credentials = await self._replace_provider_credential_bindings(
             session,
             record=record,
@@ -1243,6 +1257,7 @@ class ModelRouterService:
             session,
             organization_id=router.organization_id,
             credentials=active_credentials,
+            custom_providers=set(custom_credentials),
         )
         model_thinking_levels = _normalize_model_thinking_levels(
             None,
@@ -1527,6 +1542,7 @@ class ModelRouterService:
         return ModelRouterSummary(
             id=record.id,
             name=record.name,
+            client_key=record.client_key,
             is_default=record.is_default,
             enabled_models=enabled_models,
             model_providers=model_providers,
@@ -2143,6 +2159,7 @@ class ModelRouterService:
                 credential_kind=stored.credential_kind,
                 credential_provider=stored.provider,
                 auth_scheme=stored.auth_scheme,
+                allow_custom_bedrock=True,
             )
             credentials[provider] = _resolved_organization_provider_credential(
                 stored,
@@ -2235,6 +2252,7 @@ class ModelRouterService:
         *,
         organization_id: str,
         credentials: dict[str, _StoredProviderCredential],
+        custom_providers: set[str],
     ) -> dict[str, _StoredProviderCredential]:
         resolved: dict[str, _StoredProviderCredential] = {}
         for provider, credential in credentials.items():
@@ -2283,6 +2301,7 @@ class ModelRouterService:
                 credential_kind=stored.credential_kind,
                 credential_provider=stored.provider,
                 auth_scheme=stored.auth_scheme,
+                allow_custom_bedrock=provider in custom_providers,
             )
             resolved[provider] = _resolved_organization_provider_credential(
                 stored,
@@ -2858,6 +2877,26 @@ def _normalize_name(value: str) -> str:
     return normalized
 
 
+def _normalize_client_key(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip()
+    if not normalized:
+        raise ValueError("Router client key must be non-empty when provided.")
+    return normalized
+
+
+def _is_router_client_key_conflict(exc: IntegrityError) -> bool:
+    message = str(exc.orig).lower()
+    return (
+        "uq_model_routers_active_client_key_per_organization" in message
+        or (
+            "model_routers.organization_id, model_routers.client_key" in message
+            and "unique" in message
+        )
+    )
+
+
 async def _router_model_settings_for(
     session: AsyncSession, router_id: str
 ) -> tuple[tuple[str, str, bool], ...]:
@@ -3323,16 +3362,30 @@ def _validate_organization_credential_provider(
     credential_kind: str,
     credential_provider: str | None = None,
     auth_scheme: str | None = None,
+    allow_custom_bedrock: bool = False,
 ) -> None:
+    compatible_custom_bedrock_credential = (
+        allow_custom_bedrock
+        and credential_provider == "amazon-bedrock"
+        and auth_scheme == "aws_sigv4"
+    )
     if credential_kind != "secret":
         raise ValueError(
             f"Credential {credential_name} is not compatible with {provider_label(provider)}."
         )
-    if credential_provider is not None and credential_provider != provider:
+    if (
+        credential_provider is not None
+        and credential_provider != provider
+        and not compatible_custom_bedrock_credential
+    ):
         raise ValueError(
             f"Credential {credential_name} is not compatible with {provider_label(provider)}."
         )
-    if auth_scheme == "aws_sigv4" and provider != "amazon-bedrock":
+    if (
+        auth_scheme == "aws_sigv4"
+        and provider != "amazon-bedrock"
+        and not compatible_custom_bedrock_credential
+    ):
         raise ValueError(
             f"Credential {credential_name} is not compatible with {provider_label(provider)}."
         )
@@ -3347,12 +3400,32 @@ def _model_configs_for_credentials(
         for provider, credential in credentials.items()
         if credential.oauth_provider is not None
     }
-    if not oauth_providers:
+    aws_sigv4_providers = {
+        provider
+        for provider, credential in credentials.items()
+        if credential.aws_sigv4 is not None
+    }
+    if not oauth_providers and not aws_sigv4_providers:
         return model_configs
     return {
-        model_id: _model_config_for_oauth(config, oauth_providers)
+        model_id: _model_config_for_credential(
+            config,
+            oauth_providers=oauth_providers,
+            aws_sigv4_providers=aws_sigv4_providers,
+        )
         for model_id, config in model_configs.items()
     }
+
+
+def _model_config_for_credential(
+    config: RouterModelExecutionConfig,
+    *,
+    oauth_providers: dict[str, SubscriptionOAuthProvider],
+    aws_sigv4_providers: set[str],
+) -> RouterModelExecutionConfig:
+    if config.provider in aws_sigv4_providers:
+        return replace(config, api="bedrock-converse-stream")
+    return _model_config_for_oauth(config, oauth_providers)
 
 
 def _with_subscription_provider_aliases[T](

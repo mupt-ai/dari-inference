@@ -77,6 +77,37 @@ test("uses request-scoped SigV4 authentication for Amazon Bedrock", () => {
   ).toThrow("Invalid Amazon Bedrock provider authentication");
 });
 
+test("uses SigV4 authentication for a custom provider on the Bedrock API", () => {
+  const auth: AwsSigV4ProviderAuth = {
+    type: "aws_sigv4",
+    access_key_id: "AKIAEXAMPLE",
+    secret_access_key: "secret",
+    session_token: "session",
+    region: "us-east-1",
+  };
+  const selectedModel = "prox-bedrock/gpt-5.6-sol";
+  const proxBedrock = credentials(
+    selectedModel,
+    {},
+    { "prox-bedrock": "user" },
+    { "prox-bedrock": auth },
+    "prox-bedrock",
+  );
+  proxBedrock.model_configs[selectedModel].api = "bedrock-converse-stream";
+  proxBedrock.model_configs[selectedModel].native_model_id = "us.openai.gpt-5.6-sol";
+
+  expect(providerAuthForSelectedModel({
+    selectedModel,
+    credentials: proxBedrock,
+  })).toEqual(auth);
+
+  proxBedrock.model_configs[selectedModel].api = "openai-completions";
+  expect(() => providerAuthForSelectedModel({
+    selectedModel,
+    credentials: proxBedrock,
+  })).toThrow("Invalid Prox Bedrock provider authentication");
+});
+
 function credentials(
   model: string,
   providerKeys: Record<string, string>,

@@ -1,5 +1,8 @@
 import type { DashboardFilters, TimeRange } from "@/routes/observability/types";
 
+const MINUTE_MS = 60 * 1000;
+const FILTER_OPTIONS_REFRESH_INTERVAL_MS = 15 * MINUTE_MS;
+
 const RANGE_DURATION_MS = {
   "15m": 15 * 60 * 1000,
   "30m": 30 * 60 * 1000,
@@ -19,11 +22,11 @@ export function resolveTimeRange(
   const endMs =
     filters.range === "custom" && filters.rangeEnd
       ? Date.parse(filters.rangeEnd)
-      : nowMs;
+      : Math.ceil(nowMs / MINUTE_MS) * MINUTE_MS;
   const calendarDayCount = calendarDaysForRange(filters.range);
   if (calendarDayCount !== null) {
     return {
-      startMs: calendarRangeStart(endMs, calendarDayCount),
+      startMs: calendarRangeStart(nowMs, calendarDayCount),
       endMs,
     };
   }
@@ -56,6 +59,21 @@ function calendarDaysForRange(
     default:
       return null;
   }
+}
+
+export function activityRefreshIntervalMs(
+  range: DashboardFilters["range"],
+): number | null {
+  return range === "custom" || range === "1mo" || range === "1y"
+    ? null
+    : MINUTE_MS;
+}
+
+export function activityFilterOptionsNowMs(nowMs: number): number {
+  return (
+    Math.floor(nowMs / FILTER_OPTIONS_REFRESH_INTERVAL_MS) *
+    FILTER_OPTIONS_REFRESH_INTERVAL_MS
+  );
 }
 
 export const sum = (values: number[]): number =>

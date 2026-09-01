@@ -98,6 +98,11 @@ export type RoutingToolSkillEvidenceSource =
   | "skill_tool_activation"
   | "skill_file_read";
 
+export type RoutingSkillEvidenceSource = Exclude<
+  RoutingToolSkillEvidenceSource,
+  "model_tool_call"
+>;
+
 export type RoutingToolSkillOrigin = {
   capability_id: string;
   source_protocol: RoutingActivitySourceProtocol;

@@ -2,6 +2,7 @@ import { apiFetch } from "@/lib/api";
 import type { RoutingActivityQueryFilters } from "@/lib/routingActivity";
 import type { RoutingActivitySourceProtocol } from "@/lib/routingActivitySources";
 import type { ReasoningEffort } from "@/lib/reasoning";
+import type { RoutingSkillEvidenceSource } from "@/lib/routingToolSkills";
 import { routingConversationParams } from "./routingConversationParams";
 import type { RoutingConversationSort } from "./routingConversationParams";
 
@@ -50,6 +51,14 @@ export type RoutingConversationsPage = {
   next_offset: number | null;
 };
 
+export type RoutingConversationSkillEvent = {
+  event_type: "skill_use" | "skill_load";
+  capability_id: string;
+  observed_name: string;
+  skill_version: string | null;
+  evidence_source: RoutingSkillEvidenceSource;
+};
+
 export type RoutingConversationStep = {
   id: string;
   source_protocol: RoutingActivitySourceProtocol;
@@ -85,6 +94,7 @@ export type RoutingConversationStep = {
   selector_output_url: string | null;
   client_request_format: RoutingClientRequestFormat | null;
   client_response_format: RoutingActivitySourceProtocol;
+  skill_events: RoutingConversationSkillEvent[];
 };
 
 export type RoutingClientRequestFormat =

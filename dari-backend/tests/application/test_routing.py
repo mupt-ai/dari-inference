@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 import json
 from pathlib import Path
 
-from sqlalchemy import delete, event
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -23,6 +23,7 @@ from agent_host.application import (
     OrganizationCredentialService,
     PersonalSubscriptionUnavailableError,
     OrganizationService,
+    RouterClientKeyConflictError,
     serialize_subscription_oauth_credential,
 )
 from agent_host.application.routing import (
@@ -397,7 +398,6 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                     next_model="deepseek-ai/DeepSeek-V4-Pro-0813",
                     next_reasoning_effort="medium",
                     message_depth=2,
-                    block_depth=2,
                     input_tokens=1_000,
                     cache_read_tokens=500,
                     cache_write_tokens=0,
@@ -565,6 +565,83 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert invalid_default_resolved is None
     assert deleted.deleted_at is not None
     assert deleted_resolved is None
+
+
+@pytest.mark.asyncio
+async def test_model_router_client_key_is_unique_per_active_organization() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    try:
+        async with session_factory() as session:
+            first_user = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_client_key_first",
+                    email="router-client-key-first@example.test",
+                    display_name="First Router Client Key",
+                ),
+            )
+            first_org_id = first_user.organizations[0].id
+            created = await router_service.create_router(
+                session,
+                first_org_id,
+                user_id=first_user.user_id,
+                name="Claude Code",
+                client_key="dari-cli:claude-code",
+                enabled_models=["anthropic/claude-sonnet-5"],
+                provider_keys={"anthropic": "sk-anthropic"},
+            )
+            assert created.client_key == "dari-cli:claude-code"
+
+            with pytest.raises(RouterClientKeyConflictError):
+                await router_service.create_router(
+                    session,
+                    first_org_id,
+                    user_id=first_user.user_id,
+                    name="Duplicate",
+                    client_key="dari-cli:claude-code",
+                    enabled_models=["anthropic/claude-sonnet-5"],
+                    provider_keys={"anthropic": "sk-anthropic"},
+                )
+
+            second_user = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_client_key_second",
+                    email="router-client-key-second@example.test",
+                    display_name="Second Router Client Key",
+                ),
+            )
+            second_org_id = second_user.organizations[0].id
+            other_org = await router_service.create_router(
+                session,
+                second_org_id,
+                user_id=second_user.user_id,
+                name="Same Key, Other Org",
+                client_key="dari-cli:claude-code",
+                enabled_models=["anthropic/claude-sonnet-5"],
+                provider_keys={"anthropic": "sk-anthropic"},
+            )
+            assert other_org.client_key == created.client_key
+
+            await router_service.delete_router(
+                session,
+                first_org_id,
+                created.id,
+                user_id=first_user.user_id,
+            )
+            replacement = await router_service.create_router(
+                session,
+                first_org_id,
+                user_id=first_user.user_id,
+                name="Replacement",
+                client_key="dari-cli:claude-code",
+                enabled_models=["anthropic/claude-sonnet-5"],
+                provider_keys={"anthropic": "sk-anthropic"},
+            )
+            assert replacement.id != created.id
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.asyncio
@@ -793,6 +870,96 @@ async def test_model_router_service_custom_models_are_org_scoped_and_resolvable(
         assert other_resolved.model_configs["acme/qwen3-coder"].native_model_id == (
             "Qwen/Qwen3-Coder-Other"
         )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_custom_bedrock_model_resolves_amazon_sigv4_credential() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services(
+        organization_credential_resolver=OrganizationCredentialResolver(
+            session_factory,
+            cipher=InsecureTestCredentialCipher(),
+            oauth_client=_UnexpectedOAuthRefresh(),
+        ),
+    )
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_prox_bedrock",
+                    email="router-prox-bedrock@example.test",
+                    display_name="Router Prox Bedrock",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            credential = await _add_credential(
+                session,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+                credential_id="cred_prox_bedrock",
+                name="PROVIDER_AMAZON_BEDROCK_8A9D83315FA9",
+                value=json.dumps(
+                    {
+                        "type": "aws_sigv4",
+                        "access_key_id": "AKIAEXAMPLE",
+                        "secret_access_key": "secret-example",
+                        "session_token": "session-example",
+                        "region": "us-east-1",
+                    }
+                ),
+                provider="amazon-bedrock",
+                auth_scheme="aws_sigv4",
+            )
+            await router_service.upsert_custom_model(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                model=RouterModelCatalogEntry(
+                    id="prox-bedrock/gpt-5.6-sol",
+                    provider="prox-bedrock",
+                    provider_label="Prox Bedrock",
+                    display_name="GPT-5.6 Sol",
+                    native_model_id="us.openai.gpt-5.6-sol",
+                    base_url="https://bedrock-runtime.us-east-1.amazonaws.com",
+                    credential_id=credential.id,
+                    context_window=1_050_000,
+                    cost=RouterModelCost(input=4, output=20),
+                ),
+            )
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Prox Bedrock Router",
+                enabled_models=["prox-bedrock/gpt-5.6-sol"],
+                provider_keys={},
+                provider_key_sources={"prox-bedrock": "user"},
+            )
+            resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router.id,
+                organization_id=organization_id,
+            )
+
+        assert resolved is not None
+        assert resolved.provider_keys == {}
+        assert resolved.provider_key_sources == {"prox-bedrock": "user"}
+        assert resolved.provider_auth == {
+            "prox-bedrock": {
+                "type": "aws_sigv4",
+                "access_key_id": "AKIAEXAMPLE",
+                "secret_access_key": "secret-example",
+                "session_token": "session-example",
+                "region": "us-east-1",
+            }
+        }
+        config = resolved.model_configs["prox-bedrock/gpt-5.6-sol"]
+        assert config.provider == "prox-bedrock"
+        assert config.api == "bedrock-converse-stream"
+        assert config.native_model_id == "us.openai.gpt-5.6-sol"
     finally:
         await engine.dispose()
 

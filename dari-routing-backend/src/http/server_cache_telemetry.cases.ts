@@ -51,7 +51,7 @@ test("reports completed requests with a prefix entry and conversation id", async
   expect(typeof ingest.client_response_json).toBe("string");
   const prefixEntry = ingest.prefix_entry as Record<string, unknown>;
   expect(prefixEntry.message_depth).toBe(2);
-  expect(prefixEntry.block_depth).toBe(1);
+  expect(prefixEntry.lease_depth).toBe(1);
   expect(prefixEntry.provider_block_depth).toBe(1);
   expect(prefixEntry.model).toBe("openai/gpt-4.1-mini");
   expect(ingest.selected_provider).toBe("openai");

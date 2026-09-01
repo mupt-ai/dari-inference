@@ -309,30 +309,57 @@ jobs:
         working-directory: ${{ env.TF_WORKING_DIR }}
         run: |
           # Google Compute SSL certificates cannot be deleted while still attached
-          # to a target HTTPS proxy. Apply this small dependency boundary first so
-          # the full apply can safely remove certificates that were dropped from
-          # Terraform configuration. If a release moves certificate resources
-          # between modules, Terraform can reject this targeted boundary because
-          # moved instances are outside the target set. In that case, skip the
-          # boundary and let the full apply below plan the move and proxy update
-          # together.
+          # to a target HTTPS proxy. Plan this dependency boundary first, but apply
+          # it only when the proxy is actually dropping a certificate. Targeting
+          # the proxy also includes its URL-map dependencies, so applying this on
+          # every deploy can otherwise change unrelated Cloud Run or Cloud SQL
+          # resources before the full apply.
+          set -euo pipefail
+          plan_file="$(mktemp /tmp/detach-stale-https-proxy-certificates.XXXXXX.tfplan)"
+          plan_json="$(mktemp /tmp/detach-stale-https-proxy-certificates.XXXXXX.json)"
+          plan_log="$(mktemp /tmp/detach-stale-https-proxy-certificates.XXXXXX.log)"
+          trap 'rm -f "${plan_file}" "${plan_json}" "${plan_log}"' EXIT
+
           set +e
-          terraform apply -refresh=false -auto-approve \
+          terraform plan -out="${plan_file}" \
             -target=module.agent_host_stack.google_compute_target_https_proxy.api_lb \
-            2>&1 | tee /tmp/detach-stale-https-proxy-certificates.log
+            2>&1 | tee "${plan_log}"
           status=${PIPESTATUS[0]}
           set -e
           if [ "${status}" -ne 0 ]; then
-            if grep -q "Moved resource instances excluded by targeting" /tmp/detach-stale-https-proxy-certificates.log; then
+            # A release that moves certificate resources cannot use a targeted
+            # plan. Let the refreshed full apply handle that transition together.
+            if grep -q "Moved resource instances excluded by targeting" "${plan_log}"; then
               echo "Skipping targeted certificate detach because this release moves certificate resources; full Terraform apply will handle it."
+              exit 0
             else
               exit "${status}"
             fi
           fi
 
+          terraform show -json "${plan_file}" > "${plan_json}"
+          proxy_address="module.agent_host_stack.google_compute_target_https_proxy.api_lb"
+          if ! jq -e --arg address "${proxy_address}" '
+            [
+              .resource_changes[]?
+              | select(.address == $address or .address == ($address + "[0]"))
+              | ((.change.before.ssl_certificates // []) - (.change.after.ssl_certificates // []))
+              | length
+            ]
+            | any(. > 0)
+          ' "${plan_json}" >/dev/null; then
+            echo "No HTTPS proxy certificates are being removed; skipping the targeted apply."
+            exit 0
+          fi
+
+          terraform apply "${plan_file}"
+
       - name: Terraform apply
         working-directory: ${{ env.TF_WORKING_DIR }}
-        run: terraform apply -refresh=false -auto-approve
+        # The live runtime images resolved above prevent Cloud Run rollback while
+        # normal refresh keeps provider concurrency tokens and other remote state
+        # current before infrastructure updates.
+        run: terraform apply -auto-approve
 
   detect-migration-changes:
     name: detect-migration-changes

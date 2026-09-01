@@ -7,7 +7,6 @@ from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from pydantic import (
-    AliasChoices,
     AwareDatetime,
     BaseModel,
     ConfigDict,
@@ -44,6 +43,12 @@ RoutingRequestBlobFormat = Literal[
     "interaction_request_v1",
 ]
 RoutingToolSkillEventType = Literal["tool_call", "skill_use", "skill_load"]
+RoutingSkillEvidenceSource = Literal[
+    "skill_content_injection",
+    "skill_command_expansion",
+    "skill_tool_activation",
+    "skill_file_read",
+]
 RoutingToolSkillEvidenceSource = Literal[
     "model_tool_call",
     "skill_content_injection",
@@ -225,6 +230,12 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=120)
+    client_key: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=120,
+        pattern=r"^[a-z0-9]+(?:[._:-][a-z0-9]+)*$",
+    )
     enabled_models: list[str] = Field(
         min_length=1, max_length=ROUTER_ENABLED_MODELS_MAX_COUNT
     )
@@ -398,6 +409,7 @@ class RouterResponseBody(BaseModel):
 
     id: str
     name: str
+    client_key: str | None
     is_default: bool
     enabled_models: list[str]
     model_providers: dict[str, str]
@@ -794,11 +806,7 @@ class RoutingPrefixEntryIngest(BaseModel):
     next_model: str | None = None
     next_reasoning_effort: ReasoningEffort | None = None
     message_depth: int
-    # block_depth remains an accepted input only while pre-contract routing
-    # revisions drain after the API-first deployment.
-    lease_depth: int = Field(
-        validation_alias=AliasChoices("lease_depth", "block_depth")
-    )
+    lease_depth: int
     provider_block_depth: int | None = None
     prompt_anchor_depth: int | None = None
     input_tokens: int

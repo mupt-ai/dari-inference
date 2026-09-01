@@ -9,6 +9,7 @@ from .conversation_types import (
     RoutingConversationFilters,
     RoutingConversationPage,
     RoutingConversationPayload,
+    RoutingConversationSkillEvent,
     RoutingConversationStep,
     RoutingConversationSummary,
 )
@@ -140,6 +141,7 @@ __all__ = [
     "RoutingConversationPage",
     "RoutingConversationPayload",
     "RoutingConversationService",
+    "RoutingConversationSkillEvent",
     "RoutingConversationStep",
     "RoutingConversationSummary",
     "RoutingToolSkillActivity",

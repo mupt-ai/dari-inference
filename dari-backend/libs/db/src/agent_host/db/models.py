@@ -527,6 +527,14 @@ class ModelRouter(Base):
             postgresql_where=text("is_default AND deleted_at IS NULL"),
             sqlite_where=text("is_default = 1 AND deleted_at IS NULL"),
         ),
+        Index(
+            "uq_model_routers_active_client_key_per_organization",
+            "organization_id",
+            "client_key",
+            unique=True,
+            postgresql_where=text("client_key IS NOT NULL AND deleted_at IS NULL"),
+            sqlite_where=text("client_key IS NOT NULL AND deleted_at IS NULL"),
+        ),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -541,6 +549,7 @@ class ModelRouter(Base):
         index=True,
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
+    client_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_default: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -1356,9 +1365,6 @@ class RoutingPrefixEntry(Base):
     next_model: Mapped[str | None] = mapped_column(Text, nullable=True)
     next_reasoning_effort: Mapped[str | None] = mapped_column(Text, nullable=True)
     message_depth: Mapped[int] = mapped_column(Integer, nullable=False)
-    # Legacy physical name retained while the lease-depth contract rolls out.
-    # New code must not read it; writers temporarily dual-write the fence.
-    block_depth: Mapped[int] = mapped_column(Integer, nullable=False)
     # Exact serving-provider-visible block depth used for provider-cache
     # lookback. NULL on entries written before provider-aware accounting.
     provider_block_depth: Mapped[int | None] = mapped_column(Integer, nullable=True)

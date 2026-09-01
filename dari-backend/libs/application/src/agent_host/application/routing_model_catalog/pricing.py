@@ -30,15 +30,31 @@ def _cache_write_rate(cost: RouterModelCost) -> Decimal | None:
     return Decimal(str(value)) if value > 0 else None
 
 
+def _family_provider(model_id: str, provider: str) -> str:
+    """Serving-provider alias mapped to the canonical model owner's family.
+
+    Source of truth for the alias mapping lives in
+    ``dari-router/src/model_ids.ts`` (``modelFamilyProvider``); this mirror
+    must stay in sync with that function and its parity tests.
+    """
+    normalized = provider.strip().lower()
+    if normalized in ("openai-codex", "amazon-bedrock"):
+        owner = model_id.partition("/")[0].strip().lower()
+        if owner in ("openai", "anthropic"):
+            return owner
+    return normalized
+
+
 def provider_min_cache_tokens(model_id: str, provider: str) -> int:
     """Provider minimum prompt tokens before cache-write pricing applies.
 
     Mirrors ``@mupt-ai/dari-router``'s ``providerMinCacheTokens`` so pricing
     logic in both the runtime and the Python backfill stays in sync. The
     execution provider is explicit because canonical model ids carry the
-    owner's namespace (``deepseek-ai/…``), not the serving provider.
+    owner's namespace (``deepseek-ai/…``), not the serving provider. Serving
+    aliases keep the canonical model owner's cache minimums.
     """
-    normalized = provider.strip().lower()
+    normalized = _family_provider(model_id, provider)
     if normalized in ("fireworks", "meta"):
         return 0
     if normalized != "anthropic":

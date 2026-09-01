@@ -29,6 +29,44 @@ test("Claude Code title requests are classified from their structural schema", (
   ).toBeUndefined();
 });
 
+test("Claude Code auto-mode security checks are classified structurally", () => {
+  const securityCheck = {
+    system: [
+      { type: "text", text: "x-anthropic-billing-header: cc_version=2.1.252;" },
+      {
+        type: "text",
+        text: "You are a security monitor for autonomous AI coding agents.\n\n## Context",
+      },
+    ],
+    thinking: { type: "disabled" },
+    max_tokens: 8192,
+    messages: [
+      { role: "user", content: "User configuration" },
+      { role: "user", content: "<transcript>tool call</transcript>" },
+    ],
+  };
+
+  expect(claudeCodeRequestPurpose(securityCheck)).toBe("security_check");
+  expect(
+    claudeCodeRequestPurpose({
+      ...securityCheck,
+      thinking: { type: "adaptive" },
+    }),
+  ).toBeUndefined();
+  expect(
+    claudeCodeRequestPurpose({
+      ...securityCheck,
+      tools: [{ name: "Bash" }],
+    }),
+  ).toBeUndefined();
+  expect(
+    claudeCodeRequestPurpose({
+      ...securityCheck,
+      system: [{ type: "text", text: "You are a coding agent." }],
+    }),
+  ).toBeUndefined();
+});
+
 test("Claude Code tool-result messages are classified as continuations", () => {
   expect(
     claudeCodeRequestPurpose({

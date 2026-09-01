@@ -46,6 +46,7 @@ import {
 } from "@/lib/routerOutputTokenOverrides";
 import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
+import { modelsSupportPersonalSubscriptions } from "@/routes/routerModels";
 
 const STEPS = [
   { key: "models", label: "Models & Keys" },
@@ -427,7 +428,7 @@ export default function RouterNew() {
                 disabled={formDisabled}
                 id="router-create-image-capability-filtering"
               />
-              {models.some((model) => model.startsWith("openai/")) ? (
+              {modelsSupportPersonalSubscriptions(models) ? (
                   <RouterPersonalOAuthField
                     checked={personalOAuthEnabled}
                     onCheckedChange={setPersonalOAuthEnabled}
@@ -436,7 +437,7 @@ export default function RouterNew() {
                   />
               ) : null}
               {personalOAuthEnabled &&
-              models.some((model) => model.startsWith("openai/")) ? (
+              modelsSupportPersonalSubscriptions(models) ? (
                   <RouterPersonalOAuthFallbackField
                     checked={personalOAuthFallbackEnabled}
                     onCheckedChange={setPersonalOAuthFallbackEnabled}

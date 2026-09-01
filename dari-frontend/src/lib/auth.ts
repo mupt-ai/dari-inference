@@ -292,6 +292,7 @@ export type RouterCustomConfig = {
 export type Router = {
   id: string;
   name: string;
+  client_key: string | null;
   is_default: boolean;
   enabled_models: string[];
   model_providers: Record<string, string>;

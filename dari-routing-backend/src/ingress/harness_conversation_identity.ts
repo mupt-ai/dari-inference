@@ -1,6 +1,7 @@
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 
 import { HttpError } from "../http/errors";
+import type { InteractionRequestPurpose } from "../interaction/types";
 import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
 
 const MAX_ID_CHARS = 200;
@@ -29,16 +30,7 @@ export function codexConversationIdentity(
   const clientMetadata = isRecord(payload.client_metadata)
     ? payload.client_metadata
     : undefined;
-  const turnMetadata = [
-    codexTurnMetadata(
-      headers.get("x-codex-turn-metadata"),
-      "x-codex-turn-metadata",
-    ),
-    codexTurnMetadata(
-      clientMetadata?.["x-codex-turn-metadata"],
-      "client_metadata.x-codex-turn-metadata",
-    ),
-  ].filter((value): value is Record<string, unknown> => value !== undefined);
+  const turnMetadata = codexTurnMetadataCollection(headers, payload);
   if (turnMetadata.length === 0) {
     return undefined;
   }
@@ -84,6 +76,16 @@ export function codexConversationIdentity(
   };
 }
 
+export function codexRequestPurpose(
+  headers: Headers,
+  payload: Record<string, unknown>,
+): InteractionRequestPurpose | undefined {
+  const turnMetadata = codexTurnMetadataCollection(headers, payload);
+  return turnMetadata.length > 0 && turnMetadata.every(isCodexMemoryExtraction)
+    ? "memory_extraction"
+    : undefined;
+}
+
 export function claudeCodeConversationIdentity(
   headers: Headers,
   metadataSessionId?: string,
@@ -123,6 +125,48 @@ export function claudeCodeConversationIdentity(
     value: sessionId,
     ...(agentId === undefined ? {} : { agentId }),
   };
+}
+
+function isCodexMemoryExtraction(
+  metadata: Record<string, unknown>,
+): boolean {
+  if (
+    metadata.request_kind !== "memory" ||
+    metadata.thread_source !== "memory_consolidation"
+  ) {
+    return false;
+  }
+  // Codex deliberately omits canonical turn identity for detached phase-1
+  // memory jobs, while compatibility projections still carry the live root
+  // thread UUID. Phase-2 consolidation agents use ordinary turn metadata and
+  // their own thread identities, so they do not match this shape.
+  return [
+    "session_id",
+    "thread_id",
+    "turn_id",
+    "root_turn_id",
+    "window_id",
+    "forked_from_thread_id",
+  ].every((field) => metadata[field] === undefined);
+}
+
+function codexTurnMetadataCollection(
+  headers: Headers,
+  payload: Record<string, unknown>,
+): Record<string, unknown>[] {
+  const clientMetadata = isRecord(payload.client_metadata)
+    ? payload.client_metadata
+    : undefined;
+  return [
+    codexTurnMetadata(
+      headers.get("x-codex-turn-metadata"),
+      "x-codex-turn-metadata",
+    ),
+    codexTurnMetadata(
+      clientMetadata?.["x-codex-turn-metadata"],
+      "client_metadata.x-codex-turn-metadata",
+    ),
+  ].filter((value): value is Record<string, unknown> => value !== undefined);
 }
 
 function boundedIdentity(value: unknown, field: string): string | undefined {

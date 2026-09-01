@@ -162,7 +162,7 @@ def _ingest_payload(
             "model": "openai/gpt-5.6-sol",
             "next_model": "openai/gpt-5.4-mini",
             "message_depth": 4,
-            "block_depth": 3,
+            "lease_depth": 3,
             "provider_block_depth": 5,
             "prompt_anchor_depth": 3,
             "input_tokens": 10,
@@ -416,7 +416,6 @@ def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
         assert hit["model"] == "openai/gpt-5.6-sol"
         assert hit["next_model"] == "openai/gpt-5.4-mini"
         assert hit["prompt_tokens"] == 2510
-        assert "block_depth" not in hit
         assert hit["provider_block_depth"] == 5
         assert hit["prompt_anchor_depth"] == 3
         assert hit["tool_choice_fp"] == "t" * 64

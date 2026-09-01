@@ -526,7 +526,7 @@ test("unregistered Bedrock model ids resolve the Converse Stream transport defau
   });
 });
 
-test("Bedrock nests OpenAI reasoning effort in additionalModelRequestFields", async () => {
+test("Bedrock nests OpenAI reasoning in additionalModelRequestFields", async () => {
   const model = {
     id: "global.openai.gpt-5.6-sol",
     provider: "amazon-bedrock",
@@ -554,10 +554,37 @@ test("Bedrock nests OpenAI reasoning effort in additionalModelRequestFields", as
       modelId: model.id,
       additionalModelRequestFields: {
         existing: true,
-        reasoning_effort: level === "off" ? "none" : level,
+        reasoning: { effort: level === "off" ? "none" : level },
       },
     });
   }
+});
+
+test("custom Bedrock OpenAI models preserve reasoning from their native ID", async () => {
+  const model = {
+    id: "us.openai.gpt-5.6-sol",
+    provider: "prox-bedrock",
+    api: "bedrock-converse-stream",
+    baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+    reasoning: true,
+    supportedThinkingLevels: ["off", "medium"],
+    defaultThinkingLevel: "medium",
+  };
+  const options = buildOptions(
+    chatCompletionsToInteraction(requestWithReasoning({ reasoning_effort: "medium" })),
+    "test-api-key",
+    "prox-bedrock/gpt-5.6-sol",
+    model,
+    piFixture,
+  );
+  const payload = await (options.onPayload as (payload: unknown) => unknown | Promise<unknown>)({
+    modelId: model.id,
+  });
+
+  expect(payload).toEqual({
+    modelId: model.id,
+    additionalModelRequestFields: { reasoning: { effort: "medium" } },
+  });
 });
 
 test("Bedrock tool choice rides options.toolChoice instead of a payload patch", () => {

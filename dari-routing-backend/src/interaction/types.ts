@@ -12,6 +12,8 @@ import type {
 export type SourceProtocol = "anthropic_messages" | "openai_chat" | "openai_responses";
 export type InteractionRequestPurpose =
   | "conversation_title"
+  | "memory_extraction"
+  | "security_check"
   | "tool_continuation";
 
 export type InteractionResponseFormat =

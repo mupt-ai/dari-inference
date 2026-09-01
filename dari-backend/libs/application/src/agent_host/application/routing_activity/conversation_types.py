@@ -10,6 +10,7 @@ from typing import Literal
 from agent_host.contracts import (
     ReasoningEffort,
     RoutingRequestBlobFormat,
+    RoutingSkillEvidenceSource,
     RoutingSourceProtocol,
 )
 
@@ -95,6 +96,15 @@ class RoutingConversationPage:
 
 
 @dataclass(frozen=True, slots=True)
+class RoutingConversationSkillEvent:
+    event_type: Literal["skill_use", "skill_load"]
+    capability_id: str
+    observed_name: str
+    skill_version: str | None
+    evidence_source: RoutingSkillEvidenceSource
+
+
+@dataclass(frozen=True, slots=True)
 class RoutingConversationStep:
     id: str
     source_protocol: RoutingSourceProtocol
@@ -130,6 +140,7 @@ class RoutingConversationStep:
     selector_output_available: bool
     client_request_format: RoutingRequestBlobFormat | None
     client_response_format: RoutingSourceProtocol
+    skill_events: tuple[RoutingConversationSkillEvent, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -4,6 +4,7 @@ import {
   chatCompletionsConversationIdentity,
   claudeCodeConversationIdentity,
   codexConversationIdentity,
+  codexRequestPurpose,
 } from "./harness_conversation_identity";
 
 const THREAD_ID = "019f930c-1ddf-7692-9c16-d09acb4e98fb";
@@ -56,6 +57,49 @@ test("Codex identity accepts individual thread projections", () => {
     }),
     {},
   )).toEqual({ kind: "codex_thread", value: THREAD_ID });
+});
+
+test("Codex identifies detached phase-1 memory extraction metadata", () => {
+  const memoryMetadata = JSON.stringify({
+    request_kind: "memory",
+    thread_source: "memory_consolidation",
+  });
+  expect(codexRequestPurpose(
+    new Headers({
+      "thread-id": THREAD_ID,
+      "x-codex-turn-metadata": memoryMetadata,
+    }),
+    {
+      client_metadata: {
+        "x-codex-turn-metadata": memoryMetadata,
+        thread_id: THREAD_ID,
+      },
+    },
+  )).toBe("memory_extraction");
+});
+
+test("Codex does not classify ordinary memory-consolidation turns as extraction", () => {
+  expect(codexRequestPurpose(
+    new Headers({
+      "x-codex-turn-metadata": JSON.stringify({
+        request_kind: "turn",
+        thread_source: "memory_consolidation",
+        thread_id: THREAD_ID,
+      }),
+    }),
+    {},
+  )).toBeUndefined();
+
+  expect(codexRequestPurpose(
+    new Headers({
+      "x-codex-turn-metadata": JSON.stringify({
+        request_kind: "memory",
+        thread_source: "memory_consolidation",
+        thread_id: THREAD_ID,
+      }),
+    }),
+    {},
+  )).toBeUndefined();
 });
 
 test("generic Responses metadata and Codex session ids are not conversation identities", () => {

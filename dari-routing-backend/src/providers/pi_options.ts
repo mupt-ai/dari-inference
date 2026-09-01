@@ -154,7 +154,7 @@ export function buildOptions(
   if (
     effectiveReasoning !== undefined &&
     model.api === "bedrock-converse-stream" &&
-    selectedModel.startsWith("openai/")
+    isBedrockOpenAIModel(model)
   ) {
     // Converse carries provider-specific OpenAI fields inside
     // additionalModelRequestFields, not at the request root.
@@ -174,6 +174,12 @@ export function buildOptions(
     options.onPayload = (payload: unknown) => applyPayloadPatches(payload, payloadPatches);
   }
   return options;
+}
+
+function isBedrockOpenAIModel(model: Record<string, unknown>): boolean {
+  // Custom model aliases need not begin with `openai/`; Bedrock's native
+  // inference-profile ID is the reliable provider identity here.
+  return typeof model.id === "string" && /^(?:global|us|eu|apac)?\.?openai\./.test(model.id);
 }
 
 function providerAuthenticationOptions(auth: ProviderAuth): Record<string, unknown> {
@@ -222,7 +228,7 @@ function payloadWithBedrockOpenAIReasoning(
       ...(isRecord(payload.additionalModelRequestFields)
         ? payload.additionalModelRequestFields
         : {}),
-      reasoning_effort: effort === "off" ? "none" : effort,
+      reasoning: { effort: effort === "off" ? "none" : effort },
     },
   };
 }

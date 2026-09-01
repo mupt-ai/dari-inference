@@ -16,6 +16,7 @@ from .errors import (
     OrganizationMembershipLimitExceededError,
     OrganizationNotFoundError,
     OrganizationPermissionError,
+    RouterClientKeyConflictError,
     RouterTemplateNotFoundError,
 )
 from .admin import AdminService
@@ -131,6 +132,7 @@ from .routing_activity import (
     RoutingConversationPage,
     RoutingConversationPayload,
     RoutingConversationService,
+    RoutingConversationSkillEvent,
     RoutingConversationStep,
     RoutingConversationSummary,
     RoutingToolExchange,
@@ -206,6 +208,7 @@ __all__ = [
     "OrganizationMembershipLimitExceededError",
     "OrganizationNotFoundError",
     "OrganizationPermissionError",
+    "RouterClientKeyConflictError",
     "RouterTemplateNotFoundError",
     "OrganizationService",
     "PublicBenchmarkEvalService",
@@ -293,6 +296,7 @@ __all__ = [
     "RoutingConversationPage",
     "RoutingConversationPayload",
     "RoutingConversationService",
+    "RoutingConversationSkillEvent",
     "RoutingConversationStep",
     "RoutingConversationSummary",
     "validated_activity_source_protocols",

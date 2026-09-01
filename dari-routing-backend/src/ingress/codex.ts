@@ -7,7 +7,10 @@ import { openAIResponsesToInteraction } from "../protocol/input/openai_responses
 import { parseJsonRequest } from "./json";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
 import type { SelectorBackends } from "../strategies/routing";
-import { codexConversationIdentity } from "./harness_conversation_identity";
+import {
+  codexConversationIdentity,
+  codexRequestPurpose,
+} from "./harness_conversation_identity";
 
 export async function handleResponses(
   request: Request,
@@ -17,7 +20,11 @@ export async function handleResponses(
   try {
     const apiKey = bearerToken(request.headers);
     const rawPayload = await parseJsonRequest<Record<string, unknown>>(request);
-    const payload = openAIResponsesToInteraction(rawPayload);
+    const interaction = openAIResponsesToInteraction(rawPayload);
+    const requestPurpose = codexRequestPurpose(request.headers, rawPayload);
+    const payload = requestPurpose === undefined
+      ? interaction
+      : { ...interaction, requestPurpose };
     const harnessConversationIdentity = codexConversationIdentity(
       request.headers,
       rawPayload,
