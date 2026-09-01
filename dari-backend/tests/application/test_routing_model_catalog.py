@@ -109,3 +109,11 @@ def test_provider_min_cache_tokens_uses_execution_provider_not_namespace():
         provider_min_cache_tokens("deepseek-ai/DeepSeek-V4-Pro-0813", "openrouter")
         == 1024
     )
+
+
+def test_provider_min_cache_tokens_bedrock_uses_canonical_owner():
+    # Claude served through Bedrock keeps Anthropic's model-specific minimums.
+    assert provider_min_cache_tokens("anthropic/claude-opus-4-6", "amazon-bedrock") == 4096
+    assert provider_min_cache_tokens("anthropic/claude-fable-5", "amazon-bedrock") == 512
+    assert provider_min_cache_tokens("anthropic/claude-opus-5", "amazon-bedrock") == 1024
+    assert provider_min_cache_tokens("openai/gpt-5.6-sol", "amazon-bedrock") == 1024
