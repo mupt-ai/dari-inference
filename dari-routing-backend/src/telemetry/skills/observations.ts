@@ -5,6 +5,7 @@ import {
   piStyleExplicitSkillObservations,
 } from "./pi";
 import { claudeSkillObservations } from "./claude";
+import { claudeFileReadObservations } from "./claude_file_reads";
 import { codexExplicitSkillObservations } from "./codex/explicit";
 import { codexAutomaticSkillObservations } from "./codex/file_reads";
 
@@ -73,6 +74,16 @@ export function outputSkillObservations(args: {
     && args.harnessConversationIdentity?.kind === "codex_thread"
   ) {
     return codexAutomaticSkillObservations(
+      args.request,
+      args.output,
+      args.limit,
+    );
+  }
+  if (
+    args.request.sourceProtocol === "anthropic_messages"
+    && args.harnessConversationIdentity?.kind === "claude_code_session"
+  ) {
+    return claudeFileReadObservations(
       args.request,
       args.output,
       args.limit,

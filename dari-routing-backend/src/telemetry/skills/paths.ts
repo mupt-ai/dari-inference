@@ -71,6 +71,12 @@ export function skillPathBasename(path: NormalizedSkillPath): string {
     : posix.basename(path.value);
 }
 
+export function skillPathSegments(path: NormalizedSkillPath): string[] {
+  const implementation = path.platform === "windows" ? win32 : posix;
+  const root = implementation.parse(path.value).root;
+  return path.value.slice(root.length).split(implementation.sep).filter(Boolean);
+}
+
 function hasParentPathSegment(value: string): boolean {
   return value.split(/[\\/]/u).includes("..");
 }

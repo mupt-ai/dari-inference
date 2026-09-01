@@ -308,11 +308,29 @@ function directSkillNames(
 }
 
 function availableSkillNames(request: InteractionRequest): Set<string> {
+  return parsedAvailableSkillNames(request, true);
+}
+
+/** Read only harness-owned catalogs when attributing model-emitted file reads. */
+export function claudeSystemSkillNames(
+  request: InteractionRequest,
+): Set<string> {
+  return parsedAvailableSkillNames(request, false);
+}
+
+function parsedAvailableSkillNames(
+  request: InteractionRequest,
+  includeUserMessages: boolean,
+): Set<string> {
   let latestNames = new Set<string>();
   for (const item of request.items) {
     if (
       item.type !== "message"
-      || (item.role !== "user" && item.role !== "system" && item.role !== "developer")
+      || (
+        item.role !== "system"
+        && item.role !== "developer"
+        && (!includeUserMessages || item.role !== "user")
+      )
     ) continue;
     for (const part of item.content) {
       if (part.type !== "text") continue;
@@ -321,7 +339,8 @@ function availableSkillNames(request: InteractionRequest): Set<string> {
         let foundSkill = false;
         for (const line of section.split("\n")) {
           if (line === "" && !foundSkill) continue;
-          if (!line.startsWith("- ")) break;
+          if (line === "") break;
+          if (!line.startsWith("- ")) continue;
           const name = availableSkillName(line);
           if (name === undefined) break;
           names.add(name);
@@ -349,12 +368,15 @@ function availableSkillsSections(
     sections.push(text.slice(sectionStart, sectionEnd));
     cursor = sectionEnd + SYSTEM_REMINDER_END.length;
   }
-  if (
-    sections.length === 0
-    && role !== "user"
-    && text.startsWith(BARE_SKILLS_HEADER)
-  ) {
-    sections.push(text.slice(BARE_SKILLS_HEADER.length));
+  if (role !== "user") {
+    let bareCursor = 0;
+    while (bareCursor < text.length) {
+      const start = text.indexOf(BARE_SKILLS_HEADER, bareCursor);
+      if (start < 0) break;
+      const sectionStart = start + BARE_SKILLS_HEADER.length;
+      sections.push(text.slice(sectionStart));
+      bareCursor = sectionStart;
+    }
   }
   return sections;
 }
@@ -501,10 +523,14 @@ function observation(
   return {
     eventType: "skill_use",
     toolCallId,
-    capabilityId: `${CAPABILITY_PREFIX}${name}`,
+    capabilityId: claudeSkillCapabilityId(name),
     observedName: name,
     evidenceSource,
   };
+}
+
+export function claudeSkillCapabilityId(name: string): string {
+  return `${CAPABILITY_PREFIX}${name}`;
 }
 
 function normalizedSkillName(value: unknown): string | undefined {

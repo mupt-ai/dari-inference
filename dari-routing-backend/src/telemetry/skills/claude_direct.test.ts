@@ -190,6 +190,82 @@ test("finds Claude's bare available-skill catalog in a system message", () => {
   expect(emitted[0]?.capability_id).toBe("claude:name:legacy-probe");
 });
 
+test("finds Claude's current bare catalog after its system agent preamble", () => {
+  const emitted = events({
+    request: anthropicMessagesToInteraction({
+      model: "dari/routing",
+      max_tokens: 100,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: claudeCommand("current-probe", "review") },
+            { type: "text", text: "Review the current change." },
+          ],
+        },
+        {
+          role: "system",
+          content: "Available agent types for the Agent tool:\n"
+            + "- Explore: Search files.\n\n"
+            + "The following skills are available for use with the Skill tool:\n\n"
+            + "- descriptionless-probe\n"
+            + "- current-probe: Current skill\n\n"
+            + "While bypass permissions mode is active:\n- Follow policy.",
+        },
+      ],
+    }),
+    output: output(ANTHROPIC),
+    identity: CLAUDE,
+  });
+
+  expect(emitted).toEqual([
+    skillEvent(
+      "current-probe",
+      "claude:name:current-probe",
+      "skill_command_expansion",
+      0,
+    ),
+  ]);
+});
+
+test("keeps parsing Claude's catalog after multiline skill descriptions", () => {
+  const emitted = events({
+    request: anthropicMessagesToInteraction({
+      model: "dari/routing",
+      max_tokens: 100,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: claudeCommand("later-probe", "review") },
+            { type: "text", text: "Review the current change." },
+          ],
+        },
+        {
+          role: "system",
+          content: "The following skills are available for use with the Skill tool:\n\n"
+            + "- earlier-probe: Earlier skill.\n"
+            + "TRIGGER — whenever the request needs the earlier skill.\n"
+            + "SKIP only when another workflow owns the request.\n"
+            + "- later-probe: Later skill.\n\n"
+            + "While bypass permissions mode is active:\n- Follow policy.",
+        },
+      ],
+    }),
+    output: output(ANTHROPIC),
+    identity: CLAUDE,
+  });
+
+  expect(emitted).toEqual([
+    skillEvent(
+      "later-probe",
+      "claude:name:later-probe",
+      "skill_command_expansion",
+      0,
+    ),
+  ]);
+});
+
 test("accepts descriptionless entries in Claude's current skill catalog", () => {
   const emitted = events({
     request: request("anthropic_messages", [message("user", [

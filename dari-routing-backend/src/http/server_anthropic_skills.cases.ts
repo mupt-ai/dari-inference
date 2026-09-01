@@ -87,6 +87,74 @@ test("Claude Code direct skills omit command arguments when none were supplied",
   }]);
 });
 
+test("Claude Code reports a cataloged SKILL.md Read as file-read evidence", async () => {
+  routeToClaude();
+  testState.completionResponseOverride = {
+    stopReason: "toolUse",
+    timestamp: 1_700_000_000_000,
+    responseId: "msg_skill_read",
+    usage: { input: 8, output: 3, totalTokens: 11 },
+    content: [{
+      type: "toolCall",
+      id: "toolu_skill_read_1",
+      name: "Read",
+      arguments: {
+        file_path: "/repo/.claude/skills/code-review/SKILL.md",
+      },
+    }],
+  };
+
+  const response = await postAnthropic({
+    model: "dari/routing",
+    max_tokens: 4096,
+    tools: [{
+      name: "Read",
+      description: "Read a file.",
+      input_schema: { type: "object" },
+    }],
+    messages: [
+      { role: "user", content: "Review this change." },
+      {
+        role: "system",
+        content: [{
+          type: "text",
+          text: "The following skills are available for use with the Skill tool:\n\n"
+            + "- code-review\n"
+            + "- frontend-design: Design frontend interfaces.",
+        }],
+      },
+    ],
+  }, {
+    ...CLAUDE_CODE_CLIENT_HEADERS,
+    "x-claude-code-session-id": "46464646-5757-4898-9090-010101010101",
+  });
+
+  expect(response.status).toBe(200);
+  await Bun.sleep(0);
+  expect(testState.ingestPayloads.at(-1)?.tool_skill_events).toEqual([
+    {
+      event_type: "skill_load",
+      tool_call_id: "toolu_skill_read_1",
+      exchange_context_hash: expect.any(String),
+      capability_id: "claude:name:code-review",
+      observed_name: "code-review",
+      skill_version: null,
+      evidence_source: "skill_file_read",
+      ordinal: 0,
+    },
+    {
+      event_type: "tool_call",
+      tool_call_id: "toolu_skill_read_1",
+      exchange_context_hash: expect.any(String),
+      capability_id: "Read",
+      observed_name: "Read",
+      skill_version: null,
+      evidence_source: "model_tool_call",
+      ordinal: 1,
+    },
+  ]);
+});
+
 test("Claude Code reports automatic skills only after successful harness activation", async () => {
   routeToClaude();
   const sessionId = "55555555-6666-4777-8888-999999999999";
