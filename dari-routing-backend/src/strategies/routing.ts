@@ -386,12 +386,16 @@ export function providerAuthForSelectedModel(args: {
   credentials: ResolvedRouter;
 }): ProviderAuth {
   const provider = executionProviderForModel(args.credentials, args.selectedModel);
+  const config = args.credentials.model_configs?.[args.selectedModel];
   const structured = args.credentials.provider_auth?.[provider];
   const key = args.credentials.provider_keys[provider]?.trim();
   if (structured !== undefined) {
     if (
       key
-      || provider !== "amazon-bedrock"
+      || (
+        provider !== "amazon-bedrock"
+        && config?.api !== "bedrock-converse-stream"
+      )
       || !isAwsSigV4ProviderAuth(structured)
     ) {
       throw new HttpError(

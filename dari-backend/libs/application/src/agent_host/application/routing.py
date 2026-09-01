@@ -1257,6 +1257,7 @@ class ModelRouterService:
             session,
             organization_id=router.organization_id,
             credentials=active_credentials,
+            custom_providers=set(custom_credentials),
         )
         model_thinking_levels = _normalize_model_thinking_levels(
             None,
@@ -2158,6 +2159,7 @@ class ModelRouterService:
                 credential_kind=stored.credential_kind,
                 credential_provider=stored.provider,
                 auth_scheme=stored.auth_scheme,
+                allow_custom_bedrock=True,
             )
             credentials[provider] = _resolved_organization_provider_credential(
                 stored,
@@ -2250,6 +2252,7 @@ class ModelRouterService:
         *,
         organization_id: str,
         credentials: dict[str, _StoredProviderCredential],
+        custom_providers: set[str],
     ) -> dict[str, _StoredProviderCredential]:
         resolved: dict[str, _StoredProviderCredential] = {}
         for provider, credential in credentials.items():
@@ -2298,6 +2301,7 @@ class ModelRouterService:
                 credential_kind=stored.credential_kind,
                 credential_provider=stored.provider,
                 auth_scheme=stored.auth_scheme,
+                allow_custom_bedrock=provider in custom_providers,
             )
             resolved[provider] = _resolved_organization_provider_credential(
                 stored,
@@ -3358,16 +3362,30 @@ def _validate_organization_credential_provider(
     credential_kind: str,
     credential_provider: str | None = None,
     auth_scheme: str | None = None,
+    allow_custom_bedrock: bool = False,
 ) -> None:
+    compatible_custom_bedrock_credential = (
+        allow_custom_bedrock
+        and credential_provider == "amazon-bedrock"
+        and auth_scheme == "aws_sigv4"
+    )
     if credential_kind != "secret":
         raise ValueError(
             f"Credential {credential_name} is not compatible with {provider_label(provider)}."
         )
-    if credential_provider is not None and credential_provider != provider:
+    if (
+        credential_provider is not None
+        and credential_provider != provider
+        and not compatible_custom_bedrock_credential
+    ):
         raise ValueError(
             f"Credential {credential_name} is not compatible with {provider_label(provider)}."
         )
-    if auth_scheme == "aws_sigv4" and provider != "amazon-bedrock":
+    if (
+        auth_scheme == "aws_sigv4"
+        and provider != "amazon-bedrock"
+        and not compatible_custom_bedrock_credential
+    ):
         raise ValueError(
             f"Credential {credential_name} is not compatible with {provider_label(provider)}."
         )
@@ -3382,12 +3400,32 @@ def _model_configs_for_credentials(
         for provider, credential in credentials.items()
         if credential.oauth_provider is not None
     }
-    if not oauth_providers:
+    aws_sigv4_providers = {
+        provider
+        for provider, credential in credentials.items()
+        if credential.aws_sigv4 is not None
+    }
+    if not oauth_providers and not aws_sigv4_providers:
         return model_configs
     return {
-        model_id: _model_config_for_oauth(config, oauth_providers)
+        model_id: _model_config_for_credential(
+            config,
+            oauth_providers=oauth_providers,
+            aws_sigv4_providers=aws_sigv4_providers,
+        )
         for model_id, config in model_configs.items()
     }
+
+
+def _model_config_for_credential(
+    config: RouterModelExecutionConfig,
+    *,
+    oauth_providers: dict[str, SubscriptionOAuthProvider],
+    aws_sigv4_providers: set[str],
+) -> RouterModelExecutionConfig:
+    if config.provider in aws_sigv4_providers:
+        return replace(config, api="bedrock-converse-stream")
+    return _model_config_for_oauth(config, oauth_providers)
 
 
 def _with_subscription_provider_aliases[T](

@@ -875,6 +875,96 @@ async def test_model_router_service_custom_models_are_org_scoped_and_resolvable(
 
 
 @pytest.mark.asyncio
+async def test_custom_bedrock_model_resolves_amazon_sigv4_credential() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services(
+        organization_credential_resolver=OrganizationCredentialResolver(
+            session_factory,
+            cipher=InsecureTestCredentialCipher(),
+            oauth_client=_UnexpectedOAuthRefresh(),
+        ),
+    )
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_prox_bedrock",
+                    email="router-prox-bedrock@example.test",
+                    display_name="Router Prox Bedrock",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            credential = await _add_credential(
+                session,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+                credential_id="cred_prox_bedrock",
+                name="PROVIDER_AMAZON_BEDROCK_8A9D83315FA9",
+                value=json.dumps(
+                    {
+                        "type": "aws_sigv4",
+                        "access_key_id": "AKIAEXAMPLE",
+                        "secret_access_key": "secret-example",
+                        "session_token": "session-example",
+                        "region": "us-east-1",
+                    }
+                ),
+                provider="amazon-bedrock",
+                auth_scheme="aws_sigv4",
+            )
+            await router_service.upsert_custom_model(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                model=RouterModelCatalogEntry(
+                    id="prox-bedrock/gpt-5.6-sol",
+                    provider="prox-bedrock",
+                    provider_label="Prox Bedrock",
+                    display_name="GPT-5.6 Sol",
+                    native_model_id="us.openai.gpt-5.6-sol",
+                    base_url="https://bedrock-runtime.us-east-1.amazonaws.com",
+                    credential_id=credential.id,
+                    context_window=1_050_000,
+                    cost=RouterModelCost(input=4, output=20),
+                ),
+            )
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Prox Bedrock Router",
+                enabled_models=["prox-bedrock/gpt-5.6-sol"],
+                provider_keys={},
+                provider_key_sources={"prox-bedrock": "user"},
+            )
+            resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router.id,
+                organization_id=organization_id,
+            )
+
+        assert resolved is not None
+        assert resolved.provider_keys == {}
+        assert resolved.provider_key_sources == {"prox-bedrock": "user"}
+        assert resolved.provider_auth == {
+            "prox-bedrock": {
+                "type": "aws_sigv4",
+                "access_key_id": "AKIAEXAMPLE",
+                "secret_access_key": "secret-example",
+                "session_token": "session-example",
+                "region": "us-east-1",
+            }
+        }
+        config = resolved.model_configs["prox-bedrock/gpt-5.6-sol"]
+        assert config.provider == "prox-bedrock"
+        assert config.api == "bedrock-converse-stream"
+        assert config.native_model_id == "us.openai.gpt-5.6-sol"
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_custom_model_edit_rebinds_provider_credentials() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, router_service = _services()

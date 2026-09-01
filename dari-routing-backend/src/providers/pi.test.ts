@@ -560,6 +560,33 @@ test("Bedrock nests OpenAI reasoning effort in additionalModelRequestFields", as
   }
 });
 
+test("custom Bedrock OpenAI models preserve reasoning effort from their native ID", async () => {
+  const model = {
+    id: "us.openai.gpt-5.6-sol",
+    provider: "prox-bedrock",
+    api: "bedrock-converse-stream",
+    baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
+    reasoning: true,
+    supportedThinkingLevels: ["off", "medium"],
+    defaultThinkingLevel: "medium",
+  };
+  const options = buildOptions(
+    chatCompletionsToInteraction(requestWithReasoning({ reasoning_effort: "medium" })),
+    "test-api-key",
+    "prox-bedrock/gpt-5.6-sol",
+    model,
+    piFixture,
+  );
+  const payload = await (options.onPayload as (payload: unknown) => unknown | Promise<unknown>)({
+    modelId: model.id,
+  });
+
+  expect(payload).toEqual({
+    modelId: model.id,
+    additionalModelRequestFields: { reasoning_effort: "medium" },
+  });
+});
+
 test("Bedrock tool choice rides options.toolChoice instead of a payload patch", () => {
   const tools = [
     {
