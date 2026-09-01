@@ -306,15 +306,15 @@ def test_amazon_bedrock_offerings_cover_openai_and_claude_models_byok_only() -> 
         # Managed (Dari-owned) Bedrock credentials are not provisioned; these
         # mappings serve BYOK Bedrock API keys only.
         assert entry.supports_managed_key is False
-        assert entry.native_model_id.startswith("global.")
+        assert entry.native_model_id.startswith("us.")
         assert entry.cost is not None
 
     sol = bedrock["openai/gpt-5.6-sol"]
-    assert sol.native_model_id == "global.openai.gpt-5.6-sol"
+    assert sol.native_model_id == "us.openai.gpt-5.6-sol"
     assert sol.context_window == 1_050_000
     assert sol.max_output_tokens == 128_000
 
     sonnet = bedrock["anthropic/claude-sonnet-5"]
-    assert sonnet.native_model_id == "global.anthropic.claude-sonnet-5"
+    assert sonnet.native_model_id == "us.anthropic.claude-sonnet-5"
     assert sonnet.context_window == 1_000_000
     assert sonnet.max_output_tokens == 128_000
