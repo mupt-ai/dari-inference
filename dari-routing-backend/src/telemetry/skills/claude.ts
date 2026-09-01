@@ -301,7 +301,7 @@ function directSkillNames(
       }
     }
 
-    const backgroundName = directBackgroundSkillName(message, index, availableSkills);
+    const backgroundName = directBackgroundSkillName(message, index);
     if (backgroundName !== undefined) names.push(backgroundName);
   }
   return names;
@@ -322,9 +322,7 @@ function availableSkillNames(request: InteractionRequest): Set<string> {
         for (const line of section.split("\n")) {
           if (line === "" && !foundSkill) continue;
           if (!line.startsWith("- ")) break;
-          const separator = line.indexOf(": ", 2);
-          if (separator < 0) break;
-          const name = normalizedSkillName(line.slice(2, separator));
+          const name = availableSkillName(line);
           if (name === undefined) break;
           names.add(name);
           foundSkill = true;
@@ -361,6 +359,14 @@ function availableSkillsSections(
   return sections;
 }
 
+function availableSkillName(line: string): string | undefined {
+  const entry = line.slice(2);
+  const description = entry.indexOf(": ");
+  return normalizedSkillName(
+    description < 0 ? entry : entry.slice(0, description),
+  );
+}
+
 function isLegacyCommandBody(text: string): boolean {
   const trimmed = text.trim();
   return trimmed.length > 0
@@ -372,7 +378,6 @@ function isLegacyCommandBody(text: string): boolean {
 function directBackgroundSkillName(
   message: InteractionMessage,
   index: number,
-  availableSkills: Set<string>,
 ): string | undefined {
   const current = message.content[index];
   const previous = message.content[index - 1];
@@ -411,7 +416,6 @@ function directBackgroundSkillName(
   if (
     name === undefined
     || stdoutName !== name
-    || !availableSkills.has(name)
     || typeof launch.agentId !== "string"
     || !/^[a-f0-9]{16,64}$/u.test(launch.agentId)
     || typeof launch.description !== "string"
