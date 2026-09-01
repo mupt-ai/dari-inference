@@ -384,6 +384,9 @@ export class RequestReporter {
       const cacheReadTokens = tokenCount(usage?.cacheRead) ?? 0;
       const cacheWriteTokens = tokenCount(usage?.cacheWrite) ?? 0;
       const outputTokens = tokenCount(usage?.output) ?? 0;
+      const selectedCostUsd = isRecord(usage?.cost)
+        ? finiteNumber(usage.cost.total)
+        : null;
       const benchmarkReplay = estimateBenchmarkReplay({
         enabledModels: a.credentials.enabled_models,
         modelPrices: a.credentials.model_prices ?? {},
@@ -392,7 +395,23 @@ export class RequestReporter {
         receivedAtMs: a.receivedAt.getTime(),
         promptTokens: inputTokens + cacheReadTokens + cacheWriteTokens,
         outputTokens,
+        ...(selectedModel === null ? {} : { selectedModel }),
+        ...(selectedCostUsd === null ? {} : { selectedCostUsd }),
       });
+      if (
+        selectedModel === benchmarkReplay.model &&
+        selectedCostUsd !== null &&
+        benchmarkReplay.rawCostUsd !== null &&
+        benchmarkReplay.rawCostUsd > selectedCostUsd
+      ) {
+        console.warn("benchmark replay exceeded observed benchmark-model cost", {
+          requestId: this.args.requestId,
+          model: selectedModel,
+          replayCostUsd: benchmarkReplay.rawCostUsd,
+          observedCostUsd: selectedCostUsd,
+          estimatorVersion: benchmarkReplay.estimatorVersion,
+        });
+      }
       const selectedChain = selectedModel ? a.chainByModel.get(selectedModel) : undefined;
       const selectedTarget = selectedModel
         ? a.targetsByModel.get(selectedModel)
@@ -559,6 +578,18 @@ export class RequestReporter {
             : null,
         benchmark_replay_cost_usd:
           usage === null ? null : costString(benchmarkReplay.costUsd),
+        benchmark_replay_raw_cost_usd:
+          usage === null ? null : costString(benchmarkReplay.rawCostUsd),
+        benchmark_model_id: benchmarkReplay.model,
+        benchmark_estimator_version: benchmarkReplay.estimatorVersion,
+        benchmark_input_rate_usd_per_mtok:
+          costString(benchmarkReplay.price?.input ?? null),
+        benchmark_cached_input_rate_usd_per_mtok:
+          costString(benchmarkReplay.price?.cached_input ?? null),
+        benchmark_cache_write_rate_usd_per_mtok:
+          costString(benchmarkReplay.price?.cache_write ?? null),
+        benchmark_output_rate_usd_per_mtok:
+          costString(benchmarkReplay.price?.output ?? null),
         tool_skill_events: toolSkillEvents({
           routerId: a.routerId,
           request: a.interaction,

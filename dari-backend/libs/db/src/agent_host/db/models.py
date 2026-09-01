@@ -1625,6 +1625,23 @@ class RoutingRequest(Base):
     benchmark_replay_cost_usd: Mapped[Any | None] = mapped_column(
         COST_DECIMAL, nullable=True
     )
+    benchmark_replay_raw_cost_usd: Mapped[Any | None] = mapped_column(
+        COST_DECIMAL, nullable=True
+    )
+    benchmark_model_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    benchmark_estimator_version: Mapped[str | None] = mapped_column(Text, nullable=True)
+    benchmark_input_rate_usd_per_mtok: Mapped[Any | None] = mapped_column(
+        COST_DECIMAL, nullable=True
+    )
+    benchmark_cached_input_rate_usd_per_mtok: Mapped[Any | None] = mapped_column(
+        COST_DECIMAL, nullable=True
+    )
+    benchmark_cache_write_rate_usd_per_mtok: Mapped[Any | None] = mapped_column(
+        COST_DECIMAL, nullable=True
+    )
+    benchmark_output_rate_usd_per_mtok: Mapped[Any | None] = mapped_column(
+        COST_DECIMAL, nullable=True
+    )
 
     selector_latency_ms: Mapped[int | None] = mapped_column(
         BigInteger,

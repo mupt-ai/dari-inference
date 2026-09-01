@@ -16,6 +16,21 @@ import type { ProviderIdentity } from "../interaction/types";
 import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 
 test("reports completed requests with a prefix entry and conversation id", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      model_prices: {
+        "openai/gpt-4.1-mini": { input: 1, cached_input: 0.1, output: 2 },
+      },
+      model_configs: {
+        "openai/gpt-4.1-mini": testModelConfig("openai/gpt-4.1-mini", {
+          input: 1,
+          cached_input: 0.1,
+          output: 2,
+        }),
+      },
+    },
+  });
   const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
   await Bun.sleep(0);
 
@@ -55,6 +70,14 @@ test("reports completed requests with a prefix entry and conversation id", async
   expect(prefixEntry.provider_block_depth).toBe(1);
   expect(prefixEntry.model).toBe("openai/gpt-4.1-mini");
   expect(ingest.selected_provider).toBe("openai");
+  expect(ingest.benchmark_model_id).toBe("openai/gpt-4.1-mini");
+  expect(ingest.benchmark_estimator_version).toBe("sticky-cache-v2");
+  expect(ingest.benchmark_replay_raw_cost_usd).toBe("0.000009");
+  expect(ingest.benchmark_replay_cost_usd).toBe("0.000009");
+  expect(ingest.benchmark_input_rate_usd_per_mtok).toBe("1");
+  expect(ingest.benchmark_cached_input_rate_usd_per_mtok).toBe("0.1");
+  expect(ingest.benchmark_cache_write_rate_usd_per_mtok).toBeNull();
+  expect(ingest.benchmark_output_rate_usd_per_mtok).toBe("2");
   const selector = ingest.selector as Record<string, unknown>;
   expect(typeof selector.prompt_json).toBe("string");
   const providerCall = ingest.provider_call as Record<string, unknown>;

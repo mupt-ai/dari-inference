@@ -913,6 +913,13 @@ class RoutingRequestIngestPayload(BaseModel):
     decision_details: dict[str, object] | None = None
     provider_call: RoutingProviderCallIngest | None = None
     benchmark_replay_cost_usd: Decimal | None = None
+    benchmark_replay_raw_cost_usd: Decimal | None = None
+    benchmark_model_id: str | None = Field(default=None, max_length=512)
+    benchmark_estimator_version: str | None = Field(default=None, max_length=64)
+    benchmark_input_rate_usd_per_mtok: Decimal | None = None
+    benchmark_cached_input_rate_usd_per_mtok: Decimal | None = None
+    benchmark_cache_write_rate_usd_per_mtok: Decimal | None = None
+    benchmark_output_rate_usd_per_mtok: Decimal | None = None
     tool_skill_events: list[RoutingToolSkillEventIngest] = Field(
         default_factory=list,
         max_length=1000,

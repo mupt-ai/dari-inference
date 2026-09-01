@@ -568,7 +568,7 @@ function RouterSignalCard({
             }
           />
           <RouterSignalMetric
-            label="Cost Savings"
+            label="Estimated Savings"
             value={
               activityState === "loaded" && estimatedSavingsRate !== null
                 ? formatPercent(estimatedSavingsRate)
@@ -577,7 +577,7 @@ function RouterSignalCard({
             detail={
               hasActivity
                 ? estimatedSavingsRate !== null
-                  ? "Vs most expensive model"
+                  ? "Vs most expensive enabled model"
                   : "Estimate unavailable"
                 : activityDetail(activityState)
             }

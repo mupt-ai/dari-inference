@@ -376,6 +376,70 @@ async def test_models_activity_savings_vs_most_expensive_model(
 
 
 @pytest.mark.asyncio
+async def test_benchmark_model_never_reports_positive_savings(
+    activity_env: ActivityEnv,
+) -> None:
+    await activity_env.router_service.update_router(
+        activity_env.session,
+        activity_env.organization_id,
+        activity_env.router_id,
+        user_id=activity_env.user_id,
+        name="Activity Router",
+        enabled_models=["openai/gpt-5.6-sol", "anthropic/claude-fable-5"],
+        provider_keys={"openai": "sk-openai", "anthropic": "sk-anthropic"},
+    )
+
+    start = datetime(2026, 7, 14, tzinfo=UTC)
+    activity_env.session.add_all(
+        [
+            make_request(
+                activity_env,
+                suffix="benchmark-positive-savings",
+                received_at=start,
+                model="anthropic/claude-fable-5",
+                provider="anthropic",
+                cost="0.45",
+                benchmark_replay_cost_usd="0.60",
+                benchmark_model_id="anthropic/claude-fable-5",
+            ),
+            make_request(
+                activity_env,
+                suffix="benchmark-negative-savings",
+                received_at=start + timedelta(seconds=1),
+                model="anthropic/claude-fable-5",
+                provider="anthropic",
+                cost="0.50",
+                benchmark_replay_cost_usd="0.40",
+                benchmark_model_id="anthropic/claude-fable-5",
+            ),
+        ]
+    )
+    await activity_env.session.commit()
+
+    activity = await activity_env.service.models(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityModelsFilters(
+            start=start,
+            end=start + timedelta(hours=1),
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
+            router_id=activity_env.router_id,
+        ),
+    )
+
+    assert activity.models[0].model == "anthropic/claude-fable-5"
+    # The replay's $0.15 apparent savings is discarded, while the separate
+    # $0.10 overspend remains visible.
+    assert Decimal(activity.models[0].savings_vs_most_expensive_usd or "0") == Decimal(
+        "-0.10"
+    )
+    assert Decimal(activity.summary.savings_vs_most_expensive_usd or "0") == Decimal(
+        "-0.10"
+    )
+
+
+@pytest.mark.asyncio
 async def test_models_activity_savings_unpriced_row_reports_none(
     activity_env: ActivityEnv,
 ) -> None:

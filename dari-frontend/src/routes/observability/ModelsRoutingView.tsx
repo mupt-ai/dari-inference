@@ -182,7 +182,7 @@ export function ModelsRoutingView({
                     ["tokens", "Tokens"],
                     ["spend", "Provider Spend"],
                     ["costPerStep", "Cost / Step"],
-                    ["savings", "Savings"],
+                    ["savings", "Estimated Savings"],
                     ["latency", "Latency P95"],
                     ["nonCompletion", "Non-Completion"],
                   ] as const

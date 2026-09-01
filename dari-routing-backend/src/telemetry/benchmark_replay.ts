@@ -7,8 +7,21 @@ import {
 
 const TOKENS_PER_MTOK = 1_000_000;
 
+export const BENCHMARK_REPLAY_ESTIMATOR_VERSION = "sticky-cache-v2";
+
+export type BenchmarkReplayPriceSnapshot = {
+  input: number;
+  output: number;
+  cached_input: number | null;
+  cache_write: number | null;
+};
+
 export type BenchmarkReplayEstimate = {
   costUsd: number | null;
+  rawCostUsd: number | null;
+  model: string | null;
+  price: BenchmarkReplayPriceSnapshot | null;
+  estimatorVersion: typeof BENCHMARK_REPLAY_ESTIMATOR_VERSION;
   depth: number;
 };
 
@@ -30,13 +43,24 @@ export function estimateBenchmarkReplay(args: {
   receivedAtMs: number;
   promptTokens: number;
   outputTokens: number;
+  selectedModel?: string;
+  selectedCostUsd?: number;
 }): BenchmarkReplayEstimate {
   const promptTokens = nonnegativeInteger(args.promptTokens);
   const outputTokens = nonnegativeInteger(args.outputTokens);
   const priorDepth = priorBenchmarkDepth(args.priorHit);
   const depth = Math.max(priorDepth, promptTokens);
   const benchmark = benchmarkPrice(args.enabledModels, args.modelPrices);
-  if (benchmark === null) return { costUsd: null, depth };
+  if (benchmark === null) {
+    return {
+      costUsd: null,
+      rawCostUsd: null,
+      model: null,
+      price: null,
+      estimatorVersion: BENCHMARK_REPLAY_ESTIMATOR_VERSION,
+      depth,
+    };
+  }
   const { model, price } = benchmark;
 
   const updatedAtMs = args.priorHit
@@ -56,12 +80,27 @@ export function estimateBenchmarkReplay(args: {
       ? cacheWriteRate
       : price.input;
 
+  const replayedCost =
+    (warmTokens * cachedRate +
+      freshTokens * freshRate +
+      outputTokens * price.output) /
+    TOKENS_PER_MTOK;
+  const selectedCost = validOptionalRate(args.selectedCostUsd);
+
   return {
     costUsd:
-      (warmTokens * cachedRate +
-        freshTokens * freshRate +
-        outputTokens * price.output) /
-      TOKENS_PER_MTOK,
+      args.selectedModel === model && selectedCost !== null
+        ? Math.min(replayedCost, selectedCost)
+        : replayedCost,
+    rawCostUsd: replayedCost,
+    model,
+    price: {
+      input: price.input,
+      output: price.output,
+      cached_input: validOptionalRate(price.cached_input),
+      cache_write: validOptionalRate(price.cache_write),
+    },
+    estimatorVersion: BENCHMARK_REPLAY_ESTIMATOR_VERSION,
     depth,
   };
 }

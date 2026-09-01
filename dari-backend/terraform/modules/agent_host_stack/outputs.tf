@@ -124,11 +124,6 @@ output "public_eval_sync_job_name" {
   value       = google_cloud_run_v2_job.public_eval_sync.name
 }
 
-output "benchmark_replay_backfill_job_name" {
-  description = "Cloud Run job name for the one-time benchmark replay cost backfill."
-  value       = google_cloud_run_v2_job.benchmark_replay_backfill.name
-}
-
 output "cloud_sql_connection_name" {
   description = "Cloud SQL connection name."
   value       = google_sql_database_instance.postgres.connection_name

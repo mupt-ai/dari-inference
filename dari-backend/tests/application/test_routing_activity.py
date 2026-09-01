@@ -281,7 +281,9 @@ async def test_router_activity_aggregates_health_costs_and_hourly_volume(
     assert primary.selector_error_requests == 1
     assert primary.aborted_requests == 1
     assert Decimal(primary.provider_spend_usd or "0") == Decimal("0.007")
-    assert Decimal(primary.savings_vs_most_expensive_usd or "0") == Decimal("0.010")
+    # The only enabled model is also the benchmark, so replay artifacts cannot
+    # create positive savings against itself.
+    assert Decimal(primary.savings_vs_most_expensive_usd or "0") == Decimal("0")
     assert [(point.bucket_start, point.messages_sent) for point in primary.series] == [
         (start, 2),
         (start + timedelta(hours=1), 3),

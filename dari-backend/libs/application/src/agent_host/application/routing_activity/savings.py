@@ -10,11 +10,16 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.db import RoutingRequest
+from agent_host.application.routing_model_catalog import (
+    RouterModelCost,
+    router_model_execution_configs,
+)
+from agent_host.db import ModelRouter, ModelRouterEnabledModel, RoutingRequest
 
 from .query import ActivityCriteria
 
@@ -34,21 +39,38 @@ async def load_savings_estimates(
     rows = (
         await session.execute(
             select(
+                RoutingRequest.router_id,
                 RoutingRequest.selected_model.label("model"),
                 RoutingRequest.selected_provider.label("provider"),
+                RoutingRequest.benchmark_model_id.label("benchmark_model"),
                 *_savings_aggregate_columns(),
             )
             .where(*_savings_criteria(criteria))
             .group_by(
+                RoutingRequest.router_id,
                 RoutingRequest.selected_model,
                 RoutingRequest.selected_provider,
+                RoutingRequest.benchmark_model_id,
             )
         )
     ).all()
 
-    savings_by_model: dict[tuple[str, str], str] = {}
+    benchmark_models = await _benchmark_models_by_router(
+        session,
+        tuple(
+            dict.fromkeys(
+                str(row.router_id)
+                for row in rows
+                if row.router_id is not None and row.benchmark_model is None
+            )
+        ),
+    )
+    savings_by_model: dict[tuple[str, str], Decimal] = {}
+    incomplete_models: set[tuple[str, str]] = set()
     complete = bool(rows)
+    total = Decimal("0")
     for row in rows:
+        key = (str(row.model), str(row.provider))
         savings = _complete_savings_estimate(
             priced_rows=row.priced_rows,
             estimated_rows=row.estimated_rows,
@@ -57,16 +79,30 @@ async def load_savings_estimates(
         )
         if savings is None:
             complete = False
+            incomplete_models.add(key)
             continue
-        savings_by_model[(str(row.model), str(row.provider))] = savings
+        value = _clamp_benchmark_model_savings(
+            Decimal(savings),
+            nonpositive_savings=Decimal(str(row.nonpositive_savings_total)),
+            selected_model=key[0],
+            benchmark_model=(
+                str(row.benchmark_model)
+                if row.benchmark_model is not None
+                else benchmark_models.get(str(row.router_id))
+                if row.router_id is not None
+                else None
+            ),
+        )
+        savings_by_model[key] = savings_by_model.get(key, Decimal("0")) + value
+        total += value
 
     return RoutingActivitySavings(
-        by_model=savings_by_model,
-        total=(
-            str(sum(map(Decimal, savings_by_model.values()), start=Decimal("0")))
-            if complete
-            else None
-        ),
+        by_model={
+            key: str(value)
+            for key, value in savings_by_model.items()
+            if key not in incomplete_models
+        },
+        total=str(total) if complete else None,
     )
 
 
@@ -80,29 +116,136 @@ async def load_router_savings_estimates(
         await session.execute(
             select(
                 RoutingRequest.router_id,
+                RoutingRequest.selected_model.label("model"),
+                RoutingRequest.benchmark_model_id.label("benchmark_model"),
                 *_savings_aggregate_columns(),
             )
             .where(*_savings_criteria(criteria), RoutingRequest.router_id.is_not(None))
-            .group_by(RoutingRequest.router_id)
+            .group_by(
+                RoutingRequest.router_id,
+                RoutingRequest.selected_model,
+                RoutingRequest.benchmark_model_id,
+            )
         )
     ).all()
-    return {
-        str(row.router_id): _complete_savings_estimate(
+    benchmark_models = await _benchmark_models_by_router(
+        session,
+        tuple(
+            dict.fromkeys(
+                str(row.router_id) for row in rows if row.benchmark_model is None
+            )
+        ),
+    )
+    totals: dict[str, Decimal] = {}
+    incomplete: set[str] = set()
+    for row in rows:
+        router_id = str(row.router_id)
+        savings = _complete_savings_estimate(
             priced_rows=row.priced_rows,
             estimated_rows=row.estimated_rows,
             benchmark_total=row.benchmark_total,
             provider_total=row.provider_total,
         )
-        for row in rows
-    }
+        if savings is None:
+            incomplete.add(router_id)
+            continue
+        value = _clamp_benchmark_model_savings(
+            Decimal(savings),
+            nonpositive_savings=Decimal(str(row.nonpositive_savings_total)),
+            selected_model=str(row.model),
+            benchmark_model=(
+                str(row.benchmark_model)
+                if row.benchmark_model is not None
+                else benchmark_models.get(router_id)
+            ),
+        )
+        totals[router_id] = totals.get(router_id, Decimal("0")) + value
+    return {
+        router_id: None if router_id in incomplete else str(total)
+        for router_id, total in totals.items()
+    } | {router_id: None for router_id in incomplete if router_id not in totals}
+
+
+async def _benchmark_models_by_router(
+    session: AsyncSession,
+    router_ids: tuple[str, ...],
+) -> dict[str, str]:
+    if not router_ids:
+        return {}
+    links = (
+        await session.execute(
+            select(
+                ModelRouterEnabledModel.router_id,
+                ModelRouter.organization_id,
+                ModelRouterEnabledModel.model_id,
+                ModelRouterEnabledModel.provider,
+                ModelRouterEnabledModel.fast_mode,
+            )
+            .join(ModelRouter, ModelRouter.id == ModelRouterEnabledModel.router_id)
+            .where(ModelRouterEnabledModel.router_id.in_(router_ids))
+        )
+    ).all()
+    rows_by_router: dict[str, list[Any]] = {}
+    for row in links:
+        rows_by_router.setdefault(str(row.router_id), []).append(row)
+
+    benchmarks: dict[str, tuple[str, RouterModelCost]] = {}
+    for router_id, rows in rows_by_router.items():
+        bindings = {str(row.model_id): str(row.provider) for row in rows}
+        configs = await router_model_execution_configs(
+            session,
+            tuple(bindings),
+            organization_id=str(rows[0].organization_id),
+            model_providers=bindings,
+        )
+        for row in rows:
+            model_id = str(row.model_id)
+            config = configs.get(model_id)
+            if config is None:
+                continue
+            cost = (
+                config.fast_mode_cost
+                if row.fast_mode and config.fast_mode_cost is not None
+                else config.cost
+            )
+            current = benchmarks.get(router_id)
+            if current is None or (cost.output, cost.input, model_id) > (
+                current[1].output,
+                current[1].input,
+                current[0],
+            ):
+                benchmarks[router_id] = (model_id, cost)
+    return {router_id: benchmark[0] for router_id, benchmark in benchmarks.items()}
+
+
+def _clamp_benchmark_model_savings(
+    savings: Decimal,
+    *,
+    nonpositive_savings: Decimal,
+    selected_model: str,
+    benchmark_model: str | None,
+) -> Decimal:
+    if selected_model == benchmark_model:
+        return nonpositive_savings
+    return savings
 
 
 def _savings_aggregate_columns():
+    per_request_savings = (
+        RoutingRequest.benchmark_replay_cost_usd
+        - RoutingRequest.provider_total_cost_usd
+    )
     return (
         func.count(RoutingRequest.id).label("priced_rows"),
         func.count(RoutingRequest.benchmark_replay_cost_usd).label("estimated_rows"),
         func.sum(RoutingRequest.benchmark_replay_cost_usd).label("benchmark_total"),
         func.sum(RoutingRequest.provider_total_cost_usd).label("provider_total"),
+        func.sum(
+            case(
+                (per_request_savings < 0, per_request_savings),
+                else_=0,
+            )
+        ).label("nonpositive_savings_total"),
     )
 
 

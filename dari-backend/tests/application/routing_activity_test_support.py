@@ -178,6 +178,7 @@ def make_request(
     selector_input_tokens: int | None = None,
     selector_total_cost_usd: str | None = None,
     benchmark_replay_cost_usd: str | None = None,
+    benchmark_model_id: str | None = None,
     conversation_id: str | None = None,
     has_conversation: bool = True,
     provider_latency_ms: int | None = None,
@@ -227,6 +228,7 @@ def make_request(
             if benchmark_replay_cost_usd is not None
             else None
         ),
+        benchmark_model_id=benchmark_model_id,
         received_at=received_at,
         completed_at=received_at + timedelta(seconds=1),
     )

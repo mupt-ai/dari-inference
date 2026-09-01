@@ -231,10 +231,22 @@ async def _apply_router_backfill(
     matched = int(await session.scalar(select(func.count()).select_from(targets)) or 0)
     if matched == 0:
         return 0
-    cost = (
+    raw_cost = (
         select(targets.c.benchmark_replay_cost_usd)
         .where(targets.c.request_id == RoutingRequest.id)
         .scalar_subquery()
+    )
+    stored_cost = case(
+        (
+            and_(
+                RoutingRequest.selected_model == benchmark.model_id,
+                RoutingRequest.provider_pricing_known.is_(True),
+                RoutingRequest.provider_total_cost_usd.is_not(None),
+                raw_cost > RoutingRequest.provider_total_cost_usd,
+            ),
+            RoutingRequest.provider_total_cost_usd,
+        ),
+        else_=raw_cost,
     )
     result = await session.execute(
         update(RoutingRequest)
@@ -242,7 +254,16 @@ async def _apply_router_backfill(
             RoutingRequest.id.in_(select(targets.c.request_id)),
             RoutingRequest.benchmark_replay_cost_usd.is_(None),
         )
-        .values(benchmark_replay_cost_usd=cost)
+        .values(
+            benchmark_replay_cost_usd=stored_cost,
+            benchmark_replay_raw_cost_usd=raw_cost,
+            benchmark_model_id=benchmark.model_id,
+            benchmark_estimator_version="historical-sql-v1",
+            benchmark_input_rate_usd_per_mtok=benchmark.cost.input,
+            benchmark_cached_input_rate_usd_per_mtok=benchmark.cost.cached_input,
+            benchmark_cache_write_rate_usd_per_mtok=benchmark.cost.cache_write,
+            benchmark_output_rate_usd_per_mtok=benchmark.cost.output,
+        )
         .execution_options(synchronize_session=False)
     )
     await session.commit()

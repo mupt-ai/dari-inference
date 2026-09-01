@@ -111,6 +111,20 @@ async def test_run_backfill_updates_historical_rows(log_env):
         .all()
     )
     assert all(row.benchmark_replay_cost_usd is not None for row in rows)
+    assert all(row.benchmark_replay_raw_cost_usd is not None for row in rows)
+    assert all(
+        row.benchmark_replay_cost_usd
+        == (
+            min(row.benchmark_replay_raw_cost_usd, row.provider_total_cost_usd)
+            if row.selected_model == row.benchmark_model_id
+            else row.benchmark_replay_raw_cost_usd
+        )
+        for row in rows
+    )
+    assert all(row.benchmark_model_id is not None for row in rows)
+    assert all(row.benchmark_estimator_version == "historical-sql-v1" for row in rows)
+    assert all(row.benchmark_input_rate_usd_per_mtok is not None for row in rows)
+    assert all(row.benchmark_output_rate_usd_per_mtok is not None for row in rows)
 
 
 async def test_run_backfill_dry_run_does_not_write(log_env, capsys):

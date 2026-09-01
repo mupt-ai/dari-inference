@@ -181,6 +181,17 @@ def build_request_row(
         received_at=payload.received_at,
         completed_at=payload.completed_at,
         benchmark_replay_cost_usd=payload.benchmark_replay_cost_usd,
+        benchmark_replay_raw_cost_usd=payload.benchmark_replay_raw_cost_usd,
+        benchmark_model_id=payload.benchmark_model_id,
+        benchmark_estimator_version=payload.benchmark_estimator_version,
+        benchmark_input_rate_usd_per_mtok=(payload.benchmark_input_rate_usd_per_mtok),
+        benchmark_cached_input_rate_usd_per_mtok=(
+            payload.benchmark_cached_input_rate_usd_per_mtok
+        ),
+        benchmark_cache_write_rate_usd_per_mtok=(
+            payload.benchmark_cache_write_rate_usd_per_mtok
+        ),
+        benchmark_output_rate_usd_per_mtok=(payload.benchmark_output_rate_usd_per_mtok),
         metadata_json={
             "organization_id": payload.organization_id,
             "router_id": payload.router_id,

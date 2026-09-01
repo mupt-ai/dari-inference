@@ -79,6 +79,13 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
     assert row.provider_total_cost_usd == Decimal("0.003105")
     assert row.provider_pricing_known is True
     assert row.benchmark_replay_cost_usd == Decimal("0.003105")
+    assert row.benchmark_replay_raw_cost_usd == Decimal("0.004")
+    assert row.benchmark_model_id == "anthropic/claude-fable-5"
+    assert row.benchmark_estimator_version == "sticky-cache-v2"
+    assert row.benchmark_input_rate_usd_per_mtok == Decimal("10")
+    assert row.benchmark_cached_input_rate_usd_per_mtok == Decimal("1")
+    assert row.benchmark_cache_write_rate_usd_per_mtok == Decimal("12.5")
+    assert row.benchmark_output_rate_usd_per_mtok == Decimal("50")
 
     blob_keys = {
         "client_request": row.request_blob_key,

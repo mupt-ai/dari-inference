@@ -2,7 +2,10 @@ import { expect, test } from "bun:test";
 
 import type { PrefixHit, RouterModelPrice } from "@mupt-ai/dari-router/policy-engine";
 
-import { estimateBenchmarkReplay } from "./benchmark_replay";
+import {
+  BENCHMARK_REPLAY_ESTIMATOR_VERSION,
+  estimateBenchmarkReplay,
+} from "./benchmark_replay";
 
 const RECEIVED_AT_MS = Date.parse("2026-07-14T12:00:00Z");
 const PRICES: Record<string, RouterModelPrice> = {
@@ -73,6 +76,15 @@ test("prices a cold turn at the benchmark cache-write and output rates", () => {
   });
 
   expect(estimate.costUsd).toBeCloseTo(0.525, 10);
+  expect(estimate.rawCostUsd).toBeCloseTo(0.525, 10);
+  expect(estimate.model).toBe("anthropic/claude-sonnet-4-6");
+  expect(estimate.price).toEqual({
+    input: 3,
+    output: 15,
+    cached_input: 0.3,
+    cache_write: 3.75,
+  });
+  expect(estimate.estimatorVersion).toBe(BENCHMARK_REPLAY_ESTIMATOR_VERSION);
   expect(estimate.depth).toBe(100_000);
 });
 
@@ -140,6 +152,55 @@ test("bootstraps depth from prefix entries written before the new field", () => 
   expect(estimate.depth).toBe(100_000);
 });
 
+test("does not estimate savings when the benchmark model actually cost less", () => {
+  const estimate = estimateBenchmarkReplay({
+    enabledModels: Object.keys(PRICES),
+    modelPrices: PRICES,
+    executionProvider,
+    receivedAtMs: RECEIVED_AT_MS,
+    promptTokens: 100_000,
+    outputTokens: 10_000,
+    selectedModel: "anthropic/claude-sonnet-4-6",
+    selectedCostUsd: 0.45,
+  });
+
+  expect(estimate.costUsd).toBe(0.45);
+  expect(estimate.depth).toBe(100_000);
+});
+
+test("preserves benchmark-model overspend against a sticky replay", () => {
+  const estimate = estimateBenchmarkReplay({
+    enabledModels: Object.keys(PRICES),
+    modelPrices: PRICES,
+    executionProvider,
+    priorHit: priorHit({ depth: 100_000, promptTokens: 100_000, ageMs: 60_000 }),
+    receivedAtMs: RECEIVED_AT_MS,
+    promptTokens: 110_000,
+    outputTokens: 10_000,
+    selectedModel: "anthropic/claude-sonnet-4-6",
+    selectedCostUsd: 0.45,
+  });
+
+  expect(estimate.costUsd).toBeCloseTo(0.2175, 10);
+  expect(estimate.depth).toBe(110_000);
+});
+
+test("does not clamp another selected model's savings", () => {
+  const estimate = estimateBenchmarkReplay({
+    enabledModels: Object.keys(PRICES),
+    modelPrices: PRICES,
+    executionProvider,
+    receivedAtMs: RECEIVED_AT_MS,
+    promptTokens: 100_000,
+    outputTokens: 10_000,
+    selectedModel: "openai/gpt-4.1-mini",
+    selectedCostUsd: 0.056,
+  });
+
+  expect(estimate.costUsd).toBeCloseTo(0.525, 10);
+  expect(estimate.depth).toBe(100_000);
+});
+
 test("advances depth but omits cost when no enabled model has pricing", () => {
   const estimate = estimateBenchmarkReplay({
     enabledModels: ["missing/model"],
@@ -151,7 +212,14 @@ test("advances depth but omits cost when no enabled model has pricing", () => {
     outputTokens: 10,
   });
 
-  expect(estimate).toEqual({ costUsd: null, depth: 150 });
+  expect(estimate).toEqual({
+    costUsd: null,
+    rawCostUsd: null,
+    model: null,
+    price: null,
+    estimatorVersion: BENCHMARK_REPLAY_ESTIMATOR_VERSION,
+    depth: 150,
+  });
 });
 
 test("prices fresh tokens below the provider minimum at the input rate", () => {
