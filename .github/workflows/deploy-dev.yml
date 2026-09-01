@@ -39,4 +39,6 @@ jobs:
       tf_working_dir: dari-backend/terraform/environments/dev
       skip_if_backend_missing: true
       always_run_migrations: true
-      cancel_in_progress: true
+      # Cancelling Terraform mid-apply can leave partial infrastructure changes
+      # and a stale remote-state lock. Queue dev deploys instead.
+      cancel_in_progress: false
