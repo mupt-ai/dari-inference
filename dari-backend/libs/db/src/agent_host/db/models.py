@@ -1365,8 +1365,6 @@ class RoutingPrefixEntry(Base):
     next_model: Mapped[str | None] = mapped_column(Text, nullable=True)
     next_reasoning_effort: Mapped[str | None] = mapped_column(Text, nullable=True)
     message_depth: Mapped[int] = mapped_column(Integer, nullable=False)
-    # Legacy physical name retained until the final lease-depth schema cleanup.
-    block_depth: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Exact serving-provider-visible block depth used for provider-cache
     # lookback. NULL on entries written before provider-aware accounting.
     provider_block_depth: Mapped[int | None] = mapped_column(Integer, nullable=True)
