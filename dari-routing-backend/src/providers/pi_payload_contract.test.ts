@@ -86,6 +86,12 @@ const cases: PayloadCase[] = [
     absent: ["reasoning"],
   },
   ...adaptiveAnthropicCases(
+    "anthropic/claude-fable-5-1",
+    ["low", "medium", "high", "xhigh", "max"],
+    "high",
+    128_000,
+  ),
+  ...adaptiveAnthropicCases(
     "anthropic/claude-fable-5",
     ["low", "medium", "high", "xhigh", "max"],
     "high",
@@ -216,6 +222,12 @@ const defaultExpectations: Record<
     expected: { reasoning: { effort: "medium", summary: "auto" } },
   },
   "openai/gpt-4.1-mini": { expected: {}, absent: ["reasoning"] },
+  "anthropic/claude-fable-5-1": {
+    expected: {
+      thinking: { type: "adaptive", display: "summarized" },
+      output_config: { effort: "high" },
+    },
+  },
   "anthropic/claude-fable-5": {
     expected: {
       thinking: { type: "adaptive", display: "summarized" },

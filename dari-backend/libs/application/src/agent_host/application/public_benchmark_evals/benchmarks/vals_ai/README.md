@@ -81,6 +81,9 @@ Caveats:
 - Vals' direct Claude Opus 5 rows currently omit both `reasoning_effort` and
   `compute_effort`. The source-reported alias is ready, but those rows remain
   intentionally skipped until Vals publishes an exact effort.
+- Claude Fable 5.1 maps through its exact Vals model ID. Current direct rows
+  report `compute_effort: max`, except Terminal-Bench 2.1, which reports
+  `compute_effort: high`; the extractor preserves that per-benchmark difference.
 - Terminal-Bench 2.1's Fable 5 row is mapped to `max`, matching the same exact
   Vals model ID on every other current Vals benchmark.
 - Vals' direct `zai/glm-5.3` rows report `reasoning_effort: max` and map

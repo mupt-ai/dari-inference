@@ -1583,6 +1583,55 @@ def test_artificial_analysis_extracts_exact_glm_5_3_scores(
 
 
 @pytest.mark.parametrize(
+    ("eval_id", "score", "thinking_level"),
+    (
+        (VALS_GPQA_EVAL_ID, 93.434, "max"),
+        (VALS_LIVE_CODE_BENCH_EVAL_ID, 90.515, "max"),
+        (VALS_MMLU_PRO_EVAL_ID, 92.375, "max"),
+        (VALS_MEDCODE_EVAL_ID, 53.509, "max"),
+        (VALS_MEDSCRIBE_EVAL_ID, 91.294, "max"),
+        (VALS_TAX_EVAL_V2_EVAL_ID, 75.961, "max"),
+        (VALS_LEGAL_BENCH_EVAL_ID, 88.511, "max"),
+        (VALS_MMMU_PRO_EVAL_ID, 90.636, "max"),
+        (VALS_MORTGAGE_TAX_EVAL_ID, 70.786, "max"),
+        (VALS_VIBE_CODE_BENCH_EVAL_ID, 90.263, "max"),
+        (VALS_TERMINAL_BENCH_2_1_EVAL_ID, 85.019, "high"),
+        (VALS_FINANCE_AGENT_V2_EVAL_ID, 58.877, "max"),
+    ),
+)
+def test_vals_ai_extracts_exact_fable_5_1_scores(
+    eval_id: str, score: float, thinking_level: str
+) -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="vals_ai",
+        eval_id=eval_id,
+    )
+    extraction = extract_vals_ai_results(
+        _vals_source_text(
+            {
+                "anthropic/claude-fable-5-1": {
+                    "accuracy": score,
+                    "compute_effort": thinking_level,
+                }
+            },
+            updated="2026-09-01",
+        ),
+        aliases,
+    )
+    fable_results = [
+        result
+        for result in extraction.results
+        if result.model_id == "anthropic/claude-fable-5-1"
+    ]
+
+    assert len(fable_results) == 1
+    assert fable_results[0].score == score
+    assert fable_results[0].thinking_level == thinking_level
+    assert fable_results[0].row_name == "anthropic/claude-fable-5-1"
+
+
+@pytest.mark.parametrize(
     ("eval_id", "score", "updated"),
     (
         (VALS_GPQA_EVAL_ID, 88.132, "2026-08-26"),

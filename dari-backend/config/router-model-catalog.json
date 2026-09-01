@@ -66,8 +66,21 @@
       }
     },
     {
+      "id": "anthropic/claude-fable-5-1",
+      "display_name": "Claude Fable 5.1",
+      "default_provider": "anthropic",
+      "average_output_tokens": {
+        "low": 465,
+        "medium": 465,
+        "high": 465,
+        "xhigh": 465,
+        "max": 465
+      }
+    },
+    {
       "id": "anthropic/claude-fable-5",
       "display_name": "Claude Fable 5",
+      "deprecated": true,
       "default_provider": "anthropic",
       "average_output_tokens": {
         "low": 465,

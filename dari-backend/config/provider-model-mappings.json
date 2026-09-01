@@ -401,6 +401,53 @@
       }
     },
     {
+      "model_id": "anthropic/claude-fable-5-1",
+      "provider": "anthropic",
+      "native_model_id": "claude-fable-5-1",
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "supports_managed_key": true,
+      "cost": {
+        "input": 10,
+        "output": 50,
+        "cached_input": 0.25,
+        "cache_write": 12.5
+      }
+    },
+    {
+      "model_id": "anthropic/claude-fable-5-1",
+      "provider": "amazon-bedrock",
+      "provider_label": "Amazon Bedrock",
+      "native_model_id": "us.anthropic.claude-fable-5-1",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com",
+      "api": "bedrock-converse-stream",
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "supports_managed_key": false,
+      "cost": {
+        "input": 10,
+        "output": 50,
+        "cached_input": 0.25,
+        "cache_write": 12.5
+      }
+    },
+    {
       "model_id": "anthropic/claude-fable-5",
       "provider": "anthropic",
       "native_model_id": "claude-fable-5",

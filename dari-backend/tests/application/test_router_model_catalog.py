@@ -22,6 +22,7 @@ def test_default_router_model_catalog_has_context_windows() -> None:
         "openai/gpt-5.6-terra": 1_050_000,
         "openai/gpt-5.6-luna": 1_050_000,
         "anthropic/claude-sonnet-5": 1_000_000,
+        "anthropic/claude-fable-5-1": 1_000_000,
         "anthropic/claude-opus-5": 1_000_000,
         "anthropic/claude-haiku-4-5": 200_000,
         "deepseek-ai/DeepSeek-V4-Pro-0813": 1_048_576,
@@ -32,6 +33,40 @@ def test_default_router_model_catalog_has_context_windows() -> None:
         "moonshotai/Kimi-K3": 1_048_576,
         "xai/grok-4.6": 500_000,
     }.items() <= {entry.id: entry.context_window for entry in entries}.items()
+
+    fable = next(
+        entry for entry in entries if entry.id == "anthropic/claude-fable-5-1"
+    )
+    assert fable.provider == "anthropic"
+    assert fable.native_model_id == "claude-fable-5-1"
+    assert fable.context_window == 1_000_000
+    assert fable.max_output_tokens == 128_000
+    assert fable.supported_thinking_levels == (
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    )
+    assert fable.default_thinking_level == "high"
+    assert fable.average_output_tokens == {
+        "low": 465,
+        "medium": 465,
+        "high": 465,
+        "xhigh": 465,
+        "max": 465,
+    }
+    assert fable.supports_managed_key is True
+    assert fable.cost is not None
+    assert fable.cost.input == 10.0
+    assert fable.cost.output == 50.0
+    assert fable.cost.cached_input == 0.25
+    assert fable.cost.cache_write == 12.5
+
+    legacy_fable = next(
+        entry for entry in entries if entry.id == "anthropic/claude-fable-5"
+    )
+    assert legacy_fable.deprecated is True
 
     kimi_k3 = next(entry for entry in entries if entry.id == "moonshotai/Kimi-K3")
     assert kimi_k3.native_model_id == "accounts/fireworks/models/kimi-k3"
@@ -297,6 +332,7 @@ def test_amazon_bedrock_offerings_cover_openai_and_claude_models_byok_only() -> 
         "openai/gpt-5.6-luna",
         "anthropic/claude-opus-5",
         "anthropic/claude-sonnet-5",
+        "anthropic/claude-fable-5-1",
         "anthropic/claude-fable-5",
         "anthropic/claude-haiku-4-5",
     }
@@ -318,3 +354,8 @@ def test_amazon_bedrock_offerings_cover_openai_and_claude_models_byok_only() -> 
     assert sonnet.native_model_id == "us.anthropic.claude-sonnet-5"
     assert sonnet.context_window == 1_000_000
     assert sonnet.max_output_tokens == 128_000
+
+    fable = bedrock["anthropic/claude-fable-5-1"]
+    assert fable.native_model_id == "us.anthropic.claude-fable-5-1"
+    assert fable.context_window == 1_000_000
+    assert fable.max_output_tokens == 128_000

@@ -104,6 +104,16 @@ export const modelFixtures: Record<string, Record<string, unknown>> = {
     supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh", "max"],
     defaultThinkingLevel: "high",
   },
+  "anthropic/claude-fable-5-1": {
+    id: "claude-fable-5-1",
+    provider: "anthropic",
+    api: "anthropic-messages",
+    baseUrl: "https://api.anthropic.com",
+    reasoning: true,
+    thinkingLevelMap: { xhigh: "xhigh", max: "max" },
+    supportedThinkingLevels: ["low", "medium", "high", "xhigh", "max"],
+    defaultThinkingLevel: "high",
+  },
   "anthropic/claude-fable-5": {
     id: "claude-fable-5",
     provider: "anthropic",

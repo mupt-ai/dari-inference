@@ -73,6 +73,7 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
         "openai/gpt-5.6-sol",
         "openai/gpt-5.6-terra",
         "openai/gpt-5.6-luna",
+        "anthropic/claude-fable-5-1",
         "anthropic/claude-fable-5",
         "anthropic/claude-sonnet-5",
         "anthropic/claude-opus-5",
@@ -91,8 +92,11 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
     assert all(model["context_window"] is not None for model in catalog_models.values())
     assert catalog_models["openai/gpt-5.6-sol"]["default_thinking_level"] == "medium"
     assert (
-        catalog_models["anthropic/claude-fable-5"]["default_thinking_level"] == "high"
+        catalog_models["anthropic/claude-fable-5-1"]["default_thinking_level"]
+        == "high"
     )
+    assert catalog_models["anthropic/claude-fable-5-1"]["cost"]["cached_input"] == 0.25
+    assert catalog_models["anthropic/claude-fable-5"]["deprecated"] is True
     assert catalog_models["zai-org/GLM-5.2"]["default_thinking_level"] == "max"
     assert catalog_models["zai-org/GLM-5.2"]["default_provider"] == "fireworks"
     assert catalog_models["zai-org/GLM-5.3"]["default_provider"] == "fireworks"
