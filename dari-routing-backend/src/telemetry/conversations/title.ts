@@ -110,7 +110,9 @@ export function conversationTitleTaskForRequest(args: {
   if (
     args.zdr ||
     !TITLE_SOURCE_PROTOCOLS.has(args.interaction.sourceProtocol) ||
-    args.interaction.requestPurpose === "conversation_title"
+    args.interaction.requestPurpose === "conversation_title" ||
+    args.interaction.requestPurpose === "memory_extraction" ||
+    args.interaction.requestPurpose === "security_check"
   ) {
     return null;
   }

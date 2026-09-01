@@ -59,6 +59,37 @@ test("scoped conversation ids are deterministic, opaque, and tenant-bound", () =
   expect(otherRouter).not.toBe(first);
 });
 
+test("request-scoped conversation ids are unique without changing the base identity", () => {
+  const identity = { kind: "claude_code_session", value: THREAD_ID } as const;
+  const base = scopedHarnessConversationId({
+    identity,
+    sourceProtocol: "anthropic_messages",
+    scope: SCOPE,
+  });
+  const first = scopedHarnessConversationId({
+    identity,
+    sourceProtocol: "anthropic_messages",
+    scope: SCOPE,
+    requestInstanceId: "request-1",
+  });
+  const repeated = scopedHarnessConversationId({
+    identity,
+    sourceProtocol: "anthropic_messages",
+    scope: SCOPE,
+    requestInstanceId: "request-1",
+  });
+  const second = scopedHarnessConversationId({
+    identity,
+    sourceProtocol: "anthropic_messages",
+    scope: SCOPE,
+    requestInstanceId: "request-2",
+  });
+
+  expect(first).toBe(repeated);
+  expect(first).not.toBe(base);
+  expect(second).not.toBe(first);
+});
+
 test("Claude Code subagents are separate from their parent and each other", () => {
   const main = scopedHarnessConversationId({
     identity: { kind: "claude_code_session", value: THREAD_ID },

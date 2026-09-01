@@ -57,6 +57,47 @@ test("Codex thread identity groups HTTP turns without changing cache affinity", 
   ]);
 });
 
+test("Codex phase-1 memory extractions use isolated lease identities", async () => {
+  const memoryMetadata = JSON.stringify({
+    request_kind: "memory",
+    thread_source: "memory_consolidation",
+  });
+  const request = {
+    model: "dari/routing",
+    input: "Extract memory from an older rollout",
+    client_metadata: {
+      "x-codex-turn-metadata": memoryMetadata,
+      thread_id: CODEX_HEADERS["thread-id"],
+    },
+  };
+  const headers = {
+    "thread-id": CODEX_HEADERS["thread-id"],
+    "x-codex-turn-metadata": memoryMetadata,
+  };
+
+  const [first, second] = await Promise.all([
+    postResponses(request, headers),
+    postResponses(request, headers),
+  ]);
+  const firstBody = await first.json();
+  const secondBody = await second.json();
+  await drainBackgroundTelemetry();
+
+  expect(first.status).toBe(200);
+  expect(second.status).toBe(200);
+  expect(firstBody.dari_routing.conversation_id).toMatch(
+    /^hconv_[0-9a-f]{58}$/,
+  );
+  expect(secondBody.dari_routing.conversation_id).not.toBe(
+    firstBody.dari_routing.conversation_id,
+  );
+  expect(testState.ingestPayloads.map((payload) => payload.request_kind)).toEqual([
+    "other",
+    "other",
+  ]);
+  expect(testState.titleEligibilityRequests).toEqual([]);
+});
+
 test("Codex title context uses the final user item from each client turn", async () => {
   const response = await postResponses({
     model: "dari/routing",

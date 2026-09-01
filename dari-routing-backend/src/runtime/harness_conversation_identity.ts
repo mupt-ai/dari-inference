@@ -36,6 +36,7 @@ export function scopedHarnessConversationId(args: {
   identity: HarnessConversationIdentity;
   sourceProtocol: SourceProtocol;
   scope: HarnessConversationScope;
+  requestInstanceId?: string;
 }): string {
   const subject = args.scope.apiKeyId !== null
     ? ["api_key", args.scope.apiKeyId]
@@ -46,6 +47,9 @@ export function scopedHarnessConversationId(args: {
     && args.identity.agentId !== undefined
     ? [args.identity.kind, args.identity.value, args.identity.agentId]
     : [args.identity.kind, args.identity.value];
+  const requestInstance = args.requestInstanceId === undefined
+    ? []
+    : ["request", args.requestInstanceId];
   const digest = createHash("sha256")
     .update(JSON.stringify([
       args.scope.organizationId,
@@ -53,6 +57,7 @@ export function scopedHarnessConversationId(args: {
       subject,
       args.sourceProtocol,
       ...identity,
+      ...requestInstance,
     ]))
     .digest("hex");
   return `${PREFIX}${digest.slice(0, DIGEST_CHARS)}`;
