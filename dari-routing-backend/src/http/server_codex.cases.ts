@@ -377,7 +377,7 @@ test("codex responses authenticate before decoding request bodies", async () => 
 test("codex responses reject oversized encoded JSON bodies", async () => {
   const response = await postResponses(
     { model: "dari/routing", input: "hello" },
-    { "Content-Length": String(33 * 1024 * 1024) },
+    { "Content-Length": String(65 * 1024 * 1024) },
   );
 
   expect(response.status).toBe(413);

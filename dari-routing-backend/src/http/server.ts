@@ -16,6 +16,7 @@ import type { SelectorBackends } from "../strategies/routing";
 import { selectorBackendsFromEnvironment } from "../strategies/selector_backends";
 import { drainBackgroundTelemetry } from "../telemetry/background";
 import { errorResponse, HttpError } from "./errors";
+import { startHttp2Server } from "./http2_server";
 
 const port = Number(process.env.PORT ?? "8080");
 
@@ -116,12 +117,17 @@ export function startServer(
     process.env,
   ),
 ) {
+  const handler = createRequestHandler(selectorBackends);
+  if (process.env.DARI_ROUTING_HTTP2 === "1") {
+    return startHttp2Server(listenPort, handler);
+  }
+
   // The selector runs before the first response byte, and routed models can
   // remain silent while reasoning. Disable Bun's default 10s idle timeout;
   // clients and infrastructure still bound total request lifetime.
   return Bun.serve({
     port: listenPort,
-    fetch: createRequestHandler(selectorBackends),
+    fetch: handler,
     idleTimeout: 0,
   });
 }
@@ -134,7 +140,9 @@ if (import.meta.main) {
   console.log(`dari-routing-backend listening on ${port}`);
 }
 
-function installShutdownHandlers(server: ReturnType<typeof Bun.serve>): void {
+function installShutdownHandlers(
+  server: { stop(force?: boolean): Promise<void> },
+): void {
   let shuttingDown = false;
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
     if (shuttingDown) return;

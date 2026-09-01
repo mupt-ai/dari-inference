@@ -37,7 +37,7 @@ test("rejects unsupported and excessive encoding layers before consuming the bod
 });
 
 test("rejects a compressed body while it expands past the decoded limit", async () => {
-  const oversized = new TextEncoder().encode(JSON.stringify({ input: "x".repeat(32 * MIB) }));
+  const oversized = new TextEncoder().encode(JSON.stringify({ input: "x".repeat(64 * MIB) }));
   const compressed = Bun.zstdCompressSync(oversized);
   expect(compressed.byteLength).toBeLessThan(MIB);
 
@@ -50,7 +50,7 @@ test("bounds streaming encoded bodies even without Content-Length", async () => 
   let emitted = 0;
   const body = new ReadableStream<Uint8Array>({
     pull(controller) {
-      if (emitted === 33) {
+      if (emitted === 65) {
         controller.close();
         return;
       }

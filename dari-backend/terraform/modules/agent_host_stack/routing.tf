@@ -58,6 +58,11 @@ resource "google_cloud_run_v2_service" "routing" {
     containers {
       image = var.routing_cloud_run_image
 
+      ports {
+        name           = "h2c"
+        container_port = 8080
+      }
+
       resources {
         limits = {
           memory = var.routing_memory_limit
@@ -67,6 +72,11 @@ resource "google_cloud_run_v2_service" "routing" {
       env {
         name  = "DARI_ENV"
         value = var.environment
+      }
+
+      env {
+        name  = "DARI_ROUTING_HTTP2"
+        value = "1"
       }
 
       dynamic "env" {

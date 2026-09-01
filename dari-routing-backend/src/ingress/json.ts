@@ -8,8 +8,8 @@ import {
 
 import { HttpError } from "../http/errors";
 
-const MAX_ENCODED_JSON_REQUEST_BYTES = 32 * 1024 * 1024;
-const MAX_DECODED_JSON_REQUEST_BYTES = 32 * 1024 * 1024;
+const MAX_ENCODED_JSON_REQUEST_BYTES = 64 * 1024 * 1024;
+const MAX_DECODED_JSON_REQUEST_BYTES = 64 * 1024 * 1024;
 const MAX_CONTENT_ENCODING_LAYERS = 3;
 
 export async function parseJsonRequest<T extends Record<string, unknown>>(request: Request): Promise<T> {
