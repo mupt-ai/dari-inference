@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 from agent_host.application import (
+    RoutingMatchedToolExchange,
+    RoutingOrphanToolResult,
+    RoutingToolExchange,
+    RoutingToolExchangePage,
     RoutingToolSkillActivity,
     RoutingToolSkillDetail,
     RoutingToolSkillInventoryPage,
     RoutingToolSkillItem,
+    RoutingUnmatchedToolCall,
 )
 from agent_host.contracts import (
+    RoutingMatchedToolExchangeResponseBody,
+    RoutingOrphanToolResultResponseBody,
+    RoutingToolExchangeResponseBody,
+    RoutingToolExchangesResponseBody,
     RoutingToolSkillAggregateSeriesPointResponseBody,
     RoutingToolSkillActivityResponseBody,
     RoutingToolSkillDetailResponseBody,
@@ -21,7 +30,39 @@ from agent_host.contracts import (
     RoutingToolSkillSourceResponseBody,
     RoutingToolSkillTopIdentityResponseBody,
     RoutingToolSkillVersionResponseBody,
+    RoutingUnmatchedToolCallResponseBody,
 )
+
+
+def tool_exchanges_response(
+    page: RoutingToolExchangePage,
+) -> RoutingToolExchangesResponseBody:
+    return RoutingToolExchangesResponseBody(
+        total_items=page.total_items,
+        items=[tool_exchange_response(item) for item in page.items],
+        next_offset=page.next_offset,
+    )
+
+
+def tool_exchange_response(
+    exchange: RoutingToolExchange,
+) -> RoutingToolExchangeResponseBody:
+    if isinstance(exchange, RoutingMatchedToolExchange):
+        return RoutingMatchedToolExchangeResponseBody.model_validate(
+            exchange,
+            from_attributes=True,
+        )
+    if isinstance(exchange, RoutingUnmatchedToolCall):
+        return RoutingUnmatchedToolCallResponseBody.model_validate(
+            exchange,
+            from_attributes=True,
+        )
+    if isinstance(exchange, RoutingOrphanToolResult):
+        return RoutingOrphanToolResultResponseBody.model_validate(
+            exchange,
+            from_attributes=True,
+        )
+    raise TypeError(f"Unsupported tool exchange type: {type(exchange).__name__}.")
 
 
 def tool_skill_activity_response(

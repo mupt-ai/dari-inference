@@ -20,6 +20,7 @@ GET /v1/organizations/{organization_id}/routing/activity/conversations
 GET /v1/organizations/{organization_id}/routing/activity/conversations/{conversation_ref}
 GET /v1/organizations/{organization_id}/routing/activity/tools-skills
 GET /v1/organizations/{organization_id}/routing/activity/tools-skills/detail
+GET /v1/organizations/{organization_id}/routing/activity/tool-exchanges
 ```
 
 ## Sources Of Truth
@@ -388,6 +389,35 @@ Because requests and reports are asynchronous, result telemetry may be inserted
 before call telemetry without preventing later query-time correlation. A match
 means only that Dari observed the harness submit a result; it is not evidence
 that the tool executed or succeeded.
+
+The tool-exchange endpoint is the canonical reader for that correlation. It
+returns `matched`, `unmatched_call`, and `orphan_result` rows without reading
+retained payloads. Matched and orphan rows enter the half-open `[from, to)`
+window by the result request's `received_at`; unmatched calls enter by the call
+request's `received_at`. A result in the window may therefore match a call from
+before the window, while a call whose result arrives after `to` is still shown
+as unmatched in that earlier window. This is a current observation view, not an
+additive execution-success cohort.
+
+Exact matching is resolved before model, provider, status, key-source, person,
+or API-key display filters are applied. Matched and unmatched rows inherit
+those filters from the call request; orphan rows inherit them from the result
+request. Filtering out the globally selected call never causes a result to be
+rematched to an older duplicate or relabeled as an orphan. Calls without a
+correlation hash or protocol call ID remain visible as unmatched historical
+rows, with a null `tool_call_id` where applicable.
+
+For matched rows, `result_turnaround_ms` is the elapsed time from completion
+of the request that emitted the call until Dari received the request carrying
+its result. It includes client, harness, tool, and network time; it is not the
+tool's execution duration.
+
+Results are ordered deterministically and returned with bounded offset
+pagination. Because telemetry may arrive late and correlation happens at read
+time, pages are eventually consistent: a call can move from unmatched to
+matched between page requests. Consumers that require a stable analytical
+snapshot should fetch within a quiescent range rather than treating offsets as
+a transaction snapshot.
 
 The list endpoint returns:
 

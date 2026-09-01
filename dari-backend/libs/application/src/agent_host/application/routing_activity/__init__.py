@@ -61,6 +61,17 @@ from .routers import (
     RoutingActivityRouterSummary,
 )
 from .service import RoutingActivityService
+from .tool_exchange_types import (
+    TOOL_EXCHANGE_DEFAULT_LIMIT,
+    TOOL_EXCHANGE_MAX_LIMIT,
+    RoutingToolExchange,
+    RoutingToolExchangePage,
+    RoutingToolExchangeQuery,
+    RoutingMatchedToolExchange,
+    RoutingOrphanToolResult,
+    RoutingUnmatchedToolCall,
+    ToolExchangeState,
+)
 from .tool_skill_types import (
     TOOL_SKILL_INVENTORY_DEFAULT_LIMIT,
     TOOL_SKILL_INVENTORY_MAX_LIMIT,
@@ -91,6 +102,8 @@ __all__ = [
     "SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS",
     "TOOL_SKILL_INVENTORY_DEFAULT_LIMIT",
     "TOOL_SKILL_INVENTORY_MAX_LIMIT",
+    "TOOL_EXCHANGE_DEFAULT_LIMIT",
+    "TOOL_EXCHANGE_MAX_LIMIT",
     "RoutingActivityActivePeoplePoint",
     "RoutingActivityApiKey",
     "RoutingActivityKeySource",
@@ -144,6 +157,13 @@ __all__ = [
     "RoutingToolSkillSource",
     "RoutingToolSkillTopIdentity",
     "RoutingToolSkillVersion",
+    "RoutingToolExchange",
+    "RoutingToolExchangePage",
+    "RoutingToolExchangeQuery",
+    "RoutingMatchedToolExchange",
+    "RoutingOrphanToolResult",
+    "RoutingUnmatchedToolCall",
+    "ToolExchangeState",
     "ToolSkillInventorySort",
     "validated_activity_source_protocols",
 ]
