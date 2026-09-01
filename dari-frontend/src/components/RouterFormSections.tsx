@@ -24,7 +24,11 @@ import {
   type CustomThinkingLevel,
 } from "@/lib/routerCustomRules";
 import type { ReasoningEffort } from "@/lib/reasoning";
-import { providerLabel, shortModelName } from "@/routes/routerModels";
+import {
+  modelsSupportPersonalSubscriptions,
+  providerLabel,
+  shortModelName,
+} from "@/routes/routerModels";
 
 const STRATEGY_OPTIONS: {
   value: RoutingStrategy;
@@ -579,8 +583,7 @@ export function RouterRoutingSection({
         </div>
       ) : null}
 
-      {showRuntimeOptions &&
-      models.some((model) => model.startsWith("openai/")) ? (
+      {showRuntimeOptions && modelsSupportPersonalSubscriptions(models) ? (
         <div className="mt-4">
           <RouterPersonalOAuthField
             checked={personalOAuthEnabled}
@@ -593,7 +596,7 @@ export function RouterRoutingSection({
 
       {showRuntimeOptions &&
       personalOAuthEnabled &&
-      models.some((model) => model.startsWith("openai/")) ? (
+      modelsSupportPersonalSubscriptions(models) ? (
         <div className="mt-4">
           <RouterPersonalOAuthFallbackField
             checked={personalOAuthFallbackEnabled}

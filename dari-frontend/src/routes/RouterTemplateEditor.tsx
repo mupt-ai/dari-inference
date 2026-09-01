@@ -36,6 +36,7 @@ import {
 } from "@/lib/routerCustomRules";
 import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
+import { modelsSupportPersonalSubscriptions } from "@/routes/routerModels";
 
 const STEPS = [
   { key: "models", label: "Models" },
@@ -553,7 +554,7 @@ export default function RouterTemplateEditor() {
               disabled={action !== null}
               id="router-template-speculative-routing"
             />
-            {models.some((model) => model.startsWith("openai/")) ? (
+            {modelsSupportPersonalSubscriptions(models) ? (
               <RouterPersonalOAuthField
                 checked={personalOAuthEnabled}
                 onCheckedChange={setPersonalOAuthEnabled}
@@ -562,7 +563,7 @@ export default function RouterTemplateEditor() {
               />
             ) : null}
             {personalOAuthEnabled &&
-            models.some((model) => model.startsWith("openai/")) ? (
+            modelsSupportPersonalSubscriptions(models) ? (
               <RouterPersonalOAuthFallbackField
                 checked={personalOAuthFallbackEnabled}
                 onCheckedChange={setPersonalOAuthFallbackEnabled}
