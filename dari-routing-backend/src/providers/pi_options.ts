@@ -228,7 +228,7 @@ function payloadWithBedrockOpenAIReasoning(
       ...(isRecord(payload.additionalModelRequestFields)
         ? payload.additionalModelRequestFields
         : {}),
-      reasoning_effort: effort === "off" ? "none" : effort,
+      reasoning: { effort: effort === "off" ? "none" : effort },
     },
   };
 }
