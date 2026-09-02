@@ -4,8 +4,8 @@ import type {
   InteractionItem,
   InteractionOutput,
   InteractionRequest,
-} from "../../interaction/types";
-import { claudeFileReadObservations } from "./claude_file_reads";
+} from "../../../interaction/types";
+import { claudeFileReadObservations } from "./file_reads";
 import {
   ANTHROPIC,
   CLAUDE,
@@ -13,7 +13,7 @@ import {
   message,
   output,
   request,
-} from "./claude_test_support";
+} from "./test_support";
 
 test("records a Claude Read call matched to the trusted current catalog", () => {
   expect(observations(

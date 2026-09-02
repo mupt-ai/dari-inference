@@ -1,19 +1,19 @@
 import type {
   InteractionOutput,
   InteractionRequest,
-} from "../../interaction/types";
-import { interactionToolInput } from "../tools/input";
+} from "../../../interaction/types";
+import { interactionToolInput } from "../../tools/input";
 import {
   claudeSkillCapabilityId,
   claudeSystemSkillNames,
-} from "./claude";
+} from "./catalog";
 import {
   normalizedAbsoluteSkillPath,
   skillPathSegments,
   type NormalizedSkillPath,
-} from "./paths";
-import type { SkillObservation } from "./observations";
-import { readPathsFromShellCommand } from "./shell_file_reads";
+} from "../paths";
+import type { SkillObservation } from "../observations";
+import { readPathsFromShellCommand } from "../shell_file_reads";
 
 const MAX_COMMAND_CHARS = 64 * 1024;
 const SKILL_FILE_NAME = "SKILL.md";

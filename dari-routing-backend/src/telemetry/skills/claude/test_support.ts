@@ -4,9 +4,9 @@ import type {
   InteractionOutput,
   InteractionRequest,
   ProviderIdentity,
-} from "../../interaction/types";
-import type { HarnessConversationIdentity } from "../../runtime/harness_conversation_identity";
-import { toolSkillEvents } from "../tools/observations";
+} from "../../../interaction/types";
+import type { HarnessConversationIdentity } from "../../../runtime/harness_conversation_identity";
+import { toolSkillEvents } from "../../tools/observations";
 
 export const ANTHROPIC: ProviderIdentity = {
   provider: "anthropic",

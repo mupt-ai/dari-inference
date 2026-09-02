@@ -4,8 +4,8 @@ import {
   piStyleAutomaticSkillObservations,
   piStyleExplicitSkillObservations,
 } from "./pi";
-import { claudeSkillObservations } from "./claude";
-import { claudeFileReadObservations } from "./claude_file_reads";
+import { claudeFileReadObservations } from "./claude/file_reads";
+import { claudeSkillObservations } from "./claude/observations";
 import { codexExplicitSkillObservations } from "./codex/explicit";
 import { codexAutomaticSkillObservations } from "./codex/file_reads";
 
