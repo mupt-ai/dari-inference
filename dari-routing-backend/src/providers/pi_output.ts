@@ -115,7 +115,7 @@ export function piMessageToInteractionOutput(
     createdAtMs: finiteNumber(message.timestamp) ?? Date.now(),
     source,
     items,
-    usage: interactionUsage(message.usage),
+    usage: interactionUsage(message.usage, source),
     stopReason: stopReason(message.stopReason),
     ...(typeof message.errorMessage === "string" ? { errorMessage: message.errorMessage } : {}),
   };
@@ -172,7 +172,7 @@ function openAIProviderResponseToInteractionOutput(
     createdAtMs: (finiteNumber(response.created_at) ?? Date.now() / 1000) * 1000,
     source,
     items,
-    usage: interactionUsage(message.usage),
+    usage: interactionUsage(message.usage, source),
     stopReason: stopReason(message.stopReason),
     ...(typeof message.errorMessage === "string" ? { errorMessage: message.errorMessage } : {}),
   };
@@ -417,29 +417,47 @@ function textSignature(value: unknown): { id?: string; phase?: "commentary" | "f
   }
 }
 
-function interactionUsage(value: unknown): InteractionUsage {
+function interactionUsage(value: unknown, source: ProviderIdentity): InteractionUsage {
   const usage = isRecord(value) ? value : {};
   const cost = isRecord(usage.cost) ? usage.cost : {};
-  const input = finiteNumber(usage.input) ?? 0;
+  const reportedInput = finiteNumber(usage.input) ?? 0;
   const output = finiteNumber(usage.output) ?? 0;
   const cacheRead = finiteNumber(usage.cacheRead) ?? 0;
   const cacheWrite = finiteNumber(usage.cacheWrite) ?? 0;
-  const inputCost = finiteNumber(cost.input) ?? 0;
+  const reportedInputCost = finiteNumber(cost.input) ?? 0;
   const outputCost = finiteNumber(cost.output) ?? 0;
   const cacheReadCost = finiteNumber(cost.cacheRead) ?? 0;
   const cacheWriteCost = finiteNumber(cost.cacheWrite) ?? 0;
+
+  // OpenAI models on Bedrock Converse report cache reads and writes as subsets
+  // of inputTokens. Canonical usage keeps those buckets separate. Claude's
+  // Bedrock usage is already cache-exclusive.
+  const inclusiveCacheTokens = isBedrockApi(source.api) && /(^|[./])openai[./]/.test(source.model);
+  const input = inclusiveCacheTokens
+    ? Math.max(0, reportedInput - cacheRead - cacheWrite)
+    : reportedInput;
+  const inputCost = inclusiveCacheTokens && reportedInput > 0
+    ? reportedInputCost * input / reportedInput
+    : reportedInputCost;
+  const calculatedTotalTokens = input + output + cacheRead + cacheWrite;
+  const calculatedTotalCost = inputCost + outputCost + cacheReadCost + cacheWriteCost;
+
   return {
     input,
     output,
     cacheRead,
     cacheWrite,
-    totalTokens: finiteNumber(usage.totalTokens) ?? input + output + cacheRead + cacheWrite,
+    totalTokens: inclusiveCacheTokens
+      ? calculatedTotalTokens
+      : finiteNumber(usage.totalTokens) ?? calculatedTotalTokens,
     cost: {
       input: inputCost,
       output: outputCost,
       cacheRead: cacheReadCost,
       cacheWrite: cacheWriteCost,
-      total: finiteNumber(cost.total) ?? inputCost + outputCost + cacheReadCost + cacheWriteCost,
+      total: inclusiveCacheTokens
+        ? calculatedTotalCost
+        : finiteNumber(cost.total) ?? calculatedTotalCost,
     },
   };
 }

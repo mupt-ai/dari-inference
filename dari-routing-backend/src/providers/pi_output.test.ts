@@ -127,6 +127,96 @@ test("lifts ordered OpenAI reasoning text and tool calls with native IDs", () =>
   });
 });
 
+test("normalizes cache-inclusive OpenAI usage from Bedrock", () => {
+  const bedrock: ProviderIdentity = {
+    provider: "amazon-bedrock",
+    api: "bedrock-converse-stream",
+    model: "us.openai.gpt-5.6-sol",
+  };
+  const output = piMessageToInteractionOutput(
+    {
+      stopReason: "stop",
+      content: [{ type: "text", text: "Done." }],
+      usage: {
+        input: 104_048,
+        output: 795,
+        cacheRead: 102_770,
+        cacheWrite: 1_157,
+        totalTokens: 208_770,
+        cost: {
+          input: 0.416192,
+          output: 0.0159,
+          cacheRead: 0.041108,
+          cacheWrite: 0.005785,
+          total: 0.478985,
+        },
+      },
+    },
+    bedrock,
+    request({})
+  );
+
+  expect(output.usage).toEqual({
+    input: 121,
+    output: 795,
+    cacheRead: 102_770,
+    cacheWrite: 1_157,
+    totalTokens: 104_843,
+    cost: {
+      input: 0.000484,
+      output: 0.0159,
+      cacheRead: 0.041108,
+      cacheWrite: 0.005785,
+      total: 0.063277,
+    },
+  });
+});
+
+test("keeps cache-exclusive Claude usage unchanged through Bedrock", () => {
+  const bedrock: ProviderIdentity = {
+    provider: "amazon-bedrock",
+    api: "bedrock-converse-stream",
+    model: "global.anthropic.claude-sonnet-5",
+  };
+  const output = piMessageToInteractionOutput(
+    {
+      stopReason: "stop",
+      content: [{ type: "text", text: "Done." }],
+      usage: {
+        input: 104_048,
+        output: 795,
+        cacheRead: 102_770,
+        cacheWrite: 1_157,
+        totalTokens: 104_843,
+        cost: {
+          input: 0.52024,
+          output: 0.019875,
+          cacheRead: 0.051385,
+          cacheWrite: 0.00723125,
+          total: 0.59873125,
+        },
+      },
+    },
+    bedrock,
+    request({})
+  );
+
+  expect(output.usage).toEqual({
+    input: 104_048,
+    output: 795,
+    cacheRead: 102_770,
+    cacheWrite: 1_157,
+    totalTokens: 104_843,
+    cost: {
+      input: 0.52024,
+      output: 0.019875,
+      cacheRead: 0.051385,
+      cacheWrite: 0.00723125,
+      total: 0.59873125,
+    },
+  });
+});
+
 test("keeps thinking signatures from Claude served through Bedrock", () => {
   const bedrock: ProviderIdentity = {
     provider: "amazon-bedrock",
