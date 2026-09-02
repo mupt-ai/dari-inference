@@ -2,6 +2,12 @@ type ModelCapabilityMetadata = {
   model: Record<string, unknown>;
 };
 
+export const BEDROCK_API = "bedrock-converse-stream";
+
+export function isBedrockApi(api: unknown): boolean {
+  return api === BEDROCK_API;
+}
+
 export function modelSupportsImageInput(metadata: ModelCapabilityMetadata): boolean {
   return Array.isArray(metadata.model.input) && metadata.model.input.includes("image");
 }

@@ -1,9 +1,11 @@
+import type { BedrockOptions } from "@mupt-ai/pi-ai/api/bedrock-converse-stream";
+import { isReasoningEffort, isRecord, type ReasoningEffort } from "@mupt-ai/dari-router/policy-engine";
 import type { InteractionRequest, InteractionResponseFormat, InteractionToolChoice } from "../interaction/types";
 import { requiredCapabilitiesFor } from "../interaction/capabilities";
 import { toolWireName, toolsByWireName } from "../interaction/tool_identity";
 import { offRequiresWireNone } from "../models/runtime_overrides";
 import { effectiveReasoningForModel } from "./reasoning";
-import { isOpenAIResponsesApi } from "./model_capabilities";
+import { isBedrockApi, isOpenAIResponsesApi } from "./model_capabilities";
 import type { ProviderAuth } from "../types";
 
 type PiOptionsSupport = {
@@ -22,22 +24,12 @@ export function buildOptions(
   selectedReasoningEffort?: ReasoningEffort,
   timeoutMs = 1800_000,
 ): Record<string, unknown> {
-  const authentication = providerAuthenticationOptions(
-    typeof auth === "string" ? { type: "bearer", apiKey: auth } : auth,
-  );
+  const providerAuth = typeof auth === "string" ? { type: "bearer" as const, apiKey: auth } : auth;
+  const authentication = isBedrockApi(model.api)
+    ? bedrockAuthenticationOptions(providerAuth)
+    : providerAuthenticationOptions(providerAuth);
   const options: Record<string, unknown> = {
     ...authentication,
-    ...(model.api === "bedrock-converse-stream"
-      ? {
-          env: {
-            ...(isRecord(authentication.env) ? authentication.env : {}),
-            // The AWS SDK's default HTTP/2 handler leaves ConverseStream event
-            // frames undecoded under Bun. Pi's HTTP/1 handler decodes the same
-            // response correctly for both SigV4 and bearer authentication.
-            AWS_BEDROCK_FORCE_HTTP1: "1",
-          },
-        }
-      : {}),
     maxRetries: 0,
     timeoutMs,
     metadata: {
@@ -90,7 +82,7 @@ export function buildOptions(
   }
   const requestedToolChoice = request.toolChoice;
   if (requestedToolChoice !== undefined) {
-    if (model.api === "bedrock-converse-stream") {
+    if (isBedrockApi(model.api)) {
       // Bedrock builds its Converse toolConfig from options.toolChoice before
       // onPayload runs, so the choice must ride on options, not a payload patch.
       const simpleChoice = bedrockToolChoice(requestedToolChoice);
@@ -152,17 +144,8 @@ export function buildOptions(
     payloadPatches.push((payload) => ({ ...payload, reasoning_effort: "none" }));
   }
   if (
-    effectiveReasoning !== undefined &&
-    model.api === "bedrock-converse-stream" &&
-    isBedrockOpenAIModel(model)
-  ) {
-    // Converse carries provider-specific OpenAI fields inside
-    // additionalModelRequestFields, not at the request root.
-    payloadPatches.push((payload) => payloadWithBedrockOpenAIReasoning(payload, effectiveReasoning));
-  }
-  if (
     (requestedToolChoice !== undefined || parallelToolCalls !== undefined) &&
-    model.api !== "bedrock-converse-stream"
+    !isBedrockApi(model.api)
   ) {
     // Some clients send the default tool_choice even after omitting tools for
     // a turn. OpenAI rejects every tool_choice value when the lowered payload
@@ -176,13 +159,12 @@ export function buildOptions(
   return options;
 }
 
-function isBedrockOpenAIModel(model: Record<string, unknown>): boolean {
-  // Custom model aliases need not begin with `openai/`; Bedrock's native
-  // inference-profile ID is the reliable provider identity here.
-  return typeof model.id === "string" && /^(?:global|us|eu|apac)?\.?openai\./.test(model.id);
+function providerAuthenticationOptions(auth: ProviderAuth): Record<string, unknown> {
+  if (auth.type === "bearer") return { apiKey: auth.apiKey };
+  throw new Error("AWS SigV4 authentication requires the Bedrock API.");
 }
 
-function providerAuthenticationOptions(auth: ProviderAuth): Record<string, unknown> {
+function bedrockAuthenticationOptions(auth: ProviderAuth): BedrockOptions {
   if (auth.type === "bearer") return { apiKey: auth.apiKey };
   return {
     env: {
@@ -191,12 +173,16 @@ function providerAuthenticationOptions(auth: ProviderAuth): Record<string, unkno
       AWS_SESSION_TOKEN: auth.session_token ?? "",
       AWS_REGION: auth.region,
       AWS_DEFAULT_REGION: auth.region,
-      // Explicitly suppress process-level bearer/profile credentials. The
-      // request must use only the selected router's SigV4 credentials.
       AWS_BEARER_TOKEN_BEDROCK: "",
       AWS_PROFILE: "",
     },
   };
+}
+
+function bedrockToolChoice(choice: InteractionToolChoice): unknown {
+  if (typeof choice === "object" && choice.kind === "hosted") return undefined;
+  if (typeof choice === "string") return choice;
+  return { type: "function", function: { name: toolWireName(choice.namespace, choice.name) } };
 }
 
 // Chains payload patches, preserving each patch's "undefined means leave the
@@ -216,21 +202,6 @@ function applyPayloadPatches(
     }
   }
   return changed ? current : undefined;
-}
-
-function payloadWithBedrockOpenAIReasoning(
-  payload: Record<string, unknown>,
-  effort: ReasoningEffort,
-): Record<string, unknown> {
-  return {
-    ...payload,
-    additionalModelRequestFields: {
-      ...(isRecord(payload.additionalModelRequestFields)
-        ? payload.additionalModelRequestFields
-        : {}),
-      reasoning: { effort: effort === "off" ? "none" : effort },
-    },
-  };
 }
 
 function responseFormat(format: InteractionResponseFormat): Record<string, unknown> {
@@ -331,14 +302,6 @@ function payloadWithoutOrphanedToolChoice(
   }
   const { tool_choice: _, ...withoutToolChoice } = payload;
   return withoutToolChoice;
-}
-
-function bedrockToolChoice(choice: InteractionToolChoice): unknown {
-  // Bedrock's Converse API has no hosted tools, so hosted choices are dropped
-  // and the provider decides tool use as if the choice were unset.
-  if (typeof choice === "object" && choice.kind === "hosted") return undefined;
-  if (typeof choice === "string") return choice;
-  return { type: "function", function: { name: toolWireName(choice.namespace, choice.name) } };
 }
 
 function anthropicToolChoice(choice: string): { type: string } {
@@ -507,4 +470,3 @@ export function supportedThinkingLevels(
   }
   return ["off"];
 }
-import { isReasoningEffort, isRecord, type ReasoningEffort } from "@mupt-ai/dari-router/policy-engine";

@@ -66,13 +66,30 @@ test("builds request-scoped AWS environment values for Bedrock SigV4", () => {
     AWS_SESSION_TOKEN: "session-example",
     AWS_REGION: "eu-west-1",
     AWS_DEFAULT_REGION: "eu-west-1",
-    AWS_BEDROCK_FORCE_HTTP1: "1",
     AWS_BEARER_TOKEN_BEDROCK: "",
     AWS_PROFILE: "",
   });
 });
 
-test("forces Bedrock HTTP/1 for bearer authentication under Bun", () => {
+test("rejects SigV4 authentication for non-Bedrock transports", () => {
+  expect(() => buildOptions(
+    chatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [{ role: "user", content: "Do not sign this request." }],
+    }),
+    {
+      type: "aws_sigv4",
+      access_key_id: "AKIATEST",
+      secret_access_key: "secret",
+      region: "us-east-1",
+    },
+    "openai/gpt-5.6-sol",
+    modelFixtures["openai/gpt-5.6-sol"],
+    piFixture,
+  )).toThrow("AWS SigV4 authentication requires the Bedrock API");
+});
+
+test("passes Bedrock bearer authentication through Pi options", () => {
   const options = buildOptions(
     chatCompletionsToInteraction({
       model: "dari/routing",
@@ -89,7 +106,7 @@ test("forces Bedrock HTTP/1 for bearer authentication under Bun", () => {
   );
 
   expect(options.apiKey).toBe("bedrock-api-key");
-  expect(options.env).toEqual({ AWS_BEDROCK_FORCE_HTTP1: "1" });
+  expect(options.env).toBeUndefined();
 });
 
 test("allows a caller to shorten the Pi timeout", () => {
@@ -526,7 +543,7 @@ test("unregistered Bedrock model ids resolve the Converse Stream transport defau
   });
 });
 
-test("Bedrock nests OpenAI reasoning in additionalModelRequestFields", async () => {
+test("delegates Bedrock reasoning serialization to Pi", () => {
   const model = {
     id: "global.openai.gpt-5.6-sol",
     provider: "amazon-bedrock",
@@ -545,46 +562,10 @@ test("Bedrock nests OpenAI reasoning in additionalModelRequestFields", async () 
       model,
       piFixture,
     );
-    const payload = await (options.onPayload as (payload: unknown) => unknown | Promise<unknown>)({
-      modelId: model.id,
-      additionalModelRequestFields: { existing: true },
-    });
 
-    expect(payload).toEqual({
-      modelId: model.id,
-      additionalModelRequestFields: {
-        existing: true,
-        reasoning: { effort: level === "off" ? "none" : level },
-      },
-    });
+    expect(options.reasoning).toBe(level === "off" ? undefined : level);
+    expect(options.onPayload).toBeUndefined();
   }
-});
-
-test("custom Bedrock OpenAI models preserve reasoning from their native ID", async () => {
-  const model = {
-    id: "us.openai.gpt-5.6-sol",
-    provider: "prox-bedrock",
-    api: "bedrock-converse-stream",
-    baseUrl: "https://bedrock-runtime.us-east-1.amazonaws.com",
-    reasoning: true,
-    supportedThinkingLevels: ["off", "medium"],
-    defaultThinkingLevel: "medium",
-  };
-  const options = buildOptions(
-    chatCompletionsToInteraction(requestWithReasoning({ reasoning_effort: "medium" })),
-    "test-api-key",
-    "prox-bedrock/gpt-5.6-sol",
-    model,
-    piFixture,
-  );
-  const payload = await (options.onPayload as (payload: unknown) => unknown | Promise<unknown>)({
-    modelId: model.id,
-  });
-
-  expect(payload).toEqual({
-    modelId: model.id,
-    additionalModelRequestFields: { reasoning: { effort: "medium" } },
-  });
 });
 
 test("Bedrock tool choice rides options.toolChoice instead of a payload patch", () => {

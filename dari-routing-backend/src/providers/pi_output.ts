@@ -2,7 +2,7 @@ import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 
 import { HttpError } from "../http/errors";
 import { providerToolCallIdentity, toolsByWireName } from "../interaction/tool_identity";
-import { isOpenAIResponsesApi } from "./model_capabilities";
+import { isBedrockApi, isOpenAIResponsesApi } from "./model_capabilities";
 import type {
   InteractionItem,
   InteractionOutput,
@@ -329,7 +329,7 @@ function reasoningItem(
         : {}),
     };
   }
-  if ((source.api === "anthropic-messages" || source.api === "bedrock-converse-stream") && signature) {
+  if ((source.api === "anthropic-messages" || isBedrockApi(source.api)) && signature) {
     const continuation: ProviderContinuationState = block.redacted === true
       ? { kind: "anthropic_redacted_thinking", source, data: signature }
       : { kind: "anthropic_thinking", source, thinking, signature };

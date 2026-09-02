@@ -26,6 +26,7 @@ import { providerLabel } from "../models/provider_defaults";
 import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { internalBackendFetch } from "../platform/internal_backend";
 import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
+import { isBedrockApi } from "../providers/model_capabilities";
 import { completeInteractionModel, modelContextWindow } from "../providers/pi";
 import type {
   AwsSigV4ProviderAuth,
@@ -392,10 +393,7 @@ export function providerAuthForSelectedModel(args: {
   if (structured !== undefined) {
     if (
       key
-      || (
-        provider !== "amazon-bedrock"
-        && config?.api !== "bedrock-converse-stream"
-      )
+      || (provider !== "amazon-bedrock" && !isBedrockApi(config?.api))
       || !isAwsSigV4ProviderAuth(structured)
     ) {
       throw new HttpError(

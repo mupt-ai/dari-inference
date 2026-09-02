@@ -9,6 +9,7 @@ import {
 import { HttpError } from "../http/errors";
 import { defaultBaseUrl } from "../models/provider_defaults";
 import { contextWindowOverride, inputModalitiesOverride, runtimeCompat } from "../models/runtime_overrides";
+import { BEDROCK_API } from "./model_capabilities";
 import { buildContext } from "./pi_context";
 import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
@@ -350,6 +351,6 @@ function executionPricing(
 function defaultApi(provider: string): string {
   if (provider === "openai" || provider === "xai") return "openai-responses";
   if (provider === "anthropic") return "anthropic-messages";
-  if (provider === "amazon-bedrock") return "bedrock-converse-stream";
+  if (provider === "amazon-bedrock") return BEDROCK_API;
   return "openai-completions";
 }

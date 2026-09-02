@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 import hashlib
-import json
-import re
 from collections.abc import Callable
-from typing import Any, Literal, Protocol
+from typing import Any, Protocol
 
 from sqlalchemy import and_, delete, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -79,13 +77,9 @@ from .routing_model_catalog import (
     upsert_custom_router_model,
 )
 from .routing_request_blobs import routing_request_blob_format
+import agent_host.application.routing_credentials as routing_credentials
 
 SUPPORTED_PROVIDER_KEY_SOURCES = {"user", "managed"}
-ProviderKeySource = Literal["user", "managed"]
-# Routers are configured with a user or managed key, but a personal
-# subscription can serve the request instead; that traffic carries no
-# per-token charge, so it is resolved and reported as its own source.
-ResolvedProviderKeySource = Literal["user", "managed", "subscription"]
 
 # Provider prompt caches expire after ~5 minutes; older prefix entries are
 # useless for warmth prediction. The routing runtime applies this window
@@ -149,7 +143,7 @@ class ModelRouterSummary:
     enabled_models: tuple[str, ...]
     model_providers: dict[str, str]
     providers: tuple[str, ...]
-    provider_key_sources: dict[str, ProviderKeySource]
+    provider_key_sources: dict[str, routing_credentials.ProviderKeySource]
     provider_credential_ids: dict[str, str]
     provider_auth: dict[str, dict[str, str]]
     zdr: bool
@@ -225,7 +219,7 @@ async def normalize_router_template_configuration(
         normalized_models,
         model_providers=normalized_model_providers,
     )
-    if _custom_provider_credential_ids(model_configs):
+    if routing_credentials.custom_provider_credential_ids(model_configs):
         raise ValueError("Router templates cannot use custom models.")
     normalized_model_thinking_levels = _normalize_model_thinking_levels(
         model_thinking_levels,
@@ -244,8 +238,10 @@ async def normalize_router_template_configuration(
         current_custom_config=None,
         model_thinking_levels=normalized_model_thinking_levels,
     )
-    managed_key_support = _provider_managed_key_support(model_configs)
-    provider_key_sources: dict[str, ProviderKeySource] = {
+    managed_key_support = routing_credentials.provider_managed_key_support(
+        model_configs
+    )
+    provider_key_sources: dict[str, routing_credentials.ProviderKeySource] = {
         provider: "managed" if managed_key_support.get(provider, False) else "user"
         for provider in sorted(set(normalized_model_providers.values()))
     }
@@ -331,7 +327,7 @@ class ResolvedModelRouter:
     enabled_models: tuple[str, ...]
     provider_keys: dict[str, str]
     provider_auth: dict[str, dict[str, str | None]]
-    provider_key_sources: dict[str, ResolvedProviderKeySource]
+    provider_key_sources: dict[str, routing_credentials.ResolvedProviderKeySource]
     zdr: bool
     evals: tuple[ResolvedRouterEval, ...]
     router_id: str
@@ -441,23 +437,6 @@ class RouterRequestClientPayload:
     content_type: str
     chunks: AsyncIterator[bytes]
     request_format: RoutingRequestBlobFormat | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class _AwsSigV4ProviderAuth:
-    access_key_id: str
-    secret_access_key: str
-    session_token: str | None
-    region: str
-
-
-@dataclass(frozen=True, slots=True)
-class _StoredProviderCredential:
-    source: ResolvedProviderKeySource
-    key: str | None = None
-    credential_id: str | None = None
-    aws_sigv4: _AwsSigV4ProviderAuth | None = None
-    oauth_provider: SubscriptionOAuthProvider | None = None
 
 
 class ModelRouterService:
@@ -767,7 +746,9 @@ class ModelRouterService:
             current_custom_config=None,
             model_thinking_levels=normalized_model_thinking_levels,
         )
-        custom_key_providers = set(_custom_provider_credential_ids(model_configs))
+        custom_key_providers = set(
+            routing_credentials.custom_provider_credential_ids(model_configs)
+        )
         (
             direct_provider_keys,
             selected_provider_credentials,
@@ -783,7 +764,9 @@ class ModelRouterService:
             direct_provider_keys,
             provider_key_sources,
             provider_credential_updates=selected_provider_credentials,
-            managed_key_support=_provider_managed_key_support(model_configs),
+            managed_key_support=routing_credentials.provider_managed_key_support(
+                model_configs
+            ),
             custom_key_providers=custom_key_providers,
             current_credentials=None,
         )
@@ -1011,7 +994,9 @@ class ModelRouterService:
             ),
             model_thinking_levels=normalized_model_thinking_levels,
         )
-        custom_key_providers = set(_custom_provider_credential_ids(model_configs))
+        custom_key_providers = set(
+            routing_credentials.custom_provider_credential_ids(model_configs)
+        )
         (
             direct_provider_keys,
             selected_provider_credentials,
@@ -1020,7 +1005,7 @@ class ModelRouterService:
             organization_id=organization_id,
             provider_keys=provider_keys,
             provider_credential_ids=provider_credential_ids,
-            provider_auth=_merge_provider_auth_updates(
+            provider_auth=routing_credentials.merge_provider_auth_updates(
                 provider_auth,
                 current=current_provider_credentials,
             ),
@@ -1030,7 +1015,9 @@ class ModelRouterService:
             direct_provider_keys,
             provider_key_sources,
             provider_credential_updates=selected_provider_credentials,
-            managed_key_support=_provider_managed_key_support(model_configs),
+            managed_key_support=routing_credentials.provider_managed_key_support(
+                model_configs
+            ),
             custom_key_providers=custom_key_providers,
             current_credentials=current_provider_credentials,
         )
@@ -1248,11 +1235,13 @@ class ModelRouterService:
                 )
                 if credential is not None:
                     credentials[model_provider] = credential
-        active_credentials = _credentials_for_providers(
+        active_credentials = routing_credentials.credentials_for_providers(
             credentials,
             (model_configs[model].provider for model in routable_models),
         )
-        _validate_managed_key_sources_supported(active_credentials, model_configs)
+        routing_credentials.validate_managed_key_sources_supported(
+            active_credentials, model_configs
+        )
         active_credentials = await self._resolve_referenced_provider_credentials(
             session,
             organization_id=router.organization_id,
@@ -1265,7 +1254,7 @@ class ModelRouterService:
             model_configs=model_configs,
             current=router.model_thinking_levels,
         )
-        runtime_model_configs = _model_configs_for_credentials(
+        runtime_model_configs = routing_credentials.model_configs_for_credentials(
             model_configs,
             active_credentials,
         )
@@ -1298,13 +1287,13 @@ class ModelRouterService:
             api_key_id=api_key_id,
             attributed_user_id=attributed_user_id,
             enabled_models=routable_models,
-            provider_keys=_with_subscription_provider_aliases(
+            provider_keys=routing_credentials.with_subscription_provider_aliases(
                 self._resolved_provider_keys(active_credentials),
                 active_credentials,
             ),
             provider_auth=self._resolved_provider_auth(active_credentials),
-            provider_key_sources=_with_subscription_provider_aliases(
-                _provider_key_sources(active_credentials),
+            provider_key_sources=routing_credentials.with_subscription_provider_aliases(
+                routing_credentials.provider_key_sources(active_credentials),
                 active_credentials,
             ),
             zdr=router.zdr,
@@ -1510,8 +1499,10 @@ class ModelRouterService:
             model_providers=model_providers,
         )
         custom_credentials = {
-            provider: _StoredProviderCredential(source="user")
-            for provider in _custom_provider_credential_ids(model_configs)
+            provider: routing_credentials.StoredProviderCredential(source="user")
+            for provider in routing_credentials.custom_provider_credential_ids(
+                model_configs
+            )
         }
         all_credentials = credentials | custom_credentials
         # Summaries render stored state even when credentials have drifted from
@@ -1547,9 +1538,15 @@ class ModelRouterService:
             enabled_models=enabled_models,
             model_providers=model_providers,
             providers=tuple(sorted(active_credentials)),
-            provider_key_sources=_provider_key_sources(active_credentials),
-            provider_credential_ids=_provider_credential_ids(active_credentials),
-            provider_auth=_provider_auth_summaries(active_credentials),
+            provider_key_sources=routing_credentials.provider_key_sources(
+                active_credentials
+            ),
+            provider_credential_ids=routing_credentials.provider_credential_ids(
+                active_credentials
+            ),
+            provider_auth=routing_credentials.provider_auth_summaries(
+                active_credentials
+            ),
             zdr=record.zdr,
             evals=tuple(await self._router_eval_summaries(session, record.id)),
             created_by_user_id=record.created_by_user_id,
@@ -1748,7 +1745,7 @@ class ModelRouterService:
         self,
         session: AsyncSession,
         record: ModelRouter,
-    ) -> dict[str, _StoredProviderCredential]:
+    ) -> dict[str, routing_credentials.StoredProviderCredential]:
         binding_rows = (
             await session.execute(
                 select(
@@ -1771,14 +1768,14 @@ class ModelRouterService:
         ).all()
         if not binding_rows:
             return {
-                provider: _StoredProviderCredential(source="managed")
+                provider: routing_credentials.StoredProviderCredential(source="managed")
                 for provider in record.provider_names
             }
-        credentials: dict[str, _StoredProviderCredential] = {}
+        credentials: dict[str, routing_credentials.StoredProviderCredential] = {}
         for binding, credential in binding_rows:
             if binding.source == "managed":
-                credentials[binding.provider] = _StoredProviderCredential(
-                    source="managed"
+                credentials[binding.provider] = (
+                    routing_credentials.StoredProviderCredential(source="managed")
                 )
                 continue
             if credential is None or credential.deleted_at is not None:
@@ -1793,11 +1790,11 @@ class ModelRouterService:
     async def _stored_provider_credential(
         self,
         record: OrganizationCredential,
-    ) -> _StoredProviderCredential:
+    ) -> routing_credentials.StoredProviderCredential:
         if record.credential_kind != "secret":
             raise ValueError(f"Credential {record.name} is not a provider secret.")
         if record.auth_scheme != "aws_sigv4":
-            return _StoredProviderCredential(
+            return routing_credentials.StoredProviderCredential(
                 source="user",
                 credential_id=record.id,
             )
@@ -1805,10 +1802,10 @@ class ModelRouterService:
             record.ciphertext,
             key_name=record.kms_key_name,
         )
-        return _StoredProviderCredential(
+        return routing_credentials.StoredProviderCredential(
             source="user",
             credential_id=record.id,
-            aws_sigv4=_parse_aws_sigv4_credential_payload(plaintext),
+            aws_sigv4=routing_credentials.parse_aws_sigv4_credential_payload(plaintext),
         )
 
     async def _replace_provider_credential_bindings(
@@ -1816,9 +1813,9 @@ class ModelRouterService:
         session: AsyncSession,
         *,
         record: ModelRouter,
-        credentials: dict[str, _StoredProviderCredential],
+        credentials: dict[str, routing_credentials.StoredProviderCredential],
         user_id: str,
-    ) -> dict[str, _StoredProviderCredential]:
+    ) -> dict[str, routing_credentials.StoredProviderCredential]:
         """Persist references only, translating legacy inline inputs atomically."""
         await session.execute(
             delete(ModelRouterProviderCredentialBinding).where(
@@ -1826,7 +1823,7 @@ class ModelRouterService:
             )
         )
         now = datetime.now(tz=UTC)
-        stored: dict[str, _StoredProviderCredential] = {}
+        stored: dict[str, routing_credentials.StoredProviderCredential] = {}
         for provider, credential in sorted(credentials.items()):
             if credential.source == "managed":
                 session.add(
@@ -1863,7 +1860,7 @@ class ModelRouterService:
                     updated_at=now,
                 )
             )
-            stored[provider] = _StoredProviderCredential(
+            stored[provider] = routing_credentials.StoredProviderCredential(
                 source="user",
                 credential_id=credential_id,
                 aws_sigv4=credential.aws_sigv4,
@@ -1877,7 +1874,7 @@ class ModelRouterService:
         *,
         record: ModelRouter,
         provider: str,
-        credential: _StoredProviderCredential,
+        credential: routing_credentials.StoredProviderCredential,
         user_id: str,
         now: datetime,
     ) -> OrganizationCredential:
@@ -1888,7 +1885,9 @@ class ModelRouterService:
             )
         )
         if credential.aws_sigv4 is not None:
-            plaintext = _serialize_aws_sigv4_credential_payload(credential.aws_sigv4)
+            plaintext = routing_credentials.serialize_aws_sigv4_credential_payload(
+                credential.aws_sigv4
+            )
             auth_scheme = "aws_sigv4"
             safe_metadata = {"region": credential.aws_sigv4.region}
         elif credential.key is not None:
@@ -1906,7 +1905,9 @@ class ModelRouterService:
                 organization_id=record.organization_id,
                 owner_user_id=None,
                 scope="organization",
-                name=_inline_router_credential_name(record.id, provider),
+                name=routing_credentials.inline_router_credential_name(
+                    record.id, provider
+                ),
                 label=f"{record.name} · {provider_label(provider)}",
                 provider=provider,
                 auth_scheme=auth_scheme,
@@ -1951,11 +1952,14 @@ class ModelRouterService:
         provider_keys: dict[str, object],
         provider_key_sources: dict[str, object] | None,
         *,
-        provider_credential_updates: dict[str, _StoredProviderCredential],
+        provider_credential_updates: dict[
+            str, routing_credentials.StoredProviderCredential
+        ],
         managed_key_support: dict[str, bool],
         custom_key_providers: set[str],
-        current_credentials: dict[str, _StoredProviderCredential] | None,
-    ) -> dict[str, _StoredProviderCredential]:
+        current_credentials: dict[str, routing_credentials.StoredProviderCredential]
+        | None,
+    ) -> dict[str, routing_credentials.StoredProviderCredential]:
         provider_key_updates = _normalize_provider_key_updates(provider_keys)
         source_updates = _normalize_provider_key_sources(provider_key_sources)
         required_providers = set(providers) - custom_key_providers
@@ -2005,7 +2009,7 @@ class ModelRouterService:
             )
 
         current = current_credentials or {}
-        credentials: dict[str, _StoredProviderCredential] = {}
+        credentials: dict[str, routing_credentials.StoredProviderCredential] = {}
         for provider in sorted(required_providers):
             credentials[provider] = self._credential_from_input(
                 provider,
@@ -2022,12 +2026,12 @@ class ModelRouterService:
         provider: str,
         *,
         key_update: str | None,
-        credential_update: _StoredProviderCredential | None,
-        source_update: ProviderKeySource | None,
+        credential_update: routing_credentials.StoredProviderCredential | None,
+        source_update: routing_credentials.ProviderKeySource | None,
         managed_key_supported: bool,
-        current: _StoredProviderCredential | None,
-    ) -> _StoredProviderCredential:
-        source = _selected_provider_key_source(
+        current: routing_credentials.StoredProviderCredential | None,
+    ) -> routing_credentials.StoredProviderCredential:
+        source = routing_credentials.selected_provider_key_source(
             key_update=key_update,
             credential_update=credential_update,
             source_update=source_update,
@@ -2045,19 +2049,21 @@ class ModelRouterService:
                 )
             if current is None or current.source != "managed":
                 self._require_managed_provider_key(provider)
-            return _StoredProviderCredential(source="managed")
+            return routing_credentials.StoredProviderCredential(source="managed")
         if credential_update is not None and credential_update.aws_sigv4 is not None:
             if provider != "amazon-bedrock":
                 raise ValueError(
                     f"Structured provider authentication is not supported for {provider_label(provider)}."
                 )
-            return _StoredProviderCredential(
+            return routing_credentials.StoredProviderCredential(
                 source="user",
                 credential_id=credential_update.credential_id,
                 aws_sigv4=credential_update.aws_sigv4,
             )
         if key_update is not None:
-            return _StoredProviderCredential(source="user", key=key_update)
+            return routing_credentials.StoredProviderCredential(
+                source="user", key=key_update
+            )
         if credential_update is not None:
             return credential_update
         if (
@@ -2082,7 +2088,7 @@ class ModelRouterService:
         model_provider: str,
         oauth_provider: SubscriptionOAuthProvider,
         fallback_enabled: bool,
-    ) -> _StoredProviderCredential | None:
+    ) -> routing_credentials.StoredProviderCredential | None:
         if model_provider not in execution_providers:
             return None
         provider_name = provider_label(model_provider)
@@ -2122,7 +2128,7 @@ class ModelRouterService:
                 "https://app.dari.dev/credentials, or enable the router credential fallback."
             ) from exc
 
-        return _StoredProviderCredential(
+        return routing_credentials.StoredProviderCredential(
             source="subscription",
             key=stored.value.strip(),
             oauth_provider=oauth_provider,
@@ -2133,8 +2139,10 @@ class ModelRouterService:
         *,
         organization_id: str,
         model_configs: dict[str, RouterModelExecutionConfig],
-    ) -> dict[str, _StoredProviderCredential]:
-        credential_ids = _custom_provider_credential_ids(model_configs)
+    ) -> dict[str, routing_credentials.StoredProviderCredential]:
+        credential_ids = routing_credentials.custom_provider_credential_ids(
+            model_configs
+        )
         if not credential_ids:
             return {}
         if self._organization_credential_resolver is None:
@@ -2142,7 +2150,7 @@ class ModelRouterService:
                 "Organization credential resolution is not configured for routers."
             )
 
-        credentials: dict[str, _StoredProviderCredential] = {}
+        credentials: dict[str, routing_credentials.StoredProviderCredential] = {}
         for provider, credential_id in credential_ids.items():
             try:
                 stored = await self._organization_credential_resolver.resolve_by_id(
@@ -2153,7 +2161,7 @@ class ModelRouterService:
                 raise ValueError(
                     f"Custom provider {provider_label(provider)} credential is missing."
                 ) from exc
-            _validate_organization_credential_provider(
+            routing_credentials.validate_organization_credential_provider(
                 provider,
                 credential_name=stored.name,
                 credential_kind=stored.credential_kind,
@@ -2161,9 +2169,11 @@ class ModelRouterService:
                 auth_scheme=stored.auth_scheme,
                 allow_custom_bedrock=True,
             )
-            credentials[provider] = _resolved_organization_provider_credential(
-                stored,
-                credential_id=credential_id,
+            credentials[provider] = (
+                routing_credentials.resolved_organization_provider_credential(
+                    stored,
+                    credential_id=credential_id,
+                )
             )
         return credentials
 
@@ -2173,7 +2183,7 @@ class ModelRouterService:
         *,
         organization_id: str,
         provider_credential_ids: dict[str, object] | None,
-    ) -> dict[str, _StoredProviderCredential]:
+    ) -> dict[str, routing_credentials.StoredProviderCredential]:
         selected = _normalize_provider_credential_ids(provider_credential_ids)
         if not selected:
             return {}
@@ -2186,14 +2196,16 @@ class ModelRouterService:
             )
         )
         records_by_id = {record.id: record for record in records}
-        provider_credentials: dict[str, _StoredProviderCredential] = {}
+        provider_credentials: dict[
+            str, routing_credentials.StoredProviderCredential
+        ] = {}
         for provider, credential_id in selected.items():
             record = records_by_id.get(credential_id)
             if record is None:
                 raise ValueError(
                     f"Selected credential for {provider_label(provider)} is unavailable."
                 )
-            _validate_organization_credential_provider(
+            routing_credentials.validate_organization_credential_provider(
                 provider,
                 credential_name=record.name,
                 credential_kind=record.credential_kind,
@@ -2213,7 +2225,7 @@ class ModelRouterService:
         provider_keys: dict[str, object],
         provider_credential_ids: dict[str, object] | None,
         provider_auth: dict[str, object] | None,
-    ) -> tuple[dict[str, str], dict[str, _StoredProviderCredential]]:
+    ) -> tuple[dict[str, str], dict[str, routing_credentials.StoredProviderCredential]]:
         direct_provider_keys = _normalize_provider_key_updates(provider_keys)
         selected_provider_credentials = (
             await self._selected_organization_provider_credentials(
@@ -2222,8 +2234,8 @@ class ModelRouterService:
                 provider_credential_ids=provider_credential_ids,
             )
         )
-        structured_provider_credentials = _normalize_provider_auth_updates(
-            provider_auth
+        structured_provider_credentials = (
+            routing_credentials.normalize_provider_auth_updates(provider_auth)
         )
         credential_providers = set(selected_provider_credentials)
         auth_providers = set(structured_provider_credentials)
@@ -2251,10 +2263,10 @@ class ModelRouterService:
         session: AsyncSession,
         *,
         organization_id: str,
-        credentials: dict[str, _StoredProviderCredential],
+        credentials: dict[str, routing_credentials.StoredProviderCredential],
         custom_providers: set[str],
-    ) -> dict[str, _StoredProviderCredential]:
-        resolved: dict[str, _StoredProviderCredential] = {}
+    ) -> dict[str, routing_credentials.StoredProviderCredential]:
+        resolved: dict[str, routing_credentials.StoredProviderCredential] = {}
         for provider, credential in credentials.items():
             if credential.credential_id is None:
                 resolved[provider] = credential
@@ -2295,7 +2307,7 @@ class ModelRouterService:
                     organization_id,
                     credential.credential_id,
                 )
-            _validate_organization_credential_provider(
+            routing_credentials.validate_organization_credential_provider(
                 provider,
                 credential_name=stored.name,
                 credential_kind=stored.credential_kind,
@@ -2303,14 +2315,16 @@ class ModelRouterService:
                 auth_scheme=stored.auth_scheme,
                 allow_custom_bedrock=provider in custom_providers,
             )
-            resolved[provider] = _resolved_organization_provider_credential(
-                stored,
-                credential_id=credential.credential_id,
+            resolved[provider] = (
+                routing_credentials.resolved_organization_provider_credential(
+                    stored,
+                    credential_id=credential.credential_id,
+                )
             )
         return resolved
 
     def _resolved_provider_keys(
-        self, credentials: dict[str, _StoredProviderCredential]
+        self, credentials: dict[str, routing_credentials.StoredProviderCredential]
     ) -> dict[str, str]:
         return {
             provider: self._resolved_provider_key(provider, credential)
@@ -2319,7 +2333,7 @@ class ModelRouterService:
         }
 
     def _resolved_provider_auth(
-        self, credentials: dict[str, _StoredProviderCredential]
+        self, credentials: dict[str, routing_credentials.StoredProviderCredential]
     ) -> dict[str, dict[str, str | None]]:
         return {
             provider: {
@@ -2334,7 +2348,7 @@ class ModelRouterService:
         }
 
     def _resolved_provider_key(
-        self, provider: str, credential: _StoredProviderCredential
+        self, provider: str, credential: routing_credentials.StoredProviderCredential
     ) -> str:
         # Managed keys are resolved from configuration; every other source
         # (the org's own key, or a personal subscription token) carries its own.
@@ -2888,12 +2902,9 @@ def _normalize_client_key(value: str | None) -> str | None:
 
 def _is_router_client_key_conflict(exc: IntegrityError) -> bool:
     message = str(exc.orig).lower()
-    return (
-        "uq_model_routers_active_client_key_per_organization" in message
-        or (
-            "model_routers.organization_id, model_routers.client_key" in message
-            and "unique" in message
-        )
+    return "uq_model_routers_active_client_key_per_organization" in message or (
+        "model_routers.organization_id, model_routers.client_key" in message
+        and "unique" in message
     )
 
 
@@ -3067,10 +3078,10 @@ def _normalize_provider_credential_ids(
 
 def _normalize_provider_key_sources(
     provider_key_sources: dict[str, object] | None,
-) -> dict[str, ProviderKeySource]:
+) -> dict[str, routing_credentials.ProviderKeySource]:
     if provider_key_sources is None:
         return {}
-    normalized: dict[str, ProviderKeySource] = {}
+    normalized: dict[str, routing_credentials.ProviderKeySource] = {}
     for provider, value in provider_key_sources.items():
         name = normalize_provider_name(provider)
         if not isinstance(value, str):
@@ -3084,396 +3095,3 @@ def _normalize_provider_key_sources(
             )
         normalized[name] = "managed" if source == "managed" else "user"
     return normalized
-
-
-def _merge_provider_auth_updates(
-    provider_auth: dict[str, object] | None,
-    *,
-    current: dict[str, _StoredProviderCredential],
-) -> dict[str, object] | None:
-    if provider_auth is None:
-        return None
-    merged: dict[str, object] = {}
-    for provider, value in provider_auth.items():
-        if not isinstance(value, dict):
-            merged[provider] = value
-            continue
-        access_key_id = value.get("access_key_id")
-        secret_access_key = value.get("secret_access_key")
-        session_token = value.get("session_token")
-        secrets_omitted = (
-            access_key_id is None
-            and secret_access_key is None
-            and session_token is None
-        )
-        secrets_blank = (
-            isinstance(access_key_id, str)
-            and not access_key_id.strip()
-            and isinstance(secret_access_key, str)
-            and not secret_access_key.strip()
-            and session_token is None
-        )
-        if not secrets_omitted and not secrets_blank:
-            merged[provider] = value
-            continue
-        name = normalize_provider_name(provider)
-        existing = current.get(name)
-        existing_auth = existing.aws_sigv4 if existing is not None else None
-        if existing_auth is None:
-            raise ValueError(
-                f"Provider authentication for {provider_label(name)} requires existing AWS credentials for a region-only update."
-            )
-        merged[provider] = {
-            **value,
-            "access_key_id": existing_auth.access_key_id,
-            "secret_access_key": existing_auth.secret_access_key,
-            "session_token": existing_auth.session_token,
-        }
-    return merged
-
-
-def _normalize_provider_auth_updates(
-    provider_auth: dict[str, object] | None,
-) -> dict[str, _StoredProviderCredential]:
-    if provider_auth is None:
-        return {}
-    normalized: dict[str, _StoredProviderCredential] = {}
-    for provider, value in provider_auth.items():
-        name = normalize_provider_name(provider)
-        if name != "amazon-bedrock":
-            raise ValueError(
-                f"Structured provider authentication is not supported for {provider_label(name)}."
-            )
-        if not isinstance(value, dict):
-            raise ValueError(
-                f"Provider authentication for {provider_label(name)} must be an object."
-            )
-        auth_type = value.get("type")
-        if not isinstance(auth_type, str) or auth_type != "aws_sigv4":
-            raise ValueError(
-                f"Provider authentication for {provider_label(name)} has an unsupported type."
-            )
-        access_key_id = value.get("access_key_id")
-        secret_access_key = value.get("secret_access_key")
-        session_token = value.get("session_token")
-        region = value.get("region")
-        if not isinstance(access_key_id, str) or not access_key_id.strip():
-            raise ValueError(
-                f"Provider authentication for {provider_label(name)} requires an access key id."
-            )
-        if not isinstance(secret_access_key, str) or not secret_access_key.strip():
-            raise ValueError(
-                f"Provider authentication for {provider_label(name)} requires a secret access key."
-            )
-        if session_token is not None and not (
-            isinstance(session_token, str) and session_token.strip()
-        ):
-            raise ValueError(
-                f"Provider authentication for {provider_label(name)} has an invalid session token."
-            )
-        if not isinstance(region, str) or not _AWS_REGION_PATTERN.match(region.strip()):
-            raise ValueError(
-                f"Provider authentication for {provider_label(name)} has an invalid AWS region."
-            )
-        normalized[name] = _StoredProviderCredential(
-            source="user",
-            aws_sigv4=_AwsSigV4ProviderAuth(
-                access_key_id=access_key_id.strip(),
-                secret_access_key=secret_access_key.strip(),
-                session_token=(
-                    session_token.strip() if isinstance(session_token, str) else None
-                ),
-                region=region.strip(),
-            ),
-        )
-    return normalized
-
-
-_AWS_REGION_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)+-[0-9]+$")
-
-
-def _provider_key_sources(
-    credentials: dict[str, _StoredProviderCredential],
-) -> dict[str, ResolvedProviderKeySource]:
-    return {provider: credentials[provider].source for provider in sorted(credentials)}
-
-
-def _provider_credential_ids(
-    credentials: dict[str, _StoredProviderCredential],
-) -> dict[str, str]:
-    return {
-        provider: credential.credential_id
-        for provider, credential in sorted(credentials.items())
-        if credential.credential_id is not None
-    }
-
-
-def _provider_auth_summaries(
-    credentials: dict[str, _StoredProviderCredential],
-) -> dict[str, dict[str, str]]:
-    return {
-        provider: {
-            "type": "aws_sigv4",
-            "region": credential.aws_sigv4.region,
-        }
-        for provider, credential in sorted(credentials.items())
-        if credential.aws_sigv4 is not None
-    }
-
-
-def _credentials_for_providers(
-    credentials: dict[str, _StoredProviderCredential], providers: Iterable[str]
-) -> dict[str, _StoredProviderCredential]:
-    required_providers = set(providers)
-    missing = required_providers - set(credentials)
-    if missing:
-        provider = sorted(missing)[0]
-        raise ValueError(
-            f"Stored router provider credentials for {provider_label(provider)} are missing."
-        )
-    return {provider: credentials[provider] for provider in sorted(required_providers)}
-
-
-def _provider_managed_key_support(
-    model_configs: dict[str, RouterModelExecutionConfig],
-) -> dict[str, bool]:
-    support: dict[str, bool] = {}
-    for config in model_configs.values():
-        support[config.provider] = support.get(config.provider, True) and bool(
-            config.supports_managed_key
-        )
-    return support
-
-
-def _custom_provider_credential_ids(
-    model_configs: dict[str, RouterModelExecutionConfig],
-) -> dict[str, str]:
-    credentials: dict[str, str] = {}
-    for config in model_configs.values():
-        if config.credential_id is None:
-            continue
-        existing = credentials.get(config.provider)
-        if existing is not None and existing != config.credential_id:
-            raise ValueError(
-                f"Custom provider {provider_label(config.provider)} has multiple credentials."
-            )
-        credentials[config.provider] = config.credential_id
-    return credentials
-
-
-def _validate_managed_key_sources_supported(
-    credentials: dict[str, _StoredProviderCredential],
-    model_configs: dict[str, RouterModelExecutionConfig],
-) -> None:
-    support = _provider_managed_key_support(model_configs)
-    for provider, credential in credentials.items():
-        if credential.source == "managed" and not support.get(provider, False):
-            raise ValueError(
-                f"Dari-managed {provider_label(provider)} provider keys are not available for one or more enabled models."
-            )
-
-
-def _selected_provider_key_source(
-    *,
-    key_update: str | None,
-    credential_update: _StoredProviderCredential | None,
-    source_update: ProviderKeySource | None,
-    current: _StoredProviderCredential | None,
-) -> ProviderKeySource:
-    if source_update is not None:
-        return source_update
-    if (
-        key_update is not None
-        or credential_update is not None
-        or (current is not None and current.aws_sigv4 is not None)
-    ):
-        return "user"
-    if current is not None:
-        return current.source
-    return "user"
-
-
-def _serialize_aws_sigv4_credential_payload(
-    auth: _AwsSigV4ProviderAuth,
-) -> str:
-    return json.dumps(
-        {
-            "type": "aws_sigv4",
-            "access_key_id": auth.access_key_id,
-            "secret_access_key": auth.secret_access_key,
-            **(
-                {"session_token": auth.session_token}
-                if auth.session_token is not None
-                else {}
-            ),
-            "region": auth.region,
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-
-
-def _parse_aws_sigv4_credential_payload(
-    plaintext: str,
-) -> _AwsSigV4ProviderAuth:
-    try:
-        decoded = json.loads(plaintext)
-    except json.JSONDecodeError as exc:
-        raise ValueError("Stored AWS credential payload is invalid.") from exc
-    normalized = _normalize_provider_auth_updates({"amazon-bedrock": decoded})
-    credential = normalized["amazon-bedrock"]
-    if credential.aws_sigv4 is None:
-        raise ValueError("Stored AWS credential payload is invalid.")
-    return credential.aws_sigv4
-
-
-def _resolved_organization_provider_credential(
-    stored: ResolvedOrganizationCredential,
-    *,
-    credential_id: str,
-) -> _StoredProviderCredential:
-    value = stored.value.strip()
-    if not value:
-        raise ValueError(f"Credential {stored.name} is empty.")
-    if stored.auth_scheme == "aws_sigv4":
-        return _StoredProviderCredential(
-            source="user",
-            credential_id=credential_id,
-            aws_sigv4=_parse_aws_sigv4_credential_payload(value),
-        )
-    return _StoredProviderCredential(
-        source="user",
-        key=value,
-        credential_id=credential_id,
-        oauth_provider=stored.oauth_provider,
-    )
-
-
-def _inline_router_credential_name(router_id: str, provider: str) -> str:
-    suffix = hashlib.sha256(f"{router_id}:{provider}".encode()).hexdigest()[:12]
-    normalized_provider = re.sub(r"[^A-Z0-9]+", "_", provider.upper()).strip("_")
-    return f"ROUTER_{normalized_provider}_{suffix.upper()}"
-
-
-def _validate_organization_credential_provider(
-    provider: str,
-    *,
-    credential_name: str,
-    credential_kind: str,
-    credential_provider: str | None = None,
-    auth_scheme: str | None = None,
-    allow_custom_bedrock: bool = False,
-) -> None:
-    compatible_custom_bedrock_credential = (
-        allow_custom_bedrock
-        and credential_provider == "amazon-bedrock"
-        and auth_scheme == "aws_sigv4"
-    )
-    if credential_kind != "secret":
-        raise ValueError(
-            f"Credential {credential_name} is not compatible with {provider_label(provider)}."
-        )
-    if (
-        credential_provider is not None
-        and credential_provider != provider
-        and not compatible_custom_bedrock_credential
-    ):
-        raise ValueError(
-            f"Credential {credential_name} is not compatible with {provider_label(provider)}."
-        )
-    if (
-        auth_scheme == "aws_sigv4"
-        and provider != "amazon-bedrock"
-        and not compatible_custom_bedrock_credential
-    ):
-        raise ValueError(
-            f"Credential {credential_name} is not compatible with {provider_label(provider)}."
-        )
-
-
-def _model_configs_for_credentials(
-    model_configs: dict[str, RouterModelExecutionConfig],
-    credentials: dict[str, _StoredProviderCredential],
-) -> dict[str, RouterModelExecutionConfig]:
-    oauth_providers = {
-        provider: credential.oauth_provider
-        for provider, credential in credentials.items()
-        if credential.oauth_provider is not None
-    }
-    aws_sigv4_providers = {
-        provider
-        for provider, credential in credentials.items()
-        if credential.aws_sigv4 is not None
-    }
-    if not oauth_providers and not aws_sigv4_providers:
-        return model_configs
-    return {
-        model_id: _model_config_for_credential(
-            config,
-            oauth_providers=oauth_providers,
-            aws_sigv4_providers=aws_sigv4_providers,
-        )
-        for model_id, config in model_configs.items()
-    }
-
-
-def _model_config_for_credential(
-    config: RouterModelExecutionConfig,
-    *,
-    oauth_providers: dict[str, SubscriptionOAuthProvider],
-    aws_sigv4_providers: set[str],
-) -> RouterModelExecutionConfig:
-    if config.provider in aws_sigv4_providers:
-        return replace(config, api="bedrock-converse-stream")
-    return _model_config_for_oauth(config, oauth_providers)
-
-
-def _with_subscription_provider_aliases[T](
-    mapping: dict[str, T],
-    credentials: dict[str, _StoredProviderCredential],
-) -> dict[str, T]:
-    """Mirror credential entries under the subscription serving provider.
-
-    _model_config_for_oauth rewrites a config's provider (openai ->
-    openai-codex) when the stored credential is a personal subscription, and
-    the runtime looks provider keys up by that serving provider, so the
-    resolution response must carry the credential under both names.
-    """
-    aliased = dict(mapping)
-    for provider, credential in credentials.items():
-        if (
-            provider == "openai"
-            and credential.oauth_provider == SubscriptionOAuthProvider.OPENAI_CODEX
-            and provider in aliased
-        ):
-            aliased["openai-codex"] = aliased[provider]
-    return aliased
-
-
-def _model_config_for_oauth(
-    config: RouterModelExecutionConfig,
-    oauth_providers: dict[str, SubscriptionOAuthProvider],
-) -> RouterModelExecutionConfig:
-    oauth_provider = oauth_providers.get(config.provider)
-    if (
-        config.provider == "openai"
-        and oauth_provider == SubscriptionOAuthProvider.OPENAI_CODEX
-    ):
-        return replace(
-            config,
-            provider="openai-codex",
-            api="openai-codex-responses",
-            base_url="https://chatgpt.com/backend-api",
-            supports_fast_mode=False,
-            fast_mode_cost=None,
-        )
-    if (
-        config.provider == "anthropic"
-        and oauth_provider == SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
-    ):
-        return replace(
-            config,
-            supports_fast_mode=False,
-            fast_mode_cost=None,
-        )
-    return config
