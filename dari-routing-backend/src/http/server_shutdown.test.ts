@@ -5,7 +5,11 @@ import {
   trackBackgroundTelemetry,
 } from "../telemetry/background";
 
-import { createRequestHandler, stopServerForShutdown } from "./server";
+import {
+  createRequestHandler,
+  startServer,
+  stopServerForShutdown,
+} from "./server";
 
 test("shutdown admission rejects new work, including health probes", async () => {
   const handler = createRequestHandler(
@@ -18,6 +22,25 @@ test("shutdown admission rejects new work, including health probes", async () =>
   expect(await response.json()).toMatchObject({
     error: { code: "server_shutting_down" },
   });
+});
+
+test("startServer wires shutdown admission into the live request handler", async () => {
+  const previousHttp2 = process.env.DARI_ROUTING_HTTP2;
+  delete process.env.DARI_ROUTING_HTTP2;
+  const server = startServer(0, {} as SelectorBackends, () => false);
+
+  try {
+    if (!("url" in server)) throw new Error("Expected the Bun HTTP server.");
+    const response = await fetch(server.url);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      error: { code: "server_shutting_down" },
+    });
+  } finally {
+    if (previousHttp2 === undefined) delete process.env.DARI_ROUTING_HTTP2;
+    else process.env.DARI_ROUTING_HTTP2 = previousHttp2;
+    await server.stop(true);
+  }
 });
 
 test("waits for active requests, then makes stop(true) the only stop call", async () => {

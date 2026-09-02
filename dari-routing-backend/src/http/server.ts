@@ -149,7 +149,7 @@ export function startServer(
   ),
   acceptingRequests: () => boolean = () => true,
 ) {
-  const handler = createRequestHandler(selectorBackends);
+  const handler = createRequestHandler(selectorBackends, acceptingRequests);
   if (process.env.DARI_ROUTING_HTTP2 === "1") {
     return startHttp2Server(listenPort, handler);
   }
