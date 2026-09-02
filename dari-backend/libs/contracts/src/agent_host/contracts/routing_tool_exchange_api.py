@@ -72,6 +72,6 @@ RoutingToolExchangeResponseBody = Annotated[
 class RoutingToolExchangesResponseBody(BaseModel):
     """One bounded page of canonical routed tool exchanges."""
 
-    total_items: int
+    total_items: int | None
     items: list[RoutingToolExchangeResponseBody]
     next_offset: int | None

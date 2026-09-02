@@ -23,17 +23,20 @@ import {
   formatSkillActivityCounts,
   formatShortDate,
 } from "@/routes/observability/activityMetrics";
+import type { TrackActivityRequest } from "@/routes/observability/activityFilterState";
 import {
   peopleActivityApiKeyHref,
   peopleActivityPersonHref,
 } from "./peopleKeysLinks";
 import { ToolSkillTrendChart } from "@/routes/observability/ToolSkillTrendChart";
+import { ToolExchangeHistory } from "@/routes/observability/ToolExchangeHistory";
 import type {
   DashboardFilters,
   TimeRange,
 } from "@/routes/observability/types";
 
 export function ToolSkillDetailSheet({
+  organizationId,
   mode,
   item,
   detail,
@@ -45,7 +48,10 @@ export function ToolSkillDetailSheet({
   open,
   onOpenChange,
   triggerRef,
+  refreshVersion,
+  trackActivityRequest,
 }: {
+  organizationId: string;
   mode: RoutingToolSkillMode;
   item: RoutingToolSkillItem | null;
   detail: RoutingToolSkillDetail | null;
@@ -57,6 +63,8 @@ export function ToolSkillDetailSheet({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   triggerRef: RefObject<HTMLButtonElement | null>;
+  refreshVersion: number;
+  trackActivityRequest: TrackActivityRequest;
 }) {
   if (!item) return null;
   const isTools = mode === "tools";
@@ -267,6 +275,17 @@ export function ToolSkillDetailSheet({
               )}
             </div>
           </section>
+
+          {isTools ? (
+            <ToolExchangeHistory
+              organizationId={organizationId}
+              capabilityId={item.capability_id}
+              filters={filters}
+              timeRange={timeRange}
+              refreshVersion={refreshVersion}
+              trackActivityRequest={trackActivityRequest}
+            />
+          ) : null}
 
           {!isTools && detail ? (
             <div className="grid grid-cols-1 gap-6 border-t border-border pt-5 sm:grid-cols-2">

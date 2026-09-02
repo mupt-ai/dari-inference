@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Bot, ChevronDown, UserRound, Wrench } from "lucide-react";
+import { Bot, ChevronDown, UserRound } from "lucide-react";
 
 import { apiFetchBlob } from "@/lib/api";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import {
   getRoutingConversationPayload,
   type RoutingConversationStep,
 } from "@/lib/routingConversations";
+import type { RoutingToolExchange } from "@/lib/routingToolExchanges";
 import { activitySourceProtocolLabel } from "@/lib/routingActivitySources";
 import { cn, errorMessage } from "@/lib/utils";
 import { Panel } from "@/routes/observability/activityComponents";
@@ -16,10 +17,7 @@ import {
   formatNumber,
   formatUsd,
 } from "@/routes/observability/activityMetrics";
-import {
-  type ConversationInput,
-  type ConversationOutput,
-} from "@/routes/observability/conversationPayloads";
+import type { ConversationInput } from "@/routes/observability/conversationPayloads";
 import {
   loadConversationStepPayloads,
   type ConversationStepPayloads,
@@ -29,23 +27,33 @@ import {
   ConversationSkillSummary,
 } from "@/routes/observability/ConversationSkillActivity";
 import { conversationStepRouteMetadata } from "@/routes/observability/conversationStepMetadata";
+import {
+  ConversationToolCalls,
+  ConversationToolResults,
+} from "@/routes/observability/ConversationToolExchanges";
 
 export function ConversationTimeline({
   steps,
+  toolExchanges,
+  toolExchangesTruncated,
   totalSteps,
   hasMore,
   loadingMore,
   loadMoreError,
   onLoadMore,
   focusStepId,
+  focusToolCallId,
 }: {
   steps: RoutingConversationStep[];
+  toolExchanges: RoutingToolExchange[];
+  toolExchangesTruncated: boolean;
   totalSteps: number;
   hasMore: boolean;
   loadingMore: boolean;
   loadMoreError: string | null;
   onLoadMore: () => void;
   focusStepId?: string;
+  focusToolCallId?: string;
 }) {
   // Newest step first; numbering keeps conversation order so step 01 is
   // always the conversation's first turn. ``steps`` is chronological and
@@ -74,6 +82,12 @@ export function ConversationTimeline({
             : ""}
         </p>
       ) : null}
+      {toolExchangesTruncated ? (
+        <p className="border-b border-border bg-muted/20 px-5 py-2 text-xs text-muted-foreground">
+          This page contains more than 200 tool exchanges. Correlation details
+          are shown for the most recent 200.
+        </p>
+      ) : null}
       {newestFirst.length === 0 ? (
         <p className="px-5 py-6 text-xs text-muted-foreground">
           No model steps are available for this conversation.
@@ -84,12 +98,20 @@ export function ConversationTimeline({
             <ConversationStepRow
               key={step.id}
               step={step}
+              toolExchanges={toolExchanges.filter(
+                (exchange) =>
+                  (exchange.state !== "orphan_result" &&
+                    exchange.call_request_id === step.id) ||
+                  (exchange.state !== "unmatched_call" &&
+                    exchange.result_request_id === step.id),
+              )}
               index={index}
               previous={steps[index - 1]}
               initiallyExpanded={
                 focused ? step.id === focused : index === steps.length - 1
               }
               focused={step.id === focused}
+              focusToolCallId={step.id === focused ? focusToolCallId : undefined}
             />
           ))}
         </ol>
@@ -119,22 +141,30 @@ export function ConversationTimeline({
 
 function ConversationStepRow({
   step,
+  toolExchanges,
   index,
   focused = false,
   previous,
   initiallyExpanded,
+  focusToolCallId,
 }: {
   step: RoutingConversationStep;
+  toolExchanges: RoutingToolExchange[];
   index: number;
   focused?: boolean;
   previous?: RoutingConversationStep;
   initiallyExpanded: boolean;
+  focusToolCallId?: string;
 }) {
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const rowRef = useRef<HTMLLIElement | null>(null);
   useEffect(() => {
-    if (focused) rowRef.current?.scrollIntoView({ block: "center" });
-  }, [focused]);
+    if (!focused) return;
+    setExpanded(true);
+    if (!focusToolCallId) {
+      rowRef.current?.scrollIntoView({ block: "center" });
+    }
+  }, [focused, focusToolCallId]);
   const [loaded, setLoaded] = useState(false);
   const [payloads, setPayloads] = useState<ConversationStepPayloads | null>(null);
   const [loading, setLoading] = useState(false);
@@ -145,6 +175,7 @@ function ConversationStepRow({
   );
   const contentId = `conversation-step-${step.id}`;
   const status = stepStatusLabel(step.status);
+  const highlighted = useMomentaryHighlight(focused && !focusToolCallId);
 
   useEffect(() => {
     if (!expanded || loaded) return;
@@ -190,15 +221,21 @@ function ConversationStepRow({
   ]);
 
   return (
-    <li ref={rowRef} className={focused ? "bg-brand/5" : undefined}>
+    <li
+      ref={rowRef}
+      className={cn(
+        "transition-colors duration-150",
+        highlighted && "bg-brand/10",
+      )}
+    >
       <button
         type="button"
         onClick={() => setExpanded((current) => !current)}
         aria-expanded={expanded}
         aria-controls={contentId}
-        className="grid min-h-16 w-full grid-cols-[2rem_minmax(0,1fr)_auto] items-start gap-3 px-4 py-3 text-left hover:bg-muted/15 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring sm:px-5"
+        className="grid min-h-16 w-full grid-cols-[max-content_minmax(0,1fr)_auto] items-baseline gap-x-4 px-4 py-3 text-left hover:bg-muted/15 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring sm:gap-x-5 sm:px-5"
       >
-        <span className="pt-0.5 text-[10px] tabular-nums text-muted-foreground">
+        <span className="text-xs leading-4 tabular-nums text-muted-foreground">
           {String(index + 1).padStart(2, "0")}
         </span>
         <span className="min-w-0">
@@ -234,7 +271,7 @@ function ConversationStepRow({
         </span>
         <ChevronDown
           className={cn(
-            "mt-0.5 size-4 text-muted-foreground transition-transform duration-150",
+            "mt-0.5 size-4 self-start text-muted-foreground transition-transform duration-150",
             expanded && "rotate-180",
           )}
           aria-hidden="true"
@@ -261,13 +298,8 @@ function ConversationStepRow({
                   error={payloads.request.error}
                 />
               ) : payloads?.request.value ? (
-                <TranscriptSurface
-                  role="input"
-                  label="Request Input"
-                  text={
-                    formatInputText(payloads.request.value) ||
-                    "No text content was stored for this input."
-                  }
+                <ConversationInputs
+                  inputs={payloads.request.value}
                 />
               ) : (
                 <UnavailableContent
@@ -276,6 +308,15 @@ function ConversationStepRow({
                   zdr={step.zdr}
                 />
               )}
+
+              {payloads?.request.value ? (
+                <ConversationToolResults
+                  inputs={payloads.request.value}
+                  requestId={step.id}
+                  toolExchanges={toolExchanges}
+                  focusToolCallId={focusToolCallId}
+                />
+              ) : null}
 
               {payloads?.response.error ? (
                 <PayloadLoadError
@@ -298,7 +339,12 @@ function ConversationStepRow({
                     />
                   ) : null}
                   {payloads.response.value.toolCalls.length ? (
-                    <ToolCalls calls={payloads.response.value.toolCalls} />
+                    <ConversationToolCalls
+                      calls={payloads.response.value.toolCalls}
+                      requestId={step.id}
+                      toolExchanges={toolExchanges}
+                      focusToolCallId={focusToolCallId}
+                    />
                   ) : null}
                 </>
               ) : (
@@ -328,6 +374,19 @@ function ConversationStepRow({
       ) : null}
     </li>
   );
+}
+
+function ConversationInputs({ inputs }: { inputs: ConversationInput[] }) {
+  return inputs
+    .filter((input) => input.role !== "tool")
+    .map((input, index) => (
+      <TranscriptSurface
+        key={`${input.toolCallId ?? input.role}:${index}`}
+        role="input"
+        label="Request Input"
+        text={input.text || "No text content was stored for this input."}
+      />
+    ));
 }
 
 function TranscriptSurface({
@@ -403,50 +462,18 @@ function ExpandableRawText({ text }: { text: string }) {
   );
 }
 
-function ToolCalls({ calls }: { calls: ConversationOutput["toolCalls"] }) {
-  return (
-    <details className="group border-l-2 border-brand/50 bg-muted/10">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-xs text-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring">
-        <span className="flex items-center gap-2">
-          <Wrench className="size-3.5 text-brand" aria-hidden="true" />
-          {calls.length} Model {calls.length === 1 ? "Tool Call" : "Tool Calls"}
-        </span>
-        <ChevronDown
-          className="size-3.5 text-muted-foreground transition-transform duration-150 group-open:rotate-180"
-          aria-hidden="true"
-        />
-      </summary>
-      <div className="space-y-2 border-t border-border/70 px-3 py-3">
-        {calls.map((call, index) => (
-          <details key={call.id ?? `${call.name}-${index}`} className="group/tool">
-            <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-3 text-xs text-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
-              <span className="min-w-0 truncate">
-                {call.name}
-                {call.id ? (
-                  <span className="ml-2 text-[10px] text-muted-foreground">
-                    {call.id}
-                  </span>
-                ) : null}
-              </span>
-              <ChevronDown
-                className="size-3 shrink-0 text-muted-foreground transition-transform duration-150 group-open/tool:rotate-180"
-                aria-hidden="true"
-              />
-            </summary>
-            {call.arguments ? (
-              <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words border-l border-border bg-background/40 p-3 text-[11px] leading-5 text-muted-foreground">
-                {prettyJson(call.arguments)}
-              </pre>
-            ) : (
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                No arguments were stored.
-              </p>
-            )}
-          </details>
-        ))}
-      </div>
-    </details>
-  );
+function useMomentaryHighlight(focused: boolean): boolean {
+  const [highlighted, setHighlighted] = useState(false);
+  useEffect(() => {
+    if (!focused) {
+      setHighlighted(false);
+      return;
+    }
+    setHighlighted(true);
+    const timeout = window.setTimeout(() => setHighlighted(false), 1_200);
+    return () => window.clearTimeout(timeout);
+  }, [focused]);
+  return highlighted;
 }
 
 const DECISION_SOURCE_CHIPS: Record<string, { label: string; title: string }> = {
@@ -653,18 +680,6 @@ function stepStatusLabel(
     return { label: "Aborted", tone: "text-muted-foreground" };
   }
   return null;
-}
-
-function formatInputText(input: ConversationInput): string {
-  return input.role === "tool" ? prettyJson(input.text) : input.text;
-}
-
-function prettyJson(value: string): string {
-  try {
-    return JSON.stringify(JSON.parse(value), null, 2);
-  } catch {
-    return value;
-  }
 }
 
 function nullableNumber(value: number | null): string {

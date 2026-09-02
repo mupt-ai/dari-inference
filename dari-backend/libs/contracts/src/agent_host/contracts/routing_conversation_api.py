@@ -14,6 +14,7 @@ from .routing_api import (
     RoutingSkillEvidenceSource,
     RoutingSourceProtocol,
 )
+from .routing_tool_exchange_api import RoutingToolExchangeResponseBody
 
 
 class RoutingConversationSummaryResponseBody(BaseModel):
@@ -124,6 +125,8 @@ class RoutingConversationResponseBody(BaseModel):
 
     conversation: RoutingConversationSummaryResponseBody
     steps: list[RoutingConversationStepResponseBody]
+    tool_exchanges: list[RoutingToolExchangeResponseBody] = Field(default_factory=list)
+    tool_exchanges_truncated: bool = False
     limit: int
     offset: int
     has_more: bool

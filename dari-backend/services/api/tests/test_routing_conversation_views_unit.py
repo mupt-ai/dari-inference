@@ -12,6 +12,7 @@ from agent_host.application import (
     RoutingConversationSkillEvent,
     RoutingConversationStep,
     RoutingConversationSummary,
+    RoutingMatchedToolExchange,
 )
 from app.dependencies import OrganizationRouteAuthContext
 from app.routes.v1.routing import activity_conversations as activity_views
@@ -237,7 +238,28 @@ async def test_conversation_list_defaults_to_all_supported_protocols() -> None:
 @pytest.mark.asyncio
 async def test_conversation_detail_maps_lazy_content_urls() -> None:
     service = FakeConversationService(
-        result=_detail(),
+        result=_detail(
+            tool_exchanges=(
+                RoutingMatchedToolExchange(
+                    state="matched",
+                    tool_call_id="call_1",
+                    capability_id="bash",
+                    observed_name="Bash",
+                    source_protocol="openai_chat",
+                    router_id="rtr_1",
+                    api_key_id="oak_1",
+                    call_event_id="event_1",
+                    call_request_id="rreq_1",
+                    call_received_at=NOW,
+                    call_completed_at=NOW + timedelta(milliseconds=100),
+                    result_observation_id="result_1",
+                    result_request_id="rreq_2",
+                    result_observed_at=NOW + timedelta(milliseconds=250),
+                    result_turnaround_ms=150,
+                ),
+            ),
+            tool_exchanges_truncated=True,
+        ),
     )
     response = await activity_views.get_routing_conversation(
         conversation_ref="rreq_1",
@@ -260,6 +282,11 @@ async def test_conversation_detail_maps_lazy_content_urls() -> None:
     assert response.steps[0].client_response_format == "openai_chat"
     assert response.steps[0].skill_events[0].observed_name == "openai-docs"
     assert response.steps[0].skill_events[0].event_type == "skill_use"
+    assert response.tool_exchanges[0].state == "matched"
+    assert response.tool_exchanges[0].call_request_id == "rreq_1"
+    assert response.tool_exchanges[0].result_request_id == "rreq_2"
+    assert response.tool_exchanges[0].result_turnaround_ms == 150
+    assert response.tool_exchanges_truncated is True
     assert response.has_more is False
     assert response.next_offset is None
     assert response.limit == 25

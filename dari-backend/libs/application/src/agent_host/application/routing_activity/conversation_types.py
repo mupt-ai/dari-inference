@@ -14,6 +14,8 @@ from agent_host.contracts import (
     RoutingSourceProtocol,
 )
 
+from .tool_exchange_types import RoutingToolExchange
+
 CONVERSATIONS_DEFAULT_LIMIT = 20
 CONVERSATIONS_MAX_LIMIT = 100
 CONVERSATION_DETAIL_DEFAULT_LIMIT = 25
@@ -151,6 +153,8 @@ class RoutingConversationDetail:
     offset: int
     has_more: bool
     next_offset: int | None
+    tool_exchanges: tuple[RoutingToolExchange, ...] = ()
+    tool_exchanges_truncated: bool = False
 
 
 @dataclass(frozen=True, slots=True)

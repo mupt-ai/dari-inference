@@ -64,6 +64,7 @@ from .service import RoutingActivityService
 from .tool_exchange_types import (
     TOOL_EXCHANGE_DEFAULT_LIMIT,
     TOOL_EXCHANGE_MAX_LIMIT,
+    TOOL_EXCHANGE_MAX_REQUEST_IDS,
     RoutingToolExchange,
     RoutingToolExchangePage,
     RoutingToolExchangeQuery,
@@ -104,6 +105,7 @@ __all__ = [
     "TOOL_SKILL_INVENTORY_MAX_LIMIT",
     "TOOL_EXCHANGE_DEFAULT_LIMIT",
     "TOOL_EXCHANGE_MAX_LIMIT",
+    "TOOL_EXCHANGE_MAX_REQUEST_IDS",
     "RoutingActivityActivePeoplePoint",
     "RoutingActivityApiKey",
     "RoutingActivityKeySource",

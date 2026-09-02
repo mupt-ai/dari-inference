@@ -16,6 +16,8 @@ from agent_host.contracts import (
     RoutingConversationsResponseBody,
 )
 
+from app.routes.v1.routing.activity_tool_responses import tool_exchange_response
+
 
 def conversation_page_response(
     page: RoutingConversationPage,
@@ -54,6 +56,10 @@ def conversation_detail_response(
             )
             for step in detail.steps
         ],
+        tool_exchanges=[
+            tool_exchange_response(exchange) for exchange in detail.tool_exchanges
+        ],
+        tool_exchanges_truncated=detail.tool_exchanges_truncated,
         limit=detail.limit,
         offset=detail.offset,
         has_more=detail.has_more,

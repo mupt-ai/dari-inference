@@ -28,6 +28,10 @@ mock.module("@/components/ui/skeleton", () => ({
   Skeleton: () => <span>Loading</span>,
 }));
 mock.module("@/lib/routingActivitySources", () => routingActivitySources);
+mock.module("@/lib/routingToolExchanges", () => ({
+  getRoutingToolExchanges: () =>
+    Promise.resolve({ total_items: null, items: [], next_offset: null }),
+}));
 mock.module("@/lib/utils", () => utils);
 mock.module("@/routes/observability/activityMetrics", () => ({ ...activityMetrics }));
 mock.module("@/routes/observability/ToolSkillTrendChart", () => ({
@@ -36,6 +40,9 @@ mock.module("@/routes/observability/ToolSkillTrendChart", () => ({
   }: {
     stackSkillActivity?: boolean;
   }) => <div>{stackSkillActivity ? "Stacked Skill Activity" : "Trend"}</div>,
+}));
+mock.module("@/routes/observability/ToolExchangeHistory", () => ({
+  ToolExchangeHistory: () => <div>Recent Exchanges</div>,
 }));
 mock.module("react-router-dom", () => ({
   ...reactRouterDom,
@@ -157,6 +164,7 @@ const detail: RoutingToolSkillDetail = {
 test("renders grouped skill origins and hides an all-unversioned section", () => {
   const markup = renderToStaticMarkup(
     <ToolSkillDetailSheet
+      organizationId="org_1"
       mode="skills"
       item={item}
       detail={detail}
@@ -168,6 +176,8 @@ test("renders grouped skill origins and hides an all-unversioned section", () =>
       open
       onOpenChange={() => undefined}
       triggerRef={{ current: null }}
+      refreshVersion={0}
+      trackActivityRequest={(_name, _key, request) => request}
     />,
   );
 

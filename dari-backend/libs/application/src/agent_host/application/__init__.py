@@ -159,6 +159,7 @@ from .routing_activity import (
     TOOL_SKILL_INVENTORY_MAX_LIMIT,
     TOOL_EXCHANGE_DEFAULT_LIMIT,
     TOOL_EXCHANGE_MAX_LIMIT,
+    TOOL_EXCHANGE_MAX_REQUEST_IDS,
     ToolExchangeState,
     ToolSkillInventorySort,
 )
@@ -285,6 +286,7 @@ __all__ = [
     "TOOL_SKILL_INVENTORY_MAX_LIMIT",
     "TOOL_EXCHANGE_DEFAULT_LIMIT",
     "TOOL_EXCHANGE_MAX_LIMIT",
+    "TOOL_EXCHANGE_MAX_REQUEST_IDS",
     "ToolExchangeState",
     "ToolSkillInventorySort",
     "CONVERSATION_DETAIL_DEFAULT_LIMIT",
