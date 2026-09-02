@@ -1,6 +1,6 @@
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 
-import type { InteractionRequestPurpose } from "../interaction/types";
+import type { InteractionRequestPurpose } from "../../interaction/types";
 
 export function claudeCodeRequestPurpose(
   payload: Record<string, unknown>,
