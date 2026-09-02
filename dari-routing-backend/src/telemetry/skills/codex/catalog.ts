@@ -6,7 +6,7 @@ import {
   skillPathBasename,
   type NormalizedSkillPath,
   type PathPlatform,
-} from "./paths";
+} from "../paths";
 
 const MAX_CATALOG_ENTRIES = 2_000;
 const SKILLS_OPEN = "<skills_instructions>";

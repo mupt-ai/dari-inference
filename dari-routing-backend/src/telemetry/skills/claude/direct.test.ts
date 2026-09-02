@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { anthropicMessagesToInteraction } from "../../protocol/input/anthropic_messages";
+import { anthropicMessagesToInteraction } from "../../../protocol/input/anthropic_messages";
 import {
   ANTHROPIC,
   availableSkills,
@@ -12,7 +12,7 @@ import {
   output,
   request,
   skillEvent,
-} from "./claude_test_support";
+} from "./test_support";
 
 test("records exact Claude Code direct skill command envelopes", () => {
   const emitted = events({
@@ -190,6 +190,132 @@ test("finds Claude's bare available-skill catalog in a system message", () => {
   expect(emitted[0]?.capability_id).toBe("claude:name:legacy-probe");
 });
 
+test("finds Claude's current bare catalog after its system agent preamble", () => {
+  const emitted = events({
+    request: anthropicMessagesToInteraction({
+      model: "dari/routing",
+      max_tokens: 100,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: claudeCommand("current-probe", "review") },
+            { type: "text", text: "Review the current change." },
+          ],
+        },
+        {
+          role: "system",
+          content: "Available agent types for the Agent tool:\n"
+            + "- Explore: Search files.\n\n"
+            + "The following skills are available for use with the Skill tool:\n\n"
+            + "- descriptionless-probe\n"
+            + "- current-probe: Current skill\n\n"
+            + "While bypass permissions mode is active:\n- Follow policy.",
+        },
+      ],
+    }),
+    output: output(ANTHROPIC),
+    identity: CLAUDE,
+  });
+
+  expect(emitted).toEqual([
+    skillEvent(
+      "current-probe",
+      "claude:name:current-probe",
+      "skill_command_expansion",
+      0,
+    ),
+  ]);
+});
+
+test("keeps parsing Claude's catalog after multiline skill descriptions", () => {
+  const emitted = events({
+    request: anthropicMessagesToInteraction({
+      model: "dari/routing",
+      max_tokens: 100,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: claudeCommand("later-probe", "review") },
+            { type: "text", text: "Review the current change." },
+          ],
+        },
+        {
+          role: "system",
+          content: "The following skills are available for use with the Skill tool:\n\n"
+            + "- earlier-probe: Earlier skill.\n"
+            + "TRIGGER — whenever the request needs the earlier skill.\n"
+            + "SKIP only when another workflow owns the request.\n"
+            + "- later-probe: Later skill.\n\n"
+            + "While bypass permissions mode is active:\n- Follow policy.",
+        },
+      ],
+    }),
+    output: output(ANTHROPIC),
+    identity: CLAUDE,
+  });
+
+  expect(emitted).toEqual([
+    skillEvent(
+      "later-probe",
+      "claude:name:later-probe",
+      "skill_command_expansion",
+      0,
+    ),
+  ]);
+});
+
+test("accepts descriptionless entries in Claude's current skill catalog", () => {
+  const emitted = events({
+    request: request("anthropic_messages", [message("user", [
+      {
+        type: "text",
+        text: "<system-reminder>\n"
+          + "The following skills are available for use with the Skill tool:\n\n"
+          + "- described-probe: Described skill\n"
+          + "- descriptionless-probe\n"
+          + "- plugin:review\n"
+          + "- apps/web:deploy\n"
+          + "</system-reminder>",
+      },
+      { type: "text", text: claudeCommand("plugin:review", "review") },
+      { type: "text", text: "Review the current change." },
+      { type: "text", text: claudeCommand("apps/web:deploy", "staging") },
+      { type: "text", text: "Deploy the web application." },
+    ])]),
+    output: output(ANTHROPIC),
+    identity: CLAUDE,
+  });
+
+  expect(emitted.map((event) => event.capability_id)).toEqual([
+    "claude:name:plugin:review",
+    "claude:name:apps/web:deploy",
+  ]);
+});
+
+test("stops at malformed descriptionless Claude catalog entries", () => {
+  const emitted = events({
+    request: request("anthropic_messages", [message("user", [
+      {
+        type: "text",
+        text: "<system-reminder>\n"
+          + "The following skills are available for use with the Skill tool:\n\n"
+          + "- described-probe: Described skill\n"
+          + "- invalid skill name\n"
+          + "- later-probe\n"
+          + "</system-reminder>",
+      },
+      { type: "text", text: claudeCommand("later-probe", "review") },
+      { type: "text", text: "Review the current change." },
+    ])]),
+    output: output(ANTHROPIC),
+    identity: CLAUDE,
+  });
+
+  expect(emitted).toEqual([]);
+});
+
 test("the latest Claude skill catalog replaces stale historical catalogs", () => {
   const emitted = events({
     request: request("anthropic_messages", [
@@ -243,7 +369,15 @@ test("does not treat an uncatalogued Claude command body as a skill", () => {
 test("records an exact direct background skill launch from Claude Code", () => {
   const emitted = events({
     request: request("anthropic_messages", [message("user", [
-      { type: "text", text: availableSkills("fork-probe") },
+      {
+        type: "text",
+        text: "<system-reminder>\n"
+          + "The following skills are available for use with the Skill tool:\n\n"
+          + "- described-probe: Described skill\n"
+          + "- descriptionless-probe\n"
+          + "- fork-probe\n"
+          + "</system-reminder>",
+      },
       { type: "text", text: "/fork-probe background-review\n" },
       {
         type: "text",
@@ -265,7 +399,7 @@ test("records an exact direct background skill launch from Claude Code", () => {
   ]);
 });
 
-test("rejects a direct background launch without exact harness corroboration", () => {
+test("records a direct background launch when the current request omits the catalog", () => {
   expect(events({
     request: request("anthropic_messages", [message("user", [
       { type: "text", text: "/fork-probe background-review\n" },
@@ -277,7 +411,14 @@ test("rejects a direct background launch without exact harness corroboration", (
     ])]),
     output: output(ANTHROPIC),
     identity: CLAUDE,
-  })).toEqual([]);
+  })).toEqual([
+    skillEvent(
+      "fork-probe",
+      "claude:name:fork-probe",
+      "skill_command_expansion",
+      0,
+    ),
+  ]);
 });
 
 test("rejects near-miss Claude direct background launch envelopes", () => {
@@ -343,6 +484,17 @@ test("rejects near-miss Claude direct background launch envelopes", () => {
       identity: CLAUDE,
     })).toEqual([]);
   }
+
+  expect(events({
+    request: request("anthropic_messages", [message("user", [{
+      type: "text",
+      text: "/fork-probe background-review\n"
+        + "<local-command-stdout>Running in the background as @fork-probe</local-command-stdout>\n"
+        + `<forked-skill-launch>${JSON.stringify(validLaunch)}</forked-skill-launch>`,
+    }])]),
+    output: output(ANTHROPIC),
+    identity: CLAUDE,
+  })).toEqual([]);
 });
 
 test("records direct Claude directory-scoped skill activations", () => {
