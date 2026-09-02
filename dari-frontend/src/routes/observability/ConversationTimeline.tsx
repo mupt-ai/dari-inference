@@ -309,6 +309,15 @@ function ConversationStepRow({
                 />
               )}
 
+              {payloads?.request.value ? (
+                <ConversationToolResults
+                  inputs={payloads.request.value}
+                  requestId={step.id}
+                  toolExchanges={toolExchanges}
+                  focusToolCallId={focusToolCallId}
+                />
+              ) : null}
+
               {payloads?.response.error ? (
                 <PayloadLoadError
                   label="Model Response"
@@ -345,15 +354,6 @@ function ConversationStepRow({
                   zdr={step.zdr}
                 />
               )}
-
-              {payloads?.request.value ? (
-                <ConversationToolResults
-                  inputs={payloads.request.value}
-                  requestId={step.id}
-                  toolExchanges={toolExchanges}
-                  focusToolCallId={focusToolCallId}
-                />
-              ) : null}
 
               <ConversationSkillActivity events={step.skill_events} />
 

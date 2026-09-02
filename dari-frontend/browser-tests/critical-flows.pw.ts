@@ -350,6 +350,11 @@ test("jumps between correlated tool calls and results", async ({
     name: "Open Call For Read File",
   });
   await expect(callLink).toBeVisible();
+  expect(
+    await verticalCenter(page.getByText("Tool Results", { exact: true })),
+  ).toBeLessThan(
+    await verticalCenter(page.getByText("Model Response", { exact: true })),
+  );
   expect(Math.abs((await verticalCenter(callLink)) - sourceY)).toBeLessThan(3);
 
   await callLink.click();
