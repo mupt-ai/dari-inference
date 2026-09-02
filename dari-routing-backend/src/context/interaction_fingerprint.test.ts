@@ -18,6 +18,7 @@ import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 import {
   extendInteractionChain,
   extendInteractionLooseChain,
+  interactionConversationPrefix,
   interactionLooseChain,
   interactionPrefixChain,
   interactionPrefixContext,
@@ -32,6 +33,45 @@ import {
   OPENAI,
   request,
 } from "./interaction_fingerprint.fixtures";
+
+test("conversation prefixes reuse loose transcript normalization without cache-head state", () => {
+  const first = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 100,
+    system: "First system prompt",
+    tools: [{ name: "Read", input_schema: { type: "object" } }],
+    messages: [{ role: "user", content: "Fix the parser" }],
+  });
+  const continuation = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 100,
+    system: "Changed system prompt",
+    tools: [{ name: "Glob", input_schema: { type: "object" } }],
+    messages: [
+      { role: "user", content: "Fix the parser" },
+      { role: "assistant", content: "I inspected it." },
+      { role: "user", content: "Continue" },
+    ],
+  });
+  const unrelated = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 100,
+    messages: [{ role: "user", content: "Name this conversation" }],
+  });
+
+  expect(interactionConversationPrefix(continuation)).toBe(
+    interactionConversationPrefix(first),
+  );
+  expect(interactionConversationPrefix(unrelated)).not.toBe(
+    interactionConversationPrefix(first),
+  );
+  expect(interactionPrefixChain("router", continuation, CLAUDE)).not.toEqual(
+    interactionPrefixChain("router", first, CLAUDE),
+  );
+  expect(interactionLooseChain("router", continuation)).not.toEqual(
+    interactionLooseChain("router", first),
+  );
+});
 
 test("IR-native fingerprints use an explicit version reset", () => {
   const interaction: InteractionRequest = {

@@ -7,7 +7,7 @@ import type {
   InteractionRequest,
   ProviderIdentity,
 } from "../../../interaction/types";
-import type { HarnessConversationIdentity } from "../../../runtime/harness_conversation_identity";
+import type { HarnessConversationIdentity } from "../../../runtime/harness_identity";
 import { toolSkillEvents } from "../../tools/observations";
 
 const OPENAI: ProviderIdentity = {

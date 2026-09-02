@@ -34,7 +34,7 @@ import {
   type SelectorTrace,
 } from "../strategies/routing";
 import type { ResolvedRouter } from "../types";
-import type { HarnessConversationIdentity } from "../runtime/harness_conversation_identity";
+import type { HarnessConversationIdentity } from "../runtime/harness_identity";
 import { trackBackgroundTelemetry } from "./background";
 import { estimateBenchmarkReplay } from "./benchmark_replay";
 import {

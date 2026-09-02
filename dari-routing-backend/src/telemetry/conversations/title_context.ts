@@ -3,7 +3,7 @@ import type {
   InteractionItem,
   InteractionRequest,
 } from "../../interaction/types";
-import type { HarnessConversationIdentity } from "../../runtime/harness_conversation_identity";
+import type { HarnessConversationIdentity } from "../../runtime/harness_identity";
 import {
   extractInteractionObservability,
   hasMeaningfulUserContent,

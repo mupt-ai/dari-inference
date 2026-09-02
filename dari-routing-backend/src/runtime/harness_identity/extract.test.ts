@@ -5,7 +5,7 @@ import {
   claudeCodeConversationIdentity,
   codexConversationIdentity,
   codexRequestPurpose,
-} from "./harness_conversation_identity";
+} from "./extract";
 
 const THREAD_ID = "019f930c-1ddf-7692-9c16-d09acb4e98fb";
 const OTHER_THREAD_ID = "019f930c-9394-7ca2-b53b-fde828de11ff";
@@ -192,7 +192,7 @@ test("Claude Code includes opaque subagent ids in conversation identity", () => 
     )).toEqual({
       kind: "claude_code_session",
       value: THREAD_ID,
-      agentId,
+      qualifiers: [agentId],
     });
   }
 });

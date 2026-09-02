@@ -21,7 +21,7 @@ const CODEX_FORK_THREAD_ID = "019f930c-ba2d-7882-8dda-db915556b699";
 const PI_SESSION_ID = "019fa509-bb20-78f3-8a4b-10d77a30dbab";
 const PI_OTHER_SESSION_ID = "019fa50a-4f61-70b8-9c2e-6b1f0a3d5c47";
 
-test("Codex thread identity groups HTTP turns without changing cache affinity", async () => {
+test("Codex thread identity separates divergent transcript prefixes without changing cache affinity", async () => {
   const first = await postResponses({
     model: "dari/routing",
     input: "first turn",
@@ -41,7 +41,7 @@ test("Codex thread identity groups HTTP turns without changing cache affinity", 
   await drainBackgroundTelemetry();
   const firstBody = await first.json();
   const secondBody = await second.json();
-  expect(firstBody.dari_routing.conversation_id).toBe(
+  expect(firstBody.dari_routing.conversation_id).not.toBe(
     secondBody.dari_routing.conversation_id,
   );
   expect(firstBody.dari_routing.conversation_id).toMatch(
@@ -57,7 +57,7 @@ test("Codex thread identity groups HTTP turns without changing cache affinity", 
   ]);
 });
 
-test("Codex phase-1 memory extractions use isolated lease identities", async () => {
+test("Codex phase-1 memory extractions group only by their transcript prefix", async () => {
   const memoryMetadata = JSON.stringify({
     request_kind: "memory",
     thread_source: "memory_consolidation",
@@ -88,7 +88,7 @@ test("Codex phase-1 memory extractions use isolated lease identities", async () 
   expect(firstBody.dari_routing.conversation_id).toMatch(
     /^hconv_[0-9a-f]{58}$/,
   );
-  expect(secondBody.dari_routing.conversation_id).not.toBe(
+  expect(secondBody.dari_routing.conversation_id).toBe(
     firstBody.dari_routing.conversation_id,
   );
   expect(testState.ingestPayloads.map((payload) => payload.request_kind)).toEqual([
@@ -304,7 +304,7 @@ test("Codex rejects conflicting thread identity projections before routing", asy
   expect(testState.providerCalls).toHaveLength(0);
 });
 
-test("Chat Completions session affinity groups turns with divergent transcripts", async () => {
+test("Chat Completions session affinity separates divergent transcript prefixes", async () => {
   const first = await postChat(
     { model: "dari/routing", messages: [{ role: "user", content: "first" }] },
     { "x-session-affinity": PI_SESSION_ID },
@@ -323,7 +323,7 @@ test("Chat Completions session affinity groups turns with divergent transcripts"
   expect(second.status).toBe(200);
   const firstBody = await first.json();
   const secondBody = await second.json();
-  expect(firstBody.dari_routing.conversation_id).toBe(
+  expect(firstBody.dari_routing.conversation_id).not.toBe(
     secondBody.dari_routing.conversation_id,
   );
   expect(firstBody.dari_routing.conversation_id).toMatch(
@@ -332,7 +332,7 @@ test("Chat Completions session affinity groups turns with divergent transcripts"
   expect(firstBody.dari_routing.conversation_id).not.toContain(PI_SESSION_ID);
 });
 
-test("Chat Completions prompt_cache_key groups turns without session affinity", async () => {
+test("Chat Completions prompt_cache_key separates divergent transcript prefixes", async () => {
   const promptCacheKey = "pi-prompt-cache-session";
   const first = await postChat({
     model: "dari/routing",
@@ -349,7 +349,7 @@ test("Chat Completions prompt_cache_key groups turns without session affinity", 
   expect(second.status).toBe(200);
   const firstBody = await first.json();
   const secondBody = await second.json();
-  expect(firstBody.dari_routing.conversation_id).toBe(
+  expect(firstBody.dari_routing.conversation_id).not.toBe(
     secondBody.dari_routing.conversation_id,
   );
   expect(firstBody.dari_routing.conversation_id).toMatch(

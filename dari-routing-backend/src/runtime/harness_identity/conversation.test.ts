@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import {
   scopedHarnessConversationId,
   type HarnessConversationScope,
-} from "./harness_conversation_identity";
+} from "./conversation";
 
 const SCOPE: HarnessConversationScope = {
   organizationId: "org_1",
@@ -20,31 +20,37 @@ test("scoped conversation ids are deterministic, opaque, and tenant-bound", () =
     identity,
     sourceProtocol: "openai_responses",
     scope: SCOPE,
+    conversationPrefix: "prefix-1",
   });
   const repeated = scopedHarnessConversationId({
     identity,
     sourceProtocol: "openai_responses",
     scope: SCOPE,
+    conversationPrefix: "prefix-1",
   });
   const otherKey = scopedHarnessConversationId({
     identity,
     sourceProtocol: "openai_responses",
     scope: { ...SCOPE, apiKeyId: "oak_2" },
+    conversationPrefix: "prefix-1",
   });
   const otherProtocol = scopedHarnessConversationId({
     identity,
     sourceProtocol: "anthropic_messages",
     scope: SCOPE,
+    conversationPrefix: "prefix-1",
   });
   const otherOrganization = scopedHarnessConversationId({
     identity,
     sourceProtocol: "openai_responses",
     scope: { ...SCOPE, organizationId: "org_2" },
+    conversationPrefix: "prefix-1",
   });
   const otherRouter = scopedHarnessConversationId({
     identity,
     sourceProtocol: "openai_responses",
     scope: { ...SCOPE, routerId: "rtr_other" },
+    conversationPrefix: "prefix-1",
   });
 
   expect(first).toBe(repeated);
@@ -59,35 +65,29 @@ test("scoped conversation ids are deterministic, opaque, and tenant-bound", () =
   expect(otherRouter).not.toBe(first);
 });
 
-test("request-scoped conversation ids are unique without changing the base identity", () => {
+test("conversation prefixes separate unrelated work within one harness session", () => {
   const identity = { kind: "claude_code_session", value: THREAD_ID } as const;
-  const base = scopedHarnessConversationId({
-    identity,
-    sourceProtocol: "anthropic_messages",
-    scope: SCOPE,
-  });
   const first = scopedHarnessConversationId({
     identity,
     sourceProtocol: "anthropic_messages",
     scope: SCOPE,
-    requestInstanceId: "request-1",
+    conversationPrefix: "prefix-1",
   });
   const repeated = scopedHarnessConversationId({
     identity,
     sourceProtocol: "anthropic_messages",
     scope: SCOPE,
-    requestInstanceId: "request-1",
+    conversationPrefix: "prefix-1",
   });
-  const second = scopedHarnessConversationId({
+  const unrelated = scopedHarnessConversationId({
     identity,
     sourceProtocol: "anthropic_messages",
     scope: SCOPE,
-    requestInstanceId: "request-2",
+    conversationPrefix: "prefix-2",
   });
 
   expect(first).toBe(repeated);
-  expect(first).not.toBe(base);
-  expect(second).not.toBe(first);
+  expect(unrelated).not.toBe(first);
 });
 
 test("Claude Code subagents are separate from their parent and each other", () => {
@@ -95,33 +95,37 @@ test("Claude Code subagents are separate from their parent and each other", () =
     identity: { kind: "claude_code_session", value: THREAD_ID },
     sourceProtocol: "anthropic_messages",
     scope: SCOPE,
+    conversationPrefix: "prefix-1",
   });
   const firstSubagent = scopedHarnessConversationId({
     identity: {
       kind: "claude_code_session",
       value: THREAD_ID,
-      agentId: "a176918a3b6ce544b",
+      qualifiers: ["a176918a3b6ce544b"],
     },
     sourceProtocol: "anthropic_messages",
     scope: SCOPE,
+    conversationPrefix: "prefix-1",
   });
   const repeatedSubagent = scopedHarnessConversationId({
     identity: {
       kind: "claude_code_session",
       value: THREAD_ID,
-      agentId: "a176918a3b6ce544b",
+      qualifiers: ["a176918a3b6ce544b"],
     },
     sourceProtocol: "anthropic_messages",
     scope: SCOPE,
+    conversationPrefix: "prefix-1",
   });
   const otherSubagent = scopedHarnessConversationId({
     identity: {
       kind: "claude_code_session",
       value: THREAD_ID,
-      agentId: "b176918a3b6ce544b",
+      qualifiers: ["b176918a3b6ce544b"],
     },
     sourceProtocol: "anthropic_messages",
     scope: SCOPE,
+    conversationPrefix: "prefix-1",
   });
 
   expect(firstSubagent).toBe(repeatedSubagent);
@@ -135,16 +139,19 @@ test("runtime-token identities are scoped to their effective user or organizatio
     identity,
     sourceProtocol: "anthropic_messages",
     scope: { ...SCOPE, apiKeyId: null },
+    conversationPrefix: "prefix-1",
   });
   const otherUser = scopedHarnessConversationId({
     identity,
     sourceProtocol: "anthropic_messages",
     scope: { ...SCOPE, apiKeyId: null, attributedUserId: "usr_2" },
+    conversationPrefix: "prefix-1",
   });
   const organizationRuntime = scopedHarnessConversationId({
     identity,
     sourceProtocol: "anthropic_messages",
     scope: { ...SCOPE, apiKeyId: null, attributedUserId: null },
+    conversationPrefix: "prefix-1",
   });
 
   expect(otherUser).not.toBe(user);

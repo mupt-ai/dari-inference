@@ -1,5 +1,5 @@
 import type { InteractionOutput, InteractionRequest } from "../../interaction/types";
-import type { HarnessConversationIdentity } from "../../runtime/harness_conversation_identity";
+import type { HarnessConversationIdentity } from "../../runtime/harness_identity";
 import {
   piStyleAutomaticSkillObservations,
   piStyleExplicitSkillObservations,

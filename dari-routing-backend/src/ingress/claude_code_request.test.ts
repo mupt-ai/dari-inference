@@ -19,6 +19,18 @@ test("Claude Code title requests are classified from their structural schema", (
   };
   expect(claudeCodeRequestPurpose(titlePayload)).toBe("conversation_title");
   expect(
+    claudeCodeRequestPurpose({
+      ...titlePayload,
+      thinking: { type: "disabled" },
+    }),
+  ).toBe("conversation_title");
+  expect(
+    claudeCodeRequestPurpose({
+      ...titlePayload,
+      thinking: { type: "adaptive" },
+    }),
+  ).toBeUndefined();
+  expect(
     claudeCodeRequestPurpose({ ...titlePayload, thinking: null }),
   ).toBeUndefined();
   expect(

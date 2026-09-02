@@ -51,6 +51,7 @@ const LOOSE_POLICY: FingerprintPolicy = {
 // Salts the loose chain's seed so the two hash tiers can never collide in
 // the shared prefix-entry lookup space.
 const LOOSE_SEED_SALT = "fp-loose-1";
+const CONVERSATION_PREFIX_VERSION = "conversation-prefix-v1";
 
 export type InteractionPrefixContext = {
   chainByModel: ReadonlyMap<string, string[]>;
@@ -92,16 +93,26 @@ export function interactionPrefixLookupHashes(routerId: string, request: Interac
 // reasoning payloads, item ids, and provider-specific canonicalization are
 // stripped. Distinct seed keeps its hashes disjoint from the strict tier.
 export function interactionLooseChain(routerId: string, request: InteractionRequest): string[] {
-  let hash = sha256(
-    `${interactionFingerprintHeadHash(routerId, request)}\u0000${LOOSE_SEED_SALT}`,
+  return fingerprintChain(
+    sha256(`${interactionFingerprintHeadHash(routerId, request)}\u0000${LOOSE_SEED_SALT}`),
+    looseFingerprintSteps(request.sourceProtocol, request.items),
   );
-  const chain: string[] = [];
-  for (const step of looseFingerprintSteps(request.sourceProtocol, request.items)) {
-    if (step.actor === "system" || step.actor === "developer") continue;
-    hash = extendFingerprintHash(hash, step);
-    chain.push(hash);
-  }
-  return chain;
+}
+
+// Stable logical-conversation discriminator. This deliberately excludes the
+// cache head (instructions and tools) and hashes only the first normalized
+// transcript step. Growing history and tool changes preserve identity, while
+// unrelated work reusing the same harness session gets a new group.
+export function interactionConversationPrefix(request: InteractionRequest): string {
+  const firstStep = conversationFingerprintSteps(
+    looseFingerprintSteps(request.sourceProtocol, request.items),
+  ).at(0);
+  return sha256(stableStringify({
+    version: CONVERSATION_PREFIX_VERSION,
+    firstStep: firstStep === undefined
+      ? null
+      : canonicalInteractionFingerprintStep(firstStep),
+  }));
 }
 
 export function interactionPrefixContext(
@@ -167,20 +178,18 @@ function interactionPrefixStepsFor(
   let hash = interactionFingerprintHeadHash(routerId, request);
   const steps: Array<{ hash: string; itemIndex: number }> = [];
   const responses = request.sourceProtocol === "openai_responses";
-  const fingerprintStepsForRequest = request.sourceProtocol === "openai_chat"
-    ? fingerprintChatInputSteps(request.items, target, toolCallApi)
-    : fingerprintSteps(request.items, target, toolCallApi, {
-        includeItemIds: true,
-        includePhase: responses,
-        canonicalizeFunctionArguments: responses,
-      });
+  const fingerprintStepsForRequest = conversationFingerprintSteps(
+    request.sourceProtocol === "openai_chat"
+      ? fingerprintChatInputSteps(request.items, target, toolCallApi)
+      : fingerprintSteps(request.items, target, toolCallApi, {
+          includeItemIds: true,
+          includePhase: responses,
+          canonicalizeFunctionArguments: responses,
+        }),
+  );
   for (const step of fingerprintStepsForRequest) {
-    if (step.actor === "system" || step.actor === "developer") continue;
     hash = extendFingerprintHash(hash, step);
-    steps.push({
-      hash,
-      itemIndex: step.itemIndex,
-    });
+    steps.push({ hash, itemIndex: step.itemIndex });
   }
   return steps;
 }
@@ -540,6 +549,25 @@ function continuationReadableText(
 // cannot participate in conversation identity.
 function normalizedReadable(text: string): string {
   return text.replace(/\s+/g, " ").trim();
+}
+
+function fingerprintChain(
+  seed: string,
+  steps: ReadonlyArray<InteractionFingerprintStep>,
+): string[] {
+  let hash = seed;
+  return conversationFingerprintSteps(steps).map((step) => {
+    hash = extendFingerprintHash(hash, step);
+    return hash;
+  });
+}
+
+function conversationFingerprintSteps(
+  steps: ReadonlyArray<InteractionFingerprintStep>,
+): InteractionFingerprintStep[] {
+  return steps.filter(
+    (step) => step.actor !== "system" && step.actor !== "developer",
+  );
 }
 
 function extendFingerprintHash(
