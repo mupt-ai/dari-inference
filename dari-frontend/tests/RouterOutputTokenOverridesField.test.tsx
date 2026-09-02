@@ -83,7 +83,7 @@ const groups: RouterModelGroup[] = [
   },
 ];
 
-test("field starts collapsed even when overrides exist", () => {
+test("field renders the editor directly under the heading", () => {
   const markup = renderToStaticMarkup(
     <RouterOutputTokenOverridesField
       models={["openai/gpt-5.5"]}
@@ -94,9 +94,8 @@ test("field starts collapsed even when overrides exist", () => {
     />,
   );
 
-  expect(markup).toContain("Advanced");
-  expect(markup).toContain('aria-expanded="false"');
-  expect(markup).not.toContain("Per-Step Predicted Output Tokens");
+  expect(markup).toContain("Output Token Overrides");
+  expect(markup).not.toContain('aria-expanded');
 });
 
 test("editor renders override rows with catalog placeholders and dashes", () => {

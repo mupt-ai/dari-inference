@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 const routerCustomRules = await import("../src/lib/routerCustomRules");
+const routerEvalPresets = await import("../src/lib/routerEvalPresets");
+const routerModelSuggestions = await import("../src/lib/routerModelSuggestions");
 const routerModels = await import("../src/routes/routerModels");
 
 mock.module("@/components/EvalFormSections", () => ({
@@ -27,9 +29,11 @@ mock.module("@/components/ui/separator", () => ({
   Separator: () => <hr />,
 }));
 mock.module("@/lib/routerCustomRules", () => routerCustomRules);
+mock.module("@/lib/routerEvalPresets", () => routerEvalPresets);
+mock.module("@/lib/routerModelSuggestions", () => routerModelSuggestions);
 mock.module("@/routes/routerModels", () => routerModels);
 
-const { RouterRoutingSection } = await import(
+const { RouterRoutingSection, RouterWorkloadPresetPicker } = await import(
   "../src/components/RouterFormSections"
 );
 
@@ -74,4 +78,19 @@ test("hides personal subscription controls without a supported model owner", () 
 
   expect(markup).not.toContain("Use Personal Subscriptions");
   expect(markup).not.toContain("Use Router Credential As Fallback");
+});
+
+test("renders workloads as a compact control with an explicit custom state", () => {
+  const markup = renderToStaticMarkup(
+    <RouterWorkloadPresetPicker
+      value={null}
+      onChange={() => {}}
+      onCustom={() => {}}
+    />,
+  );
+
+  expect(markup).toContain("Visual / Computer Use");
+  expect(markup).toContain("Custom");
+  expect(markup).not.toContain("Choose A Starting Workload");
+  expect(markup).not.toContain("What Shape Is Your Work?");
 });

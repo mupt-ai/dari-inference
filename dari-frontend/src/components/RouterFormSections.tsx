@@ -14,7 +14,15 @@ import type {
   RouterModelGroup,
   RoutingStrategy,
 } from "@/lib/auth";
+import {
+  ROUTER_MODEL_SUGGESTIONS,
+  type RouterModelSuggestionId,
+} from "@/lib/routerModelSuggestions";
 import type { ProviderKeyMode } from "@/lib/routerProviderCredentials";
+import {
+  ROUTER_WORKLOAD_PRESETS,
+  type RouterWorkloadPresetId,
+} from "@/lib/routerEvalPresets";
 import {
   CUSTOM_RULES_MAX_COUNT,
   thinkingLevelOptions,
@@ -36,15 +44,15 @@ const STRATEGY_OPTIONS: {
   description: string;
 }[] = [
   {
-    value: "custom",
-    label: "Describe Your Router",
-    description: "Your rules choose a model and thinking level for each request.",
-  },
-  {
     value: "slm",
     label: "Finetuned SLM Router",
     description:
       "A selector model finetuned on coding environments chooses a model and thinking level for each request.",
+  },
+  {
+    value: "custom",
+    label: "Describe Your Router",
+    description: "Your rules choose a model and thinking level for each request.",
   },
 ];
 
@@ -365,6 +373,62 @@ export function RouterPersonalOAuthFallbackField({
   );
 }
 
+export function RouterModelSuggestionPicker({
+  value,
+  onSelect,
+  onCustom,
+  disabled,
+}: {
+  value: RouterModelSuggestionId | null;
+  onSelect: (next: RouterModelSuggestionId) => void;
+  onCustom: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div
+      className="grid gap-3 sm:grid-cols-4"
+      role="group"
+      aria-label="Suggested Models"
+    >
+      {ROUTER_MODEL_SUGGESTIONS.map((suggestion) => (
+          <button
+            key={suggestion.id}
+            type="button"
+            aria-pressed={value === suggestion.id}
+            onClick={() => onSelect(suggestion.id)}
+            disabled={disabled}
+            className={`flex flex-col rounded-md border p-3 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+              value === suggestion.id
+                ? "border-foreground/40 bg-foreground/5"
+                : "border-border hover:bg-foreground/5"
+            }`}
+          >
+            <div className="text-sm font-medium">{suggestion.label}</div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {suggestion.description}
+            </p>
+          </button>
+        ))}
+      <button
+        type="button"
+        aria-pressed={value === null}
+        onClick={onCustom}
+        disabled={disabled}
+        className={`flex flex-col rounded-md border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${
+          value === null
+            ? "border-foreground/40 bg-foreground/5"
+            : "border-border hover:bg-foreground/5"
+        }`}
+      >
+        <div className="text-sm font-medium">Custom</div>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Pick models yourself below.
+        </p>
+      </button>
+    </div>
+  );
+}
+
 export function RouterModelsKeysSection({
   modelGroups,
   modelCatalogError,
@@ -621,6 +685,62 @@ export function RouterRoutingSection({
         </>
       ) : null}
     </div>
+  );
+}
+
+export function RouterWorkloadPresetPicker({
+  value,
+  onChange,
+  onCustom,
+  disabled,
+}: {
+  value: RouterWorkloadPresetId | null;
+  onChange: (next: RouterWorkloadPresetId) => void;
+  onCustom: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div
+      className="grid gap-3 sm:grid-cols-4"
+      role="group"
+      aria-label="Starting Workload"
+    >
+      {ROUTER_WORKLOAD_PRESETS.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            aria-pressed={value === preset.id}
+            onClick={() => onChange(preset.id)}
+            disabled={disabled}
+            className={`flex flex-col rounded-md border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${
+              value === preset.id
+                ? "border-foreground/40 bg-foreground/5"
+                : "border-border hover:bg-foreground/5"
+            }`}
+          >
+            <div className="text-sm font-medium">{preset.label}</div>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {preset.description}
+            </p>
+          </button>
+        ))}
+        <button
+          type="button"
+          aria-pressed={value === null}
+          onClick={onCustom}
+          disabled={disabled}
+          className={`flex flex-col rounded-md border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${
+            value === null
+              ? "border-foreground/40 bg-foreground/5"
+              : "border-border hover:bg-foreground/5"
+          }`}
+        >
+          <div className="text-sm font-medium">Custom</div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Choose benchmarks yourself, or edit a preset below.
+          </p>
+        </button>
+      </div>
   );
 }
 

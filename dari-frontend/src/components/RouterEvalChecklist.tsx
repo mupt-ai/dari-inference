@@ -193,10 +193,10 @@ export function RouterEvalChecklist({
     <div className="space-y-3">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <div className="text-sm font-medium">Evals</div>
+          <div className="text-sm font-medium">Benchmarks</div>
           <p className="mt-1 text-sm text-muted-foreground">
-            Select the evals that matter to your task. Scores are shown only for
-            the models and thinking levels enabled in the previous step.
+            Evals are benchmark scorecards that tell Dari what “good” looks like
+            for your work. Add or remove any benchmark from the preset above.
           </p>
         </div>
         <span

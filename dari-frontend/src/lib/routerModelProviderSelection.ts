@@ -9,6 +9,7 @@ export type CanonicalModelOffering = {
 export type CanonicalModelRow = {
   id: string;
   displayName: string;
+  deprecated: boolean;
   offerings: CanonicalModelOffering[];
 };
 
@@ -29,8 +30,10 @@ export function canonicalModelRows(groups: RouterModelGroup[]): CanonicalModelRo
       const row = rows.get(model.id) ?? {
         id: model.id,
         displayName: model.display_name,
+        deprecated: model.deprecated === true,
         offerings: [],
       };
+      row.deprecated = row.deprecated || model.deprecated === true;
       row.offerings.push({ model, providerLabel: group.provider_label });
       rows.set(model.id, row);
     }
@@ -49,6 +52,12 @@ export function canonicalModelRows(groups: RouterModelGroup[]): CanonicalModelRo
   return [...rows.values()].sort((left, right) =>
     left.displayName.localeCompare(right.displayName),
   );
+}
+
+export function selectableCanonicalModelRows(
+  rows: readonly CanonicalModelRow[],
+): CanonicalModelRow[] {
+  return rows.filter((row) => !row.deprecated);
 }
 
 export function selectedOffering(

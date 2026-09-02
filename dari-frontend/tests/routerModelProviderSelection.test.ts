@@ -5,6 +5,7 @@ import {
   addCanonicalModels,
   canonicalModelRows,
   deselectCanonicalModel,
+  selectableCanonicalModelRows,
   selectModelProvider,
 } from "../src/lib/routerModelProviderSelection";
 
@@ -69,6 +70,37 @@ test("catalog rows are canonical model-first with provider offerings", () => {
   expect(rows.find((row) => row.id === "openai/gpt-test")?.offerings.map((item) => item.model.provider)).toEqual([
     "openai",
     "openrouter",
+  ]);
+});
+
+test("deprecated models remain in the catalog but cannot be newly selected", () => {
+  const deprecatedRows = canonicalModelRows([
+    {
+      provider: "anthropic",
+      provider_label: "Anthropic",
+      models: [
+        {
+          id: "anthropic/claude-fable-5",
+          provider: "anthropic",
+          display_name: "Claude Fable 5",
+          deprecated: true,
+          cost: { input: 1, output: 2 },
+        },
+        {
+          id: "anthropic/claude-fable-5-1",
+          provider: "anthropic",
+          display_name: "Claude Fable 5.1",
+          cost: { input: 1, output: 2 },
+        },
+      ],
+    },
+  ]);
+
+  expect(deprecatedRows.map((row) => row.id)).toContain(
+    "anthropic/claude-fable-5",
+  );
+  expect(selectableCanonicalModelRows(deprecatedRows).map((row) => row.id)).toEqual([
+    "anthropic/claude-fable-5-1",
   ]);
 });
 

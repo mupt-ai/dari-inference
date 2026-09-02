@@ -36,11 +36,17 @@ test("creates and edits a router", async ({ page, request }) => {
   await page.getByRole("checkbox", { name: "Select Kimi K3" }).check();
   await page.getByRole("button", { name: "Add Selected Models" }).click();
   await page.getByRole("button", { name: "Next" }).click();
-  await expect(page.getByText("Step 2 of 4: Evals")).toBeVisible();
+  await expect(page.getByText("Step 2 of 4: Workload")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Coding/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByText("Step 3 of 4: Routing")).toBeVisible();
   await page.getByRole("button", { name: "Next" }).click();
-  await expect(page.getByText("Step 4 of 4: Settings")).toBeVisible();
+  await expect(page.getByText("Step 4 of 4: Finish")).toBeVisible();
+  await expect(page.getByText("Advanced Settings")).toBeVisible();
+  await expect(page.getByText("Primary Retries")).toBeHidden();
 
   await page.getByLabel("Router Name").fill("Browser Smoke Router");
   await page.getByRole("button", { name: "Create" }).click();
@@ -101,12 +107,8 @@ test("saves and selects Bedrock credentials", async ({ page, request }) => {
   await expect(page.getByText("us-west-2", { exact: true })).toBeVisible();
 
   await page.goto("/routers/new");
-  await page.getByRole("button", { name: "Add Models" }).first().click();
-  await page
-    .getByRole("searchbox", { name: "Search Models" })
-    .fill("GPT-5.6 Sol");
-  await page.getByRole("checkbox", { name: "Select GPT-5.6 Sol" }).check();
-  await page.getByRole("button", { name: "Add Selected Models" }).click();
+  // The wizard defaults to the General suggestion, which already selects
+  // GPT-5.6 Sol, so no manual model add is needed here.
 
   const credentialSource = page.getByRole("group", {
     name: "GPT-5.6 Sol Credential Source",

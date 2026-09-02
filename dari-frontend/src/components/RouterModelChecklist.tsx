@@ -24,6 +24,7 @@ import {
   canonicalModelRows,
   deselectCanonicalModel,
   selectedOffering,
+  selectableCanonicalModelRows,
   selectModelProvider,
   type CanonicalModelRow,
   type ProviderSelectionState,
@@ -91,9 +92,14 @@ export function RouterModelChecklist({
     ? rows
     : [...selected].map((modelId) => rowsById.get(modelId) ?? missingCatalogRow(modelId));
   const normalizedQuery = query.trim().toLowerCase();
-  const availableRows = rows.filter((row) =>
-    !normalizedQuery || [row.id, row.displayName, ...row.offerings.map((item) => item.providerLabel)]
-      .some((term) => term.toLowerCase().includes(normalizedQuery)),
+  const availableRows = selectableCanonicalModelRows(rows).filter(
+    (row) =>
+      !normalizedQuery ||
+        [
+          row.id,
+          row.displayName,
+          ...row.offerings.map((item) => item.providerLabel),
+        ].some((term) => term.toLowerCase().includes(normalizedQuery)),
   );
   const groupedAvailableRows = availableRows.reduce((groupsByProvider, row) => {
     const group = modelFamilyLabel(row.id);
@@ -560,6 +566,7 @@ function missingCatalogRow(modelId: string): CanonicalModelRow {
   return {
     id: modelId,
     displayName: modelId.split("/").at(-1) ?? modelId,
+    deprecated: false,
     offerings: [],
   };
 }

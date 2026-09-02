@@ -130,7 +130,7 @@
       "default_provider": "fireworks",
       "average_output_tokens": {
         "low": 59,
-        "high": 81,
+        "high": 419,
         "max": 441
       }
     },
@@ -157,6 +157,7 @@
     {
       "id": "zai-org/GLM-5.2",
       "display_name": "GLM 5.2",
+      "deprecated": true,
       "default_provider": "fireworks",
       "average_output_tokens": {
         "off": 74,

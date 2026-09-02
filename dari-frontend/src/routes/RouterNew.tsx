@@ -5,14 +5,16 @@ import {
   useOutletContext,
   useSearchParams,
 } from "react-router-dom";
-import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight, ChevronDown, Plus } from "lucide-react";
 
 import {
   RouterFallbackProviderField,
   RouterImageCapabilityFilteringField,
   RouterModelFallbackField,
+  RouterModelSuggestionPicker,
   RouterModelsKeysSection,
   RouterEvalsSection,
+  RouterWorkloadPresetPicker,
   RouterPersonalOAuthField,
   RouterPersonalOAuthFallbackField,
   RouterPrimaryRetriesField,
@@ -41,6 +43,16 @@ import {
   validateCustomForm,
 } from "@/lib/routerCustomRules";
 import {
+  evalIdsForWorkloadPreset,
+  evalNamesForIds,
+  type RouterWorkloadPresetId,
+} from "@/lib/routerEvalPresets";
+import {
+  applyModelSuggestion,
+  ROUTER_MODEL_SUGGESTIONS,
+  type RouterModelSuggestionId,
+} from "@/lib/routerModelSuggestions";
+import {
   prunedOutputTokenOverrides,
   type OutputTokenOverrides,
 } from "@/lib/routerOutputTokenOverrides";
@@ -50,9 +62,9 @@ import { modelsSupportPersonalSubscriptions } from "@/routes/routerModels";
 
 const STEPS = [
   { key: "models", label: "Models & Keys" },
-  { key: "evals", label: "Evals" },
+  { key: "evals", label: "Workload" },
   { key: "routing", label: "Routing" },
-  { key: "name", label: "Settings" },
+  { key: "name", label: "Finish" },
 ] as const;
 
 type StepKey = (typeof STEPS)[number]["key"];
@@ -83,6 +95,10 @@ export default function RouterNew() {
   const [imageCapabilityFiltering, setImageCapabilityFiltering] =
     useState(true);
   const [evalIds, setEvalIds] = useState<string[]>([]);
+  const [workloadPreset, setWorkloadPreset] =
+    useState<RouterWorkloadPresetId | null>("coding");
+  const [modelSuggestion, setModelSuggestion] =
+    useState<RouterModelSuggestionId | null>("general");
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [custom, setCustom] = useState(defaultCustomFormState());
   const [outputTokenOverrides, setOutputTokenOverrides] =
@@ -132,6 +148,8 @@ export default function RouterNew() {
       setEvalScoreImputation(true);
       setImageCapabilityFiltering(true);
       setEvalIds([]);
+      setWorkloadPreset("coding");
+      setModelSuggestion("general");
       setStrategy("slm");
       setCustom(defaultCustomFormState());
       setOutputTokenOverrides({});
@@ -172,6 +190,8 @@ export default function RouterNew() {
           found.personal_oauth_fallback_enabled,
         );
         setEvalIds(found.eval_ids);
+        setWorkloadPreset(null);
+        setModelSuggestion(null);
         setStrategy(found.routing_strategy);
         setCustom(customFormStateFromConfig(found.custom_config));
       })
@@ -182,6 +202,53 @@ export default function RouterNew() {
       cancelled = true;
     };
   }, [ctx.currentOrg.id, templateId]);
+
+  useEffect(() => {
+    if (!templateId && evals !== null && workloadPreset !== null) {
+      setEvalIds(evalIdsForWorkloadPreset(workloadPreset, evals));
+    }
+  }, [evals, templateId, workloadPreset]);
+
+  useEffect(() => {
+    if (templateId || modelGroups === null || modelSuggestion === null) return;
+    const suggestion = ROUTER_MODEL_SUGGESTIONS.find(
+      (item) => item.id === modelSuggestion,
+    );
+    if (!suggestion) return;
+    const result = applyModelSuggestion(suggestion, modelGroups);
+    setModelProviders(result.modelProviders);
+    setModelThinkingLevels(result.modelThinkingLevels);
+    setFastModels(result.fastModels);
+  }, [modelGroups, modelSuggestion, templateId]);
+
+  function handleModelSuggestionSelect(next: RouterModelSuggestionId) {
+    setModelSuggestion(next);
+    if (modelGroups === null) return;
+    const suggestion = ROUTER_MODEL_SUGGESTIONS.find(
+      (item) => item.id === next,
+    );
+    if (!suggestion) return;
+    const result = applyModelSuggestion(suggestion, modelGroups);
+    setModelProviders(result.modelProviders);
+    setModelThinkingLevels(result.modelThinkingLevels);
+    setFastModels(result.fastModels);
+  }
+
+  function handleManualModelEdit(next: Record<string, ReasoningEffort[]>) {
+    setModelSuggestion(null);
+    setModelThinkingLevels(next);
+  }
+
+  const selectedEvalNames =
+    evals === null ? [] : evalNamesForIds(evalIds, evals);
+  const benchmarkPreview =
+    selectedEvalNames.length === 0
+      ? "No benchmarks selected"
+      : `${selectedEvalNames.slice(0, 2).join(", ")}${
+          selectedEvalNames.length > 2
+            ? ` +${selectedEvalNames.length - 2} more`
+            : ""
+        }`;
 
   const stepIndex = STEPS.findIndex((item) => item.key === step);
   const stepValid: Record<StepKey, boolean> = {
@@ -201,12 +268,6 @@ export default function RouterNew() {
     stepValid.models &&
     stepValid.evals &&
     stepValid.routing;
-
-  function handleModelThinkingLevelsChange(
-    next: Record<string, ReasoningEffort[]>,
-  ) {
-    setModelThinkingLevels(next);
-  }
 
   function goBack() {
     if (stepIndex > 0) setStep(STEPS[stepIndex - 1].key);
@@ -392,8 +453,39 @@ export default function RouterNew() {
               />
             </div>
 
-            <Separator />
-            <div className="space-y-4">
+            {modelsSupportPersonalSubscriptions(models) ? (
+              <>
+                <Separator />
+                <div className="space-y-4">
+                  <RouterPersonalOAuthField
+                    checked={personalOAuthEnabled}
+                    onCheckedChange={setPersonalOAuthEnabled}
+                    disabled={formDisabled}
+                    id="router-create-personal-oauth"
+                  />
+                  {personalOAuthEnabled ? (
+                    <RouterPersonalOAuthFallbackField
+                      checked={personalOAuthFallbackEnabled}
+                      onCheckedChange={setPersonalOAuthFallbackEnabled}
+                      disabled={formDisabled}
+                      id="router-create-personal-oauth-fallback"
+                    />
+                  ) : null}
+                </div>
+              </>
+            ) : null}
+          </div>
+
+          <details className="group max-w-3xl border border-border bg-card">
+            <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-medium hover:bg-accent [&::-webkit-details-marker]:hidden">
+              Advanced Settings
+              <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
+            </summary>
+            <div className="space-y-4 border-t border-border p-4">
+              <p className="text-xs text-muted-foreground">
+                These defaults work for most routers. Change them only when you
+                need different failure handling or model-specific limits.
+              </p>
               <RouterPrimaryRetriesField
                 value={primaryRetries}
                 onValueChange={setPrimaryRetries}
@@ -428,34 +520,17 @@ export default function RouterNew() {
                 disabled={formDisabled}
                 id="router-create-image-capability-filtering"
               />
-              {modelsSupportPersonalSubscriptions(models) ? (
-                  <RouterPersonalOAuthField
-                    checked={personalOAuthEnabled}
-                    onCheckedChange={setPersonalOAuthEnabled}
-                    disabled={formDisabled}
-                    id="router-create-personal-oauth"
-                  />
-              ) : null}
-              {personalOAuthEnabled &&
-              modelsSupportPersonalSubscriptions(models) ? (
-                  <RouterPersonalOAuthFallbackField
-                    checked={personalOAuthFallbackEnabled}
-                    onCheckedChange={setPersonalOAuthFallbackEnabled}
-                    disabled={formDisabled}
-                    id="router-create-personal-oauth-fallback"
-                  />
-              ) : null}
+              <Separator />
+              <RouterOutputTokenOverridesField
+                models={models}
+                modelGroups={modelGroups}
+                modelThinkingLevels={modelThinkingLevels}
+                value={outputTokenOverrides}
+                onChange={setOutputTokenOverrides}
+                disabled={formDisabled}
+              />
             </div>
-          </div>
-
-          <RouterOutputTokenOverridesField
-            models={models}
-            modelGroups={modelGroups}
-            modelThinkingLevels={modelThinkingLevels}
-            value={outputTokenOverrides}
-            onChange={setOutputTokenOverrides}
-            disabled={formDisabled}
-          />
+          </details>
 
           {error && (
             <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
@@ -466,39 +541,96 @@ export default function RouterNew() {
       ) : null}
 
       {step === "models" ? (
-        <RouterModelsKeysSection
-          modelGroups={modelGroups}
-          modelCatalogError={modelCatalogError}
-          modelThinkingLevels={modelThinkingLevels}
-          onModelThinkingLevelsChange={handleModelThinkingLevelsChange}
-          fastModels={fastModels}
-          onFastModelsChange={setFastModels}
-          modelProviders={modelProviders}
-          onModelProvidersChange={setModelProviders}
-          credentials={credentials}
-          credentialsError={credentialsError}
-          providerCredentialIds={providerCredentialIds}
-          providerKeyModes={providerKeyModes}
-          onProviderCredentialChange={handleProviderCredentialChange}
-          onProviderKeyModeChange={handleProviderKeyModeChange}
-          missingUserKeyProviders={missingUserKeyProviders}
-          missingKeysAction="continue"
-          disabled={formDisabled}
-        />
+        <div className="space-y-6">
+          <RouterModelSuggestionPicker
+            value={modelSuggestion}
+            onSelect={handleModelSuggestionSelect}
+            onCustom={() => {
+              setModelSuggestion(null);
+            }}
+            disabled={formDisabled || modelGroups === null}
+          />
+          <RouterModelsKeysSection
+            modelGroups={modelGroups}
+            modelCatalogError={modelCatalogError}
+            modelThinkingLevels={modelThinkingLevels}
+            onModelThinkingLevelsChange={handleManualModelEdit}
+            fastModels={fastModels}
+            onFastModelsChange={(next) => {
+              setModelSuggestion(null);
+              setFastModels(next);
+            }}
+            modelProviders={modelProviders}
+            onModelProvidersChange={(next) => {
+              setModelSuggestion(null);
+              setModelProviders(next);
+            }}
+            credentials={credentials}
+            credentialsError={credentialsError}
+            providerCredentialIds={providerCredentialIds}
+            providerKeyModes={providerKeyModes}
+            onProviderCredentialChange={handleProviderCredentialChange}
+            onProviderKeyModeChange={handleProviderKeyModeChange}
+            missingUserKeyProviders={missingUserKeyProviders}
+            missingKeysAction="continue"
+            disabled={formDisabled}
+          />
+        </div>
       ) : null}
 
       {step === "evals" ? (
-        <RouterEvalsSection
-          organizationId={ctx.currentOrg.id}
-          evals={evals}
-          evalsError={evalsError}
-          evalIds={evalIds}
-          onEvalIdsChange={setEvalIds}
-          evalScoreImputation={evalScoreImputation}
-          onEvalScoreImputationChange={setEvalScoreImputation}
-          modelThinkingLevels={modelThinkingLevels}
-          disabled={formDisabled}
-        />
+        <div className="space-y-6">
+          <RouterWorkloadPresetPicker
+            value={workloadPreset}
+            onChange={(next) => {
+              setWorkloadPreset(next);
+              if (evals !== null) {
+                setEvalIds(evalIdsForWorkloadPreset(next, evals));
+              }
+            }}
+            onCustom={() => {
+              setWorkloadPreset(null);
+            }}
+            disabled={formDisabled || evals === null}
+          />
+          <details
+            open={workloadPreset === null}
+            className="group border border-border bg-card"
+          >
+            <summary className="cursor-pointer list-none px-4 py-3 hover:bg-accent [&::-webkit-details-marker]:hidden">
+              <span className="flex items-center justify-between gap-4">
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">
+                    Benchmark Evidence
+                  </span>
+                  <span className="mt-1 block truncate text-xs font-normal text-muted-foreground">
+                    {evals === null ? "Loading benchmarks…" : benchmarkPreview}
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2 text-xs font-normal text-muted-foreground">
+                  {evalIds.length} Selected
+                  <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+                </span>
+              </span>
+            </summary>
+            <div className="border-t border-border p-4">
+              <RouterEvalsSection
+                organizationId={ctx.currentOrg.id}
+                evals={evals}
+                evalsError={evalsError}
+                evalIds={evalIds}
+                onEvalIdsChange={(next) => {
+                  setEvalIds(next);
+                  setWorkloadPreset(null);
+                }}
+                evalScoreImputation={evalScoreImputation}
+                onEvalScoreImputationChange={setEvalScoreImputation}
+                modelThinkingLevels={modelThinkingLevels}
+                disabled={formDisabled}
+              />
+            </div>
+          </details>
+        </div>
       ) : null}
 
       {step === "routing" ? (

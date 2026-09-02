@@ -67,6 +67,12 @@ def test_default_router_model_catalog_has_context_windows() -> None:
         entry for entry in entries if entry.id == "anthropic/claude-fable-5"
     )
     assert legacy_fable.deprecated is True
+    legacy_haiku = next(
+        entry for entry in entries if entry.id == "anthropic/claude-haiku-4-5"
+    )
+    assert legacy_haiku.deprecated is True
+    legacy_glm = next(entry for entry in entries if entry.id == "zai-org/GLM-5.2")
+    assert legacy_glm.deprecated is True
 
     kimi_k3 = next(entry for entry in entries if entry.id == "moonshotai/Kimi-K3")
     assert kimi_k3.native_model_id == "accounts/fireworks/models/kimi-k3"
@@ -104,7 +110,7 @@ def test_default_router_model_catalog_has_context_windows() -> None:
     }
     assert glm.average_output_tokens == {
         "low": 59,
-        "high": 81,
+        "high": 419,
         "max": 441,
     }
     assert glm.supports_managed_key is True

@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { ChevronDown, ChevronRight, Plus, X } from "lucide-react";
+import { Plus, X } from "lucide-react";
 
 import { HelpTooltip } from "@/components/EvalFormSections";
 import { Button } from "@/components/ui/button";
@@ -38,59 +37,32 @@ export function RouterOutputTokenOverridesField({
   onChange: (next: OutputTokenOverrides) => void;
   disabled?: boolean;
 }) {
-  const [collapsed, setCollapsed] = useState(true);
-  // Independent of the Advanced group's state so collapsing and reopening
-  // Advanced brings this section back exactly as it was left.
-  const [perStepCollapsed, setPerStepCollapsed] = useState(true);
-  const ChevronIcon = collapsed ? ChevronRight : ChevronDown;
-  const PerStepChevronIcon = perStepCollapsed ? ChevronRight : ChevronDown;
-
   return (
     <div className="max-w-4xl">
-      <button
-        type="button"
-        onClick={() => setCollapsed((current) => !current)}
-        aria-expanded={!collapsed}
-        className="inline-flex items-center gap-2 text-sm font-medium text-foreground transition-colors hover:text-foreground/80"
-      >
-        <ChevronIcon className="h-4 w-4 text-muted-foreground" />
-        Advanced
-      </button>
-      {collapsed ? null : (
-        <div className="mt-3 border-l border-border pl-4">
-          <div className="inline-flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setPerStepCollapsed((current) => !current)}
-              aria-expanded={!perStepCollapsed}
-              className="inline-flex items-center gap-2 text-sm font-medium text-foreground transition-colors hover:text-foreground/80"
-            >
-              <PerStepChevronIcon className="h-4 w-4 text-muted-foreground" />
-              Per-Step Predicted Output Tokens
-            </button>
-            <HelpTooltip label="Per-Step Predicted Output Tokens Help">
-              Routing cost projections assume each model emits its
-              catalog-average output tokens per step. Override those averages
-              when your workload&apos;s steps run longer or shorter than the
-              default.
-            </HelpTooltip>
-          </div>
-          {perStepCollapsed ? null : (
-            <OutputTokenOverridesEditor
-              models={models}
-              modelGroups={modelGroups}
-              modelThinkingLevels={modelThinkingLevels}
-              value={value}
-              onChange={onChange}
-              disabled={disabled}
-            />
-          )}
-        </div>
-      )}
+      <div className="inline-flex items-center gap-1.5">
+        <span className="text-sm font-medium text-foreground">
+          Output Token Overrides
+        </span>
+        <HelpTooltip label="Per-Step Predicted Output Tokens Help">
+          Routing cost projections assume each model emits its
+          catalog-average output tokens per step. Override those averages
+          when your workload&apos;s steps run longer or shorter than the
+          default.
+        </HelpTooltip>
+      </div>
+      <div className="mt-3">
+        <OutputTokenOverridesEditor
+          models={models}
+          modelGroups={modelGroups}
+          modelThinkingLevels={modelThinkingLevels}
+          value={value}
+          onChange={onChange}
+          disabled={disabled}
+        />
+      </div>
     </div>
   );
 }
-
 export function OutputTokenOverridesEditor({
   models,
   modelGroups,
@@ -110,9 +82,6 @@ export function OutputTokenOverridesEditor({
   const addable = addableOverrideModels(models, value);
   return (
     <div className="mt-3 space-y-3">
-      <p className="text-xs text-muted-foreground">
-        Empty fields use catalog defaults.
-      </p>
       {rows.length > 0 ? (
         <div className="overflow-x-auto border border-border">
           <table className="w-full min-w-[52rem] border-collapse text-left text-sm">
