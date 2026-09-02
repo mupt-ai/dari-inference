@@ -490,6 +490,7 @@ export function ToolsView({
       />
 
       <ToolSkillDetailSheet
+        organizationId={organizationId}
         mode={mode}
         item={selectedItem}
         detail={detailResource.data}
@@ -507,6 +508,8 @@ export function ToolsView({
           if (!open) closeDetail();
         }}
         triggerRef={detailTriggerRef}
+        refreshVersion={refreshVersion}
+        trackActivityRequest={trackActivityRequest}
       />
     </div>
   );

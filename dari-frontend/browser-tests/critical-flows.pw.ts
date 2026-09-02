@@ -1,4 +1,10 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 
 type BrowserSession = {
   access_token: string;
@@ -16,6 +22,22 @@ type BootstrappedUser = {
 type Router = {
   id: string;
   name: string;
+};
+
+type ToolSkillEvent = {
+  event_type: "tool_call";
+  tool_call_id: string;
+  exchange_context_hash: string;
+  capability_id: string;
+  observed_name: string;
+  evidence_source: "model_tool_call";
+  ordinal: number;
+};
+
+type ToolResultObservation = {
+  tool_call_id: string;
+  exchange_context_hash: string;
+  ordinal: number;
 };
 
 const apiURL = requiredEnv("BROWSER_TEST_API_URL");
@@ -208,6 +230,135 @@ test("filters conversations and opens conversation detail", async ({
   );
 });
 
+test("jumps between correlated tool calls and results", async ({
+  page,
+  request,
+}) => {
+  const session = await createSession(request, "tool-exchange-navigation");
+  const user = await bootstrapUser(request, session.access_token);
+  const organizationId = user.organizations[0]?.id;
+  if (!organizationId) throw new Error("Bootstrapped user has no organization.");
+  const router = await createRouterFixture(
+    request,
+    session.access_token,
+    organizationId,
+  );
+  const conversationId = "browser-smoke-tool-exchange";
+  const toolCallId = "call_browser_smoke_read";
+  const exchangeContextHash = "a".repeat(64);
+  const toolCall = {
+    id: toolCallId,
+    type: "function",
+    function: {
+      name: "Read File",
+      arguments: JSON.stringify({ path: "AGENTS.md" }),
+    },
+  };
+  const startedAt = Date.now();
+
+  const callRequestId = await ingestConversation(
+    request,
+    organizationId,
+    router.id,
+    conversationId,
+    {
+      requestId: `chatcmpl-${conversationId}-call`,
+      receivedAt: new Date(startedAt).toISOString(),
+      hasTools: true,
+      clientResponse: {
+        choices: [
+          {
+            message: {
+              role: "assistant",
+              content: null,
+              tool_calls: [toolCall],
+            },
+          },
+        ],
+      },
+      toolSkillEvents: [
+        {
+          event_type: "tool_call",
+          tool_call_id: toolCallId,
+          exchange_context_hash: exchangeContextHash,
+          capability_id: "read_file",
+          observed_name: "Read File",
+          evidence_source: "model_tool_call",
+          ordinal: 0,
+        },
+      ],
+    },
+  );
+  const resultRequestId = await ingestConversation(
+    request,
+    organizationId,
+    router.id,
+    conversationId,
+    {
+      requestId: `chatcmpl-${conversationId}-result`,
+      requestKind: "tool_continuation",
+      receivedAt: new Date(startedAt + 1_000).toISOString(),
+      hasTools: true,
+      clientRequest: {
+        model: router.id,
+        messages: [
+          { role: "user", content: "Read the repository instructions." },
+          {
+            role: "assistant",
+            content: null,
+            tool_calls: [toolCall],
+          },
+          {
+            role: "tool",
+            tool_call_id: toolCallId,
+            content: "# AGENTS.md\nRepository instructions loaded.",
+          },
+        ],
+      },
+      toolResultObservations: [
+        {
+          tool_call_id: toolCallId,
+          exchange_context_hash: exchangeContextHash,
+          ordinal: 0,
+        },
+      ],
+    },
+  );
+  await signIn(page, session, { expectOnboarding: false });
+
+  await page.goto("/activity/conversations");
+  await page
+    .getByRole("button", {
+      name: `Open Conversation ${conversationId}`,
+    })
+    .click();
+  const conversationURL = new URL(page.url());
+  conversationURL.searchParams.set("step", callRequestId);
+  await page.goto(conversationURL.toString());
+  await page.getByText("Tool Calls", { exact: true }).click();
+  const resultLink = page.getByRole("link", {
+    name: "Open Result For Read File",
+  });
+  await expect(resultLink).toBeVisible();
+  const sourceY = await verticalCenter(resultLink);
+
+  await resultLink.click();
+  await expect(page).toHaveURL(
+    new RegExp(`step=${resultRequestId}.*tool_call=${toolCallId}`),
+  );
+  const callLink = page.getByRole("link", {
+    name: "Open Call For Read File",
+  });
+  await expect(callLink).toBeVisible();
+  expect(Math.abs((await verticalCenter(callLink)) - sourceY)).toBeLessThan(3);
+
+  await callLink.click();
+  await expect(page).toHaveURL(
+    new RegExp(`step=${callRequestId}.*tool_call=${toolCallId}`),
+  );
+  await expect(resultLink).toBeVisible();
+});
+
 async function createSession(
   request: APIRequestContext,
   scenario: string,
@@ -286,8 +437,33 @@ async function ingestConversation(
     model = "openai/gpt-5.6-sol",
     step = 0,
     receivedAt = new Date().toISOString(),
-  }: { model?: string; step?: number; receivedAt?: string } = {},
-): Promise<void> {
+    requestId = `chatcmpl-${conversationId}-${step}`,
+    requestKind = "user_message",
+    hasTools = false,
+    clientRequest = {
+      model: routerId,
+      messages: [{ role: "user", content: `hello from ${conversationId}` }],
+    },
+    clientResponse = {
+      choices: [
+        { message: { role: "assistant", content: "browser smoke response" } },
+      ],
+    },
+    toolSkillEvents = [],
+    toolResultObservations = [],
+  }: {
+    model?: string;
+    step?: number;
+    receivedAt?: string;
+    requestId?: string;
+    requestKind?: "user_message" | "tool_continuation";
+    hasTools?: boolean;
+    clientRequest?: Record<string, unknown>;
+    clientResponse?: Record<string, unknown>;
+    toolSkillEvents?: ToolSkillEvent[];
+    toolResultObservations?: ToolResultObservation[];
+  } = {},
+): Promise<string> {
   const usage = {
     input_tokens: 24,
     cache_read_tokens: 0,
@@ -304,7 +480,7 @@ async function ingestConversation(
   const response = await request.post(`${apiURL}/internal/routing/requests`, {
     headers: { "X-Dari-Internal-Token": internalToken },
     data: {
-      request_id: `chatcmpl-${conversationId}-${step}`,
+      request_id: requestId,
       organization_id: organizationId,
       router_id: routerId,
       api_key_id: null,
@@ -315,28 +491,21 @@ async function ingestConversation(
       zdr: false,
       status: "completed",
       source_protocol: "openai_chat",
-      request_kind: "user_message",
+      request_kind: requestKind,
       conversation_id: conversationId,
       prefix_match_depth: null,
       prefix_warm_tokens: null,
       message_count: 1,
-      has_tools: false,
+      has_tools: hasTools,
       selected_model: model,
       selected_provider: "openai",
       provider_key_source: "managed",
       selector_latency_ms: 10,
       provider_latency_ms: 20,
       total_latency_ms: 30,
-      client_request_json: JSON.stringify({
-        model: routerId,
-        messages: [{ role: "user", content: `hello from ${conversationId}` }],
-      }),
+      client_request_json: JSON.stringify(clientRequest),
       client_request_format: "chat_projection_v1",
-      client_response_json: JSON.stringify({
-        choices: [
-          { message: { role: "assistant", content: "browser smoke response" } },
-        ],
-      }),
+      client_response_json: JSON.stringify(clientResponse),
       selector: {
         selector_model: "openai/gpt-5.6-luna",
         candidate_models: [model],
@@ -349,10 +518,20 @@ async function ingestConversation(
         usage,
       },
       provider_call: { stop_reason: "stop", usage },
+      tool_skill_events: toolSkillEvents,
+      tool_result_observations: toolResultObservations,
       prefix_entry: null,
     },
   });
   expect(response.status()).toBe(202);
+  const body = (await response.json()) as { id: string };
+  return body.id;
+}
+
+async function verticalCenter(locator: Locator): Promise<number> {
+  const bounds = await locator.boundingBox();
+  if (!bounds) throw new Error("Expected the tool correlation link to be visible.");
+  return bounds.y + bounds.height / 2;
 }
 
 function authHeaders(accessToken: string): Record<string, string> {

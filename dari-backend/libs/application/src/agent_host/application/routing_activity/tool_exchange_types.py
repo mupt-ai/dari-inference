@@ -10,6 +10,7 @@ from agent_host.contracts import RoutingSourceProtocol
 
 TOOL_EXCHANGE_DEFAULT_LIMIT = 50
 TOOL_EXCHANGE_MAX_LIMIT = 200
+TOOL_EXCHANGE_MAX_REQUEST_IDS = 100
 
 ToolExchangeState = Literal["matched", "unmatched_call", "orphan_result"]
 TOOL_EXCHANGE_STATES: tuple[ToolExchangeState, ...] = (
@@ -22,6 +23,9 @@ TOOL_EXCHANGE_STATES: tuple[ToolExchangeState, ...] = (
 @dataclass(frozen=True, slots=True)
 class RoutingToolExchangeQuery:
     states: tuple[ToolExchangeState, ...] = TOOL_EXCHANGE_STATES
+    capability_id: str | None = None
+    request_ids: tuple[str, ...] = ()
+    include_total: bool = True
     limit: int = TOOL_EXCHANGE_DEFAULT_LIMIT
     offset: int = 0
 
@@ -79,6 +83,6 @@ RoutingToolExchange = (
 
 @dataclass(frozen=True, slots=True)
 class RoutingToolExchangePage:
-    total_items: int
+    total_items: int | None
     items: tuple[RoutingToolExchange, ...]
     next_offset: int | None

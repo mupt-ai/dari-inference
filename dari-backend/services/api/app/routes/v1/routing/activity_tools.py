@@ -13,6 +13,7 @@ from agent_host.application import (
     TOOL_SKILL_INVENTORY_MAX_LIMIT,
     TOOL_EXCHANGE_DEFAULT_LIMIT,
     TOOL_EXCHANGE_MAX_LIMIT,
+    TOOL_EXCHANGE_MAX_REQUEST_IDS,
     RoutingActivityService,
     RoutingToolExchangeQuery,
     RoutingToolSkillInventoryQuery,
@@ -53,6 +54,9 @@ router = APIRouter()
 async def get_routing_tool_exchanges(
     source_scope: Annotated[str | None, Query(max_length=128)] = None,
     exchange_state: list[ToolExchangeState] | None = Query(default=None),
+    capability_id: Annotated[str | None, Query(max_length=512)] = None,
+    request_id: list[str] | None = Query(default=None),
+    include_total: bool = True,
     limit: int = Query(
         default=TOOL_EXCHANGE_DEFAULT_LIMIT,
         ge=1,
@@ -69,13 +73,27 @@ async def get_routing_tool_exchanges(
             source_scope,
             default=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
         )
-        exchange_query = RoutingToolExchangeQuery(limit=limit, offset=offset)
-        if exchange_state is not None:
-            exchange_query = RoutingToolExchangeQuery(
-                states=tuple(exchange_state),
-                limit=limit,
-                offset=offset,
+        request_ids = tuple(request_id or ())
+        if len(request_ids) > TOOL_EXCHANGE_MAX_REQUEST_IDS:
+            raise ValueError(
+                f"Select at most {TOOL_EXCHANGE_MAX_REQUEST_IDS} routing request IDs."
             )
+        exchange_query = RoutingToolExchangeQuery(
+            states=(
+                tuple(exchange_state)
+                if exchange_state is not None
+                else (
+                    ("matched", "unmatched_call")
+                    if capability_id is not None
+                    else ("matched", "unmatched_call", "orphan_result")
+                )
+            ),
+            capability_id=capability_id,
+            request_ids=request_ids,
+            include_total=include_total,
+            limit=limit,
+            offset=offset,
+        )
         page = await service.tool_exchanges(
             session,
             org.organization_id,

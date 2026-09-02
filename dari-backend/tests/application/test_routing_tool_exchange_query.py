@@ -35,6 +35,17 @@ def test_tool_exchange_query_deduplicates_states_in_caller_order() -> None:
         (RoutingToolExchangeQuery(limit=0), "page limit must be between"),
         (RoutingToolExchangeQuery(limit=201), "page limit must be between"),
         (RoutingToolExchangeQuery(offset=-1), "offset must be non-negative"),
+        (
+            RoutingToolExchangeQuery(
+                capability_id="read_file",
+                states=("orphan_result",),
+            ),
+            "cannot include orphan results",
+        ),
+        (
+            RoutingToolExchangeQuery(request_ids=tuple(f"rr_{i}" for i in range(101))),
+            "at most 100 routing request IDs",
+        ),
     ),
 )
 def test_tool_exchange_query_rejects_invalid_values(

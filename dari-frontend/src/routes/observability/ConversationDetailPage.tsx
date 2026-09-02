@@ -10,7 +10,8 @@ import {
   useLocation,
   useNavigate,
   useOutletContext,
-  useParams, useSearchParams,
+  useParams,
+  useSearchParams,
 } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ import {
   type RoutingConversationDetail,
   type RoutingConversationStep,
 } from "@/lib/routingConversations";
+import type { RoutingToolExchange } from "@/lib/routingToolExchanges";
 import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 import { ConversationModelRoute } from "@/routes/observability/ConversationModelRoute";
@@ -39,6 +41,7 @@ export default function ConversationDetailPage() {
   const { conversationRef } = useParams<{ conversationRef: string }>();
   const [searchParams] = useSearchParams();
   const focusStepId = searchParams.get("step") ?? undefined;
+  const focusToolCallId = searchParams.get("tool_call") ?? undefined;
   if (!conversationRef) return null;
 
   return (
@@ -47,6 +50,7 @@ export default function ConversationDetailPage() {
       organizationId={ctx.currentOrg.id}
       conversationRef={conversationRef}
       focusStepId={focusStepId}
+      focusToolCallId={focusToolCallId}
     />
   );
 }
@@ -55,16 +59,20 @@ function ConversationDetailContent({
   organizationId,
   conversationRef,
   focusStepId,
+  focusToolCallId,
 }: {
   organizationId: string;
   conversationRef: string;
   focusStepId?: string;
+  focusToolCallId?: string;
 }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [conversation, setConversation] =
     useState<RoutingConversationDetail["conversation"] | null>(null);
   const [steps, setSteps] = useState<RoutingConversationStep[]>([]);
+  const [toolExchanges, setToolExchanges] = useState<RoutingToolExchange[]>([]);
+  const [toolExchangesTruncated, setToolExchangesTruncated] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -82,6 +90,8 @@ function ConversationDetailContent({
     setError(null);
     setLoadMoreError(null);
     setSteps([]);
+    setToolExchanges([]);
+    setToolExchangesTruncated(false);
     setHasMore(false);
     setNextOffset(null);
     void getRoutingConversation(organizationId, conversationRef, {
@@ -93,6 +103,8 @@ function ConversationDetailContent({
         if (requestId !== requestIdRef.current) return;
         setConversation(detail.conversation);
         setSteps(detail.steps);
+        setToolExchanges(detail.tool_exchanges);
+        setToolExchangesTruncated(detail.tool_exchanges_truncated);
         setHasMore(detail.has_more);
         setNextOffset(detail.next_offset);
       })
@@ -123,6 +135,12 @@ function ConversationDetailContent({
       // The returned page is chronological (oldest -> newest within the page)
       // and is strictly older than every already-loaded step, so it prepends.
       setSteps((current) => [...detail.steps, ...current]);
+      setToolExchanges((current) =>
+        mergeToolExchanges(detail.tool_exchanges, current),
+      );
+      setToolExchangesTruncated(
+        (current) => current || detail.tool_exchanges_truncated,
+      );
       setHasMore(detail.has_more);
       setNextOffset(detail.next_offset);
     } catch (requestError: unknown) {
@@ -205,18 +223,40 @@ function ConversationDetailContent({
             />
             <ConversationTimeline
               steps={steps}
+              toolExchanges={toolExchanges}
+              toolExchangesTruncated={toolExchangesTruncated}
               totalSteps={conversation.model_steps}
               hasMore={hasMore}
               loadingMore={loadingMore}
               loadMoreError={loadMoreError}
               onLoadMore={loadMore}
               focusStepId={focusStepId}
+              focusToolCallId={focusToolCallId}
             />
           </>
         )}
       </div>
     </div>
   );
+}
+
+function mergeToolExchanges(
+  older: RoutingToolExchange[],
+  current: RoutingToolExchange[],
+): RoutingToolExchange[] {
+  const seen = new Set(current.map(toolExchangeKey));
+  return [
+    ...older.filter((exchange) => !seen.has(toolExchangeKey(exchange))),
+    ...current,
+  ];
+}
+
+function toolExchangeKey(exchange: RoutingToolExchange): string {
+  return exchange.state === "matched"
+    ? `matched:${exchange.result_observation_id}`
+    : exchange.state === "unmatched_call"
+      ? `call:${exchange.call_event_id}`
+      : `result:${exchange.result_observation_id}`;
 }
 
 function ConversationHeader({

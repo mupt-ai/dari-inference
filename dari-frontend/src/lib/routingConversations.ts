@@ -3,6 +3,7 @@ import type { RoutingActivityQueryFilters } from "@/lib/routingActivity";
 import type { RoutingActivitySourceProtocol } from "@/lib/routingActivitySources";
 import type { ReasoningEffort } from "@/lib/reasoning";
 import type { RoutingSkillEvidenceSource } from "@/lib/routingToolSkills";
+import type { RoutingToolExchange } from "@/lib/routingToolExchanges";
 import { routingConversationParams } from "./routingConversationParams";
 import type { RoutingConversationSort } from "./routingConversationParams";
 
@@ -104,6 +105,8 @@ export type RoutingClientRequestFormat =
 export type RoutingConversationDetail = {
   conversation: RoutingConversationSummary;
   steps: RoutingConversationStep[];
+  tool_exchanges: RoutingToolExchange[];
+  tool_exchanges_truncated: boolean;
   limit: number;
   offset: number;
   has_more: boolean;

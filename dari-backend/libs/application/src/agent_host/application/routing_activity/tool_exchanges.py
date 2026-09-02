@@ -10,6 +10,7 @@ from sqlalchemy import (
     cast,
     func,
     literal,
+    or_,
     select,
     true,
     union_all,
@@ -32,6 +33,7 @@ from .query import (
 )
 from .tool_exchange_types import (
     TOOL_EXCHANGE_MAX_LIMIT,
+    TOOL_EXCHANGE_MAX_REQUEST_IDS,
     TOOL_EXCHANGE_STATES,
     RoutingToolExchange,
     RoutingToolExchangePage,
@@ -56,7 +58,7 @@ async def load_tool_exchanges(
     exchange_rows = _tool_exchange_rows(
         organization_id=organization_id,
         filters=filters,
-        states=normalized_query.states,
+        query=normalized_query,
     ).cte("tool_exchange_rows")
     page = (
         select(exchange_rows)
@@ -65,21 +67,26 @@ async def load_tool_exchanges(
         .limit(normalized_query.limit + 1)
         .cte("tool_exchange_page")
     )
-    totals = (
-        select(func.count().label("total_items"))
-        .select_from(exchange_rows)
-        .cte("tool_exchange_totals")
-    )
-    rows = (
-        await session.execute(
-            select(page, totals.c.total_items)
-            .select_from(totals.outerjoin(page, true()))
-            .order_by(*_exchange_order(page))
+    if normalized_query.include_total:
+        totals = (
+            select(func.count().label("total_items"))
+            .select_from(exchange_rows)
+            .cte("tool_exchange_totals")
         )
-    ).all()
-
-    total_items = int(rows[0].total_items)
-    page_rows = [row for row in rows if row.state is not None]
+        rows = (
+            await session.execute(
+                select(page, totals.c.total_items)
+                .select_from(totals.outerjoin(page, true()))
+                .order_by(*_exchange_order(page))
+            )
+        ).all()
+        total_items: int | None = int(rows[0].total_items)
+        page_rows = [row for row in rows if row.state is not None]
+    else:
+        page_rows = (
+            await session.execute(select(page).order_by(*_exchange_order(page)))
+        ).all()
+        total_items = None
     has_more = len(page_rows) > normalized_query.limit
     return RoutingToolExchangePage(
         total_items=total_items,
@@ -106,8 +113,25 @@ def validated_tool_exchange_query(
         )
     if query.offset < 0:
         raise ValueError("Tool exchange page offset must be non-negative.")
+    capability_id = query.capability_id.strip() if query.capability_id else None
+    if capability_id is not None and len(capability_id) > 512:
+        raise ValueError("Tool exchange capability IDs cannot exceed 512 characters.")
+    if capability_id is not None and "orphan_result" in states:
+        raise ValueError(
+            "Capability-scoped tool exchanges cannot include orphan results."
+        )
+    request_ids = tuple(dict.fromkeys(query.request_ids))
+    if len(request_ids) > TOOL_EXCHANGE_MAX_REQUEST_IDS:
+        raise ValueError(
+            f"Select at most {TOOL_EXCHANGE_MAX_REQUEST_IDS} routing request IDs."
+        )
+    if any(not request_id or len(request_id) > 128 for request_id in request_ids):
+        raise ValueError("Routing request IDs must contain 1 to 128 characters.")
     return RoutingToolExchangeQuery(
         states=type_cast(tuple[ToolExchangeState, ...], states),
+        capability_id=capability_id,
+        request_ids=request_ids,
+        include_total=query.include_total,
         limit=query.limit,
         offset=query.offset,
     )
@@ -117,26 +141,41 @@ def _tool_exchange_rows(
     *,
     organization_id: str,
     filters: RoutingActivityModelsFilters,
-    states: tuple[ToolExchangeState, ...],
+    query: RoutingToolExchangeQuery,
 ) -> Select[Any] | CompoundSelect[Any]:
-    selected_results = _selected_result_matches(organization_id, filters)
+    selected_results = _selected_result_matches(
+        organization_id,
+        filters,
+        capability_id=query.capability_id,
+        request_ids=query.request_ids,
+    )
     branches: list[Select[Any]] = []
-    if "matched" in states:
-        branches.append(_matched_rows(selected_results, filters))
-    if "unmatched_call" in states:
+    if "matched" in query.states:
+        branches.append(
+            _matched_rows(
+                selected_results,
+                filters,
+                capability_id=query.capability_id,
+                request_ids=query.request_ids,
+            )
+        )
+    if "unmatched_call" in query.states:
         branches.append(
             _unmatched_call_rows(
                 selected_results,
                 organization_id=organization_id,
                 filters=filters,
+                capability_id=query.capability_id,
+                request_ids=query.request_ids,
             )
         )
-    if "orphan_result" in states:
+    if "orphan_result" in query.states:
         branches.append(
             _orphan_result_rows(
                 selected_results,
                 organization_id=organization_id,
                 filters=filters,
+                request_ids=query.request_ids,
             )
         )
     return branches[0] if len(branches) == 1 else union_all(*branches)
@@ -145,6 +184,9 @@ def _tool_exchange_rows(
 def _selected_result_matches(
     organization_id: str,
     filters: RoutingActivityModelsFilters,
+    *,
+    capability_id: str | None,
+    request_ids: tuple[str, ...],
 ) -> CTE:
     call_request = aliased(RoutingRequest, name="candidate_call_request")
     result_request = aliased(RoutingRequest, name="candidate_result_request")
@@ -155,6 +197,11 @@ def _selected_result_matches(
         .join(call_request, call_request.id == call_event.routing_request_id)
         .where(
             call_event.event_type == "tool_call",
+            *(
+                (call_event.capability_id == capability_id,)
+                if capability_id is not None
+                else ()
+            ),
             call_event.exchange_context_hash.is_not(None),
             call_event.tool_call_id.is_not(None),
             call_event.exchange_context_hash
@@ -177,7 +224,15 @@ def _selected_result_matches(
         .correlate(RoutingToolResultObservation, result_request)
         .scalar_subquery()
     )
-    return (
+    relevant_results = (
+        _request_scoped_result_ids(
+            organization_id=organization_id,
+            request_ids=request_ids,
+        )
+        if request_ids
+        else None
+    )
+    selected = (
         select(
             RoutingToolResultObservation.id.label("result_observation_id"),
             selected_call_event_id.label("call_event_id"),
@@ -187,14 +242,29 @@ def _selected_result_matches(
             result_request,
             result_request.id == RoutingToolResultObservation.routing_request_id,
         )
-        .where(*_result_window_criteria(result_request, organization_id, filters))
-        .cte("selected_tool_result_matches")
     )
+    if relevant_results is not None:
+        selected = selected.join(
+            relevant_results,
+            relevant_results.c.result_observation_id
+            == RoutingToolResultObservation.id,
+        )
+    return selected.where(
+        *_result_window_criteria(
+            result_request,
+            organization_id,
+            filters,
+            request_ids=request_ids,
+        )
+    ).cte("selected_tool_result_matches")
 
 
 def _matched_rows(
     selected_results: CTE,
     filters: RoutingActivityModelsFilters,
+    *,
+    capability_id: str | None,
+    request_ids: tuple[str, ...],
 ) -> Select[Any]:
     call_request = aliased(RoutingRequest, name="matched_call_request")
     result_request = aliased(RoutingRequest, name="matched_result_request")
@@ -230,7 +300,24 @@ def _matched_rows(
             RoutingToolSkillEvent.id == selected_results.c.call_event_id,
         )
         .join(call_request, call_request.id == RoutingToolSkillEvent.routing_request_id)
-        .where(*dimension_criteria(filters, request=call_request))
+        .where(
+            *dimension_criteria(filters, request=call_request),
+            *(
+                (RoutingToolSkillEvent.capability_id == capability_id,)
+                if capability_id is not None
+                else ()
+            ),
+            *(
+                (
+                    or_(
+                        call_request.id.in_(request_ids),
+                        result_request.id.in_(request_ids),
+                    ),
+                )
+                if request_ids
+                else ()
+            ),
+        )
     )
 
 
@@ -239,6 +326,8 @@ def _unmatched_call_rows(
     *,
     organization_id: str,
     filters: RoutingActivityModelsFilters,
+    capability_id: str | None,
+    request_ids: tuple[str, ...],
 ) -> Select[Any]:
     call_request = aliased(RoutingRequest, name="unmatched_call_request")
     selected_call_exists = (
@@ -270,10 +359,21 @@ def _unmatched_call_rows(
         .where(
             RoutingToolSkillEvent.event_type == "tool_call",
             call_request.organization_id == organization_id,
-            call_request.received_at >= filters.start,
-            call_request.received_at < filters.end,
+            *(
+                (call_request.id.in_(request_ids),)
+                if request_ids
+                else (
+                    call_request.received_at >= filters.start,
+                    call_request.received_at < filters.end,
+                )
+            ),
             call_request.source_protocol.in_(filters.source_protocols),
             call_request.zdr.is_(False),
+            *(
+                (RoutingToolSkillEvent.capability_id == capability_id,)
+                if capability_id is not None
+                else ()
+            ),
             ~selected_call_exists,
             *dimension_criteria(filters, request=call_request),
         )
@@ -285,6 +385,7 @@ def _orphan_result_rows(
     *,
     organization_id: str,
     filters: RoutingActivityModelsFilters,
+    request_ids: tuple[str, ...],
 ) -> Select[Any]:
     result_request = aliased(RoutingRequest, name="orphan_result_request")
     selected_result_exists = (
@@ -320,7 +421,15 @@ def _orphan_result_rows(
             result_request.id == RoutingToolResultObservation.routing_request_id,
         )
         .where(
-            *_result_window_criteria(result_request, organization_id, filters),
+            *_result_window_criteria(
+                result_request,
+                organization_id,
+                filters,
+                request_ids=request_ids,
+            ),
+            *(
+                (result_request.id.in_(request_ids),) if request_ids else ()
+            ),
             ~selected_result_exists,
             *dimension_criteria(filters, request=result_request),
         )
@@ -331,13 +440,101 @@ def _result_window_criteria(
     result_request: Any,
     organization_id: str,
     filters: RoutingActivityModelsFilters,
+    *,
+    request_ids: tuple[str, ...] = (),
 ) -> tuple[Any, ...]:
     return (
         result_request.organization_id == organization_id,
-        result_request.received_at >= filters.start,
-        result_request.received_at < filters.end,
+        *(
+            ()
+            if request_ids
+            else (
+                result_request.received_at >= filters.start,
+                result_request.received_at < filters.end,
+            )
+        ),
         result_request.source_protocol.in_(filters.source_protocols),
         result_request.zdr.is_(False),
+    )
+
+
+def _request_scoped_result_ids(
+    *,
+    organization_id: str,
+    request_ids: tuple[str, ...],
+) -> CTE:
+    requested_call_request = aliased(
+        RoutingRequest,
+        name="requested_call_request",
+    )
+    requested_call_event = aliased(
+        RoutingToolSkillEvent,
+        name="requested_call_event",
+    )
+    requested_call_pairs = (
+        select(
+            requested_call_event.exchange_context_hash.label(
+                "exchange_context_hash"
+            ),
+            requested_call_event.tool_call_id.label("tool_call_id"),
+        )
+        .select_from(requested_call_event)
+        .join(
+            requested_call_request,
+            requested_call_request.id == requested_call_event.routing_request_id,
+        )
+        .where(
+            requested_call_request.id.in_(request_ids),
+            requested_call_request.organization_id == organization_id,
+            requested_call_event.event_type == "tool_call",
+            requested_call_event.exchange_context_hash.is_not(None),
+            requested_call_event.tool_call_id.is_not(None),
+        )
+        .distinct()
+        .cte("requested_tool_call_pairs")
+    )
+    direct_result_request = aliased(RoutingRequest, name="direct_result_request")
+    related_result_request = aliased(RoutingRequest, name="related_result_request")
+    direct_results = (
+        select(
+            RoutingToolResultObservation.id.label("result_observation_id")
+        )
+        .select_from(RoutingToolResultObservation)
+        .join(
+            direct_result_request,
+            direct_result_request.id
+            == RoutingToolResultObservation.routing_request_id,
+        )
+        .where(
+            direct_result_request.organization_id == organization_id,
+            direct_result_request.id.in_(request_ids),
+        )
+    )
+    related_results = (
+        select(
+            RoutingToolResultObservation.id.label("result_observation_id")
+        )
+        .select_from(requested_call_pairs)
+        .join(
+            RoutingToolResultObservation,
+            (
+                RoutingToolResultObservation.exchange_context_hash
+                == requested_call_pairs.c.exchange_context_hash
+            )
+            & (
+                RoutingToolResultObservation.tool_call_id
+                == requested_call_pairs.c.tool_call_id
+            ),
+        )
+        .join(
+            related_result_request,
+            related_result_request.id
+            == RoutingToolResultObservation.routing_request_id,
+        )
+        .where(related_result_request.organization_id == organization_id)
+    )
+    return direct_results.union(related_results).cte(
+        "request_scoped_tool_result_ids"
     )
 
 
