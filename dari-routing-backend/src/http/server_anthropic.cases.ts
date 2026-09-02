@@ -8,6 +8,7 @@ import {
   routerBase,
   routerFetchMock,
   sseEvents,
+  testModelConfig,
   testState,
 } from "./server_test_fixture";
 import {
@@ -406,6 +407,144 @@ test("Claude Code auto-mode security checks group only by their transcript prefi
     "other",
   ]);
   expect(testState.titleEligibilityRequests).toEqual([]);
+});
+
+// Two models far enough apart in price that "cheapest" is unambiguous, and
+// more than one candidate so ordinary turns still reach the selector.
+function routeToCheapAndExpensive(): void {
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [{
+      type: "text",
+      text: JSON.stringify({
+        selected_model: "anthropic/claude-opus-4-6",
+        reasoning_effort: "high",
+        reason: "hard problem",
+      }),
+    }],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: () => ({
+      organization_id: "org_1",
+      enabled_models: ["anthropic/claude-opus-4-6", "anthropic/claude-haiku-4-6"],
+      provider_keys: { anthropic: "sk-…" },
+      provider_key_sources: { anthropic: "user" },
+      model_thinking_levels: {
+        "anthropic/claude-opus-4-6": ["off", "high"],
+        "anthropic/claude-haiku-4-6": ["off", "low"],
+      },
+      model_prices: {
+        "anthropic/claude-opus-4-6": { input: 15, output: 75 },
+        "anthropic/claude-haiku-4-6": { input: 1, output: 5 },
+      },
+      model_configs: {
+        "anthropic/claude-opus-4-6": testModelConfig(
+          "anthropic/claude-opus-4-6",
+          { input: 15, output: 75 },
+          ["off", "high"],
+        ),
+        "anthropic/claude-haiku-4-6": testModelConfig(
+          "anthropic/claude-haiku-4-6",
+          { input: 1, output: 5 },
+          ["off", "low"],
+        ),
+      },
+      evals: [],
+      prefix_hits: [],
+    }),
+  });
+}
+
+function securityCheckPayload(sessionId: string) {
+  return {
+    model: "dari/routing",
+    max_tokens: 8192,
+    metadata: claudeCodeMetadata(sessionId),
+    thinking: { type: "disabled" },
+    system: [
+      {
+        type: "text",
+        text: "You are a security monitor for autonomous AI coding agents.\n\n## Context",
+      },
+    ],
+    messages: [{ role: "user", content: "<transcript>rm -rf build</transcript>" }],
+  };
+}
+
+test("Claude Code auto-mode security checks skip selection and run on the cheapest model", async () => {
+  routeToCheapAndExpensive();
+  const sessionId = "77777777-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+
+  const response = await postAnthropic(securityCheckPayload(sessionId), {
+    ...CLAUDE_CODE_CLIENT_HEADERS,
+    "x-claude-code-session-id": sessionId,
+  });
+  const body = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(testState.selectorRequests).toEqual([]);
+  expect(body.dari_routing.selected_model).toBe("anthropic/claude-haiku-4-6");
+  // Thinking is disabled on the safety check, so "off" is both the compatible
+  // level and the cheapest pair on the roster.
+  expect(body.dari_routing.reasoning_effort).toBe("off");
+});
+
+test("Claude Code title requests skip selection and run on the cheapest model", async () => {
+  routeToCheapAndExpensive();
+  const sessionId = "88888888-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+
+  const response = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 32_000,
+      metadata: claudeCodeMetadata(sessionId),
+      messages: [{ role: "user", content: "<session>\nFix the parser test\n</session>" }],
+      tools: [],
+      output_config: {
+        format: {
+          type: "json_schema",
+          schema: {
+            type: "object",
+            properties: { title: { type: "string" } },
+            required: ["title"],
+            additionalProperties: false,
+          },
+        },
+      },
+    },
+    {
+      ...CLAUDE_CODE_CLIENT_HEADERS,
+      "x-claude-code-session-id": sessionId,
+    },
+  );
+  const body = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(testState.selectorRequests).toEqual([]);
+  expect(body.dari_routing.selected_model).toBe("anthropic/claude-haiku-4-6");
+});
+
+test("Ordinary Claude Code turns still reach the selector", async () => {
+  routeToCheapAndExpensive();
+  const sessionId = "99999999-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+
+  const response = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 8192,
+      metadata: claudeCodeMetadata(sessionId),
+      messages: [{ role: "user", content: "Refactor the parser" }],
+    },
+    {
+      ...CLAUDE_CODE_CLIENT_HEADERS,
+      "x-claude-code-session-id": sessionId,
+    },
+  );
+  const body = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(testState.selectorRequests.length).toBe(1);
+  expect(body.dari_routing.selected_model).toBe("anthropic/claude-opus-4-6");
 });
 
 test("Claude Code title and coding requests use separate prefix identities without duplicate Dari titles", async () => {

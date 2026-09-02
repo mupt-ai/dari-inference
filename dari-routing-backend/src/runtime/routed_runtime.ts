@@ -46,6 +46,7 @@ import { scrubSecrets } from "../telemetry/scrub";
 import { conversationTitleTaskForRequest } from "../telemetry/conversations/title";
 import type { ResolvedRouter } from "../types";
 import type { PreparedRoutedCompletion } from "./prepare_routed_completion";
+import { auxiliaryDecision } from "./claude_code/auxiliary_routing.js";
 import {
   clearPendingLease,
   committedLeaseDecision,
@@ -332,6 +333,22 @@ async function prepareRuntimeExecution(args: {
   requireSelectorDecision?: boolean;
 }): Promise<RuntimeExecutionPlan> {
   const { prepared } = args;
+
+  // Claude Code background calls (auto-mode safety checks, title generation)
+  // skip selection entirely. Selector experiments still observe the selector.
+  const auxiliary = args.requireSelectorDecision ? null : auxiliaryDecision(prepared);
+  if (auxiliary) {
+    prepared.reporter.attachServingDecision(auxiliary.decision);
+    prepared.reporter.attachDecisionDetails({
+      decision_source: "auxiliary_request",
+      auxiliary_request: {
+        purpose: prepared.interaction.requestPurpose,
+        model: auxiliary.decision.selectedModel,
+        reasoning_effort: auxiliary.decision.reasoningEffort,
+      },
+    });
+    return selectedExecutionPlan(prepared, auxiliary);
+  }
 
   // Persisted policy leases (negotiated {action, turns}) take precedence.
   // Explicit in-process runs are selector experiments: they must observe the

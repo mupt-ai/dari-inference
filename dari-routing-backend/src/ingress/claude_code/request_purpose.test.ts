@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { claudeCodeRequestPurpose } from "./claude_code_request";
+import { claudeCodeRequestPurpose } from "./request_purpose";
 
 test("Claude Code title requests are classified from their structural schema", () => {
   const titlePayload = {

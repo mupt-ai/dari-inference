@@ -6,7 +6,7 @@ import { captureRequestError } from "../observability/sentry";
 import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
 import type { SelectorBackends } from "../strategies/routing";
-import { claudeCodeRequestPurpose } from "./claude_code_request";
+import { claudeCodeRequestPurpose } from "./claude_code/request_purpose";
 import {
   claudeCodeConversationIdentity,
 } from "../runtime/harness_identity";
