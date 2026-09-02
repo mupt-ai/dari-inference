@@ -6,6 +6,7 @@ on:
       - published
 
 permissions:
+  actions: read
   contents: read
   id-token: write
   packages: read
@@ -44,7 +45,6 @@ jobs:
       target_environment: prod
       tf_working_dir: dari-backend/terraform/environments/prod
       skip_if_backend_missing: false
-      always_run_migrations: true
 
   release-dari-cli:
     name: release-dari-cli
