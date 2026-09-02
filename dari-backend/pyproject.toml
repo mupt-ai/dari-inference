@@ -72,7 +72,6 @@ packages = [
   "agent_host.application.public_benchmark_evals.benchmarks.designarena",
   "agent_host.application.public_benchmark_evals.benchmarks.scale_ai",
   "agent_host.application.public_benchmark_evals.benchmarks.vals_ai",
-  "agent_host.application.official_evals",
   "agent_host.application.routing_model_catalog",
   "agent_host.application.routing_activity",
   "agent_host.contracts",
@@ -95,7 +94,6 @@ agent_host = "libs/db/src/agent_host"
 "agent_host.application.public_benchmark_evals.benchmarks.designarena" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/designarena"
 "agent_host.application.public_benchmark_evals.benchmarks.scale_ai" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/scale_ai"
 "agent_host.application.public_benchmark_evals.benchmarks.vals_ai" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/vals_ai"
-"agent_host.application.official_evals" = "libs/application/src/agent_host/application/official_evals"
 "agent_host.application.routing_model_catalog" = "libs/application/src/agent_host/application/routing_model_catalog"
 "agent_host.application.routing_activity" = "libs/application/src/agent_host/application/routing_activity"
 "agent_host.contracts" = "libs/contracts/src/agent_host/contracts"
@@ -110,6 +108,5 @@ agent_host = "libs/db/src/agent_host"
 
 [tool.setuptools.package-data]
 "agent_host.application" = [
-  "official_evals/catalog.json",
   "public_benchmark_evals/benchmarks/*/*.json",
 ]
