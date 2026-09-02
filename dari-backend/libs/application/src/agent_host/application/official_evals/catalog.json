@@ -1,0 +1,2985 @@
+{
+  "schema_version": 1,
+  "methodology": "Dari-curated transcriptions of benchmark results published in first-party model-company reports. Scores are reports, not reruns by Dari. A null thinking_level means the report did not establish a Dari reasoning level.",
+  "coverage": [
+    {
+      "model_id": "openai/gpt-5.6-sol",
+      "display_name": "GPT-5.6 Sol",
+      "deprecated": false,
+      "status": "reviewed",
+      "official_reports": [
+        {
+          "publisher": "OpenAI",
+          "title": "Previewing GPT-5.6 Sol: a next-generation model",
+          "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+        }
+      ]
+    },
+    {
+      "model_id": "openai/gpt-5.6-terra",
+      "display_name": "GPT-5.6 Terra",
+      "deprecated": false,
+      "status": "reviewed",
+      "official_reports": [
+        {
+          "publisher": "OpenAI",
+          "title": "Previewing GPT-5.6 Sol: a next-generation model",
+          "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+        }
+      ]
+    },
+    {
+      "model_id": "openai/gpt-5.6-luna",
+      "display_name": "GPT-5.6 Luna",
+      "deprecated": false,
+      "status": "reviewed",
+      "official_reports": [
+        {
+          "publisher": "OpenAI",
+          "title": "Previewing GPT-5.6 Sol: a next-generation model",
+          "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+        }
+      ]
+    },
+    {
+      "model_id": "anthropic/claude-opus-5",
+      "display_name": "Claude Opus 5",
+      "deprecated": false,
+      "status": "reviewed",
+      "official_reports": [
+        {
+          "publisher": "Anthropic",
+          "title": "Introducing Claude Opus 5",
+          "url": "https://www.anthropic.com/news/claude-opus-5"
+        }
+      ]
+    },
+    {
+      "model_id": "anthropic/claude-sonnet-5",
+      "display_name": "Claude Sonnet 5",
+      "deprecated": false,
+      "status": "reviewed",
+      "official_reports": [
+        {
+          "publisher": "Anthropic",
+          "title": "Introducing Claude Sonnet 5",
+          "url": "https://www.anthropic.com/news/claude-sonnet-5"
+        }
+      ]
+    },
+    {
+      "model_id": "anthropic/claude-fable-5-1",
+      "display_name": "Claude Fable 5.1",
+      "deprecated": false,
+      "status": "no_official_report_found",
+      "official_reports": []
+    },
+    {
+      "model_id": "anthropic/claude-fable-5",
+      "display_name": "Claude Fable 5",
+      "deprecated": true,
+      "status": "reviewed",
+      "official_reports": [
+        {
+          "publisher": "Anthropic",
+          "title": "Claude Fable 5 and Claude Mythos 5",
+          "url": "https://www.anthropic.com/news/claude-fable-5-mythos-5"
+        }
+      ]
+    },
+    {
+      "model_id": "anthropic/claude-haiku-4-5",
+      "display_name": "Claude Haiku 4.5",
+      "deprecated": true,
+      "status": "reviewed",
+      "official_reports": [
+        {
+          "publisher": "Anthropic",
+          "title": "Introducing Claude Haiku 4.5",
+          "url": "https://www.anthropic.com/news/claude-haiku-4-5"
+        }
+      ]
+    },
+    {
+      "model_id": "meta/muse-spark-1.2",
+      "display_name": "Muse Spark 1.2",
+      "deprecated": false,
+      "status": "no_official_report_found",
+      "official_reports": []
+    },
+    {
+      "model_id": "moonshotai/Kimi-K3",
+      "display_name": "Kimi K3",
+      "deprecated": false,
+      "status": "reviewed",
+      "official_reports": [
+        {
+          "publisher": "Moonshot AI",
+          "title": "Kimi K3",
+          "url": "https://www.kimi.com/blog/kimi-k3"
+        }
+      ]
+    },
+    {
+      "model_id": "zai-org/GLM-5.3",
+      "display_name": "GLM 5.3",
+      "deprecated": false,
+      "status": "reviewed",
+      "official_reports": [
+        {
+          "publisher": "Z.ai",
+          "title": "GLM-5.3: Frontier Coding with Emergent Cyber Capabilities",
+          "url": "https://z.ai/blog/glm-5"
+        }
+      ]
+    },
+    {
+      "model_id": "zai-org/GLM-5.3-Flash",
+      "display_name": "GLM 5.3 Flash",
+      "deprecated": false,
+      "status": "reviewed",
+      "official_reports": [
+        {
+          "publisher": "Z.ai",
+          "title": "GLM-5.3-Flash: Frontier Intelligence, Flash Cost",
+          "url": "https://z.ai/blog/glm-5.3-flash"
+        }
+      ]
+    },
+    {
+      "model_id": "deepseek-ai/DeepSeek-V4-Pro-0813",
+      "display_name": "DeepSeek V4 Pro 0813",
+      "deprecated": false,
+      "status": "no_official_report_found",
+      "official_reports": []
+    },
+    {
+      "model_id": "zai-org/GLM-5.2",
+      "display_name": "GLM 5.2",
+      "deprecated": false,
+      "status": "reviewed",
+      "official_reports": [
+        {
+          "publisher": "Z.ai",
+          "title": "GLM-5.2: Built for Long-Horizon Tasks",
+          "url": "https://z.ai/blog/glm-5.2"
+        }
+      ]
+    },
+    {
+      "model_id": "deepseek-ai/DeepSeek-V4-Flash-0731",
+      "display_name": "DeepSeek V4 Flash 0731",
+      "deprecated": false,
+      "status": "no_official_report_found",
+      "official_reports": []
+    },
+    {
+      "model_id": "xai/grok-4.6",
+      "display_name": "Grok 4.6",
+      "deprecated": false,
+      "status": "reviewed",
+      "official_reports": [
+        {
+          "publisher": "xAI",
+          "title": "Grok 4.6",
+          "url": "https://x.ai/news/grok-4-6"
+        }
+      ]
+    }
+  ],
+  "observations": [
+    {
+      "id": "ofr_openai_gpt_5_6_sol_terminalbench_2_1_max_code_mode",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "TerminalBench 2.1",
+      "benchmark_version": "2.1",
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 88.76,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max; code_mode=true",
+      "harness": "Code mode",
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_terminalbench_2_1_max_code_mode",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "TerminalBench 2.1",
+      "benchmark_version": "2.1",
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 84.27,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max; code_mode=true",
+      "harness": "Code mode",
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_terminalbench_2_1_max_code_mode",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "TerminalBench 2.1",
+      "benchmark_version": "2.1",
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 82.47,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max; code_mode=true",
+      "harness": "Code mode",
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_genebench_v1_low",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "GeneBench v1",
+      "benchmark_version": "1",
+      "category": "science_and_health",
+      "metric": "score",
+      "unit": "percent",
+      "score": 10.8,
+      "higher_is_better": true,
+      "thinking_level": "low",
+      "published_inference_setting": "low",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: pass@1.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_genebench_v1_medium",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "GeneBench v1",
+      "benchmark_version": "1",
+      "category": "science_and_health",
+      "metric": "score",
+      "unit": "percent",
+      "score": 18.69,
+      "higher_is_better": true,
+      "thinking_level": "medium",
+      "published_inference_setting": "medium",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: pass@1.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_genebench_v1_high",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "GeneBench v1",
+      "benchmark_version": "1",
+      "category": "science_and_health",
+      "metric": "score",
+      "unit": "percent",
+      "score": 25,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "high",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: pass@1.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_genebench_v1_xhigh",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "GeneBench v1",
+      "benchmark_version": "1",
+      "category": "science_and_health",
+      "metric": "score",
+      "unit": "percent",
+      "score": 26.94,
+      "higher_is_better": true,
+      "thinking_level": "xhigh",
+      "published_inference_setting": "xhigh",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: pass@1.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_genebench_v1_max",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "GeneBench v1",
+      "benchmark_version": "1",
+      "category": "science_and_health",
+      "metric": "score",
+      "unit": "percent",
+      "score": 30.7,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: pass@1.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_genebench_v1_off",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "GeneBench v1",
+      "benchmark_version": "1",
+      "category": "science_and_health",
+      "metric": "score",
+      "unit": "percent",
+      "score": 2.18,
+      "higher_is_better": true,
+      "thinking_level": "off",
+      "published_inference_setting": "none",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: pass@1.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_genebench_v1_low",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "GeneBench v1",
+      "benchmark_version": "1",
+      "category": "science_and_health",
+      "metric": "score",
+      "unit": "percent",
+      "score": 5.83,
+      "higher_is_better": true,
+      "thinking_level": "low",
+      "published_inference_setting": "low",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: pass@1.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_genebench_v1_medium",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "GeneBench v1",
+      "benchmark_version": "1",
+      "category": "science_and_health",
+      "metric": "score",
+      "unit": "percent",
+      "score": 8.5,
+      "higher_is_better": true,
+      "thinking_level": "medium",
+      "published_inference_setting": "medium",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: pass@1.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_genebench_v1_high",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "GeneBench v1",
+      "benchmark_version": "1",
+      "category": "science_and_health",
+      "metric": "score",
+      "unit": "percent",
+      "score": 16.14,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "high",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: pass@1.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_genebench_v1_xhigh",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "GeneBench v1",
+      "benchmark_version": "1",
+      "category": "science_and_health",
+      "metric": "score",
+      "unit": "percent",
+      "score": 17.23,
+      "higher_is_better": true,
+      "thinking_level": "xhigh",
+      "published_inference_setting": "xhigh",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: pass@1.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_genebench_v1_max",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "GeneBench v1",
+      "benchmark_version": "1",
+      "category": "science_and_health",
+      "metric": "score",
+      "unit": "percent",
+      "score": 28.4,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: pass@1.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_genebench_v1_off",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "GeneBench v1",
+      "benchmark_version": "1",
+      "category": "science_and_health",
+      "metric": "score",
+      "unit": "percent",
+      "score": 1.58,
+      "higher_is_better": true,
+      "thinking_level": "off",
+      "published_inference_setting": "none",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: pass@1.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_genebench_v1_low",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "GeneBench v1",
+      "benchmark_version": "1",
+      "category": "science_and_health",
+      "metric": "score",
+      "unit": "percent",
+      "score": 2.55,
+      "higher_is_better": true,
+      "thinking_level": "low",
+      "published_inference_setting": "low",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: pass@1.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_genebench_v1_medium",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "GeneBench v1",
+      "benchmark_version": "1",
+      "category": "science_and_health",
+      "metric": "score",
+      "unit": "percent",
+      "score": 4.85,
+      "higher_is_better": true,
+      "thinking_level": "medium",
+      "published_inference_setting": "medium",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: pass@1.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_genebench_v1_high",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "GeneBench v1",
+      "benchmark_version": "1",
+      "category": "science_and_health",
+      "metric": "score",
+      "unit": "percent",
+      "score": 9.47,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "high",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: pass@1.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_genebench_v1_xhigh",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "GeneBench v1",
+      "benchmark_version": "1",
+      "category": "science_and_health",
+      "metric": "score",
+      "unit": "percent",
+      "score": 12.01,
+      "higher_is_better": true,
+      "thinking_level": "xhigh",
+      "published_inference_setting": "xhigh",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: pass@1.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_genebench_v1_max",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "GeneBench v1",
+      "benchmark_version": "1",
+      "category": "science_and_health",
+      "metric": "score",
+      "unit": "percent",
+      "score": 14.44,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: pass@1.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_exploitbench_low",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "ExploitBench",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 27.9,
+      "higher_is_better": true,
+      "thinking_level": "low",
+      "published_inference_setting": "low",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: cap percent.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_exploitbench_medium",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "ExploitBench",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 51.8,
+      "higher_is_better": true,
+      "thinking_level": "medium",
+      "published_inference_setting": "medium",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: cap percent.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_exploitbench_high",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "ExploitBench",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 63,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "high",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: cap percent.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_exploitbench_xhigh",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "ExploitBench",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 70.3,
+      "higher_is_better": true,
+      "thinking_level": "xhigh",
+      "published_inference_setting": "xhigh",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: cap percent.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_exploitbench_max",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "ExploitBench",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 73.5,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: cap percent.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_exploitbench_low",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "ExploitBench",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 22.1,
+      "higher_is_better": true,
+      "thinking_level": "low",
+      "published_inference_setting": "low",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: cap percent.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_exploitbench_medium",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "ExploitBench",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 28.8,
+      "higher_is_better": true,
+      "thinking_level": "medium",
+      "published_inference_setting": "medium",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: cap percent.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_exploitbench_high",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "ExploitBench",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 41.3,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "high",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: cap percent.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_exploitbench_xhigh",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "ExploitBench",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 46.2,
+      "higher_is_better": true,
+      "thinking_level": "xhigh",
+      "published_inference_setting": "xhigh",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: cap percent.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_exploitbench_max",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "ExploitBench",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 52.9,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: cap percent.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_exploitbench_low",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "ExploitBench",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 16.8,
+      "higher_is_better": true,
+      "thinking_level": "low",
+      "published_inference_setting": "low",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: cap percent.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_exploitbench_medium",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "ExploitBench",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 23.8,
+      "higher_is_better": true,
+      "thinking_level": "medium",
+      "published_inference_setting": "medium",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: cap percent.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_exploitbench_high",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "ExploitBench",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 29.9,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "high",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: cap percent.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_exploitbench_xhigh",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "ExploitBench",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 30.9,
+      "higher_is_better": true,
+      "thinking_level": "xhigh",
+      "published_inference_setting": "xhigh",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: cap percent.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_exploitbench_max",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "ExploitBench",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 33.2,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": null,
+      "tools": null,
+      "notes": "OpenAI chart metric: cap percent.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_exploitgym_low_2h",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 5.6,
+      "higher_is_better": true,
+      "thinking_level": "low",
+      "published_inference_setting": "low",
+      "harness": "2h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_exploitgym_medium_2h",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 15.7,
+      "higher_is_better": true,
+      "thinking_level": "medium",
+      "published_inference_setting": "medium",
+      "harness": "2h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_exploitgym_high_2h",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 21.7,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "high",
+      "harness": "2h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_exploitgym_xhigh_2h",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 23.1,
+      "higher_is_better": true,
+      "thinking_level": "xhigh",
+      "published_inference_setting": "xhigh",
+      "harness": "2h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_exploitgym_max_2h",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 24.9,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": "2h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_exploitgym_low_6h",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 5.9,
+      "higher_is_better": true,
+      "thinking_level": "low",
+      "published_inference_setting": "low",
+      "harness": "6h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_exploitgym_medium_6h",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 18.8,
+      "higher_is_better": true,
+      "thinking_level": "medium",
+      "published_inference_setting": "medium",
+      "harness": "6h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_exploitgym_high_6h",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 26.4,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "high",
+      "harness": "6h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_exploitgym_xhigh_6h",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 30.7,
+      "higher_is_better": true,
+      "thinking_level": "xhigh",
+      "published_inference_setting": "xhigh",
+      "harness": "6h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_sol_exploitgym_max_6h",
+      "model_id": "openai/gpt-5.6-sol",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 33.7,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": "6h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_exploitgym_low_2h",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 0,
+      "higher_is_better": true,
+      "thinking_level": "low",
+      "published_inference_setting": "low",
+      "harness": "2h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_exploitgym_medium_2h",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 0.3,
+      "higher_is_better": true,
+      "thinking_level": "medium",
+      "published_inference_setting": "medium",
+      "harness": "2h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_exploitgym_high_2h",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 4.5,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "high",
+      "harness": "2h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_exploitgym_xhigh_2h",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 6.6,
+      "higher_is_better": true,
+      "thinking_level": "xhigh",
+      "published_inference_setting": "xhigh",
+      "harness": "2h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_exploitgym_max_2h",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 8.4,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": "2h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_exploitgym_low_6h",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 0,
+      "higher_is_better": true,
+      "thinking_level": "low",
+      "published_inference_setting": "low",
+      "harness": "6h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_exploitgym_medium_6h",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 0.3,
+      "higher_is_better": true,
+      "thinking_level": "medium",
+      "published_inference_setting": "medium",
+      "harness": "6h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_exploitgym_high_6h",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 4.6,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "high",
+      "harness": "6h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_exploitgym_xhigh_6h",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 11,
+      "higher_is_better": true,
+      "thinking_level": "xhigh",
+      "published_inference_setting": "xhigh",
+      "harness": "6h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_luna_exploitgym_max_6h",
+      "model_id": "openai/gpt-5.6-luna",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 12.4,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": "6h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_exploitgym_low_2h",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 0.2,
+      "higher_is_better": true,
+      "thinking_level": "low",
+      "published_inference_setting": "low",
+      "harness": "2h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_exploitgym_medium_2h",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 1.4,
+      "higher_is_better": true,
+      "thinking_level": "medium",
+      "published_inference_setting": "medium",
+      "harness": "2h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_exploitgym_high_2h",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 9.4,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "high",
+      "harness": "2h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_exploitgym_xhigh_2h",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 14.4,
+      "higher_is_better": true,
+      "thinking_level": "xhigh",
+      "published_inference_setting": "xhigh",
+      "harness": "2h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_exploitgym_max_2h",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 17.1,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": "2h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_exploitgym_low_6h",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 0.2,
+      "higher_is_better": true,
+      "thinking_level": "low",
+      "published_inference_setting": "low",
+      "harness": "6h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_exploitgym_medium_6h",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 1.4,
+      "higher_is_better": true,
+      "thinking_level": "medium",
+      "published_inference_setting": "medium",
+      "harness": "6h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_exploitgym_high_6h",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 10.1,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "high",
+      "harness": "6h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_exploitgym_xhigh_6h",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 18.2,
+      "higher_is_better": true,
+      "thinking_level": "xhigh",
+      "published_inference_setting": "xhigh",
+      "harness": "6h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_openai_gpt_5_6_terra_exploitgym_max_6h",
+      "model_id": "openai/gpt-5.6-terra",
+      "benchmark": "ExploitGym",
+      "benchmark_version": null,
+      "category": "cybersecurity",
+      "metric": "score",
+      "unit": "percent",
+      "score": 23.2,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": "6h",
+      "tools": null,
+      "notes": "OpenAI chart metric: intended exploit rate.",
+      "source": {
+        "publisher": "OpenAI",
+        "title": "Previewing GPT-5.6 Sol: a next-generation model",
+        "url": "https://openai.com/index/previewing-gpt-5-6-sol/"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_opus_5_frontier_bench",
+      "model_id": "anthropic/claude-opus-5",
+      "benchmark": "Frontier-Bench",
+      "benchmark_version": "0.1",
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 43.3,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_opus_5_gdpval_aa_v2",
+      "model_id": "anthropic/claude-opus-5",
+      "benchmark": "GDPval-AA v2",
+      "benchmark_version": null,
+      "category": "knowledge_work",
+      "metric": "score",
+      "unit": "elo",
+      "score": 1861,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_opus_5_arc_agi_3",
+      "model_id": "anthropic/claude-opus-5",
+      "benchmark": "ARC-AGI-3",
+      "benchmark_version": null,
+      "category": "reasoning",
+      "metric": "score",
+      "unit": "percent",
+      "score": 30.2,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_opus_5_browsecomp",
+      "model_id": "anthropic/claude-opus-5",
+      "benchmark": "BrowseComp",
+      "benchmark_version": null,
+      "category": "agentic_search",
+      "metric": "score",
+      "unit": "percent",
+      "score": 90.8,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_opus_5_humanity_s_last_exam_no_tools",
+      "model_id": "anthropic/claude-opus-5",
+      "benchmark": "Humanity's Last Exam (No Tools)",
+      "benchmark_version": null,
+      "category": "reasoning",
+      "metric": "score",
+      "unit": "percent",
+      "score": 56.3,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": false,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_opus_5_humanity_s_last_exam_with_tools",
+      "model_id": "anthropic/claude-opus-5",
+      "benchmark": "Humanity's Last Exam (With Tools)",
+      "benchmark_version": null,
+      "category": "reasoning",
+      "metric": "score",
+      "unit": "percent",
+      "score": 64.7,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": true,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_opus_5_osworld",
+      "model_id": "anthropic/claude-opus-5",
+      "benchmark": "OSWorld",
+      "benchmark_version": "2.0",
+      "category": "computer_use",
+      "metric": "score",
+      "unit": "percent",
+      "score": 70.6,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_opus_5_deepswe",
+      "model_id": "anthropic/claude-opus-5",
+      "benchmark": "DeepSWE",
+      "benchmark_version": "1.1",
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 68.8,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_opus_5_frontiercode_main",
+      "model_id": "anthropic/claude-opus-5",
+      "benchmark": "FrontierCode Main",
+      "benchmark_version": "1.1",
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 53.4,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_opus_5_automationbench",
+      "model_id": "anthropic/claude-opus-5",
+      "benchmark": "AutomationBench",
+      "benchmark_version": null,
+      "category": "tool_use",
+      "metric": "score",
+      "unit": "percent",
+      "score": 26,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_opus_5_legal_agent_benchmark_held_out",
+      "model_id": "anthropic/claude-opus-5",
+      "benchmark": "Legal Agent Benchmark Held-Out",
+      "benchmark_version": null,
+      "category": "legal",
+      "metric": "score",
+      "unit": "percent",
+      "score": 11.7,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_opus_5_healthbench_professional",
+      "model_id": "anthropic/claude-opus-5",
+      "benchmark": "HealthBench Professional",
+      "benchmark_version": null,
+      "category": "health",
+      "metric": "score",
+      "unit": "percent",
+      "score": 59.8,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_fable_5_frontier_bench",
+      "model_id": "anthropic/claude-fable-5",
+      "benchmark": "Frontier-Bench",
+      "benchmark_version": "0.1",
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 33.7,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_fable_5_gdpval_aa_v2",
+      "model_id": "anthropic/claude-fable-5",
+      "benchmark": "GDPval-AA v2",
+      "benchmark_version": null,
+      "category": "knowledge_work",
+      "metric": "score",
+      "unit": "elo",
+      "score": 1747,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_fable_5_browsecomp",
+      "model_id": "anthropic/claude-fable-5",
+      "benchmark": "BrowseComp",
+      "benchmark_version": null,
+      "category": "agentic_search",
+      "metric": "score",
+      "unit": "percent",
+      "score": 87.4,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_fable_5_humanity_s_last_exam_no_tools",
+      "model_id": "anthropic/claude-fable-5",
+      "benchmark": "Humanity's Last Exam (No Tools)",
+      "benchmark_version": null,
+      "category": "reasoning",
+      "metric": "score",
+      "unit": "percent",
+      "score": 56.5,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": false,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_fable_5_humanity_s_last_exam_with_tools",
+      "model_id": "anthropic/claude-fable-5",
+      "benchmark": "Humanity's Last Exam (With Tools)",
+      "benchmark_version": null,
+      "category": "reasoning",
+      "metric": "score",
+      "unit": "percent",
+      "score": 63.9,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": true,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_fable_5_osworld",
+      "model_id": "anthropic/claude-fable-5",
+      "benchmark": "OSWorld",
+      "benchmark_version": "2.0",
+      "category": "computer_use",
+      "metric": "score",
+      "unit": "percent",
+      "score": 66.1,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_fable_5_deepswe",
+      "model_id": "anthropic/claude-fable-5",
+      "benchmark": "DeepSWE",
+      "benchmark_version": "1.1",
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 69.7,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_fable_5_frontiercode_main",
+      "model_id": "anthropic/claude-fable-5",
+      "benchmark": "FrontierCode Main",
+      "benchmark_version": "1.1",
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 53.5,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_fable_5_automationbench",
+      "model_id": "anthropic/claude-fable-5",
+      "benchmark": "AutomationBench",
+      "benchmark_version": null,
+      "category": "tool_use",
+      "metric": "score",
+      "unit": "percent",
+      "score": 17.4,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_opus_5_claude_fable_5_legal_agent_benchmark_held_out",
+      "model_id": "anthropic/claude-fable-5",
+      "benchmark": "Legal Agent Benchmark Held-Out",
+      "benchmark_version": null,
+      "category": "legal",
+      "metric": "score",
+      "unit": "percent",
+      "score": 13.3,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Opus 5",
+        "url": "https://www.anthropic.com/news/claude-opus-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_sonnet_5_claude_sonnet_5_swe_bench_pro",
+      "model_id": "anthropic/claude-sonnet-5",
+      "benchmark": "SWE-bench Pro",
+      "benchmark_version": null,
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 63.2,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Sonnet 5",
+        "url": "https://www.anthropic.com/news/claude-sonnet-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_sonnet_5_claude_sonnet_5_terminal_bench_2_1",
+      "model_id": "anthropic/claude-sonnet-5",
+      "benchmark": "Terminal-Bench 2.1",
+      "benchmark_version": null,
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 80.4,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Sonnet 5",
+        "url": "https://www.anthropic.com/news/claude-sonnet-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_sonnet_5_claude_sonnet_5_humanity_s_last_exam_no_tools",
+      "model_id": "anthropic/claude-sonnet-5",
+      "benchmark": "Humanity's Last Exam (No Tools)",
+      "benchmark_version": null,
+      "category": "reasoning",
+      "metric": "score",
+      "unit": "percent",
+      "score": 43.2,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": false,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Sonnet 5",
+        "url": "https://www.anthropic.com/news/claude-sonnet-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_sonnet_5_claude_sonnet_5_humanity_s_last_exam_with_tools",
+      "model_id": "anthropic/claude-sonnet-5",
+      "benchmark": "Humanity's Last Exam (With Tools)",
+      "benchmark_version": null,
+      "category": "reasoning",
+      "metric": "score",
+      "unit": "percent",
+      "score": 57.4,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": true,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Sonnet 5",
+        "url": "https://www.anthropic.com/news/claude-sonnet-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_sonnet_5_claude_sonnet_5_osworld_verified",
+      "model_id": "anthropic/claude-sonnet-5",
+      "benchmark": "OSWorld-Verified",
+      "benchmark_version": null,
+      "category": "computer_use",
+      "metric": "score",
+      "unit": "percent",
+      "score": 81.2,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Sonnet 5",
+        "url": "https://www.anthropic.com/news/claude-sonnet-5"
+      }
+    },
+    {
+      "id": "ofr_anthropic_sonnet_5_claude_sonnet_5_gdpval_aa_v2",
+      "model_id": "anthropic/claude-sonnet-5",
+      "benchmark": "GDPval-AA v2",
+      "benchmark_version": null,
+      "category": "knowledge_work",
+      "metric": "score",
+      "unit": "elo",
+      "score": 1618,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Anthropic",
+        "title": "Introducing Claude Sonnet 5",
+        "url": "https://www.anthropic.com/news/claude-sonnet-5"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_deepswe",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "DeepSWE",
+      "benchmark_version": null,
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 67.5,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": "Kimi Code",
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_program_bench",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "Program Bench",
+      "benchmark_version": null,
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 77.8,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": "Kimi Code",
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_terminal_bench_2_1",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "Terminal-Bench 2.1",
+      "benchmark_version": null,
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 88.3,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": "Kimi Code",
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_frontierswe",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "FrontierSWE",
+      "benchmark_version": null,
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 81.2,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": "Kimi Code",
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_swe_marathon",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "SWE Marathon",
+      "benchmark_version": null,
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 42,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": "Claude Code",
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_posttrain_bench",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "PostTrain Bench",
+      "benchmark_version": null,
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 36.6,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": "Claude Code",
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_mls_bench",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "MLS Bench",
+      "benchmark_version": null,
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 48.3,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": "Kimi Code",
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_browsecomp",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "BrowseComp",
+      "benchmark_version": null,
+      "category": "agentic_search",
+      "metric": "score",
+      "unit": "percent",
+      "score": 91.2,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_deepsearchqa",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "DeepSearchQA",
+      "benchmark_version": null,
+      "category": "agentic_search",
+      "metric": "score",
+      "unit": "percent",
+      "score": 95,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_toolathlon_verified",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "Toolathlon-Verified",
+      "benchmark_version": null,
+      "category": "tool_use",
+      "metric": "score",
+      "unit": "percent",
+      "score": 73.2,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_mcp_atlas",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "MCP Atlas",
+      "benchmark_version": null,
+      "category": "tool_use",
+      "metric": "score",
+      "unit": "percent",
+      "score": 84.2,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_automation_bench",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "Automation Bench",
+      "benchmark_version": null,
+      "category": "tool_use",
+      "metric": "score",
+      "unit": "percent",
+      "score": 30.8,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_job_bench",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "Job Bench",
+      "benchmark_version": null,
+      "category": "knowledge_work",
+      "metric": "score",
+      "unit": "percent",
+      "score": 52.9,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_office_qa_pro",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "Office QA Pro",
+      "benchmark_version": null,
+      "category": "knowledge_work",
+      "metric": "score",
+      "unit": "percent",
+      "score": 63.3,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_spreadsheetbench_2",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "SpreadsheetBench 2",
+      "benchmark_version": null,
+      "category": "knowledge_work",
+      "metric": "score",
+      "unit": "percent",
+      "score": 34.8,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_gpqa_diamond",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "GPQA-Diamond",
+      "benchmark_version": null,
+      "category": "reasoning",
+      "metric": "score",
+      "unit": "percent",
+      "score": 93.5,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_hle_full",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "HLE-Full",
+      "benchmark_version": null,
+      "category": "reasoning",
+      "metric": "score",
+      "unit": "percent",
+      "score": 43.5,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": null,
+      "tools": false,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_hle_full_with_tools",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "HLE-Full With Tools",
+      "benchmark_version": null,
+      "category": "reasoning",
+      "metric": "score",
+      "unit": "percent",
+      "score": 56,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": null,
+      "tools": true,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_mmmu_pro",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "MMMU-Pro",
+      "benchmark_version": null,
+      "category": "vision",
+      "metric": "score",
+      "unit": "percent",
+      "score": 81.6,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": null,
+      "tools": false,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_moonshot_kimi_k3_kimi_k3_mmmu_pro_with_python",
+      "model_id": "moonshotai/Kimi-K3",
+      "benchmark": "MMMU-Pro With Python",
+      "benchmark_version": null,
+      "category": "vision",
+      "metric": "score",
+      "unit": "percent",
+      "score": 83.4,
+      "higher_is_better": true,
+      "thinking_level": "max",
+      "published_inference_setting": "max",
+      "harness": null,
+      "tools": true,
+      "notes": null,
+      "source": {
+        "publisher": "Moonshot AI",
+        "title": "Kimi K3",
+        "url": "https://www.kimi.com/blog/kimi-k3"
+      }
+    },
+    {
+      "id": "ofr_zai_glm_5_3_flash_terminal_bench_2_1",
+      "model_id": "zai-org/GLM-5.3-Flash",
+      "benchmark": "Terminal Bench 2.1",
+      "benchmark_version": null,
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 84.3,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Z.ai",
+        "title": "GLM-5.3-Flash: Frontier Intelligence, Flash Cost",
+        "url": "https://z.ai/blog/glm-5.3-flash"
+      }
+    },
+    {
+      "id": "ofr_zai_glm_5_3_flash_deepswe",
+      "model_id": "zai-org/GLM-5.3-Flash",
+      "benchmark": "DeepSWE",
+      "benchmark_version": "1.1",
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 63.4,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Z.ai",
+        "title": "GLM-5.3-Flash: Frontier Intelligence, Flash Cost",
+        "url": "https://z.ai/blog/glm-5.3-flash"
+      }
+    },
+    {
+      "id": "ofr_zai_glm_5_3_flash_nl2repo",
+      "model_id": "zai-org/GLM-5.3-Flash",
+      "benchmark": "NL2Repo",
+      "benchmark_version": null,
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 56.3,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Z.ai",
+        "title": "GLM-5.3-Flash: Frontier Intelligence, Flash Cost",
+        "url": "https://z.ai/blog/glm-5.3-flash"
+      }
+    },
+    {
+      "id": "ofr_zai_glm_5_3_flash_toolathlon_verified",
+      "model_id": "zai-org/GLM-5.3-Flash",
+      "benchmark": "Toolathlon Verified",
+      "benchmark_version": null,
+      "category": "tool_use",
+      "metric": "score",
+      "unit": "percent",
+      "score": 78.4,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Z.ai",
+        "title": "GLM-5.3-Flash: Frontier Intelligence, Flash Cost",
+        "url": "https://z.ai/blog/glm-5.3-flash"
+      }
+    },
+    {
+      "id": "ofr_zai_glm_5_3_flash_automationbench",
+      "model_id": "zai-org/GLM-5.3-Flash",
+      "benchmark": "AutomationBench",
+      "benchmark_version": "1.0.6",
+      "category": "tool_use",
+      "metric": "score",
+      "unit": "percent",
+      "score": 48.8,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Z.ai",
+        "title": "GLM-5.3-Flash: Frontier Intelligence, Flash Cost",
+        "url": "https://z.ai/blog/glm-5.3-flash"
+      }
+    },
+    {
+      "id": "ofr_zai_glm_5_3_flash_agents_last_exam",
+      "model_id": "zai-org/GLM-5.3-Flash",
+      "benchmark": "Agents' Last Exam",
+      "benchmark_version": null,
+      "category": "agentic",
+      "metric": "score",
+      "unit": "percent",
+      "score": 26.3,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Z.ai",
+        "title": "GLM-5.3-Flash: Frontier Intelligence, Flash Cost",
+        "url": "https://z.ai/blog/glm-5.3-flash"
+      }
+    },
+    {
+      "id": "ofr_zai_glm_5_3_flash_hle_with_tools",
+      "model_id": "zai-org/GLM-5.3-Flash",
+      "benchmark": "HLE With Tools",
+      "benchmark_version": null,
+      "category": "reasoning",
+      "metric": "score",
+      "unit": "percent",
+      "score": 55.3,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": true,
+      "notes": null,
+      "source": {
+        "publisher": "Z.ai",
+        "title": "GLM-5.3-Flash: Frontier Intelligence, Flash Cost",
+        "url": "https://z.ai/blog/glm-5.3-flash"
+      }
+    },
+    {
+      "id": "ofr_zai_glm_5_3_flash_gdpval_aa_v2",
+      "model_id": "zai-org/GLM-5.3-Flash",
+      "benchmark": "GDPval-AA v2",
+      "benchmark_version": null,
+      "category": "knowledge_work",
+      "metric": "score",
+      "unit": "elo",
+      "score": 1773,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Z.ai",
+        "title": "GLM-5.3-Flash: Frontier Intelligence, Flash Cost",
+        "url": "https://z.ai/blog/glm-5.3-flash"
+      }
+    },
+    {
+      "id": "ofr_zai_glm_5_3_flash_officeqa_pro",
+      "model_id": "zai-org/GLM-5.3-Flash",
+      "benchmark": "OfficeQA Pro",
+      "benchmark_version": null,
+      "category": "vision",
+      "metric": "score",
+      "unit": "percent",
+      "score": 62.4,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "Z.ai",
+        "title": "GLM-5.3-Flash: Frontier Intelligence, Flash Cost",
+        "url": "https://z.ai/blog/glm-5.3-flash"
+      }
+    },
+    {
+      "id": "ofr_zai_glm_5_3_flash_charxiv_reasoning_with_tools",
+      "model_id": "zai-org/GLM-5.3-Flash",
+      "benchmark": "CharXiv Reasoning With Tools",
+      "benchmark_version": null,
+      "category": "vision",
+      "metric": "score",
+      "unit": "percent",
+      "score": 89.4,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": true,
+      "notes": null,
+      "source": {
+        "publisher": "Z.ai",
+        "title": "GLM-5.3-Flash: Frontier Intelligence, Flash Cost",
+        "url": "https://z.ai/blog/glm-5.3-flash"
+      }
+    },
+    {
+      "id": "ofr_zai_glm_5_3_flash_chartography_with_tools",
+      "model_id": "zai-org/GLM-5.3-Flash",
+      "benchmark": "Chartography With Tools",
+      "benchmark_version": null,
+      "category": "vision",
+      "metric": "score",
+      "unit": "percent",
+      "score": 78,
+      "higher_is_better": true,
+      "thinking_level": null,
+      "published_inference_setting": "not reported",
+      "harness": null,
+      "tools": true,
+      "notes": null,
+      "source": {
+        "publisher": "Z.ai",
+        "title": "GLM-5.3-Flash: Frontier Intelligence, Flash Cost",
+        "url": "https://z.ai/blog/glm-5.3-flash"
+      }
+    },
+    {
+      "id": "ofr_xai_grok_4_6_aa_intelligence_index",
+      "model_id": "xai/grok-4.6",
+      "benchmark": "AA Intelligence Index",
+      "benchmark_version": null,
+      "category": "reasoning",
+      "metric": "score",
+      "unit": "score",
+      "score": 61,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "High",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "xAI",
+        "title": "Introducing Grok 4.6",
+        "url": "https://x.ai/news/grok-4-6"
+      }
+    },
+    {
+      "id": "ofr_xai_grok_4_6_gdpval_aa_v2",
+      "model_id": "xai/grok-4.6",
+      "benchmark": "GDPVal-AA v2",
+      "benchmark_version": null,
+      "category": "knowledge_work",
+      "metric": "score",
+      "unit": "elo",
+      "score": 1753,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "High",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "xAI",
+        "title": "Introducing Grok 4.6",
+        "url": "https://x.ai/news/grok-4-6"
+      }
+    },
+    {
+      "id": "ofr_xai_grok_4_6_cursorbench",
+      "model_id": "xai/grok-4.6",
+      "benchmark": "CursorBench",
+      "benchmark_version": "3.2",
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 69.9,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "High",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "xAI",
+        "title": "Introducing Grok 4.6",
+        "url": "https://x.ai/news/grok-4-6"
+      }
+    },
+    {
+      "id": "ofr_xai_grok_4_6_deepswe",
+      "model_id": "xai/grok-4.6",
+      "benchmark": "DeepSWE",
+      "benchmark_version": "1.1",
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 65.9,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "High",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "xAI",
+        "title": "Introducing Grok 4.6",
+        "url": "https://x.ai/news/grok-4-6"
+      }
+    },
+    {
+      "id": "ofr_xai_grok_4_6_frontiercode_extended",
+      "model_id": "xai/grok-4.6",
+      "benchmark": "FrontierCode Extended",
+      "benchmark_version": "1.1",
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 61.3,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "High",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "xAI",
+        "title": "Introducing Grok 4.6",
+        "url": "https://x.ai/news/grok-4-6"
+      }
+    },
+    {
+      "id": "ofr_xai_grok_4_6_apex_agents",
+      "model_id": "xai/grok-4.6",
+      "benchmark": "APEX-Agents",
+      "benchmark_version": null,
+      "category": "agentic",
+      "metric": "score",
+      "unit": "percent",
+      "score": 57.5,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "High",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "xAI",
+        "title": "Introducing Grok 4.6",
+        "url": "https://x.ai/news/grok-4-6"
+      }
+    },
+    {
+      "id": "ofr_xai_grok_4_6_terminal_bench",
+      "model_id": "xai/grok-4.6",
+      "benchmark": "Terminal-Bench",
+      "benchmark_version": "3.0",
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 26,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "High",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "xAI",
+        "title": "Introducing Grok 4.6",
+        "url": "https://x.ai/news/grok-4-6"
+      }
+    },
+    {
+      "id": "ofr_xai_grok_4_6_apex_swe",
+      "model_id": "xai/grok-4.6",
+      "benchmark": "APEX-SWE",
+      "benchmark_version": null,
+      "category": "coding",
+      "metric": "score",
+      "unit": "percent",
+      "score": 56.4,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "High",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "xAI",
+        "title": "Introducing Grok 4.6",
+        "url": "https://x.ai/news/grok-4-6"
+      }
+    },
+    {
+      "id": "ofr_xai_grok_4_6_aa_briefcase",
+      "model_id": "xai/grok-4.6",
+      "benchmark": "AA-Briefcase",
+      "benchmark_version": null,
+      "category": "knowledge_work",
+      "metric": "score",
+      "unit": "score",
+      "score": 1577,
+      "higher_is_better": true,
+      "thinking_level": "high",
+      "published_inference_setting": "High",
+      "harness": null,
+      "tools": null,
+      "notes": null,
+      "source": {
+        "publisher": "xAI",
+        "title": "Introducing Grok 4.6",
+        "url": "https://x.ai/news/grok-4-6"
+      }
+    }
+  ]
+}
