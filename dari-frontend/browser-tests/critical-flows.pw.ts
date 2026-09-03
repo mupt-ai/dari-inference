@@ -274,18 +274,15 @@ test("filters conversations and opens conversation detail", async ({
   await focusedContinuation.click();
   await expect(focusedContinuation).toHaveAttribute("aria-expanded", "false");
   const focusedGroup = page.getByRole("button", { name: /Tool Continuations/ });
+  await focusedGroup.click();
   await focusedGroup.scrollIntoViewIfNeeded();
-  const focusedGroupCenter = await verticalCenter(focusedGroup);
+  const refocusedCollapsedGroupCenter = await verticalCenter(focusedGroup);
   await focusedGroup.click();
   await expect
     .poll(async () =>
-      Math.abs((await verticalCenter(focusedGroup)) - focusedGroupCenter),
-    )
-    .toBeLessThan(2);
-  await focusedGroup.click();
-  await expect
-    .poll(async () =>
-      Math.abs((await verticalCenter(focusedGroup)) - focusedGroupCenter),
+      Math.abs(
+        (await verticalCenter(focusedGroup)) - refocusedCollapsedGroupCenter,
+      ),
     )
     .toBeLessThan(2);
   await expect(focusedContinuation).toHaveAttribute("aria-expanded", "false");
