@@ -12,12 +12,10 @@ import type {
   EvalSummary,
   OrganizationCredential,
   RouterModelGroup,
+  RouterModelSuggestion,
   RoutingStrategy,
 } from "@/lib/auth";
-import {
-  ROUTER_MODEL_SUGGESTIONS,
-  type RouterModelSuggestionId,
-} from "@/lib/routerModelSuggestions";
+import { type RouterModelSuggestionId } from "@/lib/routerModelSuggestions";
 import type { ProviderKeyMode } from "@/lib/routerProviderCredentials";
 import {
   ROUTER_WORKLOAD_PRESETS,
@@ -374,11 +372,13 @@ export function RouterPersonalOAuthFallbackField({
 }
 
 export function RouterModelSuggestionPicker({
+  suggestions,
   value,
   onSelect,
   onCustom,
   disabled,
 }: {
+  suggestions: RouterModelSuggestion[];
   value: RouterModelSuggestionId | null;
   onSelect: (next: RouterModelSuggestionId) => void;
   onCustom: () => void;
@@ -390,7 +390,7 @@ export function RouterModelSuggestionPicker({
       role="group"
       aria-label="Suggested Models"
     >
-      {ROUTER_MODEL_SUGGESTIONS.map((suggestion) => (
+      {suggestions.map((suggestion) => (
           <button
             key={suggestion.id}
             type="button"

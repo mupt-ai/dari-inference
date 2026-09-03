@@ -376,6 +376,22 @@ class RouterModelCatalogResponseBody(BaseModel):
         )
 
 
+class RouterModelSuggestionResponseBody(BaseModel):
+    """One deploy-versioned recommended model set, shared by every client."""
+
+    id: str
+    label: str
+    description: str
+    # Ordered model id -> recommended thinking levels.
+    models: dict[str, list[ReasoningEffort]]
+
+
+class RouterModelSuggestionsResponseBody(BaseModel):
+    """Recommended router model sets for onboarding surfaces."""
+
+    suggestions: list[RouterModelSuggestionResponseBody]
+
+
 class CreateCustomRouterModelPayload(BaseModel):
     """Create or update one org-owned OpenAI-compatible router model."""
 

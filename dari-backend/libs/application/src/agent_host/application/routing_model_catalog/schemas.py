@@ -68,6 +68,22 @@ class CatalogFile(BaseModel):
     models: tuple[_CatalogCanonicalModel, ...]
 
 
+class RouterModelSuggestionConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str
+    label: str
+    description: str
+    # Ordered model id -> recommended thinking levels for the CLI pickers.
+    models: dict[str, tuple[str, ...]]
+
+
+class RouterModelSuggestionsFile(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    suggestions: tuple[RouterModelSuggestionConfig, ...]
+
+
 class ProviderModelMappingsFile(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 

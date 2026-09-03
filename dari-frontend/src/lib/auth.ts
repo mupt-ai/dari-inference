@@ -675,12 +675,38 @@ export async function listRouterRequests(
 }
 
 export async function listRouterModelCatalog(
-  organizationId: string
+  organizationId: string,
+  options: { includeDeprecated?: boolean } = {}
 ): Promise<RouterModelGroup[]> {
+  // The API hides deprecated models by default (shared list with the CLI);
+  // the frontend keeps opting in so saved routers with a deprecated model
+  // enabled still render with full catalog metadata.
+  const includeDeprecated = options.includeDeprecated ?? true;
+  const suffix = includeDeprecated ? "?include_deprecated=true" : "";
   const resp = await apiFetch<RouterModelCatalogResponse>(
-    `/v1/organizations/${organizationId}/routers/model-catalog`
+    `/v1/organizations/${organizationId}/routers/model-catalog${suffix}`
   );
   return resp.groups;
+}
+
+export type RouterModelSuggestion = {
+  id: string;
+  label: string;
+  description: string;
+  models: Record<string, ReasoningEffort[]>;
+};
+
+type RouterModelSuggestionsResponse = {
+  suggestions: RouterModelSuggestion[];
+};
+
+export async function listRouterModelSuggestions(
+  organizationId: string
+): Promise<RouterModelSuggestion[]> {
+  const resp = await apiFetch<RouterModelSuggestionsResponse>(
+    `/v1/organizations/${organizationId}/routers/model-suggestions`
+  );
+  return resp.suggestions;
 }
 
 type RouterTemplatesResponse = {

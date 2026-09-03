@@ -28,6 +28,7 @@ import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { useEvals } from "@/hooks/useEvals";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
+import { useRouterModelSuggestions } from "@/hooks/useRouterModelSuggestions";
 import { useRouterProviderCredentials } from "@/hooks/useRouterProviderCredentials";
 import {
   createRouter,
@@ -49,7 +50,6 @@ import {
 } from "@/lib/routerEvalPresets";
 import {
   applyModelSuggestion,
-  ROUTER_MODEL_SUGGESTIONS,
   type RouterModelSuggestionId,
 } from "@/lib/routerModelSuggestions";
 import {
@@ -108,6 +108,8 @@ export default function RouterNew() {
     groups: modelGroups,
     error: modelCatalogError,
   } = useRouterModelCatalog(ctx.currentOrg.id);
+  const { suggestions: modelSuggestions, error: modelSuggestionsError } =
+    useRouterModelSuggestions(ctx.currentOrg.id);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const templateLoading = Boolean(
@@ -210,8 +212,14 @@ export default function RouterNew() {
   }, [evals, templateId, workloadPreset]);
 
   useEffect(() => {
-    if (templateId || modelGroups === null || modelSuggestion === null) return;
-    const suggestion = ROUTER_MODEL_SUGGESTIONS.find(
+    if (
+      templateId ||
+      modelGroups === null ||
+      modelSuggestions === null ||
+      modelSuggestion === null
+    )
+      return;
+    const suggestion = modelSuggestions.find(
       (item) => item.id === modelSuggestion,
     );
     if (!suggestion) return;
@@ -219,14 +227,12 @@ export default function RouterNew() {
     setModelProviders(result.modelProviders);
     setModelThinkingLevels(result.modelThinkingLevels);
     setFastModels(result.fastModels);
-  }, [modelGroups, modelSuggestion, templateId]);
+  }, [modelGroups, modelSuggestions, modelSuggestion, templateId]);
 
   function handleModelSuggestionSelect(next: RouterModelSuggestionId) {
     setModelSuggestion(next);
-    if (modelGroups === null) return;
-    const suggestion = ROUTER_MODEL_SUGGESTIONS.find(
-      (item) => item.id === next,
-    );
+    if (modelGroups === null || modelSuggestions === null) return;
+    const suggestion = modelSuggestions.find((item) => item.id === next);
     if (!suggestion) return;
     const result = applyModelSuggestion(suggestion, modelGroups);
     setModelProviders(result.modelProviders);
@@ -542,13 +548,19 @@ export default function RouterNew() {
 
       {step === "models" ? (
         <div className="space-y-6">
+          {modelSuggestionsError ? (
+            <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
+              {modelSuggestionsError}
+            </div>
+          ) : null}
           <RouterModelSuggestionPicker
+            suggestions={modelSuggestions ?? []}
             value={modelSuggestion}
             onSelect={handleModelSuggestionSelect}
             onCustom={() => {
               setModelSuggestion(null);
             }}
-            disabled={formDisabled || modelGroups === null}
+            disabled={formDisabled || modelGroups === null || modelSuggestions === null}
           />
           <RouterModelsKeysSection
             modelGroups={modelGroups}
