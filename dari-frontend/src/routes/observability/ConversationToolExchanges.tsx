@@ -7,6 +7,7 @@ import type {
   ConversationInput,
   ConversationOutput,
 } from "@/routes/observability/conversationPayloads";
+import { nearestVerticalScrollContainer } from "@/routes/observability/conversationScroll";
 
 export function ConversationToolCalls({
   calls,
@@ -199,7 +200,7 @@ function ToolExchangeRow({
           ) : null}
         </span>
         <ChevronDown
-          className="size-3 shrink-0 text-muted-foreground transition-transform duration-150 group-open/tool-row:rotate-180"
+          className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 group-open/tool-row:rotate-180"
           aria-hidden="true"
         />
       </summary>
@@ -359,21 +360,6 @@ function alignToolRowToViewport(
   } else {
     window.scrollBy({ top });
   }
-}
-
-function nearestVerticalScrollContainer(element: HTMLElement): HTMLElement | null {
-  let parent = element.parentElement;
-  while (parent) {
-    const overflowY = window.getComputedStyle(parent).overflowY;
-    if (
-      /^(auto|scroll|overlay)$/.test(overflowY) &&
-      parent.scrollHeight > parent.clientHeight
-    ) {
-      return parent;
-    }
-    parent = parent.parentElement;
-  }
-  return null;
 }
 
 function scheduleToolRowAlignment(

@@ -5,7 +5,7 @@ import { apiFetchBlob } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  CONVERSATION_DETAIL_DEFAULT_LIMIT,
+  CONVERSATION_TIMELINE_DEFAULT_LIMIT,
   getRoutingConversationPayload,
   type RoutingConversationStep,
 } from "@/lib/routingConversations";
@@ -26,7 +26,11 @@ import {
   ConversationSkillActivity,
   ConversationSkillSummary,
 } from "@/routes/observability/ConversationSkillActivity";
+import {
+  ConversationContinuationGroup,
+} from "@/routes/observability/ConversationContinuationGroup";
 import { conversationStepRouteMetadata } from "@/routes/observability/conversationStepMetadata";
+import { groupConversationTimelineSteps } from "@/routes/observability/conversationTimelineGrouping";
 import {
   ConversationToolCalls,
   ConversationToolResults,
@@ -55,23 +59,58 @@ export function ConversationTimeline({
   focusStepId?: string;
   focusToolCallId?: string;
 }) {
-  // Newest step first; numbering keeps conversation order so step 01 is
-  // always the conversation's first turn. ``steps`` is chronological and
-  // grows by prepending older pages, so array indexes stay globally correct.
-  const newestFirst = steps
-    .map((step, index) => ({ step, index }))
-    .reverse();
+  // The API returns chronological pages and prepends older pages. Group in
+  // chronological order first, then reverse the top-level timeline entries.
+  const newestFirst = groupConversationTimelineSteps(
+    steps,
+    totalSteps,
+  ).reverse();
+  const [visibleEntryLimit, setVisibleEntryLimit] = useState(
+    CONVERSATION_TIMELINE_DEFAULT_LIMIT,
+  );
   const focusFound = Boolean(
     focusStepId && steps.some((step) => step.id === focusStepId),
   );
   const focused = focusFound ? focusStepId : undefined;
   const loadedCount = steps.length;
+  const focusedEntryIndex = focused
+    ? newestFirst.findIndex((entry) =>
+        entry.kind === "step"
+          ? entry.item.step.id === focused
+          : entry.items.some(({ step }) => step.id === focused),
+      )
+    : -1;
+  useEffect(() => {
+    if (focusedEntryIndex < 0) return;
+    setVisibleEntryLimit((current) =>
+      Math.max(current, focusedEntryIndex + 1),
+    );
+  }, [focusedEntryIndex]);
+  const visibleEntries = newestFirst.slice(0, visibleEntryLimit);
+  const hasOlderRows = visibleEntryLimit < newestFirst.length || hasMore;
+  const shownEntryCount = Math.min(visibleEntryLimit, newestFirst.length);
+  const knownEntryCount = hasMore
+    ? `${newestFirst.length}+`
+    : String(newestFirst.length);
+
+  const showOlderRows = () => {
+    const loadedRowsRemaining = newestFirst.length - visibleEntryLimit;
+    setVisibleEntryLimit(
+      (current) => current + CONVERSATION_TIMELINE_DEFAULT_LIMIT,
+    );
+    if (
+      hasMore &&
+      loadedRowsRemaining < CONVERSATION_TIMELINE_DEFAULT_LIMIT
+    ) {
+      onLoadMore();
+    }
+  };
   return (
     <Panel className="mt-5">
       <div className="border-b border-border px-4 py-3 sm:px-5">
         <h2 className="text-sm font-medium">Conversation Timeline</h2>
         <p className="mt-1 text-pretty text-xs text-muted-foreground">
-          {`Showing ${loadedCount} of ${totalSteps} ${totalSteps === 1 ? "Step" : "Steps"} · Expand a model step to load its retained input, response, tool calls, skill activity, and usage.`}
+          {`Showing ${shownEntryCount} of ${knownEntryCount} Timeline Rows · ${loadedCount} of ${totalSteps} Model Steps Loaded`}
         </p>
       </div>
       {focusStepId && !focusFound ? (
@@ -88,47 +127,72 @@ export function ConversationTimeline({
           are shown for the most recent 200.
         </p>
       ) : null}
-      {newestFirst.length === 0 ? (
+      {visibleEntries.length === 0 ? (
         <p className="px-5 py-6 text-xs text-muted-foreground">
           No model steps are available for this conversation.
         </p>
       ) : (
         <ol className="divide-y divide-border">
-          {newestFirst.map(({ step, index }) => (
-            <ConversationStepRow
-              key={step.id}
-              step={step}
-              toolExchanges={toolExchanges.filter(
-                (exchange) =>
-                  (exchange.state !== "orphan_result" &&
-                    exchange.call_request_id === step.id) ||
-                  (exchange.state !== "unmatched_call" &&
-                    exchange.result_request_id === step.id),
-              )}
-              index={index}
-              previous={steps[index - 1]}
-              initiallyExpanded={
-                focused ? step.id === focused : index === steps.length - 1
-              }
-              focused={step.id === focused}
-              focusToolCallId={step.id === focused ? focusToolCallId : undefined}
-            />
-          ))}
+          {visibleEntries.map((entry) => {
+            if (entry.kind === "step") {
+              const { step, index, previous } = entry.item;
+              return (
+                <ConversationStepRow
+                  key={step.id}
+                  step={step}
+                  toolExchanges={toolExchangesForStep(toolExchanges, step.id)}
+                  index={index}
+                  previous={previous}
+                  initiallyExpanded={
+                    focused ? step.id === focused : index === totalSteps - 1
+                  }
+                  focused={step.id === focused}
+                  focusToolCallId={
+                    step.id === focused ? focusToolCallId : undefined
+                  }
+                />
+              );
+            }
+
+            const focusedItem = entry.items.find(
+              ({ step }) => step.id === focused,
+            );
+            return (
+              <ConversationContinuationGroup
+                key={`continuations:${entry.items.at(-1)?.step.id}`}
+                items={entry.items}
+                initiallyExpanded={focusedItem !== undefined}
+              >
+                {[...entry.items].reverse().map(({ step, index, previous }) => (
+                  <ConversationStepRow
+                    key={step.id}
+                    step={step}
+                    toolExchanges={toolExchangesForStep(toolExchanges, step.id)}
+                    index={index}
+                    previous={previous}
+                    initiallyExpanded={step.id === focused}
+                    focused={step.id === focused}
+                    focusToolCallId={
+                      step.id === focused ? focusToolCallId : undefined
+                    }
+                  />
+                ))}
+              </ConversationContinuationGroup>
+            );
+          })}
         </ol>
       )}
-      {hasMore ? (
+      {hasOlderRows ? (
         <div className="border-t border-border px-4 py-3 sm:px-5">
           <Button
             type="button"
             variant="outline"
             size="sm"
-            onClick={onLoadMore}
+            onClick={showOlderRows}
             disabled={loadingMore}
             className="h-9 w-full gap-2 text-xs text-muted-foreground"
           >
-            {loadingMore
-              ? "Loading…"
-              : `Load ${CONVERSATION_DETAIL_DEFAULT_LIMIT} Older Steps`}
+            {loadingMore ? "Loading…" : "Show Older Rows"}
           </Button>
           {loadMoreError ? (
             <p className="mt-2 text-[11px] text-destructive">{loadMoreError}</p>
@@ -233,14 +297,21 @@ function ConversationStepRow({
         onClick={() => setExpanded((current) => !current)}
         aria-expanded={expanded}
         aria-controls={contentId}
-        className="grid min-h-16 w-full grid-cols-[max-content_minmax(0,1fr)_auto] items-baseline gap-x-4 px-4 py-3 text-left hover:bg-muted/15 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring sm:gap-x-5 sm:px-5"
+        className="grid min-h-16 w-full grid-cols-[2rem_minmax(0,1fr)_auto] items-start gap-3 px-4 py-3 text-left hover:bg-muted/15 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring sm:px-5"
       >
-        <span className="text-xs leading-4 tabular-nums text-muted-foreground">
+        <span className="pt-0.5 text-[10px] tabular-nums text-muted-foreground">
           {String(index + 1).padStart(2, "0")}
         </span>
         <span className="min-w-0">
-          <span className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-foreground">
+          <span className="flex min-h-5 flex-wrap items-center gap-2">
+            <span
+              className={cn(
+                "text-xs font-medium",
+                step.request_kind === "tool_continuation"
+                  ? "text-muted-foreground"
+                  : "text-foreground",
+              )}
+            >
               {requestKindLabel(step.request_kind)}
             </span>
             {status ? (
@@ -271,7 +342,7 @@ function ConversationStepRow({
         </span>
         <ChevronDown
           className={cn(
-            "mt-0.5 size-4 self-start text-muted-foreground transition-transform duration-150",
+            "mt-0.5 size-4 text-muted-foreground transition-transform duration-150",
             expanded && "rotate-180",
           )}
           aria-hidden="true"
@@ -662,9 +733,22 @@ function PayloadLoadError({ label, error }: { label: string; error: string }) {
 }
 
 function requestKindLabel(kind: string | null): string {
-  if (kind === "user_message") return "User Message And Response";
-  if (kind === "tool_continuation") return "Tool Result And Response";
-  return "Continuation And Response";
+  if (kind === "user_message") return "User Message";
+  if (kind === "tool_continuation") return "Tool Continuation";
+  return "Routing Request";
+}
+
+function toolExchangesForStep(
+  toolExchanges: RoutingToolExchange[],
+  stepId: string,
+): RoutingToolExchange[] {
+  return toolExchanges.filter(
+    (exchange) =>
+      (exchange.state !== "orphan_result" &&
+        exchange.call_request_id === stepId) ||
+      (exchange.state !== "unmatched_call" &&
+        exchange.result_request_id === stepId),
+  );
 }
 
 function stepStatusLabel(
