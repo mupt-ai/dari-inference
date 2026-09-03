@@ -15,10 +15,12 @@ import { nearestVerticalScrollContainer } from "@/routes/observability/conversat
 export function ConversationContinuationGroup({
   items,
   initiallyExpanded,
+  focusStepId,
   children,
 }: {
   items: IndexedConversationStep[];
   initiallyExpanded: boolean;
+  focusStepId?: string;
   children: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(initiallyExpanded);
@@ -51,6 +53,12 @@ export function ConversationContinuationGroup({
     const frame = window.requestAnimationFrame(restorePosition);
     return () => window.cancelAnimationFrame(frame);
   }, [expanded]);
+  useLayoutEffect(() => {
+    if (!expanded || !focusStepId) return;
+    document
+      .getElementById(`conversation-step-row-${focusStepId}`)
+      ?.scrollIntoView({ block: "center" });
+  }, [expanded, focusStepId]);
 
   if (items.length === 0) return null;
   const models = new Set(

@@ -162,6 +162,11 @@ export function ConversationTimeline({
                 key={`continuations:${entry.items.at(-1)?.step.id}`}
                 items={entry.items}
                 initiallyExpanded={focusedItem !== undefined}
+                focusStepId={
+                  focusedItem && !focusToolCallId
+                    ? focusedItem.step.id
+                    : undefined
+                }
               >
                 {[...entry.items].reverse().map(({ step, index, previous }) => (
                   <ConversationStepRow
@@ -175,6 +180,7 @@ export function ConversationTimeline({
                     focusToolCallId={
                       step.id === focused ? focusToolCallId : undefined
                     }
+                    scrollFocusedIntoView={false}
                   />
                 ))}
               </ConversationContinuationGroup>
@@ -211,6 +217,7 @@ function ConversationStepRow({
   previous,
   initiallyExpanded,
   focusToolCallId,
+  scrollFocusedIntoView = true,
 }: {
   step: RoutingConversationStep;
   toolExchanges: RoutingToolExchange[];
@@ -219,16 +226,17 @@ function ConversationStepRow({
   previous?: RoutingConversationStep;
   initiallyExpanded: boolean;
   focusToolCallId?: string;
+  scrollFocusedIntoView?: boolean;
 }) {
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const rowRef = useRef<HTMLLIElement | null>(null);
   useEffect(() => {
     if (!focused) return;
     setExpanded(true);
-    if (!focusToolCallId) {
+    if (scrollFocusedIntoView && !focusToolCallId) {
       rowRef.current?.scrollIntoView({ block: "center" });
     }
-  }, [focused, focusToolCallId]);
+  }, [focused, focusToolCallId, scrollFocusedIntoView]);
   const [loaded, setLoaded] = useState(false);
   const [payloads, setPayloads] = useState<ConversationStepPayloads | null>(null);
   const [loading, setLoading] = useState(false);
@@ -286,6 +294,7 @@ function ConversationStepRow({
 
   return (
     <li
+      id={`conversation-step-row-${step.id}`}
       ref={rowRef}
       className={cn(
         "transition-colors duration-150",

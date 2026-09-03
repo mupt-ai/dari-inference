@@ -262,11 +262,15 @@ test("filters conversations and opens conversation detail", async ({
 
   const focusedURL = new URL(page.url());
   focusedURL.searchParams.set("step", focusedContinuationId);
-  await page.goto(focusedURL.toString());
+  await page.evaluate((url) => {
+    window.history.pushState({}, "", url);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, focusedURL.toString());
   const focusedContinuation = page.locator(
     `button[aria-controls="conversation-step-${focusedContinuationId}"]`,
   );
   await expect(focusedContinuation).toHaveAttribute("aria-expanded", "true");
+  await expect(focusedContinuation).toBeInViewport({ ratio: 1 });
   await focusedContinuation.click();
   await expect(focusedContinuation).toHaveAttribute("aria-expanded", "false");
   const focusedGroup = page.getByRole("button", { name: /Tool Continuations/ });
