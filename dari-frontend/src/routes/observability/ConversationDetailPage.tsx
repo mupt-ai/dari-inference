@@ -17,7 +17,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  CONVERSATION_DETAIL_DEFAULT_LIMIT,
+  CONVERSATION_DETAIL_FETCH_LIMIT,
   getRoutingConversation,
   type RoutingConversationDetail,
   type RoutingConversationStep,
@@ -95,7 +95,7 @@ function ConversationDetailContent({
     setHasMore(false);
     setNextOffset(null);
     void getRoutingConversation(organizationId, conversationRef, {
-      limit: CONVERSATION_DETAIL_DEFAULT_LIMIT,
+      limit: CONVERSATION_DETAIL_FETCH_LIMIT,
       offset: 0,
       signal: controller.signal,
     })
@@ -127,7 +127,7 @@ function ConversationDetailContent({
     setLoadMoreError(null);
     try {
       const detail = await getRoutingConversation(organizationId, conversationRef, {
-        limit: CONVERSATION_DETAIL_DEFAULT_LIMIT,
+        limit: CONVERSATION_DETAIL_FETCH_LIMIT,
         offset: nextOffset,
         signal: controller.signal,
       });

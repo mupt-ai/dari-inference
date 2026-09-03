@@ -135,6 +135,8 @@ export function getRoutingConversations(
 
 export const CONVERSATION_DETAIL_DEFAULT_LIMIT = 25;
 export const CONVERSATION_DETAIL_MAX_LIMIT = 100;
+export const CONVERSATION_DETAIL_FETCH_LIMIT = CONVERSATION_DETAIL_MAX_LIMIT;
+export const CONVERSATION_TIMELINE_DEFAULT_LIMIT = 25;
 
 export function getRoutingConversation(
   organizationId: string,

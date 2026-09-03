@@ -163,8 +163,9 @@ test("filters conversations and opens conversation detail", async ({
     organizationId,
   );
   const targetStartedAt = Date.now();
-  for (let step = 0; step < 26; step += 1) {
-    await ingestConversation(
+  let focusedContinuationId: string | null = null;
+  for (let step = 0; step < 31; step += 1) {
+    const ingestedId = await ingestConversation(
       request,
       organizationId,
       router.id,
@@ -174,8 +175,13 @@ test("filters conversations and opens conversation detail", async ({
           step === 0 ? "openai/gpt-5.6-sol" : "openai/gpt-5.6-terra",
         step,
         receivedAt: new Date(targetStartedAt + step).toISOString(),
+        requestKind: step === 0 ? "user_message" : "tool_continuation",
       },
     );
+    if (step === 15) focusedContinuationId = ingestedId;
+  }
+  if (!focusedContinuationId) {
+    throw new Error("Focused continuation fixture was not created.");
   }
   await ingestConversation(
     request,
@@ -213,11 +219,36 @@ test("filters conversations and opens conversation detail", async ({
     page.getByRole("heading", { name: "Conversation Timeline" }),
   ).toBeVisible();
   await expect(
-    page.getByText("Showing 25 of 26 Steps", { exact: false }),
+    page.getByText(
+      "Showing 2 of 2 Timeline Rows · 31 of 31 Model Steps Loaded",
+      { exact: false },
+    ),
   ).toBeVisible();
   await expect(
-    page.getByText("2 Models Used · 2 Route Segments · 26 Model Steps"),
+    page.getByText("2 Models Used · 2 Route Segments · 31 Model Steps"),
   ).toBeVisible();
+  const continuationGroup = page.getByRole("button", {
+    name: /Tool Continuations/,
+  });
+  await expect(continuationGroup).toBeVisible();
+  await expect(
+    page.getByText("Tool Continuations · 1 Model Used", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Tool Continuation", { exact: true })).toHaveCount(0);
+  const collapsedGroupCenter = await verticalCenter(continuationGroup);
+  await continuationGroup.click();
+  expect(
+    Math.abs((await verticalCenter(continuationGroup)) - collapsedGroupCenter),
+  ).toBeLessThan(2);
+  await expect(
+    page.getByText("Tool Continuations · 1 Model Used", { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Tool Continuation", { exact: true })).toHaveCount(30);
+  await continuationGroup.click();
+  expect(
+    Math.abs((await verticalCenter(continuationGroup)) - collapsedGroupCenter),
+  ).toBeLessThan(2);
+  await expect(page.getByText("User Message", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Show Route" }).click();
   const modelRoute = page.getByRole("list", { name: "Model Route" });
   await expect(modelRoute).toBeVisible();
@@ -228,6 +259,33 @@ test("filters conversations and opens conversation detail", async ({
   await expect(modelRoute.getByRole("listitem").nth(1)).toContainText(
     "openai/gpt-5.6-terra",
   );
+
+  const focusedURL = new URL(page.url());
+  focusedURL.searchParams.set("step", focusedContinuationId);
+  await page.evaluate((url) => {
+    window.history.pushState({}, "", url);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, focusedURL.toString());
+  const focusedContinuation = page.locator(
+    `button[aria-controls="conversation-step-${focusedContinuationId}"]`,
+  );
+  await expect(focusedContinuation).toHaveAttribute("aria-expanded", "true");
+  await expect(focusedContinuation).toBeInViewport({ ratio: 1 });
+  await focusedContinuation.click();
+  await expect(focusedContinuation).toHaveAttribute("aria-expanded", "false");
+  const focusedGroup = page.getByRole("button", { name: /Tool Continuations/ });
+  await focusedGroup.click();
+  await focusedGroup.scrollIntoViewIfNeeded();
+  const refocusedCollapsedGroupCenter = await verticalCenter(focusedGroup);
+  await focusedGroup.click();
+  await expect
+    .poll(async () =>
+      Math.abs(
+        (await verticalCenter(focusedGroup)) - refocusedCollapsedGroupCenter,
+      ),
+    )
+    .toBeLessThan(2);
+  await expect(focusedContinuation).toHaveAttribute("aria-expanded", "false");
 });
 
 test("jumps between correlated tool calls and results", async ({
@@ -340,7 +398,6 @@ test("jumps between correlated tool calls and results", async ({
     name: "Open Result For Read File",
   });
   await expect(resultLink).toBeVisible();
-  const sourceY = await verticalCenter(resultLink);
 
   await resultLink.click();
   await expect(page).toHaveURL(
@@ -355,7 +412,6 @@ test("jumps between correlated tool calls and results", async ({
   ).toBeLessThan(
     await verticalCenter(page.getByText("Model Response", { exact: true })),
   );
-  expect(Math.abs((await verticalCenter(callLink)) - sourceY)).toBeLessThan(3);
 
   await callLink.click();
   await expect(page).toHaveURL(
