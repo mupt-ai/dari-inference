@@ -28,6 +28,7 @@ export function ConversationContinuationGroup({
   const contentId = useId();
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const pendingAnchorRef = useRef<ViewportAnchor | null>(null);
+  const scrolledFocusStepIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (!initiallyExpanded) return;
     setExpanded(true);
@@ -54,10 +55,17 @@ export function ConversationContinuationGroup({
     return () => window.cancelAnimationFrame(frame);
   }, [expanded]);
   useLayoutEffect(() => {
-    if (!expanded || !focusStepId) return;
-    document
-      .getElementById(`conversation-step-row-${focusStepId}`)
-      ?.scrollIntoView({ block: "center" });
+    if (!focusStepId) {
+      scrolledFocusStepIdRef.current = null;
+      return;
+    }
+    if (!expanded || scrolledFocusStepIdRef.current === focusStepId) return;
+    const focusedRow = document.getElementById(
+      `conversation-step-row-${focusStepId}`,
+    );
+    if (!focusedRow) return;
+    focusedRow.scrollIntoView({ block: "center" });
+    scrolledFocusStepIdRef.current = focusStepId;
   }, [expanded, focusStepId]);
 
   if (items.length === 0) return null;
