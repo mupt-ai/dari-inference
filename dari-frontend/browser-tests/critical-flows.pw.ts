@@ -277,10 +277,17 @@ test("filters conversations and opens conversation detail", async ({
   await focusedGroup.scrollIntoViewIfNeeded();
   const focusedGroupCenter = await verticalCenter(focusedGroup);
   await focusedGroup.click();
+  await expect
+    .poll(async () =>
+      Math.abs((await verticalCenter(focusedGroup)) - focusedGroupCenter),
+    )
+    .toBeLessThan(2);
   await focusedGroup.click();
-  expect(
-    Math.abs((await verticalCenter(focusedGroup)) - focusedGroupCenter),
-  ).toBeLessThan(2);
+  await expect
+    .poll(async () =>
+      Math.abs((await verticalCenter(focusedGroup)) - focusedGroupCenter),
+    )
+    .toBeLessThan(2);
   await expect(focusedContinuation).toHaveAttribute("aria-expanded", "false");
 });
 
