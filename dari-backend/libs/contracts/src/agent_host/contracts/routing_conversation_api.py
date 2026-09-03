@@ -22,6 +22,8 @@ class RoutingConversationSummaryResponseBody(BaseModel):
 
     conversation_ref: str
     conversation_id: str | None
+    agent_session_id: str | None
+    context_runs: int
     source_protocol: RoutingSourceProtocol
     title: str | None
     router_id: str | None
@@ -61,6 +63,16 @@ class RoutingConversationsResponseBody(BaseModel):
     next_offset: int | None
 
 
+class RoutingContextRunSummaryResponseBody(BaseModel):
+    """One prefix-qualified routing lineage within an agent session."""
+
+    context_run_ref: str
+    conversation_id: str | None
+    first_at: datetime
+    last_at: datetime
+    model_steps: int
+
+
 class RoutingConversationSkillEventResponseBody(BaseModel):
     """One normalized skill observation attached to a routing step."""
 
@@ -75,6 +87,7 @@ class RoutingConversationStepResponseBody(BaseModel):
     """One persisted model step within a routed conversation."""
 
     id: str
+    conversation_id: str | None
     source_protocol: RoutingSourceProtocol
     request_kind: str | None
     status: RoutingRequestStatus
@@ -124,6 +137,7 @@ class RoutingConversationResponseBody(BaseModel):
     """
 
     conversation: RoutingConversationSummaryResponseBody
+    context_runs: list[RoutingContextRunSummaryResponseBody]
     steps: list[RoutingConversationStepResponseBody]
     tool_exchanges: list[RoutingToolExchangeResponseBody] = Field(default_factory=list)
     tool_exchanges_truncated: bool = False

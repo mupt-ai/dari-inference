@@ -13,7 +13,7 @@ export const ACTIVITY_VIEWS = [
   },
   {
     id: "conversations",
-    label: "Conversations",
+    label: "Agent Sessions",
     to: "/activity/conversations",
     end: false,
   },

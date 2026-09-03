@@ -130,6 +130,8 @@ def conversation_summary(
     return RoutingConversationSummary(
         conversation_ref=first.id,
         conversation_id=first.conversation_id or None,
+        agent_session_id=first.agent_session_id or None,
+        context_runs=len({record.conversation_id or record.id for record in records}),
         source_protocol=source_protocol,
         title=resolved_title,
         router_id=first.router_id,
@@ -148,7 +150,7 @@ def conversation_summary(
             1 for record in records if record.request_kind == "user_message"
         ),
         model_steps=len(records),
-        model_switches=max(0, len(model_path) - 1),
+        model_switches=_context_run_switch_count(records),
         model_path=model_path,
         provider_path=provider_path,
         provider_total_tokens=sum(
@@ -179,6 +181,7 @@ def conversation_step(
     source_protocol = activity_source_protocol(record.source_protocol)
     return RoutingConversationStep(
         id=record.id,
+        conversation_id=record.conversation_id or None,
         source_protocol=source_protocol,
         request_kind=record.request_kind,
         status=record.status,
@@ -313,6 +316,17 @@ def _consecutive_path(values: Iterable[str | None]) -> tuple[str, ...]:
         if value is not None and (not path or path[-1] != value):
             path.append(value)
     return tuple(path)
+
+
+def _context_run_switch_count(records: Iterable[RoutingRequest]) -> int:
+    paths: dict[str, list[str]] = {}
+    for record in records:
+        path = paths.setdefault(record.conversation_id or record.id, [])
+        if record.selected_model is not None and (
+            not path or path[-1] != record.selected_model
+        ):
+            path.append(record.selected_model)
+    return sum(max(0, len(path) - 1) for path in paths.values())
 
 
 def _decimal_text(value: Decimal | str | int | float | None) -> str | None:

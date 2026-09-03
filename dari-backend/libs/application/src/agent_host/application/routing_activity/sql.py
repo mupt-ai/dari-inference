@@ -43,6 +43,16 @@ def activity_conversation_key() -> ColumnElement[str]:
     return func.coalesce(activity_conversation_id(), RoutingRequest.id)
 
 
+def activity_agent_session_key() -> ColumnElement[str]:
+    """Group harness context runs under their stable agent session."""
+
+    return func.coalesce(
+        func.nullif(RoutingRequest.agent_session_id, ""),
+        activity_conversation_id(),
+        RoutingRequest.id,
+    )
+
+
 def activity_identity_api_key() -> ColumnElement[str | None]:
     """Attribute unassigned traffic to its API key, but people to the person."""
 

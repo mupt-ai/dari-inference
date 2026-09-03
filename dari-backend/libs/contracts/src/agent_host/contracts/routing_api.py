@@ -905,6 +905,7 @@ class RoutingRequestIngestPayload(BaseModel):
     error_code: str | None = None
     error_message: str | None = None
     conversation_id: str | None = None
+    agent_session_id: str | None = Field(default=None, max_length=64)
     prefix_match_depth: int | None = None
     prefix_warm_tokens: int | None = None
     message_count: int

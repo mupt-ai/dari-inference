@@ -34,12 +34,31 @@ const PREFIX = "hconv_";
 const MAX_CONVERSATION_ID_CHARS = 64;
 const DIGEST_CHARS = MAX_CONVERSATION_ID_CHARS - PREFIX.length;
 
+export function scopedHarnessSessionId(args: {
+  identity: HarnessConversationIdentity;
+  sourceProtocol: SourceProtocol;
+  scope: HarnessConversationScope;
+}): string {
+  return scopedHarnessId(args);
+}
+
 export function scopedHarnessConversationId(args: {
   identity: HarnessConversationIdentity;
   sourceProtocol: SourceProtocol;
   scope: HarnessConversationScope;
   conversationPrefix: string;
 }): string {
+  return scopedHarnessId(args, args.conversationPrefix);
+}
+
+function scopedHarnessId(
+  args: {
+    identity: HarnessConversationIdentity;
+    sourceProtocol: SourceProtocol;
+    scope: HarnessConversationScope;
+  },
+  conversationPrefix?: string,
+): string {
   const subject = args.scope.apiKeyId !== null
     ? ["api_key", args.scope.apiKeyId]
     : args.scope.attributedUserId !== null
@@ -57,7 +76,7 @@ export function scopedHarnessConversationId(args: {
       subject,
       args.sourceProtocol,
       ...identity,
-      args.conversationPrefix,
+      ...(conversationPrefix === undefined ? [] : [conversationPrefix]),
     ]))
     .digest("hex");
   return `${PREFIX}${digest.slice(0, DIGEST_CHARS)}`;

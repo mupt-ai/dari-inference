@@ -194,10 +194,10 @@ test("filters conversations and opens conversation detail", async ({
 
   await page.goto("/activity/conversations");
   const target = page.getByRole("button", {
-    name: "Open Conversation browser-smoke-target",
+    name: "Open Agent Session browser-smoke-target",
   });
   const distractor = page.getByRole("button", {
-    name: "Open Conversation browser-smoke-distractor",
+    name: "Open Agent Session browser-smoke-distractor",
   });
   await expect(target).toBeVisible();
   await expect(distractor).toBeVisible();
@@ -212,7 +212,7 @@ test("filters conversations and opens conversation detail", async ({
   await expect(page).toHaveURL(/\/activity\/conversations\//);
   await expect(
     page.getByRole("heading", {
-      name: "Conversation browser-smoke-target",
+      name: "Agent Session browser-smoke-target",
     }),
   ).toBeVisible();
   await expect(
@@ -387,7 +387,7 @@ test("jumps between correlated tool calls and results", async ({
   await page.goto("/activity/conversations");
   await page
     .getByRole("button", {
-      name: `Open Conversation ${conversationId}`,
+      name: `Open Agent Session ${conversationId}`,
     })
     .click();
   const conversationURL = new URL(page.url());

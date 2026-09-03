@@ -19,6 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   CONVERSATION_DETAIL_FETCH_LIMIT,
   getRoutingConversation,
+  type RoutingContextRunSummary,
   type RoutingConversationDetail,
   type RoutingConversationStep,
 } from "@/lib/routingConversations";
@@ -26,6 +27,7 @@ import type { RoutingToolExchange } from "@/lib/routingToolExchanges";
 import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 import { ConversationModelRoute } from "@/routes/observability/ConversationModelRoute";
+import { ConversationContextRuns } from "@/routes/observability/ConversationContextRuns";
 import { ConversationTimeline } from "@/routes/observability/ConversationTimeline";
 import { EmptyState } from "@/routes/observability/activityComponents";
 import { conversationHeaderContext } from "@/routes/observability/conversationHeaderContext";
@@ -70,6 +72,7 @@ function ConversationDetailContent({
   const location = useLocation();
   const [conversation, setConversation] =
     useState<RoutingConversationDetail["conversation"] | null>(null);
+  const [contextRuns, setContextRuns] = useState<RoutingContextRunSummary[]>([]);
   const [steps, setSteps] = useState<RoutingConversationStep[]>([]);
   const [toolExchanges, setToolExchanges] = useState<RoutingToolExchange[]>([]);
   const [toolExchangesTruncated, setToolExchangesTruncated] = useState(false);
@@ -89,6 +92,7 @@ function ConversationDetailContent({
     setLoading(true);
     setError(null);
     setLoadMoreError(null);
+    setContextRuns([]);
     setSteps([]);
     setToolExchanges([]);
     setToolExchangesTruncated(false);
@@ -102,6 +106,7 @@ function ConversationDetailContent({
       .then((detail) => {
         if (requestId !== requestIdRef.current) return;
         setConversation(detail.conversation);
+        setContextRuns(detail.context_runs);
         setSteps(detail.steps);
         setToolExchanges(detail.tool_exchanges);
         setToolExchangesTruncated(detail.tool_exchanges_truncated);
@@ -183,10 +188,11 @@ function ConversationDetailContent({
   const state = location.state as ReturnLocationState;
   const returnTo = state?.returnTo ?? "/activity/conversations";
   const identifier =
+    conversation?.agent_session_id ??
     conversation?.conversation_id ??
     conversation?.conversation_ref ??
     conversationRef;
-  const title = conversation?.title ?? `Conversation ${identifier}`;
+  const title = conversation?.title ?? `Agent Session ${identifier}`;
 
   return (
     <div className="min-w-0 px-4 pt-5 pb-10 sm:px-6 sm:pt-6 sm:pb-10">
@@ -198,13 +204,13 @@ function ConversationDetailContent({
           className="-ml-2 h-8 gap-2 px-2 text-xs text-muted-foreground"
         >
           <ArrowLeft className="size-3.5" />
-          Back To Conversations
+          Back To Agent Sessions
         </Button>
 
         {error ? (
           <div className="mt-5">
             <EmptyState
-              title="Conversation Could Not Be Loaded"
+              title="Agent Session Could Not Be Loaded"
               description={error}
             />
           </div>
@@ -221,18 +227,33 @@ function ConversationDetailContent({
               modelPath={conversation.model_path}
               totalModelSteps={conversation.model_steps}
             />
-            <ConversationTimeline
-              steps={steps}
-              toolExchanges={toolExchanges}
-              toolExchangesTruncated={toolExchangesTruncated}
-              totalSteps={conversation.model_steps}
-              hasMore={hasMore}
-              loadingMore={loadingMore}
-              loadMoreError={loadMoreError}
-              onLoadMore={loadMore}
-              focusStepId={focusStepId}
-              focusToolCallId={focusToolCallId}
-            />
+            {conversation.context_runs > 1 ? (
+              <ConversationContextRuns
+                runs={contextRuns}
+                steps={steps}
+                toolExchanges={toolExchanges}
+                toolExchangesTruncated={toolExchangesTruncated}
+                hasMore={hasMore}
+                loadingMore={loadingMore}
+                loadMoreError={loadMoreError}
+                onLoadMore={loadMore}
+                focusStepId={focusStepId}
+                focusToolCallId={focusToolCallId}
+              />
+            ) : (
+              <ConversationTimeline
+                steps={steps}
+                toolExchanges={toolExchanges}
+                toolExchangesTruncated={toolExchangesTruncated}
+                totalSteps={conversation.model_steps}
+                hasMore={hasMore}
+                loadingMore={loadingMore}
+                loadMoreError={loadMoreError}
+                onLoadMore={loadMore}
+                focusStepId={focusStepId}
+                focusToolCallId={focusToolCallId}
+              />
+            )}
           </>
         )}
       </div>

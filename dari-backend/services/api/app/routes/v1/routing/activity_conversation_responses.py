@@ -10,6 +10,7 @@ from agent_host.application import (
     RoutingConversationStep,
 )
 from agent_host.contracts import (
+    RoutingContextRunSummaryResponseBody,
     RoutingConversationResponseBody,
     RoutingConversationStepResponseBody,
     RoutingConversationSummaryResponseBody,
@@ -49,6 +50,13 @@ def conversation_detail_response(
             detail.conversation,
             from_attributes=True,
         ),
+        context_runs=[
+            RoutingContextRunSummaryResponseBody.model_validate(
+                run,
+                from_attributes=True,
+            )
+            for run in detail.context_runs
+        ],
         steps=[
             conversation_step_response(
                 step,

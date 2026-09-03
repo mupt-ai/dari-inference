@@ -15,6 +15,8 @@ export type {
 export type RoutingConversationSummary = {
   conversation_ref: string;
   conversation_id: string | null;
+  agent_session_id: string | null;
+  context_runs: number;
   source_protocol: RoutingActivitySourceProtocol;
   title: string | null;
   router_id: string | null;
@@ -62,6 +64,7 @@ export type RoutingConversationSkillEvent = {
 
 export type RoutingConversationStep = {
   id: string;
+  conversation_id: string | null;
   source_protocol: RoutingActivitySourceProtocol;
   request_kind: string | null;
   status: "completed" | "provider_error" | "selector_error" | "aborted";
@@ -102,8 +105,17 @@ export type RoutingClientRequestFormat =
   | "chat_projection_v1"
   | "interaction_request_v1";
 
+export type RoutingContextRunSummary = {
+  context_run_ref: string;
+  conversation_id: string | null;
+  first_at: string;
+  last_at: string;
+  model_steps: number;
+};
+
 export type RoutingConversationDetail = {
   conversation: RoutingConversationSummary;
+  context_runs: RoutingContextRunSummary[];
   steps: RoutingConversationStep[];
   tool_exchanges: RoutingToolExchange[];
   tool_exchanges_truncated: boolean;

@@ -195,20 +195,26 @@ Conversation list and shared-series queries apply the same `source_scope` and
 dimension filters. Conversation grouping uses the exact composite identity:
 
 ```text
-(source_protocol, conversation_marker, router_id, api_key_id, attributed_user_id)
+(source_protocol, session_marker, router_id, api_key_id, attributed_user_id)
 ```
 
-`conversation_marker` is the nonempty persisted `conversation_id` when one is
-available and otherwise the routing-request row ID. The fallback leaves an
-ungrouped request visible as its own conversation; it does not infer a fuzzy
-relationship. Including `source_protocol` prevents identical provider- or
-client-generated identifiers from merging Chat Completions, OpenAI Responses,
-and Anthropic Messages traffic. Router, API-key, and attributed-user boundaries
-remain part of the identity for the same reason.
+`session_marker` is the nonempty persisted `agent_session_id` for recognized
+harness traffic. It otherwise falls back to the nonempty `conversation_id`, then
+to the routing-request row ID. A harness session ID is scoped to the client
+session or thread and intentionally excludes the transcript prefix, so
+compaction does not split Activity. `conversation_id` remains prefix-qualified
+and identifies a context run within that session; cache and lease recovery
+continue to require that narrower identity. The row-ID fallback leaves an
+ungrouped request visible on its own rather than inferring a fuzzy relationship.
+Including `source_protocol` prevents identifiers from merging Chat Completions,
+OpenAI Responses, and Anthropic Messages traffic. Router, API-key, and
+attributed-user boundaries remain part of the identity for the same reason.
 
 The detail URL uses any routing-request ID from the group as its stable
 `conversation_ref`. The backend derives that row's exact protocol-scoped group
-and returns only its persisted model steps, ordered by `(received_at, id)`.
+and returns its context runs and persisted model steps, ordered by
+`(received_at, id)`. Context runs remain separate in the response and UI; they
+are not flattened into one interleaved timeline.
 Imported history is not expanded into synthetic steps: one routed inference is
 one timeline row. `message_count` on a step is the canonical interaction-message
 count submitted on that request, not an OpenAI Responses item count or an
@@ -313,12 +319,12 @@ keys produced the displayed person total without storing duplicate key labels
 on every request.
 
 **Conversations** counts distinct
-`(source_protocol, router_id, api_key_id, conversation_marker)` tuples per
-identity. `conversation_marker` is the nonempty persisted `conversation_id`
-when present and falls back to the `routing_requests` row ID when a conversation
-could not be inferred. The protocol component prevents equal client IDs from
-merging across wire protocols. The fallback keeps ungrouped requests visible as
-separate conversations rather than merging unrelated traffic. Conversation
+`(source_protocol, router_id, api_key_id, session_marker)` tuples per identity.
+`session_marker` uses the nonempty `agent_session_id`, then the nonempty
+`conversation_id`, then the `routing_requests` row ID. The protocol component
+prevents equal client IDs from merging across wire protocols. The fallback
+keeps ungrouped requests visible as separate conversations rather than merging
+unrelated traffic. Conversation
 search also matches the Dari-generated `request_id` and the optional
 caller-supplied `client_request_id` without reducing aggregates to only the
 matching request row.

@@ -47,6 +47,7 @@ export function ConversationTimeline({
   onLoadMore,
   focusStepId,
   focusToolCallId,
+  title = "Conversation Timeline",
 }: {
   steps: RoutingConversationStep[];
   toolExchanges: RoutingToolExchange[];
@@ -58,6 +59,7 @@ export function ConversationTimeline({
   onLoadMore: () => void;
   focusStepId?: string;
   focusToolCallId?: string;
+  title?: string;
 }) {
   // The API returns chronological pages and prepends older pages. Group in
   // chronological order first, then reverse the top-level timeline entries.
@@ -108,7 +110,7 @@ export function ConversationTimeline({
   return (
     <Panel className="mt-5">
       <div className="border-b border-border px-4 py-3 sm:px-5">
-        <h2 className="text-sm font-medium">Conversation Timeline</h2>
+        <h2 className="text-sm font-medium">{title}</h2>
         <p className="mt-1 text-pretty text-xs text-muted-foreground">
           {`Showing ${shownEntryCount} of ${knownEntryCount} Timeline Rows · ${loadedCount} of ${totalSteps} Model Steps Loaded`}
         </p>

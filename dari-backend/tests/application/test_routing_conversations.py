@@ -134,6 +134,7 @@ def _request(
     at: datetime,
     conversation_id: str | None,
     api_key_id: str,
+    agent_session_id: str | None = None,
     kind: str = "user_message",
     model: str | None = "openai/gpt-5.6-sol",
     provider: str | None = "openai",
@@ -161,6 +162,7 @@ def _request(
         source_protocol=source_protocol,
         request_kind=kind,
         conversation_id=conversation_id,
+        agent_session_id=agent_session_id,
         conversation_title=title,
         stream=False,
         zdr=zdr,
@@ -350,6 +352,87 @@ async def test_conversation_list_scopes_colliding_ids_and_computes_paths(
     assert page.conversation_count == 3
     assert page.model_switches == 2
     assert page.conversations_with_model_switches == 1
+
+
+@pytest.mark.asyncio
+async def test_agent_session_groups_compacted_context_runs(
+    conversation_env: ConversationEnv,
+) -> None:
+    records = [
+        _request(
+            conversation_env,
+            suffix="before-compaction",
+            at=START,
+            conversation_id="run-before",
+            agent_session_id="session-stable",
+            api_key_id=conversation_env.primary_key_id,
+        ),
+        _request(
+            conversation_env,
+            suffix="after-compaction",
+            at=START + timedelta(minutes=1),
+            conversation_id="run-after",
+            agent_session_id="session-stable",
+            api_key_id=conversation_env.primary_key_id,
+            model="anthropic/claude-fable-5",
+            provider="anthropic",
+        ),
+    ]
+    conversation_env.session.add_all(records)
+    await conversation_env.session.commit()
+
+    page = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(minutes=2),
+        ),
+    )
+
+    assert len(page.conversations) == 1
+    summary = page.conversations[0]
+    assert summary.agent_session_id == "session-stable"
+    assert summary.context_runs == 2
+    assert summary.model_steps == 2
+    assert summary.model_path == (
+        "openai/gpt-5.6-sol",
+        "anthropic/claude-fable-5",
+    )
+    assert summary.model_switches == 0
+    assert page.model_switches == 0
+    assert page.conversations_with_model_switches == 0
+
+    context_run_search = await conversation_env.service.list_conversations(
+        conversation_env.session,
+        conversation_env.organization_id,
+        user_id=conversation_env.user_id,
+        filters=RoutingConversationFilters(
+            start=START - timedelta(minutes=1),
+            end=START + timedelta(minutes=2),
+            search="run-after",
+        ),
+    )
+    assert [item.agent_session_id for item in context_run_search.conversations] == [
+        "session-stable"
+    ]
+
+    detail = await conversation_env.service.get_conversation(
+        conversation_env.session,
+        conversation_env.organization_id,
+        summary.conversation_ref,
+        user_id=conversation_env.user_id,
+    )
+
+    assert [run.conversation_id for run in detail.context_runs] == [
+        "run-before",
+        "run-after",
+    ]
+    assert [step.conversation_id for step in detail.steps] == [
+        "run-before",
+        "run-after",
+    ]
 
 
 @pytest.mark.asyncio

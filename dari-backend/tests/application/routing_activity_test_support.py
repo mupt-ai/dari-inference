@@ -180,6 +180,7 @@ def make_request(
     benchmark_replay_cost_usd: str | None = None,
     benchmark_model_id: str | None = None,
     conversation_id: str | None = None,
+    agent_session_id: str | None = None,
     has_conversation: bool = True,
     provider_latency_ms: int | None = None,
     total_latency_ms: int | None = None,
@@ -199,6 +200,7 @@ def make_request(
             if conversation_id is not None
             else (f"conversation-{suffix}" if has_conversation else None)
         ),
+        agent_session_id=agent_session_id,
         prefix_warm_tokens=prefix_warm_tokens,
         stream=False,
         zdr=zdr,

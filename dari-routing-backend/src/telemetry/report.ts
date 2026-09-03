@@ -148,6 +148,7 @@ export class RequestReporter {
       receivedAt: Date;
       startedMs: number;
       conversationId: string;
+      agentSessionId?: string;
       // Depth of the identity hit that recovered conversationId; null when
       // this turn started a fresh conversation.
       identityMatchDepth: number | null;
@@ -515,6 +516,7 @@ export class RequestReporter {
         error_code: outcome.errorCode ?? null,
         error_message: scrubbedError,
         conversation_id: a.conversationId,
+        agent_session_id: a.agentSessionId ?? null,
         prefix_match_depth: a.identityMatchDepth ?? a.hits.deepest?.depth ?? null,
         prefix_warm_tokens: selectedEstimate?.warm_tokens ?? null,
         message_count: observability.messageCount,

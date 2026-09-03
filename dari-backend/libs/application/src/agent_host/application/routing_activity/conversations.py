@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import AsyncIterator
 from datetime import timedelta
 
@@ -33,6 +34,7 @@ from .conversation_types import (
     CONVERSATION_DETAIL_DEFAULT_LIMIT,
     CONVERSATION_DETAIL_MAX_LIMIT,
     PayloadKind,
+    RoutingContextRunSummary,
     RoutingConversationDetail,
     RoutingConversationFilters,
     RoutingConversationPage,
@@ -183,8 +185,21 @@ class RoutingConversationService:
             records=page_records,
         )
         has_more = start > 0
+        run_records: OrderedDict[str, list[RoutingRequest]] = OrderedDict()
+        for record in all_records:
+            run_records.setdefault(record.conversation_id or record.id, []).append(record)
         return RoutingConversationDetail(
             conversation=conversation_summary(all_records, entities=entities),
+            context_runs=tuple(
+                RoutingContextRunSummary(
+                    context_run_ref=records[0].id,
+                    conversation_id=records[0].conversation_id or None,
+                    first_at=records[0].received_at,
+                    last_at=records[-1].received_at,
+                    model_steps=len(records),
+                )
+                for records in run_records.values()
+            ),
             steps=tuple(
                 conversation_step(
                     record,

@@ -239,7 +239,7 @@ export function ConversationsView({
         <Panel>
           <div className="p-4">
             <EmptyState
-              title="Conversation Activity Could Not Be Loaded"
+              title="Agent Session Activity Could Not Be Loaded"
               description={activityResource.error}
             />
           </div>
@@ -270,7 +270,7 @@ export function ConversationsView({
             label="Search conversations"
             value={conversationQuery}
             onValueChange={setConversationQuery}
-            placeholder="Search Conversations…"
+            placeholder="Search Agent Sessions…"
             controls="conversation-history-table"
             className="lg:max-w-2xl"
           />
@@ -302,7 +302,7 @@ export function ConversationsView({
         {page && page.conversation_count > 0 && pageCount > 1 ? (
           <div className="flex justify-center border-t border-border px-3 py-2 text-xs text-muted-foreground">
             <nav
-              aria-label="Conversations Pagination"
+              aria-label="Agent Sessions Pagination"
               className="flex items-center gap-3"
             >
               <Button
@@ -391,8 +391,8 @@ function ConversationMetrics({
             <Skeleton className="h-6 w-16" />
           ),
           detail: page
-            ? `${formatNumber(page.conversations_with_model_switches)} Conversations With Switches`
-            : "Conversations With Route Changes",
+            ? `${formatNumber(page.conversations_with_model_switches)} Agent Sessions With Switches`
+            : "Agent Sessions With Route Changes",
           icon: Repeat2,
         },
         {
@@ -445,7 +445,7 @@ function ConversationTable({
       <thead className="border-b border-border bg-muted/20 text-[11px] text-muted-foreground">
         <tr>
           <th scope="col" className="px-4 py-3 font-normal">
-            Conversation
+            Agent Session
           </th>
           <SortableTableHeader
             column="messages"
@@ -507,7 +507,7 @@ function ConversationTable({
           <tr>
             <td colSpan={7} className="px-4 py-10 text-center">
               <p className="text-sm text-foreground">
-                Conversations Could Not Be Loaded
+                Agent Sessions Could Not Be Loaded
               </p>
               <p className="mt-1 text-pretty text-xs text-muted-foreground">
                 {error}
@@ -519,7 +519,7 @@ function ConversationTable({
         ) : conversations.length === 0 ? (
           <tr>
             <td colSpan={7} className="px-4 py-10 text-center">
-              <p className="text-sm text-foreground">No Conversations Found</p>
+              <p className="text-sm text-foreground">No Agent Sessions Found</p>
               <p className="mt-1 text-pretty text-xs text-muted-foreground">
                 Try another page, identity, date range, or search term.
               </p>
@@ -591,6 +591,15 @@ function ConversationTable({
                         />
                         {activitySourceProtocolLabel(conversation.source_protocol)}
                       </span>
+                      {conversation.context_runs > 1 ? (
+                        <span className="inline-flex shrink-0 items-center gap-2 transition-colors group-hover:text-brand">
+                          <span
+                            className="h-3 w-px shrink-0 bg-border"
+                            aria-hidden="true"
+                          />
+                          {`${formatNumber(conversation.context_runs)} Context Runs`}
+                        </span>
+                      ) : null}
                       {conversation.retention !== "retained" ? (
                         <span className="inline-flex shrink-0 items-center gap-2 transition-colors group-hover:text-brand">
                           <span
@@ -674,8 +683,11 @@ function terminalStatusLabel(
 }
 
 function conversationTitle(conversation: RoutingConversationSummary): string {
-  const identifier = conversation.conversation_id ?? conversation.conversation_ref;
-  return conversation.title ?? `Conversation ${identifier}`;
+  const identifier =
+    conversation.agent_session_id ??
+    conversation.conversation_id ??
+    conversation.conversation_ref;
+  return conversation.title ?? `Agent Session ${identifier}`;
 }
 
 function nextSort(

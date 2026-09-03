@@ -113,6 +113,7 @@ from .routing_activity_api import (
     RoutingActivityUserOptionResponseBody,
 )
 from .routing_conversation_api import (
+    RoutingContextRunSummaryResponseBody,
     RoutingConversationResponseBody,
     RoutingConversationSkillEventResponseBody,
     RoutingConversationStepResponseBody,
@@ -427,6 +428,7 @@ __all__ = [
     "RoutingMatchedToolExchangeResponseBody",
     "RoutingOrphanToolResultResponseBody",
     "RoutingUnmatchedToolCallResponseBody",
+    "RoutingContextRunSummaryResponseBody",
     "RoutingConversationResponseBody",
     "RoutingConversationSkillEventResponseBody",
     "RoutingConversationStepResponseBody",

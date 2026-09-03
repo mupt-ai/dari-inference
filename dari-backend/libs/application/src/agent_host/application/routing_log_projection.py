@@ -57,6 +57,9 @@ def build_request_row(
         conversation_id=clip_optional_string(
             payload.conversation_id, max_chars=CONVERSATION_ID_MAX_CHARS
         ),
+        agent_session_id=clip_optional_string(
+            payload.agent_session_id, max_chars=CONVERSATION_ID_MAX_CHARS
+        ),
         prefix_match_depth=payload.prefix_match_depth,
         prefix_warm_tokens=payload.prefix_warm_tokens,
         prefix_hash=(

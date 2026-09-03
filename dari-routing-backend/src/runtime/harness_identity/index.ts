@@ -1,5 +1,6 @@
 export {
   scopedHarnessConversationId,
+  scopedHarnessSessionId,
   type HarnessConversationIdentity,
   type HarnessConversationScope,
 } from "./conversation";

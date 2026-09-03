@@ -7,6 +7,7 @@ import pytest
 
 from agent_host.application import (
     OrganizationPermissionError,
+    RoutingContextRunSummary,
     RoutingConversationDetail,
     RoutingConversationPage,
     RoutingConversationSkillEvent,
@@ -25,6 +26,15 @@ NOW = datetime(2026, 7, 20, tzinfo=UTC)
 def _detail(**overrides: Any) -> RoutingConversationDetail:
     defaults: dict[str, Any] = dict(
         conversation=_summary(),
+        context_runs=(
+            RoutingContextRunSummary(
+                context_run_ref="rreq_1",
+                conversation_id="conversation_1",
+                first_at=NOW,
+                last_at=NOW + timedelta(seconds=10),
+                model_steps=2,
+            ),
+        ),
         steps=(_step(),),
         limit=25,
         offset=0,
@@ -82,6 +92,8 @@ def _summary() -> RoutingConversationSummary:
     return RoutingConversationSummary(
         conversation_ref="rreq_1",
         conversation_id="conversation_1",
+        agent_session_id="session_1",
+        context_runs=1,
         source_protocol="openai_chat",
         title="Review Routing Activity",
         router_id="rtr_1",
@@ -113,6 +125,7 @@ def _summary() -> RoutingConversationSummary:
 def _step() -> RoutingConversationStep:
     return RoutingConversationStep(
         id="rreq_1",
+        conversation_id="conversation_1",
         source_protocol="openai_chat",
         request_kind="user_message",
         status="completed",
@@ -268,6 +281,11 @@ async def test_conversation_detail_maps_lazy_content_urls() -> None:
         service=service,
     )
 
+    assert response.conversation.agent_session_id == "session_1"
+    assert response.conversation.context_runs == 1
+    assert response.context_runs[0].context_run_ref == "rreq_1"
+    assert response.context_runs[0].conversation_id == "conversation_1"
+    assert response.steps[0].conversation_id == "conversation_1"
     assert response.steps[0].client_request_url.endswith("/client-request")
     assert response.steps[0].selector_output_url.endswith("/selector-output")
     assert response.steps[0].decision_source == "selector"
