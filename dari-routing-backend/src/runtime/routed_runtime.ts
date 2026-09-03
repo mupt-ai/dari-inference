@@ -47,10 +47,6 @@ import { conversationTitleTaskForRequest } from "../telemetry/conversations/titl
 import type { ResolvedRouter } from "../types";
 import type { PreparedRoutedCompletion } from "./prepare_routed_completion";
 import {
-  settleReportBarrier,
-  type ReportBarrier,
-} from "./report_barrier";
-import {
   clearPendingLease,
   committedLeaseDecision,
   leaseHoldDecision,
@@ -83,7 +79,7 @@ type RuntimeExecutionPlan = {
   primary: ProviderChoice;
   primaryRetries: number;
   resolveFallback: () => Promise<ProviderChoice | null>;
-  reportBarrier?: ReportBarrier;
+  reportBarrier?: Promise<unknown>;
   startedCompletion?: StartedCompletion;
   startedStream?: StartedStream;
   initialStreamError?: unknown;
@@ -428,10 +424,10 @@ async function prepareRuntimeExecution(args: {
     args.selectorBackend,
     args.requireSelectorDecision === true,
   );
-  // Observe selection immediately: stream priming can wait on a silent
-  // provider before the execution layer is ready to await report ordering.
-  // Fallback still consumes the original promise and its rejection.
-  const reportBarrier = settleReportBarrier(selectionPromise);
+  // The execution layer awaits selection as its report barrier only after the
+  // provider settles, which can be long after a rejection. Mark the promise
+  // handled now; fallback still consumes the original and its rejection.
+  selectionPromise.catch(() => undefined);
   let fallbackPromise: Promise<ProviderChoice | null> | null = null;
   const resolveFallback = (): Promise<ProviderChoice | null> => {
     fallbackPromise ??= selectionPromise.then((selected) => {
@@ -447,7 +443,7 @@ async function prepareRuntimeExecution(args: {
       prepared.credentials.primary_retries,
     ),
     resolveFallback,
-    reportBarrier,
+    reportBarrier: selectionPromise,
     startedCompletion:
       speculative.transport === "completion" ? speculative.started : undefined,
     startedStream:

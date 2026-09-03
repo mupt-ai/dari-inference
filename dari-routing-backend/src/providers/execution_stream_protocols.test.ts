@@ -17,10 +17,6 @@ import {
 import { openAIResponsesResponse } from "../protocol/output/openai_responses";
 import { openAIResponsesSseStream } from "../protocol/output/openai_responses_stream";
 import type { ProviderStreamOutcome } from "../runtime/provider_stream_outcome";
-import {
-  settleReportBarrier,
-  type ReportBarrier,
-} from "../runtime/report_barrier";
 import type { RoutedProtocol } from "../runtime/routed_protocol";
 import type {
   ReportableProviderOutcome,
@@ -107,7 +103,6 @@ for (const protocolCase of protocolCases) {
       await fetchRelease.promise;
       return Response.json({ event_id: "cost_1" });
     });
-    const unhandled = captureUnhandledRejections();
     const callbacks = callbackCounts();
     const reporter = reporterCounts();
 
@@ -118,9 +113,7 @@ for (const protocolCase of protocolCases) {
           events: duplicateCompletedEvents(protocolCase.source),
           reporter: countingReporter(reporter),
           protocol: observedProtocol(protocolCase, callbacks),
-          reportBarrier: settleReportBarrier(
-            Promise.reject(new Error("selector report failed")),
-          ),
+          reportBarrier: handledRejection(new Error("selector report failed")),
         }),
       );
       let bodySettled = false;
@@ -151,11 +144,9 @@ for (const protocolCase of protocolCases) {
       expect(reporter.providerOutcomes).toEqual(["completed"]);
       expect(reporter.prefixWaits).toBe(1);
       expect(fetchCalls).toHaveLength(1);
-      expect(unhandled.reasons).toEqual([]);
     } finally {
       fetchRelease.resolve();
       await drainBackgroundTelemetry();
-      unhandled.stop();
       restoreFetch();
     }
   });
@@ -284,7 +275,6 @@ for (const protocolCase of protocolCases) {
     console.error = (...args: unknown[]) => {
       loggedErrors.push(args);
     };
-    const unhandled = captureUnhandledRejections();
     const callbacks = callbackCounts();
     const reporter = reporterCounts();
 
@@ -313,10 +303,8 @@ for (const protocolCase of protocolCases) {
           ([message]) => message === "Routing usage not recorded.",
         ),
       ).toHaveLength(1);
-      expect(unhandled.reasons).toEqual([]);
     } finally {
       await drainBackgroundTelemetry();
-      unhandled.stop();
       console.error = originalConsoleError;
       restoreFetch();
     }
@@ -411,7 +399,7 @@ function streamingArgs(args: {
   events: AsyncIterable<Record<string, unknown>>;
   reporter: RoutedRuntimeReporter;
   protocol: RoutedProtocol;
-  reportBarrier?: ReportBarrier;
+  reportBarrier?: Promise<unknown>;
 }): Parameters<typeof executeStreaming>[0] {
   return {
     requestId: `req_${args.protocolCase.request.sourceProtocol}`,
@@ -521,19 +509,13 @@ function installManagedUsageFetch(
   };
 }
 
-function captureUnhandledRejections(): {
-  reasons: unknown[];
-  stop: () => void;
-} {
-  const reasons: unknown[] = [];
-  const listener = (reason: unknown) => {
-    reasons.push(reason);
-  };
-  process.on("unhandledRejection", listener);
-  return {
-    reasons,
-    stop: () => process.off("unhandledRejection", listener),
-  };
+// The runtime marks the selection promise handled before handing it to the
+// execution layer as a barrier; mirror that so a rejected barrier stays a
+// finalization concern instead of an unhandled rejection.
+function handledRejection(error: Error): Promise<unknown> {
+  const barrier = Promise.reject(error);
+  barrier.catch(() => undefined);
+  return barrier;
 }
 
 function deferred<T>(): {

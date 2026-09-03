@@ -1,9 +1,11 @@
 import type { RoutingDecision } from "@mupt-ai/dari-router/policy-engine";
 
 import type { InteractionRequest } from "../interaction/types";
-import { captureOperationalError } from "../observability/sentry";
+import {
+  captureOperationalError,
+  type OperationalErrorCode,
+} from "../observability/sentry";
 import type { ProviderStreamOutcome } from "../runtime/provider_stream_outcome";
-import type { ReportBarrier } from "../runtime/report_barrier";
 import type { RoutedProtocol } from "../runtime/routed_protocol";
 import type { RoutedRuntimeReporter } from "../runtime/runtime_reporter";
 import {
@@ -27,7 +29,7 @@ type CreateStreamFinalizerArgs = {
   providerLatencyMs: () => number;
   role: "primary" | "fallback";
   attempt: number;
-  reportBarrier?: ReportBarrier;
+  reportBarrier?: Promise<unknown>;
 };
 
 export type StreamFinalizer = (
@@ -53,25 +55,21 @@ async function finalizeOnce(
   args: CreateStreamFinalizerArgs,
   outcome: ProviderStreamOutcome,
 ): Promise<void> {
-  if (args.reportBarrier) {
-    const result = await args.reportBarrier;
-    if (!result.ok) {
-      captureOperationalError(result.error, {
-        code: "routing_report_barrier_failed",
-        requestId: args.requestId,
-        routerId: args.execution.usageContext?.routerId,
-      });
-    }
-  }
-
-  try {
-    await reportStreamOutcome(args, outcome);
-  } catch (error) {
+  const capture = (error: unknown, code: OperationalErrorCode): void =>
     captureOperationalError(error, {
-      code: "stream_report_finalization_failed",
+      code,
       requestId: args.requestId,
       routerId: args.execution.usageContext?.routerId,
     });
+  try {
+    await args.reportBarrier;
+  } catch (error) {
+    capture(error, "routing_report_barrier_failed");
+  }
+  try {
+    await reportStreamOutcome(args, outcome);
+  } catch (error) {
+    capture(error, "stream_report_finalization_failed");
   }
 }
 

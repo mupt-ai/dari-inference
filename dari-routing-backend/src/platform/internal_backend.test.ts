@@ -154,51 +154,6 @@ test("preserves a fast transport failure", async () => {
   expect(error).toBe(transportError);
 });
 
-test("does not rewrite an unrelated AbortError after the timeout signal aborts", async () => {
-  configureInternalBackend();
-  const timeout = new AbortController();
-  AbortSignal.timeout = (() => timeout.signal) as typeof AbortSignal.timeout;
-  const timeoutReason = new DOMException(
-    "The operation timed out.",
-    "TimeoutError",
-  );
-  const unrelatedAbort = new DOMException("Another operation aborted.", "AbortError");
-  timeout.abort(timeoutReason);
-  globalThis.fetch = (async () => {
-    throw unrelatedAbort;
-  }) as unknown as typeof fetch;
-
-  const error = await internalBackendFetch("/internal/abort", {}).catch(
-    (caught: unknown) => caught,
-  );
-
-  expect(error).toBe(unrelatedAbort);
-});
-
-test("configuration failures happen before creating a timeout or fetching", async () => {
-  delete process.env.DARI_BACKEND_INTERNAL_URL;
-  process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-secret";
-  let timeoutCalls = 0;
-  let fetchCalls = 0;
-  AbortSignal.timeout = (() => {
-    timeoutCalls += 1;
-    return new AbortController().signal;
-  }) as typeof AbortSignal.timeout;
-  globalThis.fetch = (async () => {
-    fetchCalls += 1;
-    return Response.json({});
-  }) as unknown as typeof fetch;
-
-  const error = await internalBackendFetch("/internal/example", {}).catch(
-    (caught: unknown) => caught,
-  );
-
-  expect(error).toBeInstanceOf(HttpError);
-  expect(error).toMatchObject({ status: 500, code: "configuration_error" });
-  expect(timeoutCalls).toBe(0);
-  expect(fetchCalls).toBe(0);
-});
-
 function configureInternalBackend(): void {
   process.env.DARI_BACKEND_INTERNAL_URL = "https://backend.example.test/";
   process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-secret";

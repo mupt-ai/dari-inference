@@ -15,7 +15,6 @@ import {
   providerFailureFromCaught,
   providerFailureFromEvent,
 } from "../runtime/provider_stream_outcome";
-import type { ReportBarrier } from "../runtime/report_barrier";
 import type { RoutedRuntimeReporter } from "../runtime/runtime_reporter";
 import type { RoutedProtocol } from "../runtime/routed_protocol";
 import { providerAuthForSelectedModel } from "../strategies/routing";
@@ -89,7 +88,7 @@ export type CompletedNonStreamingExecution = {
   choice: ProviderChoice;
   output: ReturnType<typeof piMessageToInteractionOutput>;
   responseBody: Record<string, unknown>;
-  reportBarrierError?: Error;
+  reportBarrierError?: unknown;
 };
 
 export function prepareProviderExecution(args: {
@@ -327,7 +326,7 @@ export async function executeNonStreaming(args: {
   reporter: RoutedRuntimeReporter;
   protocol: RoutedProtocol;
   startedCompletion?: StartedCompletion;
-  reportBarrier?: ReportBarrier;
+  reportBarrier?: Promise<unknown>;
 }): Promise<Response> {
   const result = await completeNonStreaming(args);
   if (result.reportBarrierError !== undefined) {
@@ -351,7 +350,7 @@ export async function completeNonStreaming(args: {
   reporter: RoutedRuntimeReporter;
   protocol: RoutedProtocol;
   startedCompletion?: StartedCompletion;
-  reportBarrier?: ReportBarrier;
+  reportBarrier?: Promise<unknown>;
 }): Promise<CompletedNonStreamingExecution> {
   const result = await completeWithRetries(args);
   args.reporter.attachServingDecision(result.choice.decision);
@@ -386,12 +385,11 @@ export async function completeNonStreaming(args: {
   // path: the report builds the prefix entry, whose next_model must carry
   // the selector's next-turn choice (and its trace), not the speculative
   // serving pick that happened to win the provider race.
-  let reportBarrierError: Error | undefined;
-  if (args.reportBarrier) {
-    const barrierResult = await args.reportBarrier;
-    if (!barrierResult.ok) {
-      reportBarrierError = barrierResult.error;
-    }
+  let reportBarrierError: unknown;
+  try {
+    await args.reportBarrier;
+  } catch (error) {
+    reportBarrierError = error;
   }
   args.reporter.reportProviderOutcome({
     status: "completed",
@@ -660,7 +658,7 @@ export async function executeStreaming(args: {
   startedStream: StartedStream;
   attempt: number;
   failedSetupLatencyMs: number;
-  reportBarrier?: ReportBarrier;
+  reportBarrier?: Promise<unknown>;
 }): Promise<Response> {
   const { execution } = args.choice;
   const started = args.startedStream;
