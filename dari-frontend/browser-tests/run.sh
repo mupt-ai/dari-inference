@@ -114,6 +114,6 @@ wait_for_http "$BROWSER_TEST_API_URL/healthz" "API" 180
 wait_for_http "$BROWSER_TEST_BASE_URL" "web app" 180
 
 echo "running Playwright browser smoke tests"
-(cd dari-frontend && bun run test:browser:playwright)
+(cd dari-frontend && bun run test:browser:playwright -- "$@")
 
 echo "browser smoke tests passed"

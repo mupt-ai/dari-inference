@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import {
   scopedHarnessConversationId,
+  scopedHarnessSessionId,
   type HarnessConversationScope,
 } from "./conversation";
 
@@ -63,6 +64,37 @@ test("scoped conversation ids are deterministic, opaque, and tenant-bound", () =
   expect(otherProtocol).not.toBe(first);
   expect(otherOrganization).not.toBe(first);
   expect(otherRouter).not.toBe(first);
+});
+
+test("session ids survive compaction while conversation ids separate context runs", () => {
+  const identity = { kind: "claude_code_session", value: THREAD_ID } as const;
+  const session = scopedHarnessSessionId({
+    identity,
+    sourceProtocol: "anthropic_messages",
+    scope: SCOPE,
+  });
+  const repeatedSession = scopedHarnessSessionId({
+    identity,
+    sourceProtocol: "anthropic_messages",
+    scope: SCOPE,
+  });
+  const firstRun = scopedHarnessConversationId({
+    identity,
+    sourceProtocol: "anthropic_messages",
+    scope: SCOPE,
+    conversationPrefix: "prefix-before-compaction",
+  });
+  const compactedRun = scopedHarnessConversationId({
+    identity,
+    sourceProtocol: "anthropic_messages",
+    scope: SCOPE,
+    conversationPrefix: "prefix-after-compaction",
+  });
+
+  expect(session).toBe(repeatedSession);
+  expect(session).toMatch(/^hconv_[0-9a-f]{58}$/);
+  expect(firstRun).not.toBe(compactedRun);
+  expect(session).not.toBe(firstRun);
 });
 
 test("conversation prefixes separate unrelated work within one harness session", () => {

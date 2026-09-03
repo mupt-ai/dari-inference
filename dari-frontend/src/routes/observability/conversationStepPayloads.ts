@@ -3,7 +3,7 @@ import type { RoutingActivitySourceProtocol } from "../../lib/routingActivitySou
 import type { RoutingClientRequestFormat } from "../../lib/routingConversations";
 import {
   conversationOutput,
-  latestConversationInput,
+  latestConversationInputs,
   type ConversationInput,
   type ConversationOutput,
 } from "./conversationPayloads";
@@ -19,7 +19,7 @@ type PayloadResult<T> = {
 };
 
 export type ConversationStepPayloads = {
-  request: PayloadResult<ConversationInput>;
+  request: PayloadResult<ConversationInput[]>;
   response: PayloadResult<ConversationOutput>;
 };
 
@@ -40,7 +40,7 @@ export async function loadConversationStepPayloads({
 }): Promise<ConversationStepPayloads> {
   const [request, response] = await Promise.all([
     loadPayloadResult(requestUrl, signal, loadPayload, (payload) =>
-      requestFormat ? latestConversationInput(payload, requestFormat) : null,
+      requestFormat ? latestConversationInputs(payload, requestFormat) : null,
     ),
     loadPayloadResult(responseUrl, signal, loadPayload, (payload) =>
       conversationOutput(payload, responseFormat),

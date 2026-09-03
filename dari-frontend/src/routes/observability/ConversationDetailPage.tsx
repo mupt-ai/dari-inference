@@ -10,20 +10,24 @@ import {
   useLocation,
   useNavigate,
   useOutletContext,
-  useParams, useSearchParams,
+  useParams,
+  useSearchParams,
 } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  CONVERSATION_DETAIL_DEFAULT_LIMIT,
+  CONVERSATION_DETAIL_FETCH_LIMIT,
   getRoutingConversation,
+  type RoutingContextRunSummary,
   type RoutingConversationDetail,
   type RoutingConversationStep,
 } from "@/lib/routingConversations";
+import type { RoutingToolExchange } from "@/lib/routingToolExchanges";
 import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 import { ConversationModelRoute } from "@/routes/observability/ConversationModelRoute";
+import { ConversationContextRuns } from "@/routes/observability/ConversationContextRuns";
 import { ConversationTimeline } from "@/routes/observability/ConversationTimeline";
 import { EmptyState } from "@/routes/observability/activityComponents";
 import { conversationHeaderContext } from "@/routes/observability/conversationHeaderContext";
@@ -39,6 +43,7 @@ export default function ConversationDetailPage() {
   const { conversationRef } = useParams<{ conversationRef: string }>();
   const [searchParams] = useSearchParams();
   const focusStepId = searchParams.get("step") ?? undefined;
+  const focusToolCallId = searchParams.get("tool_call") ?? undefined;
   if (!conversationRef) return null;
 
   return (
@@ -47,6 +52,7 @@ export default function ConversationDetailPage() {
       organizationId={ctx.currentOrg.id}
       conversationRef={conversationRef}
       focusStepId={focusStepId}
+      focusToolCallId={focusToolCallId}
     />
   );
 }
@@ -55,16 +61,21 @@ function ConversationDetailContent({
   organizationId,
   conversationRef,
   focusStepId,
+  focusToolCallId,
 }: {
   organizationId: string;
   conversationRef: string;
   focusStepId?: string;
+  focusToolCallId?: string;
 }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [conversation, setConversation] =
     useState<RoutingConversationDetail["conversation"] | null>(null);
+  const [contextRuns, setContextRuns] = useState<RoutingContextRunSummary[]>([]);
   const [steps, setSteps] = useState<RoutingConversationStep[]>([]);
+  const [toolExchanges, setToolExchanges] = useState<RoutingToolExchange[]>([]);
+  const [toolExchangesTruncated, setToolExchangesTruncated] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -81,18 +92,24 @@ function ConversationDetailContent({
     setLoading(true);
     setError(null);
     setLoadMoreError(null);
+    setContextRuns([]);
     setSteps([]);
+    setToolExchanges([]);
+    setToolExchangesTruncated(false);
     setHasMore(false);
     setNextOffset(null);
     void getRoutingConversation(organizationId, conversationRef, {
-      limit: CONVERSATION_DETAIL_DEFAULT_LIMIT,
+      limit: CONVERSATION_DETAIL_FETCH_LIMIT,
       offset: 0,
       signal: controller.signal,
     })
       .then((detail) => {
         if (requestId !== requestIdRef.current) return;
         setConversation(detail.conversation);
+        setContextRuns(detail.context_runs);
         setSteps(detail.steps);
+        setToolExchanges(detail.tool_exchanges);
+        setToolExchangesTruncated(detail.tool_exchanges_truncated);
         setHasMore(detail.has_more);
         setNextOffset(detail.next_offset);
       })
@@ -115,7 +132,7 @@ function ConversationDetailContent({
     setLoadMoreError(null);
     try {
       const detail = await getRoutingConversation(organizationId, conversationRef, {
-        limit: CONVERSATION_DETAIL_DEFAULT_LIMIT,
+        limit: CONVERSATION_DETAIL_FETCH_LIMIT,
         offset: nextOffset,
         signal: controller.signal,
       });
@@ -123,6 +140,12 @@ function ConversationDetailContent({
       // The returned page is chronological (oldest -> newest within the page)
       // and is strictly older than every already-loaded step, so it prepends.
       setSteps((current) => [...detail.steps, ...current]);
+      setToolExchanges((current) =>
+        mergeToolExchanges(detail.tool_exchanges, current),
+      );
+      setToolExchangesTruncated(
+        (current) => current || detail.tool_exchanges_truncated,
+      );
       setHasMore(detail.has_more);
       setNextOffset(detail.next_offset);
     } catch (requestError: unknown) {
@@ -165,10 +188,11 @@ function ConversationDetailContent({
   const state = location.state as ReturnLocationState;
   const returnTo = state?.returnTo ?? "/activity/conversations";
   const identifier =
+    conversation?.agent_session_id ??
     conversation?.conversation_id ??
     conversation?.conversation_ref ??
     conversationRef;
-  const title = conversation?.title ?? `Conversation ${identifier}`;
+  const title = conversation?.title ?? `Agent Session ${identifier}`;
 
   return (
     <div className="min-w-0 px-4 pt-5 pb-10 sm:px-6 sm:pt-6 sm:pb-10">
@@ -180,13 +204,13 @@ function ConversationDetailContent({
           className="-ml-2 h-8 gap-2 px-2 text-xs text-muted-foreground"
         >
           <ArrowLeft className="size-3.5" />
-          Back To Conversations
+          Back To Agent Sessions
         </Button>
 
         {error ? (
           <div className="mt-5">
             <EmptyState
-              title="Conversation Could Not Be Loaded"
+              title="Agent Session Could Not Be Loaded"
               description={error}
             />
           </div>
@@ -203,20 +227,57 @@ function ConversationDetailContent({
               modelPath={conversation.model_path}
               totalModelSteps={conversation.model_steps}
             />
-            <ConversationTimeline
-              steps={steps}
-              totalSteps={conversation.model_steps}
-              hasMore={hasMore}
-              loadingMore={loadingMore}
-              loadMoreError={loadMoreError}
-              onLoadMore={loadMore}
-              focusStepId={focusStepId}
-            />
+            {conversation.context_runs > 1 ? (
+              <ConversationContextRuns
+                runs={contextRuns}
+                steps={steps}
+                toolExchanges={toolExchanges}
+                toolExchangesTruncated={toolExchangesTruncated}
+                hasMore={hasMore}
+                loadingMore={loadingMore}
+                loadMoreError={loadMoreError}
+                onLoadMore={loadMore}
+                focusStepId={focusStepId}
+                focusToolCallId={focusToolCallId}
+              />
+            ) : (
+              <ConversationTimeline
+                steps={steps}
+                toolExchanges={toolExchanges}
+                toolExchangesTruncated={toolExchangesTruncated}
+                totalSteps={conversation.model_steps}
+                hasMore={hasMore}
+                loadingMore={loadingMore}
+                loadMoreError={loadMoreError}
+                onLoadMore={loadMore}
+                focusStepId={focusStepId}
+                focusToolCallId={focusToolCallId}
+              />
+            )}
           </>
         )}
       </div>
     </div>
   );
+}
+
+function mergeToolExchanges(
+  older: RoutingToolExchange[],
+  current: RoutingToolExchange[],
+): RoutingToolExchange[] {
+  const seen = new Set(current.map(toolExchangeKey));
+  return [
+    ...older.filter((exchange) => !seen.has(toolExchangeKey(exchange))),
+    ...current,
+  ];
+}
+
+function toolExchangeKey(exchange: RoutingToolExchange): string {
+  return exchange.state === "matched"
+    ? `matched:${exchange.result_observation_id}`
+    : exchange.state === "unmatched_call"
+      ? `call:${exchange.call_event_id}`
+      : `result:${exchange.result_observation_id}`;
 }
 
 function ConversationHeader({

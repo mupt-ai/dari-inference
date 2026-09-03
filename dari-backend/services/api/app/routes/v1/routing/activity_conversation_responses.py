@@ -10,11 +10,14 @@ from agent_host.application import (
     RoutingConversationStep,
 )
 from agent_host.contracts import (
+    RoutingContextRunSummaryResponseBody,
     RoutingConversationResponseBody,
     RoutingConversationStepResponseBody,
     RoutingConversationSummaryResponseBody,
     RoutingConversationsResponseBody,
 )
+
+from app.routes.v1.routing.activity_tool_responses import tool_exchange_response
 
 
 def conversation_page_response(
@@ -47,6 +50,13 @@ def conversation_detail_response(
             detail.conversation,
             from_attributes=True,
         ),
+        context_runs=[
+            RoutingContextRunSummaryResponseBody.model_validate(
+                run,
+                from_attributes=True,
+            )
+            for run in detail.context_runs
+        ],
         steps=[
             conversation_step_response(
                 step,
@@ -54,6 +64,10 @@ def conversation_detail_response(
             )
             for step in detail.steps
         ],
+        tool_exchanges=[
+            tool_exchange_response(exchange) for exchange in detail.tool_exchanges
+        ],
+        tool_exchanges_truncated=detail.tool_exchanges_truncated,
         limit=detail.limit,
         offset=detail.offset,
         has_more=detail.has_more,

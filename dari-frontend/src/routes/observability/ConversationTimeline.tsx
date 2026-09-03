@@ -1,14 +1,15 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Bot, ChevronDown, UserRound, Wrench } from "lucide-react";
+import { Bot, ChevronDown, UserRound } from "lucide-react";
 
 import { apiFetchBlob } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  CONVERSATION_DETAIL_DEFAULT_LIMIT,
+  CONVERSATION_TIMELINE_DEFAULT_LIMIT,
   getRoutingConversationPayload,
   type RoutingConversationStep,
 } from "@/lib/routingConversations";
+import type { RoutingToolExchange } from "@/lib/routingToolExchanges";
 import { activitySourceProtocolLabel } from "@/lib/routingActivitySources";
 import { cn, errorMessage } from "@/lib/utils";
 import { Panel } from "@/routes/observability/activityComponents";
@@ -16,10 +17,7 @@ import {
   formatNumber,
   formatUsd,
 } from "@/routes/observability/activityMetrics";
-import {
-  type ConversationInput,
-  type ConversationOutput,
-} from "@/routes/observability/conversationPayloads";
+import type { ConversationInput } from "@/routes/observability/conversationPayloads";
 import {
   loadConversationStepPayloads,
   type ConversationStepPayloads,
@@ -28,42 +26,93 @@ import {
   ConversationSkillActivity,
   ConversationSkillSummary,
 } from "@/routes/observability/ConversationSkillActivity";
+import {
+  ConversationContinuationGroup,
+} from "@/routes/observability/ConversationContinuationGroup";
 import { conversationStepRouteMetadata } from "@/routes/observability/conversationStepMetadata";
+import { groupConversationTimelineSteps } from "@/routes/observability/conversationTimelineGrouping";
+import {
+  ConversationToolCalls,
+  ConversationToolResults,
+} from "@/routes/observability/ConversationToolExchanges";
 
 export function ConversationTimeline({
   steps,
+  toolExchanges,
+  toolExchangesTruncated,
   totalSteps,
   hasMore,
   loadingMore,
   loadMoreError,
   onLoadMore,
   focusStepId,
+  focusToolCallId,
+  title = "Conversation Timeline",
 }: {
   steps: RoutingConversationStep[];
+  toolExchanges: RoutingToolExchange[];
+  toolExchangesTruncated: boolean;
   totalSteps: number;
   hasMore: boolean;
   loadingMore: boolean;
   loadMoreError: string | null;
   onLoadMore: () => void;
   focusStepId?: string;
+  focusToolCallId?: string;
+  title?: string;
 }) {
-  // Newest step first; numbering keeps conversation order so step 01 is
-  // always the conversation's first turn. ``steps`` is chronological and
-  // grows by prepending older pages, so array indexes stay globally correct.
-  const newestFirst = steps
-    .map((step, index) => ({ step, index }))
-    .reverse();
+  // The API returns chronological pages and prepends older pages. Group in
+  // chronological order first, then reverse the top-level timeline entries.
+  const newestFirst = groupConversationTimelineSteps(
+    steps,
+    totalSteps,
+  ).reverse();
+  const [visibleEntryLimit, setVisibleEntryLimit] = useState(
+    CONVERSATION_TIMELINE_DEFAULT_LIMIT,
+  );
   const focusFound = Boolean(
     focusStepId && steps.some((step) => step.id === focusStepId),
   );
   const focused = focusFound ? focusStepId : undefined;
   const loadedCount = steps.length;
+  const focusedEntryIndex = focused
+    ? newestFirst.findIndex((entry) =>
+        entry.kind === "step"
+          ? entry.item.step.id === focused
+          : entry.items.some(({ step }) => step.id === focused),
+      )
+    : -1;
+  useEffect(() => {
+    if (focusedEntryIndex < 0) return;
+    setVisibleEntryLimit((current) =>
+      Math.max(current, focusedEntryIndex + 1),
+    );
+  }, [focusedEntryIndex]);
+  const visibleEntries = newestFirst.slice(0, visibleEntryLimit);
+  const hasOlderRows = visibleEntryLimit < newestFirst.length || hasMore;
+  const shownEntryCount = Math.min(visibleEntryLimit, newestFirst.length);
+  const knownEntryCount = hasMore
+    ? `${newestFirst.length}+`
+    : String(newestFirst.length);
+
+  const showOlderRows = () => {
+    const loadedRowsRemaining = newestFirst.length - visibleEntryLimit;
+    setVisibleEntryLimit(
+      (current) => current + CONVERSATION_TIMELINE_DEFAULT_LIMIT,
+    );
+    if (
+      hasMore &&
+      loadedRowsRemaining < CONVERSATION_TIMELINE_DEFAULT_LIMIT
+    ) {
+      onLoadMore();
+    }
+  };
   return (
     <Panel className="mt-5">
       <div className="border-b border-border px-4 py-3 sm:px-5">
-        <h2 className="text-sm font-medium">Conversation Timeline</h2>
+        <h2 className="text-sm font-medium">{title}</h2>
         <p className="mt-1 text-pretty text-xs text-muted-foreground">
-          {`Showing ${loadedCount} of ${totalSteps} ${totalSteps === 1 ? "Step" : "Steps"} · Expand a model step to load its retained input, response, tool calls, skill activity, and usage.`}
+          {`Showing ${shownEntryCount} of ${knownEntryCount} Timeline Rows · ${loadedCount} of ${totalSteps} Model Steps Loaded`}
         </p>
       </div>
       {focusStepId && !focusFound ? (
@@ -74,39 +123,84 @@ export function ConversationTimeline({
             : ""}
         </p>
       ) : null}
-      {newestFirst.length === 0 ? (
+      {toolExchangesTruncated ? (
+        <p className="border-b border-border bg-muted/20 px-5 py-2 text-xs text-muted-foreground">
+          This page contains more than 200 tool exchanges. Correlation details
+          are shown for the most recent 200.
+        </p>
+      ) : null}
+      {visibleEntries.length === 0 ? (
         <p className="px-5 py-6 text-xs text-muted-foreground">
           No model steps are available for this conversation.
         </p>
       ) : (
         <ol className="divide-y divide-border">
-          {newestFirst.map(({ step, index }) => (
-            <ConversationStepRow
-              key={step.id}
-              step={step}
-              index={index}
-              previous={steps[index - 1]}
-              initiallyExpanded={
-                focused ? step.id === focused : index === steps.length - 1
-              }
-              focused={step.id === focused}
-            />
-          ))}
+          {visibleEntries.map((entry) => {
+            if (entry.kind === "step") {
+              const { step, index, previous } = entry.item;
+              return (
+                <ConversationStepRow
+                  key={step.id}
+                  step={step}
+                  toolExchanges={toolExchangesForStep(toolExchanges, step.id)}
+                  index={index}
+                  previous={previous}
+                  initiallyExpanded={
+                    focused ? step.id === focused : index === totalSteps - 1
+                  }
+                  focused={step.id === focused}
+                  focusToolCallId={
+                    step.id === focused ? focusToolCallId : undefined
+                  }
+                />
+              );
+            }
+
+            const focusedItem = entry.items.find(
+              ({ step }) => step.id === focused,
+            );
+            return (
+              <ConversationContinuationGroup
+                key={`continuations:${entry.items.at(-1)?.step.id}`}
+                items={entry.items}
+                initiallyExpanded={focusedItem !== undefined}
+                focusStepId={
+                  focusedItem && !focusToolCallId
+                    ? focusedItem.step.id
+                    : undefined
+                }
+              >
+                {[...entry.items].reverse().map(({ step, index, previous }) => (
+                  <ConversationStepRow
+                    key={step.id}
+                    step={step}
+                    toolExchanges={toolExchangesForStep(toolExchanges, step.id)}
+                    index={index}
+                    previous={previous}
+                    initiallyExpanded={step.id === focused}
+                    focused={step.id === focused}
+                    focusToolCallId={
+                      step.id === focused ? focusToolCallId : undefined
+                    }
+                    scrollFocusedIntoView={false}
+                  />
+                ))}
+              </ConversationContinuationGroup>
+            );
+          })}
         </ol>
       )}
-      {hasMore ? (
+      {hasOlderRows ? (
         <div className="border-t border-border px-4 py-3 sm:px-5">
           <Button
             type="button"
             variant="outline"
             size="sm"
-            onClick={onLoadMore}
+            onClick={showOlderRows}
             disabled={loadingMore}
             className="h-9 w-full gap-2 text-xs text-muted-foreground"
           >
-            {loadingMore
-              ? "Loading…"
-              : `Load ${CONVERSATION_DETAIL_DEFAULT_LIMIT} Older Steps`}
+            {loadingMore ? "Loading…" : "Show Older Rows"}
           </Button>
           {loadMoreError ? (
             <p className="mt-2 text-[11px] text-destructive">{loadMoreError}</p>
@@ -119,22 +213,32 @@ export function ConversationTimeline({
 
 function ConversationStepRow({
   step,
+  toolExchanges,
   index,
   focused = false,
   previous,
   initiallyExpanded,
+  focusToolCallId,
+  scrollFocusedIntoView = true,
 }: {
   step: RoutingConversationStep;
+  toolExchanges: RoutingToolExchange[];
   index: number;
   focused?: boolean;
   previous?: RoutingConversationStep;
   initiallyExpanded: boolean;
+  focusToolCallId?: string;
+  scrollFocusedIntoView?: boolean;
 }) {
   const [expanded, setExpanded] = useState(initiallyExpanded);
   const rowRef = useRef<HTMLLIElement | null>(null);
   useEffect(() => {
-    if (focused) rowRef.current?.scrollIntoView({ block: "center" });
-  }, [focused]);
+    if (!focused) return;
+    setExpanded(true);
+    if (scrollFocusedIntoView && !focusToolCallId) {
+      rowRef.current?.scrollIntoView({ block: "center" });
+    }
+  }, [focused, focusToolCallId, scrollFocusedIntoView]);
   const [loaded, setLoaded] = useState(false);
   const [payloads, setPayloads] = useState<ConversationStepPayloads | null>(null);
   const [loading, setLoading] = useState(false);
@@ -145,6 +249,7 @@ function ConversationStepRow({
   );
   const contentId = `conversation-step-${step.id}`;
   const status = stepStatusLabel(step.status);
+  const highlighted = useMomentaryHighlight(focused && !focusToolCallId);
 
   useEffect(() => {
     if (!expanded || loaded) return;
@@ -190,7 +295,14 @@ function ConversationStepRow({
   ]);
 
   return (
-    <li ref={rowRef} className={focused ? "bg-brand/5" : undefined}>
+    <li
+      id={`conversation-step-row-${step.id}`}
+      ref={rowRef}
+      className={cn(
+        "transition-colors duration-150",
+        highlighted && "bg-brand/10",
+      )}
+    >
       <button
         type="button"
         onClick={() => setExpanded((current) => !current)}
@@ -202,8 +314,15 @@ function ConversationStepRow({
           {String(index + 1).padStart(2, "0")}
         </span>
         <span className="min-w-0">
-          <span className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium text-foreground">
+          <span className="flex min-h-5 flex-wrap items-center gap-2">
+            <span
+              className={cn(
+                "text-xs font-medium",
+                step.request_kind === "tool_continuation"
+                  ? "text-muted-foreground"
+                  : "text-foreground",
+              )}
+            >
               {requestKindLabel(step.request_kind)}
             </span>
             {status ? (
@@ -261,13 +380,8 @@ function ConversationStepRow({
                   error={payloads.request.error}
                 />
               ) : payloads?.request.value ? (
-                <TranscriptSurface
-                  role="input"
-                  label="Request Input"
-                  text={
-                    formatInputText(payloads.request.value) ||
-                    "No text content was stored for this input."
-                  }
+                <ConversationInputs
+                  inputs={payloads.request.value}
                 />
               ) : (
                 <UnavailableContent
@@ -276,6 +390,15 @@ function ConversationStepRow({
                   zdr={step.zdr}
                 />
               )}
+
+              {payloads?.request.value ? (
+                <ConversationToolResults
+                  inputs={payloads.request.value}
+                  requestId={step.id}
+                  toolExchanges={toolExchanges}
+                  focusToolCallId={focusToolCallId}
+                />
+              ) : null}
 
               {payloads?.response.error ? (
                 <PayloadLoadError
@@ -298,7 +421,12 @@ function ConversationStepRow({
                     />
                   ) : null}
                   {payloads.response.value.toolCalls.length ? (
-                    <ToolCalls calls={payloads.response.value.toolCalls} />
+                    <ConversationToolCalls
+                      calls={payloads.response.value.toolCalls}
+                      requestId={step.id}
+                      toolExchanges={toolExchanges}
+                      focusToolCallId={focusToolCallId}
+                    />
                   ) : null}
                 </>
               ) : (
@@ -328,6 +456,19 @@ function ConversationStepRow({
       ) : null}
     </li>
   );
+}
+
+function ConversationInputs({ inputs }: { inputs: ConversationInput[] }) {
+  return inputs
+    .filter((input) => input.role !== "tool")
+    .map((input, index) => (
+      <TranscriptSurface
+        key={`${input.toolCallId ?? input.role}:${index}`}
+        role="input"
+        label="Request Input"
+        text={input.text || "No text content was stored for this input."}
+      />
+    ));
 }
 
 function TranscriptSurface({
@@ -403,50 +544,18 @@ function ExpandableRawText({ text }: { text: string }) {
   );
 }
 
-function ToolCalls({ calls }: { calls: ConversationOutput["toolCalls"] }) {
-  return (
-    <details className="group border-l-2 border-brand/50 bg-muted/10">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-3 py-2 text-xs text-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring">
-        <span className="flex items-center gap-2">
-          <Wrench className="size-3.5 text-brand" aria-hidden="true" />
-          {calls.length} Model {calls.length === 1 ? "Tool Call" : "Tool Calls"}
-        </span>
-        <ChevronDown
-          className="size-3.5 text-muted-foreground transition-transform duration-150 group-open:rotate-180"
-          aria-hidden="true"
-        />
-      </summary>
-      <div className="space-y-2 border-t border-border/70 px-3 py-3">
-        {calls.map((call, index) => (
-          <details key={call.id ?? `${call.name}-${index}`} className="group/tool">
-            <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-3 text-xs text-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
-              <span className="min-w-0 truncate">
-                {call.name}
-                {call.id ? (
-                  <span className="ml-2 text-[10px] text-muted-foreground">
-                    {call.id}
-                  </span>
-                ) : null}
-              </span>
-              <ChevronDown
-                className="size-3 shrink-0 text-muted-foreground transition-transform duration-150 group-open/tool:rotate-180"
-                aria-hidden="true"
-              />
-            </summary>
-            {call.arguments ? (
-              <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap break-words border-l border-border bg-background/40 p-3 text-[11px] leading-5 text-muted-foreground">
-                {prettyJson(call.arguments)}
-              </pre>
-            ) : (
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                No arguments were stored.
-              </p>
-            )}
-          </details>
-        ))}
-      </div>
-    </details>
-  );
+function useMomentaryHighlight(focused: boolean): boolean {
+  const [highlighted, setHighlighted] = useState(false);
+  useEffect(() => {
+    if (!focused) {
+      setHighlighted(false);
+      return;
+    }
+    setHighlighted(true);
+    const timeout = window.setTimeout(() => setHighlighted(false), 1_200);
+    return () => window.clearTimeout(timeout);
+  }, [focused]);
+  return highlighted;
 }
 
 const DECISION_SOURCE_CHIPS: Record<string, { label: string; title: string }> = {
@@ -635,9 +744,22 @@ function PayloadLoadError({ label, error }: { label: string; error: string }) {
 }
 
 function requestKindLabel(kind: string | null): string {
-  if (kind === "user_message") return "User Message And Response";
-  if (kind === "tool_continuation") return "Tool Result And Response";
-  return "Continuation And Response";
+  if (kind === "user_message") return "User Message";
+  if (kind === "tool_continuation") return "Tool Continuation";
+  return "Routing Request";
+}
+
+function toolExchangesForStep(
+  toolExchanges: RoutingToolExchange[],
+  stepId: string,
+): RoutingToolExchange[] {
+  return toolExchanges.filter(
+    (exchange) =>
+      (exchange.state !== "orphan_result" &&
+        exchange.call_request_id === stepId) ||
+      (exchange.state !== "unmatched_call" &&
+        exchange.result_request_id === stepId),
+  );
 }
 
 function stepStatusLabel(
@@ -653,18 +775,6 @@ function stepStatusLabel(
     return { label: "Aborted", tone: "text-muted-foreground" };
   }
   return null;
-}
-
-function formatInputText(input: ConversationInput): string {
-  return input.role === "tool" ? prettyJson(input.text) : input.text;
-}
-
-function prettyJson(value: string): string {
-  try {
-    return JSON.stringify(JSON.parse(value), null, 2);
-  } catch {
-    return value;
-  }
 }
 
 function nullableNumber(value: number | null): string {

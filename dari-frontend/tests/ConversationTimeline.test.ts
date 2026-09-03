@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 
+import type { RoutingConversationStep } from "../src/lib/routingConversations";
 import { conversationStepRouteMetadata } from "../src/routes/observability/conversationStepMetadata";
+import { groupConversationTimelineSteps } from "../src/routes/observability/conversationTimelineGrouping";
 
 const metadata = {
   selected_model: "openai/gpt-5.6-luna",
@@ -24,3 +26,85 @@ test("omits unavailable thinking levels without leaving an extra separator", () 
   expect(formatted).toStartWith("openai/gpt-5.6-luna · openai-codex ·");
   expect(formatted).not.toContain("openai/gpt-5.6-luna  ·");
 });
+
+test("preserves global step indexes for a partial conversation page", () => {
+  const allSteps = conversationSteps(31);
+  const entries = groupConversationTimelineSteps(allSteps.slice(-25), 31);
+
+  expect(entries).toHaveLength(1);
+  expect(entries[0]?.kind).toBe("continuations");
+  if (entries[0]?.kind !== "continuations") return;
+  expect(entries[0].items).toHaveLength(25);
+  expect(entries[0].items[0]?.index).toBe(6);
+  expect(entries[0].items.at(-1)?.index).toBe(30);
+});
+
+test("joins the complete continuation run after older steps load", () => {
+  const entries = groupConversationTimelineSteps(conversationSteps(31), 31);
+
+  expect(entries).toHaveLength(2);
+  expect(entries[0]?.kind).toBe("step");
+  expect(entries[1]?.kind).toBe("continuations");
+  if (entries[1]?.kind !== "continuations") return;
+  expect(entries[1].items).toHaveLength(30);
+});
+
+test("leaves a single tool continuation as a normal timeline row", () => {
+  const steps = [
+    conversationStep(0, "user_message"),
+    conversationStep(1, "tool_continuation"),
+    conversationStep(2, "user_message"),
+  ];
+
+  expect(groupConversationTimelineSteps(steps, 3).map(({ kind }) => kind))
+    .toEqual(["step", "step", "step"]);
+});
+
+test("leaves two tool continuations as normal timeline rows", () => {
+  const steps = [
+    conversationStep(0, "user_message"),
+    conversationStep(1, "tool_continuation"),
+    conversationStep(2, "tool_continuation"),
+    conversationStep(3, "user_message"),
+  ];
+
+  expect(groupConversationTimelineSteps(steps, 4).map(({ kind }) => kind))
+    .toEqual(["step", "step", "step", "step"]);
+});
+
+test("groups three or more consecutive tool continuations", () => {
+  const steps = [
+    conversationStep(0, "user_message"),
+    conversationStep(1, "tool_continuation"),
+    conversationStep(2, "tool_continuation"),
+    conversationStep(3, "tool_continuation"),
+    conversationStep(4, "user_message"),
+  ];
+  const entries = groupConversationTimelineSteps(steps, 5);
+
+  expect(entries.map(({ kind }) => kind)).toEqual([
+    "step",
+    "continuations",
+    "step",
+  ]);
+  if (entries[1]?.kind !== "continuations") return;
+  expect(entries[1].items).toHaveLength(3);
+});
+
+function conversationSteps(count: number): RoutingConversationStep[] {
+  return Array.from({ length: count }, (_, index) =>
+    conversationStep(index, index === 0 ? "user_message" : "tool_continuation"),
+  );
+}
+
+function conversationStep(
+  index: number,
+  requestKind: "user_message" | "tool_continuation",
+): RoutingConversationStep {
+  return {
+    id: `request-${index}`,
+    request_kind: requestKind,
+    selected_model: "openai/gpt-5.6-sol",
+    status: "completed",
+  } as RoutingConversationStep;
+}

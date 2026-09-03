@@ -16,6 +16,7 @@ import type { RoutedRuntimeReporter } from "./runtime_reporter";
 import type { RoutedProtocol } from "./routed_protocol";
 import {
   scopedHarnessConversationId,
+  scopedHarnessSessionId,
   type HarnessConversationIdentity,
 } from "./harness_identity";
 
@@ -60,17 +61,25 @@ export async function prepareRoutedCompletion(args: {
     clientHarness: args.clientHarness,
   });
   const canonicalRouterId = credentials.router_id;
+  const harnessScope = {
+    organizationId: credentials.organization_id,
+    routerId: credentials.router_id,
+    apiKeyId: credentials.api_key_id,
+    attributedUserId: credentials.attributed_user_id,
+  };
+  const agentSessionId = args.harnessConversationIdentity === undefined
+    ? undefined
+    : scopedHarnessSessionId({
+        identity: args.harnessConversationIdentity,
+        sourceProtocol: args.interaction.sourceProtocol,
+        scope: harnessScope,
+      });
   const harnessConversationId = args.harnessConversationIdentity === undefined
     ? undefined
     : scopedHarnessConversationId({
         identity: args.harnessConversationIdentity,
         sourceProtocol: args.interaction.sourceProtocol,
-        scope: {
-          organizationId: credentials.organization_id,
-          routerId: credentials.router_id,
-          apiKeyId: credentials.api_key_id,
-          attributedUserId: credentials.attributed_user_id,
-        },
+        scope: harnessScope,
         conversationPrefix: interactionConversationPrefix(args.interaction),
       });
   if (
@@ -114,6 +123,7 @@ export async function prepareRoutedCompletion(args: {
     receivedAt: args.receivedAt,
     startedMs: args.startedMs,
     conversationId: routing.conversationId,
+    agentSessionId,
     identityMatchDepth: routing.identityMatchDepth,
     identityHit: routing.identityHit,
     hits: routing.hits,

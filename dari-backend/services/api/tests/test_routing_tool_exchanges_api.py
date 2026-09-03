@@ -100,6 +100,9 @@ async def test_tool_exchange_route_maps_filters_query_and_response() -> None:
     response = await tool_views.get_routing_tool_exchanges(
         source_scope="openai_responses,anthropic_messages",
         exchange_state=["matched", "unmatched_call", "orphan_result"],
+        capability_id=None,
+        request_id=None,
+        include_total=True,
         limit=20,
         offset=0,
         query=_activity_query(),
@@ -126,6 +129,7 @@ async def test_tool_exchange_route_maps_filters_query_and_response() -> None:
     )
     assert call["query"].limit == 20
     assert call["query"].offset == 0
+    assert call["query"].include_total is True
     assert response.total_items == 3
     assert response.next_offset is None
     assert [item.state for item in response.items] == [

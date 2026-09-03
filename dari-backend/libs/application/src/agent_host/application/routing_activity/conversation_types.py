@@ -14,6 +14,8 @@ from agent_host.contracts import (
     RoutingSourceProtocol,
 )
 
+from .tool_exchange_types import RoutingToolExchange
+
 CONVERSATIONS_DEFAULT_LIMIT = 20
 CONVERSATIONS_MAX_LIMIT = 100
 CONVERSATION_DETAIL_DEFAULT_LIMIT = 25
@@ -57,6 +59,8 @@ class RoutingConversationFilters:
 class RoutingConversationSummary:
     conversation_ref: str
     conversation_id: str | None
+    agent_session_id: str | None
+    context_runs: int
     source_protocol: RoutingSourceProtocol
     title: str | None
     router_id: str | None
@@ -96,6 +100,15 @@ class RoutingConversationPage:
 
 
 @dataclass(frozen=True, slots=True)
+class RoutingContextRunSummary:
+    context_run_ref: str
+    conversation_id: str | None
+    first_at: datetime
+    last_at: datetime
+    model_steps: int
+
+
+@dataclass(frozen=True, slots=True)
 class RoutingConversationSkillEvent:
     event_type: Literal["skill_use", "skill_load"]
     capability_id: str
@@ -107,6 +120,7 @@ class RoutingConversationSkillEvent:
 @dataclass(frozen=True, slots=True)
 class RoutingConversationStep:
     id: str
+    conversation_id: str | None
     source_protocol: RoutingSourceProtocol
     request_kind: str | None
     status: str
@@ -146,11 +160,14 @@ class RoutingConversationStep:
 @dataclass(frozen=True, slots=True)
 class RoutingConversationDetail:
     conversation: RoutingConversationSummary
+    context_runs: tuple[RoutingContextRunSummary, ...]
     steps: tuple[RoutingConversationStep, ...]
     limit: int
     offset: int
     has_more: bool
     next_offset: int | None
+    tool_exchanges: tuple[RoutingToolExchange, ...] = ()
+    tool_exchanges_truncated: bool = False
 
 
 @dataclass(frozen=True, slots=True)

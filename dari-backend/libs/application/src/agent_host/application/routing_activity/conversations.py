@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import AsyncIterator
+from datetime import timedelta
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -32,12 +34,22 @@ from .conversation_types import (
     CONVERSATION_DETAIL_DEFAULT_LIMIT,
     CONVERSATION_DETAIL_MAX_LIMIT,
     PayloadKind,
+    RoutingContextRunSummary,
     RoutingConversationDetail,
     RoutingConversationFilters,
     RoutingConversationPage,
     RoutingConversationPayload,
 )
-from .query import SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS
+from .query import (
+    SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
+    RoutingActivityModelsFilters,
+)
+from .tool_exchange_types import (
+    TOOL_EXCHANGE_MAX_LIMIT,
+    RoutingToolExchangePage,
+    RoutingToolExchangeQuery,
+)
+from .tool_exchanges import load_tool_exchanges
 
 
 class RoutingConversationService:
@@ -167,9 +179,27 @@ class RoutingConversationService:
             session,
             tuple(record.id for record in page_records),
         )
+        exchanges = await _load_page_tool_exchanges(
+            session,
+            organization_id=organization_id,
+            records=page_records,
+        )
         has_more = start > 0
+        run_records: OrderedDict[str, list[RoutingRequest]] = OrderedDict()
+        for record in all_records:
+            run_records.setdefault(record.conversation_id or record.id, []).append(record)
         return RoutingConversationDetail(
             conversation=conversation_summary(all_records, entities=entities),
+            context_runs=tuple(
+                RoutingContextRunSummary(
+                    context_run_ref=records[0].id,
+                    conversation_id=records[0].conversation_id or None,
+                    first_at=records[0].received_at,
+                    last_at=records[-1].received_at,
+                    model_steps=len(records),
+                )
+                for records in run_records.values()
+            ),
             steps=tuple(
                 conversation_step(
                     record,
@@ -178,6 +208,8 @@ class RoutingConversationService:
                 )
                 for record in page_records
             ),
+            tool_exchanges=exchanges.items,
+            tool_exchanges_truncated=exchanges.next_offset is not None,
             limit=limit,
             offset=offset,
             has_more=has_more,
@@ -245,6 +277,40 @@ class RoutingConversationService:
                 else None
             ),
         )
+
+
+async def _load_page_tool_exchanges(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    records: list[RoutingRequest],
+) -> RoutingToolExchangePage:
+    if not records:
+        return RoutingToolExchangePage(
+            total_items=None,
+            items=(),
+            next_offset=None,
+        )
+    # Request-scoped exchange matching ignores this time window. A valid
+    # one-second range keeps the shared filter contract intact while request
+    # IDs bound both the selected calls and their correlated results.
+    start = min(record.received_at for record in records)
+    return await load_tool_exchanges(
+        session,
+        organization_id=organization_id,
+        filters=RoutingActivityModelsFilters(
+            start=start,
+            end=start + timedelta(seconds=1),
+            source_protocols=tuple(
+                dict.fromkeys(record.source_protocol for record in records)
+            ),
+        ),
+        query=RoutingToolExchangeQuery(
+            request_ids=tuple(record.id for record in records),
+            include_total=False,
+            limit=TOOL_EXCHANGE_MAX_LIMIT,
+        ),
+    )
 
 
 async def _prepend_chunk(

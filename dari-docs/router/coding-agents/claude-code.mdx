@@ -21,6 +21,8 @@ dari --claude --dangerously-skip-permissions
 
 Claude Code sends Anthropic Messages requests to `/v1/messages`. The launcher prevents a saved effort setting from overriding the router and pins subagents to `dari/routing`, so delegated work stays on the router. The default router chooses from its current managed model set, including a reasoning level for each request. Check **Activity** in the dashboard to see each selection.
 
+Claude Code's background calls—auto mode's safety checks and conversation titles—skip selection entirely and run on the cheapest model your router has enabled. They are short classifications, so routing them would cost more than it saves.
+
 Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key.
 
 ## Manual Configuration

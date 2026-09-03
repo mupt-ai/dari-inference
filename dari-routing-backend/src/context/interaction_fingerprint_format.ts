@@ -9,7 +9,7 @@ import type {
 
 // Bump when canonical fingerprint semantics change so persisted hashes from
 // incompatible contracts remain disjoint.
-const INTERACTION_FINGERPRINT_VERSION = "interaction-v2";
+const INTERACTION_FINGERPRINT_VERSION = "interaction-v3";
 
 const OPTION_FINGERPRINT_VERSION = "interaction-options-v1";
 
@@ -54,18 +54,19 @@ export function interactionFingerprintHeadHash(
   routerId: string,
   request: InteractionRequest,
 ): string {
-  const systemItems = request.items.flatMap((item) => {
+  const systemItems: Array<{ actor: "system" | "developer"; content: FingerprintContent }> = [];
+  for (const item of request.items) {
     if (
       item.type !== "message"
       || (item.role !== "system" && item.role !== "developer")
     ) {
-      return [];
+      break;
     }
-    return [{
+    systemItems.push({
       actor: item.role,
       content: systemFingerprintContent(item.content, item.contentShape),
-    }];
-  });
+    });
+  }
   return sha256(stableStringify({
     version: INTERACTION_FINGERPRINT_VERSION,
     routerId,

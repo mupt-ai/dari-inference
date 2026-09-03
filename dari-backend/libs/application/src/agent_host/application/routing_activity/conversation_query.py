@@ -32,7 +32,11 @@ from .conversation_types import (
     RoutingConversationFilters,
     RoutingConversationSkillEvent,
 )
-from .sql import activity_conversation_key, nullable_columns_equal
+from .sql import (
+    activity_agent_session_key,
+    activity_conversation_key,
+    nullable_columns_equal,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,7 +266,7 @@ def _searchable_conversation_rows(
     organization_id: str,
     filters: RoutingConversationFilters,
 ) -> Subquery:
-    conversation_key = activity_conversation_key()
+    conversation_key = activity_agent_session_key()
     first_at = func.min(RoutingRequest.received_at)
     last_at = func.max(RoutingRequest.received_at)
     model_steps = func.count(RoutingRequest.id)
@@ -276,6 +280,10 @@ def _searchable_conversation_rows(
             case(
                 (
                     or_(
+                        RoutingRequest.conversation_id.icontains(
+                            filters.search,
+                            autoescape=True,
+                        ),
                         RoutingRequest.request_id.icontains(
                             filters.search,
                             autoescape=True,
@@ -389,7 +397,7 @@ def _conversation_search_criterion(
         .where(
             RoutingRequest.organization_id == organization_id,
             RoutingRequest.source_protocol == grouped.c.source_protocol,
-            activity_conversation_key() == grouped.c.conversation_key,
+            activity_agent_session_key() == grouped.c.conversation_key,
             nullable_columns_equal(
                 RoutingRequest.router_id,
                 grouped.c.router_id,
@@ -443,6 +451,7 @@ async def load_conversation_group_records(
                 RoutingRequest.attributed_user_id,
                 RoutingRequest.request_kind,
                 RoutingRequest.conversation_id,
+                RoutingRequest.agent_session_id,
                 RoutingRequest.conversation_title,
                 RoutingRequest.zdr,
                 RoutingRequest.status,
@@ -483,6 +492,7 @@ async def load_conversation_titles(
                 RoutingRequest.api_key_id,
                 RoutingRequest.attributed_user_id,
                 RoutingRequest.conversation_id,
+                RoutingRequest.agent_session_id,
                 RoutingRequest.conversation_title,
                 RoutingRequest.received_at,
                 raiseload=True,
@@ -529,7 +539,7 @@ def conversation_criteria(
 
 
 def group_condition(key: ConversationGroupKey) -> ActivityCriterion:
-    conversation_key = activity_conversation_key()
+    conversation_key = activity_agent_session_key()
     return and_(
         RoutingRequest.source_protocol == key.source_protocol,
         conversation_key == key.conversation_key,
@@ -542,7 +552,7 @@ def group_condition(key: ConversationGroupKey) -> ActivityCriterion:
 def record_group_key(record: RoutingRequest) -> ConversationGroupKey:
     return ConversationGroupKey(
         source_protocol=activity_source_protocol(record.source_protocol),
-        conversation_key=record.conversation_id or record.id,
+        conversation_key=record.agent_session_id or record.conversation_id or record.id,
         router_id=record.router_id,
         api_key_id=record.api_key_id,
         attributed_user_id=record.attributed_user_id,
@@ -561,10 +571,11 @@ def records_by_group(
 def _switches_by_conversation(
     criteria: tuple[ActivityCriterion, ...],
 ) -> Subquery:
-    conversation_key = activity_conversation_key()
+    conversation_key = activity_agent_session_key()
+    context_run_key = activity_conversation_key()
     partition = (
         RoutingRequest.source_protocol,
-        conversation_key,
+        context_run_key,
         RoutingRequest.router_id,
         RoutingRequest.api_key_id,
         RoutingRequest.attributed_user_id,

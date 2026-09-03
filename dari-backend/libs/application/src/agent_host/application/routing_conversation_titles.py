@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass
 from typing import Literal, TypeGuard
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts.helpers.strings import clip_optional_display_string
@@ -26,7 +26,7 @@ class _ConversationTitleScope:
     api_key_id: str | None
     attributed_user_id: str | None
     source_protocol: str
-    conversation_id: str
+    session_marker: str
 
     def lock_key(self) -> str:
         return json.dumps(
@@ -36,7 +36,7 @@ class _ConversationTitleScope:
                 self.api_key_id,
                 self.attributed_user_id,
                 self.source_protocol,
-                self.conversation_id,
+                self.session_marker,
             ),
             ensure_ascii=True,
             separators=(",", ":"),
@@ -211,7 +211,7 @@ def _request_scope(request: RoutingRequest) -> _ConversationTitleScope:
         api_key_id=request.api_key_id,
         attributed_user_id=request.attributed_user_id,
         source_protocol=request.source_protocol,
-        conversation_id=request.conversation_id,
+        session_marker=request.agent_session_id or request.conversation_id,
     )
 
 
@@ -226,7 +226,11 @@ def _request_group_criteria(request: RoutingRequest) -> tuple[object, ...]:
             scope.attributed_user_id,
         ),
         RoutingRequest.source_protocol == scope.source_protocol,
-        RoutingRequest.conversation_id == scope.conversation_id,
+        func.coalesce(
+            func.nullif(RoutingRequest.agent_session_id, ""),
+            func.nullif(RoutingRequest.conversation_id, ""),
+        )
+        == scope.session_marker,
     )
 
 

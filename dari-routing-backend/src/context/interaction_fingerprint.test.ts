@@ -212,6 +212,34 @@ test("Claude Code system reminders keep their prefix when replayed as strings", 
   expect(replayChain[0]).toBe(firstChain[0]);
 });
 
+test("mid-conversation system notes extend the transcript without reseeding its prefix", () => {
+  const first = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    system: "You are Claude Code.",
+    messages: [
+      { role: "user", content: "First turn." },
+      { role: "assistant", content: "First reply." },
+    ],
+  });
+  const replay = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    system: "You are Claude Code.",
+    messages: [
+      { role: "user", content: "First turn." },
+      { role: "assistant", content: "First reply." },
+      { role: "system", content: "<total_tokens>1000 tokens left</total_tokens>" },
+      { role: "user", content: "Second turn." },
+    ],
+  });
+
+  const firstChain = interactionPrefixChain("rtr_1", first, CLAUDE);
+  const replayChain = interactionPrefixChain("rtr_1", replay, CLAUDE);
+  expect(replayChain.slice(0, firstChain.length)).toEqual(firstChain);
+  expect(replayChain).toHaveLength(firstChain.length + 1);
+});
+
 test("Claude Code replay matches text returned by a Responses provider", () => {
   const first = anthropicMessagesToInteraction({
     model: "dari/routing",

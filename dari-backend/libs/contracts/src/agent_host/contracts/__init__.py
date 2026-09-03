@@ -113,6 +113,7 @@ from .routing_activity_api import (
     RoutingActivityUserOptionResponseBody,
 )
 from .routing_conversation_api import (
+    RoutingContextRunSummaryResponseBody,
     RoutingConversationResponseBody,
     RoutingConversationSkillEventResponseBody,
     RoutingConversationStepResponseBody,
@@ -152,6 +153,8 @@ from .routing_api import (
     RouterModelCostResponseBody,
     RouterModelGroupResponseBody,
     RouterModelResponseBody,
+    RouterModelSuggestionResponseBody,
+    RouterModelSuggestionsResponseBody,
     RouterEvalSummaryResponseBody,
     RouterRequestProviderResponseBody,
     RouterRequestResponseBody,
@@ -425,6 +428,7 @@ __all__ = [
     "RoutingMatchedToolExchangeResponseBody",
     "RoutingOrphanToolResultResponseBody",
     "RoutingUnmatchedToolCallResponseBody",
+    "RoutingContextRunSummaryResponseBody",
     "RoutingConversationResponseBody",
     "RoutingConversationSkillEventResponseBody",
     "RoutingConversationStepResponseBody",
@@ -445,6 +449,8 @@ __all__ = [
     "RouterModelCostResponseBody",
     "RouterModelGroupResponseBody",
     "RouterModelResponseBody",
+    "RouterModelSuggestionResponseBody",
+    "RouterModelSuggestionsResponseBody",
     "RouterEvalSummaryResponseBody",
     "ProviderAuthSummaryBody",
     "ProviderKeySource",

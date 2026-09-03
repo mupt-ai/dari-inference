@@ -336,3 +336,117 @@ async def test_tool_exchange_pagination_is_stable_across_equal_timestamps(
         "call_same_b",
     ]
     assert [item.tool_call_id for item in second.items] == ["call_same_c"]
+
+
+@pytest.mark.asyncio
+async def test_tool_exchange_capability_scope_skips_totals_and_other_tools(
+    activity_env: ActivityEnv,
+) -> None:
+    start = datetime(2026, 8, 6, 2, tzinfo=UTC)
+    await _persist(
+        activity_env,
+        requests=[
+            make_request(
+                activity_env,
+                suffix=f"tool-{index}",
+                received_at=start + timedelta(seconds=index),
+            )
+            for index in range(2)
+        ],
+        calls=[
+            _call(
+                suffix="tool-read",
+                request_suffix="tool-0",
+                ordinal=0,
+                call_id="call_read",
+                exchange_hash="a" * 64,
+                capability_id="read_file",
+            ),
+            _call(
+                suffix="tool-bash",
+                request_suffix="tool-1",
+                ordinal=0,
+                call_id="call_bash",
+                exchange_hash="b" * 64,
+                capability_id="bash",
+            ),
+        ],
+    )
+
+    page = await _read(
+        activity_env,
+        start=start - timedelta(seconds=1),
+        end=start + timedelta(minutes=1),
+        query=RoutingToolExchangeQuery(
+            states=("unmatched_call",),
+            capability_id="read_file",
+            include_total=False,
+            limit=20,
+        ),
+    )
+
+    assert page.total_items is None
+    assert [item.tool_call_id for item in page.items] == ["call_read"]
+
+
+@pytest.mark.asyncio
+async def test_tool_exchange_request_scope_correlates_across_page_boundaries(
+    activity_env: ActivityEnv,
+) -> None:
+    start = datetime(2026, 8, 6, 3, tzinfo=UTC)
+    await _persist(
+        activity_env,
+        requests=[
+            make_request(activity_env, suffix="scoped-call", received_at=start),
+            make_request(
+                activity_env,
+                suffix="scoped-result",
+                received_at=start + timedelta(hours=2),
+                request_kind="tool_continuation",
+            ),
+        ],
+        calls=[
+            _call(
+                suffix="scoped-call",
+                request_suffix="scoped-call",
+                ordinal=0,
+                call_id="call_scoped",
+                exchange_hash="c" * 64,
+            )
+        ],
+        results=[
+            _result(
+                suffix="scoped-result",
+                request_suffix="scoped-result",
+                ordinal=0,
+                call_id="call_scoped",
+                exchange_hash="c" * 64,
+            )
+        ],
+    )
+
+    call_page = await _read(
+        activity_env,
+        start=start,
+        end=start + timedelta(seconds=1),
+        query=RoutingToolExchangeQuery(
+            request_ids=("rr_scoped-call",),
+            include_total=False,
+        ),
+    )
+    result_page = await _read(
+        activity_env,
+        start=start,
+        end=start + timedelta(seconds=1),
+        query=RoutingToolExchangeQuery(
+            request_ids=("rr_scoped-result",),
+            include_total=False,
+        ),
+    )
+
+    assert [(item.state, item.tool_call_id) for item in call_page.items] == [
+        ("matched", "call_scoped")
+    ]
+    assert [(item.state, item.tool_call_id) for item in result_page.items] == [
+        ("matched", "call_scoped")
+    ]

@@ -1449,6 +1449,7 @@ class RoutingRequest(Base):
             "received_at",
         ),
         Index("ix_routing_requests_conversation_id", "conversation_id"),
+        Index("ix_routing_requests_agent_session_id", "agent_session_id"),
     )
 
     id: Mapped[str] = mapped_column(Text, primary_key=True)
@@ -1493,6 +1494,9 @@ class RoutingRequest(Base):
     source_protocol: Mapped[str | None] = mapped_column(Text, nullable=True)
     request_kind: Mapped[str | None] = mapped_column(Text, nullable=True)
     conversation_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Stable harness session identity. Unlike conversation_id, this excludes
+    # the transcript prefix and therefore survives context compaction.
+    agent_session_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     conversation_title: Mapped[str | None] = mapped_column(Text, nullable=True)
     prefix_match_depth: Mapped[int | None] = mapped_column(Integer, nullable=True)
     prefix_warm_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)

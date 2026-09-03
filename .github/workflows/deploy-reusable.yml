@@ -13,16 +13,13 @@ on:
         required: false
         type: boolean
         default: false
-      always_run_migrations:
-        required: false
-        type: boolean
-        default: false
       cancel_in_progress:
         required: false
         type: boolean
         default: false
 
 permissions:
+  actions: read
   contents: read
   id-token: write
   packages: read
@@ -35,65 +32,6 @@ concurrency:
   cancel-in-progress: ${{ inputs.cancel_in_progress }}
 
 jobs:
-  run-tests:
-    name: run-tests
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_DB: agent_host
-          POSTGRES_USER: agent_host_app
-          POSTGRES_PASSWORD: agent_host_dev
-        ports:
-          - 54329:5432
-        options: >-
-          --health-cmd "pg_isready -U agent_host_app -d agent_host"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 20
-
-    env:
-      DATABASE_HOST: 127.0.0.1
-      DATABASE_PORT: "54329"
-      DATABASE_NAME: agent_host
-      DATABASE_USER: agent_host_app
-      DATABASE_PASSWORD: agent_host_dev
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v5
-        with:
-          python-version: "3.12"
-          enable-cache: true
-
-      - uses: oven-sh/setup-bun@v2
-
-      - name: Run shared deploy checks
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bash dari-backend/scripts/run_predeploy_checks.sh
-
-      - name: Run router core checks
-        working-directory: dari-router
-        run: |
-          bun install --frozen-lockfile
-          bun run typecheck
-          bun test
-          bun run build
-
-      - name: Run routing backend checks
-        working-directory: dari-routing-backend
-        run: |
-          bun install --frozen-lockfile
-          bun run typecheck
-          bun test
-          bun run build
-
   check-backend:
     name: check-backend
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -133,12 +71,180 @@ jobs:
             fi
           fi
 
+  detect-deploy-changes:
+    name: detect-deploy-changes
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    outputs:
+      infrastructure: ${{ steps.base.outputs.force_all == 'true' || steps.filter.outputs.infrastructure }}
+      db: ${{ steps.base.outputs.force_all == 'true' || steps.filter.outputs.db }}
+      public_evals: ${{ steps.base.outputs.force_all == 'true' || steps.filter.outputs.public_evals }}
+      routing: ${{ steps.base.outputs.force_all == 'true' || steps.filter.outputs.routing }}
+      web: ${{ steps.base.outputs.force_all == 'true' || steps.filter.outputs.web }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve comparison base
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          case "${{ github.event_name }}" in
+            push) workflow_file=deploy-dev.yml ;;
+            release) workflow_file=deploy-prod.yml ;;
+            *)
+              # A manual deploy is an explicit request for the complete pipeline.
+              echo "force_all=true" >> "$GITHUB_OUTPUT"
+              exit 0
+              ;;
+          esac
+
+          # Compare with the last run that actually shipped, not merely the
+          # previous commit or tag. If a deploy fails, its infra and migration
+          # changes are therefore retried by the next deployment instead of
+          # being forgotten. A run whose `deploy` job never succeeded shipped
+          # nothing — including the no-op runs that skip everything while the
+          # Terraform backend does not exist yet — so it is not a valid base.
+          base_sha=""
+          while read -r run_id run_sha; do
+            [ -n "${run_id}" ] || continue
+            deployed="$(gh api \
+              -H 'X-GitHub-Api-Version: 2022-11-28' \
+              "/repos/${GITHUB_REPOSITORY}/actions/runs/${run_id}/jobs" \
+              --jq '[.jobs[] | select((.name | split(" / ") | last) == "deploy") | .conclusion] | first // empty')"
+            if [ "${deployed}" = "success" ]; then
+              base_sha="${run_sha}"
+              break
+            fi
+          done < <(gh api \
+            -H 'X-GitHub-Api-Version: 2022-11-28' \
+            "/repos/${GITHUB_REPOSITORY}/actions/workflows/${workflow_file}/runs?status=success&per_page=10" \
+            --jq '.workflow_runs[] | "\(.id) \(.head_sha)"')
+
+          if [ -n "${base_sha}" ] && git merge-base --is-ancestor "${base_sha}" "${GITHUB_SHA}"; then
+            echo "sha=${base_sha}" >> "$GITHUB_OUTPUT"
+          else
+            echo "force_all=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: dorny/paths-filter@v3
+        if: steps.base.outputs.force_all != 'true'
+        id: filter
+        with:
+          base: ${{ steps.base.outputs.sha }}
+          ref: ${{ github.sha }}
+          filters: |
+            infrastructure:
+              - 'dari-backend/terraform/**'
+              - '.github/workflows/bootstrap.yml'
+              - '.github/workflows/deploy-dev.yml'
+              - '.github/workflows/deploy-prod.yml'
+              - '.github/workflows/deploy-reusable.yml'
+            db:
+              - 'dari-backend/libs/db/alembic/**'
+              - 'dari-backend/Dockerfile.db-migrate'
+            public_evals:
+              - 'dari-backend/libs/application/src/agent_host/application/public_benchmark_evals/**'
+              - 'dari-backend/Dockerfile.db-migrate'
+              - 'dari-backend/scripts/sync_public_benchmark_evals.py'
+              - 'dari-backend/pyproject.toml'
+              - 'dari-backend/uv.lock'
+            routing:
+              - 'dari-router/**'
+              - 'dari-routing-backend/**'
+            web:
+              - 'dari-frontend/**'
+              - 'dari-landing-page/**'
+              - 'dari-business-landing-page/**'
+              - 'cache-graphing/**'
+              - 'dari-backend/terraform/**'
+
+  validate-migrations:
+    name: validate-migrations
+    needs: detect-deploy-changes
+    if: needs.detect-deploy-changes.outputs.db == 'true'
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: agent_host
+          POSTGRES_USER: agent_host_app
+          POSTGRES_PASSWORD: agent_host_dev
+        ports:
+          - 54329:5432
+        options: >-
+          --health-cmd "pg_isready -U agent_host_app -d agent_host"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+
+    env:
+      DATABASE_HOST: 127.0.0.1
+      DATABASE_PORT: "54329"
+      DATABASE_NAME: agent_host
+      DATABASE_USER: agent_host_app
+      DATABASE_PASSWORD: agent_host_dev
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      # PR checks run against the PR head. Re-run the migration lifecycle on
+      # the merged/released commit to catch migration-head collisions caused by
+      # another PR merging first, before Terraform or Cloud Run is mutated.
+      - name: Validate merged migration graph and lifecycle
+        working-directory: dari-backend
+        run: |
+          uv sync --group dev --frozen
+          bash scripts/run_db_migration_checks.sh
+
+  run-routing-checks:
+    name: run-routing-checks
+    needs: detect-deploy-changes
+    if: needs.detect-deploy-changes.outputs.routing == 'true'
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Run router core checks
+        working-directory: dari-router
+        run: |
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun test
+          bun run build
+
+      - name: Run routing backend checks
+        working-directory: dari-routing-backend
+        run: |
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun test
+          bun run build
+
   apply-terraform:
     name: apply-terraform
     needs:
-      - run-tests
       - check-backend
-    if: ${{ !inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true' }}
+      - detect-deploy-changes
+      - validate-migrations
+    if: ${{ always() && !cancelled() && needs.check-backend.result == 'success' && needs.detect-deploy-changes.outputs.infrastructure == 'true' && needs.validate-migrations.result != 'failure' && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     environment: ${{ inputs.target_environment }}
 
@@ -361,42 +467,19 @@ jobs:
         # current before infrastructure updates.
         run: terraform apply -auto-approve
 
-  detect-migration-changes:
-    name: detect-migration-changes
-    if: ${{ !inputs.always_run_migrations }}
-    runs-on: blacksmith-4vcpu-ubuntu-2404
-    outputs:
-      db_changed: ${{ steps.filter.outputs.db }}
-      public_evals_changed: ${{ steps.filter.outputs.public_evals }}
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - uses: dorny/paths-filter@v3
-        id: filter
-        with:
-          filters: |
-            db:
-              - 'dari-backend/libs/db/**'
-              - 'dari-backend/Dockerfile.db-migrate'
-              - 'dari-backend/pyproject.toml'
-              - 'dari-backend/uv.lock'
-            public_evals:
-              - 'dari-backend/libs/application/src/agent_host/application/public_benchmark_evals/**'
-              - 'dari-backend/Dockerfile.db-migrate'
-              - 'dari-backend/scripts/sync_public_benchmark_evals.py'
-              - 'dari-backend/pyproject.toml'
-              - 'dari-backend/uv.lock'
-
   deploy:
     name: deploy
     needs:
-      - run-tests
       - check-backend
+      - detect-deploy-changes
+      - validate-migrations
+      - run-routing-checks
       - apply-terraform
       - apply-db-migrations
-    if: ${{ always() && !cancelled() && needs.check-backend.result == 'success' && needs.apply-terraform.result == 'success' && needs.apply-db-migrations.result != 'failure' && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
+    # Change detection must succeed: its outputs are what decide whether
+    # migrations and Terraform run, so shipping runtime images without it
+    # could put a new revision on an un-migrated schema.
+    if: ${{ always() && !cancelled() && needs.check-backend.result == 'success' && needs.detect-deploy-changes.result == 'success' && needs.validate-migrations.result != 'failure' && needs.run-routing-checks.result != 'failure' && needs.apply-terraform.result != 'failure' && needs.apply-db-migrations.result != 'failure' && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     environment: ${{ inputs.target_environment }}
     outputs:
@@ -467,43 +550,44 @@ jobs:
             --push \
             .
 
-      - name: Ensure API service exists
+      - name: Deploy runtime images
         run: |
+          set -euo pipefail
           gcloud run services describe "${CLOUD_RUN_SERVICE_NAME}" \
             --region "${GCP_REGION}" \
             --project "${GCP_PROJECT_ID}" \
             >/dev/null
-
-      - name: Deploy API image
-        run: |
-          gcloud run deploy "${CLOUD_RUN_SERVICE_NAME}" \
-            --image "${{ steps.api-image.outputs.api_image }}" \
-            --region "${GCP_REGION}" \
-            --project "${GCP_PROJECT_ID}" \
-            --quiet
-
-      - name: Ensure routing service exists
-        run: |
           gcloud run services describe "${CLOUD_RUN_ROUTING_SERVICE_NAME}" \
             --region "${GCP_REGION}" \
             --project "${GCP_PROJECT_ID}" \
             >/dev/null
 
-      - name: Deploy routing image
-        run: |
+          gcloud run deploy "${CLOUD_RUN_SERVICE_NAME}" \
+            --image "${{ steps.api-image.outputs.api_image }}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --quiet &
+          api_pid=$!
           gcloud run deploy "${CLOUD_RUN_ROUTING_SERVICE_NAME}" \
             --image "${{ steps.routing-image.outputs.routing_image }}" \
             --region "${GCP_REGION}" \
             --project "${GCP_PROJECT_ID}" \
-            --quiet
+            --quiet &
+          routing_pid=$!
+
+          status=0
+          wait "${api_pid}" || status=$?
+          wait "${routing_pid}" || status=$?
+          exit "${status}"
 
   apply-db-migrations:
     name: apply-db-migrations
     needs:
       - check-backend
+      - detect-deploy-changes
+      - validate-migrations
       - apply-terraform
-      - detect-migration-changes
-    if: ${{ always() && !cancelled() && needs.check-backend.result == 'success' && needs.apply-terraform.result == 'success' && (inputs.always_run_migrations || needs.detect-migration-changes.outputs.db_changed == 'true') && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
+    if: ${{ always() && !cancelled() && needs.check-backend.result == 'success' && needs.validate-migrations.result == 'success' && needs.apply-terraform.result != 'failure' && needs.detect-deploy-changes.outputs.db == 'true' && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     environment: ${{ inputs.target_environment }}
     outputs:
@@ -561,9 +645,12 @@ jobs:
     needs:
       - check-backend
       - apply-terraform
-      - detect-migration-changes
+      - detect-deploy-changes
       - apply-db-migrations
-    if: ${{ always() && !cancelled() && needs.check-backend.result == 'success' && needs.apply-terraform.result == 'success' && needs.apply-db-migrations.result != 'failure' && (inputs.always_run_migrations || needs.detect-migration-changes.outputs.db_changed == 'true' || needs.detect-migration-changes.outputs.public_evals_changed == 'true') && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
+    # When schema changed, the sync job must not run on an un-migrated database:
+    # require the migration to have actually applied rather than merely not
+    # failed, since a failed validation skips `apply-db-migrations`.
+    if: ${{ always() && !cancelled() && needs.check-backend.result == 'success' && needs.apply-terraform.result != 'failure' && (needs.detect-deploy-changes.outputs.db != 'true' || needs.apply-db-migrations.result == 'success') && (needs.detect-deploy-changes.outputs.db == 'true' || needs.detect-deploy-changes.outputs.public_evals == 'true') && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     environment: ${{ inputs.target_environment }}
 
@@ -628,9 +715,10 @@ jobs:
     name: deploy-web
     needs:
       - check-backend
+      - detect-deploy-changes
       - apply-terraform
       - deploy
-    if: ${{ always() && !cancelled() && needs.check-backend.result == 'success' && needs.apply-terraform.result == 'success' && needs.deploy.result == 'success' && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
+    if: ${{ always() && !cancelled() && needs.check-backend.result == 'success' && needs.detect-deploy-changes.outputs.web == 'true' && needs.apply-terraform.result != 'failure' && needs.deploy.result == 'success' && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     environment: ${{ inputs.target_environment }}
 
@@ -837,7 +925,7 @@ jobs:
       - deploy
       - deploy-web
       - apply-db-migrations
-    if: ${{ always() && !cancelled() && needs.deploy.result == 'success' && needs.deploy-web.result == 'success' && needs.apply-db-migrations.result != 'failure' && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
+    if: ${{ always() && !cancelled() && needs.deploy.result == 'success' && needs.deploy-web.result != 'failure' && needs.apply-db-migrations.result != 'failure' && (!inputs.skip_if_backend_missing || needs.check-backend.outputs.backend_exists == 'true') }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     environment: ${{ inputs.target_environment }}
 

@@ -330,6 +330,10 @@ test("Chat Completions session affinity separates divergent transcript prefixes"
     /^hconv_[0-9a-f]{58}$/,
   );
   expect(firstBody.dari_routing.conversation_id).not.toContain(PI_SESSION_ID);
+  const [firstIngest, secondIngest] = testState.ingestPayloads.slice(-2);
+  expect(firstIngest?.conversation_id).not.toBe(secondIngest?.conversation_id);
+  expect(firstIngest?.agent_session_id).toBe(secondIngest?.agent_session_id);
+  expect(firstIngest?.agent_session_id).toMatch(/^hconv_[0-9a-f]{58}$/);
 });
 
 test("Chat Completions prompt_cache_key separates divergent transcript prefixes", async () => {

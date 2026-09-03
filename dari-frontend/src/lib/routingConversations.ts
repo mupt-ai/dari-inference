@@ -3,6 +3,7 @@ import type { RoutingActivityQueryFilters } from "@/lib/routingActivity";
 import type { RoutingActivitySourceProtocol } from "@/lib/routingActivitySources";
 import type { ReasoningEffort } from "@/lib/reasoning";
 import type { RoutingSkillEvidenceSource } from "@/lib/routingToolSkills";
+import type { RoutingToolExchange } from "@/lib/routingToolExchanges";
 import { routingConversationParams } from "./routingConversationParams";
 import type { RoutingConversationSort } from "./routingConversationParams";
 
@@ -14,6 +15,8 @@ export type {
 export type RoutingConversationSummary = {
   conversation_ref: string;
   conversation_id: string | null;
+  agent_session_id: string | null;
+  context_runs: number;
   source_protocol: RoutingActivitySourceProtocol;
   title: string | null;
   router_id: string | null;
@@ -61,6 +64,7 @@ export type RoutingConversationSkillEvent = {
 
 export type RoutingConversationStep = {
   id: string;
+  conversation_id: string | null;
   source_protocol: RoutingActivitySourceProtocol;
   request_kind: string | null;
   status: "completed" | "provider_error" | "selector_error" | "aborted";
@@ -101,9 +105,20 @@ export type RoutingClientRequestFormat =
   | "chat_projection_v1"
   | "interaction_request_v1";
 
+export type RoutingContextRunSummary = {
+  context_run_ref: string;
+  conversation_id: string | null;
+  first_at: string;
+  last_at: string;
+  model_steps: number;
+};
+
 export type RoutingConversationDetail = {
   conversation: RoutingConversationSummary;
+  context_runs: RoutingContextRunSummary[];
   steps: RoutingConversationStep[];
+  tool_exchanges: RoutingToolExchange[];
+  tool_exchanges_truncated: boolean;
   limit: number;
   offset: number;
   has_more: boolean;
@@ -132,6 +147,8 @@ export function getRoutingConversations(
 
 export const CONVERSATION_DETAIL_DEFAULT_LIMIT = 25;
 export const CONVERSATION_DETAIL_MAX_LIMIT = 100;
+export const CONVERSATION_DETAIL_FETCH_LIMIT = CONVERSATION_DETAIL_MAX_LIMIT;
+export const CONVERSATION_TIMELINE_DEFAULT_LIMIT = 25;
 
 export function getRoutingConversation(
   organizationId: string,

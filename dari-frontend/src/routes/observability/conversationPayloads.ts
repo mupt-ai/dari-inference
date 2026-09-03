@@ -18,28 +18,42 @@ export type ConversationOutput = {
   toolCalls: ConversationToolCall[];
 };
 
-export function latestConversationInput(
+export function latestConversationInputs(
   payload: unknown,
   format: RoutingClientRequestFormat,
-): ConversationInput | null {
+): ConversationInput[] | null {
   if (format === "interaction_request_v1") {
-    return latestInteractionInput(payload);
+    return latestInteractionInputs(payload);
   }
-  return latestChatProjectionInput(payload);
+  return latestChatProjectionInputs(payload);
 }
 
-function latestChatProjectionInput(payload: unknown): ConversationInput | null {
+function latestChatProjectionInputs(payload: unknown): ConversationInput[] | null {
   const body = objectValue(payload);
   const messages = Array.isArray(body?.messages) ? body.messages : [];
-  const message =
-    [...messages]
-      .reverse()
-      .map(objectValue)
-      .find((candidate) => {
-        const role = stringValue(candidate?.role);
-        return role === "user" || role === "tool";
-      }) ?? objectValue(messages.at(-1));
+  const parsed = messages.map(objectValue);
+  const latestIndex = findLastIndex(parsed, (candidate) => {
+    const role = stringValue(candidate?.role);
+    return role === "user" || role === "tool";
+  });
+  const fallbackIndex = parsed.length - 1;
+  const selectedIndex = latestIndex >= 0 ? latestIndex : fallbackIndex;
+  const message = parsed[selectedIndex];
   if (!message) return null;
+
+  if (message.role === "tool") {
+    const results: ConversationInput[] = [];
+    for (let index = selectedIndex; index >= 0; index -= 1) {
+      const candidate = parsed[index];
+      if (!candidate || candidate.role !== "tool") break;
+      results.unshift(chatProjectionInput(candidate));
+    }
+    return results;
+  }
+  return [chatProjectionInput(message)];
+}
+
+function chatProjectionInput(message: Record<string, unknown>): ConversationInput {
   return {
     role: stringValue(message.role) ?? "input",
     text: contentText(message.content),
@@ -47,42 +61,62 @@ function latestChatProjectionInput(payload: unknown): ConversationInput | null {
   };
 }
 
-function latestInteractionInput(payload: unknown): ConversationInput | null {
+function latestInteractionInputs(payload: unknown): ConversationInput[] | null {
   const body = objectValue(payload);
   const items = Array.isArray(body?.items) ? body.items : [];
-  const candidates = [...items]
-    .reverse()
-    .map(objectValue)
-    .filter((item): item is Record<string, unknown> => item !== null);
-  const candidate =
-    candidates.find((item) => {
-      if (item.type === "tool_result") return true;
-      return item.type === "message" && item.role === "user";
-    }) ??
-    candidates.find(
-      (item) => item.type === "message" && item.role !== "assistant",
+  const candidates = items.map(objectValue);
+  let candidateIndex = findLastIndex(candidates, (item) => {
+    if (!item) return false;
+    if (item.type === "tool_result") return true;
+    return item.type === "message" && item.role === "user";
+  });
+  if (candidateIndex < 0) {
+    candidateIndex = findLastIndex(
+      candidates,
+      (item) =>
+        item !== null &&
+        item.type === "message" &&
+        item.role !== "assistant",
     );
+  }
+  const candidate = candidates[candidateIndex];
   if (!candidate) {
     const instructions = stringValue(body?.instructions);
     return instructions
-      ? { role: "instructions", text: instructions, toolCallId: null }
+      ? [{ role: "instructions", text: instructions, toolCallId: null }]
       : null;
   }
   if (candidate.type === "tool_result") {
-    return {
-      role: "tool",
-      text: contentText(candidate.output),
-      toolCallId: stringValue(candidate.callId),
-    };
+    const results: ConversationInput[] = [];
+    for (let index = candidateIndex; index >= 0; index -= 1) {
+      const item = candidates[index];
+      if (!item || item.type !== "tool_result") break;
+      results.unshift({
+        role: "tool",
+        text: contentText(item.output),
+        toolCallId: stringValue(item.callId),
+      });
+    }
+    return results;
   }
   if (candidate.type === "message") {
-    return {
+    return [{
       role: stringValue(candidate.role) ?? "input",
       text: contentText(candidate.content),
       toolCallId: null,
-    };
+    }];
   }
   return null;
+}
+
+function findLastIndex<T>(
+  values: T[],
+  predicate: (value: T) => boolean,
+): number {
+  for (let index = values.length - 1; index >= 0; index -= 1) {
+    if (predicate(values[index]!)) return index;
+  }
+  return -1;
 }
 
 export function conversationOutput(

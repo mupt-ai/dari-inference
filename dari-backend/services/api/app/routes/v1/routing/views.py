@@ -27,6 +27,8 @@ from agent_host.contracts import (
     CreateRouterPayload,
     RouterModelCatalogResponseBody,
     RouterModelResponseBody,
+    RouterModelSuggestionResponseBody,
+    RouterModelSuggestionsResponseBody,
     RouterRequestResponseBody,
     RouterRequestsResponseBody,
     RouterResponseBody,
@@ -132,18 +134,54 @@ async def list_router_model_catalog(
     session: AsyncSession = Depends(get_db_session),
     org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: ModelRouterService = Depends(get_model_router_service),
+    include_deprecated: bool = Query(False, description="Include deprecated models."),
 ) -> RouterModelCatalogResponseBody:
     try:
         groups = await service.list_model_catalog(
             session,
             org.organization_id,
             user_id=org.user_id,
+            include_deprecated=include_deprecated,
         )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     return RouterModelCatalogResponseBody.from_groups(groups)
+
+
+@router.get(
+    "/model-suggestions", response_model=RouterModelSuggestionsResponseBody
+)
+async def list_router_model_suggestions(
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    service: ModelRouterService = Depends(get_model_router_service),
+) -> RouterModelSuggestionsResponseBody:
+    try:
+        suggestions = await service.list_model_suggestions(
+            session,
+            org.organization_id,
+            user_id=org.user_id,
+        )
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return RouterModelSuggestionsResponseBody(
+        suggestions=[
+            RouterModelSuggestionResponseBody(
+                id=suggestion.id,
+                label=suggestion.label,
+                description=suggestion.description,
+                models={
+                    model_id: list(levels)
+                    for model_id, levels in suggestion.models.items()
+                },
+            )
+            for suggestion in suggestions.suggestions
+        ]
+    )
 
 
 @router.get("/templates", response_model=RouterTemplatesResponseBody)

@@ -189,6 +189,58 @@ test("maps developer prompts and data image content without dropping them", () =
   ]);
 });
 
+test("keeps mid-conversation system notes positional instead of mutating the system prompt", () => {
+  const context = buildTestContext({
+    model: "dari/routing",
+    messages: [
+      { role: "system", content: "System prompt." },
+      { role: "user", content: "look" },
+      { role: "assistant", content: "done" },
+      { role: "system", content: "<total_tokens>1000 tokens left</total_tokens>" },
+      { role: "user", content: "again" },
+    ],
+  });
+
+  expect(context.systemPrompt).toBe("System prompt.");
+  expect(context.messages).toMatchObject([
+    { role: "user", content: "look" },
+    { role: "assistant", content: [{ type: "text", text: "done" }] },
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "<total_tokens>1000 tokens left</total_tokens>" },
+        { type: "text", text: "again" },
+      ],
+    },
+  ]);
+});
+
+test("appends a mid-conversation system note to a tool result", () => {
+  const context = buildTestContext({
+    model: "dari/routing",
+    messages: [
+      { role: "user", content: "look" },
+      {
+        role: "assistant",
+        content: null,
+        tool_calls: [{ id: "call_1", type: "function", function: { name: "lookup", arguments: "{}" } }],
+      },
+      { role: "tool", tool_call_id: "call_1", content: "result" },
+      { role: "system", content: "<total_tokens>1000 tokens left</total_tokens>" },
+    ],
+  });
+
+  const messages = context.messages as Array<Record<string, unknown>>;
+  expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "toolResult"]);
+  expect(messages.at(-1)).toMatchObject({
+    role: "toolResult",
+    content: [
+      { type: "text", text: "result" },
+      { type: "text", text: "<total_tokens>1000 tokens left</total_tokens>" },
+    ],
+  });
+});
+
 test("restores canonical image detail after Pi lowers OpenAI image payloads", () => {
   const imageUrl = "data:image/png;base64,aGVsbG8=";
   const options = buildModelOptions("openai/gpt-4.1-mini", {

@@ -200,6 +200,72 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
     }
 
 
+def test_org_router_model_catalog_hides_deprecated_by_default() -> None:
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.deprecated",
+            subject="sup_routing_deprecated",
+            email="routing-deprecated@example.test",
+        )
+        catalog = client.get(
+            f"/v1/organizations/{organization_id}/routers/model-catalog",
+            headers=_auth_headers(token),
+        )
+        catalog_with_deprecated = client.get(
+            f"/v1/organizations/{organization_id}/routers/model-catalog"
+            "?include_deprecated=true",
+            headers=_auth_headers(token),
+        )
+
+    model_ids = {
+        model["id"]
+        for group in catalog.json()["groups"]
+        for model in group["models"]
+    }
+    assert "anthropic/claude-fable-5" not in model_ids
+    assert "anthropic/claude-haiku-4-5" not in model_ids
+    assert "zai-org/GLM-5.2" not in model_ids
+    assert "anthropic/claude-fable-5-1" in model_ids
+
+    model_ids_with_deprecated = {
+        model["id"]
+        for group in catalog_with_deprecated.json()["groups"]
+        for model in group["models"]
+    }
+    assert "anthropic/claude-fable-5" in model_ids_with_deprecated
+    assert "anthropic/claude-haiku-4-5" in model_ids_with_deprecated
+    assert "zai-org/GLM-5.2" in model_ids_with_deprecated
+
+
+def test_org_router_model_suggestions_are_shared_and_hide_deprecated() -> None:
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.suggestions",
+            subject="sup_routing_suggestions",
+            email="routing-suggestions@example.test",
+        )
+        suggestions = client.get(
+            f"/v1/organizations/{organization_id}/routers/model-suggestions",
+            headers=_auth_headers(token),
+        )
+
+    assert suggestions.status_code == 200
+    by_id = {
+        item["id"]: item for item in suggestions.json()["suggestions"]
+    }
+    assert set(by_id) == {"general", "codex", "claude-code"}
+    assert list(by_id["claude-code"]["models"]) == [
+        "anthropic/claude-fable-5-1",
+        "anthropic/claude-opus-5",
+        "zai-org/GLM-5.3-Flash",
+    ]
+    assert by_id["claude-code"]["models"]["anthropic/claude-fable-5-1"] == ["high"]
+    for item in by_id.values():
+        assert "anthropic/claude-fable-5" not in item["models"]
+
+
 def test_org_custom_router_model_catalog_is_scoped() -> None:
     with build_test_client() as client:
         token, organization_id = _bootstrap_org(

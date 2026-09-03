@@ -1,10 +1,7 @@
 import { expect, test } from "bun:test";
 
-import type { RouterModelGroup } from "../src/lib/auth";
-import {
-  applyModelSuggestion,
-  ROUTER_MODEL_SUGGESTIONS,
-} from "../src/lib/routerModelSuggestions";
+import type { RouterModelGroup, RouterModelSuggestion } from "../src/lib/auth";
+import { applyModelSuggestion } from "../src/lib/routerModelSuggestions";
 
 const groups: RouterModelGroup[] = [
   {
@@ -31,19 +28,32 @@ const groups: RouterModelGroup[] = [
   },
 ];
 
-test("suggestions order General, Codex, and Claude Code", () => {
-  expect(ROUTER_MODEL_SUGGESTIONS.map((item) => item.label)).toEqual([
-    "General",
-    "Codex",
-    "Claude Code",
-  ]);
-});
+const suggestions: RouterModelSuggestion[] = [
+  {
+    id: "claude-code",
+    label: "Claude Code",
+    description: "Claude Fable 5.1, Opus 5, and GLM 5.3 Flash.",
+    models: {
+      "anthropic/claude-fable-5-1": ["high"],
+      "anthropic/claude-opus-5": ["high"],
+      "zai-org/GLM-5.3-Flash": ["high"],
+    },
+  },
+  {
+    id: "codex",
+    label: "Codex",
+    description: "GPT-5.6 Sol, Terra, and Luna.",
+    models: {
+      "openai/gpt-5.6-sol": ["medium", "xhigh"],
+      "openai/gpt-5.6-terra": ["medium"],
+      "openai/gpt-5.6-luna": ["medium"],
+    },
+  },
+];
 
 test("applying a suggestion selects only available non-deprecated models", () => {
   const result = applyModelSuggestion(
-    ROUTER_MODEL_SUGGESTIONS.find(
-      (suggestion) => suggestion.id === "claude-code",
-    )!,
+    suggestions.find((suggestion) => suggestion.id === "claude-code")!,
     groups,
   );
 
@@ -60,9 +70,7 @@ test("applying a suggestion selects only available non-deprecated models", () =>
 });
 
 test("applying a suggestion selects only models present in the catalog", () => {
-  const suggestion = ROUTER_MODEL_SUGGESTIONS.find(
-    (item) => item.id === "codex",
-  )!;
+  const suggestion = suggestions.find((item) => item.id === "codex")!;
   const result = applyModelSuggestion(suggestion, groups);
 
   expect(Object.keys(result.modelThinkingLevels)).toEqual([

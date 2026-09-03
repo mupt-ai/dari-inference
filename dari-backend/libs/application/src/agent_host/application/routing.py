@@ -64,6 +64,7 @@ from .routing_model_catalog import (
     RouterModelCatalogGroup,
     RouterModelCost,
     RouterModelExecutionConfig,
+    catalog_document,
     delete_custom_router_model,
     list_router_model_catalog,
     normalize_router_model_thinking_level,
@@ -71,11 +72,13 @@ from .routing_model_catalog import (
     normalize_model_provider_bindings,
     provider_for_model,
     provider_label,
+    router_model_suggestions_document,
     router_model_thinking_level_alias_rank,
     router_model_execution_configs,
     router_model_ids,
     upsert_custom_router_model,
 )
+from .routing_model_catalog.schemas import RouterModelSuggestionsFile
 from .routing_request_blobs import routing_request_blob_format
 import agent_host.application.routing_credentials as routing_credentials
 
@@ -485,11 +488,60 @@ class ModelRouterService:
         organization_id: str,
         *,
         user_id: str,
+        include_deprecated: bool = False,
     ) -> tuple[RouterModelCatalogGroup, ...]:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
         )
-        return await list_router_model_catalog(session, organization_id=organization_id)
+        groups = await list_router_model_catalog(
+            session, organization_id=organization_id
+        )
+        if include_deprecated:
+            return groups
+        # Deprecated models stay out of the shared catalog list by default so
+        # every client (frontend, CLI onboarding) picks from the same set.
+        return tuple(
+            RouterModelCatalogGroup(
+                provider=group.provider,
+                provider_label=group.provider_label,
+                models=tuple(
+                    model for model in group.models if not model.deprecated
+                ),
+                supports_managed_key=group.supports_managed_key,
+                custom=group.custom,
+            )
+            for group in groups
+            if any(not model.deprecated for model in group.models)
+        )
+
+    async def list_model_suggestions(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        user_id: str,
+    ) -> RouterModelSuggestionsFile:
+        await _require_admin_membership(
+            session, organization_id=organization_id, user_id=user_id
+        )
+        suggestions = router_model_suggestions_document().suggestions
+        catalog_models = {
+            model.id: model for model in catalog_document().models
+        }
+        for suggestion in suggestions:
+            for model_id in suggestion.models:
+                model = catalog_models.get(model_id)
+                if model is None:
+                    raise RuntimeError(
+                        f"Router model suggestion {suggestion.id!r} references "
+                        f"unknown router model {model_id!r}."
+                    )
+                if model.deprecated:
+                    raise RuntimeError(
+                        f"Router model suggestion {suggestion.id!r} references "
+                        f"deprecated router model {model_id!r}."
+                    )
+        return router_model_suggestions_document()
 
     async def upsert_custom_model(
         self,

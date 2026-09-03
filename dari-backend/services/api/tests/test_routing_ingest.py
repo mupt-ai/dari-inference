@@ -105,6 +105,7 @@ def _ingest_payload(
         "zdr": zdr,
         "status": "completed",
         "conversation_id": "c-123",
+        "agent_session_id": "session-123",
         "prefix_match_depth": 2,
         "prefix_warm_tokens": 2000,
         "message_count": 3,

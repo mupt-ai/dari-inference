@@ -19,8 +19,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  tests:
-    name: tests
+  backend-tests:
+    name: backend-tests
     runs-on: blacksmith-4vcpu-ubuntu-2404
 
     services:
@@ -59,6 +59,39 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash dari-backend/scripts/run_predeploy_checks.sh
+
+  production-images:
+    name: production-images
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Build and boot production images
+        run: bash dari-backend/scripts/smoke_production_images.sh
+
+  # Keep one stable required check while running the expensive backend suite
+  # and production-image startup coverage in parallel.
+  tests:
+    name: tests
+    if: always()
+    needs:
+      - backend-tests
+      - production-images
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+
+    steps:
+      - name: Require backend and production-image checks
+        env:
+          BACKEND_RESULT: ${{ needs.backend-tests.result }}
+          PRODUCTION_IMAGES_RESULT: ${{ needs.production-images.result }}
+        run: |
+          if [ "${BACKEND_RESULT}" != "success" ] || [ "${PRODUCTION_IMAGES_RESULT}" != "success" ]; then
+            echo "backend-tests=${BACKEND_RESULT}" >&2
+            echo "production-images=${PRODUCTION_IMAGES_RESULT}" >&2
+            exit 1
+          fi
 
   dari-cli:
     name: dari-cli
@@ -451,7 +484,9 @@ jobs:
       - name: Terraform plan
         if: steps.backend.outputs.exists == 'true'
         working-directory: ${{ env.TF_WORKING_DIR }}
-        run: terraform plan -refresh=false -no-color -out=tfplan
+        # This plan neither refreshes nor mutates state. Avoid failing PR CI
+        # when a deploy temporarily holds the remote state lock.
+        run: terraform plan -refresh=false -lock=false -no-color -out=tfplan
 
       - name: Render plan output
         if: steps.backend.outputs.exists == 'true'

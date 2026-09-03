@@ -565,9 +565,65 @@ function fingerprintChain(
 function conversationFingerprintSteps(
   steps: ReadonlyArray<InteractionFingerprintStep>,
 ): InteractionFingerprintStep[] {
-  return steps.filter(
-    (step) => step.actor !== "system" && step.actor !== "developer",
-  );
+  const positional: InteractionFingerprintStep[] = [];
+  let sawConversationStep = false;
+  for (const step of steps) {
+    if (step.actor !== "system" && step.actor !== "developer") {
+      sawConversationStep = true;
+      const previous = positional.at(-1);
+      if (step.actor === "user" && previous?.actor === "user") {
+        previous.content = appendPositionalFingerprintContent(previous.content, step.content);
+        previous.itemIndex = step.itemIndex;
+      } else {
+        positional.push({ ...step });
+      }
+      continue;
+    }
+    if (!sawConversationStep) continue;
+
+    const text = fingerprintReadableText(step.content);
+    if (!text) continue;
+    const previous = positional.at(-1);
+    if (previous?.actor === "user" || previous?.actor === "tool") {
+      previous.content = appendPositionalFingerprintText(previous.content, text);
+      previous.itemIndex = step.itemIndex;
+      continue;
+    }
+    positional.push({
+      actor: "user",
+      content: [{ type: "text", text }],
+      calls: [],
+      resultCallId: null,
+      itemIndex: step.itemIndex,
+    });
+  }
+  return positional;
+}
+
+function fingerprintReadableText(content: InteractionFingerprintStep["content"]): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.map((part) => part.type === "text" ? part.text : "(image omitted)").join("\n");
+}
+
+function appendPositionalFingerprintText(
+  content: InteractionFingerprintStep["content"],
+  text: string,
+): InteractionFingerprintStep["content"] {
+  return appendPositionalFingerprintContent(content, [{ type: "text", text }]);
+}
+
+function appendPositionalFingerprintContent(
+  content: InteractionFingerprintStep["content"],
+  appended: InteractionFingerprintStep["content"],
+): InteractionFingerprintStep["content"] {
+  const contentParts = typeof content === "string"
+    ? [{ type: "text" as const, text: content }]
+    : content ?? [];
+  const appendedParts = typeof appended === "string"
+    ? [{ type: "text" as const, text: appended }]
+    : appended ?? [];
+  return [...contentParts, ...appendedParts];
 }
 
 function extendFingerprintHash(

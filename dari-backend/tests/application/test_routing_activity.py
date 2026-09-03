@@ -560,6 +560,68 @@ async def test_people_keys_conversation_count_uses_request_row_fallback(
 
 
 @pytest.mark.asyncio
+async def test_people_counts_compacted_context_runs_as_one_agent_session(
+    activity_env: ActivityEnv,
+) -> None:
+    start = datetime(2026, 7, 14, tzinfo=UTC)
+    activity_env.session.add_all(
+        [
+            make_request(
+                activity_env,
+                suffix="before-compaction",
+                received_at=start,
+                api_key_id=activity_env.assigned_key_id,
+                attributed_user_id=activity_env.user_id,
+                conversation_id="context-run-before",
+                agent_session_id="agent-session-stable",
+            ),
+            make_request(
+                activity_env,
+                suffix="after-compaction",
+                received_at=start + timedelta(seconds=1),
+                api_key_id=activity_env.assigned_key_id,
+                attributed_user_id=activity_env.user_id,
+                conversation_id="context-run-after",
+                agent_session_id="agent-session-stable",
+            ),
+        ]
+    )
+    await activity_env.session.commit()
+
+    activity = await activity_env.service.people_keys(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityModelsFilters(
+            start=start - timedelta(minutes=1),
+            end=start + timedelta(minutes=1),
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
+        ),
+    )
+    person = next(
+        identity
+        for identity in activity.identities
+        if identity.user_id == activity_env.user_id
+    )
+    assert person.conversations == 1
+
+    charts = await activity_env.service.people_series(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityFilters(
+            start=start,
+            end=start + timedelta(minutes=1),
+            bucket_seconds=60,
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
+        ),
+        comparison_user_ids=(activity_env.user_id,),
+    )
+    assert len(charts.people_series) == 1
+    assert charts.people_series[0].conversations == 1
+
+
+@pytest.mark.asyncio
 async def test_people_keys_pages_searches_and_sorts_more_than_twenty_identities(
     activity_env: ActivityEnv,
 ) -> None:

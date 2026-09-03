@@ -13,7 +13,12 @@ from agent_host.contracts import (
 
 from .execution import validate_platform_execution_metadata
 from .providers import normalize_provider_name, validate_provider_name
-from .schemas import CatalogFile, InitialRouterConfigFile, ProviderModelMappingsFile
+from .schemas import (
+    CatalogFile,
+    InitialRouterConfigFile,
+    ProviderModelMappingsFile,
+    RouterModelSuggestionsFile,
+)
 from .types import InitialRouterConfiguration, RouterModelCatalogEntry, RouterModelCost
 from .validation import normalize_catalog_entries
 
@@ -30,6 +35,7 @@ _CONFIG_DIRECTORY = _find_config_directory()
 ROUTER_MODEL_CATALOG_PATH = _CONFIG_DIRECTORY / "router-model-catalog.json"
 ROUTER_PROVIDER_MODEL_MAPPINGS_PATH = _CONFIG_DIRECTORY / "provider-model-mappings.json"
 INITIAL_ROUTER_PATH = _CONFIG_DIRECTORY / "initial-router.json"
+ROUTER_MODEL_SUGGESTIONS_PATH = _CONFIG_DIRECTORY / "router-model-suggestions.json"
 
 
 @lru_cache(maxsize=1)
@@ -66,6 +72,18 @@ def initial_router_config() -> InitialRouterConfigFile:
     except Exception as exc:
         raise RuntimeError(
             f"Invalid initial router configuration at {INITIAL_ROUTER_PATH}: {exc}"
+        ) from exc
+
+
+@lru_cache(maxsize=1)
+def router_model_suggestions_document() -> RouterModelSuggestionsFile:
+    try:
+        return RouterModelSuggestionsFile.model_validate_json(
+            ROUTER_MODEL_SUGGESTIONS_PATH.read_text(encoding="utf-8")
+        )
+    except Exception as exc:
+        raise RuntimeError(
+            f"Invalid router model suggestions at {ROUTER_MODEL_SUGGESTIONS_PATH}: {exc}"
         ) from exc
 
 

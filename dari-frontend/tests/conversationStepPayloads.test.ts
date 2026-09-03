@@ -45,7 +45,7 @@ test("keeps the request visible when the retained response cannot be loaded", as
   });
 
   expect(payloads.request.error).toBeNull();
-  expect(payloads.request.value?.text).toBe("The request still loaded.");
+  expect(payloads.request.value?.[0]?.text).toBe("The request still loaded.");
   expect(payloads.response.value).toBeNull();
   expect(payloads.response.error).toBe("Response object is unavailable");
 });
@@ -66,11 +66,11 @@ test("ignores trailing system metadata after the latest user input", async () =>
     }),
   });
 
-  expect(payloads.request.value).toEqual({
+  expect(payloads.request.value).toEqual([{
     role: "user",
     text: "Use Bash exactly once.",
     toolCallId: null,
-  });
+  }]);
 });
 
 test("prefers a tool result over trailing system metadata", async () => {
@@ -93,11 +93,11 @@ test("prefers a tool result over trailing system metadata", async () => {
     }),
   });
 
-  expect(payloads.request.value).toEqual({
+  expect(payloads.request.value).toEqual([{
     role: "tool",
     text: "File contents",
     toolCallId: "call_123",
-  });
+  }]);
 });
 
 test("reads typed Responses messages and tool calls without treating reasoning as text", async () => {
@@ -141,11 +141,11 @@ test("reads typed Responses messages and tool calls without treating reasoning a
           },
   });
 
-  expect(payloads.request.value).toEqual({
+  expect(payloads.request.value).toEqual([{
     role: "tool",
     text: "normalized result",
     toolCallId: null,
-  });
+  }]);
   expect(payloads.response.value).toEqual({
     text: "I will inspect the file.\nI cannot expose that secret.",
     toolCalls: [
@@ -226,11 +226,11 @@ test("reads Interaction request image parts without exposing reasoning", async (
     }),
   });
 
-  expect(payloads.request.value).toEqual({
+  expect(payloads.request.value).toEqual([{
     role: "user",
     text: "Inspect this.\n[Image]",
     toolCallId: null,
-  });
+  }]);
 });
 
 test("does not render reasoning or tool calls as retained request input", async () => {
@@ -290,9 +290,70 @@ test("reads Interaction tool results with their correlation IDs", async () => {
     }),
   });
 
-  expect(payloads.request.value).toEqual({
+  expect(payloads.request.value).toEqual([{
     role: "tool",
     text: "contents",
     toolCallId: "call_1",
+  }]);
+});
+
+test("reads every tool result in the latest Chat projection batch", async () => {
+  const payloads = await loadConversationStepPayloads({
+    requestUrl: "/request",
+    responseUrl: null,
+    requestFormat: "chat_projection_v1",
+    responseFormat: "openai_chat",
+    signal: new AbortController().signal,
+    loadPayload: async () => ({
+      messages: [
+        { role: "tool", content: "old result", tool_call_id: "call_old" },
+        { role: "assistant", content: "Starting another batch." },
+        { role: "tool", content: "first result", tool_call_id: "call_1" },
+        { role: "tool", content: "second result", tool_call_id: "call_2" },
+        { role: "system", content: "Runtime metadata" },
+      ],
+    }),
   });
+
+  expect(payloads.request.value).toEqual([
+    { role: "tool", text: "first result", toolCallId: "call_1" },
+    { role: "tool", text: "second result", toolCallId: "call_2" },
+  ]);
+});
+
+test("reads every tool result in the latest Interaction request batch", async () => {
+  const payloads = await loadConversationStepPayloads({
+    requestUrl: "/request",
+    responseUrl: null,
+    requestFormat: "interaction_request_v1",
+    responseFormat: "anthropic_messages",
+    signal: new AbortController().signal,
+    loadPayload: async () => ({
+      sourceProtocol: "anthropic_messages",
+      items: [
+        {
+          type: "tool_result",
+          callId: "call_old",
+          output: [{ type: "text", text: "old result" }],
+        },
+        { type: "message", role: "assistant", content: [] },
+        {
+          type: "tool_result",
+          callId: "call_1",
+          output: [{ type: "text", text: "first result" }],
+        },
+        {
+          type: "tool_result",
+          callId: "call_2",
+          output: [{ type: "text", text: "second result" }],
+        },
+        { type: "reasoning", summary: [], content: [] },
+      ],
+    }),
+  });
+
+  expect(payloads.request.value).toEqual([
+    { role: "tool", text: "first result", toolCallId: "call_1" },
+    { role: "tool", text: "second result", toolCallId: "call_2" },
+  ]);
 });

@@ -50,6 +50,7 @@ export function buildContext(
   const toolCalls = new Map<string, { id: string; name: string }>();
   const timestamp = Date.now();
   let pending: PiAssistant | null = null;
+  let sawConversationItem = false;
 
   const flushAssistant = () => {
     if (!pending) return;
@@ -84,12 +85,25 @@ export function buildContext(
     if (item.type === "message" && (item.role === "system" || item.role === "developer")) {
       flushAssistant();
       const text = readableContent(item.content);
-      if (text) systemParts.push(text);
+      if (!text) continue;
+      if (!sawConversationItem) {
+        // Leading preamble is identical on every request, so folding it into
+        // the system prompt keeps the provider payload prefix stable.
+        systemParts.push(text);
+        continue;
+      }
+      // Mid-conversation system/developer notes arrive between turns (Claude
+      // Code appends a `<total_tokens>` reminder after every tool result).
+      // Folding them into the system prompt mutates the front of the provider
+      // payload, so prefix-matching prompt caches miss and re-write the whole
+      // conversation at cache-write prices. Keep them positional instead.
+      appendPositionalNote(messages, text, timestamp);
       continue;
     }
+    sawConversationItem = true;
     if (item.type === "message" && item.role === "user") {
       flushAssistant();
-      messages.push({ role: "user", content: userContent(item.content, item.contentShape), timestamp });
+      appendUserMessage(messages, userContent(item.content, item.contentShape), timestamp);
       continue;
     }
     if (item.type === "tool_result") {
@@ -258,6 +272,37 @@ function userContent(
 ): string | Array<Record<string, unknown>> {
   if (shape !== "parts") return content.filter((part) => part.type === "text").map((part) => part.text).join("");
   return content.map(contentToPi);
+}
+
+function appendPositionalNote(
+  messages: Array<Record<string, unknown>>,
+  text: string,
+  timestamp: number,
+): void {
+  const previous = messages.at(-1);
+  if (previous?.role === "toolResult") {
+    previous.content = [...contentBlocks(previous.content), { type: "text", text }];
+    return;
+  }
+  appendUserMessage(messages, [{ type: "text", text }], timestamp);
+}
+
+function appendUserMessage(
+  messages: Array<Record<string, unknown>>,
+  content: string | Array<Record<string, unknown>>,
+  timestamp: number,
+): void {
+  const previous = messages.at(-1);
+  if (previous?.role === "user") {
+    previous.content = [...contentBlocks(previous.content), ...contentBlocks(content)];
+    return;
+  }
+  messages.push({ role: "user", content, timestamp });
+}
+
+function contentBlocks(content: unknown): Array<Record<string, unknown>> {
+  if (typeof content === "string") return [{ type: "text", text: content }];
+  return Array.isArray(content) ? content as Array<Record<string, unknown>> : [];
 }
 
 function toolResultContent(

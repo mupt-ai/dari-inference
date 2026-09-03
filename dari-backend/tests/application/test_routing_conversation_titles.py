@@ -17,6 +17,7 @@ async def _record_request(
     *,
     ordinal: int,
     conversation_id: str = "conversation-title-test",
+    agent_session_id: str | None = None,
     source_protocol: str = "openai_chat",
     request_kind: str = "user_message",
     shared: bool = False,
@@ -30,6 +31,7 @@ async def _record_request(
             "api_key_id": None if shared else env.api_key_id,
             "attributed_user_id": None if shared else env.user_id,
             "conversation_id": conversation_id,
+            "agent_session_id": agent_session_id,
             "prefix_entry": None,
             "request_kind": request_kind,
             "received_at": BASE_TIME + timedelta(seconds=ordinal),
@@ -233,6 +235,38 @@ async def test_initial_candidate_does_not_overwrite_an_existing_title(
             log_env.session,
             request_id=second.id,
             trigger="initial_candidate",
+        )
+        is None
+    )
+
+
+async def test_compacted_context_run_reuses_agent_session_title(
+    log_env: LogEnv,
+) -> None:
+    service = RoutingConversationTitleService()
+    first = await _record_request(
+        log_env,
+        ordinal=1,
+        conversation_id="run-before-compaction",
+        agent_session_id="stable-session",
+    )
+    compacted = await _record_request(
+        log_env,
+        ordinal=2,
+        conversation_id="run-after-compaction",
+        agent_session_id="stable-session",
+    )
+    assert await service.record_title(
+        log_env.session,
+        request_id=first.id,
+        title="Stable Session Title",
+    )
+
+    assert (
+        await service.eligible_generation(
+            log_env.session,
+            request_id=compacted.id,
+            trigger="user_turn",
         )
         is None
     )
