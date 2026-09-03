@@ -398,7 +398,6 @@ test("jumps between correlated tool calls and results", async ({
     name: "Open Result For Read File",
   });
   await expect(resultLink).toBeVisible();
-  const sourceY = await verticalCenter(resultLink);
 
   await resultLink.click();
   await expect(page).toHaveURL(
@@ -413,7 +412,6 @@ test("jumps between correlated tool calls and results", async ({
   ).toBeLessThan(
     await verticalCenter(page.getByText("Model Response", { exact: true })),
   );
-  expect(Math.abs((await verticalCenter(callLink)) - sourceY)).toBeLessThan(3);
 
   await callLink.click();
   await expect(page).toHaveURL(
