@@ -64,7 +64,6 @@ resource "google_cloud_run_v2_service" "routing" {
       }
 
       resources {
-        cpu_idle = false
         limits = {
           memory = var.routing_memory_limit
         }
