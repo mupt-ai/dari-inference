@@ -37,7 +37,7 @@ INTELLIGENCE_INDEX_SPEC = ArtificialAnalysisBenchmarkSpec(
 )
 LONG_CONTEXT_REASONING_SPEC = ArtificialAnalysisBenchmarkSpec(
     field="lcr",
-    json_ld_field="AA-LCR",
+    json_ld_field="AA-LCR v1.1",
     multiplier=100,
 )
 SCICODE_SPEC = ArtificialAnalysisBenchmarkSpec(

@@ -1745,7 +1745,7 @@ def test_artificial_analysis_extracts_exact_glm_5_3_flash_scores(
         (CRITPT_SPEC, "CritPt"),
         (HLE_SPEC, "Humanity's Last Exam"),
         (IFBENCH_SPEC, "IFBench"),
-        (LONG_CONTEXT_REASONING_SPEC, "AA-LCR"),
+        (LONG_CONTEXT_REASONING_SPEC, "AA-LCR v1.1"),
         (SCICODE_SPEC, "SciCode"),
         (TAU2_TELECOM_SPEC, "𝜏²-Bench Telecom"),
         (TERMINALBENCH_HARD_SPEC, "Terminal-Bench Hard"),
