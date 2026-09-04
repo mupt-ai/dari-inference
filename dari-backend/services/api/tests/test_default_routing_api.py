@@ -144,12 +144,12 @@ def test_default_router_resolves_and_can_be_switched() -> None:
         last_used_at = asyncio.run(load_last_used_at())
 
     expected_models = [
-        "openai/gpt-5.6-sol",
+        "openai/gpt-6-astra",
         "zai-org/GLM-5.3-Flash",
         "zai-org/GLM-5.3",
     ]
     expected_levels = {
-        "openai/gpt-5.6-sol": ["medium", "xhigh"],
+        "openai/gpt-6-astra": ["medium", "xhigh"],
         "zai-org/GLM-5.3-Flash": ["high"],
         "zai-org/GLM-5.3": ["high"],
     }

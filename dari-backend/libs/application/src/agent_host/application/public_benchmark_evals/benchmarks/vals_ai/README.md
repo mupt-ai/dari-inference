@@ -75,6 +75,8 @@ Caveats:
 - Current Claude Code Opus 4.8 and Sonnet 4.6 harness rows are mapped to the
   documented Claude Code default of `high`. The direct Vals model rows keep
   their source-reported levels as separate score rows.
+- Vals' direct GPT-6 Astra rows report `reasoning_effort: max` and map
+  source-wide through the exact `openai/gpt-6-astra` alias.
 - Vals' direct Claude Sonnet 5 rows report `compute_effort: max`; they map
   source-wide through the source-reported alias. MedCode currently has no
   Sonnet 5 row.
