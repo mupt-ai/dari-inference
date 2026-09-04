@@ -13,6 +13,7 @@ type PiOptionsSupport = {
 };
 
 const ANTHROPIC_FAST_MODE_BETA = "fast-mode-2026-02-01";
+const CLAUDE_CODE_USER_AGENT = "claude-cli/2.1.251";
 
 export function buildOptions(
   request: InteractionRequest,
@@ -30,6 +31,7 @@ export function buildOptions(
     : providerAuthenticationOptions(providerAuth);
   const options: Record<string, unknown> = {
     ...authentication,
+    ...(isClaudeCodeOAuth(providerAuth, model) ? { headers: { "user-agent": CLAUDE_CODE_USER_AGENT } } : {}),
     maxRetries: 0,
     timeoutMs,
     metadata: {
@@ -118,7 +120,10 @@ export function buildOptions(
       payloadPatches.push((payload) => ({ ...payload, service_tier: "priority" }));
     } else if (model.provider === "anthropic" && model.api === "anthropic-messages") {
       payloadPatches.push((payload) => ({ ...payload, speed: "fast" }));
-      options.headers = { "anthropic-beta": ANTHROPIC_FAST_MODE_BETA };
+      options.headers = {
+        ...(isRecord(options.headers) ? options.headers : {}),
+        "anthropic-beta": ANTHROPIC_FAST_MODE_BETA,
+      };
     }
   }
 
@@ -162,6 +167,12 @@ export function buildOptions(
 function providerAuthenticationOptions(auth: ProviderAuth): Record<string, unknown> {
   if (auth.type === "bearer") return { apiKey: auth.apiKey };
   throw new Error("AWS SigV4 authentication requires the Bedrock API.");
+}
+
+function isClaudeCodeOAuth(auth: ProviderAuth, model: Record<string, unknown>): boolean {
+  return auth.type === "bearer"
+    && model.api === "anthropic-messages"
+    && auth.apiKey.includes("sk-ant-oat");
 }
 
 function bedrockAuthenticationOptions(auth: ProviderAuth): BedrockOptions {

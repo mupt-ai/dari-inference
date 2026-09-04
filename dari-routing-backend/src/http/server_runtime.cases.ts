@@ -247,6 +247,9 @@ test("leased fallback becomes the next leased model after the primary fails", as
         tool_choice_fp: fingerprints.tool_choice_fp,
         response_format_fp: fingerprints.response_format_fp,
         reason: "leased primary",
+        next_model: "openai/gpt-4.1-mini",
+        next_reasoning_effort: "off",
+        lease_turns_remaining: 8,
         updated_at: new Date().toISOString(),
       }],
     },
@@ -261,10 +264,54 @@ test("leased fallback becomes the next leased model after the primary fails", as
     "openai/gpt-4.1-mini",
     "anthropic/claude-sonnet-4-6",
   ]);
-  expect(testState.prefixStatePayloads[0].prefix_entry).toMatchObject({
+  const fallbackPrefix = testState.prefixStatePayloads[0].prefix_entry as Record<string, unknown>;
+  expect(fallbackPrefix).toMatchObject({
     model: "anthropic/claude-sonnet-4-6",
     next_model: "anthropic/claude-sonnet-4-6",
     next_reasoning_effort: "medium",
+    lease_turns_remaining: 7,
+  });
+
+  testState.providerCalls = [];
+  testState.ingestPayloads = [];
+  testState.prefixStatePayloads = [];
+  const nextPayload = {
+    ...payload,
+    messages: [
+      ...payload.messages,
+      { role: "assistant", content: "hello" },
+      { role: "user", content: "continue again" },
+    ],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...twoModelCredentials({
+        model_fallback_enabled: true,
+        fallback_requires_different_provider: true,
+        primary_retries: 0,
+      }),
+      prefix_hits: [{
+        ...fallbackPrefix,
+        hash: fallbackPrefix.prefix_hash,
+        updated_at: new Date().toISOString(),
+      }],
+    },
+  });
+
+  const nextResponse = await postChat(nextPayload);
+  await Bun.sleep(0);
+
+  expect(nextResponse.status).toBe(200);
+  expect(testState.selectorRequests).toEqual([]);
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    "anthropic/claude-sonnet-4-6",
+  ]);
+  expect(testState.ingestPayloads[0].decision_details).toMatchObject({
+    decision_source: "lease_hold",
+    lease_hold: {
+      model: "anthropic/claude-sonnet-4-6",
+      turns_remaining_after: 6,
+    },
   });
 });
 
@@ -533,6 +580,58 @@ test("shared runtime speculatively serves the compatible previous decision while
     serving_model: "openai/gpt-4.1-mini",
     next_model: "anthropic/claude-sonnet-4-6",
     next_reasoning_effort: "medium",
+  });
+});
+
+test("speculative fallback inherits a newly granted lease", async () => {
+  testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
+  const selectorAdapter: SelectorAdapter = async (args) => ({
+    decision: {
+      selectedModel: "openai/gpt-4.1-mini",
+      reasoningEffort: "off",
+      reason: "keep the incumbent",
+      leaseTurnsRemaining: 4,
+    },
+    fallbackDecision: {
+      selectedModel: "anthropic/claude-sonnet-4-6",
+      reasoningEffort: "medium",
+      reason: "provider fallback",
+    },
+    selectorModel: "grpo-test-selector",
+    candidates: args.candidates,
+    selectorInput: args.selectorInput,
+    selectorRequest: args.selectorRequest,
+    outputText: '{"action":"A"}',
+    usage: null,
+    latencyMs: Date.now() - args.startedAt,
+  });
+
+  const result = await runExplicitRoutedInteraction({
+    routerId: "rtr_managed",
+    interaction: internalChatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hard follow-up" }],
+    }),
+    credentials: twoModelCredentials({
+      primary_retries: 0,
+      model_fallback_enabled: true,
+      speculative_routing: true,
+    }),
+    previousDecision: {
+      model: "openai/gpt-4.1-mini",
+      reasoningEffort: "off",
+      reason: "prior turn",
+    },
+    selectorBackend: testSelectorBackend(selectorAdapter),
+  });
+
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    "openai/gpt-4.1-mini",
+    "anthropic/claude-sonnet-4-6",
+  ]);
+  expect(result.routing).toMatchObject({
+    selectedModel: "anthropic/claude-sonnet-4-6",
+    leaseTurnsRemaining: 4,
   });
 });
 

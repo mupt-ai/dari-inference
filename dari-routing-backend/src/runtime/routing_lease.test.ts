@@ -252,3 +252,24 @@ test("lease fallback compares resolved providers instead of canonical prefixes",
 
   expect(fallback?.selectedModel).toBe("anthropic/claude-opus-5");
 });
+
+test("lease fallback inherits the primary lease countdown", () => {
+  const fallback = leaseFallbackDecision({
+    candidates: [
+      { model: "xai/grok-4.6", reasoningEffort: "high" },
+      { model: "anthropic/claude-opus-5", reasoningEffort: "high" },
+    ],
+    decision: {
+      selectedModel: "xai/grok-4.6",
+      reasoningEffort: "high",
+      reason: "lease hold",
+      leaseTurnsRemaining: 7,
+    },
+    credentials,
+  });
+
+  expect(fallback).toMatchObject({
+    selectedModel: "anthropic/claude-opus-5",
+    leaseTurnsRemaining: 7,
+  });
+});

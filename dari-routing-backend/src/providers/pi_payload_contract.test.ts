@@ -37,6 +37,10 @@ type PayloadCase = {
   level?: ReasoningEffort;
   expected: Record<string, unknown>;
   absent?: string[];
+  /** Managed-effort models carry the requested effort in a trailing positional
+   * system marker; the top-level output_config stays at the fixed "high"
+   * default so the cacheable request prefix never changes. */
+  markerEffort?: ReasoningEffort;
 };
 
 const openAILevels = ["off", "low", "medium", "high", "xhigh", "max"] as const;
@@ -90,6 +94,7 @@ const cases: PayloadCase[] = [
     ["low", "medium", "high", "xhigh", "max"],
     "high",
     128_000,
+    true,
   ),
   ...adaptiveAnthropicCases(
     "anthropic/claude-fable-5",
@@ -117,6 +122,7 @@ const cases: PayloadCase[] = [
     ["off", "low", "medium", "high", "xhigh", "max"],
     "high",
     128_000,
+    true,
   ),
   ...extendedAnthropicCases(
     "anthropic/claude-haiku-4-5",
@@ -305,6 +311,13 @@ test("every built-in thinking level serializes to the intended provider payload"
     for (const field of payloadCase.absent ?? []) {
       expect(payload).not.toHaveProperty(field);
     }
+    if (payloadCase.markerEffort !== undefined) {
+      const lastMessage = (payload.messages as Array<Record<string, unknown>>).at(-1);
+      expect(lastMessage).toMatchObject({
+        role: "system",
+        output_config: { effort: payloadCase.markerEffort },
+      });
+    }
   }
 }, 20_000);
 
@@ -449,6 +462,7 @@ function adaptiveAnthropicCases(
   levels: ReasoningEffort[],
   defaultLevel: ReasoningEffort,
   maxOutputTokens?: number,
+  managed = false,
 ): PayloadCase[] {
   return levels.map((level) => ({
     model,
@@ -465,11 +479,24 @@ function adaptiveAnthropicCases(
     expected:
       level === "off"
         ? { thinking: { type: "disabled" } }
-        : {
-            thinking: { type: "adaptive", display: "summarized" },
-            output_config: { effort: level },
-          },
+        : managed
+          ? {
+              thinking: {
+                type: "adaptive",
+                display: "summarized",
+                block_binding: { prefix_mismatch_behavior: "drop_block" },
+              },
+              // The top-level effort stays at the fixed "high" default so the
+              // cacheable prefix is stable; the requested level rides the
+              // trailing positional system marker asserted via markerEffort.
+              output_config: { effort: "high" },
+            }
+          : {
+              thinking: { type: "adaptive", display: "summarized" },
+              output_config: { effort: level },
+            },
     absent: level === "off" ? ["output_config"] : undefined,
+    ...(level !== "off" && managed ? { markerEffort: level } : {}),
   }));
 }
 

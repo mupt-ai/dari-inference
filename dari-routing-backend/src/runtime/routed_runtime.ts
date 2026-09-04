@@ -357,8 +357,7 @@ async function prepareRuntimeExecution(args: {
   if (held) {
     // Serving-only attach: nextDecision stays unset so if a fallback serves
     // this turn, execution's attachServingDecision moves both the prefix's
-    // next_model and the countdown off the failed pair — fallback breaks the
-    // lease by design.
+    // next_model and inherited countdown onto the healthy serving pair.
     prepared.reporter.attachServingDecision(held);
     prepared.reporter.attachDecisionDetails({
       decision_source: "lease_hold",
@@ -489,10 +488,16 @@ function selectedExecutionPlan(
     primaryRetries: configuredPrimaryRetries(
       prepared.credentials.primary_retries,
     ),
-    resolveFallback: async () =>
-      selected.fallbackDecision
-        ? providerChoice(prepared, selected.fallbackDecision, "fallback")
-        : null,
+    resolveFallback: async () => {
+      if (!selected.fallbackDecision) return null;
+      const fallbackDecision = selected.decision.leaseTurnsRemaining === undefined
+        ? selected.fallbackDecision
+        : {
+            ...selected.fallbackDecision,
+            leaseTurnsRemaining: selected.decision.leaseTurnsRemaining,
+          };
+      return providerChoice(prepared, fallbackDecision, "fallback");
+    },
   };
 }
 
@@ -648,11 +653,18 @@ function fallbackForPrimary(
   selected: RoutedDecision,
 ): RoutingDecision | undefined {
   if (prepared.credentials.model_fallback_enabled === false) return undefined;
-  return [selected.fallbackDecision, selected.decision].find(
+  const fallback = [selected.fallbackDecision, selected.decision].find(
     (candidate): candidate is RoutingDecision =>
       candidate !== undefined &&
       candidate.selectedModel !== primary.selectedModel,
   );
+  if (!fallback || selected.decision.leaseTurnsRemaining === undefined) {
+    return fallback;
+  }
+  return {
+    ...fallback,
+    leaseTurnsRemaining: selected.decision.leaseTurnsRemaining,
+  };
 }
 
 function providerChoice(

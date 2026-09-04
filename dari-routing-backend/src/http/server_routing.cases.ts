@@ -105,6 +105,55 @@ test("retries the primary model before falling back to a different provider", as
   });
 });
 
+test("fallback inherits a selector-granted lease", async () => {
+  testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
+  testState.grpoPolicyBackend = {
+    selectorModel: "lease-test-policy",
+    contextWindowChars: async () => 32_000,
+    negotiatedLeaseTurns: async () => [10],
+    select: async (args) => ({
+      decision: {
+        selectedModel: "openai/gpt-4.1-mini",
+        reasoningEffort: "off",
+        reason: "lease the primary",
+        leaseTurnsRemaining: 9,
+      },
+      fallbackDecision: {
+        selectedModel: "anthropic/claude-sonnet-4-6",
+        reasoningEffort: "medium",
+        reason: "fallback",
+      },
+      selectorModel: args.selectorModel,
+      candidates: args.candidates,
+      selectorInput: args.selectorInput,
+      selectorRequest: args.selectorRequest,
+      outputText: "lease-test-output",
+      usage: null,
+      latencyMs: 1,
+    }),
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: fallbackRouter({ primary_retries: 0 }),
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "debug this" }],
+  });
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe(
+    "anthropic/claude-sonnet-4-6",
+  );
+  expect(testState.prefixStatePayloads[0].prefix_entry).toMatchObject({
+    model: "anthropic/claude-sonnet-4-6",
+    next_model: "anthropic/claude-sonnet-4-6",
+    next_reasoning_effort: "medium",
+    lease_turns_remaining: 9,
+  });
+});
+
 test("retries thrown provider errors", async () => {
   testState.providerThrowOnceByModel["openai/gpt-4.1-mini"] = new Error(
     "Connection error.",
