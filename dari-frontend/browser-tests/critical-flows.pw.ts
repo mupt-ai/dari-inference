@@ -235,22 +235,22 @@ test("filters conversations and opens conversation detail", async ({
     page.getByText("2 Models Used · 2 Route Segments · 31 Model Steps"),
   ).toBeVisible();
   const continuationGroup = page.getByRole("button", {
-    name: /Tool Continuations/,
+    name: /Agent Steps/,
   });
   await expect(continuationGroup).toBeVisible();
   await expect(
-    page.getByText("Tool Continuations · 1 Model Used", { exact: true }),
+    page.getByText("Agent Steps · 1 Model Used", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByText("Tool Continuation", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Agent Step", { exact: true })).toHaveCount(0);
   const collapsedGroupCenter = await verticalCenter(continuationGroup);
   await continuationGroup.click();
   expect(
     Math.abs((await verticalCenter(continuationGroup)) - collapsedGroupCenter),
   ).toBeLessThan(2);
   await expect(
-    page.getByText("Tool Continuations · 1 Model Used", { exact: true }),
+    page.getByText("Agent Steps · 1 Model Used", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByText("Tool Continuation", { exact: true })).toHaveCount(30);
+  await expect(page.getByText("Agent Step", { exact: true })).toHaveCount(30);
   await continuationGroup.click();
   expect(
     Math.abs((await verticalCenter(continuationGroup)) - collapsedGroupCenter),
@@ -280,7 +280,7 @@ test("filters conversations and opens conversation detail", async ({
   await expect(focusedContinuation).toBeInViewport({ ratio: 1 });
   await focusedContinuation.click();
   await expect(focusedContinuation).toHaveAttribute("aria-expanded", "false");
-  const focusedGroup = page.getByRole("button", { name: /Tool Continuations/ });
+  const focusedGroup = page.getByRole("button", { name: /Agent Steps/ });
   await focusedGroup.click();
   await focusedGroup.scrollIntoViewIfNeeded();
   const refocusedCollapsedGroupCenter = await verticalCenter(focusedGroup);

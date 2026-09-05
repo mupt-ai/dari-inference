@@ -94,7 +94,7 @@ export function ConversationContinuationGroup({
         }}
         aria-expanded={expanded}
         aria-controls={contentId}
-        aria-label={`${expanded ? "Collapse" : "Expand"} Tool Continuations, ${summary}`}
+        aria-label={`${expanded ? "Collapse" : "Expand"} Agent Steps, ${summary}`}
         className="grid min-h-12 w-full grid-cols-[2rem_minmax(0,1fr)] items-center gap-3 px-4 py-2.5 text-left hover:bg-muted/15 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring sm:px-5"
       >
         <span className="flex items-center text-muted-foreground" aria-hidden="true">
@@ -107,7 +107,7 @@ export function ConversationContinuationGroup({
         </span>
         <span className="min-w-0 text-[11px]">
           <span className="font-medium text-muted-foreground">
-            {`Tool Continuations · ${summary}`}
+            {`Agent Steps · ${summary}`}
           </span>
         </span>
       </button>
