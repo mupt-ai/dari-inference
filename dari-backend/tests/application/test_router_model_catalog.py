@@ -18,6 +18,7 @@ def test_default_router_model_catalog_has_context_windows() -> None:
 
     assert all(entry.context_window is not None for entry in entries)
     assert {
+        "openai/gpt-6-astra": 1_050_000,
         "openai/gpt-5.6-sol": 1_050_000,
         "openai/gpt-5.6-terra": 1_050_000,
         "openai/gpt-5.6-luna": 1_050_000,
@@ -33,6 +34,30 @@ def test_default_router_model_catalog_has_context_windows() -> None:
         "moonshotai/Kimi-K3": 1_048_576,
         "xai/grok-4.6": 500_000,
     }.items() <= {entry.id: entry.context_window for entry in entries}.items()
+
+    astra = next(entry for entry in entries if entry.id == "openai/gpt-6-astra")
+    assert astra.provider == "openai"
+    assert astra.native_model_id == "gpt-6-astra"
+    assert astra.context_window == 1_050_000
+    assert astra.max_output_tokens == 128_000
+    assert astra.supported_thinking_levels == (
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    )
+    assert astra.default_thinking_level == "medium"
+    assert astra.supports_managed_key is True
+    assert astra.supports_fast_mode is True
+    assert astra.cost is not None
+    assert astra.cost.input == 10.0
+    assert astra.cost.output == 50.0
+    assert astra.cost.cached_input == 1.0
+    assert astra.cost.cache_write == 12.5
+    assert astra.fast_mode_cost is not None
+    assert astra.fast_mode_cost.input == 20.0
+    assert astra.fast_mode_cost.output == 100.0
 
     fable = next(
         entry for entry in entries if entry.id == "anthropic/claude-fable-5-1"
@@ -208,12 +233,12 @@ def test_initial_router_configuration_uses_the_slm_policy_candidate_family() -> 
         "evl_public_aa_scicode",
     )
     assert config.enabled_models == (
-        "openai/gpt-5.6-sol",
+        "openai/gpt-6-astra",
         "zai-org/GLM-5.3-Flash",
         "zai-org/GLM-5.3",
     )
     assert config.model_thinking_levels == {
-        "openai/gpt-5.6-sol": ("medium", "xhigh"),
+        "openai/gpt-6-astra": ("medium", "xhigh"),
         "zai-org/GLM-5.3-Flash": ("high",),
         "zai-org/GLM-5.3": ("high",),
     }

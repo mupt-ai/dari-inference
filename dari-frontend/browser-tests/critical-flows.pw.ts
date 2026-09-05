@@ -129,8 +129,15 @@ test("saves and selects Bedrock credentials", async ({ page, request }) => {
   await expect(page.getByText("us-west-2", { exact: true })).toBeVisible();
 
   await page.goto("/routers/new");
-  // The wizard defaults to the General suggestion, which already selects
-  // GPT-5.6 Sol, so no manual model add is needed here.
+  // Add a Bedrock-capable model; the General suggestion defaults to Astra.
+  await page.getByRole("button", { name: "Add Models" }).first().click();
+  await page
+    .getByRole("searchbox", { name: "Search Models" })
+    .fill("GPT-5.6 Sol");
+  await page
+    .getByRole("checkbox", { name: "Select GPT-5.6 Sol" })
+    .check();
+  await page.getByRole("button", { name: "Add Selected Models" }).click();
 
   const credentialSource = page.getByRole("group", {
     name: "GPT-5.6 Sol Credential Source",

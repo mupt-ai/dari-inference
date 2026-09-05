@@ -32,6 +32,13 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
         "vals_ai",
         "designarena",
     }
+    assert index.source_wide["artificial_analysis"]["openai/gpt-6-astra"] == {
+        "low": "gpt-6-astra-low",
+        "medium": "gpt-6-astra-medium",
+        "high": "gpt-6-astra-high",
+        "xhigh": "gpt-6-astra-xhigh",
+        "max": "gpt-6-astra",
+    }
     assert index.source_wide["artificial_analysis"]["openai/gpt-5.6-sol"] == {
         "off": "gpt-5-6-sol-non-reasoning",
         "low": "gpt-5-6-sol-low",
@@ -61,6 +68,9 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
     assert index.source_wide["artificial_analysis"]["zai-org/GLM-5.3-Flash"] == {
         "max": "glm-5-3-flash"
     }
+    assert index.source_reported["vals_ai"]["openai/gpt-6-astra"] == (
+        "openai/gpt-6-astra"
+    )
     assert index.source_reported["vals_ai"]["zai-org/GLM-5.3"] == "zai/glm-5.3"
     assert index.source_reported["vals_ai"]["anthropic/claude-sonnet-5"] == (
         "anthropic/claude-sonnet-5"
