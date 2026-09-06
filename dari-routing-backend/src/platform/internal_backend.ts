@@ -35,7 +35,10 @@ export async function internalBackendFetch(path: string, body: unknown): Promise
       headers: response.headers,
     });
   } catch (error) {
-    if (timeoutSignal.aborted && error === timeoutSignal.reason) {
+    // Once the deadline has fired, whatever rejected did so because of it: a
+    // stalled body read surfaces a different AbortError or TypeError than the
+    // signal's own reason, so classify on the signal state, not the object.
+    if (timeoutSignal.aborted) {
       throw new HttpError(
         503,
         "Dari internal backend request timed out.",

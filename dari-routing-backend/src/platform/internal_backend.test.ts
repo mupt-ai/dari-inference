@@ -135,6 +135,48 @@ test("classifies a response body that stalls after successful headers", async ()
   });
 });
 
+test("classifies a stalled body whose read rejects with a different error", async () => {
+  configureInternalBackend();
+  const timeout = new AbortController();
+  AbortSignal.timeout = (() => timeout.signal) as typeof AbortSignal.timeout;
+  let bodyReadStarted: (() => void) | undefined;
+  const started = new Promise<void>((resolve) => {
+    bodyReadStarted = resolve;
+  });
+  globalThis.fetch = (async (_input, init) => {
+    const signal = init?.signal;
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"partial":'));
+          // Real runtimes do not hand the signal's reason to the body reader.
+          signal?.addEventListener(
+            "abort",
+            () => controller.error(new TypeError("terminated")),
+            { once: true },
+          );
+        },
+        pull() {
+          bodyReadStarted?.();
+          return new Promise<void>(() => {});
+        },
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  }) as typeof fetch;
+
+  const request = internalBackendFetch("/internal/stalled-body-other-error", {});
+  await started;
+  timeout.abort(new DOMException("The operation timed out.", "TimeoutError"));
+  const error = await request.catch((caught: unknown) => caught);
+
+  expect(error).toBeInstanceOf(HttpError);
+  expect(error).toMatchObject({
+    status: 503,
+    code: "internal_backend_timeout",
+  });
+});
+
 test("preserves a fast transport failure", async () => {
   configureInternalBackend();
   const timeout = new AbortController();
