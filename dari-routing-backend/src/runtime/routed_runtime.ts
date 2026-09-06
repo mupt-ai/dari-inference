@@ -80,7 +80,7 @@ type RuntimeExecutionPlan = {
   primary: ProviderChoice;
   primaryRetries: number;
   resolveFallback: () => Promise<ProviderChoice | null>;
-  reportBarrier?: Promise<RoutedDecision>;
+  reportBarrier?: Promise<unknown>;
   startedCompletion?: StartedCompletion;
   startedStream?: StartedStream;
   initialStreamError?: unknown;
@@ -440,6 +440,10 @@ async function prepareRuntimeExecution(args: {
     args.selectorBackend,
     args.requireSelectorDecision === true,
   );
+  // The execution layer awaits selection as its report barrier only after the
+  // provider settles, which can be long after a rejection. Mark the promise
+  // handled now; fallback still consumes the original and its rejection.
+  selectionPromise.catch(() => undefined);
   let fallbackPromise: Promise<ProviderChoice | null> | null = null;
   const resolveFallback = (): Promise<ProviderChoice | null> => {
     fallbackPromise ??= selectionPromise.then((selected) => {

@@ -29,6 +29,13 @@ export type SentryClientApi = Pick<
   | "withScope"
 >;
 
+export type OperationalErrorCode =
+  | "background_drain_timeout"
+  | "billing_usage_report_failed"
+  | "routing_report_barrier_failed"
+  | "server_force_stop_failed"
+  | "stream_report_finalization_failed";
+
 let activeSdk: SentryClientApi | null = null;
 
 export function initSentry(
@@ -104,10 +111,38 @@ export function captureRequestError(
       sdk.captureException(error);
     });
   } catch (captureError) {
-    console.warn(
-      "telemetry.sentry_capture_failed",
-      captureError instanceof Error ? captureError.name : "UnknownError",
-    );
+    warnCaptureFailure(captureError);
+  }
+}
+
+/**
+ * Report failures deliberately caught outside the ingress exception path,
+ * including work after a response has started and process shutdown. Leaving
+ * these as logs would make durable-work loss invisible to the existing
+ * Sentry-to-Slack alerts.
+ */
+export function captureOperationalError(
+  error: unknown,
+  context: {
+    code: OperationalErrorCode;
+    requestId?: string;
+    routerId?: string;
+  },
+): void {
+  const sdk = activeSdk;
+  if (sdk === null) return;
+
+  try {
+    sdk.withScope((scope) => {
+      scope.setTag("service", SERVICE);
+      scope.setTag("error_code", context.code);
+      if (context.requestId) scope.setTag("request_id", context.requestId);
+      if (context.routerId) scope.setTag("router_id", context.routerId);
+      scope.setFingerprint([SERVICE, "operational", context.code]);
+      sdk.captureException(error);
+    });
+  } catch (captureError) {
+    warnCaptureFailure(captureError);
   }
 }
 
@@ -192,7 +227,9 @@ export async function shutdownSentry(): Promise<void> {
 
 function sanitizeException(exception: Exception): Exception {
   return {
-    type: exception.type,
+    // Error.name is mutable and third-party/provider errors can populate it.
+    // Keep the explicit fingerprint for grouping and never forward that value.
+    type: "RouterRuntimeError",
     value: "Router runtime error",
     stacktrace: exception.stacktrace
       ? {
@@ -246,4 +283,11 @@ function safeNumber(value: unknown): number | null {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function warnCaptureFailure(error: unknown): void {
+  console.warn(
+    "telemetry.sentry_capture_failed",
+    error instanceof Error ? error.name : "UnknownError",
+  );
 }

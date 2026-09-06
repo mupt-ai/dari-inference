@@ -10,15 +10,28 @@ import {
   initPostHog,
   shutdownPostHog,
 } from "../observability/posthog";
-import { initSentry, shutdownSentry } from "../observability/sentry";
+import {
+  captureOperationalError,
+  initSentry,
+  shutdownSentry,
+} from "../observability/sentry";
 import { DEFAULT_ROUTER_ALIAS } from "../platform/routing_contract";
 import type { SelectorBackends } from "../strategies/routing";
 import { selectorBackendsFromEnvironment } from "../strategies/selector_backends";
-import { drainBackgroundTelemetry } from "../telemetry/background";
+import { drainBackgroundTelemetryFor } from "../telemetry/background";
 import { errorResponse, HttpError } from "./errors";
 import { startHttp2Server } from "./http2_server";
 
 const port = Number(process.env.PORT ?? "8080");
+const GRACEFUL_SERVER_STOP_TIMEOUT_MS = 5_000;
+const FORCE_STOP_SETTLE_TIMEOUT_MS = 250;
+// Cloud Run sends SIGKILL after 10 seconds. Reserve the final 2 seconds for
+// concurrent PostHog/Sentry close and 500ms for process scheduling.
+const SHUTDOWN_WORK_TIMEOUT_MS = 7_500;
+
+type StoppableServer = {
+  stop(force?: boolean): Promise<void>;
+};
 
 export function createRequestHandler(selectorBackends: SelectorBackends) {
   return async function handleRequest(request: Request): Promise<Response> {
@@ -140,33 +153,29 @@ if (import.meta.main) {
   console.log(`dari-routing-backend listening on ${port}`);
 }
 
-function installShutdownHandlers(
-  server: { stop(force?: boolean): Promise<void> },
-): void {
+function installShutdownHandlers(server: StoppableServer): void {
   let shuttingDown = false;
   const shutdown = async (signal: NodeJS.Signals): Promise<void> => {
     if (shuttingDown) return;
     shuttingDown = true;
+    const workDeadlineAtMs = performance.now() + SHUTDOWN_WORK_TIMEOUT_MS;
     console.info("routing server shutting down", JSON.stringify({ signal }));
-    let forceStopTimer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const forceStop = new Promise<void>((resolve) => {
-        forceStopTimer = setTimeout(() => {
-          void server.stop(true).then(resolve);
-        }, 5_000);
-      });
-      await Promise.race([
-        server.stop(false),
-        forceStop,
-      ]);
-    } catch (error) {
-      console.warn(
-        "routing server shutdown failed",
-        error instanceof Error ? error.name : "UnknownError",
-      );
+      await stopServerForShutdown(server);
     } finally {
-      if (forceStopTimer !== undefined) clearTimeout(forceStopTimer);
-      await drainBackgroundTelemetry();
+      const remaining = await drainBackgroundTelemetryFor(
+        Math.max(0, workDeadlineAtMs - performance.now()),
+      );
+      if (remaining > 0) {
+        console.warn(
+          "routing server background drain timed out",
+          JSON.stringify({ remaining_task_count: remaining }),
+        );
+        captureOperationalError(
+          new Error(`Routing shutdown abandoned ${remaining} background task(s).`),
+          { code: "background_drain_timeout" },
+        );
+      }
       await Promise.all([shutdownPostHog(), shutdownSentry()]);
       process.exit(0);
     }
@@ -174,4 +183,51 @@ function installShutdownHandlers(
 
   process.once("SIGTERM", () => void shutdown("SIGTERM"));
   process.once("SIGINT", () => void shutdown("SIGINT"));
+}
+
+/**
+ * stop(false) refuses new work and lets active requests finish; if that does
+ * not settle in time, one stop(true) destroys what is left so stream
+ * cancellation registers its finalizers before the background drain starts.
+ * Both calls are bounded: a hung stop promise must not consume the shutdown
+ * budget.
+ */
+export async function stopServerForShutdown(
+  server: StoppableServer,
+  gracefulTimeoutMs: number = GRACEFUL_SERVER_STOP_TIMEOUT_MS,
+  forceStopSettleTimeoutMs: number = FORCE_STOP_SETTLE_TIMEOUT_MS,
+): Promise<void> {
+  if ((await stopWithin(server, false, gracefulTimeoutMs)) !== "timed_out") {
+    return;
+  }
+  if ((await stopWithin(server, true, forceStopSettleTimeoutMs)) === "timed_out") {
+    reportServerStopFailure(
+      new Error("Routing server force-stop settlement timed out."),
+    );
+  }
+}
+
+function stopWithin(
+  server: StoppableServer,
+  force: boolean,
+  timeoutMs: number,
+): Promise<"stopped" | "failed" | "timed_out"> {
+  return Promise.race([
+    new Promise<void>((resolve) => resolve(server.stop(force))).then(
+      () => "stopped" as const,
+      (error: unknown) => {
+        reportServerStopFailure(error);
+        return "failed" as const;
+      },
+    ),
+    Bun.sleep(timeoutMs).then(() => "timed_out" as const),
+  ]);
+}
+
+function reportServerStopFailure(error: unknown): void {
+  console.warn(
+    "routing server shutdown failed",
+    error instanceof Error ? error.name : "UnknownError",
+  );
+  captureOperationalError(error, { code: "server_force_stop_failed" });
 }

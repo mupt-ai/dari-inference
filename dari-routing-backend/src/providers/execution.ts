@@ -9,16 +9,17 @@ import { HttpError } from "../http/errors";
 import { executionProviderForModel } from "../models/execution_provider";
 import { piMessageToInteractionOutput } from "./pi_output";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
+import { captureOperationalError } from "../observability/sentry";
 import {
   isProviderFailureMessage,
   providerFailureFromCaught,
   providerFailureFromEvent,
-  type ProviderStreamOutcome,
 } from "../runtime/provider_stream_outcome";
 import type { RoutedRuntimeReporter } from "../runtime/runtime_reporter";
 import type { RoutedProtocol } from "../runtime/routed_protocol";
 import { providerAuthForSelectedModel } from "../strategies/routing";
 import { scrubSecrets, scrubSecretValues } from "../telemetry/scrub";
+import { trackBackgroundTelemetry } from "../telemetry/background";
 import {
   reportRoutingUsage,
   usageContextFor,
@@ -34,6 +35,7 @@ import {
   streamInteractionModel,
   type ProviderEventStream,
 } from "./pi";
+import { createStreamFinalizer } from "./stream_finalization";
 
 type ProviderCallConfig = {
   model: string;
@@ -327,7 +329,16 @@ export async function executeNonStreaming(args: {
   reportBarrier?: Promise<unknown>;
 }): Promise<Response> {
   const result = await completeNonStreaming(args);
-  return Response.json(result.responseBody, { headers: result.choice.execution.headers });
+  if (result.reportBarrierError !== undefined) {
+    captureOperationalError(result.reportBarrierError, {
+      code: "routing_report_barrier_failed",
+      requestId: args.requestId,
+      routerId: result.choice.execution.usageContext?.routerId,
+    });
+  }
+  return Response.json(result.responseBody, {
+    headers: result.choice.execution.headers,
+  });
 }
 
 export async function completeNonStreaming(args: {
@@ -375,12 +386,10 @@ export async function completeNonStreaming(args: {
   // the selector's next-turn choice (and its trace), not the speculative
   // serving pick that happened to win the provider race.
   let reportBarrierError: unknown;
-  if (args.reportBarrier) {
-    try {
-      await args.reportBarrier;
-    } catch (error) {
-      reportBarrierError = error;
-    }
+  try {
+    await args.reportBarrier;
+  } catch (error) {
+    reportBarrierError = error;
   }
   args.reporter.reportProviderOutcome({
     status: "completed",
@@ -654,33 +663,19 @@ export async function executeStreaming(args: {
   const { execution } = args.choice;
   const started = args.startedStream;
   args.reporter.attachServingDecision(args.choice.decision);
-  let settled = false;
-  const finalize = async (
-    outcome: ProviderStreamOutcome,
-    holdClose: boolean,
-  ): Promise<void> => {
-    if (settled) return;
-    settled = true;
-    if (args.reportBarrier) await args.reportBarrier;
-    reportStreamOutcome({
-      outcome,
-      requestId: args.requestId,
-      interaction: args.interaction,
-      decision: args.choice.decision,
-      execution,
-      reporter: args.reporter,
-      protocol: args.protocol,
-      providerLatencyMs:
-        args.failedSetupLatencyMs + Date.now() - started.providerStartedMs,
-      role: args.choice.role,
-      attempt: args.attempt,
-    });
-    // Terminal barrier for every turn: the stream's [DONE]/EOF is held
-    // until the fast prefix-state write settles, so an immediate
-    // continuation always resolves this turn's entry. The cancel path
-    // (onFinal) cannot hold anything — the client is already gone.
-    if (holdClose) await args.reporter.waitForPrefixEntryWrite();
-  };
+  const finalize = createStreamFinalizer({
+    requestId: args.requestId,
+    interaction: args.interaction,
+    decision: args.choice.decision,
+    execution,
+    reporter: args.reporter,
+    protocol: args.protocol,
+    providerLatencyMs: () =>
+      args.failedSetupLatencyMs + Date.now() - started.providerStartedMs,
+    role: args.choice.role,
+    attempt: args.attempt,
+    reportBarrier: args.reportBarrier,
+  });
   return new Response(
     args.protocol.streamBody({
       id: args.requestId,
@@ -692,71 +687,11 @@ export async function executeStreaming(args: {
       conversationId: execution.conversationId,
       beforeClose: (outcome) => finalize(outcome, true),
       onFinal: (outcome) => {
-        void finalize(outcome, false);
+        trackBackgroundTelemetry(finalize(outcome, false));
       },
     }),
     { headers: streamHeaders(execution) },
   );
-}
-
-function reportStreamOutcome(args: {
-  outcome: ProviderStreamOutcome;
-  requestId: string;
-  interaction: InteractionRequest;
-  decision: RoutingDecision;
-  execution: ProviderExecution;
-  reporter: RoutedRuntimeReporter;
-  protocol: RoutedProtocol;
-  providerLatencyMs: number;
-  role: "primary" | "fallback";
-  attempt: number;
-}): void {
-  if (args.outcome.status === "completed") {
-    args.reporter.recordProviderAttempt({
-      model: args.decision.selectedModel,
-      reasoning_effort: args.decision.reasoningEffort,
-      role: args.role,
-      attempt: args.attempt,
-      outcome: "completed",
-    });
-    const responseBody = args.protocol.responseBody({
-      id: args.requestId,
-      model: args.execution.model,
-      output: args.outcome.output,
-      request: args.interaction,
-      routing: args.decision,
-      conversationId: args.execution.conversationId,
-    });
-    args.reporter.reportProviderOutcome({
-      status: "completed",
-      output: args.outcome.output,
-      responseBody,
-      providerLatencyMs: args.providerLatencyMs,
-    });
-    if (args.execution.usageContext) {
-      void reportRoutingUsage(args.execution.usageContext, args.outcome.message);
-    }
-    return;
-  }
-  if (args.outcome.status === "provider_error") {
-    args.reporter.recordProviderAttempt({
-      model: args.decision.selectedModel,
-      reasoning_effort: args.decision.reasoningEffort,
-      role: args.role,
-      attempt: args.attempt,
-      outcome: "terminal_error",
-    });
-    args.reporter.reportProviderOutcome({
-      status: "provider_error",
-      message: args.outcome.message,
-      providerLatencyMs: args.providerLatencyMs,
-    });
-    return;
-  }
-  args.reporter.reportProviderOutcome({
-    status: "aborted",
-    providerLatencyMs: args.providerLatencyMs,
-  });
 }
 
 function streamHeaders(execution: ProviderExecution): Record<string, string> {
