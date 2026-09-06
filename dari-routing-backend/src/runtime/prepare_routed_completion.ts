@@ -82,15 +82,11 @@ export async function prepareRoutedCompletion(args: {
         scope: harnessScope,
         conversationPrefix: interactionConversationPrefix(args.interaction),
       });
-  if (
-    harnessConversationId !== undefined &&
-    !(credentials.prefix_hits ?? []).some(
-      (hit) => hit.conversation_id === harnessConversationId,
-    )
-  ) {
-    // Cache-head changes such as a different declared tool set can change every
-    // cache hash. Recover the prefix-qualified harness conversation directly;
-    // unrelated work under the same harness session has a different id.
+  if (harnessConversationId !== undefined) {
+    // Hash matches may contain only older history after a client rewrites its
+    // tail. Always resolve the trusted conversation too so lease recovery sees
+    // its latest serving row, not just whichever old prefixes still match.
+    // Unrelated work under the same harness session has a different id.
     credentials = await resolveRouter({
       ...resolveRequest,
       prefixHashes,

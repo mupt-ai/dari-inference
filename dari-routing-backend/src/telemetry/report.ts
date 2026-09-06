@@ -473,11 +473,12 @@ export class RequestReporter {
       // resolves this turn's conversation id and next-model prediction.
       // The full report below re-applies the same state idempotently, so a
       // lost or timed-out fast write only degrades to the old ordering.
-      // A completed fallback breaks any lease commitment, prefetched ones
-      // included: without this clear, a stale stamp could outlive the broken
-      // lease and be adopted after a later lease whose own prefetch failed.
-      // The depth fence orders it safely against in-flight prefetch writes.
-      if (fallbackServed) {
+      // An ordinary fallback breaks any lease commitment, prefetched ones
+      // included. A lease-aware fallback transfers the active countdown to
+      // the serving pair, so only clear pending state when no countdown was
+      // transferred. The depth fence orders the clear safely against
+      // in-flight prefetch writes.
+      if (fallbackServed && decision?.leaseTurnsRemaining === undefined) {
         trackBackgroundTelemetry(
           reportPendingLease({
             routerId: a.routerId,

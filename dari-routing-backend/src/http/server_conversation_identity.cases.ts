@@ -247,7 +247,22 @@ test("Codex threads do not inherit routing continuity from matching foreign pref
       },
     ],
   };
+  const mockedFetch = globalThis.fetch;
+  const resolvedConversationIds: unknown[] = [];
+  globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+    const body = args[1]?.body;
+    if (String(args[0]).endsWith("/resolve") && typeof body === "string") {
+      const payload = JSON.parse(body);
+      if (payload.conversation_id === stored.conversation_id) {
+        resolvedConversationIds.push(payload.conversation_id);
+      }
+    }
+    return mockedFetch(...args);
+  }) as typeof fetch;
   const sameThread = await postResponses(continuation, CODEX_HEADERS);
+  // Even a matching prefix must trigger trusted-conversation recovery.
+  expect(resolvedConversationIds.length).toBeGreaterThan(0);
+  globalThis.fetch = mockedFetch;
   expect(sameThread.status).toBe(200);
   expect((await sameThread.json()).dari_routing.conversation_id).toBe(
     stored.conversation_id,

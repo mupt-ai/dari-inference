@@ -129,8 +129,15 @@ test("saves and selects Bedrock credentials", async ({ page, request }) => {
   await expect(page.getByText("us-west-2", { exact: true })).toBeVisible();
 
   await page.goto("/routers/new");
-  // The wizard defaults to the General suggestion, which already selects
-  // GPT-5.6 Sol, so no manual model add is needed here.
+  // Add a Bedrock-capable model; the General suggestion defaults to Astra.
+  await page.getByRole("button", { name: "Add Models" }).first().click();
+  await page
+    .getByRole("searchbox", { name: "Search Models" })
+    .fill("GPT-5.6 Sol");
+  await page
+    .getByRole("checkbox", { name: "Select GPT-5.6 Sol" })
+    .check();
+  await page.getByRole("button", { name: "Add Selected Models" }).click();
 
   const credentialSource = page.getByRole("group", {
     name: "GPT-5.6 Sol Credential Source",
@@ -228,22 +235,22 @@ test("filters conversations and opens conversation detail", async ({
     page.getByText("2 Models Used · 2 Route Segments · 31 Model Steps"),
   ).toBeVisible();
   const continuationGroup = page.getByRole("button", {
-    name: /Tool Continuations/,
+    name: /Agent Steps/,
   });
   await expect(continuationGroup).toBeVisible();
   await expect(
-    page.getByText("Tool Continuations · 1 Model Used", { exact: true }),
+    page.getByText("Agent Steps · 1 Model Used", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByText("Tool Continuation", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Agent Step", { exact: true })).toHaveCount(0);
   const collapsedGroupCenter = await verticalCenter(continuationGroup);
   await continuationGroup.click();
   expect(
     Math.abs((await verticalCenter(continuationGroup)) - collapsedGroupCenter),
   ).toBeLessThan(2);
   await expect(
-    page.getByText("Tool Continuations · 1 Model Used", { exact: true }),
+    page.getByText("Agent Steps · 1 Model Used", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByText("Tool Continuation", { exact: true })).toHaveCount(30);
+  await expect(page.getByText("Agent Step", { exact: true })).toHaveCount(30);
   await continuationGroup.click();
   expect(
     Math.abs((await verticalCenter(continuationGroup)) - collapsedGroupCenter),
@@ -273,7 +280,7 @@ test("filters conversations and opens conversation detail", async ({
   await expect(focusedContinuation).toBeInViewport({ ratio: 1 });
   await focusedContinuation.click();
   await expect(focusedContinuation).toHaveAttribute("aria-expanded", "false");
-  const focusedGroup = page.getByRole("button", { name: /Tool Continuations/ });
+  const focusedGroup = page.getByRole("button", { name: /Agent Steps/ });
   await focusedGroup.click();
   await focusedGroup.scrollIntoViewIfNeeded();
   const refocusedCollapsedGroupCenter = await verticalCenter(focusedGroup);

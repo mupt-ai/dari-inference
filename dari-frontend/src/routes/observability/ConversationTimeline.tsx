@@ -745,7 +745,7 @@ function PayloadLoadError({ label, error }: { label: string; error: string }) {
 
 function requestKindLabel(kind: string | null): string {
   if (kind === "user_message") return "User Message";
-  if (kind === "tool_continuation") return "Tool Continuation";
+  if (kind === "tool_continuation") return "Agent Step";
   return "Routing Request";
 }
 

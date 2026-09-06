@@ -73,9 +73,9 @@ export function leasedDecision(
     credentials: prepared.credentials,
   });
   // Use attachServingDecision rather than attachDecision so next_model
-  // follows the model that actually serves.  When fallback handles a
-  // primary failure, nextDecision would otherwise remain pinned to the
-  // failed primary and cause subsequent leased turns to retry it.
+  // follows the model that actually serves. When fallback handles a primary
+  // failure, it inherits this countdown and subsequent held turns continue
+  // on the healthy serving pair instead of retrying the failed primary.
   prepared.reporter.attachServingDecision(lease.decision);
   prepared.reporter.attachFallbackDecision(fallbackDecision);
   prepared.reporter.attachDecisionDetails({
@@ -91,8 +91,8 @@ export function leasedDecision(
 
 // Wraps a lease-held (or adopted) decision with a runtime-derived fallback so
 // a mid-lease provider failure degrades like any other turn instead of
-// erroring the request. The fallback serving is what breaks the lease: the
-// completed prefix then follows the served pair without a countdown.
+// erroring the request. The fallback inherits the remaining commitment so the
+// completed prefix follows the healthy serving pair for the rest of the lease.
 export function committedLeaseDecision(
   prepared: PreparedRoutedCompletion,
   decision: RoutingDecision,
@@ -111,7 +111,7 @@ export function leaseFallbackDecision(args: {
   decision: RoutingDecision;
   credentials: PreparedRoutedCompletion["credentials"];
 }): RoutingDecision | undefined {
-  return deriveFallbackDecision({
+  const fallback = deriveFallbackDecision({
     candidates: args.candidates,
     selected: {
       model: args.decision.selectedModel,
@@ -122,6 +122,13 @@ export function leaseFallbackDecision(args: {
       args.credentials.fallback_requires_different_provider !== false,
     providerForModel: (model) => executionProviderForModel(args.credentials, model),
   });
+  if (!fallback || args.decision.leaseTurnsRemaining === undefined) {
+    return fallback;
+  }
+  return {
+    ...fallback,
+    leaseTurnsRemaining: args.decision.leaseTurnsRemaining,
+  };
 }
 
 export async function selectorNegotiatesLeases(

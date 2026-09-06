@@ -109,6 +109,21 @@ test("passes Bedrock bearer authentication through Pi options", () => {
   expect(options.env).toBeUndefined();
 });
 
+test("sends the current Claude Code identity for Anthropic OAuth", () => {
+  const request = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 1024,
+    messages: [{ role: "user", content: "Use my subscription." }],
+  });
+  const model = modelFixtures["anthropic/claude-fable-5"];
+
+  const oauth = buildOptions(request, "sk-ant-oat-test", "anthropic/claude-fable-5", model, piFixture);
+  expect(oauth.headers).toEqual({ "user-agent": "claude-cli/2.1.251" });
+
+  const apiKey = buildOptions(request, "sk-ant-api-test", "anthropic/claude-fable-5", model, piFixture);
+  expect(apiKey.headers).toBeUndefined();
+});
+
 test("allows a caller to shorten the Pi timeout", () => {
   const options = buildOptions(
     chatCompletionsToInteraction({

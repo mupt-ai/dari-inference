@@ -5,7 +5,7 @@
       "label": "General",
       "description": "The models behind the default Dari Recommended Router.",
       "models": {
-        "openai/gpt-5.6-sol": ["medium", "xhigh"],
+        "openai/gpt-6-astra": ["medium", "xhigh"],
         "zai-org/GLM-5.3": ["high"],
         "zai-org/GLM-5.3-Flash": ["high"]
       }
@@ -13,9 +13,9 @@
     {
       "id": "codex",
       "label": "Codex",
-      "description": "GPT-5.6 Sol, Terra, and Luna.",
+      "description": "GPT-6 Astra, GPT-5.6 Terra, and GPT-5.6 Luna.",
       "models": {
-        "openai/gpt-5.6-sol": ["medium", "xhigh"],
+        "openai/gpt-6-astra": ["medium", "xhigh"],
         "openai/gpt-5.6-terra": ["medium", "high", "max"],
         "openai/gpt-5.6-luna": ["medium"]
       }

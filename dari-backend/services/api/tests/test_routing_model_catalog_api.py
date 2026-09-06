@@ -70,6 +70,7 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
     }
     model_ids = set(catalog_models)
     assert {
+        "openai/gpt-6-astra",
         "openai/gpt-5.6-sol",
         "openai/gpt-5.6-terra",
         "openai/gpt-5.6-luna",
@@ -91,6 +92,20 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
     }.isdisjoint(model_ids)
     assert all(model["context_window"] is not None for model in catalog_models.values())
     assert catalog_models["openai/gpt-5.6-sol"]["default_thinking_level"] == "medium"
+    assert catalog_models["openai/gpt-6-astra"]["supported_thinking_levels"] == [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    ]
+    assert catalog_models["openai/gpt-6-astra"]["supports_fast_mode"] is True
+    assert catalog_models["openai/gpt-6-astra"]["fast_mode_cost"] == {
+        "input": 20.0,
+        "output": 100.0,
+        "cached_input": 2.0,
+        "cache_write": 25.0,
+    }
     assert (
         catalog_models["anthropic/claude-fable-5-1"]["default_thinking_level"]
         == "high"
@@ -256,6 +271,16 @@ def test_org_router_model_suggestions_are_shared_and_hide_deprecated() -> None:
         item["id"]: item for item in suggestions.json()["suggestions"]
     }
     assert set(by_id) == {"general", "codex", "claude-code"}
+    assert list(by_id["general"]["models"]) == [
+        "openai/gpt-6-astra",
+        "zai-org/GLM-5.3",
+        "zai-org/GLM-5.3-Flash",
+    ]
+    assert list(by_id["codex"]["models"]) == [
+        "openai/gpt-6-astra",
+        "openai/gpt-5.6-terra",
+        "openai/gpt-5.6-luna",
+    ]
     assert list(by_id["claude-code"]["models"]) == [
         "anthropic/claude-fable-5-1",
         "anthropic/claude-opus-5",
