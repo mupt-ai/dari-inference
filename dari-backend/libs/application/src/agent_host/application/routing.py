@@ -1408,32 +1408,38 @@ class ModelRouterService:
         warmth window: the runtime downgrades hits older than the warmth
         window to identity-only itself, using each hit's updated_at.
         """
-        lookup_conditions = []
-        if prefix_hashes:
-            lookup_conditions.append(RoutingPrefixEntry.prefix_hash.in_(prefix_hashes))
-            lookup_conditions.append(
-                RoutingPrefixEntry.loose_prefix_hash.in_(prefix_hashes)
-            )
-        if conversation_id:
-            lookup_conditions.append(
-                RoutingPrefixEntry.conversation_id == conversation_id
-            )
-        if not lookup_conditions:
+        if not prefix_hashes and not conversation_id:
             return ()
         cutoff = datetime.now(tz=UTC) - ROUTING_CONVERSATION_LOOKBACK
-        result = await session.execute(
-            select(RoutingPrefixEntry)
-            .where(
-                or_(*lookup_conditions),
-                RoutingPrefixEntry.router_id == router_id,
-                RoutingPrefixEntry.updated_at > cutoff,
-            )
-            .order_by(
-                RoutingPrefixEntry.updated_at.desc(),
-                RoutingPrefixEntry.message_depth.desc(),
-            )
-            .limit(ROUTING_PREFIX_HASHES_MAX_COUNT)
+        base_query = select(RoutingPrefixEntry).where(
+            RoutingPrefixEntry.router_id == router_id,
+            RoutingPrefixEntry.updated_at > cutoff,
+        ).order_by(
+            RoutingPrefixEntry.updated_at.desc(),
+            RoutingPrefixEntry.message_depth.desc(),
         )
+        entries: list[RoutingPrefixEntry] = []
+        if prefix_hashes:
+            prefix_result = await session.execute(
+                base_query.where(
+                    or_(
+                        RoutingPrefixEntry.prefix_hash.in_(prefix_hashes),
+                        RoutingPrefixEntry.loose_prefix_hash.in_(prefix_hashes),
+                    )
+                ).limit(ROUTING_PREFIX_HASHES_MAX_COUNT)
+            )
+            entries.extend(prefix_result.scalars())
+        if conversation_id:
+            conversation_result = await session.execute(
+                base_query.where(
+                    RoutingPrefixEntry.conversation_id == conversation_id,
+                ).limit(ROUTING_PREFIX_HASHES_MAX_COUNT)
+            )
+            entries.extend(conversation_result.scalars())
+        unique_entries = {
+            (entry.conversation_id, entry.prefix_hash, entry.message_depth): entry
+            for entry in entries
+        }.values()
         return tuple(
             ResolvedRoutingPrefixHit(
                 hash=entry.prefix_hash,
@@ -1471,7 +1477,7 @@ class ModelRouterService:
                 reason=entry.reason,
                 updated_at=entry.updated_at,
             )
-            for entry in result.scalars()
+            for entry in unique_entries
         )
 
     async def _get_active_router(
