@@ -28,11 +28,11 @@ async def _mark_organization_active(
     await session.flush()
 
 
-def test_deployment_mode_controls_the_global_policy() -> None:
-    service = RoutingBillingService(billing_mode="active")
+def test_deployment_policy_version_is_the_global_policy() -> None:
+    service = RoutingBillingService(deployment_policy="savings_v1")
 
     assert service.deployment_policy == "savings_v1"
-    assert RoutingBillingService(billing_mode="legacy").deployment_policy == "legacy"
+    assert RoutingBillingService(deployment_policy="legacy").deployment_policy == "legacy"
 
 
 @pytest.mark.asyncio
@@ -41,7 +41,7 @@ async def test_active_deployment_requires_the_organization_policy_stamp(
 ) -> None:
     async with sqlite_sessions() as session:
         organization_id = await seed_organization(session, "organization_policy")
-        service = RoutingBillingService(billing_mode="active")
+        service = RoutingBillingService(deployment_policy="savings_v1")
 
         assert (
             await service.organization_policy(session, organization_id=organization_id)

@@ -574,8 +574,8 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       env {
-        name  = "DARI_SAVINGS_BILLING_MODE"
-        value = var.savings_billing_mode
+        name  = "DARI_BILLING_POLICY_VERSION"
+        value = var.billing_policy_version
       }
 
       dynamic "env" {

@@ -82,7 +82,7 @@ def _install_active_admission(
             await session.commit()
 
     asyncio.run(prepare_active_billing())
-    billing_service = RoutingBillingService(billing_mode="active")
+    billing_service = RoutingBillingService(deployment_policy="savings_v1")
     client.app.state.routing_billing_service = billing_service
     client.app.state.routing_billing_admission_service = (
         RoutingBillingAdmissionService(

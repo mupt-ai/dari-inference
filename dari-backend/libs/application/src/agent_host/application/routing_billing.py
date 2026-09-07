@@ -4,20 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal
-
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.db import OrganizationBillingState, billing_database_wall_clock_now
 from agent_host.domain import (
     BILLING_POLICY_VERSION_LEGACY,
-    BILLING_POLICY_VERSION_SAVINGS_V1,
     BillingPolicyVersion,
 )
-
-BillingMode = Literal["legacy", "active"]
-
 
 @dataclass(frozen=True, slots=True)
 class RoutingBillingAdmissionStamp:
@@ -26,14 +20,14 @@ class RoutingBillingAdmissionStamp:
 
 
 class RoutingBillingService:
-    """Own the deployment kill switch and per-organization policy stamps."""
+    """Own the deployment policy version and per-organization policy stamps."""
 
     def __init__(
         self,
         *,
-        billing_mode: BillingMode,
+        deployment_policy: BillingPolicyVersion,
     ) -> None:
-        self._billing_mode = billing_mode
+        self._deployment_policy = deployment_policy
 
     async def stamp_admission(
         self,
@@ -64,21 +58,20 @@ class RoutingBillingService:
 
     @property
     def deployment_policy(self) -> BillingPolicyVersion:
-        """The policy this deployment stamps on new savings organizations."""
-        return (
-            BILLING_POLICY_VERSION_SAVINGS_V1
-            if self._billing_mode == "active"
-            else BILLING_POLICY_VERSION_LEGACY
-        )
+        """The policy this deployment stamps on activated organizations."""
+        return self._deployment_policy
 
     def _organization_policy_from_state(
         self,
         state: OrganizationBillingState | None,
     ) -> BillingPolicyVersion:
+        # Activation is per organization and happens once. After that, every
+        # activated organization follows the deployment's policy version, so a
+        # later version change needs no re-activation.
         if (
-            self._billing_mode == "active"
+            self._deployment_policy != BILLING_POLICY_VERSION_LEGACY
             and state is not None
-            and state.billing_policy_version == BILLING_POLICY_VERSION_SAVINGS_V1
+            and state.billing_policy_version != BILLING_POLICY_VERSION_LEGACY
         ):
-            return BILLING_POLICY_VERSION_SAVINGS_V1
+            return self._deployment_policy
         return BILLING_POLICY_VERSION_LEGACY

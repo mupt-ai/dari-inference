@@ -221,15 +221,15 @@ def test_settings_allow_empty_stripe_env_values(monkeypatch) -> None:
     assert settings.stripe_monthly_subscription_price_id is None
 
 
-def test_settings_read_savings_billing_mode(monkeypatch) -> None:
+def test_settings_read_billing_policy_version(monkeypatch) -> None:
     _set_minimal_runtime_env(monkeypatch)
 
-    assert Settings().savings_billing_mode == "legacy"
+    assert Settings().billing_policy_version == "legacy"
 
-    monkeypatch.setenv("DARI_SAVINGS_BILLING_MODE", "active")
-    assert Settings().savings_billing_mode == "active"
+    monkeypatch.setenv("DARI_BILLING_POLICY_VERSION", "savings_v1")
+    assert Settings().billing_policy_version == "savings_v1"
 
-    monkeypatch.setenv("DARI_SAVINGS_BILLING_MODE", "bogus")
+    monkeypatch.setenv("DARI_BILLING_POLICY_VERSION", "active")
     with pytest.raises(ValidationError):
         Settings()
 

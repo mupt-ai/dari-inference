@@ -100,7 +100,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     cost_event_service = CostEventService()
     billing_service = build_billing_service(settings)
     routing_billing = RoutingBillingService(
-        billing_mode=settings.savings_billing_mode,
+        deployment_policy=settings.billing_policy_version,
     )
     organization_service = OrganizationService(
         invitation_email_sender=build_organization_invitation_email_sender(settings),

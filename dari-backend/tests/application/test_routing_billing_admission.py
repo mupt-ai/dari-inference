@@ -29,12 +29,12 @@ class _Provisioner:
 def _service(
     sessions: SessionFactory,
     *,
-    mode: str = "active",
+    policy: str = "savings_v1",
     provisioner=None,
 ) -> RoutingBillingAdmissionService:
     return RoutingBillingAdmissionService(
         session_factory=sessions,
-        billing=RoutingBillingService(billing_mode=mode),
+        billing=RoutingBillingService(deployment_policy=policy),
         metronome_provisioner=provisioner,
     )
 
@@ -107,7 +107,7 @@ async def test_global_kill_switch_and_unactivated_org_use_legacy_path(
             session, "unactivated", admission_ready=True
         )
 
-    killed = await _service(sqlite_sessions, mode="legacy").admit(
+    killed = await _service(sqlite_sessions, policy="legacy").admit(
         organization_id=active_id,
         request_id="killed",
         kind="routed_inference",
