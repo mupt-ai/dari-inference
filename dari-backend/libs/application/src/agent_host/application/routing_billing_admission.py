@@ -87,7 +87,12 @@ class RoutingBillingAdmissionService:
             stamp = await self._billing.stamp_admission(
                 session, organization_id=organization_id
             )
-            if stamp.billing_policy_version != "savings_v1":
+            # Auto Router selections stay free: they are stamped so the policy
+            # is known, but take no lease and are never gated on balance.
+            if (
+                stamp.billing_policy_version != "savings_v1"
+                or kind == "auto_router_selection"
+            ):
                 await session.commit()
                 return stamp
             try:
@@ -96,7 +101,6 @@ class RoutingBillingAdmissionService:
                     organization_id=organization_id,
                     request_id=request_id,
                     lease_duration=ROUTING_REQUEST_LEASE_DURATION,
-                    counts_toward_concurrency=kind == "routed_inference",
                 )
             except OrganizationBillingStateNotFoundError:
                 result = DeniedRoutingAdmission(

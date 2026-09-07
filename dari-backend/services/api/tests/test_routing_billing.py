@@ -62,13 +62,19 @@ def _active_billing_state(
     )
 
 
-def _install_active_admission(client, *, organization_id: str, suffix: str) -> None:
+def _install_active_admission(
+    client,
+    *,
+    organization_id: str,
+    suffix: str,
+    balance_usd: Decimal = Decimal("20"),
+) -> None:
     async def prepare_active_billing() -> None:
         async with client.app.state.db_session_factory() as session:
             session.add(
                 _active_billing_state(
                     organization_id=organization_id,
-                    balance_usd=Decimal("20"),
+                    balance_usd=balance_usd,
                     cutover_at=datetime(2000, 1, 1, tzinfo=UTC),
                     metronome_suffix=suffix,
                 )
@@ -152,13 +158,27 @@ def test_active_resolve_enforces_balance_and_concurrency_with_stable_402() -> No
     assert lease_count == 3
 
 
-def test_active_auto_router_admission_does_not_consume_concurrency() -> None:
+def test_active_auto_router_selection_is_free_and_takes_no_lease() -> None:
     with build_test_client() as client:
         organization_id, api_key = _bootstrap_organization(client)
         _install_active_admission(
-            client, organization_id=organization_id, suffix="active_selection"
+            client,
+            organization_id=organization_id,
+            suffix="active_selection",
+            balance_usd=Decimal("0"),
         )
 
+        inference = client.post(
+            "/internal/routing/routers/default/resolve",
+            headers=INTERNAL_HEADERS,
+            json={
+                "api_key": api_key,
+                "admission": {
+                    "request_id": "request-inference-unfunded",
+                    "kind": "routed_inference",
+                },
+            },
+        )
         responses = [
             client.post(
                 "/internal/routing/routers/default/resolve",
@@ -174,18 +194,20 @@ def test_active_auto_router_admission_does_not_consume_concurrency() -> None:
             for index in range(10)
         ]
         lease_count = asyncio.run(_lease_count(client))
-        counting_lease_count = asyncio.run(_lease_count(client, counting_only=True))
 
+    assert inference.status_code == 402
+    assert inference.json()["detail"]["code"] == "credits_exhausted"
     assert all(response.status_code == 200 for response in responses)
-    assert lease_count == 10
-    assert counting_lease_count == 0
+    assert all(
+        response.json()["billing_policy_version"] == "savings_v1"
+        for response in responses
+    )
+    assert lease_count == 0
 
 
-async def _lease_count(client, *, counting_only: bool = False) -> int:
+async def _lease_count(client) -> int:
     async with client.app.state.db_session_factory() as session:
-        statement = select(func.count()).select_from(RoutingRequestLease)
-        if counting_only:
-            statement = statement.where(
-                RoutingRequestLease.counts_toward_concurrency.is_(True)
-            )
-        return int(await session.scalar(statement) or 0)
+        return int(
+            await session.scalar(select(func.count()).select_from(RoutingRequestLease))
+            or 0
+        )

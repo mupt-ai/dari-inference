@@ -72,7 +72,7 @@ async def test_active_inference_acquires_and_reuses_one_lease(
 
 
 @pytest.mark.asyncio
-async def test_auto_router_uses_a_non_counting_lease(
+async def test_auto_router_selection_is_stamped_without_a_lease_or_balance(
     sqlite_sessions: SessionFactory,
 ) -> None:
     async with sqlite_sessions() as session:
@@ -80,6 +80,7 @@ async def test_auto_router_uses_a_non_counting_lease(
             session,
             "selection-admission",
             admission_ready=True,
+            projected_balance=Decimal("0"),
             billing_active=True,
         )
 
@@ -91,9 +92,7 @@ async def test_auto_router_uses_a_non_counting_lease(
 
     assert admitted.billing_policy_version == "savings_v1"
     async with sqlite_sessions() as session:
-        lease = await session.get(RoutingRequestLease, "selection")
-        assert lease is not None
-        assert lease.counts_toward_concurrency is False
+        assert await session.get(RoutingRequestLease, "selection") is None
 
 
 @pytest.mark.asyncio
