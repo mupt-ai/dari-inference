@@ -7,11 +7,16 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Literal
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .billing_models import OrganizationBillingState
+from agent_host.domain import (
+    BILLING_POLICY_VERSION_VALUES,
+    billing_policy_updates_projection,
+)
+
+from .billing_models import OrganizationBillingState, RoutingBillingEvent
 from .billing_repository_support import (
     BillingFundingStateError,
     BillingNewFundingBlockedError,
@@ -461,6 +466,14 @@ async def clamp_projected_spendable_balance(
     return True
 
 
+# Canonical events on these policy versions decrement the projection when
+# they are finalized (see billing_policy_updates_projection).
+PROJECTION_UPDATING_POLICY_VERSIONS: tuple[str, ...] = tuple(
+    version for version in BILLING_POLICY_VERSION_VALUES
+    if billing_policy_updates_projection(version)
+)
+
+
 async def snapshot_balance_projection(
     session: AsyncSession,
     *,
@@ -478,13 +491,21 @@ async def apply_authoritative_balance_observation(
     balance_usd: Decimal,
     read_started_at: datetime,
 ) -> BalanceObservationResult:
-    """Replace the cache when the observation is newer than every local write."""
+    """Replace the cache with a Metronome read, without losing local writes.
+
+    Funding increments fence the read: one that started before the last
+    increment is rejected, since it cannot know about the credit. Charges are
+    folded forward instead: every charge finalized after the read started is
+    subtracted from the observed balance, because Metronome cannot have
+    ingested it yet. A charge that was both finalized and ingested inside the
+    read window is subtracted once more than it should be; that error is
+    fail-closed and the next observation corrects it.
+    """
     require_aware_datetime(read_started_at, field="read_started_at")
     observed_at = normalized_datetime(read_started_at)
     balance = Decimal(balance_usd)
     if not balance.is_finite():
         raise ValueError("balance_usd must be finite.")
-    spendable = max(balance, Decimal("0"))
     state = await lock_organization_billing_state(
         session, organization_id=organization_id
     )
@@ -502,6 +523,18 @@ async def apply_authoritative_balance_observation(
         last_observation is not None and observed_at <= last_observation
     ):
         return BalanceObservationResult(state=state, accepted=False)
+    # created_at is the insert clock of the finalization that decremented the
+    # projection; finalized_at is the runtime's stamp and can predate the read.
+    charged_since_read = await session.scalar(
+        select(func.coalesce(func.sum(RoutingBillingEvent.customer_charge_usd), 0)).where(
+            RoutingBillingEvent.organization_id == organization_id,
+            RoutingBillingEvent.billing_policy_version.in_(
+                PROJECTION_UPDATING_POLICY_VERSIONS
+            ),
+            RoutingBillingEvent.created_at > observed_at,
+        )
+    )
+    spendable = max(balance - Decimal(charged_since_read or 0), Decimal("0"))
     now = await database_wall_clock_now(session)
     state.projected_spendable_balance_usd = spendable
     state.metronome_balance_observed_at = observed_at

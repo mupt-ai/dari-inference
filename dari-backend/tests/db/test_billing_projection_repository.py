@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -9,11 +9,13 @@ from agent_host.db import (
     apply_authoritative_balance_observation,
     claim_admission_repair,
     clamp_projected_spendable_balance,
+    finalize_routing_billing_event,
 )
 from billing_repository_test_support import (
     NOW,
     SessionFactory,
     as_utc,
+    billing_event,
     seed_organization,
 )
 from billing_repository_test_support import (
@@ -51,6 +53,54 @@ async def test_authoritative_observation_replaces_projection_up_or_down(
     assert as_utc(raised.state.metronome_balance_observed_at) == NOW + timedelta(
         seconds=1
     )
+
+
+@pytest.mark.asyncio
+async def test_observation_folds_in_charges_finalized_after_the_read_started(
+    sqlite_sessions: SessionFactory,
+) -> None:
+    async with sqlite_sessions() as session:
+        organization_id = await seed_organization(
+            session,
+            "projection-charge-fold",
+            projected_balance=Decimal("10"),
+        )
+        # A Metronome read starts (NOW), then a charge finalizes locally before
+        # the read is applied. Metronome cannot have ingested that charge.
+        finalized = await finalize_routing_billing_event(
+            session,
+            billing_event(
+                event_id="rbe_projection_fold",
+                organization_id=organization_id,
+                request_id="req_projection_fold",
+                provider_cost="2.5000000000",
+                router_fee="0.5000000000",
+            ),
+        )
+        await session.commit()
+        assert finalized.projection_charge_applied is True
+        charge = Decimal(finalized.event.customer_charge_usd)
+
+        stale_read = await apply_authoritative_balance_observation(
+            session,
+            organization_id=organization_id,
+            balance_usd=Decimal("10"),
+            read_started_at=NOW,
+        )
+        await session.commit()
+        assert stale_read.accepted is True
+        assert stale_read.state.projected_spendable_balance_usd == Decimal("10") - charge
+
+        # A read that started after the charge sees Metronome's own view.
+        fresh_read = await apply_authoritative_balance_observation(
+            session,
+            organization_id=organization_id,
+            balance_usd=Decimal("10"),
+            read_started_at=datetime.now(UTC) + timedelta(minutes=1),
+        )
+        await session.commit()
+        assert fresh_read.accepted is True
+        assert fresh_read.state.projected_spendable_balance_usd == Decimal("10")
 
 
 @pytest.mark.asyncio
