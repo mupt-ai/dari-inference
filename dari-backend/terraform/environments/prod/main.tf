@@ -77,6 +77,7 @@ module "agent_host_stack" {
   stripe_secret_key                    = var.stripe_secret_key
   stripe_webhook_secret                = var.stripe_webhook_secret
   stripe_monthly_subscription_price_id = var.stripe_monthly_subscription_price_id
+  billing_policy_version               = "legacy"
   vpc_connector_cidr                   = "10.21.0.0/28"
 }
 

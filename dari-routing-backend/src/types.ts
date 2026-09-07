@@ -16,6 +16,36 @@ import type {
 // the managed-key billing path, and telemetry reports it as its own source.
 export type ProviderKeySource = "user" | "managed" | "subscription";
 
+export type BillingPolicyVersion = "legacy" | "savings_v1";
+
+export const BILLING_ADMISSION_ACTION_BY_CODE = {
+  credits_exhausted: "add_credits",
+  billing_setup_pending: "retry_later",
+  billing_blocked: "contact_support",
+  concurrency_limited: "retry_later",
+} as const;
+
+export type BillingAdmissionDenialCode =
+  keyof typeof BILLING_ADMISSION_ACTION_BY_CODE;
+export type BillingAdmissionAction =
+  (typeof BILLING_ADMISSION_ACTION_BY_CODE)[BillingAdmissionDenialCode];
+
+export type RoutingAdmissionKind =
+  | "routed_inference"
+  | "auto_router_selection";
+
+export type RoutingAdmission = {
+  requestId: string;
+  kind: RoutingAdmissionKind;
+};
+
+export type BillingAdmissionStamp = {
+  billingPolicyVersion: BillingPolicyVersion;
+  // Preserve the control plane's exact representation. Parsing and
+  // reserializing in JavaScript would truncate Python's microseconds.
+  admittedAt: string;
+};
+
 export type BearerProviderAuth = {
   type: "bearer";
   apiKey: string;
@@ -108,4 +138,8 @@ export type ResolvedRouter = {
   credit_exhausted?: boolean;
   // Org-level exhaustion regardless of key sources; gates spend that always bills org credits.
   org_credits_exhausted?: boolean;
+  // Present as a pair only for an admitting resolve. Read-only config/model
+  // resolves deliberately omit both fields.
+  billing_policy_version?: BillingPolicyVersion | null;
+  admitted_at?: string | null;
 };

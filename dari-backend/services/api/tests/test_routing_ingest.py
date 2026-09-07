@@ -52,7 +52,13 @@ def _create_router(
         json=payload,
     )
     assert created.status_code == 201
-    return created.json()
+    api_key = client.post(
+        f"/v1/organizations/{organization_id}/api-keys",
+        headers=_auth_headers(token),
+        json={"label": "Routing ingest test", "key_type": "routing"},
+    )
+    assert api_key.status_code == 201
+    return {**created.json(), "_routing_api_key": api_key.json()["api_key"]}
 
 
 def _update_router_retention(
@@ -322,7 +328,7 @@ def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
             f"/internal/routing/routers/{router['id']}/resolve",
             headers=INTERNAL_HEADERS,
             json={
-                "organization_id": organization_id,
+                "api_key": router["_routing_api_key"],
                 "prefix_hashes": [PREFIX_HASH, "f" * 64],
             },
         )
@@ -330,7 +336,7 @@ def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
             f"/internal/routing/routers/{router['id']}/resolve",
             headers=INTERNAL_HEADERS,
             json={
-                "organization_id": organization_id,
+                "api_key": router["_routing_api_key"],
                 "conversation_id": "c-123",
             },
         )
@@ -458,12 +464,16 @@ def test_resolve_orders_tied_conversation_hits_by_depth() -> None:
         resolved = client.post(
             f"/internal/routing/routers/{router['id']}/resolve",
             headers=INTERNAL_HEADERS,
-            json={"organization_id": organization_id, "conversation_id": "c-123"},
+            json={
+                "api_key": router["_routing_api_key"],
+                "conversation_id": "c-123",
+            },
         )
         assert resolved.status_code == 200
-        assert [
-            hit["hash"] for hit in resolved.json()["prefix_hits"]
-        ] == ["c" * 64, "b" * 64]
+        assert [hit["hash"] for hit in resolved.json()["prefix_hits"]] == [
+            "c" * 64,
+            "b" * 64,
+        ]
 
 
 def test_ingest_discards_malformed_metadata_without_losing_request() -> None:
@@ -521,7 +531,7 @@ def test_ingest_zdr_router_skips_blobs() -> None:
         resolved = client.post(
             f"/internal/routing/routers/{router['id']}/resolve",
             headers=INTERNAL_HEADERS,
-            json={"organization_id": organization_id},
+            json={"api_key": router["_routing_api_key"]},
         )
         assert resolved.status_code == 200
         assert resolved.json()["zdr"] is True
@@ -559,7 +569,7 @@ def test_ingest_zdr_router_skips_blobs() -> None:
             f"/internal/routing/routers/{router['id']}/resolve",
             headers=INTERNAL_HEADERS,
             json={
-                "organization_id": organization_id,
+                "api_key": router["_routing_api_key"],
                 "prefix_hashes": [PREFIX_HASH],
             },
         )
@@ -676,7 +686,7 @@ def test_resolve_serves_stored_reasons_regardless_of_retention_toggle() -> None:
         assert ingested.status_code == 202
 
         resolve_body = {
-            "organization_id": organization_id,
+            "api_key": router["_routing_api_key"],
             "prefix_hashes": [PREFIX_HASH],
         }
         before = client.post(
@@ -732,7 +742,7 @@ def test_resolve_applies_the_conversation_lookback_to_prefix_entries() -> None:
             f"/internal/routing/routers/{router['id']}/resolve",
             headers=INTERNAL_HEADERS,
             json={
-                "organization_id": organization_id,
+                "api_key": router["_routing_api_key"],
                 "prefix_hashes": [PREFIX_HASH],
             },
         )
@@ -753,7 +763,7 @@ def test_resolve_applies_the_conversation_lookback_to_prefix_entries() -> None:
             f"/internal/routing/routers/{router['id']}/resolve",
             headers=INTERNAL_HEADERS,
             json={
-                "organization_id": organization_id,
+                "api_key": router["_routing_api_key"],
                 "prefix_hashes": ["9" * 64],
             },
         )
@@ -865,7 +875,7 @@ def test_prefix_state_endpoint_applies_entry_and_resolves_by_either_tier() -> No
                 f"/internal/routing/routers/{router['id']}/resolve",
                 headers=INTERNAL_HEADERS,
                 json={
-                    "organization_id": organization_id,
+                    "api_key": router["_routing_api_key"],
                     "prefix_hashes": [lookup_hash],
                 },
             )
@@ -942,7 +952,7 @@ def test_pending_lease_stamp_clear_and_auth() -> None:
             f"/internal/routing/routers/{router['id']}/resolve",
             headers=INTERNAL_HEADERS,
             json={
-                "organization_id": organization_id,
+                "api_key": router["_routing_api_key"],
                 "prefix_hashes": [PREFIX_HASH],
             },
         )

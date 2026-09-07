@@ -7,7 +7,6 @@ import {
   type ImageCapabilityPrunedModel,
   type RoutingContext,
 } from "../context/routing_context";
-import { resolveArgs } from "../http/auth";
 import type { InteractionRequest } from "../interaction/types";
 import { resolveRouter } from "../strategies/routing";
 import { RequestReporter, type ReportedCandidatePruning } from "../telemetry/report";
@@ -45,7 +44,7 @@ export async function prepareRoutedCompletion(args: {
   clientHarness?: ClientHarness;
   harnessConversationIdentity?: HarnessConversationIdentity;
 }): Promise<PreparedRoutedCompletion> {
-  const resolveRequest = resolveArgs({ routerId: args.routerId, apiKey: args.apiKey });
+  const resolveRequest = { routerId: args.routerId, apiKey: args.apiKey };
   // Direct /v1 callers are authenticated by API key, so their canonical
   // organization router is not known until this resolve completes. Fingerprint
   // the stable public alias here; prefix lookup remains tenant-safe because the
@@ -59,8 +58,13 @@ export async function prepareRoutedCompletion(args: {
     ...resolveRequest,
     prefixHashes,
     clientHarness: args.clientHarness,
+    admission: {
+      requestId: args.requestId,
+      kind: "routed_inference",
+    },
   });
   const canonicalRouterId = credentials.router_id;
+  const organizationId = credentials.organization_id;
   const harnessScope = {
     organizationId: credentials.organization_id,
     routerId: credentials.router_id,
@@ -87,16 +91,29 @@ export async function prepareRoutedCompletion(args: {
     // tail. Always resolve the trusted conversation too so lease recovery sees
     // its latest serving row, not just whichever old prefixes still match.
     // Unrelated work under the same harness session has a different id.
-    credentials = await resolveRouter({
+    const conversationCredentials = await resolveRouter({
       ...resolveRequest,
       prefixHashes,
       conversationId: harnessConversationId,
       clientHarness: args.clientHarness,
     });
+    if (
+      conversationCredentials.organization_id !== organizationId ||
+      conversationCredentials.router_id !== canonicalRouterId
+    ) {
+      throw new Error("Repeated router resolution changed request ownership.");
+    }
+    // This lookup is deliberately read-only: re-admitting could return a
+    // different policy stamp. Preserve every gate decided by admission while
+    // accepting only recovered conversation and prefix data.
+    credentials = {
+      ...conversationCredentials,
+      credit_exhausted: credentials.credit_exhausted,
+      org_credits_exhausted: credentials.org_credits_exhausted,
+      billing_policy_version: credentials.billing_policy_version,
+      admitted_at: credentials.admitted_at,
+    };
   }
-  // Agent-session traffic authenticates with a scoped runtime token and is
-  // billed by the session worker. Direct API-key traffic can bill org credits.
-  const billable = resolveRequest.organizationId === undefined;
   const routing = await buildRoutingContext({
     routerId: prefixFingerprintRouterId,
     interaction: args.interaction,
@@ -142,7 +159,7 @@ export async function prepareRoutedCompletion(args: {
     interaction: args.interaction,
     protocol: args.protocol,
     credentials,
-    billable,
+    billable: true,
     harnessConversationIdentity: args.harnessConversationIdentity,
     routing,
     reporter,

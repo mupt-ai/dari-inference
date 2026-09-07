@@ -391,7 +391,7 @@ def test_resolve_router_response_accepts_bedrock_sigv4_authentication() -> None:
 
 def test_resolve_router_accepts_full_public_eval_catalog() -> None:
     payload = ResolveRouterPayload(
-        organization_id="org_1",
+        api_key="dak_router",
         include_public_eval_catalog=True,
     )
     response = ResolveRouterResponseBody(
@@ -585,15 +585,12 @@ def test_resolve_router_payload_limits_prefix_hashes() -> None:
         ResolveRouterPayload(api_key="dak_router", prefix_hashes=[*hashes, "b" * 64])
 
 
-def test_resolve_router_payload_requires_organization_for_user_identity() -> None:
-    attributed = ResolveRouterPayload(
-        organization_id="org_1",
-        user_id="usr_1",
-    )
-
-    assert attributed.user_id == "usr_1"
-    with pytest.raises(ValidationError, match="user_id requires organization_id"):
-        ResolveRouterPayload(api_key="dak_router", user_id="usr_1")
+def test_resolve_router_payload_rejects_obsolete_runtime_identity_fields() -> None:
+    for field in ("organization_id", "user_id"):
+        with pytest.raises(ValidationError, match="extra_forbidden"):
+            ResolveRouterPayload.model_validate(
+                {"api_key": "dak_router", field: "obsolete"}
+            )
 
 
 def test_router_mutation_payloads_reject_unknown_fields() -> None:

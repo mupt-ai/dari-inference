@@ -165,6 +165,11 @@ from .routing_activity import (
     ToolSkillInventorySort,
 )
 from .router_templates import RouterTemplateService, RouterTemplateSummary
+from .routing_billing import RoutingBillingService
+from .routing_billing_admission import (
+    RoutingBillingAdmissionDeniedError,
+    RoutingBillingAdmissionService,
+)
 from .routing_model_catalog import (
     RouterModelCatalogEntry,
     RouterModelCatalogGroup,
@@ -227,6 +232,9 @@ __all__ = [
     "RouterRequestUsageSummary",
     "RoutingRequestLogResult",
     "RoutingRequestLogService",
+    "RoutingBillingAdmissionDeniedError",
+    "RoutingBillingAdmissionService",
+    "RoutingBillingService",
     "RoutingConversationTitleService",
     "RoutingActivityApiKey",
     "RoutingActivityKeySource",

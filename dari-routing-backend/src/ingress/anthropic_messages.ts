@@ -96,9 +96,13 @@ export function anthropicErrorResponse(error: unknown): Response {
       error: {
         type: anthropicErrorType(status),
         message,
-        ...(error instanceof HttpError
-          && error.code === "personal_subscription_unavailable"
+        ...(error instanceof HttpError &&
+            (error.action !== undefined ||
+              error.code === "personal_subscription_unavailable")
           ? { code: error.code }
+          : {}),
+        ...(error instanceof HttpError && error.action
+          ? { action: error.action }
           : {}),
       },
     },

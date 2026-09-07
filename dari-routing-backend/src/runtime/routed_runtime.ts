@@ -238,6 +238,7 @@ export async function loadProductionRoutedRuntimeExperiment(
   args: {
     routerId: string;
     organizationId: string;
+    apiKey?: string;
     // A router resolution captured earlier, so an experiment can run against a
     // fixed router without the control plane. Must already carry
     // public_eval_catalog, which live resolution requests explicitly.
@@ -248,7 +249,7 @@ export async function loadProductionRoutedRuntimeExperiment(
     args.frozenCredentials ??
     (await resolveRouter({
       routerId: args.routerId,
-      organizationId: args.organizationId,
+      apiKey: requiredExperimentApiKey(args.apiKey),
       includePublicEvalCatalog: true,
     }));
   const publicEvalCatalog = credentials.public_eval_catalog;
@@ -300,6 +301,16 @@ export async function loadProductionRoutedRuntimeExperiment(
         reporter: createExperimentRoutedRuntimeReporter(),
       }),
   };
+}
+
+function requiredExperimentApiKey(apiKey: string | undefined): string {
+  const normalized = apiKey?.trim();
+  if (!normalized) {
+    throw new Error(
+      "Live production routing experiments require a routing API key.",
+    );
+  }
+  return normalized;
 }
 
 async function prepareExplicitRoutedCompletion(

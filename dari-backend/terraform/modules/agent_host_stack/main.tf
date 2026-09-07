@@ -573,6 +573,11 @@ resource "google_cloud_run_v2_service" "api" {
         value = google_storage_bucket.routing_logs.name
       }
 
+      env {
+        name  = "DARI_BILLING_POLICY_VERSION"
+        value = var.billing_policy_version
+      }
+
       dynamic "env" {
         for_each = local.public_api_base_url == null ? [] : [local.public_api_base_url]
 
