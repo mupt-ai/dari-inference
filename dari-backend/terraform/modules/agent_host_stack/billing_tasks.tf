@@ -8,6 +8,7 @@ locals {
   billing_tasks_api_host                  = trimprefix(google_cloud_run_v2_service.api.uri, "https://")
   billing_finalization_task_oidc_audience = "${local.public_api_base_url}${local.billing_finalization_task_path}"
   metronome_delivery_task_oidc_audience   = "${local.public_api_base_url}${local.metronome_delivery_task_path}"
+  cloud_tasks_service_agent_email         = "service-${data.google_project.current.number}@gcp-sa-cloudtasks.iam.gserviceaccount.com"
 }
 
 # This identity signs requests only. It deliberately has no project roles,
@@ -74,7 +75,11 @@ resource "google_cloud_tasks_queue" "billing_finalization" {
     }
   }
 
-  depends_on = [google_project_service.required]
+  depends_on = [
+    google_project_service.required,
+    google_service_account_iam_member.billing_tasks_cloud_tasks_service_agent_token_creator,
+    google_service_account_iam_member.billing_tasks_cloud_tasks_service_agent_user,
+  ]
 }
 
 resource "google_cloud_tasks_queue" "metronome_delivery" {
@@ -132,7 +137,11 @@ resource "google_cloud_tasks_queue" "metronome_delivery" {
     }
   }
 
-  depends_on = [google_project_service.required]
+  depends_on = [
+    google_project_service.required,
+    google_service_account_iam_member.billing_tasks_cloud_tasks_service_agent_token_creator,
+    google_service_account_iam_member.billing_tasks_cloud_tasks_service_agent_user,
+  ]
 }
 
 # Routing may create only finalization work.
@@ -165,4 +174,24 @@ resource "google_service_account_iam_member" "billing_tasks_routing_user" {
   service_account_id = google_service_account.billing_tasks.name
   role               = "roles/iam.serviceAccountUser"
   member             = "serviceAccount:${google_service_account.routing.email}"
+}
+
+# Cloud Tasks itself mints the queue's OIDC token at dispatch. Google documents
+# Service Account User for its service agent; Token Creator matches the Cloud
+# Scheduler convention elsewhere in this module so dispatch never depends on a
+# permission the documentation leaves implicit.
+resource "google_service_account_iam_member" "billing_tasks_cloud_tasks_service_agent_user" {
+  service_account_id = google_service_account.billing_tasks.name
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${local.cloud_tasks_service_agent_email}"
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_service_account_iam_member" "billing_tasks_cloud_tasks_service_agent_token_creator" {
+  service_account_id = google_service_account.billing_tasks.name
+  role               = "roles/iam.serviceAccountTokenCreator"
+  member             = "serviceAccount:${local.cloud_tasks_service_agent_email}"
+
+  depends_on = [google_project_service.required]
 }
