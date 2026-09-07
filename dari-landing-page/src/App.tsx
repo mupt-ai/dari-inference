@@ -232,63 +232,21 @@ function Hero() {
 const agentInstallations = {
   "Claude Code": {
     label: "Anthropic Messages",
-    file: "claude-code.sh",
-    description: "Set the endpoint once, then keep using Claude Code and its subagents.",
-    code: `export DARI_ROUTING_API_KEY="dari_..."
-
-ANTHROPIC_BASE_URL="https://routing.dari.dev" \\
-ANTHROPIC_AUTH_TOKEN="$DARI_ROUTING_API_KEY" \\
-ANTHROPIC_API_KEY="" \\
-CLAUDE_CODE_EFFORT_LEVEL="auto" \\
-CLAUDE_CODE_SUBAGENT_MODEL="dari/routing" \\
-claude --model dari/routing`,
+    file: "terminal",
+    description: "One command signs you in, sets up a router, and launches Claude Code.",
+    code: "dari --claude",
   },
   Codex: {
     label: "OpenAI Responses",
-    file: "config.toml",
-    description: "Use a dari.dev profile and let Codex send every request through your router.",
-    code: `export DARI_ROUTING_API_KEY="dari_..."
-
-# ~/.codex/dari.config.toml
-model = "dari/routing"
-model_provider = "dari"
-model_reasoning_summary = "none"
-
-[model_providers.dari]
-name = "dari.dev"
-base_url = "https://routing.dari.dev/v1"
-env_key = "DARI_ROUTING_API_KEY"
-wire_api = "responses"
-
-codex --profile dari`,
+    file: "terminal",
+    description: "One command signs you in, sets up routing, and launches Codex.",
+    code: "dari --codex",
   },
   Pi: {
     label: "OpenAI Chat Completions",
-    file: "settings.json",
-    description: "Add dari.dev as a provider and keep your Pi workflow unchanged.",
-    code: `export DARI_ROUTING_API_KEY="dari_..."
-
-# ~/.pi/agent/models.json
-{
-  "providers": {
-    "dari": {
-      "baseUrl": "https://routing.dari.dev/v1",
-      "api": "openai-completions",
-      "apiKey": "$DARI_ROUTING_API_KEY",
-      "compat": {
-        "sendSessionAffinityHeaders": true
-      },
-      "models": [{
-        "id": "dari/routing",
-        "name": "dari.dev Router",
-        "reasoning": false,
-        "contextWindow": 1000000
-      }]
-    }
-  }
-}
-
-pi --provider dari --model dari/routing`,
+    file: "terminal",
+    description: "One command signs you in, sets up routing, and launches Pi.",
+    code: "dari --pi",
   },
   "Other Agents": {
     label: "OpenAI-Compatible",
@@ -348,7 +306,7 @@ function AgentInstallations() {
                 >{name}</button>
               ))}
             </div>
-            <div id="agent-install-panel" className={`agent-install-panel ${agent === "Claude Code" ? "is-compact" : ""}`} role="tabpanel" aria-labelledby={agentTabId(agent)} aria-live="polite">
+            <div id="agent-install-panel" className="agent-install-panel" role="tabpanel" aria-labelledby={agentTabId(agent)} aria-live="polite">
               <div className="agent-install-meta">
                 <span className="agent-protocol">{installation.label}</span>
                 <p>{installation.description}</p>
@@ -360,6 +318,11 @@ function AgentInstallations() {
                 </div>
                 <pre><code>{installation.code}</code></pre>
               </div>
+              {agent === "Other Agents" ? null : (
+                <p className="agent-install-hint">
+                  Need the CLI? <a href="https://docs.dari.dev/install-cli" target="_blank" rel="noreferrer">Install it first</a> — then paste the command above.
+                </p>
+              )}
             </div>
           </div>
         </Reveal>
