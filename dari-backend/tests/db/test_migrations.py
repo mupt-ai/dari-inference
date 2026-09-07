@@ -5,6 +5,8 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+SAVINGS_BILLING_REVISION = "218d81a319ba"
+SAVINGS_BILLING_PREDECESSOR = "d97dddcde8de"
 
 
 def render_migration_sql(*command: str) -> str:
@@ -33,7 +35,9 @@ def render_upgrade_sql() -> str:
     return render_migration_sql("upgrade", "head", "--sql")
 
 
-def test_provider_credential_cleanup_replaces_diagnostics_view_around_column_drop() -> None:
+def test_provider_credential_cleanup_replaces_diagnostics_view_around_column_drop() -> (
+    None
+):
     upgrade_sql = render_migration_sql(
         "upgrade",
         "2a3122419286:90d5d5991023",
@@ -45,9 +49,7 @@ def test_provider_credential_cleanup_replaces_diagnostics_view_around_column_dro
         "--sql",
     )
 
-    managed_backfill = (
-        "INSERT INTO public.model_router_provider_credential_bindings"
-    )
+    managed_backfill = "INSERT INTO public.model_router_provider_credential_bindings"
     guard = "Active router provider credentials have not been fully migrated"
     drop_view = "DROP VIEW IF EXISTS diagnostics.model_routers"
     drop_column = "DROP COLUMN provider_keys_kms_key_name"
@@ -60,15 +62,21 @@ def test_provider_credential_cleanup_replaces_diagnostics_view_around_column_dro
     assert upgrade_sql.index(drop_view) < upgrade_sql.index(create_view)
     assert upgrade_sql.index(create_view) < upgrade_sql.index(drop_column)
     assert upgrade_sql.index(create_view) < upgrade_sql.index(grant_view)
-    assert "provider_keys_kms_key_name" not in upgrade_sql[
-        upgrade_sql.index(create_view) : upgrade_sql.index(grant_view)
-    ]
+    assert (
+        "provider_keys_kms_key_name"
+        not in upgrade_sql[
+            upgrade_sql.index(create_view) : upgrade_sql.index(grant_view)
+        ]
+    )
 
     add_column = "ADD COLUMN provider_keys_kms_key_name"
     assert downgrade_sql.index(add_column) < downgrade_sql.index(drop_view)
-    assert "provider_keys_kms_key_name" in downgrade_sql[
-        downgrade_sql.index(create_view) : downgrade_sql.index(grant_view)
-    ]
+    assert (
+        "provider_keys_kms_key_name"
+        in downgrade_sql[
+            downgrade_sql.index(create_view) : downgrade_sql.index(grant_view)
+        ]
+    )
 
 
 def test_skill_evidence_downgrade_converts_populated_rows_before_constraint() -> None:
@@ -206,16 +214,14 @@ def test_lease_context_default_migration_flips_existing_rows() -> None:
     )
 
     assert (
-        "ALTER TABLE model_routers ALTER COLUMN lease_context_enabled "
-        "SET DEFAULT true"
+        "ALTER TABLE model_routers ALTER COLUMN lease_context_enabled SET DEFAULT true"
     ) in upgrade_sql
     assert (
         "UPDATE model_routers SET lease_context_enabled = true "
         "WHERE lease_context_enabled = false"
     ) in upgrade_sql
     assert (
-        "ALTER TABLE model_routers ALTER COLUMN lease_context_enabled "
-        "SET DEFAULT false"
+        "ALTER TABLE model_routers ALTER COLUMN lease_context_enabled SET DEFAULT false"
     ) in downgrade_sql
 
 
@@ -421,3 +427,59 @@ def test_migration_sql_adds_message_sequence_numbers_and_file_columns() -> None:
     assert "ck_session_runtime_states_harness_kind_non_empty" in sql
     assert "CREATE TABLE session_executions" not in sql
     assert "DROP TABLE session_executions" not in sql
+
+
+def test_savings_billing_migration_is_one_reversible_schema_delta() -> None:
+    upgrade_sql = render_migration_sql(
+        "upgrade",
+        f"{SAVINGS_BILLING_PREDECESSOR}:{SAVINGS_BILLING_REVISION}",
+        "--sql",
+    )
+    downgrade_sql = render_migration_sql(
+        "downgrade",
+        f"{SAVINGS_BILLING_REVISION}:{SAVINGS_BILLING_PREDECESSOR}",
+        "--sql",
+    )
+
+    billing_tables = {
+        "billing_funding_receipts",
+        "billing_purchase_operations",
+        "metronome_webhook_receipts",
+        "organization_billing_state",
+        "routing_billing_events",
+        "routing_request_leases",
+    }
+    for table_name in billing_tables:
+        assert f"CREATE TABLE {table_name}" in upgrade_sql
+        assert f"DROP TABLE {table_name}" in downgrade_sql
+
+    for column_name in (
+        "billing_policy_version",
+        "billing_terminal_outcome",
+        "billing_provider_attempts",
+        "admitted_at",
+        "billing_reconciliation_attempted_at",
+    ):
+        assert f"ALTER TABLE routing_requests ADD COLUMN {column_name}" in upgrade_sql
+        assert (
+            f"ALTER TABLE routing_requests DROP COLUMN {column_name}" in downgrade_sql
+        )
+
+    for constraint_name in (
+        "ck_routing_requests_billing_policy_version_valid",
+        "ck_routing_requests_billing_admission_stamp_coherent",
+        "ck_routing_requests_billing_terminal_outcome_valid",
+        "ck_routing_requests_billing_reconciliation_attempt_coherent",
+    ):
+        assert constraint_name in upgrade_sql
+        assert constraint_name in downgrade_sql
+
+    for legacy_table in (
+        "cost_events",
+        "organization_credit_grants",
+        "organization_billing_subscriptions",
+    ):
+        assert f"DROP TABLE {legacy_table}" not in upgrade_sql
+        assert f"ALTER TABLE {legacy_table}" not in upgrade_sql
+        assert f"DROP TABLE {legacy_table}" not in downgrade_sql
+        assert f"ALTER TABLE {legacy_table}" not in downgrade_sql

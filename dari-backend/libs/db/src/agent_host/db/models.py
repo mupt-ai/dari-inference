@@ -6,17 +6,16 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
-    Enum as SQLEnum,
+    Float,
     ForeignKey,
     ForeignKeyConstraint,
-    Float,
     Index,
     Integer,
-    JSON,
     Numeric,
     Text,
     UniqueConstraint,
@@ -24,10 +23,15 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy import (
+    Enum as SQLEnum,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from agent_host.domain import (
+    BILLING_POLICY_VERSION_VALUES,
+    ROUTING_BILLING_TERMINAL_OUTCOME_VALUES,
     OrganizationApiKeyKind,
     OrganizationRole,
 )
@@ -1420,6 +1424,29 @@ class RoutingRequest(Base):
             f"status in ({ROUTING_REQUEST_STATUS_SQL})",
             name="ck_routing_requests_status_valid",
         ),
+        CheckConstraint(
+            "billing_policy_version IS NULL OR billing_policy_version in "
+            f"({', '.join(repr(value) for value in BILLING_POLICY_VERSION_VALUES)})",
+            name="ck_routing_requests_billing_policy_version_valid",
+        ),
+        CheckConstraint(
+            "(billing_policy_version IS NULL AND admitted_at IS NULL AND "
+            "billing_terminal_outcome IS NULL AND billing_provider_attempts IS NULL) OR "
+            "(billing_policy_version IS NOT NULL AND admitted_at IS NOT NULL AND "
+            "billing_terminal_outcome IS NOT NULL AND billing_provider_attempts IS NOT NULL)",
+            name="ck_routing_requests_billing_admission_stamp_coherent",
+        ),
+        CheckConstraint(
+            "billing_terminal_outcome IS NULL OR billing_terminal_outcome in "
+            f"({', '.join(repr(value) for value in ROUTING_BILLING_TERMINAL_OUTCOME_VALUES)})",
+            name="ck_routing_requests_billing_terminal_outcome_valid",
+        ),
+        CheckConstraint(
+            "billing_reconciliation_attempted_at IS NULL OR "
+            "(completed_at IS NOT NULL AND "
+            "billing_reconciliation_attempted_at >= completed_at)",
+            name="ck_routing_requests_billing_reconciliation_attempt_coherent",
+        ),
         UniqueConstraint("request_id", name="uq_routing_requests_request_id"),
         Index(
             "ix_routing_requests_organization_id_created_at",
@@ -1490,6 +1517,16 @@ class RoutingRequest(Base):
         nullable=True,
     )
     request_id: Mapped[str] = mapped_column(Text, nullable=False)
+    billing_policy_version: Mapped[str | None] = mapped_column(Text, nullable=True)
+    billing_terminal_outcome: Mapped[str | None] = mapped_column(Text, nullable=True)
+    billing_provider_attempts: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSONB(none_as_null=True).with_variant(JSON(none_as_null=True), "sqlite"),
+        nullable=True,
+    )
+    admitted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
     client_request_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_protocol: Mapped[str | None] = mapped_column(Text, nullable=True)
     request_kind: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -1661,6 +1698,10 @@ class RoutingRequest(Base):
         nullable=False,
     )
     completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    billing_reconciliation_attempted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )
