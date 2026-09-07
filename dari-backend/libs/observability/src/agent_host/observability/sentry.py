@@ -3,11 +3,26 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 import logging
 
 import sentry_sdk
 
 logger = logging.getLogger(__name__)
+
+
+def capture_exception(
+    exc: BaseException,
+    *,
+    operation: str,
+    context: Mapping[str, object] | None = None,
+) -> str | None:
+    """Report a suppressed exception and return its accepted Sentry event ID."""
+    with sentry_sdk.new_scope() as scope:
+        scope.set_tag("operation", operation)
+        if context:
+            scope.set_context(operation, dict(context))
+        return sentry_sdk.capture_exception(exc)
 
 
 def init_sentry(
@@ -27,6 +42,7 @@ def init_sentry(
         release=release,
         traces_sample_rate=traces_sample_rate,
         send_default_pii=False,
+        include_local_variables=False,
     )
     sentry_sdk.set_tag("service", service)
     logger.info(

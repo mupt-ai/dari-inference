@@ -102,6 +102,7 @@ locals {
       "cloudbuild.googleapis.com",
       "cloudresourcemanager.googleapis.com",
       "cloudscheduler.googleapis.com",
+      "cloudtasks.googleapis.com",
       "cloudkms.googleapis.com",
       "compute.googleapis.com",
       "iam.googleapis.com",
@@ -578,6 +579,26 @@ resource "google_cloud_run_v2_service" "api" {
         value = var.billing_policy_version
       }
 
+      env {
+        name  = "GOOGLE_CLOUD_PROJECT"
+        value = var.project_id
+      }
+
+      env {
+        name  = "BILLING_TASKS_LOCATION"
+        value = var.region
+      }
+
+      env {
+        name  = "METRONOME_DELIVERY_TASK_QUEUE"
+        value = local.metronome_delivery_task_queue_name
+      }
+
+      env {
+        name  = "BILLING_TASK_OIDC_SERVICE_ACCOUNT_EMAIL"
+        value = google_service_account.billing_tasks.email
+      }
+
       dynamic "env" {
         for_each = local.public_api_base_url == null ? [] : [local.public_api_base_url]
 
@@ -826,6 +847,7 @@ resource "google_cloud_run_v2_service" "api" {
     google_secret_manager_secret_iam_member.api_database_password_access,
     google_secret_manager_secret_iam_member.api_secret_access,
     google_secret_manager_secret_version.database_password,
+    google_service_account_iam_member.billing_tasks_api_user,
     google_storage_bucket_iam_member.api_bucket_access,
     google_storage_bucket_iam_member.api_routing_logs_bucket_access,
   ]

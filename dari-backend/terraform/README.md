@@ -120,6 +120,8 @@ The main stack provisions:
 - runtime service account
 - public Cloud Run API service
 - public Cloud Run Dari routing service
+- isolated billing-finalization and Metronome-delivery Cloud Tasks queues
+- one unprivileged, path-bound OIDC signer shared by those queues
 - optional global HTTPS load balancer in front of the API and routing services
 
 ### Human Deployment Diagnostics
@@ -171,6 +173,13 @@ GitHub Actions should be configured with:
   - `STRIPE_WEBHOOK_SECRET`
 
 PR Terraform plans set `TF_VAR_manage_runtime_secret_versions=false`, so they do not require duplicate repository-level runtime provider keys. Deploy workflows keep using environment-scoped runtime secrets.
+
+The API receives its GCP project, Cloud Tasks location, delivery queue name, and
+the task signer email; the routing service receives only its project, location,
+and finalization queue name. Queue-level `ALWAYS` overrides lock the HTTPS host
+and port, route, fixed query, POST method, JSON content type, signer, and
+path-specific audience, so CreateTask callers cannot redirect authenticated
+requests.
 
 ## API ingress
 

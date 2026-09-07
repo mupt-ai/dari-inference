@@ -1143,6 +1143,7 @@ def test_internal_routing_usage_records_managed_cost_event() -> None:
         "router_id": "rtr_usage_test",
         "requested_model": "dari/routing",
         "selected_model": "openai/gpt-5.6-sol",
+        "usage_estimated": False,
     }
 
 

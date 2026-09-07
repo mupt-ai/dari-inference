@@ -51,6 +51,17 @@ def build_request_row(
         api_key_id=payload.api_key_id,
         attributed_user_id=payload.attributed_user_id,
         request_id=payload.request_id,
+        billing_policy_version=payload.billing_policy_version,
+        billing_terminal_outcome=payload.billing_terminal_outcome,
+        billing_provider_attempts=(
+            [
+                attempt.model_dump(mode="json")
+                for attempt in payload.billing_provider_attempts
+            ]
+            if payload.billing_provider_attempts is not None
+            else None
+        ),
+        admitted_at=payload.admitted_at,
         client_request_id=payload.client_request_id,
         source_protocol=payload.source_protocol,
         request_kind=payload.request_kind,

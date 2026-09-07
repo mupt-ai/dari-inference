@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from pydantic_settings import PydanticBaseSettingsSource
 
 from app import settings as settings_module
-from app.settings import Settings, get_settings
+from app.settings import BillingTasksRuntimeConfig, Settings, get_settings
 from tests.helpers import build_settings, build_test_client
 
 
@@ -227,11 +227,77 @@ def test_settings_read_billing_policy_version(monkeypatch) -> None:
     assert Settings().billing_policy_version == "legacy"
 
     monkeypatch.setenv("DARI_BILLING_POLICY_VERSION", "savings_v1")
+    with pytest.raises(ValidationError, match="required when the billing policy"):
+        Settings()
+    for name, value in (
+        ("GOOGLE_CLOUD_PROJECT", "dari-test"),
+        ("BILLING_TASKS_LOCATION", "us-central1"),
+        ("METRONOME_DELIVERY_TASK_QUEUE", "dari-metronome-deliver-test"),
+        (
+            "BILLING_TASK_OIDC_SERVICE_ACCOUNT_EMAIL",
+            "dari-billing-tasks@dari-test.iam.gserviceaccount.com",
+        ),
+        ("PUBLIC_API_BASE_URL", "https://api.test.dari.dev"),
+    ):
+        monkeypatch.setenv(name, value)
     assert Settings().billing_policy_version == "savings_v1"
 
     monkeypatch.setenv("DARI_BILLING_POLICY_VERSION", "active")
     with pytest.raises(ValidationError):
         Settings()
+
+
+def _task_settings(**overrides: object) -> dict[str, object]:
+    values: dict[str, object] = {
+        "google_cloud_project": "dari-test",
+        "billing_tasks_location": "us-central1",
+        "metronome_delivery_task_queue": "dari-metronome-deliver-test",
+        "billing_task_oidc_service_account_email": (
+            "dari-billing-tasks@dari-test.iam.gserviceaccount.com"
+        ),
+        "public_api_base_url": "https://api.test.dari.dev",
+    }
+    values.update(overrides)
+    return values
+
+
+def test_settings_accept_complete_billing_task_configuration() -> None:
+    settings = build_settings(**_task_settings())
+
+    assert settings.billing_tasks_runtime_config == BillingTasksRuntimeConfig(
+        project_id="dari-test",
+        location="us-central1",
+        delivery_queue="dari-metronome-deliver-test",
+        oidc_service_account_email=(
+            "dari-billing-tasks@dari-test.iam.gserviceaccount.com"
+        ),
+        public_api_base_url="https://api.test.dari.dev",
+    )
+    assert build_settings().billing_tasks_runtime_config is None
+
+
+def test_settings_reject_partial_or_unsafe_billing_task_configuration() -> None:
+    with pytest.raises(
+        ValidationError,
+        match="Billing task configuration is incomplete.*BILLING_TASKS_LOCATION",
+    ):
+        build_settings(google_cloud_project="dari-test")
+
+    with pytest.raises(ValidationError, match="must use HTTPS"):
+        build_settings(**_task_settings(public_api_base_url="http://api.test.dari.dev"))
+
+    with pytest.raises(ValidationError, match="Google service account"):
+        build_settings(
+            **_task_settings(billing_task_oidc_service_account_email="ops@dari.dev")
+        )
+
+
+def test_non_legacy_policy_requires_billing_task_configuration() -> None:
+    with pytest.raises(ValidationError, match="required when the billing policy"):
+        build_settings(billing_policy_version="savings_v1")
+
+    settings = build_settings(billing_policy_version="savings_v1", **_task_settings())
+    assert settings.billing_tasks_runtime_config is not None
 
 
 def test_build_settings_is_hermetic_against_ambient_environment(monkeypatch) -> None:

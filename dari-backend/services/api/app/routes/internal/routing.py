@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import secrets
-
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +14,7 @@ from agent_host.application import (
     PersonalSubscriptionUnavailableError,
     RoutingBillingAdmissionDeniedError,
     RoutingBillingAdmissionService,
+    RoutingBillingService,
     RoutingRequestLogService,
     RoutingConversationTitleService,
 )
@@ -38,12 +37,14 @@ from agent_host.contracts import (
 )
 from agent_host.execution import RoutingUsageRecorder, SubscriptionOAuthProviderError
 from app.dependencies import (
+    require_internal_token,
     get_app_settings,
     get_cost_event_service,
     get_db_session,
     get_eval_service,
     get_model_router_service,
     get_routing_billing_admission_service,
+    get_routing_billing_service,
     get_routing_request_log_service,
     get_routing_conversation_title_service,
     get_routing_usage_recorder,
@@ -53,20 +54,6 @@ from app.settings import Settings
 router = APIRouter(prefix="/internal/routing", tags=["internal-routing"])
 
 ROUTING_INGEST_MAX_BYTES = 64 * 1024 * 1024
-
-
-def _require_internal_token(settings: Settings, internal_token: str | None) -> None:
-    if not settings.routing_internal_token:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Routing internal auth is not configured.",
-        )
-    if internal_token is None or not secrets.compare_digest(
-        internal_token, settings.routing_internal_token
-    ):
-        raise HTTPException(
-            status_code=401, detail="Missing or invalid internal token."
-        )
 
 
 @router.post("/routers/{router_id}/resolve", response_model=ResolveRouterResponseBody)
@@ -83,7 +70,7 @@ async def resolve_model_router(
         get_routing_billing_admission_service
     ),
 ) -> ResolveRouterResponseBody:
-    _require_internal_token(settings, internal_token)
+    require_internal_token(settings, internal_token)
 
     try:
         resolved = await service.resolve_router(
@@ -335,7 +322,7 @@ async def ingest_routing_request(
     session: AsyncSession = Depends(get_db_session),
     service: RoutingRequestLogService | None = Depends(get_routing_request_log_service),
 ) -> RoutingRequestIngestResponseBody:
-    _require_internal_token(settings, internal_token)
+    require_internal_token(settings, internal_token)
     if service is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -377,7 +364,7 @@ async def ingest_routing_prefix_state(
     The routing runtime holds the response's terminal marker on this write,
     so it must stay small and fast: no blobs, one bounded transaction.
     """
-    _require_internal_token(settings, internal_token)
+    require_internal_token(settings, internal_token)
     if service is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -402,7 +389,7 @@ async def ingest_routing_pending_lease(
     service: RoutingRequestLogService | None = Depends(get_routing_request_log_service),
 ) -> RoutingPendingLeaseIngestResponseBody:
     """Stamp or clear a conversation's prefetched lease decision."""
-    _require_internal_token(settings, internal_token)
+    require_internal_token(settings, internal_token)
     if service is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -426,7 +413,7 @@ async def get_routing_conversation_title_eligibility(
         get_routing_conversation_title_service
     ),
 ) -> RoutingConversationTitleEligibilityResponseBody:
-    _require_internal_token(settings, internal_token)
+    require_internal_token(settings, internal_token)
     if service is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -456,7 +443,7 @@ async def ingest_routing_conversation_title(
         get_routing_conversation_title_service
     ),
 ) -> RoutingConversationTitleIngestResponseBody:
-    _require_internal_token(settings, internal_token)
+    require_internal_token(settings, internal_token)
     if service is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -473,12 +460,25 @@ async def ingest_routing_conversation_title(
 @router.post("/usage", response_model=RecordRoutingUsageResponseBody)
 async def record_routing_usage(
     payload: RecordRoutingUsagePayload,
+    session: AsyncSession = Depends(get_db_session),
     internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
     settings: Settings = Depends(get_app_settings),
     recorder: RoutingUsageRecorder = Depends(get_routing_usage_recorder),
+    routing_billing: RoutingBillingService = Depends(get_routing_billing_service),
 ) -> RecordRoutingUsageResponseBody:
     """Bill one routed LLM call made with a Dari-managed provider key."""
-    _require_internal_token(settings, internal_token)
+    require_internal_token(settings, internal_token)
+    configured_policy = await routing_billing.organization_policy(
+        session, organization_id=payload.organization_id
+    )
+    if (
+        configured_policy == "savings_v1"
+        or payload.billing_policy_version == "savings_v1"
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Legacy usage reporting is disabled for savings_v1 admissions.",
+        )
     return RecordRoutingUsageResponseBody(
         event_id=await recorder.record_llm_call(payload)
     )

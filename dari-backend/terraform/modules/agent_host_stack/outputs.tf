@@ -184,6 +184,21 @@ output "routing_service_account_email" {
   value       = google_service_account.routing.email
 }
 
+output "billing_task_oidc_service_account_email" {
+  description = "Unprivileged service account whose path-bound OIDC tokens authenticate billing task requests."
+  value       = google_service_account.billing_tasks.email
+}
+
+output "billing_finalization_task_queue_name" {
+  description = "Cloud Tasks queue for durable canonical billing finalization."
+  value       = google_cloud_tasks_queue.billing_finalization.name
+}
+
+output "metronome_delivery_task_queue_name" {
+  description = "Cloud Tasks queue for isolated Metronome event delivery."
+  value       = google_cloud_tasks_queue.metronome_delivery.name
+}
+
 output "worker_service_account_email" {
   description = "Worker runtime service account used by the Cloud Run worker pools and db migration job."
   value       = google_service_account.worker.email
