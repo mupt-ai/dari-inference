@@ -32,16 +32,11 @@ class OrganizationBillingProvisioner(Protocol):
     async def provision_organization(self, *, organization_id: str) -> None: ...
 
 
-_DENIAL_PRESENTATION_BY_CODE: dict[
-    RoutingBillingAdmissionDenialCode, tuple[str, int | None]
-] = {
-    "credits_exhausted": ("Organization credits are exhausted.", None),
-    "billing_setup_pending": ("Billing setup is still in progress.", 15),
-    "billing_blocked": ("Billing is temporarily blocked for this organization.", None),
-    "concurrency_limited": (
-        "The organization has reached its concurrent request limit.",
-        1,
-    ),
+_DENIAL_MESSAGE_BY_CODE: dict[RoutingBillingAdmissionDenialCode, str] = {
+    "credits_exhausted": "Organization credits are exhausted.",
+    "billing_setup_pending": "Billing setup is still in progress.",
+    "billing_blocked": "Billing is temporarily blocked for this organization.",
+    "concurrency_limited": "The organization has reached its concurrent request limit.",
 }
 
 
@@ -140,10 +135,8 @@ class RoutingBillingAdmissionService:
 
 def _denial_detail(result: DeniedRoutingAdmission) -> RoutingBillingAdmissionDeniedBody:
     code = result.denial_reason
-    message, retry_after_seconds = _DENIAL_PRESENTATION_BY_CODE[code]
     return RoutingBillingAdmissionDeniedBody(
         code=code,
-        message=message,
+        message=_DENIAL_MESSAGE_BY_CODE[code],
         action=ROUTING_BILLING_ADMISSION_ACTION_BY_CODE[code],
-        retry_after_seconds=retry_after_seconds,
     )

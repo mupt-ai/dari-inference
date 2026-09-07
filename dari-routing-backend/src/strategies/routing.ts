@@ -141,26 +141,18 @@ async function expectedResolutionError(response: Response): Promise<HttpError | 
   const message = payload.detail.message;
   if (response.status === 402) {
     const action = payload.detail.action;
-    const retryAfterSeconds = payload.detail.retry_after_seconds;
     const expected = billingAdmissionForCode(code);
     if (
       expected === null ||
       typeof message !== "string" ||
       !message.trim() ||
       Array.from(message).length > 500 ||
-      action !== expected.action ||
-      (retryAfterSeconds !== undefined &&
-        retryAfterSeconds !== null &&
-        (typeof retryAfterSeconds !== "number" ||
-          !Number.isInteger(retryAfterSeconds) ||
-          retryAfterSeconds < 1 ||
-          retryAfterSeconds > 3_600))
+      action !== expected.action
     ) {
       return null;
     }
     return new HttpError(402, message, expected.code, undefined, {
       action: expected.action,
-      ...(typeof retryAfterSeconds === "number" ? { retryAfterSeconds } : {}),
     });
   }
   if (

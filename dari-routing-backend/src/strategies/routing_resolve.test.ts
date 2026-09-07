@@ -73,7 +73,6 @@ test("preserves structured billing admission denials", async () => {
           code: "concurrency_limited",
           message: "The organization has reached its concurrent request limit.",
           action: "retry_later",
-          retry_after_seconds: 1,
         },
       },
       { status: 402 },
@@ -89,41 +88,8 @@ test("preserves structured billing admission denials", async () => {
     status: 402,
     code: "concurrency_limited",
     action: "retry_later",
-    retryAfterSeconds: 1,
     message: "The organization has reached its concurrent request limit.",
   });
-});
-
-test("accepts an explicit null retry delay without fabricating one", async () => {
-  configureInternalBackend();
-  globalThis.fetch = (async () =>
-    Response.json(
-      {
-        detail: {
-          code: "billing_setup_pending",
-          message: "Billing setup is in progress.",
-          action: "retry_later",
-          retry_after_seconds: null,
-        },
-      },
-      { status: 402 },
-    )) as unknown as typeof fetch;
-
-  try {
-    await resolveRouter({
-      routerId: "rtr_1",
-      apiKey: "dak_1",
-      admission: { requestId: "req_1", kind: "routed_inference" },
-    });
-    throw new Error("Expected resolveRouter to reject.");
-  } catch (error) {
-    expect(error).toMatchObject({
-      status: 402,
-      code: "billing_setup_pending",
-      action: "retry_later",
-    });
-    expect((error as { retryAfterSeconds?: number }).retryAfterSeconds).toBeUndefined();
-  }
 });
 
 test("measures billing denial messages in Unicode code points", async () => {
@@ -186,18 +152,6 @@ test("masks malformed or unrecognized billing denial details", async () => {
       code: "concurrency_limited",
       message: "private detail",
       action: "contact_support",
-    },
-    {
-      code: "concurrency_limited",
-      message: "private detail",
-      action: "retry_later",
-      retry_after_seconds: 0,
-    },
-    {
-      code: "concurrency_limited",
-      message: "private detail",
-      action: "retry_later",
-      retry_after_seconds: 3_601,
     },
     {
       code: "concurrency_limited",

@@ -153,7 +153,6 @@ def test_active_resolve_enforces_balance_and_concurrency_with_stable_402() -> No
         "code": "concurrency_limited",
         "message": "The organization has reached its concurrent request limit.",
         "action": "retry_later",
-        "retry_after_seconds": 1,
     }
     assert lease_count == 3
 

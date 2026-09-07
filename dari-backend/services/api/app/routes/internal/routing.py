@@ -137,7 +137,7 @@ async def resolve_model_router(
         except RoutingBillingAdmissionDeniedError as exc:
             raise HTTPException(
                 status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                detail=exc.detail.model_dump(mode="json", exclude_none=True),
+                detail=exc.detail.model_dump(mode="json"),
             ) from exc
     if (
         admission_stamp is not None

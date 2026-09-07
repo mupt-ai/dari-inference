@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Annotated
-
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from agent_host.domain import (
@@ -21,7 +19,6 @@ class RoutingBillingAdmissionDeniedBody(BaseModel):
     code: RoutingBillingAdmissionDenialCode
     message: str = Field(min_length=1, max_length=500)
     action: RoutingBillingAdmissionAction
-    retry_after_seconds: Annotated[int, Field(strict=True, ge=1, le=3600)] | None = None
 
     @model_validator(mode="after")
     def validate_recovery_action(self) -> RoutingBillingAdmissionDeniedBody:

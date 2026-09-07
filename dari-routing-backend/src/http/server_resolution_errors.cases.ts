@@ -33,7 +33,6 @@ function billingAdmissionDeniedFetch(): typeof fetch {
           code: "concurrency_limited",
           message: "The organization has reached its concurrent request limit.",
           action: "retry_later",
-          retry_after_seconds: 1,
         },
       },
       { status: 402 },
@@ -122,7 +121,6 @@ test("Claude Code receives actionable billing admission fields in its native err
       message: "The organization has reached its concurrent request limit.",
       code: "concurrency_limited",
       action: "retry_later",
-      retry_after_seconds: 1,
     },
   });
 });
@@ -154,7 +152,6 @@ test.each([
       type: "invalid_request_error",
       code: "concurrency_limited",
       action: "retry_later",
-      retry_after_seconds: 1,
     },
   });
 });

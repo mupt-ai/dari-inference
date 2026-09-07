@@ -104,9 +104,6 @@ export function anthropicErrorResponse(error: unknown): Response {
         ...(error instanceof HttpError && error.action
           ? { action: error.action }
           : {}),
-        ...(error instanceof HttpError && error.retryAfterSeconds !== undefined
-          ? { retry_after_seconds: error.retryAfterSeconds }
-          : {}),
       },
     },
     { status },
