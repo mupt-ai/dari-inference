@@ -495,11 +495,12 @@ async def apply_authoritative_balance_observation(
 
     Funding increments fence the read: one that started before the last
     increment is rejected, since it cannot know about the credit. Charges are
-    folded forward instead: every charge finalized after the read started is
-    subtracted from the observed balance, because Metronome cannot have
-    ingested it yet. A charge that was both finalized and ingested inside the
-    read window is subtracted once more than it should be; that error is
-    fail-closed and the next observation corrects it.
+    folded forward instead: every local charge Metronome had not ingested when
+    the read started, whether still pending delivery, dead-lettered, or
+    ingested only after the read began, is subtracted from the observed
+    balance. A charge ingested inside the read window is subtracted once more
+    than it should be; that error is fail-closed and the next observation
+    corrects it.
     """
     require_aware_datetime(read_started_at, field="read_started_at")
     observed_at = normalized_datetime(read_started_at)
@@ -523,18 +524,19 @@ async def apply_authoritative_balance_observation(
         last_observation is not None and observed_at <= last_observation
     ):
         return BalanceObservationResult(state=state, accepted=False)
-    # created_at is the insert clock of the finalization that decremented the
-    # projection; finalized_at is the runtime's stamp and can predate the read.
-    charged_since_read = await session.scalar(
+    # Metronome's balance reflects only the charges it had ingested when the
+    # read started. Everything else already decremented the projection here.
+    not_yet_ingested = await session.scalar(
         select(func.coalesce(func.sum(RoutingBillingEvent.customer_charge_usd), 0)).where(
             RoutingBillingEvent.organization_id == organization_id,
             RoutingBillingEvent.billing_policy_version.in_(
                 PROJECTION_UPDATING_POLICY_VERSIONS
             ),
-            RoutingBillingEvent.created_at > observed_at,
+            RoutingBillingEvent.ingested_at.is_(None)
+            | (RoutingBillingEvent.ingested_at > observed_at),
         )
     )
-    spendable = max(balance - Decimal(charged_since_read or 0), Decimal("0"))
+    spendable = max(balance - Decimal(not_yet_ingested or 0), Decimal("0"))
     now = await database_wall_clock_now(session)
     state.projected_spendable_balance_usd = spendable
     state.metronome_balance_observed_at = observed_at

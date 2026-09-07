@@ -10,6 +10,7 @@ from agent_host.db import (
     claim_admission_repair,
     clamp_projected_spendable_balance,
     finalize_routing_billing_event,
+    mark_routing_billing_event_ingested,
 )
 from billing_repository_test_support import (
     NOW,
@@ -56,7 +57,7 @@ async def test_authoritative_observation_replaces_projection_up_or_down(
 
 
 @pytest.mark.asyncio
-async def test_observation_folds_in_charges_finalized_after_the_read_started(
+async def test_observation_folds_in_charges_metronome_has_not_ingested(
     sqlite_sessions: SessionFactory,
 ) -> None:
     async with sqlite_sessions() as session:
@@ -91,12 +92,32 @@ async def test_observation_folds_in_charges_finalized_after_the_read_started(
         assert stale_read.accepted is True
         assert stale_read.state.projected_spendable_balance_usd == Decimal("10") - charge
 
-        # A read that started after the charge sees Metronome's own view.
-        fresh_read = await apply_authoritative_balance_observation(
+        # Still not ingested by Metronome: a later read must keep subtracting it,
+        # however old the charge is.
+        later_read = await apply_authoritative_balance_observation(
             session,
             organization_id=organization_id,
             balance_usd=Decimal("10"),
             read_started_at=datetime.now(UTC) + timedelta(minutes=1),
+        )
+        await session.commit()
+        assert later_read.accepted is True
+        assert later_read.state.projected_spendable_balance_usd == Decimal("10") - charge
+
+        # Once Metronome has ingested it before a read starts, that read's
+        # balance already includes it.
+        ingested_at = datetime.now(UTC) + timedelta(minutes=2)
+        assert await mark_routing_billing_event_ingested(
+            session,
+            event_id=finalized.event.id,
+            ingested_at=ingested_at,
+        )
+        await session.commit()
+        fresh_read = await apply_authoritative_balance_observation(
+            session,
+            organization_id=organization_id,
+            balance_usd=Decimal("10"),
+            read_started_at=ingested_at + timedelta(seconds=1),
         )
         await session.commit()
         assert fresh_read.accepted is True
