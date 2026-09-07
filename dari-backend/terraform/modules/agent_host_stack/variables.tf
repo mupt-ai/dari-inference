@@ -378,3 +378,14 @@ variable "sentry_dsn_routing" {
   type        = string
   default     = null
 }
+
+variable "savings_billing_mode" {
+  description = "Savings billing policy the API deploys with. Keep legacy until the environment is ready to activate organizations."
+  type        = string
+  default     = "legacy"
+
+  validation {
+    condition     = contains(["legacy", "active"], var.savings_billing_mode)
+    error_message = "savings_billing_mode must be legacy or active."
+  }
+}
