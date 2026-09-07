@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+from datetime import timedelta
+from decimal import Decimal
+
+import pytest
+from agent_host.db import (
+    OrganizationBillingState,
+    apply_authoritative_balance_observation,
+    claim_admission_repair,
+    clamp_projected_spendable_balance,
+)
+from billing_repository_test_support import (
+    NOW,
+    SessionFactory,
+    as_utc,
+    seed_organization,
+)
+from billing_repository_test_support import (
+    sqlite_sessions as sqlite_sessions,
+)
+
+
+@pytest.mark.asyncio
+async def test_authoritative_observation_replaces_projection_up_or_down(
+    sqlite_sessions: SessionFactory,
+) -> None:
+    async with sqlite_sessions() as session:
+        organization_id = await seed_organization(
+            session,
+            "projection-observation",
+            projected_balance=Decimal("20"),
+        )
+        lowered = await apply_authoritative_balance_observation(
+            session,
+            organization_id=organization_id,
+            balance_usd=Decimal("12.5"),
+            read_started_at=NOW,
+        )
+        raised = await apply_authoritative_balance_observation(
+            session,
+            organization_id=organization_id,
+            balance_usd=Decimal("30"),
+            read_started_at=NOW + timedelta(seconds=1),
+        )
+        await session.commit()
+
+    assert lowered.accepted is True
+    assert raised.accepted is True
+    assert raised.state.projected_spendable_balance_usd == Decimal("30")
+    assert as_utc(raised.state.metronome_balance_observed_at) == NOW + timedelta(
+        seconds=1
+    )
+
+
+@pytest.mark.asyncio
+async def test_observation_older_than_local_increment_is_rejected(
+    sqlite_sessions: SessionFactory,
+) -> None:
+    async with sqlite_sessions() as session:
+        organization_id = await seed_organization(
+            session,
+            "projection-increment-race",
+            projected_balance=Decimal("20"),
+        )
+        state = await session.get(OrganizationBillingState, organization_id)
+        assert state is not None
+        state.last_local_increment_at = NOW
+        await session.commit()
+
+    async with sqlite_sessions() as session:
+        result = await apply_authoritative_balance_observation(
+            session,
+            organization_id=organization_id,
+            balance_usd=Decimal("0"),
+            read_started_at=NOW,
+        )
+        await session.commit()
+
+    assert result.accepted is False
+    assert result.state.projected_spendable_balance_usd == Decimal("20")
+
+
+@pytest.mark.asyncio
+async def test_observation_must_be_newer_than_previous_observation(
+    sqlite_sessions: SessionFactory,
+) -> None:
+    async with sqlite_sessions() as session:
+        organization_id = await seed_organization(
+            session,
+            "projection-observation-order",
+            projected_balance=Decimal("20"),
+        )
+        state = await session.get(OrganizationBillingState, organization_id)
+        assert state is not None
+        state.metronome_balance_observed_at = NOW
+        await session.commit()
+
+    async with sqlite_sessions() as session:
+        result = await apply_authoritative_balance_observation(
+            session,
+            organization_id=organization_id,
+            balance_usd=Decimal("50"),
+            read_started_at=NOW - timedelta(seconds=1),
+        )
+        await session.commit()
+
+    assert result.accepted is False
+    assert result.state.projected_spendable_balance_usd == Decimal("20")
+
+
+@pytest.mark.asyncio
+async def test_negative_authoritative_balance_is_cached_as_zero(
+    sqlite_sessions: SessionFactory,
+) -> None:
+    async with sqlite_sessions() as session:
+        organization_id = await seed_organization(
+            session,
+            "projection-negative",
+            projected_balance=Decimal("2"),
+        )
+        result = await apply_authoritative_balance_observation(
+            session,
+            organization_id=organization_id,
+            balance_usd=Decimal("-1"),
+            read_started_at=NOW,
+        )
+        await session.commit()
+
+    assert result.accepted is True
+    assert result.state.projected_spendable_balance_usd == Decimal("0")
+
+
+@pytest.mark.asyncio
+async def test_clamp_only_moves_projection_downward(
+    sqlite_sessions: SessionFactory,
+) -> None:
+    async with sqlite_sessions() as session:
+        organization_id = await seed_organization(
+            session,
+            "projection-clamp",
+            projected_balance=Decimal("20"),
+        )
+        assert await clamp_projected_spendable_balance(
+            session,
+            organization_id=organization_id,
+            ceiling_usd=Decimal("5"),
+        )
+        assert not await clamp_projected_spendable_balance(
+            session,
+            organization_id=organization_id,
+            ceiling_usd=Decimal("10"),
+        )
+        await session.commit()
+
+    assert (
+        await _state(sqlite_sessions, organization_id)
+    ).projected_spendable_balance_usd == Decimal("5")
+
+
+@pytest.mark.asyncio
+async def test_admission_repair_claim_is_rate_limited(
+    sqlite_sessions: SessionFactory,
+) -> None:
+    async with sqlite_sessions() as session:
+        organization_id = await seed_organization(session, "projection-repair-claim")
+        assert await claim_admission_repair(session, organization_id=organization_id)
+        assert not await claim_admission_repair(
+            session, organization_id=organization_id
+        )
+        await session.commit()
+
+
+async def _state(
+    sessions: SessionFactory,
+    organization_id: str,
+) -> OrganizationBillingState:
+    async with sessions() as session:
+        state = await session.get(OrganizationBillingState, organization_id)
+        assert state is not None
+        return state
