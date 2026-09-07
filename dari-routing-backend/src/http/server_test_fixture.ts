@@ -1,4 +1,3 @@
-import { createHmac } from "node:crypto";
 import { afterAll, afterEach, beforeEach, expect, mock } from "bun:test";
 import type { ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "./errors";
@@ -374,6 +373,12 @@ export function routerFetchMock(args: {
       api_key_id: null,
       attributed_user_id: null,
       model_fallback_enabled: false,
+      ...(resolveBody.admission
+        ? {
+            billing_policy_version: "legacy",
+            admitted_at: "2026-08-31T00:00:00.123456+00:00",
+          }
+        : {}),
       ...resolveResponse,
       model_configs,
     });
@@ -544,27 +549,6 @@ export function sseEvents(text: string): Array<{ event: string; data: Record<str
       const dataText = lines.find((line) => line.startsWith("data: "))?.slice("data: ".length) ?? "{}";
       return { event, data: JSON.parse(dataText) };
     });
-}
-
-export function runtimeRoutingToken(args: {
-  organizationId: string;
-  userId?: string;
-  routerId?: string;
-  secret?: string;
-  exp?: number;
-}): string {
-  const payload = Buffer.from(
-    JSON.stringify({
-      organization_id: args.organizationId,
-      ...(args.userId ? { user_id: args.userId } : {}),
-      router_id: args.routerId ?? "rtr_managed",
-      exp: args.exp ?? Math.floor(Date.now() / 1000) + 60,
-    }),
-  ).toString("base64url");
-  const signature = createHmac("sha256", args.secret ?? "internal-token")
-    .update(payload)
-    .digest("base64url");
-  return `dari_runtime_${payload}.${signature}`;
 }
 
 beforeEach(() => {

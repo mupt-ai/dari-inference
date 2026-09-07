@@ -25,6 +25,21 @@ function subscriptionUnavailableFetch(message: string): typeof fetch {
     )) as unknown as typeof fetch;
 }
 
+function billingAdmissionDeniedFetch(): typeof fetch {
+  return (async () =>
+    Response.json(
+      {
+        detail: {
+          code: "concurrency_limited",
+          message: "The organization has reached its concurrent request limit.",
+          action: "retry_later",
+          retry_after_seconds: 1,
+        },
+      },
+      { status: 402 },
+    )) as unknown as typeof fetch;
+}
+
 test.each([
   [
     "Chat Completions",
@@ -83,6 +98,63 @@ test("Claude Code receives an Anthropic-native personal subscription error befor
       type: "invalid_request_error",
       message,
       code: "personal_subscription_unavailable",
+    },
+  });
+});
+
+test("Claude Code receives actionable billing admission fields in its native error envelope", async () => {
+  globalThis.fetch = billingAdmissionDeniedFetch();
+
+  const response = await postAnthropic(
+    {
+      model: "dari/routing",
+      max_tokens: 100,
+      messages: [{ role: "user", content: "hello" }],
+    },
+    CLAUDE_CODE_CLIENT_HEADERS,
+  );
+
+  expect(response.status).toBe(402);
+  expect(await response.json()).toEqual({
+    type: "error",
+    error: {
+      type: "invalid_request_error",
+      message: "The organization has reached its concurrent request limit.",
+      code: "concurrency_limited",
+      action: "retry_later",
+      retry_after_seconds: 1,
+    },
+  });
+});
+
+test.each([
+  [
+    "Chat Completions",
+    () => postChat({
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+    }),
+  ],
+  [
+    "Responses",
+    () => postResponses({
+      model: "dari/routing",
+      input: "hello",
+    }),
+  ],
+])("%s receives structured billing admission fields", async (_name, request) => {
+  globalThis.fetch = billingAdmissionDeniedFetch();
+
+  const response = await request();
+
+  expect(response.status).toBe(402);
+  expect(await response.json()).toEqual({
+    error: {
+      message: "The organization has reached its concurrent request limit.",
+      type: "invalid_request_error",
+      code: "concurrency_limited",
+      action: "retry_later",
+      retry_after_seconds: 1,
     },
   });
 });

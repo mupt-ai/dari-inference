@@ -9,7 +9,6 @@ import {
   handleRequest,
   routerBase,
   routerFetchMock,
-  runtimeRoutingToken,
   testState,
 } from "./server_test_fixture";
 import type { SelectorBackend, SelectorRun } from "../strategies/routing";
@@ -157,6 +156,29 @@ test("auto-router select bills and returns a decision for a single candidate", a
   expect(testState.usageCalls).toHaveLength(1);
 });
 
+test("auto-router select admits with a non-counting selection kind and returns its request id", async () => {
+  testState.grpoPolicyBackend = mockGrpoBackend((cands) => firstCandidateRun(cands));
+  let admission: unknown;
+  globalThis.fetch = routerFetchMock({
+    expectedRouterId: "default",
+    resolveBodyCheck: (body) => {
+      admission = body.admission;
+    },
+    resolveResponse: { ...routerBase, router_id: "default" },
+  });
+
+  const response = await postAutoRouterSelect(selectorRequestBody(TWO_CANDIDATES));
+
+  expect(response.status).toBe(200);
+  const requestId = response.headers.get("X-Request-Id");
+  expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
+  expect(admission).toEqual({ request_id: requestId, kind: "auto_router_selection" });
+  expect(testState.usageCalls).toHaveLength(1);
+  expect(testState.usageCalls[0]?.body).toMatchObject({
+    provider_request_id: `auto-router-${requestId}`,
+  });
+});
+
 test("auto-router select rejects credit-exhausted orgs before the policy runs", async () => {
   let selectCalled = false;
   testState.grpoPolicyBackend = mockGrpoBackend((cands) => {
@@ -194,40 +216,6 @@ test("auto-router select rejects credit-exhausted orgs even with BYOK provider k
   expect(body.error.code).toBe("credit_exhausted");
   expect(body.error.message).toBe("Organization credits are exhausted.");
   expect(selectCalled).toBe(false);
-  expect(testState.usageCalls).toHaveLength(0);
-});
-
-test("auto-router select skips billing for scoped runtime tokens", async () => {
-  testState.grpoPolicyBackend = mockGrpoBackend((cands) => firstCandidateRun(cands));
-
-  globalThis.fetch = routerFetchMock({
-    expectedRouterId: "default",
-    resolveBodyCheck: (body) => {
-      expect(body.organization_id).toBe("org_agent");
-      expect(body.user_id).toBe("usr_agent");
-      expect(body.api_key).toBeUndefined();
-    },
-    resolveResponse: {
-      ...routerBase,
-      router_id: "default",
-      organization_id: "org_agent",
-      credit_exhausted: true,
-      org_credits_exhausted: true,
-    },
-  });
-
-  const response = await postAutoRouterSelect(
-    selectorRequestBody(TWO_CANDIDATES),
-    `Bearer ${runtimeRoutingToken({
-      organizationId: "org_agent",
-      userId: "usr_agent",
-      routerId: "default",
-    })}`,
-  );
-
-  expect(response.status).toBe(200);
-  const parsed = JSON.parse(await response.text());
-  expect(parsed.selected_model).toBe("openai/gpt-5.6-sol");
   expect(testState.usageCalls).toHaveLength(0);
 });
 

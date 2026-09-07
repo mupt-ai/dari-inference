@@ -16,10 +16,6 @@ import type { PublicEvalCatalogCard, ResolvedRouter } from "../types";
 import { publicCatalogSelectorEvals } from "./eval_catalog";
 import { buildRoutingContext } from "./routing_context";
 
-export type RoutingStateIdentity =
-  | { apiKey: string; organizationId?: never }
-  | { organizationId: string; apiKey?: never };
-
 export type SerializableRoutingContext = {
   blockDepth: number;
   candidates: RoutingCandidate[];
@@ -51,14 +47,11 @@ export type ProductionRoutingExperiment = {
 };
 
 export async function loadProductionRoutingExperiment(
-  args: { routerId: string } & RoutingStateIdentity,
+  args: { routerId: string; apiKey: string },
 ): Promise<ProductionRoutingExperiment> {
-  const identity = "organizationId" in args
-    ? { organizationId: args.organizationId }
-    : { apiKey: args.apiKey };
   const credentials = await resolveRouter({
     routerId: args.routerId,
-    ...identity,
+    apiKey: args.apiKey,
     includePublicEvalCatalog: true,
   });
   const publicEvalCatalog = credentials.public_eval_catalog;

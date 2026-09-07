@@ -26,6 +26,16 @@ def _bootstrap_org(client, *, token: str, subject: str, email: str) -> tuple[str
     return auth_token, bootstrapped.json()["organizations"][0]["id"]
 
 
+def _create_routing_api_key(client, *, token: str, organization_id: str) -> str:
+    created = client.post(
+        f"/v1/organizations/{organization_id}/api-keys",
+        headers=_auth_headers(token),
+        json={"label": "Router test client", "key_type": "routing"},
+    )
+    assert created.status_code == 201
+    return created.json()["api_key"]
+
+
 def test_router_lifecycle_and_internal_resolve() -> None:
     with build_test_client() as client:
         token, organization_id = _bootstrap_org(
@@ -85,7 +95,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
             headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
             json={"api_key": api_key.json()["api_key"]},
         )
-        resolved_for_agent = client.post(
+        resolved_with_organization_only = client.post(
             f"/internal/routing/routers/{created.json()['id']}/resolve",
             headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
             json={"organization_id": organization_id},
@@ -216,15 +226,8 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         ],
         "prefix_hits": [],
     }
-    assert resolved_for_agent.status_code == 200
-    assert resolved_for_agent.json() == {
-        **resolved.json(),
-        "api_key_id": None,
-        "attributed_user_id": None,
-        "credit_exhausted": False,
-        "org_credits_exhausted": False,
-    }
-    assert missing_resolve_identity.status_code == 400
+    assert resolved_with_organization_only.status_code == 422
+    assert missing_resolve_identity.status_code == 422
     assert deleted.status_code == 200
     assert deleted.json()["deleted_at"] is not None
     assert resolved_after_delete.status_code == 401
@@ -285,6 +288,9 @@ def test_router_create_reuses_existing_organization_credential() -> None:
             subject="sup_routing_existing_credential",
             email="routing-existing-credential@example.test",
         )
+        routing_api_key = _create_routing_api_key(
+            client, token=token, organization_id=organization_id
+        )
         credential = client.post(
             f"/v1/organizations/{organization_id}/credentials",
             headers=_auth_headers(token),
@@ -317,7 +323,7 @@ def test_router_create_reuses_existing_organization_credential() -> None:
         resolved = client.post(
             f"/internal/routing/routers/{created.json()['id']}/resolve",
             headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
-            json={"organization_id": organization_id},
+            json={"api_key": routing_api_key},
         )
         rotated = client.put(
             f"/v1/organizations/{organization_id}/credentials/OPENAI_API_KEY",
@@ -327,7 +333,7 @@ def test_router_create_reuses_existing_organization_credential() -> None:
         resolved_after_rotation = client.post(
             f"/internal/routing/routers/{created.json()['id']}/resolve",
             headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
-            json={"organization_id": organization_id},
+            json={"api_key": routing_api_key},
         )
         credentials = client.get(
             f"/v1/organizations/{organization_id}/credentials",
@@ -340,7 +346,7 @@ def test_router_create_reuses_existing_organization_credential() -> None:
         resolved_after_removal = client.post(
             f"/internal/routing/routers/{created.json()['id']}/resolve",
             headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
-            json={"organization_id": organization_id},
+            json={"api_key": routing_api_key},
         )
 
     assert credential.status_code == 201
@@ -391,6 +397,9 @@ def test_router_reuses_and_resolves_saved_bedrock_credential() -> None:
             subject="sup_routing_saved_bedrock_credential",
             email="routing-saved-bedrock-credential@example.test",
         )
+        routing_api_key = _create_routing_api_key(
+            client, token=token, organization_id=organization_id
+        )
         credential = client.post(
             f"/v1/organizations/{organization_id}/credentials/provider-credentials",
             headers=_auth_headers(token),
@@ -422,7 +431,7 @@ def test_router_reuses_and_resolves_saved_bedrock_credential() -> None:
         resolved = client.post(
             f"/internal/routing/routers/{router_id}/resolve",
             headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
-            json={"organization_id": organization_id},
+            json={"api_key": routing_api_key},
         )
         rotated = client.put(
             f"/v1/organizations/{organization_id}/credentials/provider-credentials/{credential_id}",
@@ -435,7 +444,7 @@ def test_router_reuses_and_resolves_saved_bedrock_credential() -> None:
         resolved_after_rotation = client.post(
             f"/internal/routing/routers/{router_id}/resolve",
             headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
-            json={"organization_id": organization_id},
+            json={"api_key": routing_api_key},
         )
         credentials = client.get(
             f"/v1/organizations/{organization_id}/credentials",
@@ -510,6 +519,9 @@ def test_router_custom_strategy_round_trip() -> None:
             subject="sup_routing_custom_user",
             email="routing-custom@example.test",
         )
+        routing_api_key = _create_routing_api_key(
+            client, token=token, organization_id=organization_id
+        )
         created = client.post(
             f"/v1/organizations/{organization_id}/routers",
             headers=_auth_headers(token),
@@ -535,7 +547,7 @@ def test_router_custom_strategy_round_trip() -> None:
         resolved = client.post(
             f"/internal/routing/routers/{router_id}/resolve",
             headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
-            json={"organization_id": organization_id},
+            json={"api_key": routing_api_key},
         )
         disabled_rule_model = client.post(
             f"/v1/organizations/{organization_id}/routers",
@@ -1263,6 +1275,9 @@ def test_bedrock_sigv4_credentials_are_redacted_from_public_router_responses() -
             subject="sup_routing_bedrock_sigv4",
             email="routing-bedrock-sigv4@example.test",
         )
+        routing_api_key = _create_routing_api_key(
+            client, token=token, organization_id=organization_id
+        )
         created = client.post(
             f"/v1/organizations/{organization_id}/routers",
             headers=_auth_headers(token),
@@ -1282,7 +1297,7 @@ def test_bedrock_sigv4_credentials_are_redacted_from_public_router_responses() -
         resolved = client.post(
             f"/internal/routing/routers/{created.json()['id']}/resolve",
             headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
-            json={"organization_id": organization_id},
+            json={"api_key": routing_api_key},
         )
 
     assert created.status_code == 201

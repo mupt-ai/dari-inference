@@ -8,7 +8,6 @@ import {
   postResponses,
   routerBase,
   routerFetchMock,
-  runtimeRoutingToken,
   startServer,
   testModelConfig,
   testState,
@@ -1566,6 +1565,13 @@ test(
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const routerId = String(input).match(/\/internal\/routing\/routers\/([^/]+)\/resolve/)?.[1];
       if (!routerId) return originalFetch(input, init);
+      const resolveBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      const admissionStamp = resolveBody.admission
+        ? {
+            billing_policy_version: "legacy",
+            admitted_at: "2026-08-31T00:00:00.123456+00:00",
+          }
+        : {};
       if (routerId === "rtr_slow_selector") {
         return Response.json({
           router_id: routerId,
@@ -1576,6 +1582,7 @@ test(
           provider_keys: { openai: "sk-managed-openai" },
           provider_key_sources: { openai: "managed" },
           evals: [],
+          ...admissionStamp,
         });
       }
       return Response.json({
@@ -1587,6 +1594,7 @@ test(
         provider_keys: { openai: "sk-managed-openai" },
         provider_key_sources: { openai: "managed" },
         evals: [],
+        ...admissionStamp,
       });
     }) as unknown as typeof fetch;
 
@@ -1622,63 +1630,6 @@ test(
   },
   45_000,
 );
-
-test("agent-internal requests resolve routers with scoped runtime tokens and skip usage billing", async () => {
-  globalThis.fetch = routerFetchMock({
-    resolveBodyCheck: (body) => {
-      expect(body.organization_id).toBe("org_agent");
-      expect(body.user_id).toBe("usr_agent");
-      expect(body.api_key).toBeUndefined();
-    },
-    resolveResponse: {
-      organization_id: "org_agent",
-      enabled_models: ["openai/gpt-4.1-mini"],
-      provider_keys: { openai: "sk-agent-openai" },
-      provider_key_sources: { openai: "managed" },
-      credit_exhausted: true,
-    },
-  });
-
-  const response = await postChat(
-    { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
-    {
-      Authorization: `Bearer ${runtimeRoutingToken({
-        organizationId: "org_agent",
-        userId: "usr_agent",
-      })}`,
-    },
-  );
-
-  expect(response.status).toBe(200);
-  expect(testState.providerCalls).toHaveLength(2);
-  expect(testState.providerCalls[0].apiKey).toBe("sk-selector");
-  expect(testState.providerCalls[1]).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-agent-openai" });
-  expect(testState.usageCalls).toHaveLength(0);
-});
-
-test("agent-internal runtime tokens without users remain unattributed", async () => {
-  globalThis.fetch = routerFetchMock({
-    resolveBodyCheck: (body) => {
-      expect(body.organization_id).toBe("org_agent");
-      expect(body.user_id).toBeUndefined();
-      expect(body.api_key).toBeUndefined();
-    },
-    resolveResponse: {
-      organization_id: "org_agent",
-      enabled_models: ["openai/gpt-4.1-mini"],
-      provider_keys: { openai: "sk-agent-openai" },
-      provider_key_sources: { openai: "managed" },
-    },
-  });
-
-  const response = await postChat(
-    { model: "dari/routing", messages: [{ role: "user", content: "hello" }] },
-    { Authorization: `Bearer ${runtimeRoutingToken({ organizationId: "org_agent" })}` },
-  );
-
-  expect(response.status).toBe(200);
-  expect(testState.usageCalls).toHaveLength(0);
-});
 
 test("raw internal tokens do not impersonate agent organizations", async () => {
   globalThis.fetch = (async () => {

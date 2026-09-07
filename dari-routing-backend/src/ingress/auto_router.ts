@@ -8,7 +8,7 @@ import {
 } from "@mupt-ai/dari-router/policy-engine";
 import { randomUUID } from "node:crypto";
 
-import { bearerToken, resolveArgs } from "../http/auth";
+import { bearerToken } from "../http/auth";
 import { errorResponse } from "../http/errors";
 import { captureRequestError } from "../observability/sentry";
 import { resolveRouter } from "../strategies/routing";
@@ -25,17 +25,17 @@ export async function handleAutoRouterSelect(
   request: Request,
   selectorBackends: SelectorBackends,
 ): Promise<Response> {
+  const requestId = randomUUID();
   let organizationId: string | undefined;
   try {
     const apiKey = bearerToken(request.headers);
-    const resolved = resolveArgs({ routerId: "default", apiKey });
-    const credentials = await resolveRouter(resolved);
+    const credentials = await resolveRouter({
+      routerId: "default",
+      apiKey,
+      admission: { requestId, kind: "auto_router_selection" },
+    });
     organizationId = credentials.organization_id;
-
-    // Agent-session traffic (resolved organizationId) is billed by the session
-    // worker; only direct API-key traffic bills org credits.
-    const billable = resolved.organizationId === undefined;
-    assertOrgCreditsForSelectionFee(billable, credentials);
+    assertOrgCreditsForSelectionFee(true, credentials);
 
     const payload = await parseJsonRequest<ChatCompletionRequest>(request);
     const { candidates, previousDecision, selectorInput } = decodeUntrustedSelectorRequest(payload);
@@ -60,13 +60,14 @@ export async function handleAutoRouterSelect(
       startedAt,
     });
 
-    if (billable) {
-      trackBackgroundTelemetry(billAutoRouterCall(organizationId, startedAt));
-    }
+    trackBackgroundTelemetry(billAutoRouterCall(organizationId, startedAt, requestId));
 
-    return new Response(decisionToResponseText(run.decision, run.outputText), {
-      headers: { "content-type": "text/plain; charset=utf-8" },
-    });
+    return responseWithRequestId(
+      new Response(decisionToResponseText(run.decision, run.outputText), {
+        headers: { "content-type": "text/plain; charset=utf-8" },
+      }),
+      requestId,
+    );
   } catch (error) {
     const response = errorResponse(error);
     captureRequestError(error, {
@@ -76,7 +77,7 @@ export async function handleAutoRouterSelect(
       status: response.status,
       ...(organizationId !== undefined ? { organizationId } : {}),
     });
-    return response;
+    return responseWithRequestId(response, requestId);
   }
 }
 
@@ -104,7 +105,11 @@ function extractThinking(outputText: string | undefined): string | undefined {
   return outputText.match(/^<think>([\s\S]*?)<\/think>/)?.[1];
 }
 
-async function billAutoRouterCall(organizationId: string, startedAt: number): Promise<void> {
+async function billAutoRouterCall(
+  organizationId: string,
+  startedAt: number,
+  requestId: string,
+): Promise<void> {
   await reportRoutingUsage(
     {
       organizationId,
@@ -114,7 +119,7 @@ async function billAutoRouterCall(organizationId: string, startedAt: number): Pr
       startedAt: new Date(startedAt),
     },
     {
-      responseId: `auto-router-${randomUUID()}`,
+      responseId: `auto-router-${requestId}`,
       usage: {
         input: 0,
         output: 0,
@@ -122,4 +127,9 @@ async function billAutoRouterCall(organizationId: string, startedAt: number): Pr
       },
     },
   );
+}
+
+function responseWithRequestId(response: Response, requestId: string): Response {
+  response.headers.set("X-Request-Id", requestId);
+  return response;
 }

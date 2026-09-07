@@ -142,6 +142,7 @@ async function withResolvedRouter<T>(
     const experiment = await loadProductionRoutingExperiment({
       routerId: "rtr_test",
       organizationId: "org_test",
+      apiKey: "dak_test",
     });
     return run(experiment, received);
   } finally {
@@ -276,7 +277,7 @@ describe("production routing state", () => {
       expect(received.path).toBe("/internal/routing/routers/rtr_test/resolve");
       expect(received.token).toBe("internal-test-token");
       expect(received.body).toEqual({
-        organization_id: "org_test",
+        api_key: "dak_test",
         include_public_eval_catalog: true,
       });
       expect(JSON.stringify(experiment)).not.toContain("must-not-leak");

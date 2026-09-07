@@ -19,6 +19,8 @@ from agent_host.application import (
     OrganizationService,
     ModelRouterService,
     RoutingActivityService,
+    RoutingBillingAdmissionService,
+    RoutingBillingService,
     RoutingConversationService,
     RoutingConversationTitleService,
     RoutingRequestLogService,
@@ -61,6 +63,8 @@ class ApiDependencies:
     routing_conversation_service: RoutingConversationService
     routing_conversation_title_service: RoutingConversationTitleService | None
     routing_request_log_service: RoutingRequestLogService | None
+    routing_billing_service: RoutingBillingService
+    routing_billing_admission_service: RoutingBillingAdmissionService
     eval_service: EvalService
     cost_event_service: CostEventService
     routing_usage_recorder: RoutingUsageRecorder
@@ -95,6 +99,9 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     )
     cost_event_service = CostEventService()
     billing_service = build_billing_service(settings)
+    routing_billing = RoutingBillingService(
+        billing_mode=settings.savings_billing_mode,
+    )
     organization_service = OrganizationService(
         invitation_email_sender=build_organization_invitation_email_sender(settings),
     )
@@ -135,6 +142,14 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             if settings.routing_log_bucket
             else None
         ),
+        routing_billing_service=routing_billing,
+        # Balance repair after a denial arrives with Metronome provisioning;
+        # until then a denied request is simply denied.
+        routing_billing_admission_service=RoutingBillingAdmissionService(
+            session_factory=session_factory,
+            billing=routing_billing,
+            metronome_provisioner=None,
+        ),
         eval_service=EvalService(),
         cost_event_service=cost_event_service,
         routing_usage_recorder=RoutingUsageRecorder(
@@ -170,6 +185,10 @@ def apply_app_state(
         dependencies.routing_conversation_title_service
     )
     app.state.routing_request_log_service = dependencies.routing_request_log_service
+    app.state.routing_billing_service = dependencies.routing_billing_service
+    app.state.routing_billing_admission_service = (
+        dependencies.routing_billing_admission_service
+    )
     app.state.eval_service = dependencies.eval_service
     app.state.cost_event_service = dependencies.cost_event_service
     app.state.routing_usage_recorder = dependencies.routing_usage_recorder

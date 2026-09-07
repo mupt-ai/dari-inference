@@ -169,6 +169,10 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="STRIPE_MONTHLY_SUBSCRIPTION_PRICE_ID",
     )
+    savings_billing_mode: Literal["legacy", "active"] = Field(
+        default="legacy",
+        validation_alias="DARI_SAVINGS_BILLING_MODE",
+    )
     routing_internal_token: str | None = Field(
         default=None,
         validation_alias="DARI_ROUTING_INTERNAL_TOKEN",

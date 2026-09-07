@@ -4,7 +4,7 @@
    handler detects the caller, authenticates in that protocol's auth shape,
    and selects the matching catalog adapter. */
 
-import { anthropicToken, bearerToken, resolveArgs } from "../http/auth";
+import { anthropicToken, bearerToken } from "../http/auth";
 import { errorResponse } from "../http/errors";
 import { captureRequestError } from "../observability/sentry";
 import { anthropicErrorResponse } from "./anthropic_messages";
@@ -25,7 +25,7 @@ export async function handleModels(request: Request, routerId: string): Promise<
     const apiKey = anthropicClient ? anthropicToken(request.headers) : bearerToken(request.headers);
     // Resolution authenticates the key and confirms the router exists even
     // when the response body (Anthropic shape) does not depend on it.
-    const router = await resolveRouter(resolveArgs({ routerId, apiKey }));
+    const router = await resolveRouter({ routerId, apiKey });
     if (anthropicClient) {
       return Response.json(anthropicModelsResponse(), {
         headers: {

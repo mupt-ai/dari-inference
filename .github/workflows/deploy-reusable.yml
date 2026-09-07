@@ -562,23 +562,18 @@ jobs:
             --project "${GCP_PROJECT_ID}" \
             >/dev/null
 
+          # Routing requires the API's admission stamp on every resolution,
+          # so the API revision must be serving before routing rolls forward.
           gcloud run deploy "${CLOUD_RUN_SERVICE_NAME}" \
             --image "${{ steps.api-image.outputs.api_image }}" \
             --region "${GCP_REGION}" \
             --project "${GCP_PROJECT_ID}" \
-            --quiet &
-          api_pid=$!
+            --quiet
           gcloud run deploy "${CLOUD_RUN_ROUTING_SERVICE_NAME}" \
             --image "${{ steps.routing-image.outputs.routing_image }}" \
             --region "${GCP_REGION}" \
             --project "${GCP_PROJECT_ID}" \
-            --quiet &
-          routing_pid=$!
-
-          status=0
-          wait "${api_pid}" || status=$?
-          wait "${routing_pid}" || status=$?
-          exit "${status}"
+            --quiet
 
   apply-db-migrations:
     name: apply-db-migrations

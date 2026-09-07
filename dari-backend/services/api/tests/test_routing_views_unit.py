@@ -584,50 +584,6 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     assert exhausted.credit_exhausted is True
     assert exhausted.org_credits_exhausted is True
 
-    # Agent-session resolves by organization id are billed by the session
-    # worker, so the credit aggregation must not run for them.
-    worker_cost_service = FakeCostEventService(credit_exhausted=True)
-    worker_resolve = await internal_routing_views.resolve_model_router(
-        "rtr_123",
-        ResolveRouterPayload(organization_id="org_123"),
-        internal_token="internal-token",
-        settings=settings,
-        session=object(),
-        service=FakeRouterService(result=resolved),
-        cost_event_service=worker_cost_service,
-    )
-    assert worker_resolve.credit_exhausted is False
-    assert worker_resolve.org_credits_exhausted is False
-    assert worker_cost_service.calls == 0
-
-    default_worker_service = FakeRouterService(result=resolved)
-    default_worker_resolve = await internal_routing_views.resolve_model_router(
-        "default",
-        ResolveRouterPayload(
-            organization_id="org_123",
-            user_id="usr_attributed",
-        ),
-        internal_token="internal-token",
-        settings=settings,
-        session=object(),
-        service=default_worker_service,
-        cost_event_service=FakeCostEventService(),
-    )
-    assert default_worker_resolve.router_id == resolved.router_id
-    assert default_worker_service.calls == [
-        (
-            "resolve_router_for_organization",
-            {
-                "router_id": "default",
-                "organization_id": "org_123",
-                "user_id": "usr_attributed",
-                "prefix_hashes": None,
-                "conversation_id": None,
-                "client_harness": None,
-            },
-        )
-    ]
-
     catalog_service = FakeEvalService(
         (
             PublicEvalCatalogCard(
@@ -659,7 +615,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     experiment_resolve = await internal_routing_views.resolve_model_router(
         "rtr_123",
         ResolveRouterPayload(
-            organization_id="org_123",
+            api_key="dak_router",
             include_public_eval_catalog=True,
         ),
         internal_token="internal-token",
@@ -678,7 +634,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     catalog_service.model_ids = None
     imputation_resolve = await internal_routing_views.resolve_model_router(
         "rtr_123",
-        ResolveRouterPayload(organization_id="org_123"),
+        ResolveRouterPayload(api_key="dak_router"),
         internal_token="internal-token",
         settings=settings,
         session=object(),
@@ -693,7 +649,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     empty_catalog_service = FakeEvalService(catalog_service.cards)
     empty_imputation_resolve = await internal_routing_views.resolve_model_router(
         "rtr_123",
-        ResolveRouterPayload(organization_id="org_123"),
+        ResolveRouterPayload(api_key="dak_router"),
         internal_token="internal-token",
         settings=settings,
         session=object(),

@@ -296,6 +296,7 @@ async function loadWithRuntime(
   return loadProductionRoutingExperiment({
     routerId: "rtr_test",
     organizationId: "org_test",
+    apiKey: "dak_test",
     ...options,
   });
 }

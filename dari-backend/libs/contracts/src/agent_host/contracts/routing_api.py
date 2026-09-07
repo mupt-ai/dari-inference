@@ -17,6 +17,8 @@ from pydantic import (
     model_validator,
 )
 
+from agent_host.domain import BillingPolicyVersion
+
 from .reasoning_api import ReasoningEffort
 from .routing_observability_api import sanitize_routing_request_metadata
 
@@ -558,14 +560,24 @@ class RouterRequestsResponseBody(BaseModel):
     next_offset: int | None
 
 
-class ResolveRouterPayload(BaseModel):
-    """Internal request to resolve a router for external or agent-runtime use."""
+RoutingAdmissionKind = Literal["routed_inference", "auto_router_selection"]
+
+
+class ResolveRouterAdmissionBody(BaseModel):
+    """One request that needs an immutable billing admission stamp."""
 
     model_config = ConfigDict(extra="forbid")
 
-    api_key: str | None = None
-    organization_id: str | None = None
-    user_id: str | None = None
+    request_id: str = Field(min_length=1, max_length=200)
+    kind: RoutingAdmissionKind
+
+
+class ResolveRouterPayload(BaseModel):
+    """Internal request to resolve a router for one routing API key."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    api_key: str = Field(min_length=1)
     client_harness: ClientHarness | None = None
     prefix_hashes: list[RoutingPrefixHash] | None = Field(
         default=None,
@@ -573,12 +585,7 @@ class ResolveRouterPayload(BaseModel):
     )
     conversation_id: str | None = Field(default=None, min_length=1, max_length=200)
     include_public_eval_catalog: bool = False
-
-    @model_validator(mode="after")
-    def validate_user_identity(self) -> ResolveRouterPayload:
-        if self.user_id is not None and self.organization_id is None:
-            raise ValueError("user_id requires organization_id.")
-        return self
+    admission: ResolveRouterAdmissionBody | None = None
 
 
 class ResolveRouterEvalScoreBody(BaseModel):
@@ -731,8 +738,25 @@ class ResolveRouterResponseBody(BaseModel):
     model_configs: dict[str, ResolveRouterModelConfigBody] = Field(default_factory=dict)
     # Managed-serving exhaustion: set only when the router has a Dari-managed provider key.
     credit_exhausted: bool = False
-    # Org-level exhaustion regardless of key sources; false for agent-session resolves.
+    # Org-level exhaustion regardless of key sources.
     org_credits_exhausted: bool = False
+    # Present as a pair only when the request explicitly asks for admission.
+    billing_policy_version: BillingPolicyVersion | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
+    admitted_at: AwareDatetime | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
+
+    @model_validator(mode="after")
+    def validate_billing_admission_stamp(self) -> ResolveRouterResponseBody:
+        if (self.billing_policy_version is None) != (self.admitted_at is None):
+            raise ValueError(
+                "billing_policy_version and admitted_at must be provided together."
+            )
+        return self
 
 
 class RoutingUsageIngest(BaseModel):

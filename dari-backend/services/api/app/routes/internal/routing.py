@@ -14,6 +14,8 @@ from agent_host.application import (
     OrganizationCredentialNotFoundError,
     OrganizationNotFoundError,
     PersonalSubscriptionUnavailableError,
+    RoutingBillingAdmissionDeniedError,
+    RoutingBillingAdmissionService,
     RoutingRequestLogService,
     RoutingConversationTitleService,
 )
@@ -41,6 +43,7 @@ from app.dependencies import (
     get_db_session,
     get_eval_service,
     get_model_router_service,
+    get_routing_billing_admission_service,
     get_routing_request_log_service,
     get_routing_conversation_title_service,
     get_routing_usage_recorder,
@@ -76,34 +79,21 @@ async def resolve_model_router(
     service: ModelRouterService = Depends(get_model_router_service),
     eval_service: EvalService = Depends(get_eval_service),
     cost_event_service: CostEventService = Depends(get_cost_event_service),
+    routing_billing_admission_service: RoutingBillingAdmissionService = Depends(
+        get_routing_billing_admission_service
+    ),
 ) -> ResolveRouterResponseBody:
     _require_internal_token(settings, internal_token)
 
     try:
-        if payload.api_key is not None:
-            resolved = await service.resolve_router(
-                session,
-                router_id=router_id,
-                plaintext_api_key=payload.api_key,
-                prefix_hashes=payload.prefix_hashes,
-                conversation_id=payload.conversation_id,
-                client_harness=payload.client_harness,
-            )
-        elif payload.organization_id is not None:
-            resolved = await service.resolve_router_for_organization(
-                session,
-                router_id=router_id,
-                organization_id=payload.organization_id,
-                user_id=payload.user_id,
-                prefix_hashes=payload.prefix_hashes,
-                conversation_id=payload.conversation_id,
-                client_harness=payload.client_harness,
-            )
-        else:
-            raise HTTPException(
-                status_code=400,
-                detail="Either api_key or organization_id is required.",
-            )
+        resolved = await service.resolve_router(
+            session,
+            router_id=router_id,
+            plaintext_api_key=payload.api_key,
+            prefix_hashes=payload.prefix_hashes,
+            conversation_id=payload.conversation_id,
+            client_harness=payload.client_harness,
+        )
     except PersonalSubscriptionUnavailableError as exc:
         raise HTTPException(
             status_code=status.HTTP_424_FAILED_DEPENDENCY,
@@ -121,21 +111,6 @@ async def resolve_model_router(
         raise HTTPException(
             status_code=401, detail="Missing or invalid router/API key."
         )
-    # Only direct API-key callers are billed and credit-gated by the routing
-    # runtime; agent-session resolves (by organization id) are billed by the
-    # session worker, so skip the credit aggregation for them.
-    credit_exhausted = False
-    org_credits_exhausted = False
-    if payload.api_key is not None:
-        org_credits_exhausted = (
-            await cost_event_service.is_organization_credit_exhausted(
-                session, organization_id=resolved.organization_id
-            )
-        )
-        if any(
-            source == "managed" for source in resolved.provider_key_sources.values()
-        ):
-            credit_exhausted = org_credits_exhausted
     public_eval_catalog = None
     if payload.include_public_eval_catalog or (
         resolved.eval_score_imputation and resolved.evals
@@ -144,6 +119,43 @@ async def resolve_model_router(
         public_eval_catalog = await eval_service.resolve_public_catalog(
             session,
             model_configs=resolved.model_configs,
+        )
+    # Acquire the durable lease only after every fallible local lookup. From
+    # here to response construction, the resolved data is already materialized.
+    # Release the read transaction first so a high-concurrency organization
+    # cannot exhaust the pool with callers waiting for a second admission
+    # connection while each still holds its resolver connection.
+    admission_stamp = None
+    if payload.admission is not None:
+        await session.rollback()
+        try:
+            admission_stamp = await routing_billing_admission_service.admit(
+                organization_id=resolved.organization_id,
+                request_id=payload.admission.request_id,
+                kind=payload.admission.kind,
+            )
+        except RoutingBillingAdmissionDeniedError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail=exc.detail.model_dump(mode="json", exclude_none=True),
+            ) from exc
+    if (
+        admission_stamp is not None
+        and admission_stamp.billing_policy_version == "savings_v1"
+    ):
+        org_credits_exhausted = False
+        credit_exhausted = False
+    else:
+        # Until the single activation instant, the legacy grant-minus-cost gate
+        # remains authoritative. Active requests switch atomically to the local
+        # Metronome-backed projection used by admission above.
+        org_credits_exhausted = (
+            await cost_event_service.is_organization_credit_exhausted(
+                session, organization_id=resolved.organization_id
+            )
+        )
+        credit_exhausted = org_credits_exhausted and any(
+            source == "managed" for source in resolved.provider_key_sources.values()
         )
     return ResolveRouterResponseBody(
         router_id=resolved.router_id,
@@ -166,6 +178,14 @@ async def resolve_model_router(
         lease_context_enabled=resolved.lease_context_enabled,
         credit_exhausted=credit_exhausted,
         org_credits_exhausted=org_credits_exhausted,
+        billing_policy_version=(
+            admission_stamp.billing_policy_version
+            if admission_stamp is not None
+            else None
+        ),
+        admitted_at=(
+            admission_stamp.admitted_at if admission_stamp is not None else None
+        ),
         routing_strategy=resolved.routing_strategy,
         custom_config=(
             resolved.custom_config.to_json()

@@ -122,6 +122,7 @@ export async function loadProductionRoutingExperiment(
   args: {
     routerId: string;
     organizationId: string;
+    apiKey?: string;
     // Path to a router resolution captured earlier. Runs the experiment against
     // a fixed router with no control-plane call, which is what makes an offline
     // training run reproducible: the candidate set, pricing, and eval catalog
@@ -153,6 +154,14 @@ export async function loadProductionRoutingExperiment(
     await runtime.loadProductionRoutedRuntimeExperiment({
       routerId: args.routerId,
       organizationId: args.organizationId,
+      ...(frozenCredentials === undefined
+        ? {
+            apiKey: requiredString(
+              args.apiKey ?? process.env["DARI_ROUTING_API_KEY"],
+              "DARI_ROUTING_API_KEY",
+            ),
+          }
+        : {}),
       ...(frozenCredentials === undefined ? {} : { frozenCredentials }),
     }),
     "production routed runtime experiment",
