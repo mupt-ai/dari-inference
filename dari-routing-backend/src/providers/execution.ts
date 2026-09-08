@@ -668,14 +668,16 @@ function providerFailedAttempt(
 
 // The provider call was in flight, so the prompt was paid for. A completion
 // that returned before the abort was observed carries exact usage; otherwise
-// the prompt is estimated and nothing was delivered.
+// the prompt is estimated and nothing was delivered. A usage object with no
+// tokens at all is the SDK's placeholder for an interrupted call, not a
+// measurement, so it falls back to the estimate too.
 function customerCanceledAttempt(
   latencyMs: number,
   execution: ProviderExecution,
   completed?: Record<string, unknown>,
 ): ProviderAttemptFailure {
   const exactUsage =
-    completed !== undefined && hasUsage(completed)
+    completed !== undefined && hasUsage(completed) && usageHasTokens(completed.usage)
       ? (completed.usage as Record<string, unknown>)
       : null;
   return {
@@ -700,6 +702,15 @@ function hasUsage(message: Record<string, unknown>): boolean {
     message.usage !== null &&
     !Array.isArray(message.usage)
   );
+}
+
+function usageHasTokens(usage: unknown): boolean {
+  if (typeof usage !== "object" || usage === null) return false;
+  const counts = usage as Record<string, unknown>;
+  return ["input", "output", "cacheRead", "cacheWrite"].some((key) => {
+    const value = counts[key];
+    return typeof value === "number" && Number.isFinite(value) && value > 0;
+  });
 }
 
 function isPromptPolicyRejection(message: Record<string, unknown>): boolean {
