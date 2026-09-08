@@ -52,6 +52,7 @@ class RoutingUsageRecorder:
                 "router_id": usage.router_id,
                 "requested_model": ROUTING_REQUESTED_MODEL,
                 "selected_model": usage.model,
+                "usage_estimated": usage.usage_estimated,
             },
         )
         return await self._repository.record_once_by_provider_request_id(event)

@@ -7,12 +7,7 @@ import random
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, func, or_ as sa_or, select, update
-from sqlalchemy.dialects.postgresql import insert as postgresql_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
-
+from agent_host.application.routing import ROUTING_CONVERSATION_LOOKBACK
 from agent_host.contracts import (
     RoutingPendingLeaseIngestPayload,
     RoutingPrefixEntryIngest,
@@ -24,23 +19,33 @@ from agent_host.contracts.helpers.strings import (
     clip_optional_string,
 )
 from agent_host.db import (
+    BillingRecordConflictError,
     ModelRouter,
     OrganizationApiKey,
     RoutingPrefixEntry,
     RoutingRequest,
-    RoutingToolSkillEvent,
     RoutingToolResultObservation,
+    RoutingToolSkillEvent,
+    attach_routing_billing_event_to_request,
 )
-from agent_host.application.routing import ROUTING_CONVERSATION_LOOKBACK
 from agent_host.domain import generate_prefixed_id
 from agent_host.execution import ObjectStore
+from agent_host.observability import capture_exception
+from sqlalchemy import delete, func, select, update
+from sqlalchemy import or_ as sa_or
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from .routing_log_projection import (
     CONVERSATION_ID_MAX_CHARS,
     MODEL_NAME_MAX_CHARS,
     REASON_MAX_CHARS,
-    _bounded_json as _bounded_json,
     build_request_row,
+)
+from .routing_log_projection import (
+    _bounded_json as _bounded_json,
 )
 
 ROUTING_BLOB_CONTENT_TYPE = "application/json"
@@ -154,6 +159,12 @@ class RoutingRequestLogService:
     ) -> RoutingRequestLogResult:
         existing_id = await self._existing_request_id(session, payload.request_id)
         if existing_id is not None:
+            await self._attach_canonical_billing_event(
+                session,
+                payload=payload,
+                routing_request_id=existing_id,
+            )
+            await session.commit()
             return RoutingRequestLogResult(id=existing_id, created=False)
         router = await self._require_router_in_organization(
             session,
@@ -211,6 +222,14 @@ class RoutingRequestLogService:
         # cleaning up this attempt's blobs is right in every case, because a
         # row that never commits must not leave orphans behind.
         try:
+            # Give finalization-before-report a real row to validate and link
+            # inside the same transaction as the report itself.
+            await session.flush()
+            await self._attach_canonical_billing_event(
+                session,
+                payload=payload,
+                routing_request_id=request_pk,
+            )
             await self._apply_prefix_state(
                 session,
                 router_id=payload.router_id,
@@ -221,22 +240,67 @@ class RoutingRequestLogService:
             await session.commit()
         except IntegrityError:
             await session.rollback()
-            for object_key in blob_keys.values():
-                if object_key is None:
-                    continue
-                try:
-                    await self._object_store.delete_object(
-                        bucket=self._bucket, object_key=object_key
-                    )
-                except Exception:  # noqa: BLE001 - cleanup must never fail ingest
-                    pass
+            await self._delete_blobs(blob_keys)
             # Duplicate-request_id race: return the winner. Anything else has
             # no winning row and re-raises.
             existing_id = await self._existing_request_id(session, payload.request_id)
             if existing_id is None:
                 raise
+            await self._attach_canonical_billing_event(
+                session,
+                payload=payload,
+                routing_request_id=existing_id,
+            )
+            await session.commit()
             return RoutingRequestLogResult(id=existing_id, created=False)
+        except BaseException:
+            await session.rollback()
+            await self._delete_blobs(blob_keys)
+            raise
         return RoutingRequestLogResult(id=request_pk, created=True)
+
+    async def _attach_canonical_billing_event(
+        self,
+        session: AsyncSession,
+        *,
+        payload: RoutingRequestIngestPayload,
+        routing_request_id: str,
+    ) -> None:
+        if payload.billing_policy_version is None:
+            return
+        try:
+            async with session.begin_nested():
+                await attach_routing_billing_event_to_request(
+                    session,
+                    organization_id=payload.organization_id,
+                    request_id=payload.request_id,
+                    routing_request_id=routing_request_id,
+                )
+        except BillingRecordConflictError as exc:
+            # The report is the audit record and must land even when the
+            # ledger disagrees with it; leave the link empty and report the
+            # disagreement rather than losing the request log.
+            capture_exception(
+                exc,
+                operation="billing.report_link_conflict",
+                context={
+                    "request_id": payload.request_id,
+                    "organization_id": payload.organization_id,
+                    "routing_request_id": routing_request_id,
+                },
+            )
+
+    async def _delete_blobs(self, blob_keys: dict[str, str | None]) -> None:
+        for object_key in blob_keys.values():
+            if object_key is None:
+                continue
+            try:
+                await self._object_store.delete_object(
+                    bucket=self._bucket,
+                    object_key=object_key,
+                )
+            except Exception:  # noqa: BLE001 - cleanup must never mask ingest failure
+                pass
 
     async def record_prefix_state(
         self,

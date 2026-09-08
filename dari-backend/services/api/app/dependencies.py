@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+import secrets
 from typing import Optional
 
 from fastapi import Depends, HTTPException, Request, status
@@ -33,6 +34,7 @@ from agent_host.application import (
 from agent_host.execution import RoutingUsageRecorder
 from app.auth import SupabaseJwtVerifier, VerifiedSupabaseUser
 from app.settings import Settings, get_settings
+from app.task_oidc import BillingTaskOidcVerifier
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -217,6 +219,28 @@ def get_routing_billing_admission_service(
     if service is None:
         raise RuntimeError("Routing billing admission is not configured.")
     return service
+
+
+def get_billing_task_oidc_verifier(
+    request: Request,
+) -> BillingTaskOidcVerifier | None:
+    """Return the Google task verifier, or None when billing tasks are unconfigured."""
+    return getattr(request.app.state, "billing_task_oidc_verifier", None)
+
+
+def require_internal_token(settings: Settings, internal_token: str | None) -> None:
+    """Authenticate one routing-runtime call with the shared internal token."""
+    if not settings.routing_internal_token:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Routing internal auth is not configured.",
+        )
+    if internal_token is None or not secrets.compare_digest(
+        internal_token, settings.routing_internal_token
+    ):
+        raise HTTPException(
+            status_code=401, detail="Missing or invalid internal token."
+        )
 
 
 def get_eval_service(request: Request) -> EvalService:

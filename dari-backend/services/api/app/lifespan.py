@@ -27,28 +27,32 @@ def create_lifespan(settings: Settings):
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         dependencies = await build_api_dependencies(settings)
-        await initialize_database_if_needed(settings, engine=dependencies.engine)
-        apply_app_state(app, settings=settings, dependencies=dependencies)
-        logger.info(
-            "service.startup",
-            extra={
-                "api_prefix": PUBLIC_API_PREFIX,
-                "credential_encryption_configured": (
-                    settings.credential_encryption_configured
-                ),
-                "credentials_cipher_backend": settings.credentials_cipher_backend,
-                "database_backend": settings.database_backend,
-                "reload": settings.reload,
-                "object_store_backend": settings.object_store_backend,
-                "supabase_configured": settings.supabase_configured,
-            },
-        )
-        yield
-        shutdown_posthog()
-        await dependencies.engine.dispose()
-        logger.info(
-            "service.shutdown",
-            extra={"database_backend": settings.database_backend},
-        )
+        try:
+            await initialize_database_if_needed(settings, engine=dependencies.engine)
+            apply_app_state(app, settings=settings, dependencies=dependencies)
+            logger.info(
+                "service.startup",
+                extra={
+                    "api_prefix": PUBLIC_API_PREFIX,
+                    "credential_encryption_configured": (
+                        settings.credential_encryption_configured
+                    ),
+                    "credentials_cipher_backend": settings.credentials_cipher_backend,
+                    "database_backend": settings.database_backend,
+                    "reload": settings.reload,
+                    "object_store_backend": settings.object_store_backend,
+                    "supabase_configured": settings.supabase_configured,
+                },
+            )
+            yield
+        finally:
+            try:
+                shutdown_posthog()
+            finally:
+                await dependencies.engine.dispose()
+                logger.info(
+                    "service.shutdown",
+                    extra={"database_backend": settings.database_backend},
+                )
 
     return lifespan

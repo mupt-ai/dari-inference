@@ -18,12 +18,17 @@ from agent_host.observability.posthog import (
     is_enabled,
     shutdown as shutdown_posthog,
 )
-from agent_host.observability.sentry import init_sentry, start_sentry_heartbeat
+from agent_host.observability.sentry import (
+    capture_exception,
+    init_sentry,
+    start_sentry_heartbeat,
+)
 
 __all__ = [
     "ORGANIZATION_GROUP_TYPE",
     "capture",
     "capture_async",
+    "capture_exception",
     "get_feature_flag",
     "group_identify",
     "group_identify_async",

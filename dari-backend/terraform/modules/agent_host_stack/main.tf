@@ -102,6 +102,7 @@ locals {
       "cloudbuild.googleapis.com",
       "cloudresourcemanager.googleapis.com",
       "cloudscheduler.googleapis.com",
+      "cloudtasks.googleapis.com",
       "cloudkms.googleapis.com",
       "compute.googleapis.com",
       "iam.googleapis.com",
@@ -576,6 +577,11 @@ resource "google_cloud_run_v2_service" "api" {
       env {
         name  = "DARI_BILLING_POLICY_VERSION"
         value = var.billing_policy_version
+      }
+
+      env {
+        name  = "BILLING_TASK_OIDC_SERVICE_ACCOUNT_EMAIL"
+        value = google_service_account.billing_tasks.email
       }
 
       dynamic "env" {

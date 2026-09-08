@@ -199,6 +199,10 @@ def routing_log_payload(
     benchmark_replay_depth: int = 2510,
     received_at: datetime | None = None,
     completed_at: datetime | None = None,
+    billing_policy_version: str | None = None,
+    billing_terminal_outcome: str | None = None,
+    billing_provider_attempts: list[dict[str, object]] | None = None,
+    admitted_at: datetime | None = None,
 ) -> RoutingRequestIngestPayload:
     timestamp = datetime.now(tz=UTC)
     usage = RoutingUsageIngest(
@@ -214,6 +218,29 @@ def routing_log_payload(
         total_cost_usd=Decimal("0.003105"),
         pricing_known=True,
     )
+    if billing_policy_version is not None:
+        billing_terminal_outcome = billing_terminal_outcome or "completed"
+        billing_provider_attempts = billing_provider_attempts or [
+            {
+                "provider": "anthropic",
+                "model": "anthropic/claude-fable-5",
+                "provider_key_source": "user",
+                "role": "primary",
+                "attempt": 1,
+                "outcome": billing_terminal_outcome,
+                "provider_request_id": None,
+                "provider_input_tokens": 10,
+                "provider_cache_read_tokens": 2000,
+                "provider_cache_write_tokens": 500,
+                "provider_output_tokens": 40,
+                "provider_input_cost_usd": "0.1",
+                "provider_cache_read_cost_usd": "0.02",
+                "provider_cache_write_cost_usd": "0.03",
+                "provider_output_cost_usd": "0.25",
+                "provider_cost_usd": "0.4",
+                "provider_pricing_known": True,
+            }
+        ]
     return RoutingRequestIngestPayload(
         request_id=request_id,
         client_request_id=client_request_id,
@@ -225,6 +252,10 @@ def routing_log_payload(
         request_kind=request_kind,
         received_at=received_at or timestamp,
         completed_at=completed_at or timestamp,
+        billing_policy_version=billing_policy_version,
+        billing_terminal_outcome=billing_terminal_outcome,
+        billing_provider_attempts=billing_provider_attempts,
+        admitted_at=admitted_at,
         stream=False,
         zdr=zdr,
         status="completed",

@@ -47,6 +47,7 @@ from agent_host.execution.oauth_connections import (
 from app.auth import SupabaseJwtVerifier
 from app.invitation_emails import build_organization_invitation_email_sender
 from app.settings import Settings
+from app.task_oidc import BillingTaskOidcVerifier
 
 
 @dataclass(slots=True)
@@ -65,6 +66,7 @@ class ApiDependencies:
     routing_request_log_service: RoutingRequestLogService | None
     routing_billing_service: RoutingBillingService
     routing_billing_admission_service: RoutingBillingAdmissionService
+    billing_task_oidc_verifier: BillingTaskOidcVerifier | None
     eval_service: EvalService
     cost_event_service: CostEventService
     routing_usage_recorder: RoutingUsageRecorder
@@ -102,6 +104,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     routing_billing = RoutingBillingService(
         deployment_policy=settings.billing_policy_version,
     )
+    task_oidc_verifier = build_billing_task_oidc_verifier(settings)
     organization_service = OrganizationService(
         invitation_email_sender=build_organization_invitation_email_sender(settings),
     )
@@ -150,6 +153,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             billing=routing_billing,
             metronome_provisioner=None,
         ),
+        billing_task_oidc_verifier=task_oidc_verifier,
         eval_service=EvalService(),
         cost_event_service=cost_event_service,
         routing_usage_recorder=RoutingUsageRecorder(
@@ -157,6 +161,21 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         ),
         admin_service=AdminService(),
         billing_service=billing_service,
+    )
+
+
+def build_billing_task_oidc_verifier(
+    settings: Settings,
+) -> BillingTaskOidcVerifier | None:
+    """Verify Cloud Tasks identities once a signer is configured."""
+    signer_email = settings.billing_task_oidc_service_account_email
+    if signer_email is None:
+        return None
+    if settings.public_api_base_url is None:
+        raise RuntimeError("Billing task OIDC requires PUBLIC_API_BASE_URL.")
+    return BillingTaskOidcVerifier(
+        public_api_base_url=settings.public_api_base_url,
+        expected_service_account_email=signer_email,
     )
 
 
@@ -189,6 +208,7 @@ def apply_app_state(
     app.state.routing_billing_admission_service = (
         dependencies.routing_billing_admission_service
     )
+    app.state.billing_task_oidc_verifier = dependencies.billing_task_oidc_verifier
     app.state.eval_service = dependencies.eval_service
     app.state.cost_event_service = dependencies.cost_event_service
     app.state.routing_usage_recorder = dependencies.routing_usage_recorder

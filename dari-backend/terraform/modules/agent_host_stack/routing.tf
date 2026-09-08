@@ -79,6 +79,21 @@ resource "google_cloud_run_v2_service" "routing" {
         value = "1"
       }
 
+      env {
+        name  = "GOOGLE_CLOUD_PROJECT"
+        value = var.project_id
+      }
+
+      env {
+        name  = "BILLING_TASKS_LOCATION"
+        value = var.region
+      }
+
+      env {
+        name  = "BILLING_FINALIZATION_TASK_QUEUE"
+        value = local.billing_finalization_task_queue_name
+      }
+
       dynamic "env" {
         for_each = local.sentry_routing_dsn_configured ? [var.sentry_dsn_routing] : []
 
@@ -186,10 +201,12 @@ resource "google_cloud_run_v2_service" "routing" {
 
   depends_on = [
     google_artifact_registry_repository.main,
+    google_cloud_tasks_queue_iam_member.billing_finalization_routing_enqueuer,
     google_cloud_run_v2_service.api,
     google_secret_manager_secret_iam_member.routing_grpo_policy_token_access,
     google_secret_manager_secret_iam_member.routing_openai_api_key_access,
     google_secret_manager_secret_iam_member.routing_posthog_api_key_access,
+    google_service_account_iam_member.billing_tasks_routing_user,
   ]
 }
 

@@ -230,3 +230,13 @@ def ensure_test_organization_credential(
             return name
 
     return asyncio.run(seed())
+
+
+class FailingBillingService:
+    """A routing billing service whose finalize always raises."""
+
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    async def finalize(self, _session: object, _payload: object) -> None:
+        raise self.error
