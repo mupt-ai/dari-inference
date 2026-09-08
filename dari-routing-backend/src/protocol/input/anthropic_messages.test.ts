@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { buildContext } from "../../providers/pi_context";
 import { anthropicMessagesToInteraction } from "./anthropic_messages";
 import { encodeProviderContinuationState } from "../../interaction/provider_continuation_state";
 import { encodePortableReasoningState } from "../../interaction/portable_reasoning_state";
@@ -229,13 +230,24 @@ test("Anthropic Messages ingress rejects raw thinking state without provider pro
   }
 });
 
-test("Anthropic Messages ingress rejects unhandled server-side tools", () => {
-  expect(() => anthropicMessagesToInteraction({
+test("Anthropic Messages ingress accepts supported native tool declarations", () => {
+  const tools = [
+    ["bash_20250124", "bash"],
+    ["text_editor_20250124", "text_editor"],
+    ["tool_search_tool_regex_20251119", "tool_search_tool_regex"],
+  ] as const;
+  const request = anthropicMessagesToInteraction({
     model: "dari/routing",
     max_tokens: 100,
     messages: [{ role: "user", content: "hello" }],
-    tools: [{ type: "web_search_20250305", name: "web_search", input_schema: {} }],
-  })).toThrow("tool type 'web_search_20250305' is not supported");
+    tools: tools.map(([type, name]) => ({ type, name })),
+  });
+
+  expect(request.tools).toEqual([
+    { kind: "client_tool", type: "bash_20250124", name: "bash" },
+    { kind: "client_tool", type: "text_editor_20250124", name: "text_editor" },
+    { kind: "server_tool", type: "tool_search_tool_regex_20251119", name: "tool_search_tool_regex" },
+  ]);
 });
 
 test("Anthropic Messages ingress rejects image transports the provider bridge cannot preserve", () => {
@@ -419,4 +431,43 @@ test("Messages gate still rejects models that are neither canonical, a tier, nor
       /Only model 'dari\/routing' is supported|model/
     );
   }
+});
+
+// Hosted results and computer display configuration are not preserved by the adapter.
+test.each([
+  ["web_search_20250305", "web_search"],
+  ["web_fetch_20250910", "web_fetch"],
+  ["code_execution_20250522", "code_execution"],
+  ["computer_20250124", "computer"],
+  ["unknown_20250101", "unknown"],
+])("Anthropic Messages ingress rejects unsupported native tool %s", (type, name) => {
+  expect(() => anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 100,
+    messages: [{ role: "user", content: "hello" }],
+    tools: [{ type, name }],
+  })).toThrow(`tool type '${type}' is not supported`);
+});
+
+test.each([
+  ["bash_20250124", "bash"],
+  ["text_editor_20250124", "text_editor"],
+])("native client tool %s preserves declarations and result history", (type, name) => {
+  const request = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 100,
+    tools: [{ type, name }],
+    messages: [
+      { role: "user", content: "Run the tool" },
+      { role: "assistant", content: [{ type: "tool_use", id: "toolu_native", name, input: { command: "test" } }] },
+      { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_native", content: "done" }] },
+    ],
+  });
+  const context = buildContext(request, CLAUDE);
+  expect(context.tools).toEqual([{ type, name, serverTool: true }]);
+  expect(context.messages).toMatchObject([
+    { role: "user" },
+    { role: "assistant", content: [{ type: "toolCall", id: "toolu_native", name, arguments: { command: "test" } }] },
+    { role: "toolResult", toolCallId: "toolu_native", content: [{ type: "text", text: "done" }] },
+  ]);
 });

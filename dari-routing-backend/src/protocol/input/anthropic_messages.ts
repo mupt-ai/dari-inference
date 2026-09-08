@@ -7,6 +7,7 @@ import { decodeUntrustedPortableReasoningState } from "../../interaction/portabl
 import { toolsByWireName } from "../../interaction/tool_identity";
 import { CANONICAL_ROUTER_MODEL, isAnthropicRouterModel } from "./router_model";
 import type {
+  ClientTool,
   InteractionContent,
   InteractionItem,
   InteractionRequest,
@@ -19,6 +20,8 @@ import type {
 } from "../../interaction/types";
 
 const SUPPORTED_SERVER_TOOL_TYPES: readonly ServerToolKind[] = [
+  "bash_20250124",
+  "text_editor_20250124",
   "tool_search_tool_20250919",
   "tool_search_tool_regex_20250919",
   "tool_search_tool_regex",
@@ -347,6 +350,14 @@ function anthropicTools(value: unknown): InteractionTool[] {
     const type = rawTool.type;
     if (type !== undefined && type !== "custom") {
       if (typeof type === "string" && isServerToolType(type)) {
+        if (type === "bash_20250124" || type === "text_editor_20250124") {
+          return {
+            kind: "client_tool",
+            name: requiredString(rawTool.name, `tools.${index}.name`),
+            type,
+            description: optionalString(rawTool.description, `tools.${index}.description`),
+          } satisfies ClientTool;
+        }
         return {
           kind: "server_tool" as const,
           name: requiredString(rawTool.name, `tools.${index}.name`),

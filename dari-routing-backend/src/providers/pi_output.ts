@@ -359,7 +359,7 @@ function toolCallItem(
   const identity = providerToolCallIdentity(piId, source);
   const candidate = tools.get(flattenedName);
   const tool = candidate?.kind === "hosted" || candidate?.kind === "server_tool" ? undefined : candidate;
-  const kind: ToolKind = tool?.kind ?? "function";
+  const kind: ToolKind = tool?.kind === "custom" ? "custom" : "function";
   const argumentsValue = isRecord(block.arguments) ? block.arguments : {};
   return {
     type: "tool_call",
@@ -367,7 +367,7 @@ function toolCallItem(
     callId: identity.callId,
     kind,
     name: tool?.name ?? flattenedName,
-    ...(tool?.namespace ? { namespace: tool.namespace } : {}),
+    ...(tool && "namespace" in tool && tool.namespace ? { namespace: tool.namespace } : {}),
     input: kind === "custom" ? customInput(argumentsValue) : argumentsValue,
     status: "completed",
   };

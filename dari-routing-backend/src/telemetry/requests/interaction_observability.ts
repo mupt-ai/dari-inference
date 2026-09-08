@@ -143,7 +143,8 @@ function interactionObservabilityMetadata(
     hosted: 0,
   };
   for (const tool of request.tools) {
-    declaredToolCounts[tool.kind === "server_tool" ? "hosted" : tool.kind] += 1;
+    const kind = tool.kind === "server_tool" ? "hosted" : tool.kind === "client_tool" ? "function" : tool.kind;
+    declaredToolCounts[kind] += 1;
   }
 
   const controls: InteractionObservabilityMetadata["controls"] = {};

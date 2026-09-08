@@ -697,6 +697,29 @@ test("server tools pass through to Anthropic without a description field", () =>
   expect((fireworks.tools as Array<{ name: string }>).map((tool) => tool.name)).toEqual(["get_weather"]);
 });
 
+test("Anthropic native client tools remain available to non-Anthropic providers", () => {
+  const request = interaction({
+    tools: [
+      { kind: "client_tool", type: "bash_20250124", name: "bash" },
+      { kind: "client_tool", type: "text_editor_20250124", name: "text_editor" },
+    ],
+  });
+
+  const fireworks = buildContext(request, FIREWORKS);
+  expect(fireworks.tools).toEqual([
+    {
+      name: "bash",
+      description: "",
+      parameters: { type: "object", properties: {}, additionalProperties: true },
+    },
+    {
+      name: "text_editor",
+      description: "",
+      parameters: { type: "object", properties: {}, additionalProperties: true },
+    },
+  ]);
+});
+
 function interaction(overrides: Partial<InteractionRequest>): InteractionRequest {
   return {
     sourceProtocol: "openai_responses",

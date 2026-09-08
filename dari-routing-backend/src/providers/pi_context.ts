@@ -230,7 +230,7 @@ export function buildContext(
     (tool): tool is Exclude<InteractionTool, { kind: "hosted" }> =>
       tool.kind !== "hosted" && (tool.kind !== "server_tool" || target.api === "anthropic-messages")
   );
-  if (clientTools.length > 0) context.tools = clientTools.map(toolToPi);
+  if (clientTools.length > 0) context.tools = clientTools.map((tool) => toolToPi(tool, target.api));
   return context;
 }
 
@@ -360,9 +360,21 @@ function readableContent(content: InteractionContent[]): string {
   return content.map((part) => (part.type === "text" ? part.text : "(image omitted)")).join("\n");
 }
 
-function toolToPi(tool: Exclude<InteractionTool, { kind: "hosted" }>): Record<string, unknown> {
+function toolToPi(
+  tool: Exclude<InteractionTool, { kind: "hosted" }>,
+  targetApi: string,
+): Record<string, unknown> {
+  if (tool.kind === "client_tool" && targetApi === "anthropic-messages") {
+    return {
+      name: tool.name,
+      type: tool.type,
+      serverTool: true,
+    };
+  }
   const result: Record<string, unknown> = {
-    name: (tool.kind === "server_tool" ? tool.name : toolWireName(tool.namespace, tool.name)),
+    name: (tool.kind === "server_tool" || tool.kind === "client_tool"
+      ? tool.name
+      : toolWireName(tool.namespace, tool.name)),
     // Anthropic rejects description on server tool definitions as an extra input.
     ...(tool.kind === "server_tool" ? {} : { description: tool.description ?? "" }),
   };
@@ -376,6 +388,8 @@ function toolToPi(tool: Exclude<InteractionTool, { kind: "hosted" }>): Record<st
     // Server tools don't have input_schema; but Pi's convertTools would add one
     // if we set parameters. Mark it to skip the schema.
     result.serverTool = true;
+  } else if (tool.kind === "client_tool") {
+    result.parameters = { type: "object", properties: {}, additionalProperties: true };
   } else {
     result.parameters = {
       type: "object",

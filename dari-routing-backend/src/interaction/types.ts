@@ -119,12 +119,21 @@ export type InteractionOutputItem =
   | InteractionHostedToolCall;
 
 export type ServerToolKind =
+  | "bash_20250124"
+  | "text_editor_20250124"
   | "tool_search_tool_20250919"
   | "tool_search_tool_regex_20250919"
   | "tool_search_tool_regex"
   | "tool_search_tool_regex_20251119"
   | "tool_search_tool_bm25"
   | "tool_search_tool_bm25_20251119";
+
+export type ClientTool = {
+  kind: "client_tool";
+  name: string;
+  type: "bash_20250124" | "text_editor_20250124";
+  description?: string;
+};
 
 export type FunctionTool = {
   kind: "function";
@@ -157,7 +166,7 @@ export type ServerTool = {
   description?: string;
 };
 
-export type InteractionTool = FunctionTool | CustomTool | HostedTool | ServerTool;
+export type InteractionTool = FunctionTool | CustomTool | HostedTool | ServerTool | ClientTool;
 
 export type InteractionToolChoice =
   | "none"

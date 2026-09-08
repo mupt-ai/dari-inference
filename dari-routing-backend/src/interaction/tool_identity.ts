@@ -19,7 +19,7 @@ export function toolsByWireName(tools: InteractionTool[]): Map<string, Interacti
   const indexed = new Map<string, InteractionTool>();
   for (const tool of tools) {
     if (tool.kind === "hosted" || tool.kind === "server_tool") continue;
-    const wireName = toolWireName(tool.namespace, tool.name);
+    const wireName = tool.kind === "client_tool" ? tool.name : toolWireName(tool.namespace, tool.name);
     if (indexed.has(wireName)) {
       throw new HttpError(
         400,
