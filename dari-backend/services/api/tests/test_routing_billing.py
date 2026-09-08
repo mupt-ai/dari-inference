@@ -147,7 +147,18 @@ def test_active_resolve_enforces_balance_and_concurrency_with_stable_402() -> No
     assert lease_count == 3
 
 
-def test_active_auto_router_selection_is_free_and_takes_no_lease() -> None:
+def _resolve_with_admission(client, api_key: str, *, request_id: str, kind: str):
+    return client.post(
+        "/internal/routing/routers/default/resolve",
+        headers=INTERNAL_HEADERS,
+        json={
+            "api_key": api_key,
+            "admission": {"request_id": request_id, "kind": kind},
+        },
+    )
+
+
+def test_active_auto_router_selection_is_gated_on_balance() -> None:
     with build_test_client() as client:
         organization_id, api_key = _bootstrap_organization(client)
         _install_active_admission(
@@ -156,41 +167,56 @@ def test_active_auto_router_selection_is_free_and_takes_no_lease() -> None:
             balance_usd=Decimal("0"),
         )
 
-        inference = client.post(
-            "/internal/routing/routers/default/resolve",
-            headers=INTERNAL_HEADERS,
-            json={
-                "api_key": api_key,
-                "admission": {
-                    "request_id": "request-inference-unfunded",
-                    "kind": "routed_inference",
-                },
-            },
+        inference = _resolve_with_admission(
+            client,
+            api_key,
+            request_id="request-inference-unfunded",
+            kind="routed_inference",
         )
-        responses = [
-            client.post(
-                "/internal/routing/routers/default/resolve",
-                headers=INTERNAL_HEADERS,
-                json={
-                    "api_key": api_key,
-                    "admission": {
-                        "request_id": f"request-selection-{index}",
-                        "kind": "auto_router_selection",
-                    },
-                },
-            )
-            for index in range(10)
-        ]
+        selection = _resolve_with_admission(
+            client,
+            api_key,
+            request_id="request-selection-unfunded",
+            kind="auto_router_selection",
+        )
         lease_count = asyncio.run(_lease_count(client))
 
     assert inference.status_code == 402
-    assert inference.json()["detail"]["code"] == "credits_exhausted"
-    assert all(response.status_code == 200 for response in responses)
+    assert selection.status_code == 402
+    assert selection.json()["detail"]["code"] == "credits_exhausted"
+    assert lease_count == 0
+
+
+def test_active_auto_router_selection_holds_no_concurrency_slot() -> None:
+    with build_test_client() as client:
+        organization_id, api_key = _bootstrap_organization(client)
+        _install_active_admission(client, organization_id=organization_id)
+
+        # Four selections exceed the inference concurrency limit of three.
+        selections = [
+            _resolve_with_admission(
+                client,
+                api_key,
+                request_id=f"request-selection-{index}",
+                kind="auto_router_selection",
+            )
+            for index in range(4)
+        ]
+        inference = _resolve_with_admission(
+            client,
+            api_key,
+            request_id="request-inference-after-selections",
+            kind="routed_inference",
+        )
+        lease_count = asyncio.run(_lease_count(client))
+
+    assert all(response.status_code == 200 for response in selections)
     assert all(
         response.json()["billing_policy_version"] == "savings_v1"
-        for response in responses
+        for response in selections
     )
-    assert lease_count == 0
+    assert inference.status_code == 200
+    assert lease_count == 5
 
 
 async def _lease_count(client) -> int:

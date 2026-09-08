@@ -6,6 +6,7 @@ import type { SelectorBackends } from "../strategies/routing";
 import type { ClientHarness } from "../types";
 import { assertCreditAvailableBeforeRouting } from "../telemetry/usage";
 import type { HarnessConversationIdentity } from "./harness_identity";
+import { CustomerDisconnectedError } from "./customer_disconnect";
 import { prepareRoutedCompletion } from "./prepare_routed_completion";
 import type { RoutedProtocol } from "./routed_protocol";
 import { runPreparedRoutedCompletion } from "./routed_runtime";
@@ -55,10 +56,13 @@ export async function handleRoutedCompletion(args: {
     const response = await runPreparedRoutedCompletion({
       prepared,
       selectorBackends: args.selectorBackends,
+      clientSignal: args.request.signal,
     });
     return responseWithRequestId(response, requestId);
   } catch (error) {
-    prepared.reporter.reportFailure(error);
+    const terminal = prepared.reporter.freezeFailure(error);
+    terminal.report();
+    await terminal.persist();
     const response = args.errorResponse(error);
     captureRequestError(error, {
       request: args.request,

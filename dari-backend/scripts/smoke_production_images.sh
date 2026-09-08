@@ -54,8 +54,11 @@ docker run --detach \
   --env POSTGRES_USER=agent_host_app \
   --env POSTGRES_PASSWORD=agent_host_dev \
   postgres:16 >/dev/null
+# Probe over TCP. The image's init phase runs a temporary server on the Unix
+# socket only, so a socket probe can report ready and then find it shut down.
 for _ in $(seq 1 30); do
   if docker exec "${POSTGRES_CONTAINER}" pg_isready \
+    -h 127.0.0.1 \
     -U agent_host_app \
     -d agent_host >/dev/null; then
     break
@@ -63,6 +66,7 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 if ! docker exec "${POSTGRES_CONTAINER}" pg_isready \
+  -h 127.0.0.1 \
   -U agent_host_app \
   -d agent_host >/dev/null; then
   echo "Postgres did not become ready." >&2

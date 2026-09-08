@@ -142,6 +142,28 @@ test("allows a caller to shorten the Pi timeout", () => {
   expect(options.timeoutMs).toBe(10_000);
 });
 
+test("passes a request-scoped abort signal through Pi options", () => {
+  const controller = new AbortController();
+  const options = buildOptions(
+    chatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [{ role: "user", content: "Stop if I disconnect." }],
+    }),
+    "sk-test",
+    "openai/gpt-4.1-mini",
+    modelFixtures["openai/gpt-4.1-mini"],
+    piFixture,
+    undefined,
+    undefined,
+    undefined,
+    controller.signal,
+  );
+
+  expect(options.signal).toBe(controller.signal);
+  controller.abort();
+  expect((options.signal as AbortSignal).aborted).toBe(true);
+});
+
 test("rebuilds omitted terminal output from completed provider events", async () => {
   const search = { type: "web_search_call", id: "ws_1", status: "completed" };
   const message = {

@@ -22,11 +22,13 @@ from agent_host.db import (
     BillingRecordConflictError,
     ModelRouter,
     OrganizationApiKey,
+    OrganizationBillingStateNotFoundError,
     RoutingPrefixEntry,
     RoutingRequest,
     RoutingToolResultObservation,
     RoutingToolSkillEvent,
     attach_routing_billing_event_to_request,
+    lock_organization_billing_state,
 )
 from agent_host.domain import generate_prefixed_id
 from agent_host.execution import ObjectStore
@@ -266,17 +268,22 @@ class RoutingRequestLogService:
         payload: RoutingRequestIngestPayload,
         routing_request_id: str,
     ) -> None:
-        if payload.billing_policy_version is None:
+        if payload.billing_policy_version in (None, "legacy"):
             return
         try:
             async with session.begin_nested():
+                # Serialize with finalization on the organization lock so a
+                # report and a charge landing together cannot both miss.
+                await lock_organization_billing_state(
+                    session, organization_id=payload.organization_id
+                )
                 await attach_routing_billing_event_to_request(
                     session,
                     organization_id=payload.organization_id,
                     request_id=payload.request_id,
                     routing_request_id=routing_request_id,
                 )
-        except BillingRecordConflictError as exc:
+        except (BillingRecordConflictError, OrganizationBillingStateNotFoundError) as exc:
             # The report is the audit record and must land even when the
             # ledger disagrees with it; leave the link empty and report the
             # disagreement rather than losing the request log.

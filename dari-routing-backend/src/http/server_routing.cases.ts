@@ -52,6 +52,8 @@ test("retries the primary model before falling back to a different provider", as
   globalThis.fetch = routerFetchMock({
     resolveResponse: fallbackRouter({
       primary_retries: 1,
+      billing_policy_version: "savings_v1",
+      admitted_at: "2026-08-31T12:00:00+00:00",
     }),
   });
 
@@ -102,6 +104,36 @@ test("retries the primary model before falling back to a different provider", as
       ],
     },
   });
+  expect(testState.billingFinalizationPayloads).toHaveLength(1);
+  expect(testState.billingFinalizationPayloads[0]).toMatchObject({
+    terminal_outcome: "completed",
+    provider_attempts: [
+      {
+        provider: "openai",
+        provider_key_source: "managed",
+        role: "primary",
+        attempt: 1,
+        outcome: "provider_failed",
+      },
+      {
+        provider: "openai",
+        provider_key_source: "managed",
+        role: "primary",
+        attempt: 2,
+        outcome: "provider_failed",
+      },
+      {
+        provider: "anthropic",
+        provider_key_source: "user",
+        role: "fallback",
+        attempt: 1,
+        outcome: "completed",
+      },
+    ],
+  });
+  expect(testState.ingestPayloads[0]?.billing_provider_attempts).toEqual(
+    testState.billingFinalizationPayloads[0]?.provider_attempts,
+  );
 });
 
 test("fallback inherits a selector-granted lease", async () => {

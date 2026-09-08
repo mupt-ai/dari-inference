@@ -43,14 +43,14 @@ test("streamed completions report completed with a prefix entry", async () => {
   });
 });
 
-test("client disconnects mid-stream report aborted without a prefix entry", async () => {
+test("managed client disconnect aborts upstream and bills the delivered estimate", async () => {
   let release: () => void = () => {};
   let providerStreamClosed = false;
   testState.streamEvents = () =>
     (async function* () {
       try {
         yield { type: "text_delta", contentIndex: 0, delta: "hel" };
-        // Hold the stream open until the test releases it so cancel() wins.
+        // Hold the stream open so the client cancel wins the race.
         await new Promise<void>((resolve) => {
           release = resolve;
         });
@@ -65,17 +65,28 @@ test("client disconnects mid-stream report aborted without a prefix entry", asyn
   const reader = response.body!.getReader();
   await reader.read();
   await reader.cancel();
-  release();
   await Bun.sleep(0);
 
   expect(testState.ingestPayloads).toHaveLength(1);
   const ingest = testState.ingestPayloads[0];
   expect(ingest.status).toBe("aborted");
   expect(ingest.error_code).toBe("client_disconnected");
-  expect(ingest.provider_call).toBeNull();
+  // "hel" is three characters: one estimated output token, flagged as such.
+  expect(ingest.provider_call).toMatchObject({
+    stop_reason: "aborted",
+    usage: { output_tokens: 1 },
+  });
+  expect(JSON.parse(String(ingest.client_response_json))).toMatchObject({
+    type: "dari.stream_partial",
+    protocol: "openai_chat",
+  });
+  expect(testState.usageCalls).toHaveLength(1);
+  expect(testState.usageCalls[0]).toMatchObject({ body: { usage_estimated: true, output_tokens: 1 } });
+
+  release();
+  await Bun.sleep(0);
   expect(providerStreamClosed).toBe(true);
-  // The reply never fully reached the client, so no prefix entry is recorded.
-  expect(ingest.prefix_entry).toBeNull();
+  expect(testState.ingestPayloads).toHaveLength(1);
 });
 
 test("client disconnect after the provider finishes still reports completed", async () => {

@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 
+import { deferred } from "../test_support/deferred";
 import {
   drainBackgroundTelemetry,
   drainBackgroundTelemetryFor,
@@ -11,7 +12,7 @@ afterEach(async () => {
 });
 
 test("waits for tracked telemetry to settle", async () => {
-  const task = deferred();
+  const task = deferred<void>();
   trackBackgroundTelemetry(task.promise);
   let drained = false;
   const draining = drainBackgroundTelemetry().then(() => {
@@ -27,8 +28,8 @@ test("waits for tracked telemetry to settle", async () => {
 });
 
 test("continues draining telemetry added while a drain is in progress", async () => {
-  const first = deferred();
-  const second = deferred();
+  const first = deferred<void>();
+  const second = deferred<void>();
   trackBackgroundTelemetry(first.promise);
   const draining = drainBackgroundTelemetry();
 
@@ -48,8 +49,8 @@ test("continues draining telemetry added while a drain is in progress", async ()
 });
 
 test("bounded drain includes telemetry added while draining", async () => {
-  const first = deferred();
-  const addedDuringDrain = deferred();
+  const first = deferred<void>();
+  const addedDuringDrain = deferred<void>();
   trackBackgroundTelemetry(first.promise);
 
   const draining = drainBackgroundTelemetryFor(1_000);
@@ -69,7 +70,7 @@ test("bounded drain includes telemetry added while draining", async () => {
 });
 
 test("bounded drain returns the hung task count when its deadline arrives", async () => {
-  const task = deferred();
+  const task = deferred<void>();
   trackBackgroundTelemetry(task.promise);
 
   expect(await drainBackgroundTelemetryFor(10)).toBe(1);
@@ -82,11 +83,3 @@ test("rejected telemetry is removed without rejecting either drain", async () =>
   expect(await drainBackgroundTelemetryFor(1_000)).toBe(0);
   await expect(drainBackgroundTelemetry()).resolves.toBeUndefined();
 });
-
-function deferred(): { promise: Promise<void>; resolve: () => void } {
-  let resolve = (): void => {};
-  const promise = new Promise<void>((settle) => {
-    resolve = settle;
-  });
-  return { promise, resolve };
-}

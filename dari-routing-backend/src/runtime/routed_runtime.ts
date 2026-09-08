@@ -22,16 +22,18 @@ import {
   completeNonStreaming,
   executeNonStreaming,
   executeStreaming,
-  prepareProviderExecution,
   prepareStreamingExecution,
-  startProviderCompletion,
-  startProviderStream,
   type CompletedNonStreamingExecution,
   type ProviderChoice,
+} from "../providers/execution";
+import {
+  prepareProviderExecution,
+  startProviderCompletion,
+  startProviderStream,
   type ProviderExecution,
   type StartedCompletion,
   type StartedStream,
-} from "../providers/execution";
+} from "../providers/provider_call";
 import {
   resolveRouter,
   type SelectorBackend,
@@ -145,11 +147,13 @@ export { createExperimentRoutedRuntimeReporter } from "./runtime_reporter";
 export async function runPreparedRoutedCompletion(args: {
   prepared: PreparedRoutedCompletion;
   selectorBackends: SelectorBackends;
+  clientSignal?: AbortSignal;
 }): Promise<Response> {
   attachConversationTitle(args.prepared);
   const plan = await prepareRuntimeExecution({
     prepared: args.prepared,
     selectorBackend: selectorBackendForPrepared(args.prepared, args.selectorBackends),
+    clientSignal: args.clientSignal,
   });
   const { prepared } = args;
   if (!prepared.interaction.stream) {
@@ -163,9 +167,11 @@ export async function runPreparedRoutedCompletion(args: {
       protocol: prepared.protocol,
       startedCompletion: plan.startedCompletion,
       reportBarrier: plan.reportBarrier,
+      clientSignal: args.clientSignal,
     });
   }
   const streaming = await prepareStreamingExecution({
+    requestId: prepared.requestId,
     interaction: prepared.interaction,
     primary: plan.primary,
     primaryRetries: plan.primaryRetries,
@@ -173,6 +179,8 @@ export async function runPreparedRoutedCompletion(args: {
     reporter: prepared.reporter,
     startedStream: plan.startedStream,
     initialError: plan.initialStreamError,
+    reportBarrier: plan.reportBarrier,
+    clientSignal: args.clientSignal,
   });
   return executeStreaming({
     requestId: prepared.requestId,
@@ -184,6 +192,7 @@ export async function runPreparedRoutedCompletion(args: {
     attempt: streaming.attempt,
     failedSetupLatencyMs: streaming.failedSetupLatencyMs,
     reportBarrier: plan.reportBarrier,
+    clientSignal: args.clientSignal,
   });
 }
 
@@ -317,6 +326,7 @@ async function prepareExplicitRoutedCompletion(
   args: ExplicitRoutedInteractionArgs,
 ): Promise<PreparedRoutedCompletion> {
   const receivedAt = new Date();
+  const requestId = randomUUID();
   const routing = await buildRoutingContext({
     routerId: args.routerId,
     interaction: args.interaction,
@@ -325,7 +335,7 @@ async function prepareExplicitRoutedCompletion(
     receivedAt,
   });
   return {
-    requestId: randomUUID(),
+    requestId,
     routerId: args.routerId,
     receivedAt,
     interaction: args.interaction,
@@ -342,6 +352,7 @@ async function prepareRuntimeExecution(args: {
   prepared: PreparedRoutedCompletion;
   selectorBackend: SelectorBackend;
   requireSelectorDecision?: boolean;
+  clientSignal?: AbortSignal;
 }): Promise<RuntimeExecutionPlan> {
   const { prepared } = args;
 
@@ -423,7 +434,7 @@ async function prepareRuntimeExecution(args: {
     : leasedDecision(prepared);
   const speculative = leased
     ? null
-    : await startSpeculativeExecution(prepared);
+    : await startSpeculativeExecution(prepared, args.clientSignal);
   if (!speculative) {
     const selected = leased
       ?? await selectDecision(prepared, null, args.selectorBackend);
@@ -527,7 +538,11 @@ function selectorBackendForPrepared(
 
 async function startSpeculativeExecution(
   prepared: PreparedRoutedCompletion,
+  clientSignal?: AbortSignal,
 ): Promise<SpeculativeExecution | null> {
+  // Speculation is a new dispatch. A client already gone during request
+  // preparation must never cause fresh paid provider work.
+  if (clientSignal?.aborted === true) return null;
   const { credentials, interaction, routing } = prepared;
   const resolution = routing.candidateResolution;
   if (
@@ -557,13 +572,21 @@ async function startSpeculativeExecution(
     const execution = providerExecution(prepared, decision);
     if (interaction.stream) {
       try {
-        const started = await startProviderStream({ interaction, execution });
+        const started = await startProviderStream({
+          interaction,
+          execution,
+          clientSignal,
+        });
         return { transport: "stream", decision, execution, started };
       } catch (initialError) {
         return { transport: "stream", decision, execution, initialError };
       }
     }
-    const started = startProviderCompletion({ interaction, execution });
+    const started = startProviderCompletion({
+      interaction,
+      execution,
+      clientSignal,
+    });
     return { transport: "completion", decision, execution, started };
   } catch (error) {
     console.error(
@@ -705,6 +728,9 @@ function providerExecution(
     routerId: prepared.routerId,
     pricing: prepared.routing.pricing,
     conversationId: prepared.routing.conversationId,
+    costEstimates: prepared.routing.reportingCostEstimates,
+    reportLegacyManagedUsage:
+      prepared.credentials.billing_policy_version === "legacy",
     promptCacheKey: prepared.interaction.promptCacheKey,
   });
 }

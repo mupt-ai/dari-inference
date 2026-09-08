@@ -20,7 +20,6 @@ from agent_host.db import (
     RoutingBillingEvent,
     billing_database_wall_clock_now,
     finalize_routing_billing_event,
-    find_routing_request_id_for_billing_event,
 )
 from agent_host.domain import (
     BILLING_MONEY_SCALE,
@@ -31,6 +30,9 @@ from agent_host.domain import (
 
 MONEY_QUANTUM = Decimal(1).scaleb(-BILLING_MONEY_SCALE)
 ROUTER_FEE_RATE = Decimal("0.10")
+# One Auto Router selection. The caller runs the provider call itself, so there
+# is no provider cost and no savings to share; Dari charges a flat fee.
+AUTO_ROUTER_SELECTION_FEE_USD = Decimal("0.001")
 _ZERO = Decimal(0).scaleb(-BILLING_MONEY_SCALE)
 # Forty significant digits cover any amount the 20-digit ledger column can
 # hold, with room for intermediate sums; anything larger is rejected.
@@ -84,7 +86,7 @@ def calculate_routing_charge(
     )
     benchmark_cost = _canonical_benchmark_cost(payload)
     provider_pricing_complete = bool(attempts) and all(
-        attempt.provider_pricing_known for attempt in attempts
+        _attempt_cost_known(attempt) for attempt in attempts
     )
     raw_savings = (
         quantize_routing_money(benchmark_cost - provider_cost)
@@ -119,15 +121,18 @@ def calculate_routing_charge(
             _ZERO,
         )
     )
-    router_fee = (
-        quantize_routing_money(positive_savings * ROUTER_FEE_RATE)
-        if terminal_has_usage
+    if payload.terminal_outcome == "selection":
+        router_fee = quantize_routing_money(AUTO_ROUTER_SELECTION_FEE_USD)
+    elif (
+        terminal_has_usage
         and terminal_attempt is not None
         and terminal_attempt.provider_key_source in {"managed", "user"}
         and provider_pricing_complete
         and payload.benchmark_pricing_known
-        else _ZERO
-    )
+    ):
+        router_fee = quantize_routing_money(positive_savings * ROUTER_FEE_RATE)
+    else:
+        router_fee = _ZERO
     customer_charge = quantize_routing_money(billable_provider_cost + router_fee)
     return RoutingChargeCalculation(
         provider_input_cost_usd=input_cost,
@@ -225,20 +230,13 @@ class RoutingBillingService:
         attempts_json = [
             attempt.model_dump(mode="json") for attempt in payload.provider_attempts
         ]
-        routing_request_id = await find_routing_request_id_for_billing_event(
-            session,
-            organization_id=payload.organization_id,
-            request_id=payload.request_id,
-            billing_policy_version=payload.billing_policy_version,
-            billing_terminal_outcome=payload.terminal_outcome,
-            billing_provider_attempts=attempts_json,
-            admitted_at=payload.admitted_at,
-            finalized_at=payload.finalized_at,
-        )
+        # The routing report is looked up under the organization lock inside
+        # finalize_routing_billing_event, so a report landing at the same
+        # moment is either seen here or links itself once this commits.
         event = RoutingBillingEvent(
             id=generate_prefixed_id("rbe"),
             organization_id=payload.organization_id,
-            routing_request_id=routing_request_id,
+            routing_request_id=None,
             request_id=payload.request_id,
             billing_policy_version=payload.billing_policy_version,
             event_schema_version=payload.event_schema_version,
@@ -283,6 +281,24 @@ class RoutingBillingService:
         result = await finalize_routing_billing_event(session, event)
         await session.commit()
         return result
+
+
+def _attempt_cost_known(attempt: RoutingBillingProviderAttemptPayload) -> bool:
+    """Known pricing, or a failed attempt that produced no usage and so cost nothing.
+
+    A retry that fails before the provider returns anything must not erase the
+    savings of the attempt that then completed.
+    """
+    if attempt.provider_pricing_known:
+        return True
+    return attempt.outcome == "provider_failed" and not any(
+        (
+            attempt.provider_input_tokens,
+            attempt.provider_cache_read_tokens,
+            attempt.provider_cache_write_tokens,
+            attempt.provider_output_tokens,
+        )
+    )
 
 
 def _canonical_provider_costs(

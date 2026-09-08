@@ -61,24 +61,23 @@ class RoutingBillingAdmissionService:
         request_id: str,
         kind: RoutingAdmissionKind,
     ) -> RoutingBillingAdmissionStamp:
-        """Stamp the request and, for savings inference, take its lease once."""
+        """Stamp the request and, under savings billing, take its lease once."""
         async with self._session_factory() as session:
             stamp = await self._billing.stamp_admission(
                 session, organization_id=organization_id
             )
-            # Auto Router selections stay free: they are stamped so the policy
-            # is known, but take no lease and are never gated on balance.
-            if (
-                stamp.billing_policy_version != "savings_v1"
-                or kind == "auto_router_selection"
-            ):
+            if stamp.billing_policy_version != "savings_v1":
                 await session.commit()
                 return stamp
+            # Every savings request is gated on balance and risk. An Auto Router
+            # selection holds no concurrency slot: the caller runs the provider
+            # call itself, and its flat fee is finalized right after the decision.
             result = await acquire_routing_request_lease(
                 session,
                 organization_id=organization_id,
                 request_id=request_id,
                 lease_duration=ROUTING_REQUEST_LEASE_DURATION,
+                counts_toward_concurrency=kind == "routed_inference",
             )
             await session.commit()
         if isinstance(result, DeniedRoutingAdmission):

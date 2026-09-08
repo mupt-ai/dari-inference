@@ -31,7 +31,9 @@ export type SentryClientApi = Pick<
 
 export type OperationalErrorCode =
   | "background_drain_timeout"
+  | "billing_finalization_failed"
   | "billing_usage_report_failed"
+  | "routing_report_assembly_failed"
   | "routing_report_barrier_failed"
   | "server_force_stop_failed"
   | "stream_report_finalization_failed";

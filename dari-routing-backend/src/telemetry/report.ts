@@ -23,19 +23,31 @@ import type {
   ProviderIdentity,
 } from "../interaction/types";
 import { captureRouterOutcome } from "../observability/posthog";
+import { captureOperationalError } from "../observability/sentry";
 import { internalBackendFetch } from "../platform/internal_backend";
 import type {
+  ProviderAttemptRecord,
   ProviderAttemptReport,
+  FrozenProviderTerminal,
   ReportableProviderOutcome,
+  ReportedProviderExecution,
 } from "../runtime/runtime_reporter";
 import {
   selectorTraceFromError,
   type SelectorRun,
   type SelectorTrace,
 } from "../strategies/routing";
-import type { ResolvedRouter } from "../types";
+import type { BillingAdmissionStamp, ResolvedRouter } from "../types";
 import type { HarnessConversationIdentity } from "../runtime/harness_identity";
 import { trackBackgroundTelemetry } from "./background";
+import {
+  routingBillingProviderAttemptFacts,
+  type FrozenRoutingBillingTerminal,
+  type RoutingBillingFinalization,
+  type RoutingBillingFinalizationPayload,
+  type RoutingBillingProviderAttemptFacts,
+  type RoutingBillingTerminalOutcome,
+} from "./billing_finalization";
 import { estimateBenchmarkReplay } from "./benchmark_replay";
 import {
   processConversationTitleTask,
@@ -73,10 +85,12 @@ type ReportOutcome = {
   errorCode?: string;
   errorMessage?: string;
   providerLatencyMs?: number;
+  providerExecution?: ReportedProviderExecution;
 } & (
   | {
       status: "completed";
       interactionOutput: InteractionOutput;
+      providerMessage: Record<string, unknown>;
       responseBody: Record<string, unknown>;
     }
   | {
@@ -88,8 +102,18 @@ type ReportOutcome = {
     }
   | {
       status: "aborted";
+      providerMessage: Record<string, unknown> | null;
+      responseBody: Record<string, unknown> | null;
+      billingOutcome: "customer_canceled" | "provider_failed";
+      partialOutput?: InteractionOutput | null;
     }
 );
+
+type FrozenBillingRecord = {
+  payload: RoutingBillingFinalizationPayload;
+  benchmarkReplay: ReturnType<typeof estimateBenchmarkReplay>;
+  terminal: FrozenRoutingBillingTerminal;
+};
 
 // Cloud Logging caps entries at 256 KB and the Cloud Run agent splits longer
 // stdout lines into fragments; one guard keeps pathological provider errors
@@ -128,8 +152,10 @@ export class RequestReporter {
   private nextDecision: RoutingDecision | null = null;
   private fallbackDecision: RoutingDecision | null = null;
   private providerAttempts: ProviderAttemptReport[] = [];
+  private billingProviderAttempts: RoutingBillingProviderAttemptFacts[] = [];
   private decisionDetails: Record<string, unknown> = {};
   private reported = false;
+  private terminal: FrozenProviderTerminal | null = null;
   private prefixStatePromise: Promise<unknown> | null = null;
   private conversationTitleTask: ConversationTitleTask | null = null;
 
@@ -166,6 +192,8 @@ export class RequestReporter {
       looseChain: readonly string[];
       targetsByModel: ReadonlyMap<string, ProviderIdentity>;
       fingerprints: { tool_choice_fp: string; response_format_fp: string };
+      admission: BillingAdmissionStamp;
+      billingFinalization: RoutingBillingFinalization;
     }
   ) {}
 
@@ -206,8 +234,22 @@ export class RequestReporter {
     this.conversationTitleTask ??= task;
   }
 
-  recordProviderAttempt(attempt: ProviderAttemptReport): void {
-    this.providerAttempts.push(attempt);
+  recordProviderAttempt(attempt: ProviderAttemptRecord): void {
+    const { execution, message, billingOutcome, ...audit } = attempt;
+    this.providerAttempts.push(audit);
+    this.billingProviderAttempts.push(
+      routingBillingProviderAttemptFacts({
+        provider: execution.provider,
+        model: execution.model,
+        providerKeySource: execution.providerKeySource,
+        role: audit.role,
+        attempt: audit.attempt,
+        outcome: billingOutcome,
+        providerMessage: message,
+        usage: isRecord(message.usage) ? message.usage : null,
+        providerPricingKnown: this.pricingKnown(execution.model),
+      }),
+    );
   }
 
   // Strategy-specific audit data (e.g. custom-rule drops and cache-aware
@@ -247,19 +289,22 @@ export class RequestReporter {
     });
   }
 
+  freezeProviderTerminal(args: ReportableProviderOutcome): FrozenProviderTerminal {
+    return this.freezeTerminal(reportOutcome(args));
+  }
+
   reportSelectorFailure(error: unknown): void {
     this.attachFailedSelectorTrace(error);
-    const code = errorCode(error, "selector_execution_failed");
-    this.send({ status: "selector_error", errorCode: code, errorMessage: errorText(error) ?? undefined });
   }
 
   // Catch-all for errors that escape the request handler after resolution
   // (missing provider key, thrown provider calls). send() is idempotent, so
   // paths that already reported are unaffected.
-  reportFailure(error: unknown): void {
+  freezeFailure(error: unknown): FrozenProviderTerminal {
     this.attachFailedSelectorTrace(error);
+    if (this.terminal !== null) return this.terminal;
     const code = errorCode(error, "internal_error");
-    this.send({
+    return this.freezeTerminal({
       status: this.decision ? "provider_error" : "selector_error",
       errorCode: code,
       errorMessage: errorText(error) ?? undefined,
@@ -273,37 +318,6 @@ export class RequestReporter {
     this.selectorOutputAccepted = false;
   }
 
-  // Stream serializers and the non-stream runtime classify the terminal
-  // outcome before reporting. This method persists that exact classification
-  // instead of re-inferring it from nullable messages and error flags.
-  reportProviderOutcome(args: ReportableProviderOutcome): void {
-    if (args.status === "aborted") {
-      this.send({
-        status: "aborted",
-        errorCode: "client_disconnected",
-        providerLatencyMs: args.providerLatencyMs,
-      });
-      return;
-    }
-    if (args.status === "provider_error") {
-      this.send({
-        status: "provider_error",
-        errorCode: "provider_execution_failed",
-        errorMessage:
-          typeof args.message.errorMessage === "string" ? args.message.errorMessage : undefined,
-        providerMessage: args.message,
-        providerLatencyMs: args.providerLatencyMs,
-      });
-      return;
-    }
-    this.send({
-      status: "completed",
-      interactionOutput: args.output,
-      responseBody: args.responseBody,
-      providerLatencyMs: args.providerLatencyMs,
-    });
-  }
-
   private pricingKnown(model: string): boolean {
     try {
       return this.args.pricing?.(model) != null;
@@ -312,7 +326,50 @@ export class RequestReporter {
     }
   }
 
-  private send(outcome: ReportOutcome): void {
+  private freezeTerminal(outcome: ReportOutcome): FrozenProviderTerminal {
+    if (this.terminal !== null) return this.terminal;
+    const billing = this.registerBilling(outcome);
+    const terminal: FrozenProviderTerminal = {
+      persist: () => billing.terminal.persistBestEffort(),
+      report: () => this.send(outcome, billing),
+    };
+    this.terminal = terminal;
+    return terminal;
+  }
+
+  private registerBilling(outcome: ReportOutcome): FrozenBillingRecord {
+    const providerMessage = providerMessageForOutcome(outcome);
+    const terminalUsage = outcome.status === "completed"
+      ? outcome.interactionOutput.usage
+      : isRecord(providerMessage?.usage)
+        ? providerMessage.usage
+        : null;
+    const benchmarkReplay = estimateBenchmarkReplay({
+      enabledModels: this.args.credentials.enabled_models,
+      modelPrices: this.args.credentials.model_prices ?? {},
+      executionProvider: (model) =>
+        executionProviderForModel(this.args.credentials, model),
+      priorHit: this.args.identityHit,
+      receivedAtMs: this.args.receivedAt.getTime(),
+      promptTokens:
+        (tokenCount(terminalUsage?.input) ?? 0) +
+        (tokenCount(terminalUsage?.cacheRead) ?? 0) +
+        (tokenCount(terminalUsage?.cacheWrite) ?? 0),
+      outputTokens: tokenCount(terminalUsage?.output) ?? 0,
+    });
+    const terminal = this.args.billingFinalization.freeze(
+      billingTerminalOutcome(outcome),
+      this.billingProviderAttempts,
+      terminalUsage === null ? null : benchmarkReplay.costUsd,
+    );
+    return {
+      payload: terminal.readPayload(),
+      benchmarkReplay,
+      terminal,
+    };
+  }
+
+  private send(outcome: ReportOutcome, billing: FrozenBillingRecord): void {
     if (this.reported) return;
     this.reported = true;
     try {
@@ -334,7 +391,7 @@ export class RequestReporter {
       const run = this.selectorRun;
       const selectorTrace = this.selectorTrace;
       const decision = this.decision;
-      const selectedModel = decision?.selectedModel ?? null;
+      const selectedModel = outcome.providerExecution?.model ?? decision?.selectedModel ?? null;
       const reasoningBucket = decision?.reasoningEffort ?? null;
       // A completed fallback attempt means the intended pair failed this
       // turn: the next-turn recommendation and any lease countdown follow the
@@ -348,12 +405,12 @@ export class RequestReporter {
       const nextReasoningEffort = fallbackServed
         ? reasoningBucket
         : this.nextDecision?.reasoningEffort ?? reasoningBucket;
-      const selectedProvider = selectedModel
+      const selectedProvider = outcome.providerExecution?.provider ?? (selectedModel
         ? executionProviderForModel(a.credentials, selectedModel)
-        : null;
-      const keySource = selectedModel && selectedProvider
+        : null);
+      const keySource = outcome.providerExecution?.providerKeySource ?? (selectedModel && selectedProvider
         ? (a.credentials.provider_key_sources?.[selectedProvider] ?? "user")
-        : null;
+        : null);
       const selectedEstimate = a.costEstimates.find(
         (item) =>
           item.model === selectedModel &&
@@ -364,10 +421,10 @@ export class RequestReporter {
         : null;
       const responseBody = outcome.status === "completed"
         ? outcome.responseBody
-        : null;
-      const providerMessage = outcome.status === "provider_error"
-        ? outcome.providerMessage
-        : undefined;
+        : outcome.status === "aborted"
+          ? outcome.responseBody ?? null
+          : null;
+      const providerMessage = providerMessageForOutcome(outcome);
       const usage = completedOutput?.usage ?? (
         isRecord(providerMessage?.usage) ? providerMessage.usage : null
       );
@@ -385,47 +442,24 @@ export class RequestReporter {
       const cacheReadTokens = tokenCount(usage?.cacheRead) ?? 0;
       const cacheWriteTokens = tokenCount(usage?.cacheWrite) ?? 0;
       const outputTokens = tokenCount(usage?.output) ?? 0;
-      const selectedCostUsd = isRecord(usage?.cost)
-        ? finiteNumber(usage.cost.total)
-        : null;
-      const benchmarkReplay = estimateBenchmarkReplay({
-        enabledModels: a.credentials.enabled_models,
-        modelPrices: a.credentials.model_prices ?? {},
-        executionProvider: (model) => executionProviderForModel(a.credentials, model),
-        priorHit: a.identityHit,
-        receivedAtMs: a.receivedAt.getTime(),
-        promptTokens: inputTokens + cacheReadTokens + cacheWriteTokens,
-        outputTokens,
-        ...(selectedModel === null ? {} : { selectedModel }),
-        ...(selectedCostUsd === null ? {} : { selectedCostUsd }),
-      });
-      if (
-        selectedModel === benchmarkReplay.model &&
-        selectedCostUsd !== null &&
-        benchmarkReplay.rawCostUsd !== null &&
-        benchmarkReplay.rawCostUsd > selectedCostUsd
-      ) {
-        console.warn("benchmark replay exceeded observed benchmark-model cost", {
-          requestId: this.args.requestId,
-          model: selectedModel,
-          replayCostUsd: benchmarkReplay.rawCostUsd,
-          observedCostUsd: selectedCostUsd,
-          estimatorVersion: benchmarkReplay.estimatorVersion,
-        });
-      }
+      const { benchmarkReplay, payload: billingPayload } = billing;
       const selectedChain = selectedModel ? a.chainByModel.get(selectedModel) : undefined;
       const selectedTarget = selectedModel
         ? a.targetsByModel.get(selectedModel)
         : undefined;
+      // An interrupted turn writes its delivered partial too, so a follow-up
+      // that echoes the partial text matches this turn instead of the last.
+      const prefixOutput = completedOutput ?? (
+        outcome.status === "aborted" ? outcome.partialOutput ?? null : null
+      );
       const completedPrefix =
-        outcome.status === "completed" &&
-        completedOutput &&
+        prefixOutput &&
         selectedModel &&
         selectedChain &&
         selectedTarget
           ? buildCompletedPrefixHit({
               request: a.interaction,
-              output: completedOutput,
+              output: prefixOutput,
               model: selectedModel,
               nextModel,
               nextReasoningEffort,
@@ -448,7 +482,7 @@ export class RequestReporter {
               providerBlockDepth:
                 a.providerBlockDepthFor(selectedModel),
               fingerprints: a.fingerprints,
-              usage: completedOutput.usage,
+              usage: prefixOutput.usage,
               benchmarkReplayDepth: benchmarkReplay.depth,
             })
           : null;
@@ -510,7 +544,11 @@ export class RequestReporter {
         source_protocol: a.interaction.sourceProtocol,
         request_kind: observability.requestKind,
         received_at: a.receivedAt.toISOString(),
-        completed_at: new Date().toISOString(),
+        completed_at: billingPayload.finalized_at,
+        billing_policy_version: a.admission.billingPolicyVersion,
+        billing_terminal_outcome: billingPayload.terminal_outcome,
+        billing_provider_attempts: billingPayload.provider_attempts,
+        admitted_at: a.admission.admittedAt,
         stream: a.interaction.stream,
         zdr: a.zdr,
         status: outcome.status,
@@ -579,8 +617,7 @@ export class RequestReporter {
                 usage: usageIngest(usage, pricingKnown === true),
               }
             : null,
-        benchmark_replay_cost_usd:
-          usage === null ? null : costString(benchmarkReplay.costUsd),
+        benchmark_replay_cost_usd: billingPayload.benchmark_replay_cost_usd,
         benchmark_replay_raw_cost_usd:
           usage === null ? null : costString(benchmarkReplay.rawCostUsd),
         benchmark_model_id: benchmarkReplay.model,
@@ -674,8 +711,65 @@ export class RequestReporter {
       }
     } catch (error) {
       console.error("routing report assembly failed", error);
+      captureOperationalError(error, {
+        code: "routing_report_assembly_failed",
+        requestId: this.args.requestId,
+        routerId: this.args.routerId,
+      });
     }
   }
+}
+
+function billingTerminalOutcome(outcome: ReportOutcome): RoutingBillingTerminalOutcome {
+  if (outcome.status === "completed") return "completed";
+  if (outcome.status === "aborted") {
+    return outcome.billingOutcome;
+  }
+  return "provider_failed";
+}
+
+function providerMessageForOutcome(
+  outcome: ReportOutcome,
+): Record<string, unknown> | null {
+  return outcome.status === "selector_error"
+    ? null
+    : outcome.providerMessage ?? null;
+}
+
+function reportOutcome(args: ReportableProviderOutcome): ReportOutcome {
+  if (args.status === "customer_canceled") {
+    return {
+      status: "aborted",
+      errorCode: "client_disconnected",
+      providerLatencyMs: args.providerLatencyMs,
+      providerExecution: args.execution,
+      providerMessage: args.message,
+      responseBody: args.responseBody,
+      billingOutcome: "customer_canceled",
+      partialOutput: args.partialOutput ?? null,
+    };
+  }
+  if (args.status === "provider_error") {
+    return {
+      status: "provider_error",
+      errorCode: "provider_execution_failed",
+      errorMessage:
+        typeof args.message.errorMessage === "string"
+          ? args.message.errorMessage
+          : undefined,
+      providerMessage: args.message,
+      providerLatencyMs: args.providerLatencyMs,
+      providerExecution: args.execution,
+    };
+  }
+  return {
+    status: "completed",
+    interactionOutput: args.output,
+    providerMessage: args.message,
+    responseBody: args.responseBody,
+    providerLatencyMs: args.providerLatencyMs,
+    providerExecution: args.execution,
+  };
 }
 
 function selectorIngest(args: {

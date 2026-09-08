@@ -2,22 +2,46 @@ import type { RoutingDecision } from "@mupt-ai/dari-router/policy-engine";
 import type { InteractionOutput } from "../interaction/types";
 import type { ConversationTitleTask } from "../telemetry/conversations/title";
 import type { SelectorRun } from "../strategies/routing";
+import type { ProviderKeySource } from "../types";
+
+export type ReportedProviderExecution = {
+  provider: string;
+  model: string;
+  providerKeySource: ProviderKeySource;
+};
+
+export function reportedExecution(
+  execution: ReportedProviderExecution,
+): ReportedProviderExecution {
+  return {
+    provider: execution.provider,
+    model: execution.model,
+    providerKeySource: execution.providerKeySource,
+  };
+}
 
 export type ReportableProviderOutcome =
   | {
       status: "completed";
       output: InteractionOutput;
+      message: Record<string, unknown>;
       responseBody: Record<string, unknown>;
       providerLatencyMs: number;
+      execution: ReportedProviderExecution;
     }
   | {
       status: "provider_error";
       message: Record<string, unknown>;
       providerLatencyMs: number;
+      execution: ReportedProviderExecution;
     }
   | {
-      status: "aborted";
+      status: "customer_canceled";
       providerLatencyMs: number;
+      execution: ReportedProviderExecution;
+      message: Record<string, unknown> | null;
+      responseBody: Record<string, unknown> | null;
+      partialOutput?: InteractionOutput | null;
     };
 
 export type ProviderAttemptReport = {
@@ -25,7 +49,18 @@ export type ProviderAttemptReport = {
   reasoning_effort: string;
   role: "primary" | "fallback";
   attempt: number;
-  outcome: "completed" | "error" | "terminal_error";
+  outcome: "completed" | "error" | "terminal_error" | "canceled";
+};
+
+export type ProviderAttemptRecord = ProviderAttemptReport & {
+  execution: ReportedProviderExecution;
+  message: Record<string, unknown>;
+  billingOutcome: "completed" | "provider_failed" | "customer_canceled";
+};
+
+export type FrozenProviderTerminal = {
+  persist(): Promise<void>;
+  report(): void;
 };
 
 export type RoutedRuntimeReporter = {
@@ -35,7 +70,7 @@ export type RoutedRuntimeReporter = {
   attachFallbackDecision(decision: RoutingDecision | undefined): void;
   attachServingDecision(decision: RoutingDecision): void;
   attachConversationTitle(task: ConversationTitleTask): void;
-  recordProviderAttempt(attempt: ProviderAttemptReport): void;
+  recordProviderAttempt(attempt: ProviderAttemptRecord): void;
   attachDecisionDetails(details: Record<string, unknown>): void;
   attachAdoptedSelectorOutput(adopted: {
     outputText: string | null;
@@ -43,9 +78,9 @@ export type RoutedRuntimeReporter = {
     candidates: readonly { model: string; reasoningEffort: string }[];
   }): void;
   waitForPrefixEntryWrite(): Promise<void>;
+  freezeProviderTerminal(args: ReportableProviderOutcome): FrozenProviderTerminal;
+  freezeFailure(error: unknown): FrozenProviderTerminal;
   reportSelectorFailure(error: unknown): void;
-  reportFailure(error: unknown): void;
-  reportProviderOutcome(args: ReportableProviderOutcome): void;
 };
 
 export type ExperimentRoutedRuntimeReporter = RoutedRuntimeReporter & {
@@ -53,6 +88,10 @@ export type ExperimentRoutedRuntimeReporter = RoutedRuntimeReporter & {
 };
 
 export function createExperimentRoutedRuntimeReporter(): ExperimentRoutedRuntimeReporter {
+  const terminal: FrozenProviderTerminal = {
+    async persist() {},
+    report() {},
+  };
   const reporter: ExperimentRoutedRuntimeReporter = {
     decisionDetails: {},
     attachSelectorRun() {},
@@ -67,9 +106,13 @@ export function createExperimentRoutedRuntimeReporter(): ExperimentRoutedRuntime
       reporter.decisionDetails = { ...reporter.decisionDetails, ...details };
     },
     async waitForPrefixEntryWrite() {},
+    freezeProviderTerminal() {
+      return terminal;
+    },
+    freezeFailure() {
+      return terminal;
+    },
     reportSelectorFailure() {},
-    reportFailure() {},
-    reportProviderOutcome() {},
   };
   return reporter;
 }

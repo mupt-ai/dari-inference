@@ -7,6 +7,7 @@ import type { InteractionRequest, ProviderIdentity } from "../interaction/types"
 import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import type { ProviderCompletion, ProviderEventStream } from "../providers/pi";
 import type { SelectorBackend, SelectorBackends } from "../strategies/routing";
+import { clearGoogleMetadataTokenCache } from "../platform/google_metadata";
 import { drainBackgroundTelemetry } from "../telemetry/background";
 
 export const originalFetch = globalThis.fetch;
@@ -31,6 +32,7 @@ export const testState: {
     sessionId?: string;
     selectedReasoningEffort?: string;
     request?: InteractionRequest;
+    signal?: AbortSignal;
   }>;
   selectorRequests: InteractionRequest[];
   titleRequests: InteractionRequest[];
@@ -44,6 +46,9 @@ export const testState: {
   providerSoftErrorMessageOnceByModel: Record<string, string>;
   providerSoftErrorCountByModel: Record<string, number>;
   providerUsageOverride: Record<string, unknown> | null;
+  completionGate: Promise<void> | null;
+  // Runs after the completion mock has built its message and before it returns.
+  completionBeforeReturn: (() => void) | null;
   usageCalls: Array<{ token: string | null; body: Record<string, unknown> }>;
   streamEvents: ((model: string) => AsyncIterable<Record<string, unknown>>) | null;
   completionResponseOverride: Record<string, unknown> | null;
@@ -52,6 +57,7 @@ export const testState: {
     supportedThinkingLevels: string[];
   }>;
   ingestPayloads: Array<Record<string, unknown>>;
+  billingFinalizationPayloads: Array<Record<string, unknown>>;
   prefixStatePayloads: Array<Record<string, unknown>>;
   // Delays the fast prefix-state write's mock response, for barrier tests.
   prefixStateDelayMs: number;
@@ -77,11 +83,14 @@ export const testState: {
   providerSoftErrorMessageOnceByModel: {},
   providerSoftErrorCountByModel: {},
   providerUsageOverride: null,
+  completionGate: null,
+  completionBeforeReturn: null,
   usageCalls: [],
   streamEvents: null,
   completionResponseOverride: null,
   modelMetadataById: {},
   ingestPayloads: [],
+  billingFinalizationPayloads: [],
   prefixStatePayloads: [],
   prefixStateDelayMs: 0,
   grpoPolicyBackend: null,
@@ -100,6 +109,7 @@ type ProviderMockArgs = {
   request: InteractionRequest;
   sessionId?: string;
   selectedReasoningEffort?: string;
+  signal?: AbortSignal;
 };
 
 async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCompletion> {
@@ -121,6 +131,7 @@ async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCom
     sessionId: args.sessionId,
     selectedReasoningEffort: args.selectedReasoningEffort,
     request,
+    signal: args.signal,
   });
   let message: Record<string, unknown>;
   if (args.apiKey === "sk-fail") {
@@ -135,6 +146,9 @@ async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCom
     if (testState.selectorDelayMs > 0) await sleep(testState.selectorDelayMs);
     message = testState.selectorResponse;
   } else {
+    if (testState.completionGate) {
+      await waitForCompletionOrAbort(testState.completionGate, args.signal);
+    }
     const providerError = testState.providerThrowOnceByModel[args.model];
     if (providerError) {
       delete testState.providerThrowOnceByModel[args.model];
@@ -179,11 +193,19 @@ async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCom
           input: 4,
           output: 2,
           cacheRead: 1,
+          cacheWrite: 0,
           totalTokens: 7,
-          cost: { input: 0.0004, output: 0.0002, cacheRead: 0.0001, total: 0.0007 },
+          cost: {
+            input: 0.0004,
+            output: 0.0002,
+            cacheRead: 0.0001,
+            cacheWrite: 0,
+            total: 0.0007,
+          },
         },
       content: [{ type: "text", text: "hello" }],
     };
+    testState.completionBeforeReturn?.();
   }
   return { message, source: mockProviderSource(args.model) };
 }
@@ -196,6 +218,7 @@ async function streamProviderMock(args: ProviderMockArgs): Promise<ProviderEvent
     sessionId: args.sessionId,
     selectedReasoningEffort: args.selectedReasoningEffort,
     request: args.request,
+    signal: args.signal,
   });
   const providerError = testState.providerThrowOnceByModel[args.model];
   if (providerError) {
@@ -203,7 +226,93 @@ async function streamProviderMock(args: ProviderMockArgs): Promise<ProviderEvent
     throw providerError;
   }
   const events = testState.streamEvents ? testState.streamEvents(args.model) : defaultStreamEvents(args.model);
-  return { events, source: mockProviderSource(args.model) };
+  return {
+    events: abortableProviderEvents(events, args.signal),
+    source: mockProviderSource(args.model),
+  };
+}
+
+function waitForCompletionOrAbort(
+  completion: Promise<void>,
+  signal: AbortSignal | undefined,
+): Promise<void> {
+  if (signal === undefined) return completion;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    void completion.then(
+      () => {
+        signal.removeEventListener("abort", abort);
+        resolve();
+      },
+      (error) => {
+        signal.removeEventListener("abort", abort);
+        reject(error);
+      },
+    );
+  });
+}
+
+function abortableProviderEvents(
+  events: AsyncIterable<Record<string, unknown>>,
+  signal: AbortSignal | undefined,
+): AsyncIterable<Record<string, unknown>> {
+  if (signal === undefined) return events;
+  return {
+    [Symbol.asyncIterator]() {
+      const iterator = events[Symbol.asyncIterator]();
+      let closePromise: Promise<IteratorResult<Record<string, unknown>>> | undefined;
+      const detachAbort = () => signal.removeEventListener("abort", abort);
+      const close = (
+        value?: unknown,
+      ): Promise<IteratorResult<Record<string, unknown>>> => {
+        if (closePromise) return closePromise;
+        const terminal: IteratorResult<Record<string, unknown>> = {
+          done: true,
+          value: undefined,
+        };
+        closePromise = Promise.resolve(
+          iterator.return?.(value) ?? terminal,
+        ).finally(detachAbort);
+        return closePromise;
+      };
+      const abort = () => {
+        void close().catch(() => undefined);
+      };
+      if (signal.aborted) abort();
+      else signal.addEventListener("abort", abort, { once: true });
+      return {
+        async next() {
+          const result = await nextProviderEventOrAbort(iterator.next(), signal);
+          if (result.done) detachAbort();
+          return result;
+        },
+        return: close,
+      };
+    },
+  };
+}
+
+function nextProviderEventOrAbort<T>(
+  next: Promise<IteratorResult<T>>,
+  signal: AbortSignal,
+): Promise<IteratorResult<T>> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    void next.then(
+      (result) => {
+        signal.removeEventListener("abort", abort);
+        resolve(result);
+      },
+      (error) => {
+        signal.removeEventListener("abort", abort);
+        reject(error);
+      },
+    );
+  });
 }
 
 function defaultStreamEvents(model: string): AsyncIterable<Record<string, unknown>> {
@@ -313,9 +422,22 @@ export function routerFetchMock(args: {
       testState.ingestPayloads.push(JSON.parse(String(init?.body)));
       return Response.json({ id: "rreq_test" }, { status: 202 });
     }
+    if (url.includes("/computeMetadata/")) {
+      return Response.json({ access_token: "token", expires_in: 3600 });
+    }
+    if (url.includes("cloudtasks.googleapis.com")) {
+      const task = JSON.parse(String(init?.body)).task;
+      testState.billingFinalizationPayloads.push(
+        JSON.parse(Buffer.from(task.httpRequest.body, "base64").toString("utf8")),
+      );
+      return Response.json({ name: task.name });
+    }
     if (url.endsWith("/internal/routing/prefix-entries")) {
       if (testState.prefixStateDelayMs > 0) await sleep(testState.prefixStateDelayMs);
       testState.prefixStatePayloads.push(JSON.parse(String(init?.body)));
+      return Response.json({ applied: true }, { status: 202 });
+    }
+    if (url.endsWith("/internal/routing/prefix-entries/pending-lease")) {
       return Response.json({ applied: true }, { status: 202 });
     }
     const eligibilityMatch = url.match(
@@ -455,12 +577,17 @@ function synthesizedModelConfig(model: string) {
   return testModelConfig(model, { input: 0, output: 0 });
 }
 
-export function postChat(body: Record<string, unknown>, headers?: Record<string, string>): Promise<Response> {
+export function postChat(
+  body: Record<string, unknown>,
+  headers?: Record<string, string>,
+  signal?: AbortSignal,
+): Promise<Response> {
   return handleRequest(
     new Request("https://routing.test/rtr_managed/chat/completions", {
       method: "POST",
       headers: { Authorization: "Bearer dak_router", "Content-Type": "application/json", ...headers },
       body: JSON.stringify(body),
+      signal,
     }),
   );
 }
@@ -551,6 +678,28 @@ export function sseEvents(text: string): Array<{ event: string; data: Record<str
     });
 }
 
+export async function waitForProviderCall(apiKey: string) {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const call = testState.providerCalls.find((candidate) =>
+      candidate.apiKey === apiKey
+    );
+    if (call) return call;
+    await Bun.sleep(0);
+  }
+  throw new Error(`Timed out waiting for provider call with key ${apiKey}.`);
+}
+
+export async function waitFor(
+  predicate: () => boolean,
+  description: string,
+): Promise<void> {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (predicate()) return;
+    await Bun.sleep(0);
+  }
+  throw new Error(`Timed out waiting for ${description}.`);
+}
+
 beforeEach(() => {
   testState.providerCalls = [];
   testState.selectorRequests = [];
@@ -573,7 +722,10 @@ beforeEach(() => {
   testState.providerSoftErrorMessageOnceByModel = {};
   testState.providerSoftErrorCountByModel = {};
   testState.providerUsageOverride = null;
+  testState.completionGate = null;
+  testState.completionBeforeReturn = null;
   testState.ingestPayloads = [];
+  testState.billingFinalizationPayloads = [];
   testState.prefixStatePayloads = [];
   testState.prefixStateDelayMs = 0;
   testState.titleUpdates = [];
@@ -620,6 +772,11 @@ beforeEach(() => {
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
   delete process.env.DARI_ROUTING_SELECTOR_MODEL;
   process.env.DARI_CONVERSATION_TITLE_MODEL = "openai/gpt-5.6-luna";
+  process.env.GOOGLE_CLOUD_PROJECT = "dari-test";
+  process.env.BILLING_TASKS_LOCATION = "us-central1";
+  process.env.BILLING_FINALIZATION_TASK_QUEUE = "billing-finalize";
+  process.env.GCE_METADATA_HOST = "metadata.test";
+  clearGoogleMetadataTokenCache();
   testState.grpoPolicyBackend = null;
   globalThis.fetch = routerFetchMock({
     resolveBodyCheck: (body) => {
@@ -639,6 +796,11 @@ afterEach(async () => {
   delete process.env.DARI_ROUTING_INTERNAL_TOKEN;
   delete process.env.DARI_ROUTING_SELECTOR_API_KEY;
   delete process.env.DARI_ROUTING_SELECTOR_MODEL;
+  delete process.env.GOOGLE_CLOUD_PROJECT;
+  delete process.env.BILLING_TASKS_LOCATION;
+  delete process.env.BILLING_FINALIZATION_TASK_QUEUE;
+  delete process.env.GCE_METADATA_HOST;
+  clearGoogleMetadataTokenCache();
   globalThis.fetch = originalFetch;
 });
 

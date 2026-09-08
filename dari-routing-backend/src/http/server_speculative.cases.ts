@@ -517,7 +517,7 @@ test("speculative stream setup failure with zero retries reports the incumbent p
   expect(testState.ingestPayloads[0]).toMatchObject({
     status: "provider_error",
     selected_model: "openai/gpt-4.1-mini",
-    provider_call: null,
+    provider_call: { stop_reason: "error", usage: null },
   });
 });
 

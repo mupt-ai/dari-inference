@@ -9,12 +9,17 @@ import {
 import { randomUUID } from "node:crypto";
 
 import { bearerToken } from "../http/auth";
-import { errorResponse } from "../http/errors";
+import { errorResponse, HttpError } from "../http/errors";
 import { captureRequestError } from "../observability/sentry";
 import { resolveRouter } from "../strategies/routing";
 import type { SelectorBackends, SelectorRun } from "../strategies/routing";
 import { assertOrgCreditsForSelectionFee, reportRoutingUsage } from "../telemetry/usage";
 import { trackBackgroundTelemetry } from "../telemetry/background";
+import {
+  admissionStampFrom,
+  RoutingBillingFinalization,
+} from "../telemetry/billing_finalization";
+import type { BillingAdmissionStamp } from "../types";
 import { parseJsonRequest } from "./json";
 
 const AUTO_ROUTER_MODEL = "dari/auto-router";
@@ -27,6 +32,8 @@ export async function handleAutoRouterSelect(
 ): Promise<Response> {
   const requestId = randomUUID();
   let organizationId: string | undefined;
+  let finalization: RoutingBillingFinalization | null = null;
+  let billingDurabilityFailed = false;
   try {
     const apiKey = bearerToken(request.headers);
     const credentials = await resolveRouter({
@@ -35,6 +42,14 @@ export async function handleAutoRouterSelect(
       admission: { requestId, kind: "auto_router_selection" },
     });
     organizationId = credentials.organization_id;
+    const admission = admissionStampFrom(credentials);
+    if (admission.billingPolicyVersion !== "legacy") {
+      finalization = new RoutingBillingFinalization({
+        requestId,
+        organizationId,
+        admission,
+      });
+    }
     assertOrgCreditsForSelectionFee(true, credentials);
 
     const payload = await parseJsonRequest<ChatCompletionRequest>(request);
@@ -60,7 +75,25 @@ export async function handleAutoRouterSelect(
       startedAt,
     });
 
-    trackBackgroundTelemetry(billAutoRouterCall(organizationId, startedAt, requestId));
+    if (finalization === null) {
+      // Legacy organizations pay the selection fee through the legacy usage report.
+      trackBackgroundTelemetry(
+        billAutoRouterCall(organizationId, startedAt, requestId, admission),
+      );
+    } else {
+      // Savings billing charges the flat selection fee through finalization.
+      // The decision is released only once that charge is durably enqueued.
+      try {
+        await finalization.freeze("selection", [], null).persist();
+      } catch {
+        billingDurabilityFailed = true;
+        throw new HttpError(
+          503,
+          "Auto Router billing finalization was unavailable.",
+          "billing_finalization_failed",
+        );
+      }
+    }
 
     return responseWithRequestId(
       new Response(decisionToResponseText(run.decision, run.outputText), {
@@ -69,14 +102,20 @@ export async function handleAutoRouterSelect(
       requestId,
     );
   } catch (error) {
+    // A failure after admission still closes the request: a zero-charge
+    // terminal releases the selection's lease. The first freeze wins, so a
+    // selection whose enqueue failed is retried as itself and reported once.
+    void finalization?.freeze("provider_failed", [], null).persistBestEffort();
     const response = errorResponse(error);
-    captureRequestError(error, {
-      request,
-      routerId: "auto-router",
-      sourceProtocol: "openai_chat",
-      status: response.status,
-      ...(organizationId !== undefined ? { organizationId } : {}),
-    });
+    if (!billingDurabilityFailed) {
+      captureRequestError(error, {
+        request,
+        routerId: "auto-router",
+        sourceProtocol: "openai_chat",
+        status: response.status,
+        ...(organizationId !== undefined ? { organizationId } : {}),
+      });
+    }
     return responseWithRequestId(response, requestId);
   }
 }
@@ -109,6 +148,7 @@ async function billAutoRouterCall(
   organizationId: string,
   startedAt: number,
   requestId: string,
+  admission: BillingAdmissionStamp,
 ): Promise<void> {
   await reportRoutingUsage(
     {
@@ -117,6 +157,8 @@ async function billAutoRouterCall(
       provider: AUTO_ROUTER_PROVIDER,
       model: AUTO_ROUTER_MODEL,
       startedAt: new Date(startedAt),
+      billingPolicyVersion: admission.billingPolicyVersion,
+      admittedAt: admission.admittedAt,
     },
     {
       responseId: `auto-router-${requestId}`,

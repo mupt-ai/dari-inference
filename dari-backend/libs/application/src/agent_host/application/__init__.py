@@ -165,7 +165,11 @@ from .routing_activity import (
     ToolSkillInventorySort,
 )
 from .router_templates import RouterTemplateService, RouterTemplateSummary
-from .routing_billing import RoutingBillingService, calculate_routing_charge
+from .routing_billing import (
+    AUTO_ROUTER_SELECTION_FEE_USD,
+    RoutingBillingService,
+    calculate_routing_charge,
+)
 from .routing_billing_admission import (
     RoutingBillingAdmissionDeniedError,
     RoutingBillingAdmissionService,
@@ -235,6 +239,7 @@ __all__ = [
     "RoutingBillingAdmissionDeniedError",
     "RoutingBillingAdmissionService",
     "RoutingBillingService",
+    "AUTO_ROUTER_SELECTION_FEE_USD",
     "calculate_routing_charge",
     "RoutingConversationTitleService",
     "RoutingActivityApiKey",

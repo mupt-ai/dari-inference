@@ -15,11 +15,10 @@ import type {
 } from "../../interaction/types";
 import {
   isProviderFailureMessage,
-  providerFailure,
-  providerFailureFromCaught,
   providerFailureFromEvent,
   type ProviderStreamOutcome,
 } from "../../runtime/provider_stream_outcome";
+import { sseStream } from "./sse_stream";
 
 type StreamArgs = {
   id: string;
@@ -33,6 +32,8 @@ type StreamArgs = {
   // Optional terminal barrier. Streaming deltas are unaffected, but the
   // terminal Responses event and EOF are held until this settles.
   beforeClose?: (outcome: ProviderStreamOutcome) => Promise<void> | void;
+  clientSignal?: AbortSignal;
+  onAbort?: () => void;
 };
 
 type Send = (event: string, value: Record<string, unknown>) => void;
@@ -42,93 +43,72 @@ export function openAIResponsesSseStream(args: StreamArgs): ReadableStream<Uint8
   const responseId = openAIResponsesResponseId(args.id);
   const createdAt = Math.floor(Date.now() / 1000);
   const accumulator = new ResponsesAccumulator(args, responseId);
-  let finalized = false;
-  let cancelled = false;
-  let terminalOutcome: ProviderStreamOutcome | null = null;
-  const finalize = (outcome: ProviderStreamOutcome) => {
-    if (finalized) return;
-    finalized = true;
-    args.onFinal?.(outcome);
-  };
-
-  return new ReadableStream({
-    cancel() {
-      cancelled = true;
-      finalize(terminalOutcome ?? { status: "aborted", message: null });
-    },
-    async start(controller) {
+  return sseStream({
+    protocol: "openai_responses",
+    lifecycle: args,
+    start: ({ controller, snapshot, lifecycle, settle, observeTerminal }) => {
       let sequenceNumber = 0;
       let emitTerminal: (() => void) | null = null;
       const send: Send = (event, value) => {
-        if (cancelled) return;
+        if (!lifecycle.canWrite) return;
         const data = { type: event, ...value, sequence_number: sequenceNumber++ };
+        snapshot.record({ event, data });
         controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+      };
+      // A Responses failure is a terminal envelope, so it is armed here and
+      // emitted with the close frame rather than sent mid-stream.
+      const armFailure = (message: Record<string, unknown>) => {
+        emitTerminal = () => sendFailure(send, args, responseId, createdAt, accumulator, message);
       };
       send("response.created", {
         response: responseEnvelope(args, responseId, createdAt, "in_progress", [], undefined),
       });
 
-      try {
-        for await (const event of args.events) {
-          if (cancelled) break;
-          if (event.type === "done") {
-            if (!isRecord(event.message)) throw new Error("Provider stream ended without a terminal message.");
-            if (isProviderFailureMessage(event.message)) {
-              const message = event.message;
-              terminalOutcome = { status: "provider_error", message };
-              emitTerminal = () => sendFailure(send, args, responseId, createdAt, accumulator, message);
+      return {
+        consume: async () => {
+          for await (const event of args.events) {
+            if (lifecycle.shouldStopConsuming) break;
+            if (event.type === "done") {
+              if (!isRecord(event.message)) throw new Error("Provider stream ended without a terminal message.");
+              observeTerminal(event.message);
+              if (isProviderFailureMessage(event.message)) {
+                const message = event.message;
+                settle({ status: "provider_error", message });
+                armFailure(message);
+                break;
+              }
+              const output = accumulator.complete(event.message, send);
+              settle({ status: "completed", message: event.message, output });
+              const terminal = openAIResponsesTerminal(output);
+              emitTerminal = () => {
+                send(`response.${terminal.status}`, {
+                  response: responseEnvelope(
+                    args,
+                    responseId,
+                    createdAt,
+                    terminal.status,
+                    openAIResponsesOutputItems(output),
+                    output
+                  ),
+                });
+              };
               break;
             }
-            const output = accumulator.complete(event.message, send);
-            terminalOutcome = { status: "completed", message: event.message, output };
-            const terminal = openAIResponsesTerminal(output);
-            emitTerminal = () => {
-              send(`response.${terminal.status}`, {
-                response: responseEnvelope(
-                  args,
-                  responseId,
-                  createdAt,
-                  terminal.status,
-                  openAIResponsesOutputItems(output),
-                  output
-                ),
-              });
-            };
-            break;
+            if (event.type === "error") {
+              const message = providerFailureFromEvent(event);
+              settle({ status: "provider_error", message });
+              armFailure(message);
+              break;
+            }
+            accumulator.consume(event, send);
           }
-          if (event.type === "error") {
-            const message = providerFailureFromEvent(event);
-            terminalOutcome = { status: "provider_error", message };
-            emitTerminal = () => sendFailure(send, args, responseId, createdAt, accumulator, message);
-            break;
-          }
-          accumulator.consume(event, send);
-        }
-        if (!terminalOutcome && !cancelled) {
-          const message = providerFailure("Provider stream ended without a terminal event.");
-          terminalOutcome = { status: "provider_error", message };
-          emitTerminal = () => sendFailure(send, args, responseId, createdAt, accumulator, message);
-        }
-      } catch (error) {
-        if (!cancelled) {
-          const message = providerFailureFromCaught(error);
-          terminalOutcome = { status: "provider_error", message };
-          emitTerminal = () => sendFailure(send, args, responseId, createdAt, accumulator, message);
-        }
-      } finally {
-        const outcome = terminalOutcome ?? { status: "aborted", message: null };
-        if (!finalized) {
-          try {
-            await args.beforeClose?.(outcome);
-          } catch (error) {
-            console.error("stream finalization barrier failed", error);
-          }
-        }
-        if (finalized) return;
-        emitTerminal?.();
-        controller.close();
-        finalize(outcome);
-      }
+        },
+        emitProviderError: armFailure,
+        close: () => {
+          emitTerminal?.();
+          controller.close();
+        },
+      };
     },
   });
 }

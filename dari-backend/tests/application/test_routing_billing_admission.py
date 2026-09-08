@@ -61,26 +61,40 @@ async def test_active_inference_acquires_and_reuses_one_lease(
 
 
 @pytest.mark.asyncio
-async def test_auto_router_selection_is_stamped_without_a_lease_or_balance(
+async def test_auto_router_selection_is_gated_on_balance_without_a_concurrency_slot(
     sqlite_sessions: SessionFactory,
 ) -> None:
     async with sqlite_sessions() as session:
-        organization_id = await seed_organization(
+        unfunded_id = await seed_organization(
             session,
-            "selection-admission",
+            "selection-unfunded",
             balance=Decimal("0"),
             billing_active=True,
         )
+        funded_id = await seed_organization(
+            session, "selection-funded", billing_active=True
+        )
+    service = _service(sqlite_sessions)
 
-    admitted = await _service(sqlite_sessions).admit(
-        organization_id=organization_id,
-        request_id="selection",
+    with pytest.raises(RoutingBillingAdmissionDeniedError) as denied:
+        await service.admit(
+            organization_id=unfunded_id,
+            request_id="selection-unfunded",
+            kind="auto_router_selection",
+        )
+    admitted = await service.admit(
+        organization_id=funded_id,
+        request_id="selection-funded",
         kind="auto_router_selection",
     )
 
+    assert denied.value.detail.code == "credits_exhausted"
     assert admitted.billing_policy_version == "savings_v1"
     async with sqlite_sessions() as session:
-        assert await session.get(RoutingRequestLease, "selection") is None
+        assert await session.get(RoutingRequestLease, "selection-unfunded") is None
+        lease = await session.get(RoutingRequestLease, "selection-funded")
+        assert lease is not None
+        assert lease.counts_toward_concurrency is False
 
 
 @pytest.mark.asyncio
