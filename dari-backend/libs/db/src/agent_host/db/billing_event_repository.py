@@ -86,6 +86,23 @@ async def finalize_routing_billing_event(
         session,
         organization_id=proposed.organization_id,
     )
+    # The report ingest attaches under the same lock, so exactly one side of
+    # a simultaneous report and finalization sees the other's committed row.
+    if proposed.routing_request_id is None:
+        proposed.routing_request_id = await find_routing_request_id_for_billing_event(
+            session,
+            organization_id=proposed.organization_id,
+            request_id=proposed.request_id,
+            billing_policy_version=cast(
+                BillingPolicyVersion, proposed.billing_policy_version
+            ),
+            billing_terminal_outcome=cast(
+                RoutingBillingTerminalOutcome, proposed.terminal_outcome
+            ),
+            billing_provider_attempts=proposed.provider_attempts,
+            admitted_at=proposed.admitted_at,
+            finalized_at=proposed.finalized_at,
+        )
     event_result = await _insert_routing_billing_event_once(session, proposed)
     balance_charged = False
     now = await database_wall_clock_now(session)

@@ -20,7 +20,6 @@ from agent_host.db import (
     RoutingBillingEvent,
     billing_database_wall_clock_now,
     finalize_routing_billing_event,
-    find_routing_request_id_for_billing_event,
 )
 from agent_host.domain import (
     BILLING_MONEY_SCALE,
@@ -231,20 +230,13 @@ class RoutingBillingService:
         attempts_json = [
             attempt.model_dump(mode="json") for attempt in payload.provider_attempts
         ]
-        routing_request_id = await find_routing_request_id_for_billing_event(
-            session,
-            organization_id=payload.organization_id,
-            request_id=payload.request_id,
-            billing_policy_version=payload.billing_policy_version,
-            billing_terminal_outcome=payload.terminal_outcome,
-            billing_provider_attempts=attempts_json,
-            admitted_at=payload.admitted_at,
-            finalized_at=payload.finalized_at,
-        )
+        # The routing report is looked up under the organization lock inside
+        # finalize_routing_billing_event, so a report landing at the same
+        # moment is either seen here or links itself once this commits.
         event = RoutingBillingEvent(
             id=generate_prefixed_id("rbe"),
             organization_id=payload.organization_id,
-            routing_request_id=routing_request_id,
+            routing_request_id=None,
             request_id=payload.request_id,
             billing_policy_version=payload.billing_policy_version,
             event_schema_version=payload.event_schema_version,
