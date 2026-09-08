@@ -166,7 +166,7 @@ async def test_report_lands_unlinked_when_the_ledger_disagrees_with_it(
     session.add(
         OrganizationBillingState(
             organization_id=log_env.organization_id,
-            projected_spendable_balance_usd=Decimal("20"),
+            balance_usd=Decimal("20"),
             billing_policy_version="savings_v1",
             activated_at=datetime(2000, 1, 1, tzinfo=UTC),
         )
