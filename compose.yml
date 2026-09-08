@@ -87,6 +87,10 @@ services:
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       STRIPE_MONTHLY_SUBSCRIPTION_PRICE_ID: ${STRIPE_MONTHLY_SUBSCRIPTION_PRICE_ID:-}
       DARI_ROUTING_INTERNAL_TOKEN: ${DARI_ROUTING_INTERNAL_TOKEN:-local-routing-internal-token}
+      # Savings billing stays off locally unless both are set; the finalize
+      # route then still accepts routing's internal token, so no queue is needed.
+      DARI_BILLING_POLICY_VERSION: ${DARI_BILLING_POLICY_VERSION:-legacy}
+      BILLING_TASK_OIDC_SERVICE_ACCOUNT_EMAIL: ${BILLING_TASK_OIDC_SERVICE_ACCOUNT_EMAIL:-}
       FIREWORKS_API_KEY: ${FIREWORKS_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
