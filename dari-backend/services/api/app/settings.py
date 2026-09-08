@@ -2,27 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from functools import lru_cache
 import json
 import logging
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
-from pydantic import AliasChoices, Field, PrivateAttr, field_validator, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from agent_host.domain import BillingPolicyVersion
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
-
-
-@dataclass(frozen=True, slots=True)
-class BillingTasksRuntimeConfig:
-    """Complete immutable Cloud Tasks configuration for billing work."""
-
-    project_id: str
-    location: str
-    delivery_queue: str
-    oidc_service_account_email: str
-    public_api_base_url: str
 
 
 class Settings(BaseSettings):
@@ -194,18 +182,8 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="DARI_ROUTING_INTERNAL_TOKEN",
     )
-    google_cloud_project: str | None = Field(
-        default=None,
-        validation_alias="GOOGLE_CLOUD_PROJECT",
-    )
-    billing_tasks_location: str | None = Field(
-        default=None,
-        validation_alias="BILLING_TASKS_LOCATION",
-    )
-    metronome_delivery_task_queue: str | None = Field(
-        default=None,
-        validation_alias="METRONOME_DELIVERY_TASK_QUEUE",
-    )
+    # The service account Cloud Tasks signs billing finalization tasks as.
+    # Required once the billing policy version is not legacy.
     billing_task_oidc_service_account_email: str | None = Field(
         default=None,
         validation_alias="BILLING_TASK_OIDC_SERVICE_ACCOUNT_EMAIL",
@@ -213,9 +191,6 @@ class Settings(BaseSettings):
     routing_log_bucket: str | None = Field(
         default=None,
         validation_alias="ROUTING_LOG_BUCKET",
-    )
-    _billing_tasks_runtime_config: BillingTasksRuntimeConfig | None = PrivateAttr(
-        default=None
     )
 
     @field_validator("cors_allow_origins", mode="before")
@@ -311,9 +286,6 @@ class Settings(BaseSettings):
         "stripe_secret_key",
         "stripe_webhook_secret",
         "stripe_monthly_subscription_price_id",
-        "google_cloud_project",
-        "billing_tasks_location",
-        "metronome_delivery_task_queue",
         "billing_task_oidc_service_account_email",
         mode="before",
     )
@@ -347,76 +319,33 @@ class Settings(BaseSettings):
             and self.credentials_kms_key_name is None
         ):
             raise ValueError("CREDENTIALS_KMS_KEY_NAME is required.")
-        self._billing_tasks_runtime_config = (
-            self._validate_billing_tasks_configuration()
-        )
+        self._validate_billing_task_oidc()
         if self.is_prod:
             self._validate_production_policy()
         return self
 
-    def _validate_billing_tasks_configuration(
-        self,
-    ) -> BillingTasksRuntimeConfig | None:
-        task_values = {
-            "GOOGLE_CLOUD_PROJECT": self.google_cloud_project,
-            "BILLING_TASKS_LOCATION": self.billing_tasks_location,
-            "METRONOME_DELIVERY_TASK_QUEUE": self.metronome_delivery_task_queue,
-            "BILLING_TASK_OIDC_SERVICE_ACCOUNT_EMAIL": (
-                self.billing_task_oidc_service_account_email
-            ),
-        }
-        configured = [name for name, value in task_values.items() if value is not None]
-        missing = [name for name, value in task_values.items() if value is None]
-        if self.public_api_base_url is None:
-            missing.append("PUBLIC_API_BASE_URL")
-        if configured and missing:
-            raise ValueError(
-                "Billing task configuration is incomplete; missing: "
-                + ", ".join(missing)
-            )
-        if self.billing_policy_version != "legacy" and missing:
-            raise ValueError(
-                "Complete billing task configuration is required when the billing "
-                "policy version is not legacy."
-            )
-        if not configured:
-            return None
-
-        project_id = _required_configured_value(self.google_cloud_project)
-        location = _required_configured_value(self.billing_tasks_location)
-        delivery_queue = _required_configured_value(self.metronome_delivery_task_queue)
-        signer_email = _required_configured_value(
-            self.billing_task_oidc_service_account_email
-        )
-        public_api_base_url = _required_configured_value(self.public_api_base_url)
-        for name, value in (
-            ("GOOGLE_CLOUD_PROJECT", project_id),
-            ("BILLING_TASKS_LOCATION", location),
-            ("METRONOME_DELIVERY_TASK_QUEUE", delivery_queue),
-        ):
-            if not value.replace("-", "").replace("_", "").isalnum():
-                raise ValueError(f"{name} contains unsupported characters.")
+    def _validate_billing_task_oidc(self) -> None:
+        signer_email = self.billing_task_oidc_service_account_email
+        if signer_email is None:
+            if self.billing_policy_version != "legacy":
+                raise ValueError(
+                    "BILLING_TASK_OIDC_SERVICE_ACCOUNT_EMAIL is required when the "
+                    "billing policy version is not legacy."
+                )
+            return
         if not signer_email.endswith(".iam.gserviceaccount.com"):
             raise ValueError(
                 "BILLING_TASK_OIDC_SERVICE_ACCOUNT_EMAIL must identify a Google "
                 "service account."
             )
-        if not public_api_base_url.startswith("https://"):
+        if self.public_api_base_url is None:
             raise ValueError(
-                "PUBLIC_API_BASE_URL must use HTTPS when billing tasks are configured."
+                "PUBLIC_API_BASE_URL is required when billing task OIDC is configured."
             )
-        return BillingTasksRuntimeConfig(
-            project_id=project_id,
-            location=location,
-            delivery_queue=delivery_queue,
-            oidc_service_account_email=signer_email,
-            public_api_base_url=public_api_base_url,
-        )
-
-    @property
-    def billing_tasks_runtime_config(self) -> BillingTasksRuntimeConfig | None:
-        """Return the validated all-or-none billing task configuration."""
-        return self._billing_tasks_runtime_config
+        if not self.public_api_base_url.startswith("https://"):
+            raise ValueError(
+                "PUBLIC_API_BASE_URL must use HTTPS when billing task OIDC is configured."
+            )
 
     def _validate_production_policy(self) -> None:
         unsafe: list[str] = []
@@ -469,13 +398,6 @@ class Settings(BaseSettings):
     def credential_encryption_configured(self) -> bool:
         """Return whether Cloud KMS credential encryption is configured."""
         return self.credentials_cipher_backend == "kms"
-
-
-def _required_configured_value[T](value: T | None) -> T:
-    """Narrow a setting after the all-or-none configuration proof."""
-    if value is None:
-        raise RuntimeError("Validated billing configuration became incomplete.")
-    return value
 
 
 @lru_cache(maxsize=1)

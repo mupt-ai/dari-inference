@@ -31,7 +31,6 @@ from agent_host.application import (
     RoutingRequestLogService,
     RouterTemplateService,
 )
-from agent_host.application.routing_billing_tasks import RoutingBillingTaskCoordinator
 from agent_host.execution import RoutingUsageRecorder
 from app.auth import SupabaseJwtVerifier, VerifiedSupabaseUser
 from app.settings import Settings, get_settings
@@ -219,16 +218,6 @@ def get_routing_billing_admission_service(
     service = getattr(request.app.state, "routing_billing_admission_service", None)
     if service is None:
         raise RuntimeError("Routing billing admission is not configured.")
-    return service
-
-
-def get_routing_billing_task_coordinator(
-    request: Request,
-) -> RoutingBillingTaskCoordinator:
-    """Return finalization plus its durable delivery-task handoff."""
-    service = getattr(request.app.state, "routing_billing_task_coordinator", None)
-    if service is None:
-        raise RuntimeError("Routing billing task coordinator is not configured.")
     return service
 
 

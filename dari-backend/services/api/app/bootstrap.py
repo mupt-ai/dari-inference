@@ -26,8 +26,6 @@ from agent_host.application import (
     RoutingRequestLogService,
     StripeSdkCheckoutClient,
 )
-from agent_host.application.cloud_tasks import CloudTaskQueue, CloudTasksGateway
-from agent_host.application.routing_billing_tasks import RoutingBillingTaskCoordinator
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
 from agent_host.execution import (
     CostEventRepository,
@@ -68,9 +66,7 @@ class ApiDependencies:
     routing_request_log_service: RoutingRequestLogService | None
     routing_billing_service: RoutingBillingService
     routing_billing_admission_service: RoutingBillingAdmissionService
-    routing_billing_task_coordinator: RoutingBillingTaskCoordinator
     billing_task_oidc_verifier: BillingTaskOidcVerifier | None
-    cloud_tasks: CloudTasksGateway | None
     eval_service: EvalService
     cost_event_service: CostEventService
     routing_usage_recorder: RoutingUsageRecorder
@@ -108,35 +104,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     routing_billing = RoutingBillingService(
         deployment_policy=settings.billing_policy_version,
     )
-    task_config = settings.billing_tasks_runtime_config
-    task_oidc_verifier = (
-        BillingTaskOidcVerifier(
-            public_api_base_url=task_config.public_api_base_url,
-            expected_service_account_email=task_config.oidc_service_account_email,
-        )
-        if task_config is not None
-        else None
-    )
-    # A legacy deployment stamps every request legacy, so finalization never
-    # produces a billable event and never needs the delivery handoff.
-    cloud_tasks: CloudTasksGateway | None = None
-    delivery_queue: CloudTaskQueue | None = None
-    if settings.billing_policy_version != "legacy":
-        if task_config is None:
-            raise RuntimeError(
-                "Validated non-legacy billing settings produced an incomplete runtime."
-            )
-        cloud_tasks = CloudTasksGateway()
-        delivery_queue = CloudTaskQueue(
-            project_id=task_config.project_id,
-            location=task_config.location,
-            queue_id=task_config.delivery_queue,
-        )
-    task_coordinator = RoutingBillingTaskCoordinator(
-        billing=routing_billing,
-        cloud_tasks=cloud_tasks,
-        delivery_queue=delivery_queue,
-    )
+    task_oidc_verifier = build_billing_task_oidc_verifier(settings)
     organization_service = OrganizationService(
         invitation_email_sender=build_organization_invitation_email_sender(settings),
     )
@@ -185,9 +153,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             billing=routing_billing,
             metronome_provisioner=None,
         ),
-        routing_billing_task_coordinator=task_coordinator,
         billing_task_oidc_verifier=task_oidc_verifier,
-        cloud_tasks=cloud_tasks,
         eval_service=EvalService(),
         cost_event_service=cost_event_service,
         routing_usage_recorder=RoutingUsageRecorder(
@@ -198,13 +164,19 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     )
 
 
-async def close_api_dependencies(dependencies: ApiDependencies) -> None:
-    """Release every owned client, disposing the engine even if a close fails."""
-    try:
-        if dependencies.cloud_tasks is not None:
-            await dependencies.cloud_tasks.close()
-    finally:
-        await dependencies.engine.dispose()
+def build_billing_task_oidc_verifier(
+    settings: Settings,
+) -> BillingTaskOidcVerifier | None:
+    """Verify Cloud Tasks identities once a signer is configured."""
+    signer_email = settings.billing_task_oidc_service_account_email
+    if signer_email is None:
+        return None
+    if settings.public_api_base_url is None:
+        raise RuntimeError("Billing task OIDC requires PUBLIC_API_BASE_URL.")
+    return BillingTaskOidcVerifier(
+        public_api_base_url=settings.public_api_base_url,
+        expected_service_account_email=signer_email,
+    )
 
 
 def apply_app_state(
@@ -235,9 +207,6 @@ def apply_app_state(
     app.state.routing_billing_service = dependencies.routing_billing_service
     app.state.routing_billing_admission_service = (
         dependencies.routing_billing_admission_service
-    )
-    app.state.routing_billing_task_coordinator = (
-        dependencies.routing_billing_task_coordinator
     )
     app.state.billing_task_oidc_verifier = dependencies.billing_task_oidc_verifier
     app.state.eval_service = dependencies.eval_service

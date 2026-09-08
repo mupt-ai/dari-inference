@@ -13,7 +13,6 @@ from agent_host.observability import shutdown_posthog
 from app.bootstrap import (
     apply_app_state,
     build_api_dependencies,
-    close_api_dependencies,
     initialize_database_if_needed,
 )
 from app.constants import PUBLIC_API_PREFIX
@@ -50,7 +49,7 @@ def create_lifespan(settings: Settings):
             try:
                 shutdown_posthog()
             finally:
-                await close_api_dependencies(dependencies)
+                await dependencies.engine.dispose()
                 logger.info(
                     "service.shutdown",
                     extra={"database_backend": settings.database_backend},

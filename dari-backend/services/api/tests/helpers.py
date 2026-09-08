@@ -232,8 +232,8 @@ def ensure_test_organization_credential(
     return asyncio.run(seed())
 
 
-class FailingCoordinator:
-    """A routing billing coordinator whose finalize always raises."""
+class FailingBillingService:
+    """A routing billing service whose finalize always raises."""
 
     def __init__(self, error: Exception) -> None:
         self.error = error

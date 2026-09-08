@@ -10,11 +10,16 @@ from tests.helpers import build_settings
 
 
 @pytest.mark.asyncio
-async def test_startup_initialization_failure_closes_built_dependencies(
+async def test_startup_initialization_failure_disposes_the_engine(
     monkeypatch,
 ) -> None:
-    dependencies = SimpleNamespace(engine=object())
-    cleanup_calls: list[object] = []
+    disposed: list[str] = []
+
+    class FakeEngine:
+        async def dispose(self) -> None:
+            disposed.append("engine")
+
+    dependencies = SimpleNamespace(engine=FakeEngine())
 
     async def build_dependencies(settings):
         del settings
@@ -23,9 +28,6 @@ async def test_startup_initialization_failure_closes_built_dependencies(
     async def fail_initialization(settings, *, engine) -> None:
         del settings, engine
         raise RuntimeError("database initialization failed")
-
-    async def close_dependencies(value) -> None:
-        cleanup_calls.append(value)
 
     monkeypatch.setattr(
         lifespan_module,
@@ -37,11 +39,6 @@ async def test_startup_initialization_failure_closes_built_dependencies(
         "initialize_database_if_needed",
         fail_initialization,
     )
-    monkeypatch.setattr(
-        lifespan_module,
-        "close_api_dependencies",
-        close_dependencies,
-    )
     monkeypatch.setattr(lifespan_module, "shutdown_posthog", lambda: None)
 
     app = FastAPI()
@@ -49,4 +46,4 @@ async def test_startup_initialization_failure_closes_built_dependencies(
         async with lifespan_module.create_lifespan(build_settings())(app):
             raise AssertionError("lifespan should not yield")
 
-    assert cleanup_calls == [dependencies]
+    assert disposed == ["engine"]

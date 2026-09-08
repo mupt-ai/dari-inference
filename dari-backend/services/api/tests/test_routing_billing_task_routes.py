@@ -3,11 +3,11 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import UTC, datetime
 
-from agent_host.application.cloud_tasks import CloudTasksTransientError
+from agent_host.db import BillingRecordConflictError
 from app.routes.internal.routing_billing_tasks import FINALIZATION_TASK_PATH
 from app.task_oidc import BillingTaskOidcVerifier
 
-from tests.helpers import FailingCoordinator, build_test_client
+from tests.helpers import FailingBillingService, build_test_client
 
 
 SIGNER = "dari-billing-tasks@dari-test.iam.gserviceaccount.com"
@@ -118,11 +118,12 @@ def test_finalization_rejects_auto_router_selections() -> None:
     assert response.status_code == 422
 
 
-def test_finalization_task_retries_only_transient_cloud_tasks_failure() -> None:
+def test_finalization_acknowledges_deterministic_rejections() -> None:
+    """Retrying immutable facts cannot repair them, so Cloud Tasks must not retry."""
     with build_test_client() as client:
         client.app.state.billing_task_oidc_verifier = _verifier()
-        client.app.state.routing_billing_task_coordinator = FailingCoordinator(
-            CloudTasksTransientError("temporarily unavailable")
+        client.app.state.routing_billing_service = FailingBillingService(
+            BillingRecordConflictError("router_fee_usd differs from the stored event.")
         )
         response = client.post(
             FINALIZATION_TASK_PATH,
@@ -130,7 +131,4 @@ def test_finalization_task_retries_only_transient_cloud_tasks_failure() -> None:
             json=_legacy_finalization_payload(),
         )
 
-    assert response.status_code == 503
-    assert response.json()["detail"] == (
-        "Billing delivery task handoff is temporarily unavailable."
-    )
+    assert response.status_code == 204

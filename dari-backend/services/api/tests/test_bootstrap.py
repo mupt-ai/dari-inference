@@ -8,10 +8,7 @@ from app import bootstrap
 from tests.helpers import build_settings
 
 
-_TASK_SETTINGS = {
-    "google_cloud_project": "dari-test",
-    "billing_tasks_location": "us-central1",
-    "metronome_delivery_task_queue": "dari-metronome-deliver-test",
+_SIGNER_SETTINGS = {
     "billing_task_oidc_service_account_email": (
         "dari-billing-tasks@dari-test.iam.gserviceaccount.com"
     ),
@@ -19,68 +16,21 @@ _TASK_SETTINGS = {
 }
 
 
-class _FakeCloudTasksGateway:
-    instances: list[_FakeCloudTasksGateway] = []
-
-    def __init__(self) -> None:
-        self.closed = False
-        type(self).instances.append(self)
-
-    async def close(self) -> None:
-        self.closed = True
-
-
-@pytest.fixture(autouse=True)
-def _isolate_bootstrap_from_application_default_credentials(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _FakeCloudTasksGateway.instances = []
-    monkeypatch.setattr(bootstrap, "CloudTasksGateway", _FakeCloudTasksGateway)
-
-
 @pytest.mark.asyncio
-async def test_legacy_policy_builds_no_cloud_tasks_client() -> None:
-    dependencies = await bootstrap.build_api_dependencies(build_settings())
+async def test_task_oidc_verifier_exists_only_when_a_signer_is_configured() -> None:
+    unconfigured = await bootstrap.build_api_dependencies(build_settings())
     try:
-        assert dependencies.cloud_tasks is None
-        assert dependencies.billing_task_oidc_verifier is None
-        assert _FakeCloudTasksGateway.instances == []
+        assert unconfigured.billing_task_oidc_verifier is None
     finally:
-        await bootstrap.close_api_dependencies(dependencies)
+        await unconfigured.engine.dispose()
 
-
-@pytest.mark.asyncio
-async def test_non_legacy_policy_builds_the_task_handoff_and_closes_it() -> None:
-    dependencies = await bootstrap.build_api_dependencies(
-        build_settings(billing_policy_version="savings_v1", **_TASK_SETTINGS)
+    configured = await bootstrap.build_api_dependencies(
+        build_settings(billing_policy_version="savings_v1", **_SIGNER_SETTINGS)
     )
-    assert dependencies.cloud_tasks is _FakeCloudTasksGateway.instances[0]
-    assert dependencies.billing_task_oidc_verifier is not None
-
-    await bootstrap.close_api_dependencies(dependencies)
-
-    assert _FakeCloudTasksGateway.instances[0].closed is True
-
-
-@pytest.mark.asyncio
-async def test_dependency_close_disposes_engine_when_cloud_tasks_close_fails() -> None:
-    closed: list[str] = []
-
-    class FakeEngine:
-        async def dispose(self) -> None:
-            closed.append("engine")
-
-    class FailingCloudTasks:
-        async def close(self) -> None:
-            closed.append("cloud-tasks")
-            raise RuntimeError("cloud tasks close failed")
-
-    dependencies = SimpleNamespace(engine=FakeEngine(), cloud_tasks=FailingCloudTasks())
-
-    with pytest.raises(RuntimeError, match="cloud tasks close failed"):
-        await bootstrap.close_api_dependencies(dependencies)  # type: ignore[arg-type]
-
-    assert closed == ["cloud-tasks", "engine"]
+    try:
+        assert configured.billing_task_oidc_verifier is not None
+    finally:
+        await configured.engine.dispose()
 
 
 def test_build_engine_delegates_to_postgres_engine_builder(monkeypatch) -> None:
