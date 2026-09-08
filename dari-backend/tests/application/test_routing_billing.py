@@ -90,6 +90,7 @@ def _attempt(
     outcome: str = "completed",
     components: tuple[str, str, str, str] | None = None,
     role: str = "primary",
+    output_tokens: int | None = None,
 ) -> RoutingBillingProviderAttemptPayload:
     known = cost is not None
     components = components or (cost or "0", "0", "0", "0")
@@ -100,6 +101,7 @@ def _attempt(
         role=role,
         attempt=1,
         outcome=outcome,
+        provider_output_tokens=output_tokens,
         provider_input_cost_usd=components[0] if known else None,
         provider_cache_read_cost_usd=components[1] if known else None,
         provider_cache_write_cost_usd=components[2] if known else None,
@@ -210,7 +212,36 @@ def test_calculator_applies_every_v1_outcome_rule(
                 ),
             ),
             "completed",
-            ("5", "3", "5", "0.5", "3.5"),
+            ("5", "3", "5", "0.5", "3.5", True),
+        ),
+        # A retry that failed before the provider returned anything cost
+        # nothing, so the completed fallback still earns the savings fee.
+        (
+            (
+                _attempt(key_source="managed", cost=None, outcome="provider_failed"),
+                _attempt(
+                    key_source="managed", cost="3", outcome="completed", role="fallback"
+                ),
+            ),
+            "completed",
+            ("3", "3", "7", "0.7", "3.7", True),
+        ),
+        # A failed attempt that did produce tokens has an unknown, nonzero cost,
+        # so savings stay unpriced.
+        (
+            (
+                _attempt(
+                    key_source="managed",
+                    cost=None,
+                    outcome="provider_failed",
+                    output_tokens=12,
+                ),
+                _attempt(
+                    key_source="managed", cost="3", outcome="completed", role="fallback"
+                ),
+            ),
+            "completed",
+            ("3", "3", "0", "0", "3", False),
         ),
         (
             (
@@ -223,14 +254,14 @@ def test_calculator_applies_every_v1_outcome_rule(
                 ),
             ),
             "completed",
-            ("5", "2", "5", "0", "2"),
+            ("5", "2", "5", "0", "2", True),
         ),
     ],
 )
 def test_calculator_accounts_for_every_retry_and_mixed_key_source(
     attempts: tuple[RoutingBillingProviderAttemptPayload, ...],
     terminal_outcome: str,
-    expected: tuple[str, str, str, str, str],
+    expected: tuple[str, str, str, str, str, bool],
 ) -> None:
     calculated = calculate_routing_charge(
         _payload(
@@ -246,6 +277,7 @@ def test_calculator_accounts_for_every_retry_and_mixed_key_source(
     assert calculated.raw_savings_usd == Decimal(expected[2])
     assert calculated.router_fee_usd == Decimal(expected[3])
     assert calculated.customer_charge_usd == Decimal(expected[4])
+    assert calculated.provider_pricing_known is expected[5]
 
 
 def test_calculator_quantizes_inputs_and_fee_half_up_once() -> None:

@@ -87,7 +87,7 @@ def calculate_routing_charge(
     )
     benchmark_cost = _canonical_benchmark_cost(payload)
     provider_pricing_complete = bool(attempts) and all(
-        attempt.provider_pricing_known for attempt in attempts
+        _attempt_cost_known(attempt) for attempt in attempts
     )
     raw_savings = (
         quantize_routing_money(benchmark_cost - provider_cost)
@@ -289,6 +289,24 @@ class RoutingBillingService:
         result = await finalize_routing_billing_event(session, event)
         await session.commit()
         return result
+
+
+def _attempt_cost_known(attempt: RoutingBillingProviderAttemptPayload) -> bool:
+    """Known pricing, or a failed attempt that produced no usage and so cost nothing.
+
+    A retry that fails before the provider returns anything must not erase the
+    savings of the attempt that then completed.
+    """
+    if attempt.provider_pricing_known:
+        return True
+    return attempt.outcome == "provider_failed" and not any(
+        (
+            attempt.provider_input_tokens,
+            attempt.provider_cache_read_tokens,
+            attempt.provider_cache_write_tokens,
+            attempt.provider_output_tokens,
+        )
+    )
 
 
 def _canonical_provider_costs(
