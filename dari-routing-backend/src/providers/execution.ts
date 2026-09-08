@@ -263,6 +263,7 @@ async function runCompletionAttempt(args: {
       return customerCanceledAttempt(
         completion.providerLatencyMs,
         args.choice.execution,
+        completion.message,
       );
     }
     if (isProviderFailureMessage(completion.message)) {
@@ -665,19 +666,28 @@ function providerFailedAttempt(
   };
 }
 
-// The provider call was in flight, so the prompt was paid for: estimate it.
+// The provider call was in flight, so the prompt was paid for. A completion
+// that returned before the abort was observed carries exact usage; otherwise
+// the prompt is estimated and nothing was delivered.
 function customerCanceledAttempt(
   latencyMs: number,
   execution: ProviderExecution,
+  completed?: Record<string, unknown>,
 ): ProviderAttemptFailure {
+  const exactUsage =
+    completed !== undefined && hasUsage(completed)
+      ? (completed.usage as Record<string, unknown>)
+      : null;
   return {
     kind: "customer_canceled",
     message: customerCanceledProviderMessage(
-      estimatedCancelUsage({
-        pricing: execution.pricing,
-        promptEstimate: execution.promptEstimate,
-        delivered: NO_DELIVERED_OUTPUT,
-      }),
+      exactUsage ??
+        estimatedCancelUsage({
+          pricing: execution.pricing,
+          promptEstimate: execution.promptEstimate,
+          delivered: NO_DELIVERED_OUTPUT,
+        }),
+      typeof completed?.responseId === "string" ? completed.responseId : undefined,
     ),
     latencyMs,
     retryable: false,

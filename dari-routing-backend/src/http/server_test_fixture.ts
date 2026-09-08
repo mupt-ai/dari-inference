@@ -47,6 +47,8 @@ export const testState: {
   providerSoftErrorCountByModel: Record<string, number>;
   providerUsageOverride: Record<string, unknown> | null;
   completionGate: Promise<void> | null;
+  // Runs after the completion mock has built its message and before it returns.
+  completionBeforeReturn: (() => void) | null;
   usageCalls: Array<{ token: string | null; body: Record<string, unknown> }>;
   streamEvents: ((model: string) => AsyncIterable<Record<string, unknown>>) | null;
   completionResponseOverride: Record<string, unknown> | null;
@@ -82,6 +84,7 @@ export const testState: {
   providerSoftErrorCountByModel: {},
   providerUsageOverride: null,
   completionGate: null,
+  completionBeforeReturn: null,
   usageCalls: [],
   streamEvents: null,
   completionResponseOverride: null,
@@ -202,6 +205,7 @@ async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCom
         },
       content: [{ type: "text", text: "hello" }],
     };
+    testState.completionBeforeReturn?.();
   }
   return { message, source: mockProviderSource(args.model) };
 }
@@ -719,6 +723,7 @@ beforeEach(() => {
   testState.providerSoftErrorCountByModel = {};
   testState.providerUsageOverride = null;
   testState.completionGate = null;
+  testState.completionBeforeReturn = null;
   testState.ingestPayloads = [];
   testState.billingFinalizationPayloads = [];
   testState.prefixStatePayloads = [];

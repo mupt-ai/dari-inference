@@ -238,6 +238,48 @@ test("active managed non-stream disconnect aborts upstream and bills the prompt 
   providerGate.resolve();
 });
 
+test("active managed non-stream disconnect after the provider finished bills exact usage", async () => {
+  installBillingPolicy("savings_v1", { primary_retries: 5 });
+  const providerGate = deferred<void>();
+  testState.completionGate = providerGate.promise;
+  const client = new AbortController();
+  // The client leaves while the completed message is still on its way from
+  // the provider call to the runtime, so exact usage exists for the abort.
+  testState.completionBeforeReturn = () => client.abort();
+  const responsePending = postChat(
+    {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+    },
+    undefined,
+    client.signal,
+  );
+  await waitForProviderCall("sk-managed-openai");
+  providerGate.resolve();
+
+  const response = await responsePending;
+  expect(response.status).toBe(499);
+  await drainBackgroundTelemetry();
+  expect(testState.billingFinalizationPayloads).toHaveLength(1);
+  expect(testState.billingFinalizationPayloads[0]).toMatchObject({
+    terminal_outcome: "customer_canceled",
+    provider_attempts: [{
+      provider_key_source: "managed",
+      outcome: "customer_canceled",
+      provider_request_id: "resp_provider_1",
+      provider_input_tokens: 4,
+      provider_cache_read_tokens: 1,
+      provider_output_tokens: 2,
+      provider_cost_usd: "0.0007",
+      usage_estimated: false,
+    }],
+  });
+  expect(testState.ingestPayloads[0]).toMatchObject({
+    status: "aborted",
+    error_code: "client_disconnected",
+  });
+});
+
 test("active managed disconnect during the first stream event cancels before any byte", async () => {
   installBillingPolicy("savings_v1", { primary_retries: 5 });
   const providerGate = deferred<void>();

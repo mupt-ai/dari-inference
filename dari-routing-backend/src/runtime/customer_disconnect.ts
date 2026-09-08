@@ -53,12 +53,14 @@ export function createProviderAttemptAbort(args: {
 }
 
 export function customerCanceledProviderMessage(
-  estimatedUsage?: Record<string, unknown>,
+  usage?: Record<string, unknown>,
+  responseId?: string,
 ): Record<string, unknown> {
   return {
     stopReason: "aborted",
     errorMessage: CUSTOMER_DISCONNECTED_MESSAGE,
     content: [],
-    ...(estimatedUsage ? { usage: estimatedUsage, usage_estimated: true } : {}),
+    ...(usage ? { usage, usage_estimated: usage.estimated === true } : {}),
+    ...(responseId ? { responseId } : {}),
   };
 }
