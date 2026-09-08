@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, localcontext
+from decimal import Context, Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Literal
 
 from sqlalchemy import select
@@ -23,14 +23,18 @@ from agent_host.db import (
     find_routing_request_id_for_billing_event,
 )
 from agent_host.domain import (
+    BILLING_MONEY_SCALE,
     BILLING_POLICY_VERSION_LEGACY,
     BillingPolicyVersion,
     generate_prefixed_id,
 )
 
-MONEY_QUANTUM = Decimal("0.0000000001")
+MONEY_QUANTUM = Decimal(1).scaleb(-BILLING_MONEY_SCALE)
 ROUTER_FEE_RATE = Decimal("0.10")
-_ZERO = Decimal("0.0000000000")
+_ZERO = Decimal(0).scaleb(-BILLING_MONEY_SCALE)
+# Forty significant digits cover any amount the 20-digit ledger column can
+# hold, with room for intermediate sums; anything larger is rejected.
+_MONEY_CONTEXT = Context(prec=40, rounding=ROUND_HALF_UP)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,9 +66,7 @@ def quantize_routing_money(value: Decimal) -> Decimal:
     if not amount.is_finite():
         raise ValueError("Routing money must be finite.")
     try:
-        with localcontext() as context:
-            context.prec = max(50, len(amount.as_tuple().digits) + 20)
-            return amount.quantize(MONEY_QUANTUM, rounding=ROUND_HALF_UP)
+        return amount.quantize(MONEY_QUANTUM, context=_MONEY_CONTEXT)
     except InvalidOperation as exc:
         raise ValueError("Routing money is outside the supported range.") from exc
 
