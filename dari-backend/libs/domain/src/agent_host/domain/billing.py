@@ -37,6 +37,9 @@ BillingFundingKind = Literal[
     "manual_purchase",
     "auto_reload",
 ]
+# Decimal places every money column and every quantized amount carry. Ten is
+# needed because per-token prices are around a ten-millionth of a dollar.
+BILLING_MONEY_SCALE = 10
 BILLING_POLICY_VERSION_LEGACY: BillingPolicyVersion = "legacy"
 BILLING_POLICY_VERSION_SAVINGS_V1: BillingPolicyVersion = "savings_v1"
 

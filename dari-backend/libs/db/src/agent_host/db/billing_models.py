@@ -25,6 +25,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from agent_host.domain import (
+    BILLING_MONEY_SCALE,
     AUTO_RELOAD_OPERATIONAL_STATUS_ENABLED,
     BILLING_FUNDING_KIND_VALUES,
     BILLING_POLICY_VERSION_VALUES,
@@ -35,7 +36,7 @@ from agent_host.domain import (
 
 from .base import Base
 
-BILLING_MONEY = Numeric(20, 10)
+BILLING_MONEY = Numeric(20, BILLING_MONEY_SCALE)
 
 
 def sql_values(values: tuple[str, ...]) -> str:
