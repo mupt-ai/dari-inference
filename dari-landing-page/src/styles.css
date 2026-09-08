@@ -91,26 +91,23 @@ h2 { margin:16px 0 0; max-width:650px; font-size:clamp(34px,4vw,52px); line-heig
 .benchmark-result p,.benchmark-note { margin:0; color:var(--muted); font-size:13px; line-height:1.65; }
 .benchmark-note { max-width:720px; margin-top:24px; }
 .text-link { display:inline-block; margin-top:28px; color:var(--mint-bright); font-size:13px; border-bottom:1px solid #3e6d59; padding-bottom:4px; }
-.agent-install-section { background:linear-gradient(180deg, rgba(13,23,21,.55), transparent); }
-.agent-install-section h2 + .section-lead, .integration-grid h2 + .section-lead { margin-top:18px; }
-.agent-install-grid { display:grid; grid-template-columns:1.28fr .72fr; gap:88px; align-items:center; }
-.agent-install-card { overflow:hidden; border:1px solid #30443d; border-radius:12px; background:#0b1412; box-shadow:0 22px 70px rgba(0,0,0,.2); }
-.agent-tabs { display:grid; grid-template-columns:repeat(4,1fr); padding:6px; gap:4px; border-bottom:1px solid var(--line); background:#0d1815; }
-.agent-tabs button { min-width:0; padding:10px 12px; border:1px solid transparent; border-radius:999px; background:transparent; color:var(--muted); font-size:11px; cursor:pointer; white-space:nowrap; }
-.agent-tabs button:hover { color:var(--ink); background:rgba(142,230,189,.04); }
-.agent-tabs button[aria-selected="true"] { border-color:#38584d; color:var(--mint-bright); background:#15251f; box-shadow:none; }
-.agent-install-panel { min-height:320px; padding:20px; }
-.agent-install-meta { display:grid; grid-template-columns:auto 1fr; align-items:start; gap:18px; padding:0 0 18px; }
-.agent-protocol { display:inline-flex; align-items:center; min-height:24px; padding:4px 8px; border:1px solid #36564a; border-radius:5px; color:var(--mint-bright); background:rgba(142,230,189,.06); font:500 9px/1.4 "DM Mono",monospace; letter-spacing:.07em; text-transform:uppercase; white-space:nowrap; }
-.agent-install-meta p { margin:1px 0 0; color:#aebdb6; font-size:12px; line-height:1.55; }
-.agent-code-shell { overflow:hidden; border:1px solid #263b34; border-radius:8px; background:#08100e; }
-.agent-code-header { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:38px; padding:0 13px; border-bottom:1px solid #22342e; color:#778980; font:500 9px/1 "DM Mono",monospace; letter-spacing:.08em; text-transform:uppercase; }
-.agent-code-header span { display:flex; align-items:center; gap:8px; }
-.agent-code-header i { width:6px; height:6px; border-radius:50%; background:var(--mint); box-shadow:0 0 8px rgba(142,230,189,.45); }
-.agent-code-header code { color:#84978e; font:inherit; text-transform:none; }
-.agent-install-panel pre { height:208px; margin:0; padding:17px 18px 20px; overflow:auto; color:#c1d1ca; font:11px/1.72 "DM Mono",monospace; white-space:pre; tab-size:2; }
-.agent-install-panel.is-compact { min-height:0; }
-.agent-install-panel.is-compact pre { height:auto; }
+.agent-install-section { scroll-margin-top:72px; }
+.agent-install-grid { display:grid; grid-template-columns:1.15fr 1fr; gap:96px; align-items:center; }
+.agent-install-copy h2 + .section-lead, .integration-grid h2 + .section-lead { margin-top:18px; }
+.agent-install-demo { min-width:0; order:-1; }
+.agent-install-card { border:1px solid var(--line); border-radius:12px; overflow:hidden; background:var(--surface); }
+.agent-tabs { display:flex; border-bottom:1px solid var(--line); }
+.agent-tabs button { flex:1; border:0; border-bottom:2px solid transparent; border-radius:0; padding:18px 12px; background:transparent; color:var(--muted); font:inherit; font-size:13px; cursor:pointer; }
+.agent-tabs button + button { border-left:1px solid var(--line); }
+.agent-tabs button:hover { color:var(--ink); }
+.agent-tabs button[aria-selected="true"] { color:var(--mint-bright); border-bottom-color:var(--mint); background:rgba(142,230,189,.04); }
+.agent-install-panel { padding:24px 28px; }
+.agent-command-row { display:flex; align-items:center; gap:12px; }
+.agent-prompt { color:#4e705f; font:14px "DM Mono",monospace; user-select:none; }
+.agent-install-panel pre { margin:0; overflow:auto; color:var(--ink); font:14px/1.5 "DM Mono",monospace; white-space:pre; }
+.agent-copy-button { flex:none; display:grid; place-items:center; width:28px; height:28px; margin-left:auto; padding:0; border:0; border-radius:0; color:var(--muted); background:transparent; cursor:pointer; }
+.agent-copy-button.is-copied { color:var(--mint-bright); }
+.agent-copy-button:focus-visible,.agent-tabs button:focus-visible { outline:2px solid var(--mint); outline-offset:3px; }
 .integration-grid { display:grid; grid-template-columns:.9fr 1.1fr; gap:88px; align-items:center; }
 .integration-grid>div { min-width:0; }
 .code-sample { margin:0; border:1px solid var(--line); border-radius:12px; overflow:hidden; background:var(--surface-2); }
@@ -206,9 +203,10 @@ h2 { margin:16px 0 0; max-width:650px; font-size:clamp(34px,4vw,52px); line-heig
   .agent-install-grid,.integration-grid { grid-template-columns:minmax(0,1fr); gap:32px; }
   .code-sample { width:100%; max-width:100%; }
   .code-sample pre { max-width:100%; }
+  .agent-install-demo { order:0; }
   .agent-install-copy { order:-1; }
   .agent-install-panel { min-height:0; }
-  .agent-install-meta { grid-template-columns:1fr; gap:10px; }
+
   .agent-install-panel pre { min-height:0; }
   .benchmark-results { grid-template-columns:1fr; }
   .benchmark-result { min-height:0; border-right:0; border-bottom:1px solid var(--line); }
@@ -236,9 +234,9 @@ h2 { margin:16px 0 0; max-width:650px; font-size:clamp(34px,4vw,52px); line-heig
   .task-options { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); width:100%; }
   .task-options button { white-space:normal; }
   .agent-tabs { display:flex; overflow-x:auto; }
-  .agent-tabs button { flex:0 0 auto; padding-inline:12px; }
+  .agent-tabs button { padding-inline:12px; }
   .agent-install-panel { padding:14px; }
-  .agent-install-panel pre { height:230px; padding:15px; font-size:10px; }
+  .agent-install-panel pre { font-size:13px; }
   .figure-heading .estimate-label { display:none; }
   .footer-inner { flex-direction:column; gap:42px; }.footer-links { width:100%; }
 }

@@ -230,87 +230,67 @@ function Hero() {
 }
 
 const agentInstallations = {
-  "Claude Code": {
-    label: "Anthropic Messages",
-    file: "claude-code.sh",
-    description: "Set the endpoint once, then keep using Claude Code and its subagents.",
-    code: `export DARI_ROUTING_API_KEY="dari_..."
-
-ANTHROPIC_BASE_URL="https://routing.dari.dev" \\
-ANTHROPIC_AUTH_TOKEN="$DARI_ROUTING_API_KEY" \\
-ANTHROPIC_API_KEY="" \\
-CLAUDE_CODE_EFFORT_LEVEL="auto" \\
-CLAUDE_CODE_SUBAGENT_MODEL="dari/routing" \\
-claude --model dari/routing`,
-  },
-  Codex: {
-    label: "OpenAI Responses",
-    file: "config.toml",
-    description: "Use a dari.dev profile and let Codex send every request through your router.",
-    code: `export DARI_ROUTING_API_KEY="dari_..."
-
-# ~/.codex/dari.config.toml
-model = "dari/routing"
-model_provider = "dari"
-model_reasoning_summary = "none"
-
-[model_providers.dari]
-name = "dari.dev"
-base_url = "https://routing.dari.dev/v1"
-env_key = "DARI_ROUTING_API_KEY"
-wire_api = "responses"
-
-codex --profile dari`,
-  },
-  Pi: {
-    label: "OpenAI Chat Completions",
-    file: "settings.json",
-    description: "Add dari.dev as a provider and keep your Pi workflow unchanged.",
-    code: `export DARI_ROUTING_API_KEY="dari_..."
-
-# ~/.pi/agent/models.json
-{
-  "providers": {
-    "dari": {
-      "baseUrl": "https://routing.dari.dev/v1",
-      "api": "openai-completions",
-      "apiKey": "$DARI_ROUTING_API_KEY",
-      "compat": {
-        "sendSessionAffinityHeaders": true
-      },
-      "models": [{
-        "id": "dari/routing",
-        "name": "dari.dev Router",
-        "reasoning": false,
-        "contextWindow": 1000000
-      }]
-    }
-  }
-}
-
-pi --provider dari --model dari/routing`,
-  },
-  "Other Agents": {
-    label: "OpenAI-Compatible",
-    file: ".env",
-    description: "Any agent that supports a custom OpenAI-compatible base URL works too.",
-    code: `# Point your existing client at dari.dev
-DARI_BASE_URL="https://routing.dari.dev/v1"
-DARI_MODEL="dari/routing"
-DARI_API_KEY="dari_..."
-
-# Keep your tools, streaming, and agent loop.`,
-  },
+  "Claude Code": "dari --claude",
+  Codex: "dari --codex",
+  Pi: "dari --pi",
 } as const;
 
 type AgentName = keyof typeof agentInstallations;
+
+function CheckIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  );
+}
+
+function CopyIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="9" y="9" width="13" height="13" rx="0" />
+      <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+    </svg>
+  );
+}
 
 const agentNames = Object.keys(agentInstallations) as AgentName[];
 const agentTabId = (name: AgentName) => `agent-tab-${name.toLowerCase().replace(/ /g, "-")}`;
 
 function AgentInstallations() {
   const [agent, setAgent] = useState<AgentName>("Claude Code");
-  const installation = agentInstallations[agent];
+  const command = agentInstallations[agent];
+  const [copyResult, setCopyResult] = useState<{ command: string; ok: boolean } | null>(null);
+  const copied = copyResult?.command === command && copyResult.ok;
+  const copyFailed = copyResult?.command === command && !copyResult.ok;
+
+  useEffect(() => { setCopyResult(null); }, [agent]);
+  useEffect(() => {
+    if (!copyResult) return;
+    const timer = window.setTimeout(() => setCopyResult(null), 1600);
+    return () => window.clearTimeout(timer);
+  }, [copyResult]);
+
+  const copyCommand = async () => {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(command);
+      } else {
+        const input = document.createElement("textarea");
+        input.value = command;
+        input.style.position = "fixed";
+        input.style.opacity = "0";
+        document.body.appendChild(input);
+        input.select();
+        try {
+          if (!document.execCommand("copy")) throw new Error("Copy unavailable");
+        } finally { input.remove(); }
+      }
+      setCopyResult({ command, ok: true });
+    } catch {
+      setCopyResult({ command, ok: false });
+    }
+  };
 
   const selectAgentFromKeyboard = (event: KeyboardEvent<HTMLButtonElement>, name: AgentName) => {
     const currentIndex = agentNames.indexOf(name);
@@ -331,6 +311,12 @@ function AgentInstallations() {
   return (
     <section className="section agent-install-section" id="agents">
       <div className="page-shell agent-install-grid">
+        <Reveal className="agent-install-copy">
+          <p className="eyebrow">Built For Your Workflow</p>
+          <h2>Your Agent.<br />One Command.</h2>
+          <p className="section-lead">Keep the agent you love. Let Dari find the right model for every request.</p>
+          <a className="text-link" href="https://docs.dari.dev/install-cli" target="_blank" rel="noreferrer">Install the CLI <span aria-hidden="true">↗</span></a>
+        </Reveal>
         <Reveal delay={60} className="agent-install-demo">
           <div className="agent-install-card">
             <div className="agent-tabs" role="tablist" aria-label="Choose your agent">
@@ -348,26 +334,16 @@ function AgentInstallations() {
                 >{name}</button>
               ))}
             </div>
-            <div id="agent-install-panel" className={`agent-install-panel ${agent === "Claude Code" ? "is-compact" : ""}`} role="tabpanel" aria-labelledby={agentTabId(agent)} aria-live="polite">
-              <div className="agent-install-meta">
-                <span className="agent-protocol">{installation.label}</span>
-                <p>{installation.description}</p>
-              </div>
-              <div className="agent-code-shell">
-                <div className="agent-code-header">
-                  <span><i /> Quick Setup</span>
-                  <code>{installation.file}</code>
-                </div>
-                <pre><code>{installation.code}</code></pre>
+            <div id="agent-install-panel" className="agent-install-panel" role="tabpanel" aria-labelledby={agentTabId(agent)}>
+              <div className="agent-command-row">
+                <span className="agent-prompt" aria-hidden="true">$</span>
+                <pre><code>{command}</code></pre>
+                <button className={`agent-copy-button ${copied ? "is-copied" : ""}`} type="button" onClick={copyCommand} aria-label={`Copy ${command}`} title={copyFailed ? "Copy failed. Select the command and copy manually." : copied ? "Copied" : "Copy Command"}>
+                  {copied ? <CheckIcon /> : <CopyIcon />}
+                </button>
+                <span className="visually-hidden" role="status">{copyFailed ? "Copy failed. Select the command and copy manually." : copied ? "Copied" : ""}</span>
               </div>
             </div>
-          </div>
-        </Reveal>
-        <Reveal className="agent-install-copy">
-          <div>
-            <p className="eyebrow">Works Out Of The Box</p>
-            <h2>Your Agent. Already Supported.</h2>
-            <p className="section-lead">Run Claude Code, Codex, Pi, and other agents through dari.dev without rebuilding your workflow.</p>
           </div>
         </Reveal>
       </div>
