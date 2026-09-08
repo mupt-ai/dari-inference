@@ -27,6 +27,7 @@ from .artificial_analysis.extractor import (
     extract_tau2_telecom_results,
     extract_terminalbench_hard_results,
 )
+from .descriptions import PUBLIC_BENCHMARK_DESCRIPTIONS
 from .designarena.extractor import extract_designarena_results
 from .scale_ai.extractor import extract_scale_leaderboard_results
 from .vals_ai.extractor import extract_vals_ai_results
@@ -148,10 +149,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     AA_APEX_AGENTS_EVAL_ID: PublicBenchmarkEvalConfig(
         id=AA_APEX_AGENTS_EVAL_ID,
         name="APEX-Agents-AA",
-        description=(
-            "Long-horizon agent tasks across professional services workflows "
-            "with files, workplace tools, and rubric-graded outcomes."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[AA_APEX_AGENTS_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="artificial_analysis",
@@ -166,10 +164,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     AA_CRITPT_EVAL_ID: PublicBenchmarkEvalConfig(
         id=AA_CRITPT_EVAL_ID,
         name="CritPt",
-        description=(
-            "Research-level physics reasoning problems across multiple subfields "
-            "with guess-resistant numeric, symbolic, and code answers."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[AA_CRITPT_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="artificial_analysis",
@@ -184,10 +179,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     AA_GDPVAL_EVAL_ID: PublicBenchmarkEvalConfig(
         id=AA_GDPVAL_EVAL_ID,
         name="GDPval-AA",
-        description=(
-            "Real-world professional tasks across occupations and industries, "
-            "including documents, slides, diagrams, and spreadsheets."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[AA_GDPVAL_EVAL_ID],
         min_score=0,
         max_score=2500,
         source_id="artificial_analysis",
@@ -202,10 +194,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     AA_HLE_EVAL_ID: PublicBenchmarkEvalConfig(
         id=AA_HLE_EVAL_ID,
         name="Humanity's Last Exam",
-        description=(
-            "Frontier academic questions across math, science, and humanities "
-            "that require expert understanding rather than lookup."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[AA_HLE_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="artificial_analysis",
@@ -220,10 +209,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     AA_IFBENCH_EVAL_ID: PublicBenchmarkEvalConfig(
         id=AA_IFBENCH_EVAL_ID,
         name="IFBench",
-        description=(
-            "Precise instruction-following on diverse, verifiable output "
-            "constraints, especially unseen constraint types."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[AA_IFBENCH_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="artificial_analysis",
@@ -238,10 +224,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     AA_INTELLIGENCE_INDEX_EVAL_ID: PublicBenchmarkEvalConfig(
         id=AA_INTELLIGENCE_INDEX_EVAL_ID,
         name="Artificial Analysis Intelligence Index",
-        description=(
-            "Composite score across math, science, coding, long-context, "
-            "instruction-following, tool-use, and factual-reliability evals."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[AA_INTELLIGENCE_INDEX_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="artificial_analysis",
@@ -256,10 +239,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     AA_ITBENCH_EVAL_ID: PublicBenchmarkEvalConfig(
         id=AA_ITBENCH_EVAL_ID,
         name="ITBench-AA",
-        description=(
-            "Kubernetes incident root-cause analysis from alerts, traces, "
-            "metrics, and topology snapshots."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[AA_ITBENCH_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="artificial_analysis",
@@ -274,10 +254,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     AA_LONG_CONTEXT_REASONING_EVAL_ID: PublicBenchmarkEvalConfig(
         id=AA_LONG_CONTEXT_REASONING_EVAL_ID,
         name="AA Long Context Reasoning",
-        description=(
-            "Long-document reasoning over 10k-100k token materials, requiring "
-            "synthesis across dispersed sections."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[AA_LONG_CONTEXT_REASONING_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="artificial_analysis",
@@ -292,10 +269,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     AA_OMNISCIENCE_EVAL_ID: PublicBenchmarkEvalConfig(
         id=AA_OMNISCIENCE_EVAL_ID,
         name="AA-Omniscience",
-        description=(
-            "Cross-domain factual recall and calibration, rewarding correct "
-            "answers while penalizing hallucinated guesses."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[AA_OMNISCIENCE_EVAL_ID],
         min_score=-100,
         max_score=100,
         source_id="artificial_analysis",
@@ -310,10 +284,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     AA_SCICODE_EVAL_ID: PublicBenchmarkEvalConfig(
         id=AA_SCICODE_EVAL_ID,
         name="SciCode",
-        description=(
-            "Scientific research coding tasks that combine domain knowledge, "
-            "reasoning, and code synthesis across natural science fields."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[AA_SCICODE_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="artificial_analysis",
@@ -328,10 +299,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     AA_TAU2_TELECOM_EVAL_ID: PublicBenchmarkEvalConfig(
         id=AA_TAU2_TELECOM_EVAL_ID,
         name="tau2-Bench Telecom",
-        description=(
-            "Conversational telecom support tasks where agent and user coordinate "
-            "tool actions to resolve service issues."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[AA_TAU2_TELECOM_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="artificial_analysis",
@@ -346,10 +314,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     AA_TERMINALBENCH_HARD_EVAL_ID: PublicBenchmarkEvalConfig(
         id=AA_TERMINALBENCH_HARD_EVAL_ID,
         name="Terminal-Bench Hard",
-        description=(
-            "Hard terminal-environment agent tasks across software engineering, "
-            "system administration, debugging, and data processing."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[AA_TERMINALBENCH_HARD_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="artificial_analysis",
@@ -364,10 +329,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     HIL_EVAL_ID: PublicBenchmarkEvalConfig(
         id=HIL_EVAL_ID,
         name="HiL-Bench",
-        description=(
-            "Help-seeking judgment for agents, testing when to ask targeted "
-            "clarifying questions instead of guessing past missing context."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[HIL_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="scale_ai",
@@ -382,10 +344,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     MCP_ATLAS_EVAL_ID: PublicBenchmarkEvalConfig(
         id=MCP_ATLAS_EVAL_ID,
         name="MCP Atlas",
-        description=(
-            "Real-world tool-use workflows using MCP servers, testing tool "
-            "discovery, parameter selection, error recovery, and synthesis."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[MCP_ATLAS_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="scale_ai",
@@ -400,10 +359,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     SWE_ATLAS_QNA_EVAL_ID: PublicBenchmarkEvalConfig(
         id=SWE_ATLAS_QNA_EVAL_ID,
         name="SWE Atlas - Codebase QnA",
-        description=(
-            "Deep codebase comprehension questions requiring runtime analysis, "
-            "multi-file reasoning, and synthesized technical answers."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[SWE_ATLAS_QNA_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="scale_ai",
@@ -418,10 +374,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     SWE_ATLAS_REFACTORING_EVAL_ID: PublicBenchmarkEvalConfig(
         id=SWE_ATLAS_REFACTORING_EVAL_ID,
         name="SWE Atlas - Refactoring",
-        description=(
-            "Large-scope code refactoring tasks that improve structure while "
-            "preserving behavior, tests, and maintainability."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[SWE_ATLAS_REFACTORING_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="scale_ai",
@@ -436,10 +389,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     SWE_ATLAS_TW_EVAL_ID: PublicBenchmarkEvalConfig(
         id=SWE_ATLAS_TW_EVAL_ID,
         name="SWE Atlas - Test Writing",
-        description=(
-            "Production test-writing tasks requiring codebase exploration, "
-            "targeted coverage, and convention-following test code."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[SWE_ATLAS_TW_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="scale_ai",
@@ -454,10 +404,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     VALS_CORP_FIN_V2_EVAL_ID: PublicBenchmarkEvalConfig(
         id=VALS_CORP_FIN_V2_EVAL_ID,
         name="CorpFin v2",
-        description=(
-            "Long-context finance and legal questions over credit agreements, "
-            "including large-context retrieval and document understanding."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[VALS_CORP_FIN_V2_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="vals_ai",
@@ -472,10 +419,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     VALS_FINANCE_AGENT_V2_EVAL_ID: PublicBenchmarkEvalConfig(
         id=VALS_FINANCE_AGENT_V2_EVAL_ID,
         name="Finance Agent v2",
-        description=(
-            "Financial analyst tasks over public company filings, testing "
-            "retrieval, precise numerical work, and industry conventions."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[VALS_FINANCE_AGENT_V2_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="vals_ai",
@@ -490,10 +434,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     VALS_GPQA_EVAL_ID: PublicBenchmarkEvalConfig(
         id=VALS_GPQA_EVAL_ID,
         name="GPQA Diamond",
-        description=(
-            "Graduate-level STEM questions designed to require deep reasoning "
-            "rather than fact recall or search."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[VALS_GPQA_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="vals_ai",
@@ -508,10 +449,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     VALS_LEGAL_BENCH_EVAL_ID: PublicBenchmarkEvalConfig(
         id=VALS_LEGAL_BENCH_EVAL_ID,
         name="LegalBench",
-        description=(
-            "Legal reasoning tasks covering issue spotting, rule recall, "
-            "rule application, interpretation, and rhetorical understanding."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[VALS_LEGAL_BENCH_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="vals_ai",
@@ -526,10 +464,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     VALS_LIVE_CODE_BENCH_EVAL_ID: PublicBenchmarkEvalConfig(
         id=VALS_LIVE_CODE_BENCH_EVAL_ID,
         name="LiveCodeBench",
-        description=(
-            "Competitive programming code-generation tasks from recent contest "
-            "platforms, scored against hidden functional tests."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[VALS_LIVE_CODE_BENCH_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="vals_ai",
@@ -544,10 +479,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     VALS_MEDCODE_EVAL_ID: PublicBenchmarkEvalConfig(
         id=VALS_MEDCODE_EVAL_ID,
         name="MedCode",
-        description=(
-            "Medical billing coding from realistic patient records, testing "
-            "ICD-10-CM diagnosis coding across full hospital stays."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[VALS_MEDCODE_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="vals_ai",
@@ -562,10 +494,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     VALS_MEDSCRIBE_EVAL_ID: PublicBenchmarkEvalConfig(
         id=VALS_MEDSCRIBE_EVAL_ID,
         name="MedScribe",
-        description=(
-            "Clinical documentation tasks that generate SOAP notes from visit "
-            "transcripts while preserving accuracy and compliance."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[VALS_MEDSCRIBE_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="vals_ai",
@@ -580,10 +509,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     VALS_MMLU_PRO_EVAL_ID: PublicBenchmarkEvalConfig(
         id=VALS_MMLU_PRO_EVAL_ID,
         name="MMLU Pro",
-        description=(
-            "Academic multiple-choice questions across STEM, humanities, and "
-            "social sciences, with expanded choices and expert-verified items."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[VALS_MMLU_PRO_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="vals_ai",
@@ -598,10 +524,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     VALS_MMMU_PRO_EVAL_ID: PublicBenchmarkEvalConfig(
         id=VALS_MMMU_PRO_EVAL_ID,
         name="MMMU Pro",
-        description=(
-            "Multimodal graduate-level questions across many disciplines, "
-            "requiring reasoning over interleaved text and images."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[VALS_MMMU_PRO_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="vals_ai",
@@ -616,10 +539,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     VALS_MORTGAGE_TAX_EVAL_ID: PublicBenchmarkEvalConfig(
         id=VALS_MORTGAGE_TAX_EVAL_ID,
         name="MortgageTax",
-        description=(
-            "Multimodal extraction from mortgage tax certificate images, "
-            "including semantic fields and numerical amount calculations."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[VALS_MORTGAGE_TAX_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="vals_ai",
@@ -634,10 +554,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     VALS_SWE_BENCH_VERIFIED_EVAL_ID: PublicBenchmarkEvalConfig(
         id=VALS_SWE_BENCH_VERIFIED_EVAL_ID,
         name="SWE-bench Verified",
-        description=(
-            "Production software issue-resolution tasks where agents patch "
-            "real repositories and pass validation tests."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[VALS_SWE_BENCH_VERIFIED_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="vals_ai",
@@ -652,10 +569,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     VALS_TAX_EVAL_V2_EVAL_ID: PublicBenchmarkEvalConfig(
         id=VALS_TAX_EVAL_V2_EVAL_ID,
         name="TaxEval v2",
-        description=(
-            "Hard tax question answering with both answer correctness and "
-            "structured reasoning over tax rules and calculations."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[VALS_TAX_EVAL_V2_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="vals_ai",
@@ -670,10 +584,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     VALS_TERMINAL_BENCH_2_1_EVAL_ID: PublicBenchmarkEvalConfig(
         id=VALS_TERMINAL_BENCH_2_1_EVAL_ID,
         name="Terminal-Bench 2.1",
-        description=(
-            "Sandboxed terminal tasks across model training, system "
-            "administration, software engineering, and command execution."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[VALS_TERMINAL_BENCH_2_1_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="vals_ai",
@@ -688,10 +599,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     VALS_VIBE_CODE_BENCH_EVAL_ID: PublicBenchmarkEvalConfig(
         id=VALS_VIBE_CODE_BENCH_EVAL_ID,
         name="Vibe Code Bench v1.1",
-        description=(
-            "End-to-end web app building from natural-language product specs, "
-            "scored with functional point-and-click tests."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[VALS_VIBE_CODE_BENCH_EVAL_ID],
         min_score=0,
         max_score=100,
         source_id="vals_ai",
@@ -706,10 +614,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     DESIGNARENA_UI_COMPONENTS_EVAL_ID: PublicBenchmarkEvalConfig(
         id=DESIGNARENA_UI_COMPONENTS_EVAL_ID,
         name="DesignArena UI Components",
-        description=(
-            "Crowdsourced head-to-head arena for generated UI components, "
-            "ranked by Bradley-Terry Elo from pairwise votes."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[DESIGNARENA_UI_COMPONENTS_EVAL_ID],
         min_score=0,
         max_score=3000,
         source_id="designarena",
@@ -727,10 +632,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     DESIGNARENA_WEBSITE_EVAL_ID: PublicBenchmarkEvalConfig(
         id=DESIGNARENA_WEBSITE_EVAL_ID,
         name="DesignArena Website",
-        description=(
-            "Crowdsourced head-to-head arena for generated websites, ranked "
-            "by Bradley-Terry Elo from pairwise votes on full-page designs."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[DESIGNARENA_WEBSITE_EVAL_ID],
         min_score=0,
         max_score=3000,
         source_id="designarena",
@@ -748,10 +650,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     DESIGNARENA_DATA_VIZ_EVAL_ID: PublicBenchmarkEvalConfig(
         id=DESIGNARENA_DATA_VIZ_EVAL_ID,
         name="DesignArena Data Visualization",
-        description=(
-            "Crowdsourced head-to-head arena for generated data visualizations "
-            "and charts, ranked by Bradley-Terry Elo from pairwise votes."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[DESIGNARENA_DATA_VIZ_EVAL_ID],
         min_score=0,
         max_score=3000,
         source_id="designarena",
@@ -769,10 +668,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     DESIGNARENA_GAME_DEV_EVAL_ID: PublicBenchmarkEvalConfig(
         id=DESIGNARENA_GAME_DEV_EVAL_ID,
         name="DesignArena Game Dev",
-        description=(
-            "Crowdsourced head-to-head arena for generated browser games, "
-            "ranked by Bradley-Terry Elo from pairwise votes on playable output."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[DESIGNARENA_GAME_DEV_EVAL_ID],
         min_score=0,
         max_score=3000,
         source_id="designarena",
@@ -790,10 +686,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     DESIGNARENA_3D_DESIGN_EVAL_ID: PublicBenchmarkEvalConfig(
         id=DESIGNARENA_3D_DESIGN_EVAL_ID,
         name="DesignArena 3D Design",
-        description=(
-            "Crowdsourced head-to-head arena for generated 3D models and "
-            "environments, ranked by Bradley-Terry Elo from pairwise votes."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[DESIGNARENA_3D_DESIGN_EVAL_ID],
         min_score=0,
         max_score=3000,
         source_id="designarena",
@@ -811,10 +704,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     DESIGNARENA_SVG_EVAL_ID: PublicBenchmarkEvalConfig(
         id=DESIGNARENA_SVG_EVAL_ID,
         name="DesignArena SVG",
-        description=(
-            "Crowdsourced head-to-head arena for generated SVG artwork and "
-            "vector graphics, ranked by Bradley-Terry Elo from pairwise votes."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[DESIGNARENA_SVG_EVAL_ID],
         min_score=0,
         max_score=3000,
         source_id="designarena",
@@ -832,10 +722,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     DESIGNARENA_ASCII_EVAL_ID: PublicBenchmarkEvalConfig(
         id=DESIGNARENA_ASCII_EVAL_ID,
         name="DesignArena ASCII Art",
-        description=(
-            "Crowdsourced head-to-head arena for generated ASCII art, ranked "
-            "by Bradley-Terry Elo from pairwise votes on text-based designs."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[DESIGNARENA_ASCII_EVAL_ID],
         min_score=0,
         max_score=3000,
         source_id="designarena",
@@ -853,11 +740,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
     DESIGNARENA_CODE_OVERALL_EVAL_ID: PublicBenchmarkEvalConfig(
         id=DESIGNARENA_CODE_OVERALL_EVAL_ID,
         name="DesignArena Code Overall",
-        description=(
-            "Crowdsourced head-to-head arena across all frontend code "
-            "generation categories (websites, UI components, games, data viz, "
-            "3D, SVG, ASCII), ranked by Bradley-Terry Elo from pairwise votes."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[DESIGNARENA_CODE_OVERALL_EVAL_ID],
         min_score=0,
         max_score=3000,
         source_id="designarena",
@@ -936,12 +819,7 @@ for eval_id, name, slug, score_field, maximum in (
     PUBLIC_BENCHMARK_EVALS[eval_id] = PublicBenchmarkEvalConfig(
         id=eval_id,
         name=name,
-        description=f"Artificial Analysis {name}. Higher is better; "
-        + (
-            "published Elo midpoint."
-            if maximum == 3000
-            else "published score as a percentage."
-        ),
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[eval_id],
         min_score=0,
         max_score=maximum,
         source_id="artificial_analysis",
@@ -990,7 +868,7 @@ for eval_id, name, slug in (
     PUBLIC_BENCHMARK_EVALS[eval_id] = PublicBenchmarkEvalConfig(
         id=eval_id,
         name=name,
-        description=f"Vals AI {name}: published overall accuracy field on a 0–100 scale; higher is better.",
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[eval_id],
         min_score=0,
         max_score=100,
         source_id="vals_ai",
@@ -1017,7 +895,7 @@ for eval_id, name, slug in (
     PUBLIC_BENCHMARK_EVALS[eval_id] = PublicBenchmarkEvalConfig(
         id=eval_id,
         name=name,
-        description=f"Scale {name}: published score as a percentage; higher is better.",
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[eval_id],
         min_score=0,
         max_score=100,
         source_id="scale_ai",
