@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from agent_host.application import RoutingBillingService
 from agent_host.contracts import RoutingBillingFinalizationPayload
-from agent_host.db import BillingRecordConflictError, release_routing_request_lease
+from agent_host.db import (
+    BillingRecordConflictError,
+    OrganizationBillingStateNotFoundError,
+    release_routing_request_lease,
+)
 from agent_host.observability import capture_exception
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -72,12 +76,19 @@ async def finalize_routing_billing_task(
         # over either way: free its concurrency slot now rather than at the
         # lease TTL. The routing report remains available to reconciliation.
         await session.rollback()
-        lease_released = await release_routing_request_lease(
-            session,
-            organization_id=payload.organization_id,
-            request_id=payload.request_id,
-        )
-        await session.commit()
+        lease_released = False
+        # Only savings_v1 admissions hold a lease, and only organizations with
+        # billing state can. Never let the acknowledgement itself fail.
+        if payload.billing_policy_version == "savings_v1":
+            try:
+                lease_released = await release_routing_request_lease(
+                    session,
+                    organization_id=payload.organization_id,
+                    request_id=payload.request_id,
+                )
+                await session.commit()
+            except OrganizationBillingStateNotFoundError:
+                await session.rollback()
         capture_exception(
             exc,
             operation="billing.task_finalization_rejected",
