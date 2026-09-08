@@ -20,6 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 PREDECESSOR_REVISION = "d97dddcde8de"
 SAVINGS_BILLING_REVISION = "218d81a319ba"
 PRUNE_REVISION = "d03b98c5674d"
+HEAD_REVISION = "6b1e2f0c9a47"
 NEW_TABLES = {
     "billing_funding_receipts",
     "billing_purchase_operations",
@@ -145,7 +146,7 @@ def _installed_constraint_names(
 def _assert_head_schema(engine: Engine, predecessor_tables: set[str]) -> None:
     with engine.connect() as connection:
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-            PRUNE_REVISION
+            HEAD_REVISION
         )
         database_inspector = inspect(connection)
         head_tables = set(database_inspector.get_table_names())
@@ -219,8 +220,25 @@ def test_savings_billing_migration_round_trips_and_matches_metadata(
         }
 
         _run_alembic(billing_migration_database, "upgrade", PRUNE_REVISION)
+        assert "balance_usd" in {
+            column["name"]
+            for column in inspect(engine).get_columns("organization_billing_state")
+        }
+        _run_alembic(billing_migration_database, "upgrade", "head")
         _assert_head_schema(engine, predecessor_tables)
         _run_alembic(billing_migration_database, "check")
+        diagnostics_views = set(inspect(engine).get_view_names(schema="diagnostics"))
+        assert {
+            "routing_billing_events",
+            "organization_billing_state",
+            "routing_request_leases",
+        } <= diagnostics_views
+        assert ROUTING_REQUEST_BILLING_COLUMNS <= {
+            column["name"]
+            for column in inspect(engine).get_columns(
+                "routing_requests", schema="diagnostics"
+            )
+        }
 
         _run_alembic(
             billing_migration_database,
