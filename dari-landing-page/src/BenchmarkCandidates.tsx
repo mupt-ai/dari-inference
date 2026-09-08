@@ -34,7 +34,7 @@ const benchmarks = [
     title: "Self-Bench Your Repo",
     descriptor: "Private Eval",
     image: null,
-    evalUrl: "https://github.com/mupt-ai/self-bench",
+    evalUrl: "https://github.com/mupt-ai/selfbench",
     alt: "",
     status: "Self-Bench",
     headline: "~40%",
