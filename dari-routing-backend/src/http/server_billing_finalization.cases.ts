@@ -280,6 +280,51 @@ test("active managed non-stream disconnect after the provider finished bills exa
   });
 });
 
+test("active managed non-stream disconnect with an empty completion usage bills the estimate", async () => {
+  installBillingPolicy("savings_v1", { primary_retries: 5 });
+  const providerGate = deferred<void>();
+  testState.completionGate = providerGate.promise;
+  // The SDK returns an interrupted completion whose usage is all zeros: not a
+  // measurement, so the prompt estimate applies rather than a free request.
+  testState.providerUsageOverride = {
+    input: 0,
+    output: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 0,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  };
+  const client = new AbortController();
+  testState.completionBeforeReturn = () => client.abort();
+  const responsePending = postChat(
+    {
+      model: "dari/routing",
+      messages: [{ role: "user", content: "hello" }],
+    },
+    undefined,
+    client.signal,
+  );
+  await waitForProviderCall("sk-managed-openai");
+  providerGate.resolve();
+
+  const response = await responsePending;
+  expect(response.status).toBe(499);
+  await drainBackgroundTelemetry();
+  expect(testState.billingFinalizationPayloads).toHaveLength(1);
+  expect(testState.billingFinalizationPayloads[0]).toMatchObject({
+    terminal_outcome: "customer_canceled",
+    provider_attempts: [{
+      provider_key_source: "managed",
+      outcome: "customer_canceled",
+      // The provider's request id is still worth keeping; only its zeroed
+      // usage is replaced by the estimate.
+      provider_request_id: "resp_provider_1",
+      provider_output_tokens: 0,
+      usage_estimated: true,
+    }],
+  });
+});
+
 test("active managed disconnect during the first stream event cancels before any byte", async () => {
   installBillingPolicy("savings_v1", { primary_retries: 5 });
   const providerGate = deferred<void>();
