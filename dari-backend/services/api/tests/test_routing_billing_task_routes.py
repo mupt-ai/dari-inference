@@ -118,15 +118,35 @@ def test_finalization_accepts_the_routing_internal_token_as_a_fallback() -> None
     assert unconfigured_oidc.status_code == 503
 
 
-def test_finalization_rejects_auto_router_selections() -> None:
+def test_finalization_accepts_a_selection_only_without_provider_work() -> None:
     with build_test_client() as client:
-        response = client.post(
+        selection = client.post(
             FINALIZATION_TASK_PATH,
             headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
             json={**_legacy_finalization_payload(), "terminal_outcome": "selection"},
         )
+        with_attempt = client.post(
+            FINALIZATION_TASK_PATH,
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={
+                **_legacy_finalization_payload(),
+                "terminal_outcome": "selection",
+                "provider_attempts": [
+                    {
+                        "provider": "openai",
+                        "model": "openai/gpt-5.6-sol",
+                        "provider_key_source": "user",
+                        "role": "primary",
+                        "attempt": 1,
+                        "outcome": "provider_failed",
+                        "provider_pricing_known": False,
+                    }
+                ],
+            },
+        )
 
-    assert response.status_code == 422
+    assert selection.status_code == 204
+    assert with_attempt.status_code == 422
 
 
 def test_finalization_acknowledges_deterministic_rejections_and_frees_the_lease() -> None:

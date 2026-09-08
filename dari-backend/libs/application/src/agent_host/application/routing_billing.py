@@ -31,6 +31,9 @@ from agent_host.domain import (
 
 MONEY_QUANTUM = Decimal(1).scaleb(-BILLING_MONEY_SCALE)
 ROUTER_FEE_RATE = Decimal("0.10")
+# One Auto Router selection. The caller runs the provider call itself, so there
+# is no provider cost and no savings to share; Dari charges a flat fee.
+AUTO_ROUTER_SELECTION_FEE_USD = Decimal("0.001")
 _ZERO = Decimal(0).scaleb(-BILLING_MONEY_SCALE)
 # Forty significant digits cover any amount the 20-digit ledger column can
 # hold, with room for intermediate sums; anything larger is rejected.
@@ -119,15 +122,18 @@ def calculate_routing_charge(
             _ZERO,
         )
     )
-    router_fee = (
-        quantize_routing_money(positive_savings * ROUTER_FEE_RATE)
-        if terminal_has_usage
+    if payload.terminal_outcome == "selection":
+        router_fee = quantize_routing_money(AUTO_ROUTER_SELECTION_FEE_USD)
+    elif (
+        terminal_has_usage
         and terminal_attempt is not None
         and terminal_attempt.provider_key_source in {"managed", "user"}
         and provider_pricing_complete
         and payload.benchmark_pricing_known
-        else _ZERO
-    )
+    ):
+        router_fee = quantize_routing_money(positive_savings * ROUTER_FEE_RATE)
+    else:
+        router_fee = _ZERO
     customer_charge = quantize_routing_money(billable_provider_cost + router_fee)
     return RoutingChargeCalculation(
         provider_input_cost_usd=input_cost,

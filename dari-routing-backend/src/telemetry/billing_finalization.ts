@@ -11,7 +11,8 @@ const BILLING_EVENT_SCHEMA_VERSION = 1;
 export type RoutingBillingTerminalOutcome =
   | "completed"
   | "customer_canceled"
-  | "provider_failed";
+  | "provider_failed"
+  | "selection";
 
 export type RoutingBillingProviderAttemptFacts = {
   provider: string;

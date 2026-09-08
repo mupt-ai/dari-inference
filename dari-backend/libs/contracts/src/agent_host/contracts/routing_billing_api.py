@@ -125,7 +125,9 @@ def validate_routing_billing_provider_attempt_sequence(
 ) -> None:
     """Validate one immutable retry/fallback sequence shared by both wire records."""
     if terminal_outcome == "selection":
-        raise ValueError("Auto Router selections are not billed.")
+        if provider_attempts:
+            raise ValueError("Auto Router selections carry no provider attempts.")
+        return
     attempt_keys = [(attempt.role, attempt.attempt) for attempt in provider_attempts]
     if len(attempt_keys) != len(set(attempt_keys)):
         raise ValueError("Provider attempt role/number pairs must be unique.")
@@ -190,6 +192,8 @@ class RoutingBillingFinalizationPayload(BaseModel):
             )
         if self.finalized_at < self.admitted_at:
             raise ValueError("finalized_at cannot precede admitted_at.")
+        if self.terminal_outcome == "selection" and self.benchmark_pricing_known:
+            raise ValueError("Auto Router selections carry no benchmark replay.")
         validate_routing_billing_provider_attempt_sequence(
             self.provider_attempts, self.terminal_outcome
         )

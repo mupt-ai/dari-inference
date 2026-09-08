@@ -6,13 +6,18 @@ from decimal import Decimal
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.application import RoutingBillingService, calculate_routing_charge
+from agent_host.application import (
+    AUTO_ROUTER_SELECTION_FEE_USD,
+    RoutingBillingService,
+    calculate_routing_charge,
+)
 from agent_host.contracts import RoutingBillingFinalizationPayload
 from agent_host.contracts.routing_api import RoutingBillingProviderAttemptPayload
 from agent_host.db import (
     BillingRecordConflictError,
     OrganizationBillingState,
     RoutingBillingEvent,
+    acquire_routing_request_lease,
 )
 
 from billing_repository_test_support import (
@@ -339,11 +344,64 @@ async def test_service_keeps_subscription_traffic_not_billable(
         assert state.balance_usd == Decimal("20.0000000000")
 
 
-def test_auto_router_selections_are_rejected_from_finalization() -> None:
-    with pytest.raises(ValueError, match="Auto Router selections are not billed"):
+def _selection_payload(**changes: object) -> RoutingBillingFinalizationPayload:
+    return _payload(
+        provider_attempts=[],
+        benchmark_replay_cost_usd=None,
+        benchmark_pricing_known=False,
+        terminal_outcome="selection",
+        **changes,
+    )
+
+
+def test_auto_router_selections_carry_no_provider_work() -> None:
+    with pytest.raises(ValueError, match="no provider attempts"):
         _payload(
-            provider_attempts=[],
             benchmark_replay_cost_usd=None,
             benchmark_pricing_known=False,
             terminal_outcome="selection",
         )
+    with pytest.raises(ValueError, match="no benchmark replay"):
+        _payload(provider_attempts=[], terminal_outcome="selection")
+
+
+def test_calculator_charges_a_flat_fee_for_auto_router_selections() -> None:
+    calculated = calculate_routing_charge(_selection_payload())
+
+    assert calculated.provider_cost_usd == Decimal("0")
+    assert calculated.provider_pricing_known is False
+    assert calculated.billable_provider_cost_usd == Decimal("0")
+    assert calculated.raw_savings_usd == Decimal("0")
+    assert calculated.router_fee_usd == AUTO_ROUTER_SELECTION_FEE_USD
+    assert calculated.customer_charge_usd == Decimal("0.0010000000")
+
+
+@pytest.mark.asyncio
+async def test_service_charges_a_selection_and_releases_its_lease(
+    sqlite_sessions: SessionFactory,
+) -> None:
+    async with sqlite_sessions() as session:
+        organization_id = await seed_organization(session, "service_selection")
+        await _mark_organization_active(session, organization_id)
+        admitted = await acquire_routing_request_lease(
+            session,
+            organization_id=organization_id,
+            request_id="selection-1",
+            lease_duration=timedelta(minutes=35),
+            counts_toward_concurrency=False,
+        )
+        assert admitted.outcome == "acquired"
+
+        result = await RoutingBillingService(deployment_policy="savings_v1").finalize(
+            session,
+            _selection_payload(request_id="selection-1", organization_id=organization_id),
+        )
+
+        assert result.event is not None
+        assert result.event.terminal_outcome == "selection"
+        assert result.event.customer_charge_usd == Decimal("0.0010000000")
+        assert result.balance_charged is True
+        assert result.lease_released is True
+        state = await session.get(OrganizationBillingState, organization_id)
+        assert state is not None
+        assert state.balance_usd == Decimal("19.9990000000")
