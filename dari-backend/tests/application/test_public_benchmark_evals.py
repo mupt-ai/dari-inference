@@ -1554,9 +1554,7 @@ def test_artificial_analysis_extracts_exact_glm_5_3_scores(
     )
     upstream_score: object = raw_score
     if spec is GDPVAL_SPEC:
-        upstream_score = [
-            {"@type": "PropertyValue", "name": "mid", "value": raw_score}
-        ]
+        upstream_score = [{"@type": "PropertyValue", "name": "mid", "value": raw_score}]
     source_text = _aa_source_text(
         [],
         json_ld_field=spec.json_ld_field,
@@ -1571,9 +1569,7 @@ def test_artificial_analysis_extracts_exact_glm_5_3_scores(
 
     extraction = extract_artificial_analysis_results(source_text, spec, aliases)
     glm_results = [
-        result
-        for result in extraction.results
-        if result.model_id == "zai-org/GLM-5.3"
+        result for result in extraction.results if result.model_id == "zai-org/GLM-5.3"
     ]
 
     assert len(glm_results) == 1
@@ -1663,9 +1659,7 @@ def test_vals_ai_extracts_exact_glm_5_3_scores(
         aliases,
     )
     glm_results = [
-        result
-        for result in extraction.results
-        if result.model_id == "zai-org/GLM-5.3"
+        result for result in extraction.results if result.model_id == "zai-org/GLM-5.3"
     ]
 
     assert len(glm_results) == 1
@@ -1710,9 +1704,7 @@ def test_artificial_analysis_extracts_exact_glm_5_3_flash_scores(
     )
     upstream_score: object = raw_score
     if spec is GDPVAL_SPEC:
-        upstream_score = [
-            {"@type": "PropertyValue", "name": "mid", "value": raw_score}
-        ]
+        upstream_score = [{"@type": "PropertyValue", "name": "mid", "value": raw_score}]
     source_text = _aa_source_text(
         [],
         json_ld_field=spec.json_ld_field,
@@ -2016,7 +2008,7 @@ def test_vals_ai_maps_source_reported_claude_sonnet_5_effort() -> None:
     assert sonnet_results[0].date == "2026-07-23"
 
 
-def test_vals_ai_pins_claude_opus_5_without_source_reported_effort() -> None:
+def test_vals_ai_skips_claude_opus_5_without_source_reported_effort() -> None:
     aliases = resolve_model_mapping(
         load_model_mapping_index(),
         source_id="vals_ai",
@@ -2040,10 +2032,10 @@ def test_vals_ai_pins_claude_opus_5_without_source_reported_effort() -> None:
         for result in extraction.results
         if result.model_id == "anthropic/claude-opus-5"
     ]
-    assert len(opus_results) == 1
-    assert opus_results[0].score == 91.667
-    assert opus_results[0].thinking_level == "high"
-    assert extraction.dropped_labels == ()
+    assert opus_results == []
+    assert extraction.dropped_labels == (
+        "anthropic/claude-opus-5 -> anthropic/claude-opus-5: unresolved thinking level",
+    )
 
 
 def test_artificial_analysis_reports_unmapped_metadata_slugs() -> None:
@@ -2126,7 +2118,13 @@ def test_artificial_analysis_json_ld_fallback_handles_sparse_scorecards() -> Non
 async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     fetch_client = FakeFetchClient(PUBLIC_SOURCE_BY_URL)
-    service = PublicBenchmarkEvalService(fetch_client)
+    fixture_configs = {
+        eval_id: config
+        for eval_id, config in PUBLIC_BENCHMARK_EVALS.items()
+        if config.source_url in PUBLIC_SOURCE_BY_URL
+        or config.source_id == "designarena"
+    }
+    service = PublicBenchmarkEvalService(fetch_client, configs=fixture_configs)
     try:
         async with session_factory() as session:
             results = await service.sync_all(session, strict=True)
@@ -2164,7 +2162,7 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         assert by_result[eval_id].score_count == 1
     for eval_id in DESIGNARENA_EVAL_IDS:
         assert by_result[eval_id].score_count == 3
-    assert fetch_client.calls == len(PUBLIC_BENCHMARK_EVALS)
+    assert fetch_client.calls == len(fixture_configs)
     eval_records = [
         hil_eval,
         mcp_eval,

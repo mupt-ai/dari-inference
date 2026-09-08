@@ -1,5 +1,12 @@
 {
   "source_wide": {
+    "anthropic/claude-fable-5-1": {
+      "low": "claude-fable-5-1-low",
+      "medium": "claude-fable-5-1-medium",
+      "high": "claude-fable-5-1-high",
+      "xhigh": "claude-fable-5-1-xhigh",
+      "max": "claude-fable-5-1"
+    },
     "openai/gpt-6-astra": {
       "low": "gpt-6-astra-low",
       "medium": "gpt-6-astra-medium",

@@ -83,5 +83,19 @@ Caveats:
   `o3-pro` should not be mapped to `o3`.
 - The Scale tables include confidence intervals. The sync intentionally ignores
   them until eval scores support uncertainty.
-- None of the configured Scale leaderboards currently publishes a Claude
-  Sonnet 5 or Claude Opus 5 row, so there are no Scale mappings for them yet.
+- September 8, 2026 live entries include Opus 5 xhigh on MCP Atlas, SWE Atlas
+  QnA, and Test Writing, plus Fable 5.1 xhigh on all three SWE Atlas boards.
+  Those exact setting-bearing rows are now mapped.
+
+## Additional Reviewed Boards
+
+DrugDiscoveryBench, EnigmaEval, PRBench Finance, PRBench Legal, Humanity's Last
+Exam, and Humanity's Last Exam Text Only now have registered evals with explicit
+setting-bearing aliases. These preserve the published `score` percentage,
+higher is better. Source URLs and IDs are in `../registry.py`.
+
+DrugDiscoveryBench uses Sonnet 5's mini-SWE-agent max row, not its distinct
+Claude Code max row; two harnesses cannot claim the same model/effort pair.
+Bare HiL and MCP Fable 5.1 rows, safety/risk benchmarks with different score
+directions, and boards without verified catalog-model settings remain excluded
+from these additions. No Astra entry was found in the inspected Scale entries.

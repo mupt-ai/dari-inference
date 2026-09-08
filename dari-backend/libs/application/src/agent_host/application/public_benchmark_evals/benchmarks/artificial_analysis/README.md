@@ -1,5 +1,23 @@
 # Artificial Analysis Benchmarks
 
+## September 8, 2026 Coverage Review
+
+Added AA-AnalystAgent, AA-Briefcase, AutomationBench-AA, EnterpriseOps-Gym-AA,
+GDP.pdf, GPQA Diamond, Harvey LAB-AA, MLCR-AA, MMMU-Pro, tau3-Banking,
+Terminal-Bench v2.1, and Terminal-Bench v4.0 after inspecting live JSON-LD
+leaderboard rows. These boards use their exact JSON-LD metric keys, not token
+counts in adjacent datasets. Scores are fractions converted to percentages,
+except AA-Briefcase, which preserves its Elo midpoint. Higher is better.
+The registry records each metric key and multiplier explicitly. New boards
+currently use published JSON-LD rows only; globally present metadata without
+a published board score does not establish coverage.
+
+Fable 5.1 now maps the five explicitly labeled low/medium/high/xhigh/max rows.
+The source labels these runs "with fallback"; preserve that harness qualifier
+in extracted row names. Openness is model metadata, not task performance, and
+legacy boards without current model scores are not added. Existing eval IDs
+are preserved; the new Terminal-Bench versions are separate evals.
+
 Current public benchmark IDs:
 
 - `evl_public_aa_apex_agents`
