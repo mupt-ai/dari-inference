@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+from functools import partial
+
 from agent_host.application.public_benchmark_evals.types import (
+    AliasMapping,
+    PublicBenchmarkExtraction,
     PublicBenchmarkEvalConfig,
     PublicBenchmarkFetchRequest,
 )
 
 from .artificial_analysis.extractor import (
+    ArtificialAnalysisBenchmarkSpec,
+    extract_artificial_analysis_results,
     extract_apex_agents_results,
     extract_critpt_results,
     extract_gdpval_results,
@@ -867,3 +873,158 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         ),
     ),
 }
+
+
+def _extract_aa_published_score(
+    spec: ArtificialAnalysisBenchmarkSpec,
+    source_text: str,
+    model_aliases: AliasMapping,
+) -> PublicBenchmarkExtraction:
+    return extract_artificial_analysis_results(source_text, spec, model_aliases)
+
+
+for eval_id, name, slug, score_field, maximum in (
+    (
+        "evl_public_aa_analyst_agent",
+        "AA-AnalystAgent",
+        "aa-analyst-agent",
+        "AA-AnalystAgent",
+        100,
+    ),
+    ("evl_public_aa_briefcase", "AA-Briefcase", "aa-briefcase", "aaBriefcaseElo", 3000),
+    (
+        "evl_public_aa_automationbench",
+        "AutomationBench-AA",
+        "automationbench-aa",
+        "automationBenchScore",
+        100,
+    ),
+    (
+        "evl_public_aa_enterprise_ops_gym",
+        "EnterpriseOps-Gym-AA",
+        "enterprise-ops-gym-aa",
+        "EnterpriseOps-Gym-AA",
+        100,
+    ),
+    ("evl_public_aa_gdp_pdf", "GDP.pdf", "gdp-pdf", "GDP.pdf", 100),
+    ("evl_public_aa_gpqa_diamond", "GPQA Diamond", "gpqa-diamond", "GPQA Diamond", 100),
+    (
+        "evl_public_aa_harvey_lab",
+        "Harvey LAB-AA",
+        "harvey-lab-aa",
+        "Harvey LAB-AA",
+        100,
+    ),
+    ("evl_public_aa_mlcr", "MLCR-AA", "mlcr-aa", "MLCR-AA", 100),
+    ("evl_public_aa_mmmu_pro", "MMMU-Pro", "mmmu-pro", "MMMU-Pro", 100),
+    ("evl_public_aa_tau3_banking", "τ³-Banking", "tau3-banking", "𝜏³-Banking", 100),
+    (
+        "evl_public_aa_terminalbench_2_1",
+        "Terminal-Bench v2.1",
+        "terminalbench-v2-1",
+        "Terminal-Bench v2.1",
+        100,
+    ),
+    (
+        "evl_public_aa_terminalbench_4_0",
+        "Terminal-Bench v4.0",
+        "terminalbench-v4-0",
+        "Terminal-Bench v4.0",
+        100,
+    ),
+):
+    PUBLIC_BENCHMARK_EVALS[eval_id] = PublicBenchmarkEvalConfig(
+        id=eval_id,
+        name=name,
+        description=f"Artificial Analysis {name}. Higher is better; "
+        + (
+            "published Elo midpoint."
+            if maximum == 3000
+            else "published score as a percentage."
+        ),
+        min_score=0,
+        max_score=maximum,
+        source_id="artificial_analysis",
+        source_name="Artificial Analysis",
+        source_url=f"https://artificialanalysis.ai/evaluations/{slug}",
+        harness=f"Artificial Analysis {name} leaderboard",
+        extractor=partial(
+            _extract_aa_published_score,
+            ArtificialAnalysisBenchmarkSpec(
+                field=None,
+                json_ld_field=score_field,
+                multiplier=1 if maximum == 3000 else 100,
+            ),
+        ),
+        max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
+        timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+    )
+
+for eval_id, name, slug in (
+    ("evl_public_vals_biomysterybench", "BioMysteryBench", "biomysterybench"),
+    ("evl_public_vals_code_migration", "Code Migration", "code-migration"),
+    ("evl_public_vals_cyber", "CyberBench", "cyber"),
+    ("evl_public_vals_excel_modeling", "Excel Modeling Benchmark", "emb"),
+    ("evl_public_vals_hlab", "Harvey's Legal Agent Benchmark", "hlab"),
+    ("evl_public_vals_ioi", "IOI", "ioi"),
+    ("evl_public_vals_legal_research", "Legal Research", "legal_research"),
+    ("evl_public_vals_programbench", "ProgramBench", "programbench"),
+    ("evl_public_vals_proofbench", "ProofBench v1.1", "proof_bench"),
+    (
+        "evl_public_vals_public_benefits",
+        "Public Benefits Bench",
+        "public-benefits-bench",
+    ),
+    ("evl_public_vals_sage", "SAGE", "sage"),
+    ("evl_public_vals_skillsbench", "SkillsBench", "skillsbench"),
+    ("evl_public_vals_srebench", "SREBench", "srebench"),
+    ("evl_public_vals_tax_agent", "Tax Agent Bench", "tax_agent_bench"),
+    ("evl_public_vals_index", "Vals Index", "vals_index"),
+    (
+        "evl_public_vals_multimodal_index",
+        "Vals Multimodal Index",
+        "vals_multimodal_index",
+    ),
+    ("evl_public_vals_web_search", "Web Search", "web_search"),
+):
+    PUBLIC_BENCHMARK_EVALS[eval_id] = PublicBenchmarkEvalConfig(
+        id=eval_id,
+        name=name,
+        description=f"Vals AI {name}: published overall accuracy field on a 0–100 scale; higher is better.",
+        min_score=0,
+        max_score=100,
+        source_id="vals_ai",
+        source_name="Vals AI",
+        source_url=f"https://www.vals.ai/benchmarks/{slug}",
+        harness=f"Vals AI {name} leaderboard",
+        extractor=extract_vals_ai_results,
+        max_response_bytes=VALS_AI_MAX_RESPONSE_BYTES,
+        timeout_seconds=VALS_AI_TIMEOUT_SECONDS,
+    )
+
+for eval_id, name, slug in (
+    ("evl_public_scale_drugdiscoverybench", "DrugDiscoveryBench", "drugdiscoverybench"),
+    ("evl_public_scale_enigma", "EnigmaEval", "enigma_eval"),
+    ("evl_public_scale_prbench_finance", "PRBench Finance", "prbench-finance"),
+    ("evl_public_scale_prbench_legal", "PRBench Legal", "prbench-legal"),
+    ("evl_public_scale_hle", "Humanity's Last Exam (Scale)", "humanitys_last_exam"),
+    (
+        "evl_public_scale_hle_text",
+        "Humanity's Last Exam Text Only (Scale)",
+        "humanitys_last_exam_text_only",
+    ),
+):
+    PUBLIC_BENCHMARK_EVALS[eval_id] = PublicBenchmarkEvalConfig(
+        id=eval_id,
+        name=name,
+        description=f"Scale {name}: published score as a percentage; higher is better.",
+        min_score=0,
+        max_score=100,
+        source_id="scale_ai",
+        source_name="Scale AI",
+        source_url=f"https://labs.scale.com/leaderboard/{slug}",
+        harness=f"Scale {name} leaderboard",
+        extractor=extract_scale_leaderboard_results,
+        max_response_bytes=SCALE_MAX_RESPONSE_BYTES,
+        timeout_seconds=SCALE_TIMEOUT_SECONDS,
+    )

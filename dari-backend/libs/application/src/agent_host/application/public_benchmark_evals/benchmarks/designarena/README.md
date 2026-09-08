@@ -83,11 +83,20 @@ permissive without inviting nonsensical values.
 
 ## Settings handling
 
-DesignArena exposes one row per model with no inference-setting suffix. Mapped
-models record the reasoning level Dari would use by default for that model
-family. Treat rows that differ only by inference setting as the same model
-family; if DesignArena later adds setting-suffixed rows, add distinct aliases
-per reasoning level under the same slug rather than collapsing them.
+DesignArena exposes both bare rows and setting-suffixed rows. Under the explicitly
+approved September 8, 2026 mapping policy, unclear efforts use `max` as a reviewed
+assumption, not a source-confirmed setting. This applies to Opus 5, Sonnet 5,
+Fable 5, Fable 5.1, Terra, Luna, Kimi K3, and GLM 5.2.
+Treat rows that differ only by inference setting as the same model
+family. The September 8, 2026 API review confirmed `gpt-5.6-sol-xhigh` in all
+eight configured categories; it maps separately from the existing medium row.
+Astra's bare ID maps to `xhigh`, explicitly stated in its model page and public
+`/api/registry` display name. Sol's bare ID remains `medium` and its distinct
+`-xhigh` ID remains `xhigh`; explicit source settings take precedence over the
+`max` assumption. Keep this policy local to reviewed DesignArena aliases, not
+a fallback for other sources or unknown model identities.
+New agent/product, image, video, and slide categories need a separate harness
+and modality review before being treated as base-model scores.
 
 ## Intentionally unmapped rows
 

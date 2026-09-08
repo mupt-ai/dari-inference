@@ -80,9 +80,10 @@ Caveats:
 - Vals' direct Claude Sonnet 5 rows report `compute_effort: max`; they map
   source-wide through the source-reported alias. MedCode currently has no
   Sonnet 5 row.
-- Vals' direct Claude Opus 5 rows currently omit both `reasoning_effort` and
-  `compute_effort`. The source-reported alias is ready, but those rows remain
-  intentionally skipped until Vals publishes an exact effort.
+- Claude Opus 5 uses the source-reported effort, never a source-wide `high`
+  override. LiveCodeBench, LegalBench, MedCode, MedScribe, MMLU Pro, and
+  Finance Agent v2 now report `max`; Terminal-Bench 2.1 reports `high`.
+  Rows that still omit effort remain skipped.
 - Claude Fable 5.1 maps through its exact Vals model ID. Current direct rows
   report `compute_effort: max`, except Terminal-Bench 2.1, which reports
   `compute_effort: high`; the extractor preserves that per-benchmark difference.
@@ -101,3 +102,21 @@ Caveats:
   model.
 - Adding a router model to a benchmark means updating `model-mappings.json`
   through code review and running a sync.
+
+## September 8, 2026 Coverage Review
+
+The live benchmark catalog and full Astro leaderboard payloads were inspected,
+not just existing aliases. Additional registered boards: BioMysteryBench, Code
+Migration, CyberBench, Excel Modeling Benchmark, Harvey's Legal Agent Benchmark,
+IOI, Legal Research, ProgramBench, ProofBench v1.1, Public Benefits Bench,
+SAGE, SkillsBench, SREBench, Tax Agent Bench, Vals Index, Vals Multimodal Index,
+and Web Search. All use `default.tasks.overall`'s `accuracy` scalar as published
+on a 0–100 scale, higher is better. Composite indices retain their published
+score, not an assertion that they measure literal task accuracy. ProgramBench
+uses overall resolved, not the partial/raw-pass-rate view. Web Search retains
+native-search rows; distinct `-exa` harness rows are not aliased to those rows.
+
+GLM 5.3 Flash now has a source-reported alias. The Time Horizon Index is not
+ingested as a percentage, and the superseded Public Benefits v1 board is not
+added alongside v1.1. Legacy boards without current catalog model rows remain
+excluded. Source URLs and registered IDs are in `../registry.py`.

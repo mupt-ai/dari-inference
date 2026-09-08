@@ -1,25 +1,32 @@
 {
   "source_wide": {
+    "openai/gpt-6-astra": {
+      "xhigh": "gpt-6-astra"
+    },
+    "anthropic/claude-fable-5-1": {
+      "max": "claude-fable-5-1"
+    },
     "anthropic/claude-opus-5": {
-      "high": "claude-opus-5"
+      "max": "claude-opus-5"
     },
     "openai/gpt-5.6-sol": {
-      "medium": "gpt-5.6-sol"
+      "medium": "gpt-5.6-sol",
+      "xhigh": "gpt-5.6-sol-xhigh"
     },
     "anthropic/claude-fable-5": {
-      "high": "claude-fable-5"
+      "max": "claude-fable-5"
     },
     "zai-org/GLM-5.2": {
       "max": "glm-5.2"
     },
     "anthropic/claude-sonnet-5": {
-      "high": "claude-sonnet-5"
+      "max": "claude-sonnet-5"
     },
     "openai/gpt-5.6-luna": {
-      "medium": "gpt-5.6-luna"
+      "max": "gpt-5.6-luna"
     },
     "openai/gpt-5.6-terra": {
-      "medium": "gpt-5.6-terra"
+      "max": "gpt-5.6-terra"
     },
     "moonshotai/Kimi-K3": {
       "max": "kimi-k3"
