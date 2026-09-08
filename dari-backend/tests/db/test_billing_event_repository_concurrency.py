@@ -125,7 +125,7 @@ async def test_postgres_identical_finalizations_apply_every_side_effect_once(
         )
 
         assert sum(result.created for result in results) == 1
-        assert sum(result.projection_charge_applied for result in results) == 1
+        assert sum(result.balance_charged for result in results) == 1
         assert sum(result.lease_released for result in results) == 1
         assert len({result.event.id for result in results}) == 1
 
@@ -203,7 +203,7 @@ async def test_postgres_divergent_finalization_race_keeps_one_winner(
         assert len(failures) == 1
         assert isinstance(failures[0], BillingRecordConflictError)
         assert successes[0].created is True
-        assert successes[0].projection_charge_applied is True
+        assert successes[0].balance_charged is True
         assert successes[0].lease_released is True
 
         async with session_factory() as session:
@@ -267,7 +267,7 @@ async def test_postgres_distinct_finalizations_serialize_to_an_exact_overrun(
             timeout=TEST_TIMEOUT_SECONDS,
         )
         assert all(result.created for result in results)
-        assert all(result.projection_charge_applied for result in results)
+        assert all(result.balance_charged for result in results)
         assert all(result.lease_released for result in results)
 
         async with session_factory() as session:
@@ -322,7 +322,7 @@ async def test_postgres_not_billable_finalization_releases_without_decrement(
             ),
         )
         assert result.created is True
-        assert result.projection_charge_applied is False
+        assert result.balance_charged is False
         assert result.lease_released is True
 
         async with session_factory() as session:

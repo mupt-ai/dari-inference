@@ -333,7 +333,7 @@ async def test_service_keeps_subscription_traffic_not_billable(
 
         assert subscription.event is not None
         assert subscription.event.customer_charge_usd == Decimal("0.0000000000")
-        assert subscription.projection_charge_applied is False
+        assert subscription.balance_charged is False
         state = await session.get(OrganizationBillingState, organization_id)
         assert state is not None
         assert state.balance_usd == Decimal("20.0000000000")

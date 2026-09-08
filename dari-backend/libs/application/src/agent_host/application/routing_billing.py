@@ -216,7 +216,7 @@ class RoutingBillingService:
             return BillingEventFinalizationResult(
                 event=None,
                 created=False,
-                projection_charge_applied=False,
+                balance_charged=False,
                 lease_released=False,
             )
         last_attempt = (

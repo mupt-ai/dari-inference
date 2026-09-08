@@ -1,4 +1,4 @@
-"""Funding receipt claims and one-time projection release."""
+"""Funding receipt claims and one-time balance release."""
 
 from __future__ import annotations
 
@@ -123,7 +123,7 @@ async def release_billing_funding_receipt(
     metronome_instrument_id: str,
     released_at: datetime,
 ) -> FundingMutationResult:
-    """Release one provider-confirmed instrument and increment the cache once."""
+    """Release one confirmed funding instrument and credit the balance once."""
     instrument_id = metronome_instrument_id.strip()
     if not instrument_id:
         raise ValueError("metronome_instrument_id must be non-empty.")

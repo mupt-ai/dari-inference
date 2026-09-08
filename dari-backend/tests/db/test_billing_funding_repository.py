@@ -96,7 +96,7 @@ async def test_instrument_is_attach_once(sqlite_sessions: SessionFactory) -> Non
 
 
 @pytest.mark.asyncio
-async def test_release_increments_active_projection_once(
+async def test_release_credits_active_balance_once(
     sqlite_sessions: SessionFactory,
 ) -> None:
     async with sqlite_sessions() as session:
@@ -139,7 +139,7 @@ async def test_release_increments_active_projection_once(
 
 
 @pytest.mark.asyncio
-async def test_pre_activation_release_does_not_increment_projection(
+async def test_pre_activation_release_does_not_credit_balance(
     sqlite_sessions: SessionFactory,
 ) -> None:
     async with sqlite_sessions() as session:
@@ -171,7 +171,7 @@ async def test_pre_activation_release_does_not_increment_projection(
 
 
 @pytest.mark.asyncio
-async def test_expired_release_does_not_increment_projection(
+async def test_expired_release_does_not_credit_balance(
     sqlite_sessions: SessionFactory,
 ) -> None:
     async with sqlite_sessions() as session:

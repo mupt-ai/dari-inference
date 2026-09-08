@@ -361,8 +361,8 @@ async def test_postgres_expired_funding_releases_without_increment_after_lock_wa
             assert task.done() is False
             await lock_holder.commit()
 
-            projection_incremented, status = await asyncio.wait_for(task, timeout=5)
-            assert projection_incremented is False
+            balance_credited, status = await asyncio.wait_for(task, timeout=5)
+            assert balance_credited is False
             assert status == "released"
 
         async with session_factory() as session:

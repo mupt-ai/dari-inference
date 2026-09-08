@@ -134,8 +134,8 @@ async def resolve_model_router(
         credit_exhausted = False
     else:
         # Until the single activation instant, the legacy grant-minus-cost gate
-        # remains authoritative. Active requests switch atomically to the local
-        # Metronome-backed projection used by admission above.
+        # remains authoritative. Activated requests are gated on the ledger
+        # balance by admission above and skip the legacy gate entirely.
         org_credits_exhausted = (
             await cost_event_service.is_organization_credit_exhausted(
                 session, organization_id=resolved.organization_id

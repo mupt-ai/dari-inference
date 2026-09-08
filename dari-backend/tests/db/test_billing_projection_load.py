@@ -92,7 +92,7 @@ async def test_postgres_parallel_finalization_is_linearizable(
         finalize_elapsed = perf_counter() - finalize_started
 
         assert all(result.created for result in finalizations)
-        assert all(result.projection_charge_applied for result in finalizations)
+        assert all(result.balance_charged for result in finalizations)
         assert all(result.lease_released for result in finalizations)
         async with session_factory() as session:
             state = await session.get(OrganizationBillingState, organization_id)

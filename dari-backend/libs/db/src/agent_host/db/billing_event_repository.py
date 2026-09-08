@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent_host.domain import (
     BillingPolicyVersion,
     RoutingBillingTerminalOutcome,
-    billing_policy_updates_projection,
+    billing_policy_charges_balance,
 )
 
 from .billing_models import RoutingBillingEvent, RoutingRequestLease
@@ -36,7 +36,7 @@ from .models import RoutingRequest
 class BillingEventFinalizationResult:
     event: RoutingBillingEvent
     created: bool
-    projection_charge_applied: bool
+    balance_charged: bool
     lease_released: bool
 
 
@@ -87,9 +87,9 @@ async def finalize_routing_billing_event(
         organization_id=proposed.organization_id,
     )
     event_result = await _insert_routing_billing_event_once(session, proposed)
-    projection_charge_applied = False
+    balance_charged = False
     now = await database_wall_clock_now(session)
-    if event_result.created and billing_policy_updates_projection(
+    if event_result.created and billing_policy_charges_balance(
         cast(BillingPolicyVersion, proposed.billing_policy_version)
     ):
         # No floor: the overrun of the last admitted request is carried as a
@@ -98,8 +98,8 @@ async def finalize_routing_billing_event(
         state.balance_usd = (
             Decimal(state.balance_usd) - charge
         )
-        projection_charge_applied = charge > 0
-        if projection_charge_applied:
+        balance_charged = charge > 0
+        if balance_charged:
             state.updated_at = now
 
     lease_result = await session.execute(
@@ -111,7 +111,7 @@ async def finalize_routing_billing_event(
     return BillingEventFinalizationResult(
         event=event_result.record,
         created=event_result.created,
-        projection_charge_applied=projection_charge_applied,
+        balance_charged=balance_charged,
         lease_released=bool(lease_result.rowcount),
     )
 

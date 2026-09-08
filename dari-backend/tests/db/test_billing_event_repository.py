@@ -123,7 +123,7 @@ async def test_canonical_finalization_decrements_and_releases_exactly_once(
         )
         finalized = await finalize_routing_billing_event(session, event)
         assert finalized.created is True
-        assert finalized.projection_charge_applied is True
+        assert finalized.balance_charged is True
         assert finalized.lease_released is True
         await session.commit()
 
@@ -140,7 +140,7 @@ async def test_canonical_finalization_decrements_and_releases_exactly_once(
             ),
         )
         assert repeated.created is False
-        assert repeated.projection_charge_applied is False
+        assert repeated.balance_charged is False
         assert repeated.lease_released is False
         assert repeated.event.id == "bill_event_once"
         await session.commit()
