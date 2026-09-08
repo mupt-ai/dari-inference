@@ -146,7 +146,8 @@ def test_finalization_accepts_a_selection_only_without_provider_work() -> None:
         )
 
     assert selection.status_code == 204
-    assert with_attempt.status_code == 422
+    # A contract violation is as immutable as a service rejection: acknowledged.
+    assert with_attempt.status_code == 204
 
 
 def test_finalization_acknowledges_deterministic_rejections_and_frees_the_lease() -> None:
@@ -194,6 +195,80 @@ def test_finalization_acknowledges_deterministic_rejections_and_frees_the_lease(
 
     assert response.status_code == 204
     assert released
+
+
+def test_contract_violations_are_acknowledged_and_free_the_lease() -> None:
+    """A payload the contract rejects never reaches the service. It is still a
+    deterministic rejection: Cloud Tasks must not retry it, the lease must not
+    wait for its TTL, and an unreadable body is acknowledged too."""
+    with build_test_client() as client:
+        payload = _legacy_finalization_payload(billing_policy_version="savings_v1")
+        payload["provider_attempts"] = [
+            {
+                "provider": "openai",
+                "model": "openai/gpt-5.6-sol",
+                "provider_key_source": "user",
+                "role": "primary",
+                "attempt": 1,
+                "outcome": "completed",
+                "provider_pricing_known": False,
+            }
+        ]
+        payload["terminal_outcome"] = "selection"
+
+        async def seed_lease() -> None:
+            async with client.app.state.db_session_factory() as session:
+                session.add(
+                    OrganizationBillingState(
+                        organization_id=payload["organization_id"],
+                        balance_usd=Decimal("20"),
+                        billing_policy_version="savings_v1",
+                        activated_at=datetime.now(tz=UTC),
+                    )
+                )
+                session.add(
+                    RoutingRequestLease(
+                        request_id=payload["request_id"],
+                        organization_id=payload["organization_id"],
+                        expires_at=datetime.now(tz=UTC) + timedelta(minutes=35),
+                    )
+                )
+                await session.commit()
+
+        async def lease_exists() -> bool:
+            async with client.app.state.db_session_factory() as session:
+                return (
+                    await session.get(RoutingRequestLease, payload["request_id"])
+                ) is not None
+
+        asyncio.run(seed_lease())
+        client.app.state.billing_task_oidc_verifier = _verifier()
+        unauthenticated = client.post(FINALIZATION_TASK_PATH, json=payload)
+        invalid = client.post(
+            FINALIZATION_TASK_PATH,
+            headers={"Authorization": "Bearer finalize-token"},
+            json=payload,
+        )
+        released = not asyncio.run(lease_exists())
+        unreadable = client.post(
+            FINALIZATION_TASK_PATH,
+            headers={
+                "Authorization": "Bearer finalize-token",
+                "Content-Type": "application/json",
+            },
+            content=b"not json at all",
+        )
+        wrong_shape = client.post(
+            FINALIZATION_TASK_PATH,
+            headers={"Authorization": "Bearer finalize-token"},
+            json=["a", "list"],
+        )
+
+    assert unauthenticated.status_code == 401
+    assert invalid.status_code == 204
+    assert released
+    assert unreadable.status_code == 204
+    assert wrong_shape.status_code == 204
 
 
 def test_rejection_is_acknowledged_without_billing_state_or_a_lease() -> None:
