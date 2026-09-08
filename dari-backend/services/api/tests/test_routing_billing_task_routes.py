@@ -45,12 +45,15 @@ def _verifier() -> BillingTaskOidcVerifier:
     )
 
 
-def _legacy_finalization_payload() -> dict[str, object]:
+def _legacy_finalization_payload(
+    *,
+    billing_policy_version: str = "legacy",
+) -> dict[str, object]:
     now = datetime.now(tz=UTC).isoformat()
     return {
         "request_id": "request-task-finalize",
         "organization_id": "org-task-finalize",
-        "billing_policy_version": "legacy",
+        "billing_policy_version": billing_policy_version,
         "event_schema_version": 1,
         "provider_attempts": [],
         "benchmark_replay_cost_usd": None,
@@ -130,7 +133,7 @@ def test_finalization_acknowledges_deterministic_rejections_and_frees_the_lease(
     """Retrying immutable facts cannot repair them, so Cloud Tasks must not retry,
     and the request's concurrency slot must not wait for the lease TTL."""
     with build_test_client() as client:
-        payload = _legacy_finalization_payload()
+        payload = _legacy_finalization_payload(billing_policy_version="savings_v1")
 
         async def seed_lease() -> None:
             async with client.app.state.db_session_factory() as session:
@@ -171,3 +174,26 @@ def test_finalization_acknowledges_deterministic_rejections_and_frees_the_lease(
 
     assert response.status_code == 204
     assert released
+
+
+def test_rejection_is_acknowledged_without_billing_state_or_a_lease() -> None:
+    """A legacy or unprovisioned organization holds no lease; the ack must not
+    depend on one existing."""
+    with build_test_client() as client:
+        client.app.state.billing_task_oidc_verifier = _verifier()
+        client.app.state.routing_billing_service = FailingBillingService(
+            ValueError("Provider total must equal its quantized component sum.")
+        )
+        legacy = client.post(
+            FINALIZATION_TASK_PATH,
+            headers={"Authorization": "Bearer finalize-token"},
+            json=_legacy_finalization_payload(),
+        )
+        unprovisioned = client.post(
+            FINALIZATION_TASK_PATH,
+            headers={"Authorization": "Bearer finalize-token"},
+            json=_legacy_finalization_payload(billing_policy_version="savings_v1"),
+        )
+
+    assert legacy.status_code == 204
+    assert unprovisioned.status_code == 204
