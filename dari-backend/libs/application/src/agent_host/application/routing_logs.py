@@ -7,12 +7,7 @@ import random
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, func, or_ as sa_or, select, update
-from sqlalchemy.dialects.postgresql import insert as postgresql_insert
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncSession
-
+from agent_host.application.routing import ROUTING_CONVERSATION_LOOKBACK
 from agent_host.contracts import (
     RoutingPendingLeaseIngestPayload,
     RoutingPrefixEntryIngest,
@@ -24,24 +19,33 @@ from agent_host.contracts.helpers.strings import (
     clip_optional_string,
 )
 from agent_host.db import (
+    BillingRecordConflictError,
     ModelRouter,
     OrganizationApiKey,
     RoutingPrefixEntry,
     RoutingRequest,
-    RoutingToolSkillEvent,
     RoutingToolResultObservation,
+    RoutingToolSkillEvent,
     attach_routing_billing_event_to_request,
 )
-from agent_host.application.routing import ROUTING_CONVERSATION_LOOKBACK
 from agent_host.domain import generate_prefixed_id
 from agent_host.execution import ObjectStore
+from agent_host.observability import capture_exception
+from sqlalchemy import delete, func, select, update
+from sqlalchemy import or_ as sa_or
+from sqlalchemy.dialects.postgresql import insert as postgresql_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from .routing_log_projection import (
     CONVERSATION_ID_MAX_CHARS,
     MODEL_NAME_MAX_CHARS,
     REASON_MAX_CHARS,
-    _bounded_json as _bounded_json,
     build_request_row,
+)
+from .routing_log_projection import (
+    _bounded_json as _bounded_json,
 )
 
 ROUTING_BLOB_CONTENT_TYPE = "application/json"
@@ -264,12 +268,27 @@ class RoutingRequestLogService:
     ) -> None:
         if payload.billing_policy_version is None:
             return
-        await attach_routing_billing_event_to_request(
-            session,
-            organization_id=payload.organization_id,
-            request_id=payload.request_id,
-            routing_request_id=routing_request_id,
-        )
+        try:
+            async with session.begin_nested():
+                await attach_routing_billing_event_to_request(
+                    session,
+                    organization_id=payload.organization_id,
+                    request_id=payload.request_id,
+                    routing_request_id=routing_request_id,
+                )
+        except BillingRecordConflictError as exc:
+            # The report is the audit record and must land even when the
+            # ledger disagrees with it; leave the link empty and report the
+            # disagreement rather than losing the request log.
+            capture_exception(
+                exc,
+                operation="billing.report_link_conflict",
+                context={
+                    "request_id": payload.request_id,
+                    "organization_id": payload.organization_id,
+                    "routing_request_id": routing_request_id,
+                },
+            )
 
     async def _delete_blobs(self, blob_keys: dict[str, str | None]) -> None:
         for object_key in blob_keys.values():

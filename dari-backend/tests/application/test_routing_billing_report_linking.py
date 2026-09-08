@@ -146,3 +146,60 @@ async def test_report_first_rejects_a_different_finalization_timestamp(
                 finalized_at=completed_at + timedelta(milliseconds=1),
             ),
         )
+
+
+@pytest.mark.asyncio
+async def test_report_lands_unlinked_when_the_ledger_disagrees_with_it(
+    log_env: LogEnv,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: list[tuple[str, dict[str, object]]] = []
+
+    def record(exc, *, operation, context=None):
+        captured.append((operation, dict(context or {})))
+        return None
+
+    monkeypatch.setattr(
+        "agent_host.application.routing_logs.capture_exception", record
+    )
+    session = log_env.session
+    session.add(
+        OrganizationBillingState(
+            organization_id=log_env.organization_id,
+            projected_spendable_balance_usd=Decimal("20"),
+            billing_policy_version="savings_v1",
+            activated_at=datetime(2000, 1, 1, tzinfo=UTC),
+        )
+    )
+    await session.commit()
+    admitted_at = datetime.now(tz=UTC)
+    completed_at = admitted_at + timedelta(seconds=5)
+    billing = RoutingBillingService(deployment_policy="savings_v1")
+    report = env_payload(
+        log_env,
+        request_id="ledger-disagrees",
+        billing_policy_version="savings_v1",
+        admitted_at=admitted_at,
+        completed_at=completed_at,
+    )
+    finalized = await billing.finalize(
+        session,
+        _terminal_payload(report, finalized_at=completed_at + timedelta(seconds=1)),
+    )
+    assert finalized.event is not None
+
+    stored = await log_env.service.record_request(session, report)
+
+    assert stored.created is True
+    await session.refresh(finalized.event)
+    assert finalized.event.routing_request_id is None
+    assert captured == [
+        (
+            "billing.report_link_conflict",
+            {
+                "request_id": "ledger-disagrees",
+                "organization_id": log_env.organization_id,
+                "routing_request_id": stored.id,
+            },
+        )
+    ]

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
+from agent_host.application import RoutingBillingService
+from agent_host.contracts import RoutingBillingFinalizationPayload
+from agent_host.db import BillingRecordConflictError, release_routing_request_lease
+from agent_host.observability import capture_exception
 from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.application import RoutingBillingService
-from agent_host.contracts import RoutingBillingFinalizationPayload
-from agent_host.db import BillingRecordConflictError
-from agent_host.observability import capture_exception
 from app.dependencies import (
     get_app_settings,
     get_billing_task_oidc_verifier,
@@ -68,15 +68,24 @@ async def finalize_routing_billing_task(
     try:
         await billing.finalize(session, payload)
     except (BillingRecordConflictError, ValueError) as exc:
+        # Retrying deterministic facts cannot repair them, and the request is
+        # over either way: free its concurrency slot now rather than at the
+        # lease TTL. The routing report remains available to reconciliation.
+        await session.rollback()
+        lease_released = await release_routing_request_lease(
+            session,
+            organization_id=payload.organization_id,
+            request_id=payload.request_id,
+        )
+        await session.commit()
         capture_exception(
             exc,
             operation="billing.task_finalization_rejected",
             context={
                 "request_id": payload.request_id,
                 "organization_id": payload.organization_id,
+                "lease_released": lease_released,
             },
         )
-        # Retrying deterministic facts cannot repair them. The full routing
-        # report remains available to reconciliation when no event exists.
         return Response(status_code=status.HTTP_204_NO_CONTENT)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
