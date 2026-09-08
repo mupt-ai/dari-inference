@@ -75,10 +75,12 @@ test("does not fabricate a fallback attempt when disconnect wins before dispatch
     },
   });
 
+  // The resolved fallback never dispatched, so the cancellation stays on the
+  // primary rather than naming a model that served nothing.
   expect(result).toMatchObject({
     kind: "customer_canceled",
-    choice: "fallback",
-    attempt: 1,
+    choice: "primary",
+    attempt: 2,
     latencyMs: 4,
   });
   expect(dispatched).toBe(1);

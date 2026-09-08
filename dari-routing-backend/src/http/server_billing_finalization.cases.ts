@@ -369,6 +369,14 @@ test("active customer disconnect during fallback resolution records only dispatc
       },
     ],
   });
+  // The report names the dispatched primary, not the undispatched fallback.
+  expect(testState.ingestPayloads).toHaveLength(1);
+  expect(testState.ingestPayloads[0]).toMatchObject({
+    status: "aborted",
+    selected_model: "openai/gpt-4.1-mini",
+    selected_provider: "openai",
+    provider_key_source: "user",
+  });
 });
 
 test("managed disconnect during selection never starts provider work", async () => {

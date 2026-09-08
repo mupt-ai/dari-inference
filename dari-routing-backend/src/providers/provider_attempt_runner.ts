@@ -60,22 +60,19 @@ export async function runProviderAttemptPlan<TChoice, TValue, TInitial>(
   }
   const primary = await runChoice(args, args.primary, args.primaryInitial);
   if (primary.kind !== "provider_failed") return primary;
-  if (args.isCustomerCanceled(args.primary)) {
-    return syntheticCancellation(args, {
+  // A disconnect before or during fallback resolution stays attributed to the
+  // primary: it is the only choice that was dispatched, and a resolved but
+  // undispatched fallback must not appear as the serving model.
+  const canceledAfterPrimary = () =>
+    syntheticCancellation(args, {
       choice: args.primary,
       attempt: primary.attempt + 1,
       latencyMs: primary.latencyMs,
     });
-  }
+  if (args.isCustomerCanceled(args.primary)) return canceledAfterPrimary();
 
   const fallback = await args.resolveFallback();
-  if (args.isCustomerCanceled(args.primary)) {
-    return syntheticCancellation(args, {
-      choice: fallback ?? args.primary,
-      attempt: fallback === null ? primary.attempt + 1 : 1,
-      latencyMs: primary.latencyMs,
-    });
-  }
+  if (args.isCustomerCanceled(args.primary)) return canceledAfterPrimary();
   if (fallback === null) return primary;
 
   const fallbackResult = await runChoice(args, fallback, undefined);
