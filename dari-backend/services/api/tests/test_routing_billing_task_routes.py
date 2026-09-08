@@ -3,7 +3,15 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import UTC, datetime
 
-from agent_host.db import BillingRecordConflictError
+import asyncio
+from datetime import timedelta
+from decimal import Decimal
+
+from agent_host.db import (
+    BillingRecordConflictError,
+    OrganizationBillingState,
+    RoutingRequestLease,
+)
 from app.routes.internal.routing_billing_tasks import FINALIZATION_TASK_PATH
 from app.task_oidc import BillingTaskOidcVerifier
 
@@ -118,9 +126,38 @@ def test_finalization_rejects_auto_router_selections() -> None:
     assert response.status_code == 422
 
 
-def test_finalization_acknowledges_deterministic_rejections() -> None:
-    """Retrying immutable facts cannot repair them, so Cloud Tasks must not retry."""
+def test_finalization_acknowledges_deterministic_rejections_and_frees_the_lease() -> None:
+    """Retrying immutable facts cannot repair them, so Cloud Tasks must not retry,
+    and the request's concurrency slot must not wait for the lease TTL."""
     with build_test_client() as client:
+        payload = _legacy_finalization_payload()
+
+        async def seed_lease() -> None:
+            async with client.app.state.db_session_factory() as session:
+                session.add(
+                    OrganizationBillingState(
+                        organization_id=payload["organization_id"],
+                        projected_spendable_balance_usd=Decimal("20"),
+                        billing_policy_version="savings_v1",
+                        activated_at=datetime.now(tz=UTC),
+                    )
+                )
+                session.add(
+                    RoutingRequestLease(
+                        request_id=payload["request_id"],
+                        organization_id=payload["organization_id"],
+                        expires_at=datetime.now(tz=UTC) + timedelta(minutes=35),
+                    )
+                )
+                await session.commit()
+
+        async def lease_exists() -> bool:
+            async with client.app.state.db_session_factory() as session:
+                return (
+                    await session.get(RoutingRequestLease, payload["request_id"])
+                ) is not None
+
+        asyncio.run(seed_lease())
         client.app.state.billing_task_oidc_verifier = _verifier()
         client.app.state.routing_billing_service = FailingBillingService(
             BillingRecordConflictError("router_fee_usd differs from the stored event.")
@@ -128,7 +165,9 @@ def test_finalization_acknowledges_deterministic_rejections() -> None:
         response = client.post(
             FINALIZATION_TASK_PATH,
             headers={"Authorization": "Bearer finalize-token"},
-            json=_legacy_finalization_payload(),
+            json=payload,
         )
+        released = not asyncio.run(lease_exists())
 
     assert response.status_code == 204
+    assert released
