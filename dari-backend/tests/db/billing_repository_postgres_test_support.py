@@ -19,7 +19,6 @@ from sqlalchemy.ext.asyncio import (
 from agent_host.db import (
     BillingEventFinalizationResult,
     BillingFundingReceipt,
-    MetronomeWebhookReceipt,
     Organization,
     OrganizationBillingState,
     RoutingBillingEvent,
@@ -106,7 +105,6 @@ async def seed_orgs(
     *,
     count: int,
     balance: Decimal = Decimal("0"),
-    admission_ready: bool = False,
     with_stripe_customer: bool = False,
     billing_active: bool = False,
 ) -> list[tuple[str, str]]:
@@ -136,14 +134,7 @@ async def seed_orgs(
             await session.flush()
             state = OrganizationBillingState(
                 organization_id=org_id,
-                projected_spendable_balance_usd=balance,
-                setup_status="ready" if admission_ready else "unprovisioned",
-                metronome_customer_id=(
-                    f"metro_customer_{index}_{suffix}" if admission_ready else None
-                ),
-                metronome_contract_id=(
-                    f"metro_contract_{index}_{suffix}" if admission_ready else None
-                ),
+                balance_usd=balance,
                 stripe_customer_id=(
                     f"cus_{index}_{suffix}" if with_stripe_customer else None
                 ),
@@ -161,18 +152,10 @@ async def seed_orgs(
 async def cleanup(
     session_factory: SessionFactory,
     identities: list[tuple[str, str]],
-    *,
-    notification_ids: tuple[str, ...] = (),
 ) -> None:
     organization_ids = [organization_id for organization_id, _ in identities]
     user_ids = [user_id for _, user_id in identities]
     async with session_factory() as session:
-        if notification_ids:
-            await session.execute(
-                delete(MetronomeWebhookReceipt).where(
-                    MetronomeWebhookReceipt.notification_id.in_(notification_ids)
-                )
-            )
         await session.execute(
             delete(RoutingRequestLease).where(
                 RoutingRequestLease.organization_id.in_(organization_ids)
@@ -273,8 +256,6 @@ def billing_event(
         terminal_outcome="completed" if billable else "provider_failed",
         admitted_at=admitted_at,
         finalized_at=finalized_at,
-        delivery_status="pending" if billable else "not_billable",
-        metronome_event_timestamp=finalized_at if billable else None,
     )
 
 

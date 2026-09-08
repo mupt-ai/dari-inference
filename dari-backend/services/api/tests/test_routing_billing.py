@@ -48,15 +48,10 @@ def _active_billing_state(
     organization_id: str,
     balance_usd: Decimal,
     cutover_at: datetime,
-    metronome_suffix: str | None = None,
 ) -> OrganizationBillingState:
-    suffix = metronome_suffix or organization_id
     return OrganizationBillingState(
         organization_id=organization_id,
-        setup_status="ready",
-        metronome_customer_id=f"metro_customer_{suffix}",
-        metronome_contract_id=f"metro_contract_{suffix}",
-        projected_spendable_balance_usd=balance_usd,
+        balance_usd=balance_usd,
         billing_policy_version="savings_v1",
         activated_at=cutover_at,
     )
@@ -66,7 +61,6 @@ def _install_active_admission(
     client,
     *,
     organization_id: str,
-    suffix: str,
     balance_usd: Decimal = Decimal("20"),
 ) -> None:
     async def prepare_active_billing() -> None:
@@ -76,7 +70,6 @@ def _install_active_admission(
                     organization_id=organization_id,
                     balance_usd=balance_usd,
                     cutover_at=datetime(2000, 1, 1, tzinfo=UTC),
-                    metronome_suffix=suffix,
                 )
             )
             await session.commit()
@@ -88,7 +81,6 @@ def _install_active_admission(
         RoutingBillingAdmissionService(
             session_factory=client.app.state.db_session_factory,
             billing=billing_service,
-            metronome_provisioner=None,
         )
     )
 
@@ -124,9 +116,7 @@ def test_resolve_returns_a_pair_only_for_nested_admission() -> None:
 def test_active_resolve_enforces_balance_and_concurrency_with_stable_402() -> None:
     with build_test_client() as client:
         organization_id, api_key = _bootstrap_organization(client)
-        _install_active_admission(
-            client, organization_id=organization_id, suffix="active_resolve"
-        )
+        _install_active_admission(client, organization_id=organization_id)
 
         responses = [
             client.post(
@@ -163,7 +153,6 @@ def test_active_auto_router_selection_is_free_and_takes_no_lease() -> None:
         _install_active_admission(
             client,
             organization_id=organization_id,
-            suffix="active_selection",
             balance_usd=Decimal("0"),
         )
 

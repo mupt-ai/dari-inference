@@ -23,11 +23,11 @@ from billing_repository_postgres_test_support import (
 
 
 @pytest.mark.asyncio
-async def test_postgres_parallel_finalization_is_linearizable_and_floored(
+async def test_postgres_parallel_finalization_is_linearizable(
     postgres_sessions: SessionFactory,
     record_property,
 ) -> None:
-    """High parallel load consumes the cache once per request without debt."""
+    """High parallel load charges the balance exactly once per request."""
     session_factory = postgres_sessions
     parallel_requests = 32
     starting_balance = Decimal("2.5")
@@ -35,7 +35,6 @@ async def test_postgres_parallel_finalization_is_linearizable_and_floored(
         session_factory,
         count=1,
         balance=starting_balance,
-        admission_ready=True,
         with_stripe_customer=True,
         billing_active=True,
     )
@@ -98,7 +97,8 @@ async def test_postgres_parallel_finalization_is_linearizable_and_floored(
         async with session_factory() as session:
             state = await session.get(OrganizationBillingState, organization_id)
             assert state is not None
-            assert state.projected_spendable_balance_usd == Decimal("0")
+            # 32 charges of 1.2 against 2.5 leave the exact overrun, not a floor.
+            assert state.balance_usd == Decimal("-35.9")
 
         record_property("billing_org_lock_parallel_requests", parallel_requests)
         record_property("billing_org_lock_acquire_seconds", acquire_elapsed)

@@ -19,7 +19,6 @@ from agent_host.domain import (
 from .billing_models import RoutingBillingEvent, RoutingRequestLease
 from .billing_repository_support import (
     BillingRecordConflictError,
-    BillingRepositoryError,
     IdempotentRecordResult,
     assert_fields_match,
     database_now,
@@ -82,33 +81,6 @@ async def finalize_routing_billing_event(
     require_transient(proposed)
     require_aware_datetime(proposed.admitted_at, field="admitted_at")
     require_aware_datetime(proposed.finalized_at, field="finalized_at")
-    if proposed.metronome_event_timestamp is not None:
-        require_aware_datetime(
-            proposed.metronome_event_timestamp,
-            field="metronome_event_timestamp",
-        )
-    if proposed.delivery_status not in {"pending", "not_billable"}:
-        raise BillingRepositoryError(
-            "A canonical event must start pending or not_billable."
-        )
-    if any(
-        value is not None
-        for value in (
-            proposed.delivery_task_name,
-            proposed.task_enqueued_at,
-            proposed.last_delivery_attempt_at,
-            proposed.ingested_at,
-            proposed.last_delivery_error,
-            proposed.stale_alerted_at,
-        )
-    ) or proposed.delivery_attempt_count not in {None, 0}:
-        raise BillingRepositoryError(
-            "A canonical event must start without delivery side effects."
-        )
-    if proposed.billed_period_shifted not in {None, False}:
-        raise BillingRepositoryError(
-            "A canonical event cannot start with a shifted billing period."
-        )
 
     state = await lock_organization_billing_state(
         session,
@@ -120,11 +92,11 @@ async def finalize_routing_billing_event(
     if event_result.created and billing_policy_updates_projection(
         cast(BillingPolicyVersion, proposed.billing_policy_version)
     ):
-        current_balance = Decimal(state.projected_spendable_balance_usd)
+        # No floor: the overrun of the last admitted request is carried as a
+        # negative balance and recovered by the next funding.
         charge = Decimal(event_result.record.customer_charge_usd)
-        state.projected_spendable_balance_usd = max(
-            current_balance - charge,
-            Decimal("0"),
+        state.balance_usd = (
+            Decimal(state.balance_usd) - charge
         )
         projection_charge_applied = charge > 0
         if projection_charge_applied:

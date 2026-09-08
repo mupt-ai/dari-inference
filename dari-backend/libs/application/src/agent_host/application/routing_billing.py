@@ -233,9 +233,6 @@ class RoutingBillingService:
             admitted_at=payload.admitted_at,
             finalized_at=payload.finalized_at,
         )
-        delivery_status = (
-            "pending" if charge.customer_charge_usd > 0 else "not_billable"
-        )
         event = RoutingBillingEvent(
             id=generate_prefixed_id("rbe"),
             organization_id=payload.organization_id,
@@ -280,10 +277,6 @@ class RoutingBillingService:
             terminal_outcome=payload.terminal_outcome,
             admitted_at=payload.admitted_at,
             finalized_at=payload.finalized_at,
-            delivery_status=delivery_status,
-            metronome_event_timestamp=(
-                payload.finalized_at if delivery_status == "pending" else None
-            ),
         )
         result = await finalize_routing_billing_event(session, event)
         await session.commit()

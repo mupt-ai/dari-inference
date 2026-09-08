@@ -3,20 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
-from decimal import Decimal
 from typing import Literal
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.domain import (
-    BILLING_POLICY_VERSION_VALUES,
-    billing_policy_updates_projection,
-)
 
-from .billing_models import OrganizationBillingState, RoutingBillingEvent
+from .billing_models import OrganizationBillingState
 from .billing_repository_support import (
     BillingFundingStateError,
     BillingNewFundingBlockedError,
@@ -24,19 +18,12 @@ from .billing_repository_support import (
     IdempotentRecordResult,
     OrganizationBillingStateNotFoundError,
     assert_fields_match,
-    database_now,
     database_wall_clock_now,
     insert_do_nothing,
-    normalized_datetime,
-    require_aware_datetime,
     require_transient,
 )
 
-_EXTERNAL_ID_FIELDS = (
-    "metronome_customer_id",
-    "metronome_contract_id",
-    "stripe_customer_id",
-)
+_EXTERNAL_ID_FIELDS = ("stripe_customer_id",)
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,7 +56,7 @@ async def lock_organization_billing_state(
     *,
     organization_id: str,
 ) -> OrganizationBillingState:
-    """Lock and return the pre-provisioned organization projection row."""
+    """Lock and return the organization's billing state row."""
     state = await session.scalar(
         select(OrganizationBillingState)
         .where(OrganizationBillingState.organization_id == organization_id)
@@ -87,7 +74,7 @@ async def create_organization_billing_state_once(
     session: AsyncSession,
     proposed: OrganizationBillingState,
 ) -> IdempotentRecordResult[OrganizationBillingState]:
-    """Create one explicit projection row without mutating an existing row."""
+    """Create one billing state row without mutating an existing row."""
     require_transient(proposed)
     created = await insert_do_nothing(session, proposed)
     winner = await session.get(
@@ -431,136 +418,5 @@ async def confirm_payment_method_setup_card(
     now = await database_wall_clock_now(session)
     state.payment_method_confirmed_id = payment_method_id
     state.payment_method_setup_session_id = None
-    state.updated_at = now
-    return True
-
-
-ADMISSION_REPAIR_INTERVAL = timedelta(minutes=1)
-
-
-@dataclass(frozen=True, slots=True)
-class BalanceObservationResult:
-    state: OrganizationBillingState
-    accepted: bool
-
-
-async def clamp_projected_spendable_balance(
-    session: AsyncSession,
-    *,
-    organization_id: str,
-    ceiling_usd: Decimal,
-) -> bool:
-    """Apply a conservative webhook hint without ever increasing the cache."""
-    ceiling = Decimal(ceiling_usd)
-    if not ceiling.is_finite() or ceiling < 0:
-        raise ValueError("ceiling_usd must be finite and non-negative.")
-    state = await lock_organization_billing_state(
-        session,
-        organization_id=organization_id,
-    )
-    current = Decimal(state.projected_spendable_balance_usd)
-    if current <= ceiling:
-        return False
-    state.projected_spendable_balance_usd = ceiling
-    state.updated_at = await database_wall_clock_now(session)
-    return True
-
-
-# Canonical events on these policy versions decrement the projection when
-# they are finalized (see billing_policy_updates_projection).
-PROJECTION_UPDATING_POLICY_VERSIONS: tuple[str, ...] = tuple(
-    version for version in BILLING_POLICY_VERSION_VALUES
-    if billing_policy_updates_projection(version)
-)
-
-
-async def snapshot_balance_projection(
-    session: AsyncSession,
-    *,
-    organization_id: str,
-) -> datetime:
-    """Capture the database-clock start of an external balance read."""
-    await lock_organization_billing_state(session, organization_id=organization_id)
-    return await database_now(session)
-
-
-async def apply_authoritative_balance_observation(
-    session: AsyncSession,
-    *,
-    organization_id: str,
-    balance_usd: Decimal,
-    read_started_at: datetime,
-) -> BalanceObservationResult:
-    """Replace the cache with a Metronome read, without losing local writes.
-
-    Funding increments fence the read: one that started before the last
-    increment is rejected, since it cannot know about the credit. Charges are
-    folded forward instead: every local charge Metronome had not ingested when
-    the read started, whether still pending delivery, dead-lettered, or
-    ingested only after the read began, is subtracted from the observed
-    balance. A charge ingested inside the read window is subtracted once more
-    than it should be; that error is fail-closed and the next observation
-    corrects it.
-    """
-    require_aware_datetime(read_started_at, field="read_started_at")
-    observed_at = normalized_datetime(read_started_at)
-    balance = Decimal(balance_usd)
-    if not balance.is_finite():
-        raise ValueError("balance_usd must be finite.")
-    state = await lock_organization_billing_state(
-        session, organization_id=organization_id
-    )
-    last_increment = (
-        normalized_datetime(state.last_local_increment_at)
-        if state.last_local_increment_at is not None
-        else None
-    )
-    last_observation = (
-        normalized_datetime(state.metronome_balance_observed_at)
-        if state.metronome_balance_observed_at is not None
-        else None
-    )
-    if (last_increment is not None and observed_at <= last_increment) or (
-        last_observation is not None and observed_at <= last_observation
-    ):
-        return BalanceObservationResult(state=state, accepted=False)
-    # Metronome's balance reflects only the charges it had ingested when the
-    # read started. Everything else already decremented the projection here.
-    not_yet_ingested = await session.scalar(
-        select(func.coalesce(func.sum(RoutingBillingEvent.customer_charge_usd), 0)).where(
-            RoutingBillingEvent.organization_id == organization_id,
-            RoutingBillingEvent.billing_policy_version.in_(
-                PROJECTION_UPDATING_POLICY_VERSIONS
-            ),
-            RoutingBillingEvent.ingested_at.is_(None)
-            | (RoutingBillingEvent.ingested_at > observed_at),
-        )
-    )
-    spendable = max(balance - Decimal(not_yet_ingested or 0), Decimal("0"))
-    now = await database_wall_clock_now(session)
-    state.projected_spendable_balance_usd = spendable
-    state.metronome_balance_observed_at = observed_at
-    state.updated_at = now
-    return BalanceObservationResult(state=state, accepted=True)
-
-
-async def claim_admission_repair(
-    session: AsyncSession,
-    *,
-    organization_id: str,
-) -> bool:
-    """Rate-limit request-triggered balance observations to once per minute."""
-    state = await lock_organization_billing_state(
-        session, organization_id=organization_id
-    )
-    now = await database_wall_clock_now(session)
-    previous = (
-        normalized_datetime(state.last_repair_attempt_at)
-        if state.last_repair_attempt_at is not None
-        else None
-    )
-    if previous is not None and previous > now - ADMISSION_REPAIR_INTERVAL:
-        return False
-    state.last_repair_attempt_at = now
     state.updated_at = now
     return True

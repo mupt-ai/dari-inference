@@ -280,7 +280,7 @@ async def test_service_persists_and_decrements_an_identical_retry_once(
         assert first.event.customer_charge_usd == Decimal("0.4600000000")
         state = await session.get(OrganizationBillingState, organization_id)
         assert state is not None
-        assert state.projected_spendable_balance_usd == Decimal("19.5400000000")
+        assert state.balance_usd == Decimal("19.5400000000")
 
         with pytest.raises(BillingRecordConflictError, match="router_fee_usd"):
             await service.finalize(
@@ -332,13 +332,11 @@ async def test_service_keeps_subscription_traffic_not_billable(
         )
 
         assert subscription.event is not None
-        assert subscription.event.delivery_status == "not_billable"
-        assert subscription.event.metronome_event_timestamp is None
         assert subscription.event.customer_charge_usd == Decimal("0.0000000000")
         assert subscription.projection_charge_applied is False
         state = await session.get(OrganizationBillingState, organization_id)
         assert state is not None
-        assert state.projected_spendable_balance_usd == Decimal("20.0000000000")
+        assert state.balance_usd == Decimal("20.0000000000")
 
 
 def test_auto_router_selections_are_rejected_from_finalization() -> None:

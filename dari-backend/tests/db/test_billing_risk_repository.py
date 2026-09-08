@@ -22,7 +22,6 @@ async def test_risk_block_stops_auto_reload_and_clearing_keeps_it_off(
         organization_id = await seed_organization(
             session,
             "risk_block",
-            admission_ready=True,
             billing_active=True,
         )
         state = await session.get(OrganizationBillingState, organization_id)

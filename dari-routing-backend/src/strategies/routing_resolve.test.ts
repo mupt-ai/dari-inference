@@ -99,9 +99,9 @@ test("measures billing denial messages in Unicode code points", async () => {
     Response.json(
       {
         detail: {
-          code: "billing_setup_pending",
+          code: "credits_exhausted",
           message,
-          action: "retry_later",
+          action: "add_credits",
         },
       },
       { status: 402 },
@@ -111,7 +111,7 @@ test("measures billing denial messages in Unicode code points", async () => {
     resolveRouter({ routerId: "rtr_1", apiKey: "dak_1" }),
   ).rejects.toMatchObject({
     status: 402,
-    code: "billing_setup_pending",
+    code: "credits_exhausted",
     message,
   });
 
@@ -119,9 +119,9 @@ test("measures billing denial messages in Unicode code points", async () => {
     Response.json(
       {
         detail: {
-          code: "billing_setup_pending",
+          code: "credits_exhausted",
           message: `${message}🫥`,
-          action: "retry_later",
+          action: "add_credits",
         },
       },
       { status: 402 },

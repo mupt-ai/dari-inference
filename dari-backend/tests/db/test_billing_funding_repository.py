@@ -103,8 +103,7 @@ async def test_release_increments_active_projection_once(
         organization_id = await seed_organization(
             session,
             "funding_release",
-            projected_balance=Decimal("2"),
-            admission_ready=True,
+            balance=Decimal("2"),
             billing_active=True,
         )
         state = await session.get(OrganizationBillingState, organization_id)
@@ -134,7 +133,7 @@ async def test_release_increments_active_projection_once(
         )
         assert first.changed is True
         assert duplicate.changed is False
-        assert state.projected_spendable_balance_usd == Decimal("12")
+        assert state.balance_usd == Decimal("12")
         assert state.last_successful_payment_at is not None
         assert state.next_known_expiry_at is not None
 
@@ -147,7 +146,7 @@ async def test_pre_activation_release_does_not_increment_projection(
         organization_id = await seed_organization(
             session,
             "funding_legacy",
-            projected_balance=Decimal("0"),
+            balance=Decimal("0"),
         )
         await insert_billing_funding_receipt_once(
             session,
@@ -168,7 +167,7 @@ async def test_pre_activation_release_does_not_increment_projection(
         state = await session.get(OrganizationBillingState, organization_id)
         assert result.changed is False
         assert state is not None
-        assert state.projected_spendable_balance_usd == 0
+        assert state.balance_usd == 0
 
 
 @pytest.mark.asyncio

@@ -5,7 +5,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from agent_host.db import (
-    OrganizationBillingState,
     RoutingRequestLease,
     acquire_routing_request_lease,
     reap_expired_routing_request_leases,
@@ -19,7 +18,6 @@ from agent_host.domain import (
 )
 
 from billing_repository_test_support import (
-    NOW,
     SessionFactory,
     seed_organization,
     sqlite_sessions as sqlite_sessions,
@@ -71,7 +69,7 @@ async def test_lease_limit_retry_release_and_reap(
 ) -> None:
     async with sqlite_sessions() as session:
         organization_id = await seed_organization(
-            session, "leases", admission_ready=True
+            session, "leases"
         )
         for index in range(DEFAULT_RESTRICTED_CONCURRENCY_LIMIT):
             result = await acquire_routing_request_lease(
@@ -123,7 +121,7 @@ async def test_drain_only_lease_does_not_consume_concurrency(
 ) -> None:
     async with sqlite_sessions() as session:
         organization_id = await seed_organization(
-            session, "drain-only", admission_ready=True
+            session, "drain-only"
         )
         for index in range(10):
             result = await acquire_routing_request_lease(
@@ -135,25 +133,3 @@ async def test_drain_only_lease_does_not_consume_concurrency(
             )
             assert result.outcome == "acquired"
             assert result.active_count == 0
-
-
-@pytest.mark.asyncio
-async def test_expired_funding_requires_fresh_balance_observation(
-    sqlite_sessions: SessionFactory,
-) -> None:
-    async with sqlite_sessions() as session:
-        organization_id = await seed_organization(
-            session, "expired-funding", admission_ready=True
-        )
-        state = await session.get(OrganizationBillingState, organization_id)
-        assert state is not None
-        state.next_known_expiry_at = NOW
-        state.metronome_balance_observed_at = NOW - timedelta(seconds=1)
-        blocked = await acquire_routing_request_lease(
-            session,
-            organization_id=organization_id,
-            request_id="expired",
-            lease_duration=timedelta(minutes=35),
-        )
-        assert blocked.outcome == "denied"
-        assert blocked.denial_reason == "credits_exhausted"

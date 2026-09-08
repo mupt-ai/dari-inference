@@ -38,7 +38,6 @@ async def test_postgres_terminal_finalization_reopens_one_concurrency_slot(
         session_factory,
         count=1,
         balance=Decimal("20"),
-        admission_ready=True,
     )
     organization_id = identities[0][0]
     request_ids = [f"slot-{index}-{uuid.uuid4().hex}" for index in range(4)]
@@ -95,7 +94,6 @@ async def test_postgres_identical_finalizations_apply_every_side_effect_once(
         session_factory,
         count=1,
         balance=Decimal("20"),
-        admission_ready=True,
     )
     organization_id = identities[0][0]
     request_id = f"identical-finalization-{uuid.uuid4().hex}"
@@ -146,7 +144,7 @@ async def test_postgres_identical_finalizations_apply_every_side_effect_once(
             assert event_count == 1
             assert lease_count == 0
             assert state is not None
-            assert state.projected_spendable_balance_usd == Decimal("18.8000000000")
+            assert state.balance_usd == Decimal("18.8000000000")
     finally:
         await cleanup(session_factory, identities)
 
@@ -161,7 +159,6 @@ async def test_postgres_divergent_finalization_race_keeps_one_winner(
         session_factory,
         count=1,
         balance=starting_balance,
-        admission_ready=True,
     )
     organization_id = identities[0][0]
     request_id = f"divergent-finalization-{uuid.uuid4().hex}"
@@ -220,7 +217,7 @@ async def test_postgres_divergent_finalization_race_keeps_one_winner(
             assert event is not None
             assert state is not None
             assert lease is None
-            assert state.projected_spendable_balance_usd == (
+            assert state.balance_usd == (
                 starting_balance - Decimal(event.customer_charge_usd)
             )
     finally:
@@ -228,7 +225,7 @@ async def test_postgres_divergent_finalization_race_keeps_one_winner(
 
 
 @pytest.mark.asyncio
-async def test_postgres_distinct_finalizations_serialize_to_exact_floor(
+async def test_postgres_distinct_finalizations_serialize_to_an_exact_overrun(
     postgres_sessions: SessionFactory,
 ) -> None:
     session_factory = postgres_sessions
@@ -286,7 +283,8 @@ async def test_postgres_distinct_finalizations_serialize_to_exact_floor(
                 .where(RoutingRequestLease.organization_id == organization_id)
             )
             assert state is not None
-            assert state.projected_spendable_balance_usd == Decimal("0E-10")
+            # Eight charges of 1.2 against 2.5: the overrun is carried, not floored.
+            assert state.balance_usd == Decimal("-7.1000000000")
             assert event_count == len(request_ids)
             assert lease_count == 0
     finally:
@@ -303,7 +301,6 @@ async def test_postgres_not_billable_finalization_releases_without_decrement(
         session_factory,
         count=1,
         balance=starting_balance,
-        admission_ready=True,
     )
     organization_id = identities[0][0]
     request_id = f"not-billable-{uuid.uuid4().hex}"
@@ -333,9 +330,8 @@ async def test_postgres_not_billable_finalization_releases_without_decrement(
             event = await session.get(RoutingBillingEvent, result.event.id)
             lease = await session.get(RoutingRequestLease, request_id)
             assert state is not None
-            assert state.projected_spendable_balance_usd == Decimal("7.0000000000")
+            assert state.balance_usd == Decimal("7.0000000000")
             assert event is not None
-            assert event.delivery_status == "not_billable"
             assert event.customer_charge_usd == Decimal("0E-10")
             assert lease is None
     finally:

@@ -25,8 +25,7 @@ async def test_drain_only_lease_still_obeys_admission_and_risk_blocks(
         exhausted_org = await seed_organization(
             session,
             "drain_only_exhausted",
-            projected_balance=Decimal("0"),
-            admission_ready=True,
+            balance=Decimal("0"),
         )
         exhausted = await acquire_routing_request_lease(
             session,
@@ -41,8 +40,7 @@ async def test_drain_only_lease_still_obeys_admission_and_risk_blocks(
         risk_org = await seed_organization(
             session,
             "drain_only_risk",
-            projected_balance=Decimal("20"),
-            admission_ready=True,
+            balance=Decimal("20"),
         )
         state = await session.get(OrganizationBillingState, risk_org)
         assert state is not None
