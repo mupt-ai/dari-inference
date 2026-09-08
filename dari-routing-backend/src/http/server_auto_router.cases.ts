@@ -176,7 +176,26 @@ test("auto-router select admits with a non-counting selection kind and returns i
   expect(testState.usageCalls).toHaveLength(1);
   expect(testState.usageCalls[0]?.body).toMatchObject({
     provider_request_id: `auto-router-${requestId}`,
+    billing_policy_version: "legacy",
+    admitted_at: "2026-08-31T00:00:00.123456+00:00",
   });
+  expect(testState.billingFinalizationPayloads).toHaveLength(0);
+});
+
+test("auto-router select stays free for savings_v1 organizations", async () => {
+  testState.grpoPolicyBackend = mockGrpoBackend((cands) => firstCandidateRun(cands));
+  mockDefaultRouterResolve({
+    billing_policy_version: "savings_v1",
+    admitted_at: "2026-08-31T00:00:00.123456+00:00",
+  });
+
+  const response = await postAutoRouterSelect(selectorRequestBody(TWO_CANDIDATES));
+
+  expect(response.status).toBe(200);
+  expect(JSON.parse(await response.text()).selected_model).toBe("openai/gpt-5.6-sol");
+  expect(response.headers.get("X-Request-Id")).toMatch(/^[0-9a-f-]{36}$/);
+  expect(testState.usageCalls).toHaveLength(0);
+  expect(testState.billingFinalizationPayloads).toHaveLength(0);
 });
 
 test("auto-router select rejects credit-exhausted orgs before the policy runs", async () => {

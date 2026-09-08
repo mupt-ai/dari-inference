@@ -24,6 +24,7 @@ export function buildOptions(
   sessionId?: string,
   selectedReasoningEffort?: ReasoningEffort,
   timeoutMs = 1800_000,
+  signal?: AbortSignal,
 ): Record<string, unknown> {
   const providerAuth = typeof auth === "string" ? { type: "bearer" as const, apiKey: auth } : auth;
   const authentication = isBedrockApi(model.api)
@@ -34,6 +35,7 @@ export function buildOptions(
     ...(isClaudeCodeOAuth(providerAuth, model) ? { headers: { "user-agent": CLAUDE_CODE_USER_AGENT } } : {}),
     maxRetries: 0,
     timeoutMs,
+    ...(signal === undefined ? {} : { signal }),
     metadata: {
       ...(request.metadata ?? {}),
       ...(request.user ? { user: request.user } : {}),

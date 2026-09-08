@@ -21,6 +21,8 @@ export type RoutedCompletionStreamArgs = {
   conversationId?: string;
   onFinal?: (outcome: ProviderStreamOutcome) => void;
   beforeClose?: (outcome: ProviderStreamOutcome) => Promise<void> | void;
+  clientSignal?: AbortSignal;
+  onAbort?: () => void;
 };
 
 export type RoutedProtocol = {

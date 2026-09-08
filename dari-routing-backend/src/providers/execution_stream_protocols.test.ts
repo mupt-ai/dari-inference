@@ -8,6 +8,7 @@ import type {
   InteractionRequest,
   ProviderIdentity,
 } from "../interaction/types";
+import { deferred } from "../test_support/deferred";
 import { anthropicMessagesResponse } from "../protocol/output/anthropic_messages";
 import { anthropicMessagesSseStream } from "../protocol/output/anthropic_messages_stream";
 import {
@@ -17,6 +18,10 @@ import {
 import { openAIResponsesResponse } from "../protocol/output/openai_responses";
 import { openAIResponsesSseStream } from "../protocol/output/openai_responses_stream";
 import type { ProviderStreamOutcome } from "../runtime/provider_stream_outcome";
+import {
+  createProviderAttemptAbort,
+  type ProviderAttemptAbort,
+} from "../runtime/customer_disconnect";
 import type { RoutedProtocol } from "../runtime/routed_protocol";
 import type {
   ReportableProviderOutcome,
@@ -48,6 +53,7 @@ const protocolCases: ProtocolCase[] = [
     responseBody: chatCompletionResponse,
     streamBody: chatCompletionsSseStream,
     terminalMarker: "data: [DONE]",
+    snapshotProtocol: "openai_chat",
   },
   {
     name: "OpenAI Responses",
@@ -69,6 +75,7 @@ const protocolCases: ProtocolCase[] = [
     responseBody: openAIResponsesResponse,
     streamBody: openAIResponsesSseStream,
     terminalMarker: "event: response.completed",
+    snapshotProtocol: "openai_responses",
   },
   {
     name: "Anthropic Messages",
@@ -89,6 +96,7 @@ const protocolCases: ProtocolCase[] = [
     responseBody: anthropicMessagesResponse,
     streamBody: anthropicMessagesSseStream,
     terminalMarker: "event: message_stop",
+    snapshotProtocol: "anthropic_messages",
   },
 ];
 
@@ -143,6 +151,7 @@ for (const protocolCase of protocolCases) {
       expect(reporter.providerAttempts).toBe(1);
       expect(reporter.providerOutcomes).toEqual(["completed"]);
       expect(reporter.prefixWaits).toBe(1);
+      expect(reporter.billingWaits).toBe(1);
       expect(fetchCalls).toHaveLength(1);
     } finally {
       fetchRelease.resolve();
@@ -151,7 +160,7 @@ for (const protocolCase of protocolCases) {
     }
   });
 
-  test(`${protocolCase.name} reports an early client cancel once as aborted and never bills it`, async () => {
+  test(`${protocolCase.name} aborts an early BYOK client cancel once and never bills it`, async () => {
     const providerRelease = deferred<void>();
     const providerWaiting = deferred<void>();
     const providerFinished = deferred<void>();
@@ -179,6 +188,7 @@ for (const protocolCase of protocolCases) {
           events,
           reporter: countingReporter(reporter),
           protocol: observedProtocol(protocolCase, callbacks),
+          providerKeySource: "user",
         }),
       );
       const reader = response.body?.getReader();
@@ -190,9 +200,21 @@ for (const protocolCase of protocolCases) {
 
       expect(callbacks.beforeClose).toEqual([]);
       expect(callbacks.onFinal).toEqual(["aborted"]);
-      expect(reporter.providerAttempts).toBe(0);
-      expect(reporter.providerOutcomes).toEqual(["aborted"]);
+      expect(reporter.providerAttempts).toBe(1);
+      expect(reporter.providerOutcomes).toEqual(["customer_canceled"]);
+      expect(reporter.reportedOutcomes[0]).toMatchObject({
+        status: "customer_canceled",
+        message: {
+          usage_estimated: true,
+          usage: { input: 800, cacheRead: 200, output: 0, estimated: true },
+        },
+        responseBody: {
+          type: "dari.stream_partial",
+          protocol: protocolCase.snapshotProtocol,
+        },
+      });
       expect(reporter.prefixWaits).toBe(0);
+      expect(reporter.billingWaits).toBe(1);
       expect(fetchCalls).toBe(0);
 
       providerRelease.resolve();
@@ -200,10 +222,193 @@ for (const protocolCase of protocolCases) {
       await Bun.sleep(0);
       expect(callbacks.beforeClose).toEqual([]);
       expect(callbacks.onFinal).toEqual(["aborted"]);
-      expect(reporter.providerOutcomes).toEqual(["aborted"]);
+      expect(reporter.providerOutcomes).toEqual(["customer_canceled"]);
       expect(fetchCalls).toBe(0);
     } finally {
       providerRelease.resolve();
+      await drainBackgroundTelemetry();
+      restoreFetch();
+    }
+  });
+
+  for (const providerKeySource of ["managed", "user", "subscription"] as const) {
+    test(`${protocolCase.name} synchronously aborts a pending ${providerKeySource} provider read`, async () => {
+      const providerWaiting = deferred<void>();
+      const providerFinished = deferred<void>();
+      const callbacks = callbackCounts();
+      const reporter = reporterCounts();
+      const customerAbort = createProviderAttemptAbort({});
+      const signal = customerAbort.signal;
+      const events = (async function* () {
+        try {
+          providerWaiting.resolve();
+          await rejectOnAbort(signal);
+        } finally {
+          providerFinished.resolve();
+        }
+      })();
+
+      const response = await executeStreaming(
+        streamingArgs({
+          protocolCase,
+          events,
+          reporter: countingReporter(reporter),
+          protocol: observedProtocol(protocolCase, callbacks),
+          providerKeySource,
+          customerAbort,
+        }),
+      );
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error("Expected a streaming response body.");
+
+      await providerWaiting.promise;
+      await reader.cancel();
+      expect(signal.aborted).toBe(true);
+      await providerFinished.promise;
+      await drainBackgroundTelemetry();
+
+      expect(callbacks.onFinal).toEqual(["aborted"]);
+      expect(reporter.providerAttempts).toBe(1);
+      expect(reporter.providerOutcomes).toEqual(["customer_canceled"]);
+      expect(reporter.billingWaits).toBe(1);
+    });
+  }
+
+  test(`${protocolCase.name} aborts an early managed cancel and bills the prompt estimate`, async () => {
+    const providerRelease = deferred<void>();
+    const providerWaiting = deferred<void>();
+    const providerFinished = deferred<void>();
+    const usagePayloads: Record<string, unknown>[] = [];
+    const restoreFetch = installManagedUsageFetch(async (_input, init) => {
+      usagePayloads.push(JSON.parse(String(init?.body)));
+      return Response.json({ event_id: "cost_1" });
+    });
+    const callbacks = callbackCounts();
+    const reporter = reporterCounts();
+    const customerAbort = createProviderAttemptAbort({});
+    const signal = customerAbort.signal;
+    const events = (async function* () {
+      try {
+        providerWaiting.resolve();
+        await Promise.race([providerRelease.promise, rejectOnAbort(signal)]);
+        yield completedEvent(protocolCase.source);
+      } finally {
+        providerFinished.resolve();
+      }
+    })();
+
+    try {
+      const response = await executeStreaming(
+        streamingArgs({
+          protocolCase,
+          events,
+          reporter: countingReporter(reporter),
+          protocol: observedProtocol(protocolCase, callbacks),
+          customerAbort,
+        }),
+      );
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error("Expected a streaming response body.");
+
+      await providerWaiting.promise;
+      await reader.cancel();
+      expect(signal.aborted).toBe(true);
+      await providerFinished.promise;
+      await drainBackgroundTelemetry();
+
+      expect(callbacks.beforeClose).toEqual([]);
+      expect(callbacks.onFinal).toEqual(["aborted"]);
+      expect(reporter.providerAttempts).toBe(1);
+      expect(reporter.providerOutcomes).toEqual(["customer_canceled"]);
+      expect(reporter.reportedOutcomes[0]).toMatchObject({
+        status: "customer_canceled",
+        message: {
+          usage_estimated: true,
+          usage: { input: 800, cacheRead: 200, output: 0, estimated: true },
+        },
+        partialOutput: null,
+      });
+      const reported = reporter.reportedOutcomes[0];
+      if (reported.status !== "customer_canceled") throw new Error("Expected a cancel outcome.");
+      const usage = reported.message?.usage as { cost: { total: number } };
+      expect(usage.cost.total).toBeCloseTo(ESTIMATED_PROMPT_COST, 12);
+      expect(reporter.prefixWaits).toBe(0);
+      expect(reporter.billingWaits).toBe(1);
+      expect(usagePayloads).toHaveLength(1);
+      expect(usagePayloads[0]).toMatchObject({
+        usage_estimated: true,
+        input_tokens: 800,
+        cached_input_tokens: 200,
+        output_tokens: 0,
+      });
+    } finally {
+      providerRelease.resolve();
+      await drainBackgroundTelemetry();
+      restoreFetch();
+    }
+  });
+
+  test(`${protocolCase.name} bills delivered text on a mid-stream cancel and keeps the partial for the prefix`, async () => {
+    const providerWaiting = deferred<void>();
+    const providerFinished = deferred<void>();
+    const usagePayloads: Record<string, unknown>[] = [];
+    const restoreFetch = installManagedUsageFetch(async (_input, init) => {
+      usagePayloads.push(JSON.parse(String(init?.body)));
+      return Response.json({ event_id: "cost_1" });
+    });
+    const callbacks = callbackCounts();
+    const reporter = reporterCounts();
+    const customerAbort = createProviderAttemptAbort({});
+    const signal = customerAbort.signal;
+    const deliveredText = "x".repeat(480);
+    const events = (async function* () {
+      try {
+        yield { type: "start", partial: { role: "assistant", content: [] } };
+        yield { type: "text_start", contentIndex: 0, partial: { content: [{ type: "text", text: "" }] } };
+        yield {
+          type: "text_delta",
+          contentIndex: 0,
+          delta: deliveredText,
+          partial: { content: [{ type: "text", text: deliveredText }] },
+        };
+        providerWaiting.resolve();
+        await rejectOnAbort(signal);
+      } finally {
+        providerFinished.resolve();
+      }
+    })();
+
+    try {
+      const response = await executeStreaming(
+        streamingArgs({
+          protocolCase,
+          events,
+          reporter: countingReporter(reporter),
+          protocol: observedProtocol(protocolCase, callbacks),
+          customerAbort,
+        }),
+      );
+      const reader = response.body?.getReader();
+      if (!reader) throw new Error("Expected a streaming response body.");
+
+      await providerWaiting.promise;
+      await reader.read();
+      await reader.cancel();
+      await providerFinished.promise;
+      await drainBackgroundTelemetry();
+
+      expect(callbacks.onFinal).toEqual(["aborted"]);
+      expect(reporter.providerOutcomes).toEqual(["customer_canceled"]);
+      expect(reporter.reportedOutcomes[0]).toMatchObject({
+        status: "customer_canceled",
+        message: { usage: { input: 800, cacheRead: 200, output: 100, estimated: true } },
+        partialOutput: {
+          stopReason: "aborted",
+          items: [{ type: "message", role: "assistant", content: [{ type: "text", text: deliveredText }] }],
+        },
+      });
+      expect(usagePayloads[0]).toMatchObject({ usage_estimated: true, output_tokens: 100 });
+    } finally {
       await drainBackgroundTelemetry();
       restoreFetch();
     }
@@ -256,6 +461,7 @@ for (const protocolCase of protocolCases) {
       expect(reporter.providerAttempts).toBe(1);
       expect(reporter.providerOutcomes).toEqual(["completed"]);
       expect(reporter.prefixWaits).toBe(1);
+      expect(reporter.billingWaits).toBe(2);
       expect(fetchCalls).toBe(1);
     } finally {
       fetchRelease.resolve();
@@ -297,6 +503,7 @@ for (const protocolCase of protocolCases) {
       expect(reporter.providerAttempts).toBe(1);
       expect(reporter.providerOutcomes).toEqual(["completed"]);
       expect(reporter.prefixWaits).toBe(1);
+      expect(reporter.billingWaits).toBe(1);
       expect(fetchCalls).toBe(1);
       expect(
         loggedErrors.filter(
@@ -320,6 +527,7 @@ type ProtocolCase = {
   responseBody: RoutedProtocol["responseBody"];
   streamBody: RoutedProtocol["streamBody"];
   terminalMarker: string;
+  snapshotProtocol: string;
 };
 
 type CallbackCounts = {
@@ -331,7 +539,9 @@ type ReporterCounts = {
   servingDecisions: number;
   providerAttempts: number;
   providerOutcomes: ReportableProviderOutcome["status"][];
+  reportedOutcomes: ReportableProviderOutcome[];
   prefixWaits: number;
+  billingWaits: number;
 };
 
 function callbackCounts(): CallbackCounts {
@@ -343,7 +553,9 @@ function reporterCounts(): ReporterCounts {
     servingDecisions: 0,
     providerAttempts: 0,
     providerOutcomes: [],
+    reportedOutcomes: [],
     prefixWaits: 0,
+    billingWaits: 0,
   };
 }
 
@@ -386,11 +598,26 @@ function countingReporter(counts: ReporterCounts): RoutedRuntimeReporter {
     async waitForPrefixEntryWrite() {
       counts.prefixWaits += 1;
     },
-    reportSelectorFailure() {},
-    reportFailure() {},
-    reportProviderOutcome(outcome) {
-      counts.providerOutcomes.push(outcome.status);
+    freezeProviderTerminal(outcome) {
+      return {
+        async persist() {
+          counts.billingWaits += 1;
+        },
+        report() {
+          counts.providerOutcomes.push(outcome.status);
+          counts.reportedOutcomes.push(outcome);
+        },
+      };
     },
+    freezeFailure() {
+      return {
+        async persist() {
+          counts.billingWaits += 1;
+        },
+        report() {},
+      };
+    },
+    reportSelectorFailure() {},
   };
 }
 
@@ -400,11 +627,13 @@ function streamingArgs(args: {
   reporter: RoutedRuntimeReporter;
   protocol: RoutedProtocol;
   reportBarrier?: Promise<unknown>;
+  providerKeySource?: "managed" | "user" | "subscription";
+  customerAbort?: ProviderAttemptAbort;
 }): Parameters<typeof executeStreaming>[0] {
   return {
     requestId: `req_${args.protocolCase.request.sourceProtocol}`,
     interaction: args.protocolCase.request,
-    choice: providerChoice(args.protocolCase),
+    choice: providerChoice(args.protocolCase, args.providerKeySource ?? "managed"),
     reporter: args.reporter,
     protocol: args.protocol,
     startedStream: {
@@ -413,6 +642,7 @@ function streamingArgs(args: {
         events: args.events,
         source: args.protocolCase.source,
       },
+      customerAbort: args.customerAbort ?? createProviderAttemptAbort({}),
     },
     attempt: 1,
     failedSetupLatencyMs: 0,
@@ -420,7 +650,16 @@ function streamingArgs(args: {
   };
 }
 
-function providerChoice(protocolCase: ProtocolCase): ProviderChoice {
+// Per-million-token prices and a prompt estimate that make cancel estimates
+// non-zero: 800 fresh + 200 cached prompt tokens cost $0.00082.
+const TEST_PRICING = { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 };
+const TEST_PROMPT_ESTIMATE = { promptTokens: 1000, warmTokens: 200 };
+const ESTIMATED_PROMPT_COST = 800 * 1e-6 + 200 * 0.1e-6;
+
+function providerChoice(
+  protocolCase: ProtocolCase,
+  providerKeySource: "managed" | "user" | "subscription",
+): ProviderChoice {
   const decision: RoutingDecision = {
     selectedModel: protocolCase.model,
     reasoningEffort: "off",
@@ -429,21 +668,28 @@ function providerChoice(protocolCase: ProtocolCase): ProviderChoice {
   return {
     decision,
     execution: {
+      provider: protocolCase.provider,
+      providerKeySource,
       model: protocolCase.model,
       apiKey: "test-key",
       auth: { type: "bearer", apiKey: "test-key" },
-      pricing: null,
+      pricing: TEST_PRICING,
       config: undefined,
       conversationId: "conv_1",
       sessionId: "conv_1",
       reasoningEffort: "off",
-      usageContext: {
-        organizationId: "org_1",
-        routerId: "rtr_1",
-        provider: protocolCase.provider,
-        model: protocolCase.model,
-        startedAt: new Date("2026-08-31T00:00:00Z"),
-      },
+      promptEstimate: TEST_PROMPT_ESTIMATE,
+      usageContext: providerKeySource === "managed"
+        ? {
+            organizationId: "org_1",
+            routerId: "rtr_1",
+            provider: protocolCase.provider,
+            model: protocolCase.model,
+            startedAt: new Date("2026-08-31T00:00:00Z"),
+            billingPolicyVersion: "legacy",
+            admittedAt: "2026-08-31T00:00:00Z",
+          }
+        : undefined,
       headers: {},
     },
     role: "primary",
@@ -493,7 +739,7 @@ function completedEvent(
 }
 
 function installManagedUsageFetch(
-  implementation: (input: RequestInfo | URL) => Promise<Response>,
+  implementation: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
 ): () => void {
   const previousUrl = process.env.DARI_BACKEND_INTERNAL_URL;
   const previousToken = process.env.DARI_ROUTING_INTERNAL_TOKEN;
@@ -518,15 +764,12 @@ function handledRejection(error: Error): Promise<unknown> {
   return barrier;
 }
 
-function deferred<T>(): {
-  promise: Promise<T>;
-  resolve: (value: T) => void;
-} {
-  let resolve = (_value: T): void => {};
-  const promise = new Promise<T>((promiseResolve) => {
-    resolve = promiseResolve;
+
+function rejectOnAbort(signal: AbortSignal): Promise<never> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((_, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
   });
-  return { promise, resolve };
 }
 
 function occurrences(value: string, target: string): number {

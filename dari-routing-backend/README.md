@@ -28,6 +28,12 @@ DARI_ROUTING_GRPO_POLICY_ENDPOINT=https://your-policy-service.example.com/v1
 DARI_ROUTING_GRPO_POLICY_TOKEN=...
 DARI_ROUTING_GRPO_POLICY_MODEL=router-grpo-fullctx150-nf4
 
+# Savings billing finalization queue (Cloud Run). Unset locally: routing then
+# posts each savings_v1 finalization straight to the control plane instead.
+GOOGLE_CLOUD_PROJECT=
+BILLING_TASKS_LOCATION=
+BILLING_FINALIZATION_TASK_QUEUE=
+
 # Optional observability. Blank/unset values keep each integration disabled.
 SENTRY_DSN=
 SENTRY_RELEASE=

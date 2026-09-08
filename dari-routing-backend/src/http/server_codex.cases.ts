@@ -1186,7 +1186,7 @@ test("codex responses streaming emits failed terminal event when provider stream
   expect(testState.ingestPayloads[0]).toMatchObject({ status: "provider_error", error_code: "provider_execution_failed" });
 });
 
-test("codex responses client disconnect reports aborted without billing", async () => {
+test("codex managed client disconnect aborts upstream and bills the delivered estimate", async () => {
   let release: () => void = () => {};
   testState.streamEvents = () =>
     (async function* () {
@@ -1194,18 +1194,34 @@ test("codex responses client disconnect reports aborted without billing", async 
       await new Promise<void>((resolve) => {
         release = resolve;
       });
+      yield {
+        type: "done",
+        message: {
+          responseId: "codex_managed_after_cancel",
+          stopReason: "stop",
+          usage: { input: 4, output: 2, cacheRead: 0, cacheWrite: 0, totalTokens: 6 },
+          content: [{ type: "text", text: "partial-complete" }],
+        },
+      };
     })();
 
   const response = await postResponses({ model: "dari/routing", stream: true, input: "hello" });
   const reader = response.body!.getReader();
   await reader.read();
   await reader.cancel();
-  release();
   await Bun.sleep(0);
 
+  // Finalized at the disconnect: the provider's later terminal is never read.
   expect(testState.ingestPayloads).toHaveLength(1);
   expect(testState.ingestPayloads[0]).toMatchObject({ status: "aborted", error_code: "client_disconnected" });
-  expect(testState.ingestPayloads[0].provider_call).toBeNull();
-  expect(testState.ingestPayloads[0].prefix_entry).toBeNull();
-  expect(testState.usageCalls).toHaveLength(0);
+  expect(testState.ingestPayloads[0].provider_call).toMatchObject({
+    usage: { output_tokens: 1 },
+  });
+  expect(JSON.parse(String(testState.ingestPayloads[0].client_response_json))).toMatchObject({
+    type: "dari.stream_partial",
+    protocol: "openai_responses",
+  });
+  expect(testState.usageCalls).toHaveLength(1);
+  expect(testState.usageCalls[0]).toMatchObject({ body: { usage_estimated: true, output_tokens: 1 } });
+  release();
 });

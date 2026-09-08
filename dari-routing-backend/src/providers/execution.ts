@@ -1,57 +1,49 @@
-import {
-  isRecord,
-  type ModelPricing,
-  type PricingLookup,
-  type ReasoningEffort,
-  type RoutingDecision,
-} from "@mupt-ai/dari-router/policy-engine";
+import type { RoutingDecision } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "../http/errors";
-import { executionProviderForModel } from "../models/execution_provider";
 import { piMessageToInteractionOutput } from "./pi_output";
-import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
+import type { InteractionRequest } from "../interaction/types";
 import { captureOperationalError } from "../observability/sentry";
+import {
+  CustomerDisconnectedError,
+  customerCanceledProviderMessage,
+} from "../runtime/customer_disconnect";
 import {
   isProviderFailureMessage,
   providerFailureFromCaught,
-  providerFailureFromEvent,
+  providerFailureFromTerminal,
+  providerFailureMessage,
 } from "../runtime/provider_stream_outcome";
-import type { RoutedRuntimeReporter } from "../runtime/runtime_reporter";
+import {
+  reportedExecution,
+  type ReportableProviderOutcome,
+  type RoutedRuntimeReporter,
+} from "../runtime/runtime_reporter";
 import type { RoutedProtocol } from "../runtime/routed_protocol";
-import { providerAuthForSelectedModel } from "../strategies/routing";
-import { scrubSecrets, scrubSecretValues } from "../telemetry/scrub";
 import { trackBackgroundTelemetry } from "../telemetry/background";
+import { reportRoutingUsage } from "../telemetry/usage";
 import {
-  reportRoutingUsage,
-  usageContextFor,
-  type RoutingUsageContext,
-} from "../telemetry/usage";
-import type {
-  ProviderAuth,
-  ResolvedRouter,
-  ResolvedRouterModelConfig,
-} from "../types";
+  prepareProviderExecution,
+  primeProviderStream,
+  scrubProviderMessage,
+  startProviderCompletion,
+  startProviderStream,
+  type CompletedProviderCall,
+  type ProviderExecution,
+  type StartedCompletion,
+  type StartedStream,
+} from "./provider_call";
 import {
-  completeInteractionModel,
-  streamInteractionModel,
-  type ProviderEventStream,
-} from "./pi";
+  runProviderAttemptPlan,
+  type ProviderAttemptFailure,
+  type ProviderAttemptPlanResult,
+  type ProviderAttemptResult,
+} from "./provider_attempt_runner";
+import {
+  estimatedCancelUsage,
+  NO_DELIVERED_OUTPUT,
+  observeDeliveredOutput,
+} from "./cancel_estimate";
 import { createStreamFinalizer } from "./stream_finalization";
-
-type ProviderCallConfig = {
-  model: string;
-  apiKey: string;
-  auth: ProviderAuth;
-  pricing: ModelPricing | null;
-  config: ResolvedRouterModelConfig | undefined;
-  conversationId: string;
-  sessionId: string;
-  reasoningEffort: ReasoningEffort;
-};
-
-export type ProviderExecution = ProviderCallConfig & {
-  usageContext: RoutingUsageContext | undefined;
-  headers: Record<string, string>;
-};
 
 export type ProviderChoice = {
   decision: RoutingDecision;
@@ -60,22 +52,6 @@ export type ProviderChoice = {
 };
 
 export type ResolveFallbackChoice = () => Promise<ProviderChoice | null>;
-
-type CompletedProviderCall = {
-  message: Record<string, unknown>;
-  source: ProviderIdentity;
-  providerLatencyMs: number;
-  providerStartedAt: Date;
-};
-
-export type StartedCompletion = {
-  promise: Promise<CompletedProviderCall>;
-};
-
-export type StartedStream = {
-  providerStream: ProviderEventStream;
-  providerStartedMs: number;
-};
 
 export type PreparedStreamExecution = {
   choice: ProviderChoice;
@@ -91,231 +67,9 @@ export type CompletedNonStreamingExecution = {
   reportBarrierError?: unknown;
 };
 
-export function prepareProviderExecution(args: {
-  decision: RoutingDecision;
-  credentials: ResolvedRouter;
-  billable: boolean;
-  routerId: string;
-  pricing: PricingLookup;
-  conversationId: string;
-  promptCacheKey?: string;
-}): ProviderExecution {
-  const model = args.decision.selectedModel;
-  // A missing key-source declaration is treated as a user-owned key, so an
-  // unknown control-plane value can never trigger managed-key billing.
-  const provider = executionProviderForModel(args.credentials, model);
-  const keySource = args.credentials.provider_key_sources?.[provider] ?? "user";
-  const auth = providerAuthForSelectedModel({
-    selectedModel: model,
-    credentials: args.credentials,
-  });
-  return {
-    model,
-    apiKey: auth.type === "bearer" ? auth.apiKey : "",
-    auth,
-    pricing: args.pricing(model),
-    config: openRouterConfig(
-      args.credentials.model_configs?.[model],
-      args.credentials.zdr === true,
-    ),
-    conversationId: args.conversationId,
-    sessionId: args.promptCacheKey?.trim() ? args.promptCacheKey : args.conversationId,
-    reasoningEffort: args.decision.reasoningEffort,
-    usageContext: usageContextFor({
-      billable: args.billable,
-      credentials: args.credentials,
-      routerId: args.routerId,
-      selectedModel: model,
-      keySource,
-    }),
-    headers: {
-      "X-Dari-Selected-Model": model,
-      "X-Dari-Thinking-Level": args.decision.reasoningEffort,
-      "X-Dari-Provider-Key-Source": keySource,
-      "X-Dari-Conversation-Id": args.conversationId,
-    },
-  };
-}
-
-function openRouterConfig(
-  config: ResolvedRouterModelConfig | undefined,
-  zdr: boolean,
-): ResolvedRouterModelConfig | undefined {
-  if (!config || config.provider !== "openrouter" || !zdr) return config;
-  return {
-    ...config,
-    openrouter_routing: { data_collection: "deny", zdr: true },
-  };
-}
-
-async function completeProvider(args: {
-  interaction: InteractionRequest;
-  execution: ProviderCallConfig;
-}): Promise<CompletedProviderCall> {
-  const providerStartedAt = new Date();
-  const completion = await completeInteractionModel({
-    model: args.execution.model,
-    request: args.interaction,
-    apiKey: args.execution.apiKey,
-    auth: args.execution.auth,
-    pricing: args.execution.pricing,
-    config: args.execution.config,
-    sessionId: args.execution.sessionId,
-    selectedReasoningEffort: args.execution.reasoningEffort,
-  });
-  return {
-    ...completion,
-    message: scrubProviderMessage(completion.message, args.execution.auth),
-    providerLatencyMs: Date.now() - providerStartedAt.getTime(),
-    providerStartedAt,
-  };
-}
-
-export function startProviderCompletion(args: {
-  interaction: InteractionRequest;
-  execution: ProviderExecution;
-}): StartedCompletion {
-  const promise = completeProvider(args);
-  promise.catch(() => undefined);
-  return { promise };
-}
-
-export async function startProviderStream(args: {
-  interaction: InteractionRequest;
-  execution: ProviderExecution;
-}): Promise<StartedStream> {
-  const providerStartedMs = Date.now();
-  const providerStream = await streamInteractionModel({
-    model: args.execution.model,
-    request: args.interaction,
-    apiKey: args.execution.apiKey,
-    auth: args.execution.auth,
-    pricing: args.execution.pricing,
-    config: args.execution.config,
-    sessionId: args.execution.sessionId,
-    selectedReasoningEffort: args.execution.reasoningEffort,
-  });
-  return {
-    providerStream: {
-      ...providerStream,
-      events: scrubProviderEvents(providerStream.events, args.execution.auth),
-    },
-    providerStartedMs,
-  };
-}
-
-type PrimedStream =
-  | { outcome: "continue"; events: AsyncIterable<Record<string, unknown>> }
-  | { outcome: "error"; error: unknown };
-
-async function primeProviderStream(
-  events: AsyncIterable<Record<string, unknown>>,
-): Promise<PrimedStream> {
-  const iterator = events[Symbol.asyncIterator]();
-  const prefix: Record<string, unknown>[] = [];
-  try {
-    let result = await iterator.next();
-    while (!result.done) {
-      const event = result.value;
-      const failure = initialStreamFailure(event);
-      if (failure) {
-        await closeAsyncIterator(iterator);
-        return { outcome: "error", error: new Error(providerErrorMessage(failure)) };
-      }
-      prefix.push(event);
-      // Pi and the Responses API emit lifecycle metadata before the provider
-      // accepts the prompt. Keep priming until actual model output so prompt
-      // rejections and connection failures remain inside the fallback boundary.
-      if (isMeaningfulStreamEvent(event)) {
-        return continueWithPrefix(prefix, iterator);
-      }
-      result = await iterator.next();
-    }
-  } catch (error) {
-    await closeAsyncIterator(iterator);
-    throw error;
-  }
-  await closeAsyncIterator(iterator);
-  return {
-    outcome: "error",
-    error: new Error("Provider stream ended without a terminal event."),
-  };
-}
-
-function initialStreamFailure(
-  event: Record<string, unknown>,
-): Record<string, unknown> | null {
-  if (event.type === "error") return providerFailureFromEvent(event);
-  if (
-    event.type === "done" &&
-    isRecord(event.message) &&
-    isProviderFailureMessage(event.message)
-  ) {
-    return event.message;
-  }
-  return null;
-}
-
-function isMeaningfulStreamEvent(event: Record<string, unknown>): boolean {
-  if (event.type === "done") return true;
-  if (event.type === "text_delta" || event.type === "thinking_delta") {
-    return typeof event.delta === "string" && event.delta.length > 0;
-  }
-  if (
-    event.type === "toolcall_start" ||
-    event.type === "toolcall_delta" ||
-    event.type === "toolcall_end" ||
-    event.type === "server_tool_call_start" ||
-    event.type === "server_tool_call_end" ||
-    event.type === "tool_search_result_start" ||
-    event.type === "tool_search_result_end"
-  ) {
-    return true;
-  }
-  if (event.type !== "provider_event" || !isRecord(event.event)) return false;
-  const type = event.event.type;
-  if (typeof type !== "string") return false;
-  if (type.startsWith("response.web_search_call.")) return true;
-  return type === "response.output_item.added" &&
-    isRecord(event.event.item) && event.event.item.type === "web_search_call";
-}
-
-function continueWithPrefix(
-  prefix: Record<string, unknown>[],
-  iterator: AsyncIterator<Record<string, unknown>>,
-): PrimedStream {
-  return {
-    outcome: "continue",
-    events: {
-      async *[Symbol.asyncIterator]() {
-        let exhausted = false;
-        try {
-          yield* prefix;
-          let result = await iterator.next();
-          while (!result.done) {
-            yield result.value;
-            result = await iterator.next();
-          }
-          exhausted = true;
-        } finally {
-          if (!exhausted) {
-            await closeAsyncIterator(iterator);
-          }
-        }
-      },
-    },
-  };
-}
-
-async function closeAsyncIterator(
-  iterator: AsyncIterator<Record<string, unknown>>,
-): Promise<void> {
-  try {
-    await iterator.return?.();
-  } catch {
-    // Cleanup must not replace the provider failure or client cancellation.
-  }
-}
+type CompletedNonStreamingAttempt = {
+  completion: CompletedProviderCall;
+};
 
 export async function executeNonStreaming(args: {
   requestId: string;
@@ -327,6 +81,7 @@ export async function executeNonStreaming(args: {
   protocol: RoutedProtocol;
   startedCompletion?: StartedCompletion;
   reportBarrier?: Promise<unknown>;
+  clientSignal?: AbortSignal;
 }): Promise<Response> {
   const result = await completeNonStreaming(args);
   if (result.reportBarrierError !== undefined) {
@@ -351,36 +106,85 @@ export async function completeNonStreaming(args: {
   protocol: RoutedProtocol;
   startedCompletion?: StartedCompletion;
   reportBarrier?: Promise<unknown>;
+  clientSignal?: AbortSignal;
 }): Promise<CompletedNonStreamingExecution> {
   const result = await completeWithRetries(args);
   args.reporter.attachServingDecision(result.choice.decision);
-  if (!result.completion) {
-    args.reporter.reportProviderOutcome({
-      status: "provider_error",
-      message: result.failure,
-      providerLatencyMs: result.providerLatencyMs,
+  if (result.kind === "customer_canceled") {
+    return reportCustomerCancellation({
+      requestId: args.requestId,
+      reporter: args.reporter,
+      choice: result.choice,
+      providerLatencyMs: result.latencyMs,
+      providerMessage: result.failure,
+      reportBarrier: args.reportBarrier,
     });
-    throw new HttpError(
-      502,
-      providerErrorMessage(result.failure),
-      "provider_execution_failed",
-    );
+  }
+  if (result.kind === "provider_failed") {
+    return throwProviderFailure({
+      requestId: args.requestId,
+      reporter: args.reporter,
+      reportBarrier: args.reportBarrier,
+      result,
+    });
   }
 
-  const { completion, choice } = result;
-  const output = piMessageToInteractionOutput(
+  const {
+    value: { completion },
+    choice,
+  } = result;
+  let output: ReturnType<typeof piMessageToInteractionOutput>;
+  let responseBody: Record<string, unknown>;
+  try {
+    output = piMessageToInteractionOutput(
+      completion.message,
+      completion.source,
+      args.interaction,
+    );
+    responseBody = args.protocol.responseBody({
+      id: args.requestId,
+      model: choice.execution.model,
+      output,
+      request: args.interaction,
+      routing: choice.decision,
+      conversationId: choice.execution.conversationId,
+    });
+  } catch (error) {
+    await reportTerminalProviderFailure({
+      requestId: args.requestId,
+      reporter: args.reporter,
+      choice,
+      attempt: result.attempt,
+      providerLatencyMs: result.latencyMs,
+      providerMessage: completion.message,
+      reportBarrier: args.reportBarrier,
+      error,
+    });
+    // reportTerminalProviderFailure always throws the original translation
+    // error after settling exact billing. Keep this explicit for TypeScript's
+    // definite-assignment analysis.
+    throw error;
+  }
+  recordProviderAttempt(
+    args.reporter,
+    choice,
+    result.attempt,
+    "completed",
+    "completed",
     completion.message,
-    completion.source,
-    args.interaction,
   );
-  const responseBody = args.protocol.responseBody({
-    id: args.requestId,
-    model: choice.execution.model,
+  const providerOutcome = {
+    status: "completed",
     output,
-    request: args.interaction,
-    routing: choice.decision,
-    conversationId: choice.execution.conversationId,
-  });
+    message: completion.message,
+    responseBody,
+    providerLatencyMs: result.latencyMs,
+    execution: reportedExecution(choice.execution),
+  } as const;
+  // Provider economics are terminal now. Register them before a speculative
+  // selector/report barrier so task durability can begin independently.
+  const terminal = args.reporter.freezeProviderTerminal(providerOutcome);
+  const billingFinalization = terminal.persist();
   // Settle the speculative selector before reporting, mirroring the stream
   // path: the report builds the prefix entry, whose next_model must carry
   // the selector's next-turn choice (and its trace), not the speculative
@@ -391,16 +195,14 @@ export async function completeNonStreaming(args: {
   } catch (error) {
     reportBarrierError = error;
   }
-  args.reporter.reportProviderOutcome({
-    status: "completed",
-    output,
-    responseBody,
-    providerLatencyMs: result.providerLatencyMs,
-  });
+  terminal.report();
   // Every turn — speculative or not — holds its response on the fast
   // prefix-state write, so an immediate continuation always resolves this
   // turn's entry. Bounded by PREFIX_STATE_WRITE_WAIT_MS.
-  await args.reporter.waitForPrefixEntryWrite();
+  await Promise.all([
+    args.reporter.waitForPrefixEntryWrite(),
+    billingFinalization,
+  ]);
   return {
     choice,
     output,
@@ -409,13 +211,10 @@ export async function completeNonStreaming(args: {
   };
 }
 
-type CompletionRetryResult = {
-  choice: ProviderChoice;
-  providerLatencyMs: number;
-} & (
-  | { completion: CompletedProviderCall; failure?: never }
-  | { completion: null; failure: Record<string, unknown> }
-);
+type CompletionRetryResult = ProviderAttemptPlanResult<
+  ProviderChoice,
+  CompletedNonStreamingAttempt
+>;
 
 async function completeWithRetries(args: {
   interaction: InteractionRequest;
@@ -424,106 +223,205 @@ async function completeWithRetries(args: {
   resolveFallback: ResolveFallbackChoice;
   reporter: RoutedRuntimeReporter;
   startedCompletion?: StartedCompletion;
+  clientSignal?: AbortSignal;
 }): Promise<CompletionRetryResult> {
-  const primaryResult = await completeChoiceWithRetries({
-    interaction: args.interaction,
-    choice: args.primary,
+  return runProviderAttemptPlan({
+    primary: args.primary,
     retries: args.primaryRetries,
-    reporter: args.reporter,
-    startedCompletion: args.startedCompletion,
+    resolveFallback: args.resolveFallback,
+    primaryInitial: args.startedCompletion,
+    isCustomerCanceled: () => customerAbortRequested(args.clientSignal),
+    canceledFailure: customerCanceledProviderMessage,
+    runAttempt: ({ choice, initial }) => runCompletionAttempt({
+      interaction: args.interaction,
+      choice,
+      reporter: args.reporter,
+      startedCompletion: initial,
+      clientSignal: args.clientSignal,
+    }),
+    recordFailedAttempt: ({ choice, attempt, result }) =>
+      recordSettledFailure(args.reporter, choice, attempt, result),
   });
-  if (primaryResult.completion) {
-    return primaryResult;
-  }
-
-  const fallback = await args.resolveFallback();
-  if (!fallback) {
-    return primaryResult;
-  }
-
-  const fallbackResult = await completeChoiceWithRetries({
-    interaction: args.interaction,
-    choice: fallback,
-    retries: args.primaryRetries,
-    reporter: args.reporter,
-  });
-  return {
-    ...fallbackResult,
-    providerLatencyMs:
-      primaryResult.providerLatencyMs + fallbackResult.providerLatencyMs,
-  };
 }
 
-async function completeChoiceWithRetries(args: {
+async function runCompletionAttempt(args: {
   interaction: InteractionRequest;
   choice: ProviderChoice;
-  retries: number;
   reporter: RoutedRuntimeReporter;
   startedCompletion?: StartedCompletion;
-}): Promise<CompletionRetryResult> {
-  let providerLatencyMs = 0;
-  let lastFailure = providerFailureFromCaught("Provider request failed.");
-  for (let attempt = 1; attempt <= args.retries + 1; attempt += 1) {
-    const startedAt = Date.now();
-    let completion: CompletedProviderCall | null = null;
-    try {
-      completion =
-        attempt === 1 && args.startedCompletion
-          ? await args.startedCompletion.promise
-          : await completeProvider({
-              interaction: args.interaction,
-              execution: args.choice.execution,
-            });
-      providerLatencyMs += completion.providerLatencyMs;
-      if (!providerFailed(completion.message)) {
-        if (
-          args.choice.execution.usageContext &&
-          hasUsage(completion.message)
-        ) {
-          await reportRoutingUsage(
-            {
-              ...args.choice.execution.usageContext,
-              startedAt: completion.providerStartedAt,
-            },
-            completion.message,
-          );
-        }
-        args.reporter.recordProviderAttempt({
-          model: args.choice.decision.selectedModel,
-          reasoning_effort: args.choice.decision.reasoningEffort,
-          role: args.choice.role,
-          attempt,
-          outcome: "completed",
-        });
-        return { choice: args.choice, completion, providerLatencyMs };
-      }
-      lastFailure = completion.message;
-    } catch (error) {
-      providerLatencyMs += Date.now() - startedAt;
-      lastFailure = scrubProviderMessage(
-        providerFailureFromCaught(error),
-        args.choice.execution.auth,
+  clientSignal?: AbortSignal;
+}): Promise<ProviderAttemptResult<CompletedNonStreamingAttempt>> {
+  const startedAt = Date.now();
+  const started = args.startedCompletion ?? startProviderCompletion({
+    interaction: args.interaction,
+    execution: args.choice.execution,
+    clientSignal: args.clientSignal,
+  });
+  try {
+    const completion = await started.promise;
+    if (started.customerAbort.aborted) {
+      return customerCanceledAttempt(
+        completion.providerLatencyMs,
+        args.choice.execution,
       );
     }
-
-    args.reporter.recordProviderAttempt({
-      model: args.choice.decision.selectedModel,
-      reasoning_effort: args.choice.decision.reasoningEffort,
-      role: args.choice.role,
-      attempt,
-      outcome: "error",
-    });
-    if (isPromptPolicyRejection(lastFailure)) break;
+    if (isProviderFailureMessage(completion.message)) {
+      return providerFailedAttempt(
+        completion.message,
+        completion.providerLatencyMs,
+      );
+    }
+    if (args.choice.execution.usageContext && hasUsage(completion.message)) {
+      await reportRoutingUsage(
+        {
+          ...args.choice.execution.usageContext,
+          startedAt: completion.providerStartedAt,
+        },
+        completion.message,
+      );
+    }
+    return {
+      kind: "succeeded",
+      value: { completion },
+      latencyMs: completion.providerLatencyMs,
+    };
+  } catch (error) {
+    const latencyMs = Date.now() - startedAt;
+    if (
+      started.customerAbort.aborted ||
+      error instanceof CustomerDisconnectedError
+    ) {
+      return customerCanceledAttempt(latencyMs, args.choice.execution);
+    }
+    return providerFailedAttempt(
+      scrubProviderMessage(
+        providerFailureFromCaught(error),
+        args.choice.execution.auth,
+      ),
+      latencyMs,
+    );
   }
-  return {
-    choice: args.choice,
-    completion: null,
-    failure: lastFailure,
-    providerLatencyMs,
+}
+
+async function settleTerminal(args: {
+  reporter: RoutedRuntimeReporter;
+  outcome: ReportableProviderOutcome;
+  requestId: string;
+  routerId?: string;
+  reportBarrier?: Promise<unknown>;
+}): Promise<void> {
+  const terminal = args.reporter.freezeProviderTerminal(args.outcome);
+  const billingFinalization = terminal.persist();
+  try {
+    await args.reportBarrier;
+  } catch (error) {
+    captureOperationalError(error, {
+      code: "routing_report_barrier_failed",
+      requestId: args.requestId,
+      routerId: args.routerId,
+    });
+  }
+  terminal.report();
+  await billingFinalization;
+}
+
+async function reportTerminalProviderFailure(args: {
+  requestId: string;
+  reporter: RoutedRuntimeReporter;
+  choice: ProviderChoice;
+  attempt: number;
+  providerLatencyMs: number;
+  providerMessage: Record<string, unknown>;
+  reportBarrier?: Promise<unknown>;
+  error: unknown;
+}): Promise<never> {
+  const failure = scrubProviderMessage(
+    providerFailureFromTerminal(args.error, args.providerMessage),
+    args.choice.execution.auth,
+  );
+  recordProviderAttempt(
+    args.reporter,
+    args.choice,
+    args.attempt,
+    "terminal_error",
+    "provider_failed",
+    failure,
+  );
+  await settleTerminal({
+    reporter: args.reporter,
+    outcome: {
+      status: "provider_error",
+      message: failure,
+      providerLatencyMs: args.providerLatencyMs,
+      execution: reportedExecution(args.choice.execution),
+    },
+    requestId: args.requestId,
+    routerId: args.choice.execution.usageContext?.routerId,
+    reportBarrier: args.reportBarrier,
+  });
+  throw args.error;
+}
+
+async function reportCustomerCancellation(args: {
+  requestId: string;
+  reporter: RoutedRuntimeReporter;
+  choice: ProviderChoice;
+  providerLatencyMs: number;
+  providerMessage: Record<string, unknown>;
+  reportBarrier?: Promise<unknown>;
+}): Promise<never> {
+  const usageContext = args.choice.execution.usageContext;
+  if (usageContext && hasUsage(args.providerMessage)) {
+    await reportRoutingUsage(usageContext, args.providerMessage);
+  }
+  await settleTerminal({
+    reporter: args.reporter,
+    outcome: {
+      status: "customer_canceled",
+      message: args.providerMessage,
+      responseBody: null,
+      providerLatencyMs: args.providerLatencyMs,
+      execution: reportedExecution(args.choice.execution),
+    },
+    requestId: args.requestId,
+    routerId: args.choice.execution.usageContext?.routerId,
+    reportBarrier: args.reportBarrier,
+  });
+  throw new CustomerDisconnectedError();
+}
+
+async function throwProviderFailure(args: {
+  requestId: string;
+  reporter: RoutedRuntimeReporter;
+  reportBarrier?: Promise<unknown>;
+  result: {
+    choice: ProviderChoice;
+    failure: Record<string, unknown>;
+    latencyMs: number;
   };
+}): Promise<never> {
+  const { result } = args;
+  await settleTerminal({
+    reporter: args.reporter,
+    outcome: {
+      status: "provider_error",
+      message: result.failure,
+      providerLatencyMs: result.latencyMs,
+      execution: reportedExecution(result.choice.execution),
+    },
+    requestId: args.requestId,
+    routerId: result.choice.execution.usageContext?.routerId,
+    reportBarrier: args.reportBarrier,
+  });
+  throw new HttpError(
+    502,
+    providerFailureMessage(result.failure),
+    "provider_execution_failed",
+  );
 }
 
 export async function prepareStreamingExecution(args: {
+  requestId: string;
   interaction: InteractionRequest;
   primary: ProviderChoice;
   primaryRetries: number;
@@ -531,122 +429,123 @@ export async function prepareStreamingExecution(args: {
   reporter: RoutedRuntimeReporter;
   startedStream?: StartedStream;
   initialError?: unknown;
+  reportBarrier?: Promise<unknown>;
+  clientSignal?: AbortSignal;
 }): Promise<PreparedStreamExecution> {
-  const primaryResult = await prepareChoiceStream({
-    interaction: args.interaction,
-    choice: args.primary,
+  const primaryInitial: InitialStreamAttempt | undefined =
+    args.initialError !== undefined
+      ? { kind: "error", error: args.initialError }
+      : args.startedStream === undefined
+        ? undefined
+        : { kind: "started", started: args.startedStream };
+  const result = await runProviderAttemptPlan({
+    primary: args.primary,
     retries: args.primaryRetries,
-    reporter: args.reporter,
-    startedStream: args.startedStream,
-    initialError: args.initialError,
+    resolveFallback: args.resolveFallback,
+    primaryInitial,
+    isCustomerCanceled: () => customerAbortRequested(args.clientSignal),
+    canceledFailure: customerCanceledProviderMessage,
+    runAttempt: ({ choice, initial }) => runStreamSetupAttempt({
+      interaction: args.interaction,
+      choice,
+      initial,
+      clientSignal: args.clientSignal,
+    }),
+    recordFailedAttempt: ({ choice, attempt, result }) =>
+      recordSettledFailure(args.reporter, choice, attempt, result),
   });
-  if (primaryResult.started) {
-    return primaryResult;
+  args.reporter.attachServingDecision(result.choice.decision);
+  if (result.kind === "customer_canceled") {
+    return reportCustomerCancellation({
+      requestId: args.requestId,
+      reporter: args.reporter,
+      choice: result.choice,
+      providerLatencyMs: result.latencyMs,
+      providerMessage: result.failure,
+      reportBarrier: args.reportBarrier,
+    });
   }
-
-  const fallback = await args.resolveFallback();
-  if (!fallback) {
-    args.reporter.attachServingDecision(args.primary.decision);
-    throw new HttpError(
-      502,
-      providerErrorMessage(primaryResult.failure),
-      "provider_execution_failed",
-    );
-  }
-
-  const fallbackResult = await prepareChoiceStream({
-    interaction: args.interaction,
-    choice: fallback,
-    retries: args.primaryRetries,
-    reporter: args.reporter,
-  });
-  const failedSetupLatencyMs =
-    primaryResult.failedSetupLatencyMs + fallbackResult.failedSetupLatencyMs;
-  if (fallbackResult.started) {
-    return { ...fallbackResult, failedSetupLatencyMs };
-  }
-
-  args.reporter.attachServingDecision(fallback.decision);
-  throw new HttpError(
-    502,
-    providerErrorMessage(fallbackResult.failure),
-    "provider_execution_failed",
-  );
-}
-
-type StreamSetupAttemptResult = {
-  choice: ProviderChoice;
-  failedSetupLatencyMs: number;
-} & (
-  | { started: StartedStream; attempt: number; failure?: never }
-  | { started: null; attempt?: never; failure: Record<string, unknown> }
-);
-
-async function prepareChoiceStream(args: {
-  interaction: InteractionRequest;
-  choice: ProviderChoice;
-  retries: number;
-  reporter: RoutedRuntimeReporter;
-  startedStream?: StartedStream;
-  initialError?: unknown;
-}): Promise<StreamSetupAttemptResult> {
-  let failedSetupLatencyMs = 0;
-  let lastFailure = providerFailureFromCaught("Provider request failed.");
-  for (let attempt = 1; attempt <= args.retries + 1; attempt += 1) {
-    const startedAt = Date.now();
-    try {
-      if (attempt === 1 && args.initialError !== undefined) {
-        throw args.initialError;
-      }
-      const started =
-        attempt === 1 && args.startedStream
-          ? args.startedStream
-          : await startProviderStream({
-              interaction: args.interaction,
-              execution: args.choice.execution,
-            });
-      // Prime every stream before committing: the prime peeks at the first
-      // provider event to catch connection errors inside the retry loop.
-      // Speculative streams are also primed here (not inside
-      // startProviderStream) so the selector is never delayed.
-      const primed = await primeProviderStream(started.providerStream.events);
-      if (primed.outcome === "error") {
-        throw primed.error;
-      }
-      return {
-        choice: args.choice,
-        started: {
-          providerStartedMs: started.providerStartedMs,
-          providerStream: {
-            events: primed.events,
-            source: started.providerStream.source,
-          },
-        },
-        attempt,
-        failedSetupLatencyMs,
-      };
-    } catch (error) {
-      lastFailure = scrubProviderMessage(
-        providerFailureFromCaught(error),
-        args.choice.execution.auth,
-      );
-      failedSetupLatencyMs += Date.now() - startedAt;
-      args.reporter.recordProviderAttempt({
-        model: args.choice.decision.selectedModel,
-        reasoning_effort: args.choice.decision.reasoningEffort,
-        role: args.choice.role,
-        attempt,
-        outcome: "error",
-      });
-      if (isPromptPolicyRejection(lastFailure)) break;
-    }
+  if (result.kind === "provider_failed") {
+    return throwProviderFailure({
+      requestId: args.requestId,
+      reporter: args.reporter,
+      reportBarrier: args.reportBarrier,
+      result,
+    });
   }
   return {
-    choice: args.choice,
-    started: null,
-    failure: lastFailure,
-    failedSetupLatencyMs,
+    choice: result.choice,
+    started: result.value,
+    attempt: result.attempt,
+    failedSetupLatencyMs: result.latencyMs,
   };
+}
+
+type InitialStreamAttempt =
+  | { kind: "started"; started: StartedStream }
+  | { kind: "error"; error: unknown };
+
+async function runStreamSetupAttempt(args: {
+  interaction: InteractionRequest;
+  choice: ProviderChoice;
+  initial: InitialStreamAttempt | undefined;
+  clientSignal?: AbortSignal;
+}): Promise<ProviderAttemptResult<StartedStream>> {
+  const startedAt = Date.now();
+  let started: StartedStream | undefined;
+  try {
+    if (args.initial?.kind === "error") throw args.initial.error;
+    started = args.initial?.kind === "started"
+      ? args.initial.started
+      : await startProviderStream({
+          interaction: args.interaction,
+          execution: args.choice.execution,
+          clientSignal: args.clientSignal,
+        });
+    // Prime before committing so connection failures and prompt rejections
+    // stay inside the one shared retry/fallback state machine.
+    const primed = await primeProviderStream(
+      started.providerStream.events,
+      started.customerAbort,
+    );
+    if (primed.outcome === "error") {
+      started.customerAbort.dispose();
+      return providerFailedAttempt(
+        scrubProviderMessage(primed.failure, args.choice.execution.auth),
+        Date.now() - startedAt,
+      );
+    }
+    return {
+      kind: "succeeded",
+      value: {
+        providerStartedMs: started.providerStartedMs,
+        providerStream: {
+          events: primed.events,
+          source: started.providerStream.source,
+        },
+        customerAbort: started.customerAbort,
+      },
+      latencyMs: 0,
+    };
+  } catch (error) {
+    const customerCanceled =
+      started?.customerAbort.aborted === true ||
+      error instanceof CustomerDisconnectedError;
+    started?.customerAbort.dispose();
+    if (customerCanceled) {
+      return customerCanceledAttempt(
+        Date.now() - startedAt,
+        args.choice.execution,
+      );
+    }
+    return providerFailedAttempt(
+      scrubProviderMessage(
+        providerFailureFromCaught(error),
+        args.choice.execution.auth,
+      ),
+      Date.now() - startedAt,
+    );
+  }
 }
 
 export async function executeStreaming(args: {
@@ -659,11 +558,13 @@ export async function executeStreaming(args: {
   attempt: number;
   failedSetupLatencyMs: number;
   reportBarrier?: Promise<unknown>;
+  clientSignal?: AbortSignal;
 }): Promise<Response> {
   const { execution } = args.choice;
   const started = args.startedStream;
   args.reporter.attachServingDecision(args.choice.decision);
-  const finalize = createStreamFinalizer({
+  const observed = observeDeliveredOutput(started.providerStream.events);
+  const finalizer = createStreamFinalizer({
     requestId: args.requestId,
     interaction: args.interaction,
     decision: args.choice.decision,
@@ -675,19 +576,25 @@ export async function executeStreaming(args: {
     role: args.choice.role,
     attempt: args.attempt,
     reportBarrier: args.reportBarrier,
+    delivered: observed.delivered,
+    source: started.providerStream.source,
+    startedAtMs: started.providerStartedMs,
   });
   return new Response(
     args.protocol.streamBody({
       id: args.requestId,
       model: execution.model,
       routing: args.choice.decision,
-      events: started.providerStream.events,
+      events: observed.events,
       source: started.providerStream.source,
       request: args.interaction,
       conversationId: execution.conversationId,
-      beforeClose: (outcome) => finalize(outcome, true),
+      clientSignal: args.clientSignal,
+      onAbort: () => started.customerAbort.abort(),
+      beforeClose: finalizer.beforeResponseClose,
       onFinal: (outcome) => {
-        trackBackgroundTelemetry(finalize(outcome, false));
+        started.customerAbort.dispose();
+        trackBackgroundTelemetry(finalizer.afterResponseDetached(outcome));
       },
     }),
     { headers: streamHeaders(execution) },
@@ -703,8 +610,78 @@ function streamHeaders(execution: ProviderExecution): Record<string, string> {
   };
 }
 
-function providerFailed(message: Record<string, unknown>): boolean {
-  return message.stopReason === "error" || message.stopReason === "aborted";
+function customerAbortRequested(
+  clientSignal: AbortSignal | undefined,
+): boolean {
+  // A disconnected client never starts new paid work that nobody can receive.
+  return clientSignal?.aborted === true;
+}
+
+function recordProviderAttempt(
+  reporter: RoutedRuntimeReporter,
+  choice: ProviderChoice,
+  attempt: number,
+  outcome: "completed" | "error" | "terminal_error" | "canceled",
+  billingOutcome: "completed" | "provider_failed" | "customer_canceled",
+  message: Record<string, unknown>,
+): void {
+  reporter.recordProviderAttempt({
+    model: choice.decision.selectedModel,
+    reasoning_effort: choice.decision.reasoningEffort,
+    role: choice.role,
+    attempt,
+    outcome,
+    execution: reportedExecution(choice.execution),
+    message,
+    billingOutcome,
+  });
+}
+
+function recordSettledFailure(
+  reporter: RoutedRuntimeReporter,
+  choice: ProviderChoice,
+  attempt: number,
+  result: ProviderAttemptFailure,
+): void {
+  recordProviderAttempt(
+    reporter,
+    choice,
+    attempt,
+    result.kind === "customer_canceled" ? "canceled" : "error",
+    result.kind,
+    result.message,
+  );
+}
+
+function providerFailedAttempt(
+  message: Record<string, unknown>,
+  latencyMs: number,
+): ProviderAttemptFailure {
+  return {
+    kind: "provider_failed",
+    message,
+    latencyMs,
+    retryable: !isPromptPolicyRejection(message),
+  };
+}
+
+// The provider call was in flight, so the prompt was paid for: estimate it.
+function customerCanceledAttempt(
+  latencyMs: number,
+  execution: ProviderExecution,
+): ProviderAttemptFailure {
+  return {
+    kind: "customer_canceled",
+    message: customerCanceledProviderMessage(
+      estimatedCancelUsage({
+        pricing: execution.pricing,
+        promptEstimate: execution.promptEstimate,
+        delivered: NO_DELIVERED_OUTPUT,
+      }),
+    ),
+    latencyMs,
+    retryable: false,
+  };
 }
 
 function hasUsage(message: Record<string, unknown>): boolean {
@@ -716,44 +693,6 @@ function hasUsage(message: Record<string, unknown>): boolean {
 }
 
 function isPromptPolicyRejection(message: Record<string, unknown>): boolean {
-  const text = providerErrorMessage(message).toLowerCase();
+  const text = providerFailureMessage(message).toLowerCase();
   return text.includes("invalid prompt") && text.includes("usage policy");
-}
-
-function providerErrorMessage(message: Record<string, unknown>): string {
-  return typeof message.errorMessage === "string" && message.errorMessage.trim()
-    ? scrubSecrets(message.errorMessage)
-    : "Provider request failed.";
-}
-
-function providerSecrets(auth: ProviderAuth): string[] {
-  if (auth.type === "bearer") return [auth.apiKey];
-  return [
-    auth.access_key_id,
-    auth.secret_access_key,
-    ...(auth.session_token ? [auth.session_token] : []),
-  ];
-}
-
-function scrubProviderMessage(
-  message: Record<string, unknown>,
-  auth: ProviderAuth,
-): Record<string, unknown> {
-  return scrubSecretValues(message, providerSecrets(auth)) as Record<
-    string,
-    unknown
-  >;
-}
-
-function scrubProviderEvents(
-  events: AsyncIterable<Record<string, unknown>>,
-  auth: ProviderAuth,
-): AsyncIterable<Record<string, unknown>> {
-  return {
-    async *[Symbol.asyncIterator]() {
-      for await (const event of events) {
-        yield scrubProviderMessage(event, auth);
-      }
-    },
-  };
 }

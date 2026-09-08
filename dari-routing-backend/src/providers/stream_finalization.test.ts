@@ -8,31 +8,43 @@ import {
   createExperimentRoutedRuntimeReporter,
   type ReportableProviderOutcome,
 } from "../runtime/runtime_reporter";
+import { NO_DELIVERED_OUTPUT } from "./cancel_estimate";
 import { createStreamFinalizer } from "./stream_finalization";
+
+const ABORTED = { status: "aborted", message: null, responseBody: {} } as const;
 
 function finalizerWith(args: {
   reportBarrier: Promise<unknown>;
   cancelBarrierCapMs: number;
 }) {
-  const outcomes: ReportableProviderOutcome["status"][] = [];
+  const reported: ReportableProviderOutcome["status"][] = [];
   let prefixWaits = 0;
   const reporter = {
     ...createExperimentRoutedRuntimeReporter(),
-    reportProviderOutcome(outcome: ReportableProviderOutcome) {
-      outcomes.push(outcome.status);
+    freezeProviderTerminal(outcome: ReportableProviderOutcome) {
+      return {
+        async persist() {},
+        report() {
+          reported.push(outcome.status);
+        },
+      };
     },
     async waitForPrefixEntryWrite() {
       prefixWaits += 1;
     },
   };
-  const finalize = createStreamFinalizer({
+  const finalizer = createStreamFinalizer({
     requestId: "req_test",
     interaction: {} as InteractionRequest,
     decision: {} as RoutingDecision,
     execution: {
+      provider: "openai",
       model: "test/model",
+      providerKeySource: "managed",
       conversationId: "conv_test",
       usageContext: undefined,
+      pricing: null,
+      promptEstimate: undefined,
     },
     reporter,
     protocol: {} as RoutedProtocol,
@@ -40,44 +52,47 @@ function finalizerWith(args: {
     role: "primary",
     attempt: 1,
     reportBarrier: args.reportBarrier,
+    delivered: () => NO_DELIVERED_OUTPUT,
+    source: { provider: "openai", api: "openai-responses", model: "test/model" },
+    startedAtMs: Date.now(),
     cancelBarrierCapMs: args.cancelBarrierCapMs,
   });
-  return { finalize, outcomes, prefixWaits: () => prefixWaits };
+  return { finalizer, reported, prefixWaits: () => prefixWaits };
 }
 
 describe("stream finalizer report barrier", () => {
-  test("a cancel stops waiting for the selector at the cap", async () => {
+  test("a detached cancel stops waiting for the selector at the cap", async () => {
     const neverSettles = new Promise<never>(() => {});
-    const { finalize, outcomes, prefixWaits } = finalizerWith({
+    const { finalizer, reported, prefixWaits } = finalizerWith({
       reportBarrier: neverSettles,
       cancelBarrierCapMs: 20,
     });
 
     const startedAt = performance.now();
-    await finalize({ status: "aborted", message: null }, false);
+    await finalizer.afterResponseDetached(ABORTED);
 
     expect(performance.now() - startedAt).toBeLessThan(1_000);
-    expect(outcomes).toEqual(["aborted"]);
+    expect(reported).toEqual(["customer_canceled"]);
     expect(prefixWaits()).toBe(0);
   });
 
-  test("the normal close keeps waiting for the selector", async () => {
+  test("the response-owned close keeps waiting for the selector", async () => {
     let releaseBarrier = () => {};
     const barrier = new Promise<void>((resolve) => {
       releaseBarrier = resolve;
     });
-    const { finalize, outcomes, prefixWaits } = finalizerWith({
+    const { finalizer, reported, prefixWaits } = finalizerWith({
       reportBarrier: barrier,
       cancelBarrierCapMs: 20,
     });
 
-    const finalization = finalize({ status: "aborted", message: null }, true);
+    const finalization = finalizer.beforeResponseClose(ABORTED);
     await Bun.sleep(60);
-    expect(outcomes).toEqual([]);
+    expect(reported).toEqual([]);
 
     releaseBarrier();
     await finalization;
-    expect(outcomes).toEqual(["aborted"]);
+    expect(reported).toEqual(["customer_canceled"]);
     expect(prefixWaits()).toBe(1);
   });
 });

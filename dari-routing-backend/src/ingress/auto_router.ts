@@ -15,6 +15,8 @@ import { resolveRouter } from "../strategies/routing";
 import type { SelectorBackends, SelectorRun } from "../strategies/routing";
 import { assertOrgCreditsForSelectionFee, reportRoutingUsage } from "../telemetry/usage";
 import { trackBackgroundTelemetry } from "../telemetry/background";
+import { admissionStampFrom } from "../telemetry/billing_finalization";
+import type { BillingAdmissionStamp } from "../types";
 import { parseJsonRequest } from "./json";
 
 const AUTO_ROUTER_MODEL = "dari/auto-router";
@@ -35,6 +37,7 @@ export async function handleAutoRouterSelect(
       admission: { requestId, kind: "auto_router_selection" },
     });
     organizationId = credentials.organization_id;
+    const admission = admissionStampFrom(credentials);
     assertOrgCreditsForSelectionFee(true, credentials);
 
     const payload = await parseJsonRequest<ChatCompletionRequest>(request);
@@ -60,7 +63,14 @@ export async function handleAutoRouterSelect(
       startedAt,
     });
 
-    trackBackgroundTelemetry(billAutoRouterCall(organizationId, startedAt, requestId));
+    // Auto Router selection is free under savings billing: admission took no
+    // lease and nothing is finalized. Legacy organizations keep the per-call
+    // selection fee through the legacy usage report.
+    if (admission.billingPolicyVersion === "legacy") {
+      trackBackgroundTelemetry(
+        billAutoRouterCall(organizationId, startedAt, requestId, admission),
+      );
+    }
 
     return responseWithRequestId(
       new Response(decisionToResponseText(run.decision, run.outputText), {
@@ -109,6 +119,7 @@ async function billAutoRouterCall(
   organizationId: string,
   startedAt: number,
   requestId: string,
+  admission: BillingAdmissionStamp,
 ): Promise<void> {
   await reportRoutingUsage(
     {
@@ -117,6 +128,8 @@ async function billAutoRouterCall(
       provider: AUTO_ROUTER_PROVIDER,
       model: AUTO_ROUTER_MODEL,
       startedAt: new Date(startedAt),
+      billingPolicyVersion: admission.billingPolicyVersion,
+      admittedAt: admission.admittedAt,
     },
     {
       responseId: `auto-router-${requestId}`,

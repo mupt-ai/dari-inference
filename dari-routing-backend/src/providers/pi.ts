@@ -64,6 +64,7 @@ export async function completeInteractionModel(args: {
   sessionId?: string;
   selectedReasoningEffort?: ReasoningEffort;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }): Promise<ProviderCompletion> {
   const pi = await piAi();
   const model = buildModel(pi, args.model, args.pricing, args.config);
@@ -78,6 +79,7 @@ export async function completeInteractionModel(args: {
     args.sessionId,
     args.selectedReasoningEffort,
     args.timeoutMs,
+    args.signal,
   );
   const usageContext = subscriptionUsageContext(args.model, model, source);
   if (options.emitProviderEvents === true) {
@@ -159,6 +161,7 @@ export async function streamInteractionModel(args: {
   config?: ResolvedRouterModelConfig;
   sessionId?: string;
   selectedReasoningEffort?: ReasoningEffort;
+  signal?: AbortSignal;
 }): Promise<ProviderEventStream> {
   const pi = await piAi();
   const model = buildModel(pi, args.model, args.pricing, args.config);
@@ -175,7 +178,9 @@ export async function streamInteractionModel(args: {
           model,
           pi,
           args.sessionId,
-          args.selectedReasoningEffort
+          args.selectedReasoningEffort,
+          undefined,
+          args.signal,
         )
       ),
       subscriptionUsageContext(args.model, model, source)

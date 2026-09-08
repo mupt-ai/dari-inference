@@ -15,6 +15,7 @@ export type ProviderStreamOutcome =
   | {
       status: "aborted";
       message: null;
+      responseBody: Record<string, unknown>;
     };
 
 export function isProviderFailureMessage(message: Record<string, unknown>): boolean {
@@ -41,6 +42,25 @@ export function providerFailureFromCaught(error: unknown): Record<string, unknow
     if (error[key] !== undefined) failure[key] = error[key];
   }
   return failure;
+}
+
+/**
+ * A terminal provider message remains the source of truth for exact usage even
+ * when translating that message into a client protocol response fails.
+ */
+export function providerFailureFromTerminal(
+  error: unknown,
+  terminalMessage: Record<string, unknown>,
+): Record<string, unknown> {
+  return {
+    ...providerFailureFromCaught(error),
+    ...(typeof terminalMessage.responseId === "string"
+      ? { responseId: terminalMessage.responseId }
+      : {}),
+    ...(isRecord(terminalMessage.usage)
+      ? { usage: terminalMessage.usage }
+      : {}),
+  };
 }
 
 function caughtErrorMessage(error: unknown): string {

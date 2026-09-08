@@ -7,12 +7,11 @@ import { chatReasoningDetailId } from "./chat_reasoning_detail";
 import type { InteractionOutput, InteractionRequest, ProviderContinuationState, ProviderIdentity } from "../../interaction/types";
 import {
   isProviderFailureMessage,
-  providerFailure,
-  providerFailureFromCaught,
   providerFailureFromEvent,
   providerFailureMessage,
   type ProviderStreamOutcome,
 } from "../../runtime/provider_stream_outcome";
+import { sseStream } from "./sse_stream";
 
 export function chatCompletionResponse(args: {
   id: string;
@@ -50,30 +49,27 @@ export function chatCompletionsSseStream(args: {
   // Optional terminal barrier. Streaming deltas are unaffected, but [DONE]
   // and EOF are held until this settles.
   beforeClose?: (outcome: ProviderStreamOutcome) => Promise<void> | void;
+  clientSignal?: AbortSignal;
+  onAbort?: () => void;
 }): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder();
   const completion = completionId(args.id);
   const created = Math.floor(Date.now() / 1000);
-  let finalized = false;
-  let cancelled = false;
-  let terminalOutcome: ProviderStreamOutcome | null = null;
-  const finalize = (outcome: ProviderStreamOutcome) => {
-    if (finalized) return;
-    finalized = true;
-    args.onFinal?.(outcome);
-  };
-
-  return new ReadableStream({
-    cancel() {
-      cancelled = true;
-      finalize(terminalOutcome ?? { status: "aborted", message: null });
-    },
-    async start(controller) {
+  return sseStream({
+    protocol: "openai_chat",
+    lifecycle: args,
+    start: ({ controller, snapshot, lifecycle, settle, observeTerminal }) => {
       const send = (value: unknown) => {
-        if (!cancelled) controller.enqueue(encoder.encode(`data: ${JSON.stringify(value)}\n\n`));
+        if (!lifecycle.canWrite) return;
+        snapshot.record({ data: value });
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify(value)}\n\n`));
       };
       const done = () => {
-        if (!cancelled) controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+        if (!lifecycle.canWrite) return;
+        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+      };
+      const sendProviderError = (message: Record<string, unknown>) => {
+        send(errorChunk({ completion, created, model: args.model, message: providerFailureMessage(message) }));
       };
 
       send(chunk({ completion, created, model: args.model, delta: {}, finishReason: null, routing: args.routing, conversationId: args.conversationId }));
@@ -101,129 +97,110 @@ export function chatCompletionsSseStream(args: {
         for (const key of toolCallStreamKeys(event)) target.add(key);
       };
 
-      try {
-        for await (const event of args.events) {
-          if (cancelled) break;
-          const type = event.type;
-          if (type === "text_delta" && typeof event.delta === "string" && event.delta) {
-            send(chunk({ completion, created, model: args.model, delta: { content: event.delta }, finishReason: null }));
-          } else if (type === "thinking_delta" && typeof event.delta === "string" && event.delta) {
-            reasoningDeltaSeen = true;
-            send(chunk({ completion, created, model: args.model, delta: { reasoning_content: event.delta }, finishReason: null }));
-          } else if (type === "toolcall_start") {
-            const index = streamIndexFor(event);
-            const delta = toolCallStartDelta(event, index, args.source);
-            if (typeof delta.id === "string" && delta.id) {
-              markKeys(event, toolCallIdsSeen);
-              emittedToolCallIds.add(delta.id);
-            }
-            if (toolCallNameFromEvent(event)) markKeys(event, toolCallNamesSeen);
-            send(chunk({ completion, created, model: args.model, delta: { tool_calls: [delta] }, finishReason: null }));
-          } else if (type === "toolcall_delta" && typeof event.delta === "string" && event.delta) {
-            const index = streamIndexFor(event);
-            markKeys(event, argumentDeltaSeen);
-            send(chunk({ completion, created, model: args.model, delta: { tool_calls: [toolCallArgumentsDelta(event, index)] }, finishReason: null }));
-          } else if (type === "toolcall_end" && isRecord(event.toolCall)) {
-            const index = streamIndexFor(event);
-            const keys = toolCallStreamKeys(event);
-            const delta = toolCallEndDelta(event, index, args.source, {
-              includeArguments: !keys.some((key) => argumentDeltaSeen.has(key)),
-              includeId: !keys.some((key) => toolCallIdsSeen.has(key)),
-              includeName: !keys.some((key) => toolCallNamesSeen.has(key)),
-            });
-            if (typeof delta.id === "string" && delta.id) emittedToolCallIds.add(delta.id);
-            if (toolCallDeltaHasPayload(delta)) {
+      return {
+        consume: async () => {
+          for await (const event of args.events) {
+            if (lifecycle.shouldStopConsuming) break;
+            const type = event.type;
+            if (type === "text_delta" && typeof event.delta === "string" && event.delta) {
+              send(chunk({ completion, created, model: args.model, delta: { content: event.delta }, finishReason: null }));
+            } else if (type === "thinking_delta" && typeof event.delta === "string" && event.delta) {
+              reasoningDeltaSeen = true;
+              send(chunk({ completion, created, model: args.model, delta: { reasoning_content: event.delta }, finishReason: null }));
+            } else if (type === "toolcall_start") {
+              const index = streamIndexFor(event);
+              const delta = toolCallStartDelta(event, index, args.source);
+              if (typeof delta.id === "string" && delta.id) {
+                markKeys(event, toolCallIdsSeen);
+                emittedToolCallIds.add(delta.id);
+              }
+              if (toolCallNameFromEvent(event)) markKeys(event, toolCallNamesSeen);
               send(chunk({ completion, created, model: args.model, delta: { tool_calls: [delta] }, finishReason: null }));
+            } else if (type === "toolcall_delta" && typeof event.delta === "string" && event.delta) {
+              const index = streamIndexFor(event);
+              markKeys(event, argumentDeltaSeen);
+              send(chunk({ completion, created, model: args.model, delta: { tool_calls: [toolCallArgumentsDelta(event, index)] }, finishReason: null }));
+            } else if (type === "toolcall_end" && isRecord(event.toolCall)) {
+              const index = streamIndexFor(event);
+              const keys = toolCallStreamKeys(event);
+              const delta = toolCallEndDelta(event, index, args.source, {
+                includeArguments: !keys.some((key) => argumentDeltaSeen.has(key)),
+                includeId: !keys.some((key) => toolCallIdsSeen.has(key)),
+                includeName: !keys.some((key) => toolCallNamesSeen.has(key)),
+              });
+              if (typeof delta.id === "string" && delta.id) emittedToolCallIds.add(delta.id);
+              if (toolCallDeltaHasPayload(delta)) {
+                send(chunk({ completion, created, model: args.model, delta: { tool_calls: [delta] }, finishReason: null }));
+              }
+            } else if (type === "done") {
+              if (!isRecord(event.message)) throw new Error("Provider stream ended without a terminal message.");
+              observeTerminal(event.message);
+              if (isProviderFailureMessage(event.message)) {
+                settle({ status: "provider_error", message: event.message });
+                sendProviderError(event.message);
+              } else {
+                const output = piMessageToInteractionOutput(event.message, args.source, args.request);
+                settle({ status: "completed", message: event.message, output });
+                const assistant = assistantMessagePayload(output);
+                if (!reasoningDeltaSeen && typeof assistant.reasoning_content === "string" && assistant.reasoning_content) {
+                  send(chunk({
+                    completion,
+                    created,
+                    model: args.model,
+                    delta: { reasoning_content: assistant.reasoning_content },
+                    finishReason: null,
+                  }));
+                }
+                if (Array.isArray(assistant.reasoning_details) && assistant.reasoning_details.length > 0) {
+                  send(chunk({
+                    completion,
+                    created,
+                    model: args.model,
+                    delta: { reasoning_details: assistant.reasoning_details },
+                    finishReason: null,
+                  }));
+                }
+                const terminalToolCalls = Array.isArray(assistant.tool_calls)
+                  ? assistant.tool_calls.flatMap((toolCall, index) => {
+                      if (!isRecord(toolCall) || typeof toolCall.id !== "string" || emittedToolCallIds.has(toolCall.id)) {
+                        return [];
+                      }
+                      return [{ index, ...toolCall }];
+                    })
+                  : [];
+                if (terminalToolCalls.length > 0) {
+                  send(chunk({
+                    completion,
+                    created,
+                    model: args.model,
+                    delta: { tool_calls: terminalToolCalls },
+                    finishReason: null,
+                  }));
+                }
+                send(chunk({
+                  completion,
+                  created,
+                  model: args.model,
+                  delta: {},
+                  finishReason: interactionFinishReason(output),
+                  usage: usagePayload(event.message),
+                }));
+              }
+              break;
+            } else if (type === "error") {
+              const message = providerFailureFromEvent(event);
+              settle({ status: "provider_error", message });
+              sendProviderError(message);
+              break;
             }
-          } else if (type === "done") {
-            if (!isRecord(event.message)) throw new Error("Provider stream ended without a terminal message.");
-            if (isProviderFailureMessage(event.message)) {
-              terminalOutcome = { status: "provider_error", message: event.message };
-              send(errorChunk({ completion, created, model: args.model, message: providerFailureMessage(event.message) }));
-            } else {
-              const output = piMessageToInteractionOutput(event.message, args.source, args.request);
-              terminalOutcome = { status: "completed", message: event.message, output };
-              const assistant = assistantMessagePayload(output);
-              if (!reasoningDeltaSeen && typeof assistant.reasoning_content === "string" && assistant.reasoning_content) {
-                send(chunk({
-                  completion,
-                  created,
-                  model: args.model,
-                  delta: { reasoning_content: assistant.reasoning_content },
-                  finishReason: null,
-                }));
-              }
-              if (Array.isArray(assistant.reasoning_details) && assistant.reasoning_details.length > 0) {
-                send(chunk({
-                  completion,
-                  created,
-                  model: args.model,
-                  delta: { reasoning_details: assistant.reasoning_details },
-                  finishReason: null,
-                }));
-              }
-              const terminalToolCalls = Array.isArray(assistant.tool_calls)
-                ? assistant.tool_calls.flatMap((toolCall, index) => {
-                    if (!isRecord(toolCall) || typeof toolCall.id !== "string" || emittedToolCallIds.has(toolCall.id)) {
-                      return [];
-                    }
-                    return [{ index, ...toolCall }];
-                  })
-                : [];
-              if (terminalToolCalls.length > 0) {
-                send(chunk({
-                  completion,
-                  created,
-                  model: args.model,
-                  delta: { tool_calls: terminalToolCalls },
-                  finishReason: null,
-                }));
-              }
-              send(chunk({
-                completion,
-                created,
-                model: args.model,
-                delta: {},
-                finishReason: interactionFinishReason(output),
-                usage: usagePayload(event.message),
-              }));
-            }
-            break;
-          } else if (type === "error") {
-            const message = providerFailureFromEvent(event);
-            terminalOutcome = { status: "provider_error", message };
-            send(errorChunk({ completion, created, model: args.model, message: providerFailureMessage(message) }));
-            break;
           }
-        }
-        if (!terminalOutcome && !cancelled) {
-          const message = providerFailure("Provider stream ended without a terminal event.");
-          terminalOutcome = { status: "provider_error", message };
-          send(errorChunk({ completion, created, model: args.model, message: providerFailureMessage(message) }));
-        }
-      } catch (error) {
-        if (!cancelled) {
-          const message = providerFailureFromCaught(error);
-          terminalOutcome = { status: "provider_error", message };
-          send(errorChunk({ completion, created, model: args.model, message: providerFailureMessage(message) }));
-        }
-      } finally {
-        const outcome = terminalOutcome ?? { status: "aborted", message: null };
-        if (!finalized) {
-          try {
-            await args.beforeClose?.(outcome);
-          } catch (error) {
-            console.error("stream finalization barrier failed", error);
-          }
-        }
-        // cancel() already finalized the response and the controller is no
-        // longer writable. This is common when a client times out while a
-        // speculative stream waits at its terminal persistence barrier.
-        if (finalized) return;
-        done();
-        controller.close();
-        finalize(outcome);
-      }
+        },
+        emitProviderError: sendProviderError,
+        close: () => {
+          done();
+          controller.close();
+        },
+      };
     },
   });
 }

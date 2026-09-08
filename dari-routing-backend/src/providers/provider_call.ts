@@ -1,0 +1,390 @@
+import {
+  isRecord,
+  type CandidateCostEstimate,
+  type ModelPricing,
+  type PricingLookup,
+  type Provider,
+  type ReasoningEffort,
+  type RoutingDecision,
+} from "@mupt-ai/dari-router/policy-engine";
+
+import { executionProviderForModel } from "../models/execution_provider";
+import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
+import {
+  CustomerDisconnectedError,
+  createProviderAttemptAbort,
+  type ProviderAttemptAbort,
+} from "../runtime/customer_disconnect";
+import {
+  isProviderFailureMessage,
+  providerFailureFromCaught,
+  providerFailureFromEvent,
+} from "../runtime/provider_stream_outcome";
+import { providerAuthForSelectedModel } from "../strategies/routing";
+import { scrubSecretValues } from "../telemetry/scrub";
+import {
+  usageContextFor,
+  type RoutingUsageContext,
+} from "../telemetry/usage";
+import type {
+  ProviderAuth,
+  ProviderKeySource,
+  ResolvedRouter,
+  ResolvedRouterModelConfig,
+} from "../types";
+import {
+  completeInteractionModel,
+  streamInteractionModel,
+  type ProviderEventStream,
+} from "./pi";
+import { promptTokenEstimateFor, type PromptTokenEstimate } from "./cancel_estimate";
+
+type ProviderCallConfig = {
+  model: string;
+  apiKey: string;
+  auth: ProviderAuth;
+  pricing: ModelPricing | null;
+  config: ResolvedRouterModelConfig | undefined;
+  conversationId: string;
+  sessionId: string;
+  reasoningEffort: ReasoningEffort;
+  promptEstimate: PromptTokenEstimate | undefined;
+};
+
+export type ProviderExecution = ProviderCallConfig & {
+  provider: Provider;
+  providerKeySource: ProviderKeySource;
+  usageContext: RoutingUsageContext | undefined;
+  headers: Record<string, string>;
+};
+
+export type CompletedProviderCall = {
+  message: Record<string, unknown>;
+  source: ProviderIdentity;
+  providerLatencyMs: number;
+  providerStartedAt: Date;
+};
+
+export type StartedCompletion = {
+  promise: Promise<CompletedProviderCall>;
+  customerAbort: ProviderAttemptAbort;
+};
+
+export type StartedStream = {
+  providerStream: ProviderEventStream;
+  providerStartedMs: number;
+  customerAbort: ProviderAttemptAbort;
+};
+
+export function prepareProviderExecution(args: {
+  decision: RoutingDecision;
+  credentials: ResolvedRouter;
+  billable: boolean;
+  routerId: string;
+  pricing: PricingLookup;
+  conversationId: string;
+  reportLegacyManagedUsage: boolean;
+  promptCacheKey?: string;
+  costEstimates?: readonly CandidateCostEstimate[];
+}): ProviderExecution {
+  const model = args.decision.selectedModel;
+  const provider = executionProviderForModel(args.credentials, model);
+  // Missing declarations are user-owned so unknown control-plane data cannot
+  // accidentally trigger managed-key billing.
+  const providerKeySource =
+    args.credentials.provider_key_sources?.[provider] ?? "user";
+  const auth = providerAuthForSelectedModel({
+    selectedModel: model,
+    credentials: args.credentials,
+  });
+  return {
+    model,
+    apiKey: auth.type === "bearer" ? auth.apiKey : "",
+    auth,
+    pricing: args.pricing(model),
+    config: openRouterConfig(
+      args.credentials.model_configs?.[model],
+      args.credentials.zdr === true,
+    ),
+    conversationId: args.conversationId,
+    sessionId: args.promptCacheKey?.trim()
+      ? args.promptCacheKey
+      : args.conversationId,
+    reasoningEffort: args.decision.reasoningEffort,
+    promptEstimate: promptTokenEstimateFor(
+      args.costEstimates,
+      model,
+      args.decision.reasoningEffort,
+    ),
+    provider,
+    providerKeySource,
+    usageContext: args.reportLegacyManagedUsage
+      ? usageContextFor({
+          billable: args.billable,
+          credentials: args.credentials,
+          routerId: args.routerId,
+          selectedModel: model,
+          keySource: providerKeySource,
+        })
+      : undefined,
+    headers: {
+      "X-Dari-Selected-Model": model,
+      "X-Dari-Thinking-Level": args.decision.reasoningEffort,
+      "X-Dari-Provider-Key-Source": providerKeySource,
+      "X-Dari-Conversation-Id": args.conversationId,
+    },
+  };
+}
+
+export function startProviderCompletion(args: {
+  interaction: InteractionRequest;
+  execution: ProviderExecution;
+  clientSignal?: AbortSignal;
+}): StartedCompletion {
+  const customerAbort = createProviderAttemptAbort({
+    clientSignal: args.clientSignal,
+  });
+  const promise = customerAbort.aborted
+    ? Promise.reject(new CustomerDisconnectedError())
+    : completeProvider({
+        interaction: args.interaction,
+        execution: args.execution,
+        signal: customerAbort.signal,
+      });
+  void promise.then(
+    () => customerAbort.dispose(),
+    () => customerAbort.dispose(),
+  );
+  promise.catch(() => undefined);
+  return { promise, customerAbort };
+}
+
+export async function startProviderStream(args: {
+  interaction: InteractionRequest;
+  execution: ProviderExecution;
+  clientSignal?: AbortSignal;
+}): Promise<StartedStream> {
+  const providerStartedMs = Date.now();
+  const customerAbort = createProviderAttemptAbort({
+    clientSignal: args.clientSignal,
+  });
+  if (customerAbort.aborted) {
+    customerAbort.dispose();
+    throw new CustomerDisconnectedError();
+  }
+  try {
+    const providerStream = await streamInteractionModel({
+      model: args.execution.model,
+      request: args.interaction,
+      apiKey: args.execution.apiKey,
+      auth: args.execution.auth,
+      pricing: args.execution.pricing,
+      config: args.execution.config,
+      sessionId: args.execution.sessionId,
+      selectedReasoningEffort: args.execution.reasoningEffort,
+      signal: customerAbort.signal,
+    });
+    return {
+      providerStream: {
+        ...providerStream,
+        events: scrubProviderEvents(providerStream.events, args.execution.auth),
+      },
+      providerStartedMs,
+      customerAbort,
+    };
+  } catch (error) {
+    const canceled = customerAbort.aborted;
+    customerAbort.dispose();
+    if (canceled) throw new CustomerDisconnectedError();
+    throw error;
+  }
+}
+
+type PrimedStream =
+  | { outcome: "continue"; events: AsyncIterable<Record<string, unknown>> }
+  | { outcome: "error"; failure: Record<string, unknown> };
+
+export async function primeProviderStream(
+  events: AsyncIterable<Record<string, unknown>>,
+  customerAbort: ProviderAttemptAbort,
+): Promise<PrimedStream> {
+  const iterator = events[Symbol.asyncIterator]();
+  const prefix: Record<string, unknown>[] = [];
+  try {
+    let result = await iterator.next();
+    while (!result.done) {
+      if (customerAbort.aborted) throw new CustomerDisconnectedError();
+      const event = result.value;
+      const failure = initialStreamFailure(event);
+      if (failure) {
+        await closeAsyncIterator(iterator);
+        return { outcome: "error", failure };
+      }
+      prefix.push(event);
+      if (isMeaningfulStreamEvent(event)) {
+        return continueWithPrefix(prefix, iterator);
+      }
+      result = await iterator.next();
+    }
+  } catch (error) {
+    if (customerAbort.aborted) {
+      void closeAsyncIterator(iterator);
+      throw new CustomerDisconnectedError();
+    }
+    await closeAsyncIterator(iterator);
+    throw error;
+  }
+  if (customerAbort.aborted) {
+    void closeAsyncIterator(iterator);
+    throw new CustomerDisconnectedError();
+  }
+  await closeAsyncIterator(iterator);
+  return {
+    outcome: "error",
+    failure: providerFailureFromCaught(
+      "Provider stream ended without a terminal event.",
+    ),
+  };
+}
+
+export function scrubProviderMessage(
+  message: Record<string, unknown>,
+  auth: ProviderAuth,
+): Record<string, unknown> {
+  const scrubbed = scrubSecretValues(message, providerSecrets(auth));
+  if (!isRecord(scrubbed)) {
+    throw new Error("Scrubbing a provider message changed its object shape.");
+  }
+  return scrubbed;
+}
+
+function openRouterConfig(
+  config: ResolvedRouterModelConfig | undefined,
+  zdr: boolean,
+): ResolvedRouterModelConfig | undefined {
+  if (!config || config.provider !== "openrouter" || !zdr) return config;
+  return {
+    ...config,
+    openrouter_routing: { data_collection: "deny", zdr: true },
+  };
+}
+
+async function completeProvider(args: {
+  interaction: InteractionRequest;
+  execution: ProviderCallConfig;
+  signal?: AbortSignal;
+}): Promise<CompletedProviderCall> {
+  const providerStartedAt = new Date();
+  const completion = await completeInteractionModel({
+    model: args.execution.model,
+    request: args.interaction,
+    apiKey: args.execution.apiKey,
+    auth: args.execution.auth,
+    pricing: args.execution.pricing,
+    config: args.execution.config,
+    sessionId: args.execution.sessionId,
+    selectedReasoningEffort: args.execution.reasoningEffort,
+    signal: args.signal,
+  });
+  return {
+    ...completion,
+    message: scrubProviderMessage(completion.message, args.execution.auth),
+    providerLatencyMs: Date.now() - providerStartedAt.getTime(),
+    providerStartedAt,
+  };
+}
+
+function initialStreamFailure(
+  event: Record<string, unknown>,
+): Record<string, unknown> | null {
+  if (event.type === "error") return providerFailureFromEvent(event);
+  if (
+    event.type === "done" &&
+    isRecord(event.message) &&
+    isProviderFailureMessage(event.message)
+  ) {
+    return event.message;
+  }
+  return null;
+}
+
+function isMeaningfulStreamEvent(event: Record<string, unknown>): boolean {
+  if (event.type === "done") return true;
+  if (event.type === "text_delta" || event.type === "thinking_delta") {
+    return typeof event.delta === "string" && event.delta.length > 0;
+  }
+  if (
+    event.type === "toolcall_start" ||
+    event.type === "toolcall_delta" ||
+    event.type === "toolcall_end" ||
+    event.type === "server_tool_call_start" ||
+    event.type === "server_tool_call_end" ||
+    event.type === "tool_search_result_start" ||
+    event.type === "tool_search_result_end"
+  ) {
+    return true;
+  }
+  if (event.type !== "provider_event" || !isRecord(event.event)) return false;
+  const type = event.event.type;
+  if (typeof type !== "string") return false;
+  if (type.startsWith("response.web_search_call.")) return true;
+  return type === "response.output_item.added" &&
+    isRecord(event.event.item) && event.event.item.type === "web_search_call";
+}
+
+function continueWithPrefix(
+  prefix: Record<string, unknown>[],
+  iterator: AsyncIterator<Record<string, unknown>>,
+): PrimedStream {
+  return {
+    outcome: "continue",
+    events: {
+      async *[Symbol.asyncIterator]() {
+        let exhausted = false;
+        try {
+          yield* prefix;
+          let result = await iterator.next();
+          while (!result.done) {
+            yield result.value;
+            result = await iterator.next();
+          }
+          exhausted = true;
+        } finally {
+          if (!exhausted) await closeAsyncIterator(iterator);
+        }
+      },
+    },
+  };
+}
+
+async function closeAsyncIterator(
+  iterator: AsyncIterator<Record<string, unknown>>,
+): Promise<void> {
+  try {
+    await iterator.return?.();
+  } catch {
+    // Cleanup must not replace the provider failure or client cancellation.
+  }
+}
+
+function providerSecrets(auth: ProviderAuth): string[] {
+  if (auth.type === "bearer") return [auth.apiKey];
+  return [
+    auth.access_key_id,
+    auth.secret_access_key,
+    ...(auth.session_token ? [auth.session_token] : []),
+  ];
+}
+
+function scrubProviderEvents(
+  events: AsyncIterable<Record<string, unknown>>,
+  auth: ProviderAuth,
+): AsyncIterable<Record<string, unknown>> {
+  return {
+    async *[Symbol.asyncIterator]() {
+      for await (const event of events) {
+        yield scrubProviderMessage(event, auth);
+      }
+    },
+  };
+}
