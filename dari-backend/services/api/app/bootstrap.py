@@ -146,12 +146,9 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             else None
         ),
         routing_billing_service=routing_billing,
-        # Balance repair after a denial arrives with Metronome provisioning;
-        # until then a denied request is simply denied.
         routing_billing_admission_service=RoutingBillingAdmissionService(
             session_factory=session_factory,
             billing=routing_billing,
-            metronome_provisioner=None,
         ),
         billing_task_oidc_verifier=task_oidc_verifier,
         eval_service=EvalService(),

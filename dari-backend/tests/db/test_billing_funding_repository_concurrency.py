@@ -10,9 +10,7 @@ from sqlalchemy import func, select
 
 from agent_host.db import (
     BillingFundingReceipt,
-    MetronomeWebhookReceipt,
     OrganizationBillingState,
-    claim_metronome_webhook_receipt,
     insert_billing_funding_receipt_once,
     lock_organization_billing_state,
     release_billing_funding_receipt,
@@ -32,7 +30,7 @@ from billing_repository_postgres_test_support import (
 
 
 @pytest.mark.asyncio
-async def test_postgres_funding_and_webhook_claims_apply_once(
+async def test_postgres_funding_claims_and_releases_apply_once(
     postgres_sessions: SessionFactory,
 ) -> None:
     session_factory = postgres_sessions
@@ -44,7 +42,6 @@ async def test_postgres_funding_and_webhook_claims_apply_once(
     )
     organization_id = identities[0][0]
     source_id = f"purchase-{uuid.uuid4().hex}"
-    notification_id = f"notification-{uuid.uuid4().hex}"
     released_at = datetime.now(tz=UTC)
     expires_at = released_at + timedelta(days=365)
     try:
@@ -92,37 +89,12 @@ async def test_postgres_funding_and_webhook_claims_apply_once(
         )
         assert sum(releases) == 1
 
-        async def claim_notification() -> bool:
-            async with session_factory() as session:
-                now = datetime.now(tz=UTC)
-                result = await claim_metronome_webhook_receipt(
-                    session,
-                    MetronomeWebhookReceipt(
-                        notification_id=notification_id,
-                        notification_type="commit.create",
-                        received_at=now,
-                        processed_at=now,
-                    ),
-                )
-                await session.commit()
-                return result.created
-
-        claims = await asyncio.wait_for(
-            asyncio.gather(*(claim_notification() for _ in range(12))),
-            timeout=TEST_TIMEOUT_SECONDS,
-        )
-        assert sum(claims) == 1
-
         async with session_factory() as session:
             state = await session.get(OrganizationBillingState, organization_id)
             assert state is not None
-            assert state.projected_spendable_balance_usd == Decimal("10")
+            assert state.balance_usd == Decimal("10")
     finally:
-        await cleanup(
-            session_factory,
-            identities,
-            notification_ids=(notification_id,),
-        )
+        await cleanup(session_factory, identities)
 
 
 @pytest.mark.asyncio
@@ -215,7 +187,7 @@ async def test_postgres_funding_insert_and_release_share_one_lock_order(
             state = await session.get(OrganizationBillingState, organization_id)
             assert receipt_count == 1
             assert state is not None
-            assert state.projected_spendable_balance_usd == Decimal("10")
+            assert state.balance_usd == Decimal("10")
     finally:
         await cleanup(session_factory, identities)
 
@@ -305,7 +277,7 @@ async def test_postgres_charge_and_funding_race_is_serialized_and_bounded(
             balances = tuple(
                 await session.scalars(
                     select(
-                        OrganizationBillingState.projected_spendable_balance_usd
+                        OrganizationBillingState.balance_usd
                     ).where(
                         OrganizationBillingState.organization_id.in_(
                             organization_id for organization_id, _ in identities
@@ -389,14 +361,14 @@ async def test_postgres_expired_funding_releases_without_increment_after_lock_wa
             assert task.done() is False
             await lock_holder.commit()
 
-            projection_incremented, status = await asyncio.wait_for(task, timeout=5)
-            assert projection_incremented is False
+            balance_credited, status = await asyncio.wait_for(task, timeout=5)
+            assert balance_credited is False
             assert status == "released"
 
         async with session_factory() as session:
             state = await session.get(OrganizationBillingState, organization_id)
             assert state is not None
-            assert state.projected_spendable_balance_usd == Decimal("0")
+            assert state.balance_usd == Decimal("0")
     finally:
         if "task" in locals():
             if not task.done():

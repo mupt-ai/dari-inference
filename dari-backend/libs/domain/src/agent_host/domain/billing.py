@@ -1,7 +1,6 @@
 """Canonical product policy for savings billing and request admission."""
 
 from dataclasses import dataclass
-from datetime import datetime
 from decimal import Decimal
 import re
 from typing import Literal
@@ -13,18 +12,6 @@ RoutingBillingTerminalOutcome = Literal[
     "customer_canceled",
     "provider_failed",
     "selection",
-]
-RoutingBillingDeliveryStatus = Literal[
-    "pending",
-    "ingested",
-    "dead_letter",
-    "not_billable",
-]
-OrganizationBillingSetupStatus = Literal[
-    "unprovisioned",
-    "provisioning",
-    "ready",
-    "provisioning_failed",
 ]
 AutoReloadOperationalStatus = Literal[
     "disabled",
@@ -75,7 +62,6 @@ MAX_BILLING_CONCURRENCY_LIMIT = 2_147_483_647
 
 RoutingBillingAdmissionDenialCode = Literal[
     "credits_exhausted",
-    "billing_setup_pending",
     "billing_blocked",
     "concurrency_limited",
 ]
@@ -90,7 +76,6 @@ ROUTING_BILLING_ADMISSION_ACTION_BY_CODE: dict[
     RoutingBillingAdmissionAction,
 ] = {
     "credits_exhausted": "add_credits",
-    "billing_setup_pending": "retry_later",
     "billing_blocked": "contact_support",
     "concurrency_limited": "retry_later",
 }
@@ -101,11 +86,7 @@ class RoutingBillingAdmissionFacts:
     """Organization facts needed for one pure billing-admission decision."""
 
     risk_block_reason: str | None
-    setup_status: OrganizationBillingSetupStatus
-    last_local_increment_at: datetime | None
-    balance_observed_at: datetime | None
-    next_known_expiry_at: datetime | None
-    projected_spendable_balance_usd: Decimal
+    balance_usd: Decimal
 
 
 BILLING_CREDIT_FUNDING_KIND_VALUES: tuple[BillingFundingKind, ...] = (
@@ -197,8 +178,8 @@ def _exact_cent_usd(amount: Decimal, *, field: str) -> Decimal:
     return amount
 
 
-def billing_policy_updates_projection(version: BillingPolicyVersion) -> bool:
-    """Return whether a canonical event affects active request admission."""
+def billing_policy_charges_balance(version: BillingPolicyVersion) -> bool:
+    """Return whether a canonical event under this policy charges the balance."""
     return version == BILLING_POLICY_VERSION_SAVINGS_V1
 
 
@@ -229,22 +210,10 @@ def effective_billing_concurrency_limit(
 
 def routing_billing_admission_denial(
     facts: RoutingBillingAdmissionFacts,
-    *,
-    now: datetime,
 ) -> RoutingBillingAdmissionDenialCode | None:
-    """Evaluate the four public admission outcomes from the local cache."""
+    """Evaluate the balance and risk outcomes; concurrency is decided by the lease."""
     if facts.risk_block_reason is not None:
         return "billing_blocked"
-    if facts.setup_status != "ready":
-        return "billing_setup_pending"
-    expired_balance_is_unobserved = (
-        facts.next_known_expiry_at is not None
-        and facts.next_known_expiry_at <= now
-        and (
-            facts.balance_observed_at is None
-            or facts.balance_observed_at <= facts.next_known_expiry_at
-        )
-    )
-    if expired_balance_is_unobserved or facts.projected_spendable_balance_usd <= 0:
+    if facts.balance_usd <= 0:
         return "credits_exhausted"
     return None

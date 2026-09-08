@@ -69,59 +69,9 @@ from billing_repository_test_support import (
             "ck_routing_billing_events_positive_savings_clamped",
         ),
         (
-            "active_zero_charge_still_deliverable",
-            {
-                "billable_provider_cost_usd": Decimal("0"),
-                "router_fee_usd": Decimal("0"),
-                "customer_charge_usd": Decimal("0"),
-            },
-            "ck_routing_billing_events_active_delivery_charge_coherent",
-        ),
-        (
-            "not_billable_has_charge",
-            {
-                "delivery_status": "not_billable",
-                "metronome_event_timestamp": None,
-            },
-            "ck_routing_billing_events_not_billable_zero_charge",
-        ),
-        (
             "finalized_before_admission",
             {"finalized_at": NOW - timedelta(seconds=1)},
             "ck_routing_billing_events_time_ordered",
-        ),
-        (
-            "deliverable_missing_event_time",
-            {"metronome_event_timestamp": None},
-            "ck_routing_billing_events_delivery_timestamp_coherent",
-        ),
-        (
-            "task_missing_enqueue_time",
-            {"delivery_task_name": "tasks/deliver"},
-            "ck_routing_billing_events_task_enqueue_coherent",
-        ),
-        (
-            "enqueue_time_missing_task",
-            {"task_enqueued_at": NOW},
-            "ck_routing_billing_events_task_enqueue_coherent",
-        ),
-        (
-            "attempt_missing_attempt_time",
-            {"delivery_attempt_count": 1},
-            "ck_routing_billing_events_attempt_time_coherent",
-        ),
-        (
-            "attempt_time_without_attempt",
-            {
-                "delivery_attempt_count": 0,
-                "last_delivery_attempt_at": NOW,
-            },
-            "ck_routing_billing_events_attempt_time_coherent",
-        ),
-        (
-            "pending_event_has_ingested_time",
-            {"ingested_at": NOW},
-            "ck_routing_billing_events_ingested_time_coherent",
         ),
     ],
 )
@@ -157,7 +107,6 @@ async def test_canonical_finalization_decrements_and_releases_exactly_once(
         organization_id = await seed_organization(
             session,
             "event_once",
-            admission_ready=True,
         )
         lease = await acquire_routing_request_lease(
             session,
@@ -174,13 +123,13 @@ async def test_canonical_finalization_decrements_and_releases_exactly_once(
         )
         finalized = await finalize_routing_billing_event(session, event)
         assert finalized.created is True
-        assert finalized.projection_charge_applied is True
+        assert finalized.balance_charged is True
         assert finalized.lease_released is True
         await session.commit()
 
         state = await session.get(OrganizationBillingState, organization_id)
         assert state is not None
-        assert state.projected_spendable_balance_usd == Decimal("18.8000000000")
+        assert state.balance_usd == Decimal("18.8000000000")
 
         repeated = await finalize_routing_billing_event(
             session,
@@ -191,13 +140,13 @@ async def test_canonical_finalization_decrements_and_releases_exactly_once(
             ),
         )
         assert repeated.created is False
-        assert repeated.projection_charge_applied is False
+        assert repeated.balance_charged is False
         assert repeated.lease_released is False
         assert repeated.event.id == "bill_event_once"
         await session.commit()
 
         await session.refresh(state)
-        assert state.projected_spendable_balance_usd == Decimal("18.8000000000")
+        assert state.balance_usd == Decimal("18.8000000000")
 
 
 @pytest.mark.asyncio

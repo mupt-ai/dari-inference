@@ -20,7 +20,6 @@ export type BillingPolicyVersion = "legacy" | "savings_v1";
 
 export const BILLING_ADMISSION_ACTION_BY_CODE = {
   credits_exhausted: "add_credits",
-  billing_setup_pending: "retry_later",
   billing_blocked: "contact_support",
   concurrency_limited: "retry_later",
 } as const;

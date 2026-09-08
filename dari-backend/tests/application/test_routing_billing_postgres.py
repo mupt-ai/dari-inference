@@ -90,6 +90,6 @@ async def test_postgres_application_finalization_is_exactly_once_under_contentio
             state = await session.get(OrganizationBillingState, organization_id)
             assert event_count == 1
             assert state is not None
-            assert state.projected_spendable_balance_usd == Decimal("19.5400000000")
+            assert state.balance_usd == Decimal("19.5400000000")
     finally:
         await cleanup(session_factory, identities)

@@ -18,24 +18,14 @@ from billing_repository_test_support import (
 )
 
 
-class _Provisioner:
-    def __init__(self) -> None:
-        self.organization_ids: list[str] = []
-
-    async def provision_organization(self, *, organization_id: str) -> None:
-        self.organization_ids.append(organization_id)
-
-
 def _service(
     sessions: SessionFactory,
     *,
     policy: str = "savings_v1",
-    provisioner=None,
 ) -> RoutingBillingAdmissionService:
     return RoutingBillingAdmissionService(
         session_factory=sessions,
         billing=RoutingBillingService(deployment_policy=policy),
-        metronome_provisioner=provisioner,
     )
 
 
@@ -47,7 +37,6 @@ async def test_active_inference_acquires_and_reuses_one_lease(
         organization_id = await seed_organization(
             session,
             "active-admission",
-            admission_ready=True,
             billing_active=True,
         )
     service = _service(sqlite_sessions)
@@ -79,8 +68,7 @@ async def test_auto_router_selection_is_stamped_without_a_lease_or_balance(
         organization_id = await seed_organization(
             session,
             "selection-admission",
-            admission_ready=True,
-            projected_balance=Decimal("0"),
+            balance=Decimal("0"),
             billing_active=True,
         )
 
@@ -101,10 +89,10 @@ async def test_global_kill_switch_and_unactivated_org_use_legacy_path(
 ) -> None:
     async with sqlite_sessions() as session:
         active_id = await seed_organization(
-            session, "active-kill-switch", admission_ready=True, billing_active=True
+            session, "active-kill-switch", billing_active=True
         )
         unactivated_id = await seed_organization(
-            session, "unactivated", admission_ready=True
+            session, "unactivated"
         )
 
     killed = await _service(sqlite_sessions, policy="legacy").admit(
@@ -125,19 +113,17 @@ async def test_global_kill_switch_and_unactivated_org_use_legacy_path(
 
 
 @pytest.mark.asyncio
-async def test_denial_claims_one_repair_and_returns_stable_contract(
+async def test_denial_returns_the_stable_contract(
     sqlite_sessions: SessionFactory,
 ) -> None:
     async with sqlite_sessions() as session:
         organization_id = await seed_organization(
             session,
             "denied-admission",
-            admission_ready=True,
-            projected_balance=Decimal("0"),
+            balance=Decimal("0"),
             billing_active=True,
         )
-    provisioner = _Provisioner()
-    service = _service(sqlite_sessions, provisioner=provisioner)
+    service = _service(sqlite_sessions)
 
     with pytest.raises(RoutingBillingAdmissionDeniedError) as first:
         await service.admit(
@@ -157,8 +143,5 @@ async def test_denial_claims_one_repair_and_returns_stable_contract(
         "message": "Organization credits are exhausted.",
         "action": "add_credits",
     }
-    assert first.value.repair_claimed is True
-    assert repeated.value.repair_claimed is False
-
-    await service.repair_best_effort(organization_id=organization_id)
-    assert provisioner.organization_ids == [organization_id]
+    assert repeated.value.detail == first.value.detail
+    assert first.value.organization_id == organization_id

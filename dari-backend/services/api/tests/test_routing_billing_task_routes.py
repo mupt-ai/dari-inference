@@ -140,7 +140,7 @@ def test_finalization_acknowledges_deterministic_rejections_and_frees_the_lease(
                 session.add(
                     OrganizationBillingState(
                         organization_id=payload["organization_id"],
-                        projected_spendable_balance_usd=Decimal("20"),
+                        balance_usd=Decimal("20"),
                         billing_policy_version="savings_v1",
                         activated_at=datetime.now(tz=UTC),
                     )

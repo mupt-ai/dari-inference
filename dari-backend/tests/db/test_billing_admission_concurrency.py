@@ -25,8 +25,6 @@ from billing_repository_postgres_test_support import (
     cleanup,
     postgres_sessions as postgres_sessions,
     seed_orgs,
-    wait_until_backend_is_lock_blocked,
-    wait_until_database_time,
 )
 
 
@@ -39,7 +37,6 @@ async def test_postgres_concurrent_admission_never_exceeds_limit(
         session_factory,
         count=1,
         balance=Decimal("20"),
-        admission_ready=True,
     )
     organization_id = identities[0][0]
     try:
@@ -77,7 +74,6 @@ async def test_postgres_drain_only_leases_do_not_consume_concurrency_slots(
         session_factory,
         count=1,
         balance=Decimal("20"),
-        admission_ready=True,
     )
     organization_id = identities[0][0]
     try:
@@ -149,7 +145,6 @@ async def test_postgres_paid_reload_ready_admits_exactly_one_thousand_requests(
         session_factory,
         count=1,
         balance=Decimal("1000"),
-        admission_ready=True,
     )
     organization_id = identities[0][0]
     try:
@@ -198,7 +193,6 @@ async def test_postgres_same_request_retry_consumes_one_slot(
         session_factory,
         count=1,
         balance=Decimal("20"),
-        admission_ready=True,
     )
     organization_id = identities[0][0]
     try:
@@ -238,7 +232,6 @@ async def test_postgres_cross_org_request_collision_has_one_winner(
         session_factory,
         count=2,
         balance=Decimal("20"),
-        admission_ready=True,
     )
     request_id = f"cross-org-{uuid.uuid4().hex}"
     try:
@@ -274,7 +267,6 @@ async def test_postgres_reaper_racing_expired_reacquisition_keeps_live_leases(
         session_factory,
         count=1,
         balance=Decimal("20"),
-        admission_ready=True,
     )
     organization_id = identities[0][0]
     request_ids = [f"reaper-race-{index}-{uuid.uuid4().hex}" for index in range(12)]
@@ -352,7 +344,6 @@ async def test_postgres_billing_state_lock_blocks_second_transaction(
         session_factory,
         count=1,
         balance=Decimal("20"),
-        admission_ready=True,
     )
     organization_id = identities[0][0]
     secondacquired = asyncio.Event()
@@ -379,65 +370,4 @@ async def test_postgres_billing_state_lock_blocks_second_transaction(
             await asyncio.wait_for(task, timeout=5)
             assert secondacquired.is_set() is True
     finally:
-        await cleanup(session_factory, identities)
-
-
-@pytest.mark.asyncio
-async def test_postgres_admission_uses_wall_time_after_blocked_expiry(
-    postgres_sessions: SessionFactory,
-) -> None:
-    session_factory = postgres_sessions
-    identities = await seed_orgs(
-        session_factory,
-        count=1,
-        balance=Decimal("20"),
-        admission_ready=True,
-    )
-    organization_id = identities[0][0]
-    backend_pid: asyncio.Future[int] = asyncio.get_running_loop().create_future()
-    try:
-        async with session_factory() as lock_holder:
-            state = await lock_organization_billing_state(
-                lock_holder,
-                organization_id=organization_id,
-            )
-
-            async def acquire_after_lock() -> RoutingLeaseAcquireResult:
-                async with session_factory() as contender:
-                    pid = await contender.scalar(select(func.pg_backend_pid()))
-                    assert isinstance(pid, int)
-                    backend_pid.set_result(pid)
-                    result = await acquire_routing_request_lease(
-                        contender,
-                        organization_id=organization_id,
-                        request_id=f"post-expiry-{uuid.uuid4().hex}",
-                        lease_duration=timedelta(minutes=31),
-                    )
-                    await contender.commit()
-                    return result
-
-            task = asyncio.create_task(acquire_after_lock())
-            pid = await asyncio.wait_for(backend_pid, timeout=5)
-            await wait_until_backend_is_lock_blocked(
-                session_factory,
-                backend_pid=pid,
-            )
-
-            wall_now = await lock_holder.scalar(select(func.clock_timestamp()))
-            assert isinstance(wall_now, datetime)
-            expiry = wall_now + timedelta(milliseconds=250)
-            state.next_known_expiry_at = expiry
-            await lock_holder.flush()
-            await wait_until_database_time(session_factory, expiry)
-            assert task.done() is False
-            await lock_holder.commit()
-
-            result = await asyncio.wait_for(task, timeout=5)
-            assert result.outcome == "denied"
-            assert result.denial_reason == "credits_exhausted"
-    finally:
-        if "task" in locals():
-            if not task.done():
-                task.cancel()
-            await asyncio.gather(task, return_exceptions=True)
         await cleanup(session_factory, identities)

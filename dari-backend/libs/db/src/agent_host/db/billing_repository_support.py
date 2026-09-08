@@ -28,7 +28,7 @@ class BillingNewFundingBlockedError(BillingRepositoryError):
 
 
 class OrganizationBillingStateNotFoundError(BillingRepositoryError):
-    """An operation attempted to lock a billing projection that does not exist."""
+    """An operation attempted to lock billing state that does not exist."""
 
 
 class BillingFundingReceiptNotFoundError(BillingRepositoryError):

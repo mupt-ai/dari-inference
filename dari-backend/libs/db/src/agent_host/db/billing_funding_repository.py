@@ -1,4 +1,4 @@
-"""Funding receipt claims and one-time projection release."""
+"""Funding receipt claims and one-time balance release."""
 
 from __future__ import annotations
 
@@ -123,7 +123,7 @@ async def release_billing_funding_receipt(
     metronome_instrument_id: str,
     released_at: datetime,
 ) -> FundingMutationResult:
-    """Release one provider-confirmed instrument and increment the cache once."""
+    """Release one confirmed funding instrument and credit the balance once."""
     instrument_id = metronome_instrument_id.strip()
     if not instrument_id:
         raise ValueError("metronome_instrument_id must be non-empty.")
@@ -165,10 +165,9 @@ async def release_billing_funding_receipt(
         state.billing_policy_version == "savings_v1" and expires_at > mutation_at
     )
     if incremented:
-        state.projected_spendable_balance_usd = Decimal(
-            state.projected_spendable_balance_usd
+        state.balance_usd = Decimal(
+            state.balance_usd
         ) + Decimal(receipt.requested_amount_usd)
-        state.last_local_increment_at = mutation_at
     if receipt.funding_kind in {"manual_purchase", "auto_reload"}:
         if state.stripe_customer_id is None:
             raise BillingFundingStateError(

@@ -19,6 +19,7 @@ from postgres_test_support import postgres_test_url
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PREDECESSOR_REVISION = "d97dddcde8de"
 SAVINGS_BILLING_REVISION = "218d81a319ba"
+PRUNE_REVISION = "d03b98c5674d"
 NEW_TABLES = {
     "billing_funding_receipts",
     "billing_purchase_operations",
@@ -27,6 +28,8 @@ NEW_TABLES = {
     "routing_billing_events",
     "routing_request_leases",
 }
+# The prune revision drops the Metronome webhook table again.
+HEAD_TABLES = NEW_TABLES - {"metronome_webhook_receipts"}
 ROUTING_REQUEST_BILLING_COLUMNS = {
     "admitted_at",
     "billing_policy_version",
@@ -142,14 +145,14 @@ def _installed_constraint_names(
 def _assert_head_schema(engine: Engine, predecessor_tables: set[str]) -> None:
     with engine.connect() as connection:
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-            SAVINGS_BILLING_REVISION
+            PRUNE_REVISION
         )
         database_inspector = inspect(connection)
         head_tables = set(database_inspector.get_table_names())
-        assert head_tables - predecessor_tables == NEW_TABLES
+        assert head_tables - predecessor_tables == HEAD_TABLES
         assert LEGACY_TABLES <= head_tables
 
-        for table_name in NEW_TABLES:
+        for table_name in HEAD_TABLES:
             installed_columns = {
                 column["name"] for column in database_inspector.get_columns(table_name)
             }
@@ -206,8 +209,32 @@ def test_savings_billing_migration_round_trips_and_matches_metadata(
             "upgrade",
             SAVINGS_BILLING_REVISION,
         )
+        ledger_inspector = inspect(engine)
+        assert set(ledger_inspector.get_table_names()) - predecessor_tables == (
+            NEW_TABLES
+        )
+        assert "setup_status" in {
+            column["name"]
+            for column in ledger_inspector.get_columns("organization_billing_state")
+        }
+
+        _run_alembic(billing_migration_database, "upgrade", PRUNE_REVISION)
         _assert_head_schema(engine, predecessor_tables)
         _run_alembic(billing_migration_database, "check")
+
+        _run_alembic(
+            billing_migration_database,
+            "downgrade",
+            SAVINGS_BILLING_REVISION,
+        )
+        restored_inspector = inspect(engine)
+        assert set(restored_inspector.get_table_names()) - predecessor_tables == (
+            NEW_TABLES
+        )
+        assert {"setup_status", "projected_spendable_balance_usd"} <= {
+            column["name"]
+            for column in restored_inspector.get_columns("organization_billing_state")
+        }
 
         _run_alembic(
             billing_migration_database,

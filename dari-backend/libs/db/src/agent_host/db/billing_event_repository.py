@@ -13,13 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent_host.domain import (
     BillingPolicyVersion,
     RoutingBillingTerminalOutcome,
-    billing_policy_updates_projection,
+    billing_policy_charges_balance,
 )
 
 from .billing_models import RoutingBillingEvent, RoutingRequestLease
 from .billing_repository_support import (
     BillingRecordConflictError,
-    BillingRepositoryError,
     IdempotentRecordResult,
     assert_fields_match,
     database_now,
@@ -37,7 +36,7 @@ from .models import RoutingRequest
 class BillingEventFinalizationResult:
     event: RoutingBillingEvent
     created: bool
-    projection_charge_applied: bool
+    balance_charged: bool
     lease_released: bool
 
 
@@ -82,52 +81,25 @@ async def finalize_routing_billing_event(
     require_transient(proposed)
     require_aware_datetime(proposed.admitted_at, field="admitted_at")
     require_aware_datetime(proposed.finalized_at, field="finalized_at")
-    if proposed.metronome_event_timestamp is not None:
-        require_aware_datetime(
-            proposed.metronome_event_timestamp,
-            field="metronome_event_timestamp",
-        )
-    if proposed.delivery_status not in {"pending", "not_billable"}:
-        raise BillingRepositoryError(
-            "A canonical event must start pending or not_billable."
-        )
-    if any(
-        value is not None
-        for value in (
-            proposed.delivery_task_name,
-            proposed.task_enqueued_at,
-            proposed.last_delivery_attempt_at,
-            proposed.ingested_at,
-            proposed.last_delivery_error,
-            proposed.stale_alerted_at,
-        )
-    ) or proposed.delivery_attempt_count not in {None, 0}:
-        raise BillingRepositoryError(
-            "A canonical event must start without delivery side effects."
-        )
-    if proposed.billed_period_shifted not in {None, False}:
-        raise BillingRepositoryError(
-            "A canonical event cannot start with a shifted billing period."
-        )
 
     state = await lock_organization_billing_state(
         session,
         organization_id=proposed.organization_id,
     )
     event_result = await _insert_routing_billing_event_once(session, proposed)
-    projection_charge_applied = False
+    balance_charged = False
     now = await database_wall_clock_now(session)
-    if event_result.created and billing_policy_updates_projection(
+    if event_result.created and billing_policy_charges_balance(
         cast(BillingPolicyVersion, proposed.billing_policy_version)
     ):
-        current_balance = Decimal(state.projected_spendable_balance_usd)
+        # No floor: the overrun of the last admitted request is carried as a
+        # negative balance and recovered by the next funding.
         charge = Decimal(event_result.record.customer_charge_usd)
-        state.projected_spendable_balance_usd = max(
-            current_balance - charge,
-            Decimal("0"),
+        state.balance_usd = (
+            Decimal(state.balance_usd) - charge
         )
-        projection_charge_applied = charge > 0
-        if projection_charge_applied:
+        balance_charged = charge > 0
+        if balance_charged:
             state.updated_at = now
 
     lease_result = await session.execute(
@@ -139,7 +111,7 @@ async def finalize_routing_billing_event(
     return BillingEventFinalizationResult(
         event=event_result.record,
         created=event_result.created,
-        projection_charge_applied=projection_charge_applied,
+        balance_charged=balance_charged,
         lease_released=bool(lease_result.rowcount),
     )
 

@@ -216,7 +216,7 @@ class RoutingBillingService:
             return BillingEventFinalizationResult(
                 event=None,
                 created=False,
-                projection_charge_applied=False,
+                balance_charged=False,
                 lease_released=False,
             )
         last_attempt = (
@@ -234,9 +234,6 @@ class RoutingBillingService:
             billing_provider_attempts=attempts_json,
             admitted_at=payload.admitted_at,
             finalized_at=payload.finalized_at,
-        )
-        delivery_status = (
-            "pending" if charge.customer_charge_usd > 0 else "not_billable"
         )
         event = RoutingBillingEvent(
             id=generate_prefixed_id("rbe"),
@@ -282,10 +279,6 @@ class RoutingBillingService:
             terminal_outcome=payload.terminal_outcome,
             admitted_at=payload.admitted_at,
             finalized_at=payload.finalized_at,
-            delivery_status=delivery_status,
-            metronome_event_timestamp=(
-                payload.finalized_at if delivery_status == "pending" else None
-            ),
         )
         result = await finalize_routing_billing_event(session, event)
         await session.commit()

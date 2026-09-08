@@ -92,7 +92,7 @@ async def acquire_routing_request_lease(
             expires_at=expires_at,
         )
 
-    denial = routing_billing_admission_denial(_admission_facts(state), now=now)
+    denial = routing_billing_admission_denial(_admission_facts(state))
     if denial is not None:
         return DeniedRoutingAdmission(outcome="denied", denial_reason=denial)
 
@@ -210,14 +210,7 @@ def _effective_concurrency_limit(state: OrganizationBillingState) -> int:
 
 
 def _admission_facts(state: OrganizationBillingState) -> RoutingBillingAdmissionFacts:
-    def normalized(value: datetime | None) -> datetime | None:
-        return normalized_datetime(value) if value is not None else None
-
     return RoutingBillingAdmissionFacts(
         risk_block_reason=state.risk_block_reason,
-        setup_status=state.setup_status,
-        last_local_increment_at=normalized(state.last_local_increment_at),
-        balance_observed_at=normalized(state.metronome_balance_observed_at),
-        next_known_expiry_at=normalized(state.next_known_expiry_at),
-        projected_spendable_balance_usd=state.projected_spendable_balance_usd,
+        balance_usd=state.balance_usd,
     )

@@ -62,8 +62,7 @@ async def seed_organization(
     suffix: str,
     *,
     with_billing_state: bool = True,
-    projected_balance: Decimal = Decimal("20"),
-    admission_ready: bool = False,
+    balance: Decimal = Decimal("20"),
     billing_active: bool = False,
 ) -> str:
     user_id = f"usr_{suffix}"
@@ -89,14 +88,7 @@ async def seed_organization(
     if with_billing_state:
         state = OrganizationBillingState(
             organization_id=organization_id,
-            projected_spendable_balance_usd=projected_balance,
-            setup_status="ready" if admission_ready else "unprovisioned",
-            metronome_customer_id=(
-                f"metro_customer_{suffix}" if admission_ready else None
-            ),
-            metronome_contract_id=(
-                f"metro_contract_{suffix}" if admission_ready else None
-            ),
+            balance_usd=balance,
         )
         if billing_active:
             state.billing_policy_version = "savings_v1"
@@ -169,8 +161,6 @@ def billing_event(
         terminal_outcome="completed",
         admitted_at=NOW,
         finalized_at=NOW + timedelta(seconds=5),
-        delivery_status="pending",
-        metronome_event_timestamp=NOW + timedelta(seconds=5),
     )
 
 
