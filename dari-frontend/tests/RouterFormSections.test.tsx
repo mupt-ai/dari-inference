@@ -16,6 +16,9 @@ mock.module("@/components/RouterEvalChecklist", () => ({
 mock.module("@/components/RouterModelChecklist", () => ({
   RouterModelChecklist: () => null,
 }));
+mock.module("@/components/RouterOutputTokenOverrides", () => ({
+  RouterOutputTokenOverridesField: () => null,
+}));
 mock.module("@/components/ui/button", () => ({
   Button: ({ children }: { children: ReactNode }) => <button>{children}</button>,
 }));
@@ -33,13 +36,14 @@ mock.module("@/lib/routerEvalPresets", () => routerEvalPresets);
 mock.module("@/lib/routerModelSuggestions", () => routerModelSuggestions);
 mock.module("@/routes/routerModels", () => routerModels);
 
-const { RouterRoutingSection, RouterWorkloadPresetPicker } = await import(
+const { RouterAdvancedSettings, RouterWorkloadPresetPicker } = await import(
   "../src/components/RouterFormSections"
 );
 
-function renderRoutingSection(models: string[]): string {
-  return renderToStaticMarkup(
-    <RouterRoutingSection
+test("advanced settings collapse runtime options and exclude personal subscriptions", () => {
+  const markup = renderToStaticMarkup(
+    <RouterAdvancedSettings
+      idPrefix="router-test"
       primaryRetries={1}
       onPrimaryRetriesChange={() => {}}
       modelFallbackEnabled={true}
@@ -48,36 +52,23 @@ function renderRoutingSection(models: string[]): string {
       onFallbackRequiresDifferentProviderChange={() => {}}
       speculativeRouting={true}
       onSpeculativeRoutingChange={() => {}}
-      personalOAuthEnabled={true}
-      onPersonalOAuthEnabledChange={() => {}}
-      personalOAuthFallbackEnabled={false}
-      onPersonalOAuthFallbackEnabledChange={() => {}}
       imageCapabilityFiltering={true}
       onImageCapabilityFilteringChange={() => {}}
-      models={models}
+      models={["anthropic/claude-opus-5"]}
       modelGroups={null}
-      strategy="slm"
-      onStrategyChange={() => {}}
       modelThinkingLevels={{}}
-      custom={routerCustomRules.defaultCustomFormState()}
-      onCustomChange={() => {}}
+      outputTokenOverrides={{}}
+      onOutputTokenOverridesChange={() => {}}
       disabled={false}
     />,
   );
-}
 
-test("shows personal subscription controls for Anthropic routers", () => {
-  const markup = renderRoutingSection(["anthropic/claude-opus-5"]);
-
-  expect(markup).toContain("Use Personal Subscriptions");
-  expect(markup).toContain("Use Router Credential As Fallback");
-});
-
-test("hides personal subscription controls without a supported model owner", () => {
-  const markup = renderRoutingSection(["zai-org/GLM-5.3-Flash"]);
-
+  expect(markup).toContain("<details");
+  expect(markup).toContain("Advanced Settings");
+  expect(markup).toContain("Primary Retries");
+  expect(markup).toContain("Speculative Routing");
+  expect(markup).toContain("Image Capability Filtering");
   expect(markup).not.toContain("Use Personal Subscriptions");
-  expect(markup).not.toContain("Use Router Credential As Fallback");
 });
 
 test("renders workloads as a compact control with an explicit custom state", () => {

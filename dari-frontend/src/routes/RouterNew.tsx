@@ -8,20 +8,15 @@ import {
 import { ArrowLeft, ArrowRight, ChevronDown, Plus } from "lucide-react";
 
 import {
-  RouterFallbackProviderField,
-  RouterImageCapabilityFilteringField,
-  RouterModelFallbackField,
+  RouterAdvancedSettings,
   RouterModelSuggestionPicker,
   RouterModelsKeysSection,
   RouterEvalsSection,
   RouterWorkloadPresetPicker,
   RouterPersonalOAuthField,
   RouterPersonalOAuthFallbackField,
-  RouterPrimaryRetriesField,
   RouterRoutingSection,
-  RouterSpeculativeRoutingField,
 } from "@/components/RouterFormSections";
-import { RouterOutputTokenOverridesField } from "@/components/RouterOutputTokenOverrides";
 import { TabButton } from "@/components/TabButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -482,61 +477,27 @@ export default function RouterNew() {
             ) : null}
           </div>
 
-          <details className="group max-w-3xl border border-border bg-card">
-            <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-medium hover:bg-accent [&::-webkit-details-marker]:hidden">
-              Advanced Settings
-              <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
-            </summary>
-            <div className="space-y-4 border-t border-border p-4">
-              <p className="text-xs text-muted-foreground">
-                These defaults work for most routers. Change them only when you
-                need different failure handling or model-specific limits.
-              </p>
-              <RouterPrimaryRetriesField
-                value={primaryRetries}
-                onValueChange={setPrimaryRetries}
-                disabled={formDisabled}
-                id="router-create-primary-retries"
-              />
-              <RouterModelFallbackField
-                checked={modelFallbackEnabled}
-                onCheckedChange={setModelFallbackEnabled}
-                disabled={formDisabled}
-                id="router-create-model-fallback"
-              />
-              {modelFallbackEnabled ? (
-                <RouterFallbackProviderField
-                  requiresDifferentProvider={fallbackRequiresDifferentProvider}
-                  onRequiresDifferentProviderChange={
-                    setFallbackRequiresDifferentProvider
-                  }
-                  disabled={formDisabled}
-                  id="router-create-fallback-provider"
-                />
-              ) : null}
-              <RouterSpeculativeRoutingField
-                checked={speculativeRouting}
-                onCheckedChange={setSpeculativeRouting}
-                disabled={formDisabled}
-                id="router-create-speculative-routing"
-              />
-              <RouterImageCapabilityFilteringField
-                checked={imageCapabilityFiltering}
-                onCheckedChange={setImageCapabilityFiltering}
-                disabled={formDisabled}
-                id="router-create-image-capability-filtering"
-              />
-              <Separator />
-              <RouterOutputTokenOverridesField
-                models={models}
-                modelGroups={modelGroups}
-                modelThinkingLevels={modelThinkingLevels}
-                value={outputTokenOverrides}
-                onChange={setOutputTokenOverrides}
-                disabled={formDisabled}
-              />
-            </div>
-          </details>
+          <RouterAdvancedSettings
+            idPrefix="router-create"
+            primaryRetries={primaryRetries}
+            onPrimaryRetriesChange={setPrimaryRetries}
+            modelFallbackEnabled={modelFallbackEnabled}
+            onModelFallbackEnabledChange={setModelFallbackEnabled}
+            fallbackRequiresDifferentProvider={fallbackRequiresDifferentProvider}
+            onFallbackRequiresDifferentProviderChange={
+              setFallbackRequiresDifferentProvider
+            }
+            speculativeRouting={speculativeRouting}
+            onSpeculativeRoutingChange={setSpeculativeRouting}
+            imageCapabilityFiltering={imageCapabilityFiltering}
+            onImageCapabilityFilteringChange={setImageCapabilityFiltering}
+            models={models}
+            modelGroups={modelGroups}
+            modelThinkingLevels={modelThinkingLevels}
+            outputTokenOverrides={outputTokenOverrides}
+            onOutputTokenOverridesChange={setOutputTokenOverrides}
+            disabled={formDisabled}
+          />
 
           {error && (
             <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
@@ -648,30 +609,6 @@ export default function RouterNew() {
       {step === "routing" ? (
         <div>
           <RouterRoutingSection
-            primaryRetries={primaryRetries}
-            onPrimaryRetriesChange={setPrimaryRetries}
-            primaryRetriesId="router-create-primary-retries"
-            modelFallbackEnabled={modelFallbackEnabled}
-            onModelFallbackEnabledChange={setModelFallbackEnabled}
-            modelFallbackId="router-create-model-fallback"
-            fallbackRequiresDifferentProvider={
-              fallbackRequiresDifferentProvider
-            }
-            onFallbackRequiresDifferentProviderChange={
-              setFallbackRequiresDifferentProvider
-            }
-            fallbackProviderId="router-create-fallback-provider"
-            speculativeRouting={speculativeRouting}
-            onSpeculativeRoutingChange={setSpeculativeRouting}
-            speculativeRoutingId="router-create-speculative-routing"
-            personalOAuthEnabled={personalOAuthEnabled}
-            onPersonalOAuthEnabledChange={setPersonalOAuthEnabled}
-            personalOAuthId="router-create-personal-oauth"
-            personalOAuthFallbackEnabled={personalOAuthFallbackEnabled}
-            onPersonalOAuthFallbackEnabledChange={
-              setPersonalOAuthFallbackEnabled
-            }
-            personalOAuthFallbackId="router-create-personal-oauth-fallback"
             models={models}
             modelGroups={modelGroups}
             strategy={strategy}
@@ -679,7 +616,6 @@ export default function RouterNew() {
             modelThinkingLevels={modelThinkingLevels}
             custom={custom}
             onCustomChange={setCustom}
-            showRuntimeOptions={false}
             disabled={formDisabled}
           />
         </div>

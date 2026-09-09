@@ -1,9 +1,10 @@
 import type { ReactNode } from "react";
-import { ListOrdered, Plus, X } from "lucide-react";
+import { ChevronDown, ListOrdered, Plus, X } from "lucide-react";
 
 import { HelpTooltip } from "@/components/EvalFormSections";
 import { RouterEvalChecklist } from "@/components/RouterEvalChecklist";
 import { RouterModelChecklist } from "@/components/RouterModelChecklist";
+import { RouterOutputTokenOverridesField } from "@/components/RouterOutputTokenOverrides";
 import { Button } from "@/components/ui/button";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
@@ -30,11 +31,8 @@ import {
   type CustomThinkingLevel,
 } from "@/lib/routerCustomRules";
 import type { ReasoningEffort } from "@/lib/reasoning";
-import {
-  modelsSupportPersonalSubscriptions,
-  providerLabel,
-  shortModelName,
-} from "@/routes/routerModels";
+import type { OutputTokenOverrides } from "@/lib/routerOutputTokenOverrides";
+import { providerLabel, shortModelName } from "@/routes/routerModels";
 
 const STRATEGY_OPTIONS: {
   value: RoutingStrategy;
@@ -509,28 +507,103 @@ export function RouterModelsKeysSection({
   );
 }
 
-export function RouterRoutingSection({
+export function RouterAdvancedSettings({
+  idPrefix,
   primaryRetries,
   onPrimaryRetriesChange,
-  primaryRetriesId,
   modelFallbackEnabled,
   onModelFallbackEnabledChange,
-  modelFallbackId,
   fallbackRequiresDifferentProvider,
   onFallbackRequiresDifferentProviderChange,
-  fallbackProviderId,
   speculativeRouting,
   onSpeculativeRoutingChange,
-  speculativeRoutingId,
-  personalOAuthEnabled,
-  onPersonalOAuthEnabledChange,
-  personalOAuthId,
-  personalOAuthFallbackEnabled,
-  onPersonalOAuthFallbackEnabledChange,
-  personalOAuthFallbackId,
-  imageCapabilityFiltering = true,
+  imageCapabilityFiltering,
   onImageCapabilityFilteringChange,
-  imageCapabilityFilteringId,
+  models,
+  modelGroups,
+  modelThinkingLevels,
+  outputTokenOverrides,
+  onOutputTokenOverridesChange,
+  disabled,
+}: {
+  idPrefix: string;
+  primaryRetries: number;
+  onPrimaryRetriesChange: (next: number) => void;
+  modelFallbackEnabled: boolean;
+  onModelFallbackEnabledChange: (next: boolean) => void;
+  fallbackRequiresDifferentProvider: boolean;
+  onFallbackRequiresDifferentProviderChange: (next: boolean) => void;
+  speculativeRouting: boolean;
+  onSpeculativeRoutingChange: (next: boolean) => void;
+  imageCapabilityFiltering: boolean;
+  onImageCapabilityFilteringChange: (next: boolean) => void;
+  models: string[];
+  modelGroups: RouterModelGroup[] | null;
+  modelThinkingLevels: Record<string, ReasoningEffort[]>;
+  outputTokenOverrides: OutputTokenOverrides;
+  onOutputTokenOverridesChange: (next: OutputTokenOverrides) => void;
+  disabled: boolean;
+}) {
+  return (
+    <details className="group border border-border bg-card">
+      <summary className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-sm font-medium hover:bg-accent [&::-webkit-details-marker]:hidden">
+        Advanced Settings
+        <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" />
+      </summary>
+      <div className="space-y-4 border-t border-border p-4">
+        <p className="text-xs text-muted-foreground">
+          These defaults work for most routers. Change them only when you need
+          different failure handling or model-specific limits.
+        </p>
+        <RouterPrimaryRetriesField
+          value={primaryRetries}
+          onValueChange={onPrimaryRetriesChange}
+          disabled={disabled}
+          id={`${idPrefix}-primary-retries`}
+        />
+        <RouterModelFallbackField
+          checked={modelFallbackEnabled}
+          onCheckedChange={onModelFallbackEnabledChange}
+          disabled={disabled}
+          id={`${idPrefix}-model-fallback`}
+        />
+        {modelFallbackEnabled ? (
+          <RouterFallbackProviderField
+            requiresDifferentProvider={fallbackRequiresDifferentProvider}
+            onRequiresDifferentProviderChange={
+              onFallbackRequiresDifferentProviderChange
+            }
+            disabled={disabled}
+            id={`${idPrefix}-fallback-provider`}
+          />
+        ) : null}
+        <RouterSpeculativeRoutingField
+          checked={speculativeRouting}
+          onCheckedChange={onSpeculativeRoutingChange}
+          disabled={disabled}
+          id={`${idPrefix}-speculative-routing`}
+        />
+        <RouterImageCapabilityFilteringField
+          checked={imageCapabilityFiltering}
+          onCheckedChange={onImageCapabilityFilteringChange}
+          disabled={disabled}
+          id={`${idPrefix}-image-capability-filtering`}
+        />
+        <Separator />
+        <RouterOutputTokenOverridesField
+          models={models}
+          modelGroups={modelGroups}
+          modelThinkingLevels={modelThinkingLevels}
+          value={outputTokenOverrides}
+          onChange={onOutputTokenOverridesChange}
+          disabled={disabled}
+        />
+      </div>
+    </details>
+  );
+}
+
+export function RouterRoutingSection({
   models,
   modelGroups,
   strategy,
@@ -538,32 +611,8 @@ export function RouterRoutingSection({
   modelThinkingLevels,
   custom,
   onCustomChange,
-  showRuntimeOptions = true,
   disabled,
 }: {
-  primaryRetries: number;
-  onPrimaryRetriesChange: (next: number) => void;
-  primaryRetriesId?: string;
-  modelFallbackEnabled: boolean;
-  onModelFallbackEnabledChange: (next: boolean) => void;
-  modelFallbackId?: string;
-  fallbackRequiresDifferentProvider: boolean;
-  onFallbackRequiresDifferentProviderChange: (next: boolean) => void;
-  fallbackProviderId?: string;
-  speculativeRouting: boolean;
-  onSpeculativeRoutingChange: (next: boolean) => void;
-  speculativeRoutingId?: string;
-  personalOAuthEnabled: boolean;
-  onPersonalOAuthEnabledChange: (next: boolean) => void;
-  personalOAuthId?: string;
-  personalOAuthFallbackEnabled: boolean;
-  onPersonalOAuthFallbackEnabledChange: (next: boolean) => void;
-  personalOAuthFallbackId?: string;
-  // Optional because router templates do not carry this setting; their editor
-  // hides runtime options and never provides a handler.
-  imageCapabilityFiltering?: boolean;
-  onImageCapabilityFilteringChange?: (next: boolean) => void;
-  imageCapabilityFilteringId?: string;
   models: string[];
   modelGroups: RouterModelGroup[] | null;
   strategy: RoutingStrategy;
@@ -571,7 +620,6 @@ export function RouterRoutingSection({
   modelThinkingLevels: Record<string, ReasoningEffort[]>;
   custom: CustomFormState;
   onCustomChange: (next: CustomFormState) => void;
-  showRuntimeOptions?: boolean;
   disabled: boolean;
 }) {
   return (
@@ -597,79 +645,6 @@ export function RouterRoutingSection({
           </button>
         ))}
       </div>
-
-      {showRuntimeOptions ? (
-        <div className="mt-4 space-y-4">
-          <RouterPrimaryRetriesField
-            value={primaryRetries}
-            onValueChange={onPrimaryRetriesChange}
-            disabled={disabled}
-            id={primaryRetriesId}
-          />
-          <RouterModelFallbackField
-            checked={modelFallbackEnabled}
-            onCheckedChange={onModelFallbackEnabledChange}
-            disabled={disabled}
-            id={modelFallbackId}
-          />
-          {modelFallbackEnabled ? (
-            <RouterFallbackProviderField
-              requiresDifferentProvider={fallbackRequiresDifferentProvider}
-              onRequiresDifferentProviderChange={
-                onFallbackRequiresDifferentProviderChange
-              }
-              disabled={disabled}
-              id={fallbackProviderId}
-            />
-          ) : null}
-        </div>
-      ) : null}
-
-      {showRuntimeOptions ? (
-        <div className="mt-4">
-          <RouterSpeculativeRoutingField
-            checked={speculativeRouting}
-            onCheckedChange={onSpeculativeRoutingChange}
-            disabled={disabled}
-            id={speculativeRoutingId}
-          />
-        </div>
-      ) : null}
-
-      {showRuntimeOptions && onImageCapabilityFilteringChange ? (
-        <div className="mt-4">
-          <RouterImageCapabilityFilteringField
-            checked={imageCapabilityFiltering}
-            onCheckedChange={onImageCapabilityFilteringChange}
-            disabled={disabled}
-            id={imageCapabilityFilteringId}
-          />
-        </div>
-      ) : null}
-
-      {showRuntimeOptions && modelsSupportPersonalSubscriptions(models) ? (
-        <div className="mt-4">
-          <RouterPersonalOAuthField
-            checked={personalOAuthEnabled}
-            onCheckedChange={onPersonalOAuthEnabledChange}
-            disabled={disabled}
-            id={personalOAuthId}
-          />
-        </div>
-      ) : null}
-
-      {showRuntimeOptions &&
-      personalOAuthEnabled &&
-      modelsSupportPersonalSubscriptions(models) ? (
-        <div className="mt-4">
-          <RouterPersonalOAuthFallbackField
-            checked={personalOAuthFallbackEnabled}
-            onCheckedChange={onPersonalOAuthFallbackEnabledChange}
-            disabled={disabled}
-            id={personalOAuthFallbackId}
-          />
-        </div>
-      ) : null}
 
       {strategy === "custom" ? (
         <>
