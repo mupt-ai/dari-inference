@@ -462,22 +462,6 @@ export default function RouterTemplateEditor() {
 
       {step === "routing" ? (
         <RouterRoutingSection
-          primaryRetries={primaryRetries}
-          onPrimaryRetriesChange={setPrimaryRetries}
-          modelFallbackEnabled={modelFallbackEnabled}
-          onModelFallbackEnabledChange={setModelFallbackEnabled}
-          fallbackRequiresDifferentProvider={fallbackRequiresDifferentProvider}
-          onFallbackRequiresDifferentProviderChange={
-            setFallbackRequiresDifferentProvider
-          }
-          speculativeRouting={speculativeRouting}
-          onSpeculativeRoutingChange={setSpeculativeRouting}
-          personalOAuthEnabled={personalOAuthEnabled}
-          onPersonalOAuthEnabledChange={setPersonalOAuthEnabled}
-          personalOAuthFallbackEnabled={personalOAuthFallbackEnabled}
-          onPersonalOAuthFallbackEnabledChange={
-            setPersonalOAuthFallbackEnabled
-          }
           models={models}
           modelGroups={modelGroups}
           strategy={strategy}
@@ -485,7 +469,6 @@ export default function RouterTemplateEditor() {
           modelThinkingLevels={modelThinkingLevels}
           custom={custom}
           onCustomChange={setCustom}
-          showRuntimeOptions={false}
           disabled={action !== null}
         />
       ) : null}

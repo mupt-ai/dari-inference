@@ -8,11 +8,13 @@ import {
 } from "lucide-react";
 
 import {
+  RouterAdvancedSettings,
   RouterModelsKeysSection,
+  RouterPersonalOAuthField,
+  RouterPersonalOAuthFallbackField,
   RouterRoutingSection,
   RouterEvalsSection,
 } from "@/components/RouterFormSections";
-import { RouterOutputTokenOverridesField } from "@/components/RouterOutputTokenOverrides";
 import { TabButton } from "@/components/TabButton";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -48,6 +50,7 @@ import {
 } from "@/lib/routerOutputTokenOverrides";
 import { cn, copyTextToClipboard, errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
+import { modelsSupportPersonalSubscriptions } from "@/routes/routerModels";
 
 const TABS = [
   { key: "general", label: "General" },
@@ -495,6 +498,28 @@ export default function RouterDetail() {
             className="h-8 max-w-sm px-2 text-sm"
           />
 
+          {modelsSupportPersonalSubscriptions(models) ? (
+            <>
+              <Separator className="my-6" />
+              <div className="max-w-xl space-y-4">
+                <RouterPersonalOAuthField
+                  checked={personalOAuthEnabled}
+                  onCheckedChange={setPersonalOAuthEnabled}
+                  disabled={saving}
+                  id="router-detail-personal-oauth"
+                />
+                {personalOAuthEnabled ? (
+                  <RouterPersonalOAuthFallbackField
+                    checked={personalOAuthFallbackEnabled}
+                    onCheckedChange={setPersonalOAuthFallbackEnabled}
+                    disabled={saving}
+                    id="router-detail-personal-oauth-fallback"
+                  />
+                ) : null}
+              </div>
+            </>
+          ) : null}
+
           <Separator className="my-6" />
 
           <div className="space-y-2">
@@ -594,53 +619,36 @@ export default function RouterDetail() {
       ) : null}
 
       {tab === "routing" ? (
-        <RouterRoutingSection
-          primaryRetries={primaryRetries}
-          onPrimaryRetriesChange={setPrimaryRetries}
-          primaryRetriesId="router-detail-primary-retries"
-          modelFallbackEnabled={modelFallbackEnabled}
-          onModelFallbackEnabledChange={setModelFallbackEnabled}
-          modelFallbackId="router-detail-model-fallback"
-          fallbackRequiresDifferentProvider={
-            fallbackRequiresDifferentProvider
-          }
-          onFallbackRequiresDifferentProviderChange={
-            setFallbackRequiresDifferentProvider
-          }
-          fallbackProviderId="router-detail-fallback-provider"
-          speculativeRouting={speculativeRouting}
-          onSpeculativeRoutingChange={setSpeculativeRouting}
-          speculativeRoutingId="router-detail-speculative-routing"
-          personalOAuthEnabled={personalOAuthEnabled}
-          onPersonalOAuthEnabledChange={setPersonalOAuthEnabled}
-          personalOAuthId="router-detail-personal-oauth"
-          personalOAuthFallbackEnabled={personalOAuthFallbackEnabled}
-          onPersonalOAuthFallbackEnabledChange={
-            setPersonalOAuthFallbackEnabled
-          }
-          personalOAuthFallbackId="router-detail-personal-oauth-fallback"
-          imageCapabilityFiltering={imageCapabilityFiltering}
-          onImageCapabilityFilteringChange={setImageCapabilityFiltering}
-          imageCapabilityFilteringId="router-detail-image-capability-filtering"
-          models={models}
-          modelGroups={modelGroups}
-          strategy={strategy}
-          onStrategyChange={setStrategy}
-          modelThinkingLevels={modelThinkingLevels}
-          custom={custom}
-          onCustomChange={setCustom}
-          disabled={saving}
-        />
-      ) : null}
-
-      {tab === "routing" ? (
-        <div className="mt-6">
-          <RouterOutputTokenOverridesField
+        <div className="space-y-6">
+          <RouterRoutingSection
+            models={models}
+            modelGroups={modelGroups}
+            strategy={strategy}
+            onStrategyChange={setStrategy}
+            modelThinkingLevels={modelThinkingLevels}
+            custom={custom}
+            onCustomChange={setCustom}
+            disabled={saving}
+          />
+          <RouterAdvancedSettings
+            idPrefix="router-detail"
+            primaryRetries={primaryRetries}
+            onPrimaryRetriesChange={setPrimaryRetries}
+            modelFallbackEnabled={modelFallbackEnabled}
+            onModelFallbackEnabledChange={setModelFallbackEnabled}
+            fallbackRequiresDifferentProvider={fallbackRequiresDifferentProvider}
+            onFallbackRequiresDifferentProviderChange={
+              setFallbackRequiresDifferentProvider
+            }
+            speculativeRouting={speculativeRouting}
+            onSpeculativeRoutingChange={setSpeculativeRouting}
+            imageCapabilityFiltering={imageCapabilityFiltering}
+            onImageCapabilityFilteringChange={setImageCapabilityFiltering}
             models={models}
             modelGroups={modelGroups}
             modelThinkingLevels={modelThinkingLevels}
-            value={outputTokenOverrides}
-            onChange={setOutputTokenOverrides}
+            outputTokenOverrides={outputTokenOverrides}
+            onOutputTokenOverridesChange={setOutputTokenOverrides}
             disabled={saving}
           />
         </div>
