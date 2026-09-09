@@ -467,7 +467,7 @@ def test_billing_service_config_errors_and_properties() -> None:
 def test_billing_amount_and_metadata_helpers() -> None:
     assert normalize_credit_purchase_amount(Decimal("5.00")) == Decimal("5.00")
     assert normalize_credit_purchase_amount(Decimal("500.00")) == Decimal("500.00")
-    assert normalize_subscription_credit_amount(Decimal("200.00")) == Decimal("200.00")
+    assert normalize_subscription_credit_amount(Decimal("20.00")) == Decimal("20.00")
 
     with pytest.raises(ValueError, match="at least"):
         normalize_credit_purchase_amount(Decimal("4.99"))
@@ -584,7 +584,7 @@ def test_create_subscription_checkout_session_for_member() -> None:
     }
     assert fake.created[0]["organization_id"] == organization_id
     assert fake.created[0]["price_id"] == "price_test_monthly"
-    assert fake.created[0]["amount_usd"] == Decimal("200.00")
+    assert fake.created[0]["amount_usd"] == Decimal("20.00")
     assert (
         fake.created[0]["success_url"]
         == "https://app.dari.test/usage?checkout=subscription_success"
