@@ -66,6 +66,7 @@ test("explains the Pro plan requirement above the table when personal subscripti
         organizationId="org_123"
         credentials={[]}
         planRequired
+        onDismissPlanNotice={() => undefined}
         onSaved={() => undefined}
         onRequestRemove={() => undefined}
         onInfo={() => undefined}
@@ -83,8 +84,9 @@ test("explains the Pro plan requirement above the table when personal subscripti
   );
 
   expect(gated).toContain('role="status"');
-  expect(gated).toContain("Personal subscriptions require the Pro plan.");
+  expect(gated).toContain("Requires the Pro plan.");
   expect(gated).toContain('href="/usage"');
-  expect(gated.indexOf("require the Pro plan")).toBeLessThan(gated.indexOf("<table"));
-  expect(allowed).not.toContain("require the Pro plan");
+  expect(gated).toContain('aria-label="Dismiss Pro Plan Notice"');
+  expect(gated.indexOf("Requires the Pro plan")).toBeLessThan(gated.indexOf("<table"));
+  expect(allowed).not.toContain("Requires the Pro plan");
 });

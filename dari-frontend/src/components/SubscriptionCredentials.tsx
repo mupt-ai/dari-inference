@@ -1,9 +1,11 @@
+import { X } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import {
   SubscriptionCredentialCard,
   type SubscriptionProviderConfig,
 } from "@/components/SubscriptionCredentialCard";
+import { Button } from "@/components/ui/button";
 import type {
   OrganizationCredential,
   SubscriptionOAuthProvider,
@@ -15,6 +17,7 @@ type SubscriptionCredentialsProps = {
   // The organization is not on the Pro plan and has no admin override, so
   // connected subscriptions are saved but not used for routing.
   planRequired?: boolean;
+  onDismissPlanNotice?: () => void;
   disabled?: boolean;
   onSaved: (credential: OrganizationCredential) => void;
   onRequestRemove: (credential: OrganizationCredential) => void;
@@ -47,6 +50,7 @@ export function SubscriptionCredentials({
   organizationId,
   credentials,
   planRequired = false,
+  onDismissPlanNotice,
   disabled = false,
   onSaved,
   onRequestRemove,
@@ -57,15 +61,32 @@ export function SubscriptionCredentials({
       {planRequired ? (
         <div
           role="status"
-          className="border border-brand/60 bg-brand/10 p-3 text-[11px] text-foreground"
+          className="flex items-center justify-between gap-3 border border-brand/60 bg-brand/10 p-3 text-[11px] text-foreground"
         >
-          Personal subscriptions require the Pro plan. Connected subscriptions
-          stay saved, but requests use the router&apos;s provider keys until
-          this organization{" "}
-          <Link to="/usage" className="text-brand underline underline-offset-4">
-            starts Pro
-          </Link>
-          .
+          <p>
+            Requires the Pro plan. Connected subscriptions stay saved, but
+            requests use the router&apos;s provider keys until this
+            organization{" "}
+            <Link
+              to="/usage"
+              className="text-brand underline underline-offset-4"
+            >
+              starts Pro
+            </Link>
+            .
+          </p>
+          {onDismissPlanNotice ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="-my-1.5 size-7 shrink-0"
+              onClick={onDismissPlanNotice}
+              aria-label="Dismiss Pro Plan Notice"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </Button>
+          ) : null}
         </div>
       ) : null}
       <div className="overflow-x-auto border border-border bg-card">
