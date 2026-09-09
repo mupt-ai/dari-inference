@@ -34,7 +34,7 @@ GLM 5.2 costs
 
 Switching your model in the middle of an agent loop from GPT 5.6-sol to GLM 5.2 may not make sense - there is a tradeoff. We built a tool to visualize when switching makes sense https://dari.dev/cache-cost-curve/.
 
-When giving the routing model options,
+When giving the routing model options, we include cache-aware cost estimates, not just each model's price per million tokens. These account for the current conversation, which models have a warm cache, and the cost of continuing the agent loop over several possible lengths. A model that's cheaper on paper can be more expensive to switch to if it has to process the entire conversation uncached. The question isn't just "which model is cheaper?" - it's "will the savings over the next few turns make up for the cost of switching?"
 
 ### How is there no SLM overhead?
 
