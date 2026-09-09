@@ -10,11 +10,17 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.contracts import RoutingBillingFinalizationPayload
+from agent_host.observability import capture_exception
+from agent_host.contracts import (
+    RoutingBillingFinalizationPayload,
+    RoutingRequestIngestPayload,
+)
 from agent_host.contracts.routing_billing_api import (
     RoutingBillingProviderAttemptPayload,
 )
 from agent_host.db import (
+    COST_EVENT_KIND_ROUTER_FEE,
+    CostEvent,
     BillingEventFinalizationResult,
     OrganizationBillingState,
     RoutingBillingEvent,
@@ -150,6 +156,74 @@ def calculate_routing_charge(
         usage_estimated=usage_estimated,
     )
 
+
+def legacy_router_fee_event(report: RoutingRequestIngestPayload) -> CostEvent | None:
+    """Dari's savings fee for one legacy request, as a credit-consuming cost event.
+
+    The routing report already carries the attempt facts and the benchmark
+    replay cost, so the same calculator that prices savings requests prices
+    the fee here. Savings admissions are charged by finalization instead, and
+    a request with nothing to charge writes no row.
+    """
+    if (
+        report.billing_policy_version != "legacy"
+        or report.billing_terminal_outcome is None
+        or report.billing_provider_attempts is None
+        or report.admitted_at is None
+    ):
+        return None
+    try:
+        payload = RoutingBillingFinalizationPayload(
+            request_id=report.request_id,
+            organization_id=report.organization_id,
+            billing_policy_version="legacy",
+            event_schema_version=1,
+            provider_attempts=report.billing_provider_attempts,
+            benchmark_replay_cost_usd=(
+                None
+                if report.benchmark_replay_cost_usd is None
+                else str(report.benchmark_replay_cost_usd)
+            ),
+            benchmark_pricing_known=report.benchmark_replay_cost_usd is not None,
+            terminal_outcome=report.billing_terminal_outcome,
+            admitted_at=report.admitted_at,
+            finalized_at=report.completed_at or report.received_at,
+        )
+        charge = calculate_routing_charge(payload)
+    except ValueError as exc:
+        capture_exception(
+            exc,
+            operation="billing.legacy_router_fee_skipped",
+            context={
+                "request_id": report.request_id,
+                "organization_id": report.organization_id,
+            },
+        )
+        return None
+    if charge.router_fee_usd <= 0:
+        return None
+    return CostEvent(
+        id=generate_prefixed_id("cost"),
+        organization_id=report.organization_id,
+        event_kind=COST_EVENT_KIND_ROUTER_FEE,
+        provider="dari",
+        managed=True,
+        provider_request_id=report.request_id,
+        model=report.selected_model,
+        total_cost_usd=charge.router_fee_usd,
+        started_at=report.received_at,
+        ended_at=report.completed_at,
+        metadata_json={
+            "source": "routing_api",
+            "router_id": report.router_id,
+            "request_id": report.request_id,
+            "provider_key_source": report.provider_key_source,
+            "provider_cost_usd": str(charge.provider_cost_usd),
+            "benchmark_replay_cost_usd": str(charge.benchmark_replay_cost_usd),
+            "positive_savings_usd": str(charge.positive_savings_usd),
+            "usage_estimated": charge.usage_estimated,
+        },
+    )
 
 
 class RoutingBillingService:

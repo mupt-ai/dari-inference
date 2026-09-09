@@ -736,9 +736,11 @@ class ResolveRouterResponseBody(BaseModel):
     fast_models: list[str] = Field(default_factory=list)
     model_prices: dict[str, RouterModelCostResponseBody] = Field(default_factory=dict)
     model_configs: dict[str, ResolveRouterModelConfigBody] = Field(default_factory=dict)
-    # Managed-serving exhaustion: set only when the router has a Dari-managed provider key.
+    # The request must be refused: the organization's credits are exhausted.
+    # Every key source is gated because user-key requests owe the router fee.
     credit_exhausted: bool = False
-    # Org-level exhaustion regardless of key sources.
+    # Org-level exhaustion; equal to credit_exhausted for legacy admissions and
+    # kept for older routing runtimes that read it separately.
     org_credits_exhausted: bool = False
     # Present as a pair only when the request explicitly asks for admission.
     billing_policy_version: BillingPolicyVersion | None = Field(

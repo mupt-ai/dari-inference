@@ -27,12 +27,13 @@ export function assertOrgCreditsForSelectionFee(billable: boolean, credentials: 
 }
 
 /**
- * Reject billable requests before the routing decision when every possible
- * selection would be credit-gated anyway, so exhausted orgs cannot burn
- * selector-model spend.
+ * Reject billable requests before the routing decision once the org's
+ * credits are exhausted. Every key source is gated: user-key requests owe the
+ * router fee, and refusing before selection keeps an exhausted org from
+ * burning selector-model spend.
  */
 export function assertCreditAvailableBeforeRouting(billable: boolean, credentials: ResolvedRouter): void {
-  if (billable && credentials.credit_exhausted && allProviderKeysManaged(credentials)) {
+  if (billable && credentials.credit_exhausted) {
     throw creditExhaustedError();
   }
 }
@@ -113,11 +114,6 @@ function reportUsageFailure(
     routerId:
       typeof payload.router_id === "string" ? payload.router_id : undefined,
   });
-}
-
-function allProviderKeysManaged(credentials: ResolvedRouter): boolean {
-  const sources = Object.values(credentials.provider_key_sources ?? {});
-  return sources.length > 0 && sources.every((source) => source === "managed");
 }
 
 function creditExhaustedError(): HttpError {

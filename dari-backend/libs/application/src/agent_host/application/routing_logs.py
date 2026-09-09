@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from agent_host.application.routing import ROUTING_CONVERSATION_LOOKBACK
+from agent_host.application.routing_billing import legacy_router_fee_event
 from agent_host.contracts import (
     RoutingPendingLeaseIngestPayload,
     RoutingPrefixEntryIngest,
@@ -192,6 +193,11 @@ class RoutingRequestLogService:
                 blob_bucket=self._bucket,
             )
         )
+        # Legacy billing takes Dari's savings fee here, in the same transaction
+        # as the request row, so a replayed report can never charge it twice.
+        fee = legacy_router_fee_event(payload)
+        if fee is not None:
+            session.add(fee)
         session.add_all(
             RoutingToolSkillEvent(
                 id=generate_prefixed_id("rtse"),
@@ -283,7 +289,10 @@ class RoutingRequestLogService:
                     request_id=payload.request_id,
                     routing_request_id=routing_request_id,
                 )
-        except (BillingRecordConflictError, OrganizationBillingStateNotFoundError) as exc:
+        except (
+            BillingRecordConflictError,
+            OrganizationBillingStateNotFoundError,
+        ) as exc:
             # The report is the audit record and must land even when the
             # ledger disagrees with it; leave the link empty and report the
             # disagreement rather than losing the request log.

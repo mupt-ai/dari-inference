@@ -153,7 +153,8 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "eval_score_imputation": False,
         "image_capability_filtering": True,
         "lease_context_enabled": True,
-        "credit_exhausted": False,
+        # A fresh org holds no credits and every key source is gated.
+        "credit_exhausted": True,
         "org_credits_exhausted": True,
         "routing_strategy": "slm",
         "custom_config": None,
@@ -1080,7 +1081,8 @@ def test_internal_resolve_splits_managed_and_org_credit_exhaustion() -> None:
     assert resolved_managed.json()["credit_exhausted"] is True
     assert resolved_managed.json()["org_credits_exhausted"] is True
     assert resolved_user.status_code == 200
-    assert resolved_user.json()["credit_exhausted"] is False
+    # User-key routers owe the router fee, so exhaustion gates them too.
+    assert resolved_user.json()["credit_exhausted"] is True
     assert resolved_user.json()["org_credits_exhausted"] is True
 
 

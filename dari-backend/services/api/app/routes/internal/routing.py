@@ -135,15 +135,14 @@ async def resolve_model_router(
     else:
         # Until the single activation instant, the legacy grant-minus-cost gate
         # remains authoritative. Activated requests are gated on the ledger
-        # balance by admission above and skip the legacy gate entirely.
+        # balance by admission above and skip the legacy gate entirely. Every
+        # key source is gated: user-key requests owe the router fee too.
         org_credits_exhausted = (
             await cost_event_service.is_organization_credit_exhausted(
                 session, organization_id=resolved.organization_id
             )
         )
-        credit_exhausted = org_credits_exhausted and any(
-            source == "managed" for source in resolved.provider_key_sources.values()
-        )
+        credit_exhausted = org_credits_exhausted
     return ResolveRouterResponseBody(
         router_id=resolved.router_id,
         organization_id=resolved.organization_id,
