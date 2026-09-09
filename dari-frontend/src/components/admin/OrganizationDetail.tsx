@@ -25,6 +25,8 @@ export function OrganizationDetail({
   onSwitch,
   updatingRouterId,
   onUpdateRouterRetention,
+  updatingPersonalSubscriptions,
+  onUpdatePersonalSubscriptions,
 }: {
   detail: AdminOrganizationDetail;
   currentOrgId: string;
@@ -36,6 +38,11 @@ export function OrganizationDetail({
   onUpdateRouterRetention: (
     router: AdminRouterSummary,
     zdr: boolean,
+  ) => Promise<void>;
+  updatingPersonalSubscriptions: boolean;
+  onUpdatePersonalSubscriptions: (
+    org: AdminOrganizationSummary,
+    enabled: boolean,
   ) => Promise<void>;
 }) {
   const org = detail.organization;
@@ -57,6 +64,20 @@ export function OrganizationDetail({
             <DetailRow label="Slug" value={<code>{org.slug}</code>} />
             <DetailRow label="ID" value={<code>{org.id}</code>} />
             <DetailRow label="Created By" value={org.created_by_email} />
+            <DetailRow
+              label="Plan"
+              value={org.billing_plan === "pro" ? "Pro" : "Free"}
+            />
+            <DetailRow
+              label="Personal Subscriptions"
+              value={
+                org.billing_plan === "pro"
+                  ? "Allowed By Pro Plan"
+                  : org.personal_subscriptions_enabled
+                    ? "Allowed By Admin Override"
+                    : "Requires Pro Plan"
+              }
+            />
           </dl>
         </div>
         <div className="flex shrink-0 flex-wrap gap-2">
@@ -73,6 +94,23 @@ export function OrganizationDetail({
               : isSwitching
                 ? "Switching…"
                 : "Switch To Org"}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={isDeleted || updatingPersonalSubscriptions}
+            onClick={() =>
+              void onUpdatePersonalSubscriptions(
+                org,
+                !org.personal_subscriptions_enabled,
+              )
+            }
+          >
+            {updatingPersonalSubscriptions
+              ? "Updating…"
+              : org.personal_subscriptions_enabled
+                ? "Disable Subscription Override"
+                : "Enable Subscription Override"}
           </Button>
           <Button type="button" onClick={onGrant} className="gap-2">
             <Plus className="h-4 w-4" />

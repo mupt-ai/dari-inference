@@ -57,3 +57,36 @@ test("renders personal subscriptions as a compact table", () => {
   expect(markup).toContain('aria-label="Connect OpenAI Subscription"');
   expect(markup).toContain('aria-label="Connect Claude Code Subscription"');
 });
+
+test("explains the Pro plan requirement above the table when personal subscriptions are gated", async () => {
+  const { MemoryRouter } = await import("react-router-dom");
+  const gated = renderToStaticMarkup(
+    <MemoryRouter>
+      <SubscriptionCredentials
+        organizationId="org_123"
+        credentials={[]}
+        planRequired
+        onDismissPlanNotice={() => undefined}
+        onSaved={() => undefined}
+        onRequestRemove={() => undefined}
+        onInfo={() => undefined}
+      />
+    </MemoryRouter>,
+  );
+  const allowed = renderToStaticMarkup(
+    <SubscriptionCredentials
+      organizationId="org_123"
+      credentials={[]}
+      onSaved={() => undefined}
+      onRequestRemove={() => undefined}
+      onInfo={() => undefined}
+    />,
+  );
+
+  expect(gated).toContain('role="status"');
+  expect(gated).toContain("Requires the Pro plan.");
+  expect(gated).toContain('href="/usage"');
+  expect(gated).toContain('aria-label="Dismiss Pro Plan Notice"');
+  expect(gated.indexOf("Requires the Pro plan")).toBeLessThan(gated.indexOf("<table"));
+  expect(allowed).not.toContain("Requires the Pro plan");
+});

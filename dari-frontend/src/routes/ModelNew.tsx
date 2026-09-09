@@ -157,7 +157,7 @@ function ModelFormPage({
     setCredentials(null);
     setError(null);
     listCredentials(ctx.currentOrg.id)
-      .then((items) => {
+      .then(({ credentials: items }) => {
         if (cancelled) return;
         const organizationSecrets = items.filter(
           (credential) =>

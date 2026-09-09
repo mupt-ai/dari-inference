@@ -11,6 +11,7 @@ import pytest
 from agent_host.application import EvalNotFoundError, RouterTemplateNotFoundError
 from agent_host.contracts import (
     AdminGrantCreditsPayload,
+    AdminUpdatePersonalSubscriptionsPayload,
     AdminUpdateRouterRetentionPayload,
     RouterTemplateMutationPayload,
     RouterTemplateStoredConfigBody,
@@ -32,6 +33,11 @@ class FakeAdminService:
         raise self.error
 
     async def update_router_retention(self, *args: Any, **kwargs: Any) -> object:
+        raise self.error
+
+    async def update_personal_subscriptions(
+        self, *args: Any, **kwargs: Any
+    ) -> object:
         raise self.error
 
     async def grant_credits(self, *args: Any, **kwargs: Any) -> object:
@@ -199,6 +205,20 @@ async def test_update_admin_router_retention_translates_lookup_errors() -> None:
             "org_123",
             "rtr_123",
             AdminUpdateRouterRetentionPayload(zdr=True),
+            _admin_user_id="admin_123",
+            session=object(),
+            admin_service=FakeAdminService(LookupError("missing")),
+        )
+
+    assert exc_info.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_update_admin_personal_subscriptions_translates_lookup_errors() -> None:
+    with pytest.raises(HTTPException) as exc_info:
+        await admin_views.update_admin_personal_subscriptions(
+            "org_123",
+            AdminUpdatePersonalSubscriptionsPayload(enabled=True),
             _admin_user_id="admin_123",
             session=object(),
             admin_service=FakeAdminService(LookupError("missing")),

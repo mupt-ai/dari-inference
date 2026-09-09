@@ -23,6 +23,8 @@ from agent_host.domain import generate_prefixed_id
 
 from agent_host.contracts.helpers.datetimes import normalize_utc
 
+from .cost_events import BillingPlan, active_pro_subscription
+
 
 ADMIN_EMAILS = frozenset({"avyay@mupt.ai", "ben@mupt.ai"})
 
@@ -48,6 +50,8 @@ class AdminOrganizationSummary:
     credit_granted_usd: Decimal
     credit_used_usd: Decimal
     credit_remaining_usd: Decimal
+    billing_plan: BillingPlan
+    personal_subscriptions_enabled: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +162,24 @@ class AdminService:
             routers=await self._list_routers(session, organization_id=organization_id),
         )
 
+    async def update_personal_subscriptions(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+        enabled: bool,
+    ) -> AdminOrganizationSummary:
+        """Allow personal subscriptions for one organization without the Pro plan."""
+        organization = await session.get(Organization, organization_id)
+        if organization is None or organization.deleted_at is not None:
+            raise LookupError(f"Unknown organization {organization_id!r}.")
+        organization.personal_subscriptions_enabled = enabled
+        await session.commit()
+        summaries = await self._list_organizations(
+            session, filters=(Organization.id == organization_id), limit=1
+        )
+        return summaries[0]
+
     async def update_router_retention(
         self,
         session: AsyncSession,
@@ -262,6 +284,9 @@ class AdminService:
             )
             credit_granted = credit_grants.total_granted_usd
             credit_used = sum((row.total_cost_usd for row in cost_rows), Decimal("0"))
+            pro_subscription = await active_pro_subscription(
+                session, organization_id=organization.id
+            )
             summaries.append(
                 AdminOrganizationSummary(
                     id=organization.id,
@@ -279,6 +304,10 @@ class AdminService:
                     credit_used_usd=credit_used,
                     credit_remaining_usd=max(
                         credit_granted - credit_used, Decimal("0")
+                    ),
+                    billing_plan="pro" if pro_subscription is not None else "free",
+                    personal_subscriptions_enabled=(
+                        organization.personal_subscriptions_enabled
                     ),
                 )
             )

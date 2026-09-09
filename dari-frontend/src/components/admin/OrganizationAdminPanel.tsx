@@ -21,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import {
   getAdminOrganizationDetail,
   searchAdminOrganizations,
+  updateAdminPersonalSubscriptions,
   updateAdminRouterRetention,
   type AdminOrganizationDetail,
   type AdminOrganizationSummary,
@@ -49,6 +50,8 @@ export function OrganizationAdminPanel({
   const [grantOpen, setGrantOpen] = useState(false);
   const [switchingOrgId, setSwitchingOrgId] = useState<string | null>(null);
   const [updatingRouterId, setUpdatingRouterId] = useState<string | null>(null);
+  const [updatingPersonalSubscriptions, setUpdatingPersonalSubscriptions] =
+    useState(false);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -166,6 +169,31 @@ export function OrganizationAdminPanel({
     }
   };
 
+  const updatePersonalSubscriptions = async (
+    org: AdminOrganizationSummary,
+    enabled: boolean,
+  ) => {
+    if (!detail) return;
+    setError(null);
+    setInfo(null);
+    setUpdatingPersonalSubscriptions(true);
+    try {
+      const updated = await updateAdminPersonalSubscriptions(org.id, {
+        enabled,
+      });
+      setDetail((current) =>
+        current ? { ...current, organization: updated } : current,
+      );
+      setInfo(
+        `${enabled ? "Enabled" : "Disabled"} the personal subscriptions override for ${updated.name}.`,
+      );
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setUpdatingPersonalSubscriptions(false);
+    }
+  };
+
   const selected = detail?.organization ?? null;
   const showingResults = query.trim().length >= 2;
 
@@ -237,6 +265,8 @@ export function OrganizationAdminPanel({
               onSwitch={switchToOrganization}
               updatingRouterId={updatingRouterId}
               onUpdateRouterRetention={updateRouterRetention}
+              updatingPersonalSubscriptions={updatingPersonalSubscriptions}
+              onUpdatePersonalSubscriptions={updatePersonalSubscriptions}
             />
           ) : (
             <EmptyState>
