@@ -23,7 +23,6 @@ from agent_host.contracts import (
     ROUTING_PREFIX_HASHES_MAX_COUNT,
     ReasoningEffort,
     RoutingRequestBlobFormat,
-    RouterTemplateStoredConfigBody,
     ResolvedOrganizationCredential,
     SubscriptionOAuthProvider,
 )
@@ -172,104 +171,6 @@ class ModelRouterSummary:
     eval_score_imputation: bool = True
     image_capability_filtering: bool = True
     lease_context_enabled: bool = True
-
-
-async def normalize_router_template_configuration(
-    session: AsyncSession,
-    *,
-    enabled_models: list[str],
-    eval_ids: list[str] | None = None,
-    model_providers: dict[str, str] | None = None,
-    routing_strategy: str | None = None,
-    custom_config: dict[str, object] | None = None,
-    model_thinking_levels: dict[str, list[str]] | None = None,
-    fast_models: list[str] | None = None,
-    speculative_routing: bool = True,
-    primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT,
-    model_fallback_enabled: bool = True,
-    fallback_requires_different_provider: bool = True,
-    personal_oauth_enabled: bool = True,
-    personal_oauth_fallback_enabled: bool = True,
-    eval_score_imputation: bool = True,
-) -> RouterTemplateStoredConfigBody:
-    """Validate a credential-free router template against global resources."""
-    normalized_models = _normalize_models(
-        enabled_models,
-        catalog_model_ids=await router_model_ids(session),
-    )
-    normalized_model_providers = await normalize_model_provider_bindings(
-        session,
-        normalized_models,
-        organization_id=None,
-        model_providers=model_providers,
-    )
-    normalized_eval_ids = _normalize_eval_ids(eval_ids)
-    if normalized_eval_ids:
-        result = await session.execute(
-            select(Eval.id).where(
-                Eval.id.in_(normalized_eval_ids),
-                Eval.organization_id.is_(None),
-                Eval.deleted_at.is_(None),
-            )
-        )
-        visible_eval_ids = set(result.scalars())
-        for eval_id in normalized_eval_ids:
-            if eval_id not in visible_eval_ids:
-                raise EvalNotFoundError(
-                    f"Router templates can only use public evals; unknown public eval {eval_id!r}."
-                )
-    model_configs = await router_model_execution_configs(
-        session,
-        normalized_models,
-        model_providers=normalized_model_providers,
-    )
-    if routing_credentials.custom_provider_credential_ids(model_configs):
-        raise ValueError("Router templates cannot use custom models.")
-    normalized_model_thinking_levels = _normalize_model_thinking_levels(
-        model_thinking_levels,
-        models=normalized_models,
-        model_configs=model_configs,
-    )
-    normalized_fast_models = _normalize_fast_models(
-        fast_models,
-        models=normalized_models,
-        model_configs=model_configs,
-    )
-    strategy, normalized_custom_config = _resolve_routing_strategy_config(
-        routing_strategy=routing_strategy,
-        custom_config=custom_config,
-        current_strategy=None,
-        current_custom_config=None,
-        model_thinking_levels=normalized_model_thinking_levels,
-    )
-    managed_key_support = routing_credentials.provider_managed_key_support(
-        model_configs
-    )
-    provider_key_sources: dict[str, routing_credentials.ProviderKeySource] = {
-        provider: "managed" if managed_key_support.get(provider, False) else "user"
-        for provider in sorted(set(normalized_model_providers.values()))
-    }
-    return RouterTemplateStoredConfigBody(
-        enabled_models=list(normalized_models),
-        model_providers=normalized_model_providers,
-        provider_key_sources=provider_key_sources,
-        eval_ids=list(normalized_eval_ids),
-        routing_strategy=strategy,
-        custom_config=(
-            normalized_custom_config.to_json()
-            if normalized_custom_config is not None
-            else None
-        ),
-        model_thinking_levels=normalized_model_thinking_levels,
-        fast_models=list(normalized_fast_models),
-        speculative_routing=speculative_routing,
-        primary_retries=_normalize_primary_retries(primary_retries),
-        model_fallback_enabled=model_fallback_enabled,
-        fallback_requires_different_provider=fallback_requires_different_provider,
-        personal_oauth_enabled=personal_oauth_enabled,
-        personal_oauth_fallback_enabled=personal_oauth_fallback_enabled,
-        eval_score_imputation=eval_score_imputation,
-    )
 
 
 @dataclass(frozen=True, slots=True)

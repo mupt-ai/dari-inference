@@ -8,13 +8,10 @@ from typing import Any
 from fastapi import HTTPException
 import pytest
 
-from agent_host.application import EvalNotFoundError, RouterTemplateNotFoundError
 from agent_host.contracts import (
     AdminGrantCreditsPayload,
     AdminUpdatePersonalSubscriptionsPayload,
     AdminUpdateRouterRetentionPayload,
-    RouterTemplateMutationPayload,
-    RouterTemplateStoredConfigBody,
 )
 from app.routes.v1.admin import views as admin_views
 
@@ -44,145 +41,10 @@ class FakeAdminService:
         raise self.error
 
 
-class FakeRouterTemplateService:
-    def __init__(self, *, result: Any = None, error: Exception | None = None) -> None:
-        self.result = result
-        self.error = error
-
-    def __getattr__(self, name: str) -> Any:
-        async def method(*args: Any, **kwargs: Any) -> Any:
-            if self.error is not None:
-                raise self.error
-            return self.result
-
-        return method
-
-
-def _router_template_summary() -> SimpleNamespace:
-    return SimpleNamespace(
-        id="rtpl_123",
-        name="Coding Router",
-        description="Template description.",
-        config=RouterTemplateStoredConfigBody(
-            enabled_models=["openai/gpt-5.6-sol"],
-            provider_key_sources={"openai": "managed"},
-            model_thinking_levels={"openai/gpt-5.6-sol": ["off"]},
-        ),
-        created_by_user_id="admin_123",
-        created_at=NOW,
-        updated_at=NOW,
-        published_at=None,
-    )
-
-
 async def _assert_http(coro: Any, status_code: int) -> None:
     with pytest.raises(HTTPException) as exc_info:
         await coro
     assert exc_info.value.status_code == status_code
-
-
-@pytest.mark.asyncio
-async def test_admin_router_template_views_translate_successes_and_errors() -> None:
-    summary = _router_template_summary()
-    payload = RouterTemplateMutationPayload(
-        name="Coding Router",
-        enabled_models=["openai/gpt-5.6-sol"],
-        model_thinking_levels={"openai/gpt-5.6-sol": ["off"]},
-    )
-    session = object()
-    service = FakeRouterTemplateService(result=summary)
-
-    listed = await admin_views.list_admin_router_templates(
-        _admin_user_id="admin_123",
-        session=session,
-        service=FakeRouterTemplateService(result=[summary]),
-    )
-    created = await admin_views.create_admin_router_template(
-        payload,
-        admin_user_id="admin_123",
-        session=session,
-        service=service,
-    )
-    found = await admin_views.get_admin_router_template(
-        "rtpl_123",
-        _admin_user_id="admin_123",
-        session=session,
-        service=service,
-    )
-    updated = await admin_views.update_admin_router_template(
-        "rtpl_123",
-        payload,
-        _admin_user_id="admin_123",
-        session=session,
-        service=service,
-    )
-    published = await admin_views.publish_admin_router_template(
-        "rtpl_123",
-        _admin_user_id="admin_123",
-        session=session,
-        service=service,
-    )
-    unpublished = await admin_views.unpublish_admin_router_template(
-        "rtpl_123",
-        _admin_user_id="admin_123",
-        session=session,
-        service=service,
-    )
-
-    assert listed.templates[0].id == "rtpl_123"
-    assert created.id == "rtpl_123"
-    assert found.id == "rtpl_123"
-    assert updated.id == "rtpl_123"
-    assert published.id == "rtpl_123"
-    assert unpublished.id == "rtpl_123"
-
-    route_cases: list[tuple[str, tuple[Any, ...], list[tuple[Exception, int]]]] = [
-        (
-            "create_admin_router_template",
-            (payload,),
-            [(EvalNotFoundError("missing eval"), 404), (ValueError("bad"), 400)],
-        ),
-        (
-            "get_admin_router_template",
-            ("rtpl_123",),
-            [(RouterTemplateNotFoundError("missing"), 404)],
-        ),
-        (
-            "update_admin_router_template",
-            ("rtpl_123", payload),
-            [
-                (RouterTemplateNotFoundError("missing"), 404),
-                (EvalNotFoundError("missing eval"), 404),
-                (ValueError("bad"), 400),
-            ],
-        ),
-        (
-            "publish_admin_router_template",
-            ("rtpl_123",),
-            [
-                (RouterTemplateNotFoundError("missing"), 404),
-                (EvalNotFoundError("missing eval"), 404),
-                (ValueError("bad"), 400),
-            ],
-        ),
-        (
-            "unpublish_admin_router_template",
-            ("rtpl_123",),
-            [(RouterTemplateNotFoundError("missing"), 404)],
-        ),
-    ]
-    for view_name, args, branches in route_cases:
-        view = getattr(admin_views, view_name)
-        for error, status_code in branches:
-            kwargs = {
-                "session": session,
-                "service": FakeRouterTemplateService(error=error),
-            }
-            if view_name == "create_admin_router_template":
-                kwargs["admin_user_id"] = "admin_123"
-            else:
-                kwargs["_admin_user_id"] = "admin_123"
-            await _assert_http(view(*args, **kwargs), status_code)
 
 
 @pytest.mark.asyncio

@@ -35,6 +35,24 @@ def render_upgrade_sql() -> str:
     return render_migration_sql("upgrade", "head", "--sql")
 
 
+def test_retired_catalog_migration_drops_view_before_table_and_restores_grants() -> None:
+    upgrade_sql = render_migration_sql("upgrade", "6b1e2f0c9a47:049441f79155", "--sql")
+    downgrade_sql = render_migration_sql("downgrade", "049441f79155:6b1e2f0c9a47", "--sql")
+
+    assert upgrade_sql.index("DROP VIEW diagnostics.router_templates") < upgrade_sql.index(
+        "DROP TABLE router_templates"
+    )
+    assert downgrade_sql.index("CREATE TABLE router_templates") < downgrade_sql.index(
+        "CREATE VIEW diagnostics.router_templates"
+    )
+    assert "WITH (security_barrier = true)" in downgrade_sql
+    assert (
+        "GRANT SELECT ON diagnostics.router_templates TO agent_host_human_diagnostics_reader"
+        in downgrade_sql
+    )
+    assert "DROP TABLE model_routers" not in upgrade_sql
+
+
 def test_provider_credential_cleanup_replaces_diagnostics_view_around_column_drop() -> (
     None
 ):

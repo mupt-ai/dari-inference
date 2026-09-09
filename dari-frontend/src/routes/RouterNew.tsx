@@ -3,7 +3,6 @@ import {
   Link,
   useNavigate,
   useOutletContext,
-  useSearchParams,
 } from "react-router-dom";
 import { ArrowLeft, ArrowRight, ChevronDown, Plus } from "lucide-react";
 
@@ -27,14 +26,11 @@ import { useRouterModelSuggestions } from "@/hooks/useRouterModelSuggestions";
 import { useRouterProviderCredentials } from "@/hooks/useRouterProviderCredentials";
 import {
   createRouter,
-  listPublishedRouterTemplates,
-  type RouterTemplate,
   type RoutingStrategy,
 } from "@/lib/auth";
 import type { ReasoningEffort } from "@/lib/reasoning";
 import {
   buildCustomConfig,
-  customFormStateFromConfig,
   defaultCustomFormState,
   validateCustomForm,
 } from "@/lib/routerCustomRules";
@@ -67,10 +63,6 @@ type StepKey = (typeof STEPS)[number]["key"];
 export default function RouterNew() {
   const ctx = useOutletContext<AppContext>();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const templateId = searchParams.get("template");
-  const [template, setTemplate] = useState<RouterTemplate | null>(null);
-  const [templateError, setTemplateError] = useState<string | null>(null);
   const [step, setStep] = useState<StepKey>("models");
   const [name, setName] = useState("Production Router");
   const [modelThinkingLevels, setModelThinkingLevels] = useState<
@@ -107,10 +99,6 @@ export default function RouterNew() {
     useRouterModelSuggestions(ctx.currentOrg.id);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const templateLoading = Boolean(
-    templateId && template === null && templateError === null,
-  );
-  const formDisabled = creating || templateLoading;
   const models = Object.keys(modelThinkingLevels);
   const {
     credentials,
@@ -130,85 +118,35 @@ export default function RouterNew() {
   });
 
   useEffect(() => {
-    function resetForm() {
-      setStep("models");
-      setName("Production Router");
-      setModelThinkingLevels({});
-      setFastModels([]);
-      setModelProviders({});
-      setPrimaryRetries(1);
-      setModelFallbackEnabled(true);
-      setFallbackRequiresDifferentProvider(true);
-      setSpeculativeRouting(true);
-      setPersonalOAuthEnabled(true);
-      setPersonalOAuthFallbackEnabled(true);
-      setEvalScoreImputation(true);
-      setImageCapabilityFiltering(true);
-      setEvalIds([]);
-      setWorkloadPreset("coding");
-      setModelSuggestion("general");
-      setStrategy("slm");
-      setCustom(defaultCustomFormState());
-      setOutputTokenOverrides({});
-    }
-
-    if (!templateId) {
-      setTemplate(null);
-      setTemplateError(null);
-      resetForm();
-      return;
-    }
-    let cancelled = false;
-    setTemplate(null);
-    setTemplateError(null);
-    resetForm();
-    listPublishedRouterTemplates(ctx.currentOrg.id)
-      .then((items) => {
-        if (cancelled) return;
-        const found = items.find((item) => item.id === templateId);
-        if (!found) {
-          setTemplateError("This router template is unavailable or unpublished.");
-          return;
-        }
-        setTemplate(found);
-        setName(found.name);
-        setModelThinkingLevels(found.model_thinking_levels);
-        setFastModels(found.fast_models);
-        setModelProviders(found.model_providers);
-        setSpeculativeRouting(found.speculative_routing);
-        setPrimaryRetries(found.primary_retries);
-        setModelFallbackEnabled(found.model_fallback_enabled);
-        setFallbackRequiresDifferentProvider(
-          found.fallback_requires_different_provider,
-        );
-        setEvalScoreImputation(found.eval_score_imputation);
-        setPersonalOAuthEnabled(found.personal_oauth_enabled);
-        setPersonalOAuthFallbackEnabled(
-          found.personal_oauth_fallback_enabled,
-        );
-        setEvalIds(found.eval_ids);
-        setWorkloadPreset(null);
-        setModelSuggestion(null);
-        setStrategy(found.routing_strategy);
-        setCustom(customFormStateFromConfig(found.custom_config));
-      })
-      .catch((e) => {
-        if (!cancelled) setTemplateError(errorMessage(e));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [ctx.currentOrg.id, templateId]);
+    setStep("models");
+    setName("Production Router");
+    setModelThinkingLevels({});
+    setFastModels([]);
+    setModelProviders({});
+    setPrimaryRetries(1);
+    setModelFallbackEnabled(true);
+    setFallbackRequiresDifferentProvider(true);
+    setSpeculativeRouting(true);
+    setPersonalOAuthEnabled(true);
+    setPersonalOAuthFallbackEnabled(true);
+    setEvalScoreImputation(true);
+    setImageCapabilityFiltering(true);
+    setEvalIds([]);
+    setWorkloadPreset("coding");
+    setModelSuggestion("general");
+    setStrategy("slm");
+    setCustom(defaultCustomFormState());
+    setOutputTokenOverrides({});
+  }, [ctx.currentOrg.id]);
 
   useEffect(() => {
-    if (!templateId && evals !== null && workloadPreset !== null) {
+    if (evals !== null && workloadPreset !== null) {
       setEvalIds(evalIdsForWorkloadPreset(workloadPreset, evals));
     }
-  }, [evals, templateId, workloadPreset]);
+  }, [evals, workloadPreset]);
 
   useEffect(() => {
     if (
-      templateId ||
       modelGroups === null ||
       modelSuggestions === null ||
       modelSuggestion === null
@@ -222,7 +160,7 @@ export default function RouterNew() {
     setModelProviders(result.modelProviders);
     setModelThinkingLevels(result.modelThinkingLevels);
     setFastModels(result.fastModels);
-  }, [modelGroups, modelSuggestions, modelSuggestion, templateId]);
+  }, [modelGroups, modelSuggestions, modelSuggestion]);
 
   function handleModelSuggestionSelect(next: RouterModelSuggestionId) {
     setModelSuggestion(next);
@@ -264,7 +202,6 @@ export default function RouterNew() {
       validateCustomForm(custom, modelThinkingLevels) === null,
   };
   const canCreate =
-    (!templateId || template !== null) &&
     stepValid.name &&
     stepValid.models &&
     stepValid.evals &&
@@ -339,7 +276,7 @@ export default function RouterNew() {
       <div className="sticky top-0 z-20 -mx-6 mb-4 flex flex-col gap-4 border-b border-border bg-background/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h1 className="text-xl font-medium">
-            {template ? `Create From ${template.name}` : "Create Router"}
+            Create Router
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Step {stepIndex + 1} of {STEPS.length}: {STEPS[stepIndex].label}
@@ -352,7 +289,7 @@ export default function RouterNew() {
               variant="outline"
               size="sm"
               onClick={goBack}
-              disabled={formDisabled}
+              disabled={creating}
             >
               Back
             </Button>
@@ -362,7 +299,7 @@ export default function RouterNew() {
               type="submit"
               form="router-create-form"
               size="sm"
-              disabled={formDisabled || !canCreate}
+              disabled={creating || !canCreate}
             >
               {creating ? (
                 "Creating…"
@@ -378,7 +315,7 @@ export default function RouterNew() {
               type="submit"
               form="router-create-form"
               size="sm"
-              disabled={formDisabled || !stepValid[step]}
+              disabled={creating || !stepValid[step]}
             >
               Next
               <ArrowRight className="ml-1 h-4 w-4" />
@@ -392,7 +329,7 @@ export default function RouterNew() {
           <TabButton
             key={item.key}
             active={item.key === step}
-            disabled={formDisabled || index > stepIndex}
+            disabled={creating || index > stepIndex}
             onClick={() => {
               if (index < stepIndex) setStep(item.key);
             }}
@@ -401,36 +338,6 @@ export default function RouterNew() {
           </TabButton>
         ))}
       </div>
-
-      {templateId && template === null && !templateError ? (
-        <div className="mb-6 border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
-          Loading Router Template…
-        </div>
-      ) : null}
-      {templateError ? (
-        <div className="mb-6 border border-destructive/50 bg-destructive/10 p-3 text-sm">
-          <p>{templateError}</p>
-          <Button
-            asChild
-            type="button"
-            variant="outline"
-            size="sm"
-            className="mt-3"
-          >
-            <Link to="/routers/new">Continue Without Template</Link>
-          </Button>
-        </div>
-      ) : null}
-      {template ? (
-        <div className="mb-6 border border-brand/40 bg-brand/10 p-3 text-sm">
-          <span className="font-medium">Template Copy</span>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {template.description ??
-              "Review this configuration and add any required provider credentials."}
-            {" "}Your router will be independent after creation.
-          </p>
-        </div>
-      ) : null}
 
       {step === "name" ? (
         <div className="space-y-6">
@@ -448,7 +355,7 @@ export default function RouterNew() {
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 placeholder="Router Name"
-                disabled={formDisabled}
+                disabled={creating}
                 autoFocus
                 className="h-8 max-w-sm px-2 text-sm"
               />
@@ -461,14 +368,14 @@ export default function RouterNew() {
                   <RouterPersonalOAuthField
                     checked={personalOAuthEnabled}
                     onCheckedChange={setPersonalOAuthEnabled}
-                    disabled={formDisabled}
+                    disabled={creating}
                     id="router-create-personal-oauth"
                   />
                   {personalOAuthEnabled ? (
                     <RouterPersonalOAuthFallbackField
                       checked={personalOAuthFallbackEnabled}
                       onCheckedChange={setPersonalOAuthFallbackEnabled}
-                      disabled={formDisabled}
+                      disabled={creating}
                       id="router-create-personal-oauth-fallback"
                     />
                   ) : null}
@@ -476,6 +383,8 @@ export default function RouterNew() {
               </>
             ) : null}
           </div>
+
+
 
           <RouterAdvancedSettings
             idPrefix="router-create"
@@ -496,7 +405,7 @@ export default function RouterNew() {
             modelThinkingLevels={modelThinkingLevels}
             outputTokenOverrides={outputTokenOverrides}
             onOutputTokenOverridesChange={setOutputTokenOverrides}
-            disabled={formDisabled}
+            disabled={creating}
           />
 
           {error && (
@@ -521,7 +430,7 @@ export default function RouterNew() {
             onCustom={() => {
               setModelSuggestion(null);
             }}
-            disabled={formDisabled || modelGroups === null || modelSuggestions === null}
+            disabled={creating || modelGroups === null || modelSuggestions === null}
           />
           <RouterModelsKeysSection
             modelGroups={modelGroups}
@@ -546,7 +455,7 @@ export default function RouterNew() {
             onProviderKeyModeChange={handleProviderKeyModeChange}
             missingUserKeyProviders={missingUserKeyProviders}
             missingKeysAction="continue"
-            disabled={formDisabled}
+            disabled={creating}
           />
         </div>
       ) : null}
@@ -564,7 +473,7 @@ export default function RouterNew() {
             onCustom={() => {
               setWorkloadPreset(null);
             }}
-            disabled={formDisabled || evals === null}
+            disabled={creating || evals === null}
           />
           <details
             open={workloadPreset === null}
@@ -599,7 +508,7 @@ export default function RouterNew() {
                 evalScoreImputation={evalScoreImputation}
                 onEvalScoreImputationChange={setEvalScoreImputation}
                 modelThinkingLevels={modelThinkingLevels}
-                disabled={formDisabled}
+                disabled={creating}
               />
             </div>
           </details>
@@ -616,7 +525,7 @@ export default function RouterNew() {
             modelThinkingLevels={modelThinkingLevels}
             custom={custom}
             onCustomChange={setCustom}
-            disabled={formDisabled}
+            disabled={creating}
           />
         </div>
       ) : null}

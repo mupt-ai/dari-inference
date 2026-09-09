@@ -20,7 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 PREDECESSOR_REVISION = "d97dddcde8de"
 SAVINGS_BILLING_REVISION = "218d81a319ba"
 PRUNE_REVISION = "d03b98c5674d"
-HEAD_REVISION = "daa25aa6b099"
+HEAD_REVISION = "049441f79155"
 NEW_TABLES = {
     "billing_funding_receipts",
     "billing_purchase_operations",

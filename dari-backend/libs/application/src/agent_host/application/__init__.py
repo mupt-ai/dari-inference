@@ -17,7 +17,6 @@ from .errors import (
     OrganizationNotFoundError,
     OrganizationPermissionError,
     RouterClientKeyConflictError,
-    RouterTemplateNotFoundError,
 )
 from .admin import AdminService
 from .billing import (
@@ -165,7 +164,6 @@ from .routing_activity import (
     ToolExchangeState,
     ToolSkillInventorySort,
 )
-from .router_templates import RouterTemplateService, RouterTemplateSummary
 from .routing_billing import (
     AUTO_ROUTER_SELECTION_FEE_USD,
     RoutingBillingService,
@@ -222,7 +220,6 @@ __all__ = [
     "OrganizationNotFoundError",
     "OrganizationPermissionError",
     "RouterClientKeyConflictError",
-    "RouterTemplateNotFoundError",
     "OrganizationService",
     "PublicBenchmarkEvalService",
     "ResolvedModelRouter",
@@ -323,8 +320,6 @@ __all__ = [
     "RouterModelCatalogEntry",
     "RouterModelCatalogGroup",
     "RouterModelCost",
-    "RouterTemplateService",
-    "RouterTemplateSummary",
     "ModelRouterEvalSummary",
     "ModelRouterService",
     "ModelRouterSummary",

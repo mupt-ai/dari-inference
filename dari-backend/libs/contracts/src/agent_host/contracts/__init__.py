@@ -222,14 +222,6 @@ from .routing_tool_exchange_api import (
     RoutingToolExchangeState,
     RoutingUnmatchedToolCallResponseBody,
 )
-from .router_templates_api import (
-    ROUTER_TEMPLATE_DESCRIPTION_MAX_CHARS,
-    RouterTemplateConfigBody,
-    RouterTemplateMutationPayload,
-    RouterTemplateResponseBody,
-    RouterTemplateStoredConfigBody,
-    RouterTemplatesResponseBody,
-)
 from .organizations import (
     BootstrapUserRequest,
     BootstrapUserResponse,
@@ -488,12 +480,6 @@ __all__ = [
     "SetEvalScoresPayload",
     "UpdateEvalPayload",
     "RouterResponseBody",
-    "ROUTER_TEMPLATE_DESCRIPTION_MAX_CHARS",
-    "RouterTemplateConfigBody",
-    "RouterTemplateMutationPayload",
-    "RouterTemplateResponseBody",
-    "RouterTemplateStoredConfigBody",
-    "RouterTemplatesResponseBody",
     "RoutersResponseBody",
     "CreateRouterPayload",
     "UpdateRouterPayload",

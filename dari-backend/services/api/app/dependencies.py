@@ -29,7 +29,6 @@ from agent_host.application import (
     RoutingConversationService,
     RoutingConversationTitleService,
     RoutingRequestLogService,
-    RouterTemplateService,
 )
 from agent_host.execution import RoutingUsageRecorder
 from app.auth import SupabaseJwtVerifier, VerifiedSupabaseUser
@@ -162,11 +161,6 @@ def get_model_router_service(request: Request) -> ModelRouterService:
     if service is None:
         raise RuntimeError("Model router service is not configured.")
     return service
-
-
-def get_router_template_service() -> RouterTemplateService:
-    """Build the stateless platform router-template service."""
-    return RouterTemplateService()
 
 
 def get_routing_activity_service(request: Request) -> RoutingActivityService:

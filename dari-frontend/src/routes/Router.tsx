@@ -1,14 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, Navigate, useNavigate, useOutletContext } from "react-router-dom";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useOutletContext } from "react-router-dom";
 import {
   Activity as ActivityIcon,
   ArrowRight,
   BookOpen,
-  Copy,
-  GitBranch,
   Plus,
 } from "lucide-react";
-import { toast } from "sonner";
 
 import {
   isOnboardingDismissed,
@@ -17,29 +14,15 @@ import {
 } from "@/components/onboarding/OnboardingWizard";
 
 import {
-  ListSearchControl,
   ListSearchSortControls,
   NoSearchResults,
 } from "@/components/ListSearchSortControls";
-import {
-  RouterSectionTabs,
-  type RouterSection,
-} from "@/components/RouterSectionTabs";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
-  createRouter,
-  listPublishedRouterTemplates,
-  listRouterModelCatalog,
   listRouters,
   type Router as ModelRouter,
-  type RouterTemplate,
 } from "@/lib/auth";
-import {
-  createRouterInputFromTemplate,
-  templateMatchesQuery,
-  templateRequiresCredentials,
-} from "@/lib/routerTemplates";
 import {
   formatRouterMessageCount,
   formatRouterUsd,
@@ -72,36 +55,17 @@ const SORT_OPTIONS = [
 ] as const;
 type SortOption = (typeof SORT_OPTIONS)[number]["value"];
 
-export default function Router({
-  section = "routers",
-}: {
-  section?: RouterSection;
-}) {
+export default function Router() {
   const ctx = useOutletContext<AppContext>();
-  const navigate = useNavigate();
   const [routers, setRouters] = useState<ModelRouter[] | null>(null);
   const [routerActivity, setRouterActivity] =
     useState<RoutingActivityRouters | null>(null);
   const [routerActivityFailed, setRouterActivityFailed] = useState(false);
-  const [templates, setTemplates] = useState<RouterTemplate[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [templatesError, setTemplatesError] = useState<string | null>(null);
-  const [usingTemplateId, setUsingTemplateId] = useState<string | null>(null);
-  const [useTemplateError, setUseTemplateError] = useState<string | null>(null);
-  const templateUseRequest = useRef(0);
-  const activeSectionRef = useRef(section);
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortOption>("newest");
   const [onboardingOrgId, setOnboardingOrgId] = useState<string | null>(null);
   const [onboardingCloseRequests, setOnboardingCloseRequests] = useState(0);
-
-  activeSectionRef.current = section;
-
-  useEffect(() => {
-    templateUseRequest.current += 1;
-    setUsingTemplateId(null);
-    setUseTemplateError(null);
-  }, [ctx.currentOrg.id]);
 
   function handleOnboardingDismiss() {
     markOnboardingDismissed(ctx.currentOrg.id);
@@ -109,13 +73,6 @@ export default function Router({
   }
 
   useEffect(() => {
-    return () => {
-      templateUseRequest.current += 1;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (section !== "routers") return;
     let cancelled = false;
     setRouters(null);
     setError(null);
@@ -146,10 +103,10 @@ export default function Router({
     return () => {
       cancelled = true;
     };
-  }, [ctx.currentOrg.id, ctx.currentOrg.role, ctx.routerListRevision, section]);
+  }, [ctx.currentOrg.id, ctx.currentOrg.role]);
 
   useEffect(() => {
-    if (section !== "routers" || ctx.currentOrg.role === "member") return;
+    if (ctx.currentOrg.role === "member") return;
     let cancelled = false;
     const controller = new AbortController();
     const range = routerCardActivityRange();
@@ -175,79 +132,7 @@ export default function Router({
       cancelled = true;
       controller.abort();
     };
-  }, [ctx.currentOrg.id, ctx.currentOrg.role, ctx.routerListRevision, section]);
-
-  useEffect(() => {
-    if (section !== "templates") return;
-    if (ctx.currentOrg.role === "member") {
-      setTemplates([]);
-      setTemplatesError(null);
-      return;
-    }
-    let cancelled = false;
-    setTemplates(null);
-    setTemplatesError(null);
-    listPublishedRouterTemplates(ctx.currentOrg.id)
-      .then((items) => {
-        if (!cancelled) setTemplates(items);
-      })
-      .catch((e) => {
-        if (!cancelled) {
-          setTemplates(null);
-          setTemplatesError(errorMessage(e));
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [ctx.currentOrg.id, ctx.currentOrg.role, section]);
-
-  async function handleUseTemplate(template: RouterTemplate) {
-    const organizationId = ctx.currentOrg.id;
-    const organizationName = ctx.currentOrg.name;
-    const customizePath = `/routers/new?template=${encodeURIComponent(template.id)}`;
-    const requestId = ++templateUseRequest.current;
-    setUsingTemplateId(template.id);
-    setUseTemplateError(null);
-    try {
-      const [currentTemplates, modelGroups] = await Promise.all([
-        listPublishedRouterTemplates(organizationId),
-        listRouterModelCatalog(organizationId),
-      ]);
-      if (templateUseRequest.current !== requestId) return;
-      setTemplates(currentTemplates);
-      const currentTemplate = currentTemplates.find(
-        (item) => item.id === template.id,
-      );
-      if (!currentTemplate) {
-        throw new Error("This router template is unavailable or unpublished.");
-      }
-      if (templateRequiresCredentials(currentTemplate, modelGroups)) {
-        setUsingTemplateId(null);
-        navigate(customizePath);
-        return;
-      }
-      const router = await createRouter(
-        organizationId,
-        createRouterInputFromTemplate(currentTemplate),
-      );
-      ctx.onRouterCreated(organizationId, organizationName, router.name);
-      if (templateUseRequest.current === requestId) {
-        navigate(`/routers/${router.id}`);
-      }
-    } catch (e) {
-      if (templateUseRequest.current === requestId) {
-        setUsingTemplateId(null);
-        if (activeSectionRef.current === "templates") {
-          setUseTemplateError(errorMessage(e));
-          return;
-        }
-      }
-      toast.error("Router Creation Failed", {
-        description: `Couldn’t create ${template.name} in ${organizationName}. ${errorMessage(e)}`,
-      });
-    }
-  }
+  }, [ctx.currentOrg.id, ctx.currentOrg.role]);
 
   const visibleRouters = useMemo(() => {
     if (!routers) return [];
@@ -264,22 +149,16 @@ export default function Router({
     [routerActivity],
   );
 
-  if (section === "templates" && ctx.currentOrg.role === "member") {
-    return <Navigate to="/routers" replace />;
-  }
-
   return (
     <div className="px-6 py-6">
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h1 className="text-xl font-medium">Routers</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {section === "routers"
-              ? `Model routers for ${ctx.currentOrg.name}.`
-              : "Start with a published Dari configuration, then customize your own copy."}
+            Model routers for {ctx.currentOrg.name}.
           </p>
         </div>
-        {section === "routers" && routers && routers.length > 0 ? (
+        {routers && routers.length > 0 ? (
           <Button
             asChild
             type="button"
@@ -295,197 +174,68 @@ export default function Router({
         ) : null}
       </div>
 
-      {ctx.currentOrg.role !== "member" ? (
-        <RouterSectionTabs activeSection={section} />
+      {error ? (
+        <div className="mb-6 border border-destructive/50 bg-destructive/10 p-3 text-sm">
+          {error}
+        </div>
       ) : null}
-
-      {section === "templates" ? (
-        templatesError ? (
-          <div className="mb-6 border border-destructive/50 bg-destructive/10 p-3 text-sm">
-            Could Not Load Router Templates: {templatesError}
-          </div>
-        ) : (
-          <>
-            {useTemplateError ? (
-              <div className="mb-6 border border-destructive/50 bg-destructive/10 p-3 text-sm">
-                Could Not Use Router Template: {useTemplateError}
-              </div>
-            ) : null}
-            <PublishedTemplates
-              templates={templates}
-              usingTemplateId={usingTemplateId}
-              onUseTemplate={(template) => void handleUseTemplate(template)}
-              onCopyAndCustomize={(template) =>
-                navigate(
-                  `/routers/new?template=${encodeURIComponent(template.id)}`,
-                )
-              }
-            />
-          </>
-        )
-      ) : (
+      {routers === null && !error ? (
+        <div className="text-sm text-muted-foreground" aria-live="polite">
+          Loading Routers…
+        </div>
+      ) : routers && routers.length === 0 ? (
+        <EmptyState
+          onOpenGuide={() => setOnboardingOrgId(ctx.currentOrg.id)}
+        />
+      ) : routers ? (
         <>
-          {error ? (
-            <div className="mb-6 border border-destructive/50 bg-destructive/10 p-3 text-sm">
-              {error}
-            </div>
-          ) : null}
-          {routers === null && !error ? (
-            <div className="text-sm text-muted-foreground" aria-live="polite">
-              Loading Routers…
-            </div>
-          ) : routers && routers.length === 0 ? (
-            <EmptyState
-              canBrowseTemplates={ctx.currentOrg.role !== "member"}
-              onOpenGuide={() => setOnboardingOrgId(ctx.currentOrg.id)}
-            />
-          ) : routers ? (
-            <>
-              <ListSearchSortControls
-                searchValue={searchQuery}
-                onSearchChange={setSearchQuery}
-                searchPlaceholder="Search Routers…"
-                searchAriaLabel="Search Routers"
-                sortValue={sortBy}
-                onSortChange={setSortBy}
-                sortOptions={SORT_OPTIONS}
-                sortAriaLabel="Sort Routers"
-              />
-
-              {visibleRouters.length === 0 ? (
-                <NoSearchResults
-                  title="No Routers Found"
-                  description="Try another search term or clear the search to see all routers."
-                  onClear={() => setSearchQuery("")}
-                />
-              ) : (
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  {visibleRouters.map((router) => (
-                    <RouterCard
-                      key={router.id}
-                      kind="router"
-                      item={router}
-                      activity={routerActivityById.get(router.id) ?? null}
-                      activityState={
-                        routerActivityFailed
-                          ? "error"
-                          : routerActivity
-                            ? "loaded"
-                            : "loading"
-                      }
-                      activityFromAt={routerActivity?.from_at}
-                      activityBucketSeconds={routerActivity?.bucket_seconds}
-                    />
-                  ))}
-                </div>
-              )}
-            </>
-          ) : null}
-          <OnboardingWizard
-            key={ctx.currentOrg.id}
-            open={onboardingOrgId === ctx.currentOrg.id}
-            organizationId={ctx.currentOrg.id}
-            canBrowseTemplates={ctx.currentOrg.role !== "member"}
-            canCreateKeys={ctx.currentOrg.role !== "member"}
-            closeRequestCount={onboardingCloseRequests}
-            onDismiss={handleOnboardingDismiss}
+          <ListSearchSortControls
+            searchValue={searchQuery}
+            onSearchChange={setSearchQuery}
+            searchPlaceholder="Search Routers…"
+            searchAriaLabel="Search Routers"
+            sortValue={sortBy}
+            onSortChange={setSortBy}
+            sortOptions={SORT_OPTIONS}
+            sortAriaLabel="Sort Routers"
           />
+
+          {visibleRouters.length === 0 ? (
+            <NoSearchResults
+              title="No Routers Found"
+              description="Try another search term or clear the search to see all routers."
+              onClear={() => setSearchQuery("")}
+            />
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {visibleRouters.map((router) => (
+                <RouterSignalCard
+                  key={router.id}
+                  router={router}
+                  activity={routerActivityById.get(router.id) ?? null}
+                  activityState={
+                    routerActivityFailed
+                      ? "error"
+                      : routerActivity
+                        ? "loaded"
+                        : "loading"
+                  }
+                  activityFromAt={routerActivity?.from_at}
+                  activityBucketSeconds={routerActivity?.bucket_seconds}
+                />
+              ))}
+            </div>
+          )}
         </>
-      )}
-    </div>
-  );
-}
-
-type RouterCardProps =
-  | {
-      kind: "router";
-      item: ModelRouter;
-      activity: RoutingActivityRouterSummary | null;
-      activityState: "loading" | "loaded" | "error";
-      activityFromAt?: string;
-      activityBucketSeconds?: number;
-    }
-  | {
-      kind: "template";
-      item: RouterTemplate;
-      actionsDisabled: boolean;
-      creating: boolean;
-      onUseTemplate: () => void;
-      onCopyAndCustomize: () => void;
-    };
-
-function RouterTemplateCardHeader({
-  item,
-  description,
-}: {
-  item: RouterTemplate;
-  description: string;
-}) {
-  return (
-    <header className="flex min-w-0 items-start gap-3 px-4 pb-2 pt-4">
-      <span className="mt-px grid h-10 w-10 shrink-0 place-items-center border border-brand/40 bg-brand/10 text-brand">
-        <GitBranch className="h-4 w-4" aria-hidden />
-      </span>
-      <div className="min-w-0 flex-1">
-        <h2
-          data-card-title
-          className="truncate text-sm font-medium transition-colors"
-        >
-          {item.name}
-        </h2>
-        <p className="mt-1 min-h-10 line-clamp-2 text-xs leading-5 text-muted-foreground">
-          {description}
-        </p>
-      </div>
-    </header>
-  );
-}
-
-function RouterTemplateCardMetadata({
-  item,
-  providers,
-}: {
-  item: RouterTemplate;
-  providers: string[];
-}) {
-  const summaryItems = [
-    { label: "Models", value: String(item.enabled_models.length) },
-    { label: "Evals", value: String(item.eval_ids.length) },
-    { label: "Strategy", value: routerStrategyLabel(item.routing_strategy) },
-  ];
-
-  return (
-    <div className="border-y border-border px-4 py-3 text-xs">
-      <dl className="grid grid-cols-[minmax(0,0.7fr)_minmax(0,0.7fr)_minmax(0,1.6fr)] gap-4">
-        {summaryItems.map(({ label, value }) => (
-          <div key={label} className="min-w-0">
-            <dt className="text-[8px] uppercase tracking-widest text-muted-foreground">
-              {label}
-            </dt>
-            <dd className="mt-1 truncate text-[11px] text-foreground">
-              {value}
-            </dd>
-          </div>
-        ))}
-      </dl>
-      <div className="mt-2 flex flex-wrap gap-1.5">
-        {providers.length > 0 ? (
-          providers.map((provider) => (
-            <span
-              key={provider}
-              className="border border-border bg-background px-2 py-1 text-[9px] text-muted-foreground"
-            >
-              <span className="text-foreground">{providerLabel(provider)}</span>
-              {" / "}
-              {providerKeySourceLabel(item.provider_key_sources[provider])}
-            </span>
-          ))
-        ) : (
-          <span className="text-[9px] uppercase tracking-widest text-muted-foreground">
-            No Providers
-          </span>
-        )}
-      </div>
+      ) : null}
+      <OnboardingWizard
+        key={ctx.currentOrg.id}
+        open={onboardingOrgId === ctx.currentOrg.id}
+        organizationId={ctx.currentOrg.id}
+        canCreateKeys={ctx.currentOrg.role !== "member"}
+        closeRequestCount={onboardingCloseRequests}
+        onDismiss={handleOnboardingDismiss}
+      />
     </div>
   );
 }
@@ -710,159 +460,9 @@ function activityHealthLabel(
   return `${failedRequests} non-completed ${failedRequests === 1 ? "request" : "requests"}`;
 }
 
-function RouterTemplateActions({
-  disabled,
-  creating,
-  onUseTemplate,
-  onCopyAndCustomize,
-}: {
-  disabled: boolean;
-  creating: boolean;
-  onUseTemplate: () => void;
-  onCopyAndCustomize: () => void;
-}) {
-  return (
-    <footer className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-      <Button
-        type="button"
-        size="sm"
-        disabled={disabled}
-        onClick={onUseTemplate}
-      >
-        {creating ? "Creating…" : "Use Template"}
-        {!creating ? <ArrowRight className="ml-1.5 h-3.5 w-3.5" /> : null}
-      </Button>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={disabled}
-        onClick={onCopyAndCustomize}
-      >
-        <Copy className="mr-1 h-4 w-4" />
-        Copy &amp; Customize
-      </Button>
-    </footer>
-  );
-}
-
-function RouterCard(props: RouterCardProps) {
-  if (props.kind === "router") {
-    return (
-      <RouterSignalCard
-        router={props.item}
-        activity={props.activity}
-        activityState={props.activityState}
-        activityFromAt={props.activityFromAt}
-        activityBucketSeconds={props.activityBucketSeconds}
-      />
-    );
-  }
-
-  const providers = Object.keys(props.item.provider_key_sources);
-  const description = props.item.description ?? "A Dari router starting point.";
-
-  return (
-    <Card className="group overflow-hidden transition-colors hover:border-brand-dark hover:[&_[data-card-title]]:text-brand-dark">
-      <RouterTemplateCardHeader item={props.item} description={description} />
-      <RouterTemplateCardMetadata item={props.item} providers={providers} />
-      <RouterTemplateActions
-        disabled={props.actionsDisabled}
-        creating={props.creating}
-        onUseTemplate={props.onUseTemplate}
-        onCopyAndCustomize={props.onCopyAndCustomize}
-      />
-    </Card>
-  );
-}
-
-function PublishedTemplates({
-  templates,
-  usingTemplateId,
-  onUseTemplate,
-  onCopyAndCustomize,
-}: {
-  templates: RouterTemplate[] | null;
-  usingTemplateId: string | null;
-  onUseTemplate: (template: RouterTemplate) => void;
-  onCopyAndCustomize: (template: RouterTemplate) => void;
-}) {
-  const [searchQuery, setSearchQuery] = useState("");
-  const visibleTemplates = useMemo(
-    () =>
-      templates?.filter((template) =>
-        templateMatchesQuery(template, searchQuery),
-      ) ?? [],
-    [searchQuery, templates],
-  );
-
-  if (templates === null) {
-    return (
-      <p className="mb-6 text-sm text-muted-foreground" aria-live="polite">
-        Loading Router Templates…
-      </p>
-    );
-  }
-  if (templates.length === 0) {
-    return (
-      <div className="border border-border bg-card p-4">
-        <h2 className="text-sm font-medium">No Router Templates Available</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Published Dari router configurations will appear here.
-        </p>
-      </div>
-    );
-  }
-
-  const searchControl = (
-    <div className="mb-4">
-      <ListSearchControl
-        searchValue={searchQuery}
-        onSearchChange={setSearchQuery}
-        searchPlaceholder="Search Templates…"
-        searchAriaLabel="Search Templates"
-      />
-    </div>
-  );
-
-  if (visibleTemplates.length === 0) {
-    return (
-      <section aria-label="Router Templates">
-        {searchControl}
-        <NoSearchResults
-          title="No Templates Found"
-          description="Try another search term or clear the search to see all templates."
-          onClear={() => setSearchQuery("")}
-        />
-      </section>
-    );
-  }
-
-  return (
-    <section aria-label="Router Templates">
-      {searchControl}
-      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-        {visibleTemplates.map((template) => (
-          <RouterCard
-            key={template.id}
-            kind="template"
-            item={template}
-            actionsDisabled={usingTemplateId !== null}
-            creating={usingTemplateId === template.id}
-            onUseTemplate={() => onUseTemplate(template)}
-            onCopyAndCustomize={() => onCopyAndCustomize(template)}
-          />
-        ))}
-      </div>
-    </section>
-  );
-}
-
 function EmptyState({
-  canBrowseTemplates,
   onOpenGuide,
 }: {
-  canBrowseTemplates: boolean;
   onOpenGuide: () => void;
 }) {
   return (
@@ -892,20 +492,6 @@ function EmptyState({
             <BookOpen className="mr-1 h-4 w-4" />
             Setup Guide
           </Button>
-          {canBrowseTemplates ? (
-            <Button
-              asChild
-              type="button"
-              variant="outline"
-              size="sm"
-              className="w-fit shrink-0"
-            >
-              <Link to="/routers/templates">
-                <Copy className="mr-1 h-4 w-4" />
-                Browse Templates
-              </Link>
-            </Button>
-          ) : null}
         </div>
       </div>
     </div>

@@ -8,7 +8,6 @@ import {
   useNavigate,
 } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
-import { toast } from "sonner";
 import {
   BookOpen,
   Building2,
@@ -17,7 +16,6 @@ import {
   Cpu,
   Key,
   Lock,
-  PanelsTopLeft,
   Route as RouteIcon,
   Settings as SettingsIcon,
   Trophy,
@@ -68,12 +66,6 @@ export type AppContext = {
   onCurrentUserRoleChanged: (
     organizationId: string,
     role: Organization["role"]
-  ) => void;
-  routerListRevision: number;
-  onRouterCreated: (
-    organizationId: string,
-    organizationName: string,
-    routerName: string,
   ) => void;
 };
 
@@ -149,9 +141,6 @@ export default function AppLayout({ session }: { session: Session }) {
   const [user, setUser] = useState<BootstrappedUser | null>(null);
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [currentOrgId, setCurrentOrgId] = useState<string | null>(null);
-  const [routerListRevisions, setRouterListRevisions] = useState<
-    Record<string, number>
-  >({});
   const [error, setError] = useState<string | null>(null);
   const [creditRequiredDetail, setCreditRequiredDetail] = useState<string | null>(null);
 
@@ -237,19 +226,6 @@ export default function AppLayout({ session }: { session: Session }) {
       return updated;
     },
     []
-  );
-
-  const handleRouterCreated = useCallback(
-    (organizationId: string, organizationName: string, routerName: string) => {
-      setRouterListRevisions((current) => ({
-        ...current,
-        [organizationId]: (current[organizationId] ?? 0) + 1,
-      }));
-      toast.success("Router Created", {
-        description: `${routerName} was created in ${organizationName}.`,
-      });
-    },
-    [],
   );
 
   const handleInvitationAccepted = useCallback(
@@ -351,8 +327,6 @@ export default function AppLayout({ session }: { session: Session }) {
     onDeleteOrg: handleDeleteOrg,
     onInvitationAccepted: handleInvitationAccepted,
     onCurrentUserRoleChanged: handleCurrentUserRoleChanged,
-    routerListRevision: routerListRevisions[currentOrg.id] ?? 0,
-    onRouterCreated: handleRouterCreated,
   };
 
   return (
@@ -400,11 +374,6 @@ export default function AppLayout({ session }: { session: Session }) {
                     to="/admin/organizations"
                     label="Organizations"
                     icon={Building2}
-                  />
-                  <SidebarNavItem
-                    to="/admin/router-templates"
-                    label="Router Templates"
-                    icon={PanelsTopLeft}
                   />
                 </SidebarMenu>
               </SidebarGroupContent>

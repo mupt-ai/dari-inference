@@ -33,14 +33,12 @@ import { markOnboardingDismissed } from "./onboardingStorage";
 export function OnboardingWizard({
   open,
   organizationId,
-  canBrowseTemplates,
   canCreateKeys,
   closeRequestCount = 0,
   onDismiss,
 }: {
   open: boolean;
   organizationId: string;
-  canBrowseTemplates: boolean;
   canCreateKeys: boolean;
   closeRequestCount?: number;
   onDismiss: () => void;
@@ -355,7 +353,6 @@ export function OnboardingWizard({
               {step.key === "next" ? (
                 <NextStepsStep
                   canCreateKeys={canCreateKeys}
-                  canBrowseTemplates={canBrowseTemplates}
                   onFinishTo={handleFinishTo}
                 />
               ) : null}

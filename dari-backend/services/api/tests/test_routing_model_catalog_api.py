@@ -20,7 +20,7 @@ def _bootstrap_org(client, *, token: str, subject: str, email: str) -> tuple[str
     return auth_token, bootstrapped.json()["organizations"][0]["id"]
 
 
-def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
+def test_builtin_router_model_catalog_is_resolvable() -> None:
     with build_test_client() as client:
         admin_token, organization_id = _bootstrap_org(
             client,
@@ -29,13 +29,9 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
             email="avyay@mupt.ai",
         )
         catalog = client.get(
-            "/v1/admin/router-model-catalog",
+            f"/v1/organizations/{organization_id}/routers/model-catalog",
+            params={"include_deprecated": "true"},
             headers=_auth_headers(admin_token),
-        )
-        update_attempt = client.put(
-            "/v1/admin/router-model-catalog",
-            headers=_auth_headers(admin_token),
-            json={"models": []},
         )
         created = client.post(
             f"/v1/organizations/{organization_id}/routers",
@@ -172,7 +168,6 @@ def test_builtin_router_model_catalog_is_read_only_and_resolvable() -> None:
         "cached_input": 0.4,
         "cache_write": 5.0,
     }
-    assert update_attempt.status_code == 405
     assert created.status_code == 201
     assert created.json()["fast_models"] == ["openai/gpt-5.6-terra"]
     assert resolved.status_code == 200

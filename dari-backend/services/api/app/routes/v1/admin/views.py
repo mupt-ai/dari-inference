@@ -9,10 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
     AdminService,
-    EvalNotFoundError,
     PublicBenchmarkEvalService,
-    RouterTemplateNotFoundError,
-    RouterTemplateService,
 )
 from agent_host.contracts import (
     AdminPublicBenchmarkSyncResponseBody,
@@ -26,147 +23,14 @@ from agent_host.contracts import (
     AdminUpdatePersonalSubscriptionsPayload,
     AdminUpdateRouterRetentionPayload,
     AdminUserSummaryResponseBody,
-    RouterModelCatalogResponseBody,
-    RouterTemplateMutationPayload,
-    RouterTemplateResponseBody,
-    RouterTemplatesResponseBody,
 )
-from agent_host.application.routing_model_catalog import list_router_model_catalog
 from app.dependencies import (
     get_admin_service,
     get_admin_user_id,
     get_db_session,
-    get_router_template_service,
 )
 
 router = APIRouter(prefix="/admin", tags=["admin"])
-
-
-@router.get("/router-model-catalog", response_model=RouterModelCatalogResponseBody)
-async def get_admin_router_model_catalog(
-    _admin_user_id: str = Depends(get_admin_user_id),
-    session: AsyncSession = Depends(get_db_session),
-) -> RouterModelCatalogResponseBody:
-    """Return the platform-managed router model catalog."""
-    groups = await list_router_model_catalog(session)
-    return RouterModelCatalogResponseBody.from_groups(groups)
-
-
-@router.get("/router-templates", response_model=RouterTemplatesResponseBody)
-async def list_admin_router_templates(
-    _admin_user_id: str = Depends(get_admin_user_id),
-    session: AsyncSession = Depends(get_db_session),
-    service: RouterTemplateService = Depends(get_router_template_service),
-) -> RouterTemplatesResponseBody:
-    templates = await service.list_admin_templates(session)
-    return RouterTemplatesResponseBody(
-        templates=[RouterTemplateResponseBody.from_summary(item) for item in templates]
-    )
-
-
-@router.post(
-    "/router-templates",
-    response_model=RouterTemplateResponseBody,
-    status_code=201,
-)
-async def create_admin_router_template(
-    payload: RouterTemplateMutationPayload,
-    admin_user_id: str = Depends(get_admin_user_id),
-    session: AsyncSession = Depends(get_db_session),
-    service: RouterTemplateService = Depends(get_router_template_service),
-) -> RouterTemplateResponseBody:
-    try:
-        template = await service.create_template(
-            session,
-            user_id=admin_user_id,
-            **payload.model_dump(),
-        )
-    except EvalNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return RouterTemplateResponseBody.from_summary(template)
-
-
-@router.get(
-    "/router-templates/{template_id}",
-    response_model=RouterTemplateResponseBody,
-)
-async def get_admin_router_template(
-    template_id: str,
-    _admin_user_id: str = Depends(get_admin_user_id),
-    session: AsyncSession = Depends(get_db_session),
-    service: RouterTemplateService = Depends(get_router_template_service),
-) -> RouterTemplateResponseBody:
-    try:
-        template = await service.get_admin_template(session, template_id)
-    except RouterTemplateNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return RouterTemplateResponseBody.from_summary(template)
-
-
-@router.put(
-    "/router-templates/{template_id}",
-    response_model=RouterTemplateResponseBody,
-)
-async def update_admin_router_template(
-    template_id: str,
-    payload: RouterTemplateMutationPayload,
-    _admin_user_id: str = Depends(get_admin_user_id),
-    session: AsyncSession = Depends(get_db_session),
-    service: RouterTemplateService = Depends(get_router_template_service),
-) -> RouterTemplateResponseBody:
-    try:
-        template = await service.update_template(
-            session,
-            template_id,
-            **payload.model_dump(),
-        )
-    except RouterTemplateNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except EvalNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return RouterTemplateResponseBody.from_summary(template)
-
-
-@router.post(
-    "/router-templates/{template_id}/publish",
-    response_model=RouterTemplateResponseBody,
-)
-async def publish_admin_router_template(
-    template_id: str,
-    _admin_user_id: str = Depends(get_admin_user_id),
-    session: AsyncSession = Depends(get_db_session),
-    service: RouterTemplateService = Depends(get_router_template_service),
-) -> RouterTemplateResponseBody:
-    try:
-        template = await service.publish_template(session, template_id)
-    except RouterTemplateNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except EvalNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return RouterTemplateResponseBody.from_summary(template)
-
-
-@router.post(
-    "/router-templates/{template_id}/unpublish",
-    response_model=RouterTemplateResponseBody,
-)
-async def unpublish_admin_router_template(
-    template_id: str,
-    _admin_user_id: str = Depends(get_admin_user_id),
-    session: AsyncSession = Depends(get_db_session),
-    service: RouterTemplateService = Depends(get_router_template_service),
-) -> RouterTemplateResponseBody:
-    try:
-        template = await service.unpublish_template(session, template_id)
-    except RouterTemplateNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return RouterTemplateResponseBody.from_summary(template)
 
 
 @router.get("/organizations/search", response_model=AdminOrganizationSearchResponseBody)

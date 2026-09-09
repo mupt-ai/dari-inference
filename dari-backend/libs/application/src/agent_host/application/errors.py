@@ -23,10 +23,6 @@ class EvalNotFoundError(LookupError, ExpectedUserError):
     """Raised when an eval scorecard does not exist."""
 
 
-class RouterTemplateNotFoundError(LookupError, ExpectedUserError):
-    """Raised when a router template does not exist or is not published."""
-
-
 class RouterClientKeyConflictError(RuntimeError, ExpectedUserError):
     """Raised when an active router already owns an organization client key."""
 

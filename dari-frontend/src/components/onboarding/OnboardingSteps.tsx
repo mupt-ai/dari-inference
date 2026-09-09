@@ -331,11 +331,9 @@ export function CodingAgentsStep({
 
 export function NextStepsStep({
   canCreateKeys,
-  canBrowseTemplates,
   onFinishTo,
 }: {
   canCreateKeys: boolean;
-  canBrowseTemplates: boolean;
   onFinishTo: (path: string) => void;
 }) {
   return (
@@ -357,16 +355,6 @@ export function NextStepsStep({
           >
             Create Custom Router
             <ArrowRight className="ml-1 h-4 w-4" />
-          </Button>
-        ) : null}
-        {canBrowseTemplates ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onFinishTo("/routers/templates")}
-          >
-            Browse Templates
           </Button>
         ) : null}
       </div>

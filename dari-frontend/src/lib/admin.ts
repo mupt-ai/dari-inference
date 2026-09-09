@@ -1,11 +1,4 @@
 import { apiFetch } from "@/lib/api";
-import type {
-  RouterCustomConfig,
-  RouterModelGroup,
-  RouterTemplate,
-  RoutingStrategy,
-} from "@/lib/auth";
-import type { ReasoningEffort } from "@/lib/reasoning";
 
 type AdminUserSummary = {
   user_id: string;
@@ -63,91 +56,6 @@ export type AdminCreditGrant = {
   created_by_user_id: string;
 };
 
-type RouterModelCatalogResponse = {
-  groups: RouterModelGroup[];
-};
-
-export async function getAdminRouterModelCatalog(): Promise<RouterModelGroup[]> {
-  const resp = await apiFetch<RouterModelCatalogResponse>(
-    "/v1/admin/router-model-catalog",
-  );
-  return resp.groups;
-}
-
-export type RouterTemplateInput = {
-  name: string;
-  description: string | null;
-  enabled_models: string[];
-  model_providers: Record<string, string>;
-  eval_ids: string[];
-  routing_strategy: RoutingStrategy;
-  custom_config?: RouterCustomConfig;
-  model_thinking_levels: Record<string, ReasoningEffort[]>;
-  fast_models: string[];
-  speculative_routing: boolean;
-  primary_retries: number;
-  model_fallback_enabled: boolean;
-  fallback_requires_different_provider: boolean;
-  personal_oauth_enabled: boolean;
-  personal_oauth_fallback_enabled: boolean;
-  eval_score_imputation: boolean;
-};
-
-type RouterTemplatesResponse = {
-  templates: RouterTemplate[];
-};
-
-export async function listAdminRouterTemplates(): Promise<RouterTemplate[]> {
-  const resp = await apiFetch<RouterTemplatesResponse>(
-    "/v1/admin/router-templates",
-  );
-  return resp.templates;
-}
-
-export async function getAdminRouterTemplate(
-  templateId: string,
-): Promise<RouterTemplate> {
-  return apiFetch<RouterTemplate>(
-    `/v1/admin/router-templates/${encodeURIComponent(templateId)}`,
-  );
-}
-
-export async function createAdminRouterTemplate(
-  input: RouterTemplateInput,
-): Promise<RouterTemplate> {
-  return apiFetch<RouterTemplate>("/v1/admin/router-templates", {
-    method: "POST",
-    body: input,
-  });
-}
-
-export async function updateAdminRouterTemplate(
-  templateId: string,
-  input: RouterTemplateInput,
-): Promise<RouterTemplate> {
-  return apiFetch<RouterTemplate>(
-    `/v1/admin/router-templates/${encodeURIComponent(templateId)}`,
-    { method: "PUT", body: input },
-  );
-}
-
-export async function publishAdminRouterTemplate(
-  templateId: string,
-): Promise<RouterTemplate> {
-  return apiFetch<RouterTemplate>(
-    `/v1/admin/router-templates/${encodeURIComponent(templateId)}/publish`,
-    { method: "POST" },
-  );
-}
-
-export async function unpublishAdminRouterTemplate(
-  templateId: string,
-): Promise<RouterTemplate> {
-  return apiFetch<RouterTemplate>(
-    `/v1/admin/router-templates/${encodeURIComponent(templateId)}/unpublish`,
-    { method: "POST" },
-  );
-}
 export async function searchAdminOrganizations(
   query: string,
   options: { includeDeleted?: boolean } = {},

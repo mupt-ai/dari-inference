@@ -325,31 +325,6 @@ export type Router = {
   deleted_at: string | null;
 };
 
-export type RouterTemplate = {
-  id: string;
-  name: string;
-  description: string | null;
-  enabled_models: string[];
-  model_providers: Record<string, string>;
-  provider_key_sources: Record<string, ProviderKeySource>;
-  eval_ids: string[];
-  routing_strategy: RoutingStrategy;
-  custom_config: RouterCustomConfig | null;
-  model_thinking_levels: Record<string, ReasoningEffort[]>;
-  fast_models: string[];
-  speculative_routing: boolean;
-  primary_retries: number;
-  model_fallback_enabled: boolean;
-  fallback_requires_different_provider: boolean;
-  personal_oauth_enabled: boolean;
-  personal_oauth_fallback_enabled: boolean;
-  eval_score_imputation: boolean;
-  created_by_user_id: string;
-  created_at: string;
-  updated_at: string;
-  published_at: string | null;
-};
-
 type RouterRequestStatus =
   | "completed"
   | "provider_error"
@@ -708,19 +683,6 @@ export async function listRouterModelSuggestions(
     `/v1/organizations/${organizationId}/routers/model-suggestions`
   );
   return resp.suggestions;
-}
-
-type RouterTemplatesResponse = {
-  templates: RouterTemplate[];
-};
-
-export async function listPublishedRouterTemplates(
-  organizationId: string,
-): Promise<RouterTemplate[]> {
-  const resp = await apiFetch<RouterTemplatesResponse>(
-    `/v1/organizations/${organizationId}/routers/templates`,
-  );
-  return resp.templates;
 }
 
 export type CreateCustomRouterModelInput = {
