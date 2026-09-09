@@ -408,10 +408,10 @@ const plans = [
   {
     id: "pro",
     name: "Pro",
-    price: "$200",
+    price: "$20",
     per: "/mo",
-    summary: "$200 in credits every month.",
-    features: ["Everything In Free", "$200 Monthly Credits", "Usage Controls"],
+    summary: "$20 in credits every month.",
+    features: ["Everything In Free", "$20 Monthly Credits", "Usage Controls"],
     cta: { label: "Start Pro", href: appHref, external: false },
     featured: true,
   },

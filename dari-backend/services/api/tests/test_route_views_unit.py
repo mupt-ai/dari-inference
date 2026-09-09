@@ -483,7 +483,7 @@ async def test_billing_credit_purchase_config_route() -> None:
 
     assert response.minimum_amount_usd == Decimal("5.00")
     assert response.maximum_amount_usd == Decimal("500.00")
-    assert response.monthly_subscription_credit_usd == Decimal("200.00")
+    assert response.monthly_subscription_credit_usd == Decimal("20.00")
 
 
 @pytest.mark.asyncio

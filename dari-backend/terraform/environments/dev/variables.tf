@@ -214,7 +214,7 @@ variable "stripe_webhook_secret" {
 }
 
 variable "stripe_monthly_subscription_price_id" {
-  description = "Stripe test-mode recurring Price ID for the $200/mo subscription."
+  description = "Stripe test-mode recurring Price ID for the $20/mo subscription."
   type        = string
   default     = "price_1TUvK1GSgSt20I56kjoV7QmQ"
 }

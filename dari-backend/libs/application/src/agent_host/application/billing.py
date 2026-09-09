@@ -24,7 +24,7 @@ from agent_host.domain import generate_prefixed_id
 
 MINIMUM_CREDIT_PURCHASE_USD = Decimal("5.00")
 MAXIMUM_CREDIT_PURCHASE_USD = Decimal("500.00")
-MONTHLY_SUBSCRIPTION_CREDIT_USD = Decimal("200.00")
+MONTHLY_SUBSCRIPTION_CREDIT_USD = Decimal("20.00")
 _CENTS = Decimal("0.01")
 _CREDIT_SCALE = Decimal("0.0000000001")
 _BILLING_KIND_CREDIT_PURCHASE = "credit_purchase"
