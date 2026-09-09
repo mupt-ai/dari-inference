@@ -42,6 +42,8 @@ export default function Credentials() {
   const [credentials, setCredentials] =
     useState<OrganizationCredential[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [personalSubscriptionsAllowed, setPersonalSubscriptionsAllowed] =
+    useState<boolean | null>(null);
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
   const [editingName, setEditingName] = useState<string | null>(null);
@@ -63,9 +65,12 @@ export default function Credentials() {
     let cancelled = false;
     setCredentials(null);
     setLoadError(null);
+    setPersonalSubscriptionsAllowed(null);
     listCredentials(ctx.currentOrg.id)
-      .then((items) => {
-        if (!cancelled) setCredentials(items);
+      .then(({ credentials: items, personal_subscriptions_allowed }) => {
+        if (cancelled) return;
+        setCredentials(items);
+        setPersonalSubscriptionsAllowed(personal_subscriptions_allowed);
       })
       .catch((e) => {
         if (!cancelled) {
@@ -233,6 +238,7 @@ export default function Credentials() {
             <SubscriptionCredentials
               organizationId={ctx.currentOrg.id}
               credentials={credentials ?? []}
+              planRequired={personalSubscriptionsAllowed === false}
               disabled={saving || removing || Boolean(loadError)}
               onSaved={(credential) => {
                 setCredentials((current) =>

@@ -23,6 +23,7 @@ from agent_host.contracts import (
     AdminOrganizationSearchResponseBody,
     AdminOrganizationSummaryResponseBody,
     AdminRouterSummaryResponseBody,
+    AdminUpdatePersonalSubscriptionsPayload,
     AdminUpdateRouterRetentionPayload,
     AdminUserSummaryResponseBody,
     RouterModelCatalogResponseBody,
@@ -226,6 +227,32 @@ async def get_admin_organization_detail(
             AdminRouterSummaryResponseBody.model_validate(router, from_attributes=True)
             for router in detail.routers
         ],
+    )
+
+
+@router.patch(
+    "/organizations/{organization_id}/personal-subscriptions",
+    response_model=AdminOrganizationSummaryResponseBody,
+)
+async def update_admin_personal_subscriptions(
+    organization_id: str,
+    payload: AdminUpdatePersonalSubscriptionsPayload,
+    _admin_user_id: str = Depends(get_admin_user_id),
+    session: AsyncSession = Depends(get_db_session),
+    admin_service: AdminService = Depends(get_admin_service),
+) -> AdminOrganizationSummaryResponseBody:
+    """Allow personal subscriptions for one organization without the Pro plan."""
+    try:
+        summary = await admin_service.update_personal_subscriptions(
+            session,
+            organization_id=organization_id,
+            enabled=payload.enabled,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return AdminOrganizationSummaryResponseBody.model_validate(
+        summary,
+        from_attributes=True,
     )
 
 

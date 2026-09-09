@@ -232,12 +232,13 @@ def _build_summary(
     )
 
 
-async def _billing_state_for_organization(
+async def active_pro_subscription(
     session: AsyncSession,
     *,
     organization_id: str,
-) -> dict[str, object]:
-    subscription = await session.scalar(
+) -> OrganizationBillingSubscription | None:
+    """The Stripe subscription that puts an organization on the Pro plan."""
+    return await session.scalar(
         select(OrganizationBillingSubscription)
         .where(
             OrganizationBillingSubscription.organization_id == organization_id,
@@ -249,6 +250,33 @@ async def _billing_state_for_organization(
         )
         .order_by(OrganizationBillingSubscription.created_at.desc())
         .limit(1)
+    )
+
+
+async def personal_subscriptions_allowed(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+) -> bool:
+    """Personal subscriptions ride on the Pro plan unless an admin enabled them."""
+    organization = await session.get(Organization, organization_id)
+    if organization is None or organization.deleted_at is not None:
+        return False
+    if organization.personal_subscriptions_enabled:
+        return True
+    return (
+        await active_pro_subscription(session, organization_id=organization_id)
+        is not None
+    )
+
+
+async def _billing_state_for_organization(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+) -> dict[str, object]:
+    subscription = await active_pro_subscription(
+        session, organization_id=organization_id
     )
     if subscription is not None:
         return {

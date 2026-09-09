@@ -26,6 +26,8 @@ export type AdminOrganizationSummary = {
   credit_granted_usd: string;
   credit_used_usd: string;
   credit_remaining_usd: string;
+  billing_plan: "free" | "pro";
+  personal_subscriptions_enabled: boolean;
 };
 
 export type AdminRouterSummary = {
@@ -176,6 +178,21 @@ export async function updateAdminRouterRetention(
     `/v1/admin/organizations/${encodeURIComponent(
       organizationId,
     )}/routers/${encodeURIComponent(routerId)}/retention`,
+    {
+      method: "PATCH",
+      body: params,
+    },
+  );
+}
+
+export async function updateAdminPersonalSubscriptions(
+  organizationId: string,
+  params: { enabled: boolean },
+): Promise<AdminOrganizationSummary> {
+  return apiFetch<AdminOrganizationSummary>(
+    `/v1/admin/organizations/${encodeURIComponent(
+      organizationId,
+    )}/personal-subscriptions`,
     {
       method: "PATCH",
       body: params,

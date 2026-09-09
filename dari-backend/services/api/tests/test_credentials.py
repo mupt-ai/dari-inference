@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 from agent_host.contracts import (
@@ -7,6 +8,7 @@ from agent_host.contracts import (
     SubscriptionOAuthCredential,
     SubscriptionOAuthProvider,
 )
+from agent_host.db import Organization, OrganizationBillingSubscription
 from tests.helpers import (
     build_test_client,
     install_recording_invitation_email_sender,
@@ -329,7 +331,10 @@ def test_non_admin_members_manage_personal_oauth_but_not_organization_secrets() 
         )
 
     assert listed_before_connect.status_code == 200
-    assert listed_before_connect.json() == {"credentials": []}
+    assert listed_before_connect.json() == {
+        "credentials": [],
+        "personal_subscriptions_allowed": False,
+    }
     assert started.status_code == 201
     assert completed.status_code == 200
     assert completed.json()["credential_scope"] == "user"
@@ -345,3 +350,57 @@ def test_non_admin_members_manage_personal_oauth_but_not_organization_secrets() 
     assert deleted.status_code == 403
     assert personal_deleted.status_code == 200
     assert personal_deleted.json()["id"] == completed.json()["id"]
+
+
+def test_credential_list_reports_whether_personal_subscriptions_are_allowed() -> None:
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.plan.payload",
+            subject="sup_plan_123",
+            email="plan@example.test",
+            display_name="Plan",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        session_factory = client.app.state.db_session_factory
+
+        def listed_allowed() -> bool:
+            listed = client.get(
+                f"/v1/organizations/{organization_id}/credentials",
+                headers=_auth_headers(user_token),
+            )
+            assert listed.status_code == 200
+            return listed.json()["personal_subscriptions_allowed"]
+
+        async def set_override(enabled: bool) -> None:
+            async with session_factory() as session:
+                organization = await session.get(Organization, organization_id)
+                assert organization is not None
+                organization.personal_subscriptions_enabled = enabled
+                await session.commit()
+
+        async def start_pro() -> None:
+            async with session_factory() as session:
+                session.add(
+                    OrganizationBillingSubscription(
+                        id=f"obs_{organization_id}",
+                        organization_id=organization_id,
+                        provider="stripe",
+                        provider_subscription_id=f"sub_{organization_id}",
+                        status="active",
+                        cancel_at_period_end=False,
+                    )
+                )
+                await session.commit()
+
+        free = listed_allowed()
+        asyncio.run(set_override(True))
+        overridden = listed_allowed()
+        asyncio.run(set_override(False))
+        asyncio.run(start_pro())
+        pro = listed_allowed()
+
+    assert free is False
+    assert overridden is True
+    assert pro is True

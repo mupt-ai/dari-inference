@@ -51,7 +51,7 @@ export function useRouterProviderCredentials({
     setCredentials(null);
     setCredentialsError(null);
     listCredentials(organizationId)
-      .then((items) => {
+      .then(({ credentials: items }) => {
         if (cancelled) return;
         setCredentials(
           items

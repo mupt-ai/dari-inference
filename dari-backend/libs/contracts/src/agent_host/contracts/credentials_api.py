@@ -114,6 +114,9 @@ class OrganizationCredentialsResponseBody(BaseModel):
     """Organization credential list response."""
 
     credentials: list[OrganizationCredentialResponseBody]
+    # False until the organization is on the Pro plan or an admin enabled them;
+    # connected subscriptions stay saved but routers use their own credentials.
+    personal_subscriptions_allowed: bool
 
 
 class UpsertOrganizationCredentialResponseBody(OrganizationCredentialResponseBody):

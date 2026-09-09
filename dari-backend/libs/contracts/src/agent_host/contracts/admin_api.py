@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -45,6 +47,9 @@ class AdminOrganizationSummaryResponseBody(BaseModel):
     credit_granted_usd: Decimal
     credit_used_usd: Decimal
     credit_remaining_usd: Decimal
+    billing_plan: Literal["free", "pro"]
+    # Admin override that allows personal subscriptions without the Pro plan.
+    personal_subscriptions_enabled: bool
 
 
 class AdminOrganizationSearchResponseBody(BaseModel):
@@ -78,6 +83,14 @@ class AdminUpdateRouterRetentionPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     zdr: bool
+
+
+class AdminUpdatePersonalSubscriptionsPayload(BaseModel):
+    """Allow or revoke personal subscriptions for an organization without Pro."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
 
 
 class AdminCreditGrantResponseBody(BaseModel):

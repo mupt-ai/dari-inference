@@ -244,8 +244,22 @@ async def test_admin_service_search_detail_and_credit_paths() -> None:
                 router_id="rtr_admin",
                 zdr=True,
             )
+            with pytest.raises(LookupError):
+                await service.update_personal_subscriptions(
+                    session,
+                    organization_id="org_missing",
+                    enabled=True,
+                )
+            subscriptions_allowed = await service.update_personal_subscriptions(
+                session,
+                organization_id="org_admin",
+                enabled=True,
+            )
 
         assert found[0].id == "org_admin"
+        assert detail.organization.billing_plan == "pro"
+        assert detail.organization.personal_subscriptions_enabled is False
+        assert subscriptions_allowed.personal_subscriptions_enabled is True
         assert found[0].credit_remaining_usd == Decimal("11.25")
         assert detail.users[0].total_cost_usd == Decimal("1.5000000000")
         assert detail.routers[0].name == "admin-router"

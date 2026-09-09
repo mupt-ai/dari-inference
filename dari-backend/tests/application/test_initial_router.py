@@ -17,6 +17,7 @@ from agent_host.contracts import (
 from agent_host.db import (
     ModelRouter,
     ModelRouterProviderCredentialBinding,
+    Organization,
     metadata,
 )
 from agent_host.execution import InsecureTestCredentialCipher
@@ -125,6 +126,12 @@ async def test_initial_router_is_an_ordinary_editable_default_router() -> None:
                 "fireworks": "managed",
                 "openai": "managed",
             }
+
+            # Personal subscriptions need the Pro plan; use the admin override.
+            organization = await session.get(Organization, organization_id)
+            assert organization is not None
+            organization.personal_subscriptions_enabled = True
+            await session.commit()
 
             resolved = await service.resolve_router_for_organization(
                 session,

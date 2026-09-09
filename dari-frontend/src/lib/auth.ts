@@ -489,17 +489,18 @@ export type EvalScorePreviewInputs = {
   imputation_reference_evals: EvalImputationCard[];
 };
 
-type CredentialsResponse = {
+export type CredentialsResponse = {
   credentials: OrganizationCredential[];
+  // False until the organization is on the Pro plan or an admin enabled them.
+  personal_subscriptions_allowed: boolean;
 };
 
 export async function listCredentials(
   organizationId: string
-): Promise<OrganizationCredential[]> {
-  const resp = await apiFetch<CredentialsResponse>(
+): Promise<CredentialsResponse> {
+  return apiFetch<CredentialsResponse>(
     `/v1/organizations/${organizationId}/credentials`
   );
-  return resp.credentials;
 }
 
 export async function createCredential(

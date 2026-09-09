@@ -14,6 +14,7 @@ from agent_host.application import (
     OrganizationCredentialService,
     OrganizationNotFoundError,
     OrganizationPermissionError,
+    personal_subscriptions_allowed,
 )
 from agent_host.contracts import (
     ApiKeyProviderCredentialBody,
@@ -76,7 +77,10 @@ async def list_credentials(
                 from_attributes=True,
             )
             for item in credentials
-        ]
+        ],
+        personal_subscriptions_allowed=await personal_subscriptions_allowed(
+            session, organization_id=org.organization_id
+        ),
     )
 
 

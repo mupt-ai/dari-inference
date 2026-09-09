@@ -112,6 +112,13 @@ class Organization(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    # Platform-admin override: personal subscriptions otherwise need the Pro plan.
+    personal_subscriptions_enabled: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
     created_by_user: Mapped[User] = relationship(
         back_populates="created_organizations",
         foreign_keys=[created_by_user_id],
