@@ -521,7 +521,7 @@ test("speculative stream setup failure with zero retries reports the incumbent p
   });
 });
 
-test("credit exhaustion disables speculation when only the incumbent key is user-owned", async () => {
+test("credit exhaustion refuses the request before speculation, whatever the key sources", async () => {
   const payload = chatTurn();
   globalThis.fetch = routerFetchMock({
     resolveResponse: twoModelRouter({
@@ -539,15 +539,12 @@ test("credit exhaustion disables speculation when only the incumbent key is user
   });
 
   const response = await postChat(payload);
-  expect(response.status).toBe(200);
-  expect(testState.providerCalls.map((call) => call.model)).toEqual([
-    DEFAULT_SELECTOR_MODEL,
-    "openai/gpt-4.1-mini",
-  ]);
+  expect(response.status).toBe(402);
+  expect(testState.providerCalls).toHaveLength(0);
   expect(testState.usageCalls).toHaveLength(0);
 });
 
-test("a zero-credit BYOK org keeps speculative execution on the completion path", async () => {
+test("a zero-credit BYOK org is refused before speculation runs a provider", async () => {
   const payload = chatTurn();
   globalThis.fetch = routerFetchMock({
     resolveResponse: twoModelRouter({
@@ -558,7 +555,7 @@ test("a zero-credit BYOK org keeps speculative execution on the completion path"
         { when: "simple", use: "openai/gpt-4.1-mini", thinking_level: "off" },
         { when: "complex", use: "anthropic/claude-sonnet-4-6", thinking_level: "medium" },
       ] },
-      credit_exhausted: false,
+      credit_exhausted: true,
       org_credits_exhausted: true,
       speculative_routing: true,
       prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-byok-exhausted" })],
@@ -566,11 +563,8 @@ test("a zero-credit BYOK org keeps speculative execution on the completion path"
   });
 
   const response = await postChat(payload);
-  expect(response.status).toBe(200);
-  expect(testState.providerCalls.map((call) => call.model)).toEqual([
-    "openai/gpt-4.1-mini",
-    DEFAULT_SELECTOR_MODEL,
-  ]);
+  expect(response.status).toBe(402);
+  expect(testState.providerCalls).toHaveLength(0);
   expect(testState.usageCalls).toHaveLength(0);
 });
 

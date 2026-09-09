@@ -8,7 +8,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
-from agent_host.db import COST_EVENT_KIND_LLM_CALL
+from agent_host.db import COST_EVENT_KIND_LLM_CALL, COST_EVENT_KIND_ROUTER_FEE
 
 
 class CostEventProvider(StrEnum):
@@ -32,6 +32,7 @@ class CostEventKind(StrEnum):
     """
 
     LLM_CALL = COST_EVENT_KIND_LLM_CALL
+    ROUTER_FEE = COST_EVENT_KIND_ROUTER_FEE
 
 
 @dataclass(frozen=True, slots=True)

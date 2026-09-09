@@ -153,7 +153,7 @@ test("a newly arrived image ends a lease held by a text-only model and re-routes
   });
 });
 
-test("credit exhaustion bypasses the lease so the selector can choose a user-owned key", async () => {
+test("credit exhaustion refuses the request before the lease is consulted", async () => {
   const payload = {
     model: "dari/routing",
     messages: [
@@ -205,15 +205,8 @@ test("credit exhaustion bypasses the lease so the selector can choose a user-own
   const response = await postChat(payload);
   await Bun.sleep(0);
 
-  expect(response.status).toBe(200);
-  expect(testState.providerCalls.map((call) => call.model)).toEqual([
-    DEFAULT_SELECTOR_MODEL,
-    "anthropic/claude-sonnet-4-6",
-  ]);
-  expect(response.headers.get("x-dari-provider-key-source")).toBe("user");
-  expect(testState.ingestPayloads[0].decision_details).not.toHaveProperty(
-    "routing_lease",
-  );
+  expect(response.status).toBe(402);
+  expect(testState.providerCalls).toHaveLength(0);
 });
 
 test("leased fallback becomes the next leased model after the primary fails", async () => {

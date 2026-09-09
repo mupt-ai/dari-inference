@@ -1229,8 +1229,12 @@ COST_EVENT_KIND_LLM_CALL = "llm_call"
 # Legacy hosted-agent sandbox kinds retained for historical cost_events rows.
 COST_EVENT_KIND_E2B_SANDBOX_RUNTIME = "e2b_sandbox_runtime"
 COST_EVENT_KIND_MODAL_SANDBOX_RUNTIME = "modal_sandbox_runtime"
+# Dari's share of the savings a routed request produced against the benchmark
+# model; charged to credits alongside managed provider spend.
+COST_EVENT_KIND_ROUTER_FEE = "router_fee"
 COST_EVENT_KIND_VALUES = (
     COST_EVENT_KIND_LLM_CALL,
+    COST_EVENT_KIND_ROUTER_FEE,
     COST_EVENT_KIND_E2B_SANDBOX_RUNTIME,
     COST_EVENT_KIND_MODAL_SANDBOX_RUNTIME,
 )

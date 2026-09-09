@@ -306,7 +306,7 @@ test("managed-key API requests are rejected when credits are exhausted, before t
   expect(testState.providerCalls).toHaveLength(0);
 });
 
-test("exhausted credits do not gate or bill user-key selections on mixed routers", async () => {
+test("exhausted credits gate user-key selections too: the router fee is owed on them", async () => {
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
@@ -320,10 +320,11 @@ test("exhausted credits do not gate or bill user-key selections on mixed routers
 
   const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
 
-  expect(response.status).toBe(200);
-  expect(response.headers.get("x-dari-provider-key-source")).toBe("user");
+  expect(response.status).toBe(402);
+  const body = await response.json();
+  expect(body.error.code).toBe("credit_exhausted");
   expect(testState.usageCalls).toHaveLength(0);
-  expect(testState.providerCalls.at(-1)).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-user-openai" });
+  expect(testState.providerCalls).toHaveLength(0);
 });
 
 test("errored streams are not billed", async () => {
