@@ -16,6 +16,7 @@ import type {
 import {
   isProviderFailureMessage,
   providerFailureFromEvent,
+  providerFailureMessage,
   type ProviderStreamOutcome,
 } from "../../runtime/provider_stream_outcome";
 import { sseStream } from "./sse_stream";
@@ -616,7 +617,7 @@ function sendFailure(
       ...responseEnvelope(args, responseId, createdAt, "failed", accumulator.currentOutputItems(), undefined),
       usage: accumulator.currentUsage(),
       error: {
-        message: typeof error.errorMessage === "string" ? error.errorMessage : "Provider request failed.",
+        message: providerFailureMessage(error),
         type: "server_error",
         code: "provider_execution_failed",
       },
