@@ -1,8 +1,9 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 
-import Landing, { PricingPage } from "./App";
+import { PricingPage } from "./App";
 import BenchmarkConcepts from "./BenchmarkConcepts";
+import LinearLanding from "./LandingDirections";
 import { BlogIndexPage, BlogNotFoundPage, BlogPostPage, getPost } from "./blog";
 import "./styles.css";
 
@@ -52,7 +53,7 @@ function renderPage(): React.ReactNode {
     return <BlogNotFoundPage />;
   }
 
-  return <Landing />;
+  return <LinearLanding />;
 }
 
 // The page is client-rendered, so the browser's own fragment scroll runs

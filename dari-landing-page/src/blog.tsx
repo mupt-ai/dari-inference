@@ -2,7 +2,8 @@ import { useEffect } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import { Footer, Nav } from "./App";
+import { Footer } from "./App";
+import { Nav } from "./components/SiteNav";
 import postIndex from "./blog/posts/index.json";
 
 export type BlogPost = {
@@ -168,7 +169,7 @@ export function BlogNotFoundPage() {
   }, []);
 
   return (
-    <main className="min-h-screen bg-background text-foreground">
+    <main className="linear-page min-h-screen bg-background text-foreground">
       <Nav />
       <div className="mx-auto w-full max-w-4xl border-x border-border px-4 py-24 sm:px-8 sm:py-32">
         <div className="text-center">
@@ -198,48 +199,46 @@ export function BlogIndexPage() {
   }, []);
 
   return (
-    <main className="min-h-screen bg-background text-foreground">
+    <main className="linear-page min-h-screen bg-background text-foreground">
       <Nav />
-      <div className="mx-auto w-full max-w-4xl border-x border-border px-4 py-12 sm:px-8 sm:py-16">
-        <header className="border-b border-border pb-8">
-          <h1 className="text-3xl font-medium tracking-tight sm:text-4xl">
+      <div className="linear-blog-shell linear-blog-index">
+        <header className="linear-blog-header">
+          <h1>
             Blog
           </h1>
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
+          <p>
             Notes on model routing, agent cost, and building the routing layer
             for AI agents.
           </p>
         </header>
 
-        <ol className="divide-y divide-border">
+        <ol className="linear-post-list">
           {posts.map((post) => (
             <li key={post.slug}>
-              <article>
+              <article className="linear-post-card">
                 <a
                   href={`/blog/${post.slug}`}
-                  className="group grid gap-5 py-8 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-brand sm:grid-cols-[minmax(0,1fr)_12rem] sm:items-center"
+                  className="linear-post-copy"
                 >
                   <div>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="linear-post-meta">
                       <time dateTime={post.date}>{formatDate(post.date)}</time>
                       <span aria-hidden="true"> · </span>
                       {post.author}
                     </p>
-                    <h2 className="mt-3 text-xl font-medium tracking-tight transition-colors group-hover:text-brand sm:text-2xl">
+                    <h2>
                       {post.title}
                     </h2>
-                    <p className="mt-3 text-sm leading-6 text-muted-foreground">
+                    <p className="linear-post-excerpt">
                       {post.excerpt}
                     </p>
-                    <p className="mt-4 text-xs font-medium text-brand">
+                    <p className="linear-post-link">
                       Read Article <span aria-hidden="true">→</span>
                     </p>
                   </div>
-                  <img
-                    src={post.cover.src}
-                    alt={post.cover.alt}
-                    className="order-first aspect-[5/3] w-full border border-border object-cover sm:order-none"
-                  />
+                </a>
+                <a href={`/blog/${post.slug}`} className="linear-post-cover" aria-label={`Read ${post.title}`}>
+                  <img src={post.cover.src} alt={post.cover.alt} />
                 </a>
               </article>
             </li>
@@ -257,22 +256,22 @@ export function BlogPostPage({ post }: { post: BlogPost }) {
   }, [post.title]);
 
   return (
-    <main className="min-h-screen bg-background text-foreground">
+    <main className="linear-page min-h-screen bg-background text-foreground">
       <Nav />
-      <article className="mx-auto w-full max-w-3xl border-x border-border px-4 py-12 sm:px-8 sm:py-16">
+      <article className="linear-blog-article">
         <a
           href="/blog"
-          className="text-xs uppercase tracking-widest text-muted-foreground transition-colors hover:text-brand"
+          className="linear-blog-back"
         >
           ← Back To Blog
         </a>
-        <h1 className="mt-5 text-3xl font-medium leading-tight tracking-tight sm:text-4xl sm:leading-tight">
+        <h1>
           {post.title}
         </h1>
-        <p className="mt-4 text-xs uppercase tracking-widest text-muted-foreground">
+        <p className="linear-blog-byline">
           <time dateTime={post.date}>{formatDate(post.date)}</time> · {post.author}
         </p>
-        <div className="mt-10">
+        <div className="linear-blog-content">
           <Markdown>{post.content}</Markdown>
         </div>
       </article>

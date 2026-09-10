@@ -2,6 +2,7 @@ import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import BenchmarkCandidates from "./BenchmarkCandidates";
 import { LinkButton, Reveal } from "./components/LandingPrimitives";
+import { Logo, Nav } from "./components/SiteNav";
 
 const demoHref = "https://calendly.com/avyay-dari/30min";
 const appHref = "https://app.dari.dev/login";
@@ -35,31 +36,7 @@ function cheapestModelClearing(bar: number) {
   return candidates.reduce((best, model) => (model.tier < best.tier ? model : best));
 }
 
-function Logo({ footer = false }: { footer?: boolean }) {
-  return (
-    <a href="/" className="brand-lockup" aria-label="dari.dev Home">
-      <img src="/landing/logo-mark.svg" alt="" className={footer ? "h-11 w-11" : "h-8 w-8"} />
-      <span>dari.dev</span>
-    </a>
-  );
-}
-
-export function Nav() {
-  const onPricing = window.location.pathname.replace(/\/+$/, "") === "/pricing";
-
-  return (
-    <header className="site-nav">
-      <nav className="page-shell nav-inner" aria-label="Main Navigation">
-        <Logo />
-        <div className="nav-links">
-          <a href={docsHref} target="_blank" rel="noreferrer">Docs</a>
-          <a href="/pricing" aria-current={onPricing ? "page" : undefined}>Pricing</a>
-          <a className="nav-cta" href={appHref}>Get Started</a>
-        </div>
-      </nav>
-    </header>
-  );
-}
+export { Logo, Nav } from "./components/SiteNav";
 
 function QualityMap() {
   const [taskId, setTaskId] = useState<(typeof tasks)[number]["id"]>("review");
@@ -260,16 +237,9 @@ const agentTabId = (name: AgentName) => `agent-tab-${name.toLowerCase().replace(
 function AgentInstallations() {
   const [agent, setAgent] = useState<AgentName>("Claude Code");
   const command = agentInstallations[agent];
-  const [copyResult, setCopyResult] = useState<{ command: string; ok: boolean } | null>(null);
-  const copied = copyResult?.command === command && copyResult.ok;
-  const copyFailed = copyResult?.command === command && !copyResult.ok;
+  const [copied, setCopied] = useState(false);
 
-  useEffect(() => { setCopyResult(null); }, [agent]);
-  useEffect(() => {
-    if (!copyResult) return;
-    const timer = window.setTimeout(() => setCopyResult(null), 1600);
-    return () => window.clearTimeout(timer);
-  }, [copyResult]);
+  useEffect(() => { setCopied(false); }, [agent]);
 
   const copyCommand = async () => {
     try {
@@ -286,10 +256,9 @@ function AgentInstallations() {
           if (!document.execCommand("copy")) throw new Error("Copy unavailable");
         } finally { input.remove(); }
       }
-      setCopyResult({ command, ok: true });
-    } catch {
-      setCopyResult({ command, ok: false });
-    }
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch { /* keep icon state unchanged */ }
   };
 
   const selectAgentFromKeyboard = (event: KeyboardEvent<HTMLButtonElement>, name: AgentName) => {
@@ -338,10 +307,9 @@ function AgentInstallations() {
               <div className="agent-command-row">
                 <span className="agent-prompt" aria-hidden="true">$</span>
                 <pre><code>{command}</code></pre>
-                <button className={`agent-copy-button ${copied ? "is-copied" : ""}`} type="button" onClick={copyCommand} aria-label={`Copy ${command}`} title={copyFailed ? "Copy failed. Select the command and copy manually." : copied ? "Copied" : "Copy Command"}>
+                <button className={`agent-copy-button ${copied ? "is-copied" : ""}`} type="button" onClick={copyCommand} aria-label={copied ? "Copied" : `Copy ${command}`}>
                   {copied ? <CheckIcon /> : <CopyIcon />}
                 </button>
-                <span className="visually-hidden" role="status">{copyFailed ? "Copy failed. Select the command and copy manually." : copied ? "Copied" : ""}</span>
               </div>
             </div>
           </div>
@@ -396,23 +364,23 @@ export default function Landing() {
 
 const plans = [
   {
-    id: "free",
-    name: "Free",
-    price: "$0",
-    per: "/mo",
-    summary: "Trial credits and one-off top-ups.",
-    features: ["All Router Types", "Trial Credits", "One-Off Top-Ups", "Bring Your Own Keys"],
+    id: "subscription",
+    name: "Bring Your Subscription",
+    price: "$20",
+    per: "/month",
+    summary: "Use Dari with an AI subscription you already have.",
+    features: ["Your Existing Subscription", "Flat Monthly Fee", "No Savings-Based Fee On Subscription Usage"],
     cta: { label: "Get Started", href: appHref, external: false },
     featured: false,
   },
   {
-    id: "pro",
-    name: "Pro",
-    price: "$20",
-    per: "/mo",
-    summary: "$20 in credits every month.",
-    features: ["Everything In Free", "$20 Monthly Credits", "Usage Controls"],
-    cta: { label: "Start Pro", href: appHref, external: false },
+    id: "managed",
+    name: "API Routing",
+    price: "10%",
+    per: "of savings",
+    summary: "Pay 10% of what Dari saves on API spend, including with your own provider keys.",
+    features: ["10% Of API Savings", "Includes Your Provider Keys", "Keep 90% Of Savings"],
+    cta: { label: "Start Routing", href: appHref, external: false },
     featured: true,
   },
   {
@@ -420,39 +388,35 @@ const plans = [
     name: "Enterprise",
     price: "Custom",
     per: null,
-    summary: "Custom terms, limits, and support.",
-    features: ["Custom Credit Terms", "Custom Concurrency", "Private Router SLM", "Procurement Support"],
+    summary: "Custom routing, support, and savings programs.",
+    features: ["Private Router", "Custom Savings Baseline", "Volume Pricing", "Dedicated Support"],
     cta: { label: "Book a Call", href: demoHref, external: true },
     featured: false,
   },
 ] as const;
 
 const billingModes = [
-  { label: "Auto Router", detail: "$0.001 per selection call. Lease-served turns are free." },
-  { label: "Your Own Key", detail: "Billed by your provider. Never touches your credits." },
-  { label: "Your Subscription", detail: "Personal Codex or Claude Code plan. Not billed per token." },
+  { label: "API Spend", detail: "Dari charges 10% of the savings on API spend. You keep the other 90%." },
+  { label: "Your Provider Keys", detail: "The same 10% savings fee applies when you bring your own API keys." },
+  { label: "Your Subscription", detail: "$20 per month to bring an existing subscription. Subscription usage has no savings-based fee." },
 ] as const;
 
 const faqs = [
   {
-    q: "Do you mark up model tokens?",
-    a: "No. Credits debit at the provider’s list price for whichever model ran.",
+    q: "How Much Does API Routing Cost?",
+    a: "Dari charges 10% of the savings on API spend, including when you use your own provider keys.",
   },
   {
-    q: "Can I use my own provider keys?",
-    a: "Yes, per provider. That traffic bills to your provider and never touches your credits.",
+    q: "What Does Bringing A Subscription Cost?",
+    a: "$20 per month to use Dari with an existing subscription. We do not charge a percentage of savings on subscription usage.",
   },
   {
-    q: "What happens when credits run out?",
-    a: "Managed requests return a 402 credit_exhausted. Top up, start Pro, or switch to your own key.",
+    q: "Does The $20 Include My AI Subscription?",
+    a: "No. You bring your existing subscription; the $20 monthly fee is for using it with Dari.",
   },
   {
-    q: "Is the Auto Router billed separately?",
-    a: "Yes — $0.001 per selection call, however many candidates it weighs. Lease-served turns are free.",
-  },
-  {
-    q: "Can I cancel Pro?",
-    a: "Yes, from the Usage page in the app.",
+    q: "What If I Use Both?",
+    a: "Subscription usage is covered by the $20 monthly fee. API usage is billed at 10% of API savings, including with your own keys.",
   },
 ] as const;
 
@@ -490,19 +454,19 @@ export function PricingPage() {
   }, []);
 
   return (
-    <main>
+    <main className="linear-page">
       <Nav />
-      <section className="pricing-hero page-shell">
+      <section className="linear-pricing-hero page-shell">
         <Reveal>
           <p className="eyebrow">Pricing</p>
-          <h1>Pay List Price For Tokens. Save By Routing.</h1>
-          <p className="hero-copy">
-            Every request goes to the cheapest model that clears your quality bar. What that model costs is what you pay.
+          <h1>Route More. Pay Less.</h1>
+          <p className="linear-pricing-intro">
+            10% of savings on API spend. $20 a month to bring your subscription. No savings fee on subscription usage.
           </p>
         </Reveal>
       </section>
 
-      <section className="section pricing-plans-section" aria-labelledby="plans-heading">
+      <section className="linear-pricing-plans" aria-labelledby="plans-heading">
         <div className="page-shell">
           <Reveal>
             <h2 id="plans-heading" className="visually-hidden">Plans</h2>
@@ -515,14 +479,14 @@ export function PricingPage() {
         </div>
       </section>
 
-      <section className="section section-soft" aria-labelledby="billing-heading">
+      <section className="linear-pricing-billing" aria-labelledby="billing-heading">
         <div className="page-shell">
           <Reveal>
             <div className="billing-statement">
               <p className="eyebrow">Using the Router</p>
-              <p className="billing-figure">$0</p>
-              <h2 id="billing-heading">Added To Every Token You Route.</h2>
-              <p className="section-lead">Point your base URL at dari.dev and call dari/routing. Credits debit at the provider’s list price, and the routing decision itself is free.</p>
+              <p className="billing-figure">10%</p>
+              <h2 id="billing-heading">Of Your API Savings.</h2>
+              <p className="section-lead">API routing costs 10% of savings, even with your own provider keys. Bringing an existing subscription costs $20 per month instead, with no savings-based fee on subscription usage.</p>
             </div>
           </Reveal>
           <div className="billing-modes">
@@ -538,7 +502,7 @@ export function PricingPage() {
         </div>
       </section>
 
-      <section className="section" aria-labelledby="enterprise-heading">
+      <section className="linear-pricing-enterprise" aria-labelledby="enterprise-heading">
         <div className="page-shell enterprise-grid">
           <Reveal>
             <div>
@@ -553,7 +517,7 @@ export function PricingPage() {
         </div>
       </section>
 
-      <section className="section faq-section" aria-labelledby="faq-heading">
+      <section className="linear-pricing-faq" aria-labelledby="faq-heading">
         <div className="page-shell faq-grid">
           <Reveal>
             <div>
