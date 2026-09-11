@@ -265,18 +265,19 @@ export default function Usage() {
                     isPro ? "border-border" : "border-primary bg-primary/5 shadow-sm"
                   }`}
                 >
-                  <div className="text-sm font-medium">Free</div>
+                  <div className="text-sm font-medium">API Routing</div>
                   <div className="mt-3 flex items-baseline gap-1">
-                    <span className="text-3xl font-medium">$0</span>
-                    <span className="text-sm text-muted-foreground">/mo</span>
+                    <span className="text-3xl font-medium">10%</span>
+                    <span className="text-sm text-muted-foreground">of savings</span>
                   </div>
                   <p className="mt-3 text-sm text-muted-foreground">
-                    Trial credits and top-ups.
+                    Pay 10% of what Dari saves on API spend, including with your own
+                    provider keys.
                   </p>
                   <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
-                    <li>• All Router Types</li>
-                    <li>• Trial Credits</li>
-                    <li>• One-Off Top-Ups</li>
+                    <li>• 10% Of API Savings</li>
+                    <li>• Includes Your Provider Keys</li>
+                    <li>• Keep 90% Of Savings</li>
                   </ul>
                   <Button type="button" variant="outline" disabled={isPro}>
                     {isPro ? "Available" : "Current Plan"}
@@ -288,7 +289,7 @@ export default function Usage() {
                     isPro ? "border-primary bg-primary/5 shadow-sm" : "border-border"
                   }`}
                 >
-                  <div className="text-sm font-medium">Pro</div>
+                  <div className="text-sm font-medium">Bring Your Subscription</div>
                   <div className="mt-3 flex items-baseline gap-1">
                     <span className="text-3xl font-medium">
                       {formatUsd(monthlySubscriptionAmount)}
@@ -296,11 +297,12 @@ export default function Usage() {
                     <span className="text-sm text-muted-foreground">/mo</span>
                   </div>
                   <p className="mt-3 text-sm text-muted-foreground">
-                    {formatUsd(monthlySubscriptionAmount)} in credits monthly.
+                    Use Dari with an AI subscription you already have.
                   </p>
                   <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
-                    <li>• Monthly Credits</li>
-                    <li>• Usage Controls</li>
+                    <li>• Your Existing Subscription</li>
+                    <li>• Flat Monthly Fee</li>
+                    <li>• No Savings-Based Fee On Subscription Usage</li>
                   </ul>
                   <div className="mt-4 flex flex-col gap-3">
                     {subscriptionError && (
@@ -326,7 +328,11 @@ export default function Usage() {
                       }
                       onClick={isPro ? proAction : startSubscriptionCheckout}
                     >
-                      {isPro ? proActionLabel : subscribing ? "Starting..." : "Start Pro"}
+                      {isPro
+                        ? proActionLabel
+                        : subscribing
+                          ? "Starting..."
+                          : "Start Subscription"}
                     </Button>
                   </div>
                 </div>
@@ -335,11 +341,13 @@ export default function Usage() {
                   <div className="text-sm font-medium">Enterprise</div>
                   <div className="mt-3 text-3xl font-medium">Custom</div>
                   <p className="mt-3 text-sm text-muted-foreground">
-                    Custom limits and support.
+                    Custom routing, support, and savings programs.
                   </p>
                   <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
-                    <li>• Custom Credit Terms</li>
-                    <li>• Procurement Support</li>
+                    <li>• Private Router</li>
+                    <li>• Custom Savings Baseline</li>
+                    <li>• Volume Pricing</li>
+                    <li>• Dedicated Support</li>
                   </ul>
                   <Button type="button" variant="outline" asChild>
                     <a href={ENTERPRISE_BOOK_CALL_URL}>Book A Call</a>
@@ -448,7 +456,7 @@ function CreditExhaustedDialog({
                 disabled={startingPro}
                 onClick={onStartPro}
               >
-                {startingPro ? "Starting Pro…" : "Start Pro"}
+                {startingPro ? "Starting Subscription…" : "Start Subscription"}
               </Button>
             )}
             <Button type="button" size="sm" onClick={onBuyCredits}>
