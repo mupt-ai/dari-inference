@@ -1,6 +1,6 @@
 import { useMemo, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { Search, Trash2, X } from "lucide-react";
+import { Plus, Search, Trash2, X } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
@@ -516,32 +516,37 @@ function ModelCredentialSourceRows({
       {mode === "existing" ? (
         <ControlGroup label="Saved Credential">
           <div className="w-64 max-w-full sm:w-96">
-            <DropdownSelect
-              value={currentValue}
-              onValueChange={selectSaved}
-              options={savedOptions}
-              placeholder={
-                credentials === null && catalogCredentials.length === 0
-                  ? "Loading Credentials…"
-                  : savedOptions.length > 0
-                    ? "Choose Credential"
-                    : "No Saved Credentials"
-              }
-              ariaLabel={`${row.displayName} Saved Credential`}
-              disabled={disabled || savedOptions.length === 0}
-              className="h-8 w-full justify-between px-2 font-mono text-xs"
-            />
+            <div className="flex items-center gap-1.5">
+              <DropdownSelect
+                value={currentValue}
+                onValueChange={selectSaved}
+                options={savedOptions}
+                placeholder={
+                  credentials === null && catalogCredentials.length === 0
+                    ? "Loading Credentials…"
+                    : savedOptions.length > 0
+                      ? "Choose Credential"
+                      : "No Saved Credentials"
+                }
+                ariaLabel={`${row.displayName} Saved Credential`}
+                disabled={disabled || savedOptions.length === 0}
+                className="h-8 min-w-0 flex-1 justify-between px-2 font-mono text-xs"
+              />
+              {savedOptions.length === 0 && credentials !== null && !credentialsError ? (
+                <Link
+                  to="/credentials"
+                  aria-label="Add Credential"
+                  title="Add Credential"
+                  className="flex size-8 shrink-0 items-center justify-center border border-border text-brand transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                >
+                  <Plus className="size-3.5" aria-hidden="true" />
+                </Link>
+              ) : null}
+            </div>
             {credentialsError ? (
               <p className="mt-1.5 text-xs text-destructive" role="alert">
                 Credentials could not be loaded.
               </p>
-            ) : savedOptions.length === 0 && credentials !== null ? (
-              <Link
-                to="/credentials"
-                className="mt-1.5 inline-block text-xs text-brand hover:underline"
-              >
-                Add Credential
-              </Link>
             ) : null}
           </div>
         </ControlGroup>
