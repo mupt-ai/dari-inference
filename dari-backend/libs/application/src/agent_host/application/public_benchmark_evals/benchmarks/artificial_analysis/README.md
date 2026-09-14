@@ -97,7 +97,9 @@ Caveats:
 - GLM 5.3 maps through the exact `glm-5-3` row, which Artificial Analysis
   labels `GLM-5.3 (max)`.
 - Grok 4.6 maps through the exact `grok-4-6` row, which Artificial Analysis
-  labels `Grok 4.6 (high)`.
+  labels `Grok 4.6 (high)` (xAI's documented default), plus the explicitly
+  labeled `grok-4-6-medium` and `grok-4-6-xhigh` rows. `grok-4-6-low` exists as
+  a model page but publishes no board score, so it is not mapped.
 - `Claude 4.5 Haiku (Reasoning)` is intentionally unmapped because Artificial
   Analysis does not disclose an exact effort or manual thinking budget for it.
 - Artificial Analysis pages include both top-row JSON-LD and a larger embedded

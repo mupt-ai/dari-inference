@@ -97,6 +97,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             openai_api_key=settings.openai_api_key,
             anthropic_api_key=settings.anthropic_api_key,
             meta_ai_api_key=settings.meta_ai_api_key,
+            xai_api_key=settings.xai_api_key,
         ),
     )
     cost_event_service = CostEventService()

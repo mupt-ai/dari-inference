@@ -167,6 +167,7 @@ GitHub Actions should be configured with:
   - `OPENAI_API_KEY`
   - `ANTHROPIC_API_KEY`
   - `META_AI_API_KEY` (Meta AI API)
+  - `XAI_API_KEY` (xAI API)
   - `RESEND_API_KEY` (for organization invitation emails)
   - `POSTHOG_API_KEY` (prod only)
   - `STRIPE_SECRET_KEY`

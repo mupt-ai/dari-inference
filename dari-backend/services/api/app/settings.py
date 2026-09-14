@@ -155,6 +155,10 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="META_AI_API_KEY",
     )
+    xai_api_key: str | None = Field(
+        default=None,
+        validation_alias="XAI_API_KEY",
+    )
     web_app_url: str | None = Field(
         default=None,
         validation_alias="DARI_WEB_APP_URL",
