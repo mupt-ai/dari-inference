@@ -150,6 +150,7 @@ def _request(
     title: str | None = None,
     selector_output_blob: bool = False,
     message_count: int = 1,
+    switched: bool = False,
 ) -> RoutingRequest:
     return RoutingRequest(
         id=f"rreq_{suffix}",
@@ -170,6 +171,7 @@ def _request(
         message_count=message_count,
         has_tools=kind == "tool_continuation",
         selected_model=model,
+        model_switched=switched,
         selected_provider=provider,
         blob_bucket=(
             BUCKET if request_blob or response_blob or selector_output_blob else None
@@ -224,6 +226,7 @@ async def _seed_conversations(env: ConversationEnv) -> None:
         _request(
             env,
             suffix="primary-tool",
+            switched=True,
             at=START + timedelta(seconds=2),
             conversation_id="shared-fingerprint",
             api_key_id=env.primary_key_id,
@@ -239,6 +242,7 @@ async def _seed_conversations(env: ConversationEnv) -> None:
         _request(
             env,
             suffix="primary-final",
+            switched=True,
             at=START + timedelta(seconds=4),
             conversation_id="shared-fingerprint",
             api_key_id=env.primary_key_id,
@@ -468,6 +472,7 @@ async def test_conversations_are_grouped_and_resolved_within_source_protocol(
         _request(
             conversation_env,
             suffix="protocol-responses-tool",
+            switched=True,
             at=START + timedelta(seconds=2),
             conversation_id="same-logical-id",
             api_key_id=conversation_env.primary_key_id,
@@ -957,8 +962,12 @@ async def test_conversation_list_applies_shared_activity_dimensions(
     )
 
     assert page.conversation_count == 1
-    assert page.model_switches == 0
+    # The switch is a property of the step, stamped at ingest, so a model
+    # filter that keeps only the switched-to step still reports it, and the
+    # row shows the same number as the header it sits under.
+    assert page.model_switches == 1
     assert len(page.conversations) == 1
+    assert page.conversations[0].model_switches == page.model_switches
     conversation = page.conversations[0]
     assert conversation.conversation_ref == "rreq_primary-tool"
     assert conversation.api_key_id == conversation_env.primary_key_id
@@ -1383,6 +1392,7 @@ async def test_conversation_detail_paginates_from_newest_and_summarizes_complete
         _request(
             conversation_env,
             suffix="long-final",
+            switched=True,
             at=START + timedelta(milliseconds=500),
             conversation_id="long-conversation",
             api_key_id=conversation_env.primary_key_id,

@@ -1543,6 +1543,15 @@ class RoutingRequest(Base):
         nullable=True,
     )
     selected_model: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Set at ingest when this step's model differs from the previous step's in
+    # the same context run, so the sessions list sums a column instead of
+    # replaying every step in its window.
+    model_switched: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
     selected_provider: Mapped[str | None] = mapped_column(Text, nullable=True)
     provider_key_source: Mapped[str | None] = mapped_column(Text, nullable=True)
 

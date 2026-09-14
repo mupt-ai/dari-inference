@@ -99,6 +99,7 @@ class RoutingConversationService:
                 grouped_records[key],
                 entities=entities,
                 title=titles.get(key),
+                model_switches=group_page.model_switches.get(key, 0),
             )
             for key in keys
         )
