@@ -37,6 +37,7 @@ def build_request_row(
     request_pk: str,
     blob_keys: dict[str, str | None],
     blob_bucket: str,
+    model_switched: bool = False,
 ) -> RoutingRequest:
     selector = payload.selector
     selector_usage = selector.usage if selector is not None else None
@@ -93,6 +94,7 @@ def build_request_row(
         message_count=payload.message_count,
         has_tools=payload.has_tools,
         request_metadata=_bounded_json(payload.request_metadata),
+        model_switched=model_switched,
         selected_model=clip_optional_string(
             payload.selected_model, max_chars=MODEL_NAME_MAX_CHARS
         ),

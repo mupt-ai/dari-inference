@@ -89,6 +89,10 @@ def _prefix_entry_insert(session: AsyncSession):
     raise RuntimeError(f"Unsupported database dialect {dialect!r}.")
 
 
+def _nullable_equal(column, value):  # noqa: ANN001, ANN202
+    return column.is_(None) if value is None else column == value
+
+
 def _zdr_scrubbed_request(
     payload: RoutingRequestIngestPayload,
 ) -> RoutingRequestIngestPayload:
@@ -184,6 +188,7 @@ class RoutingRequestLogService:
 
         request_pk = generate_prefixed_id("rreq")
         blob_keys = await self._write_blobs(payload, request_pk=request_pk)
+        model_switched = await self._model_switched(session, payload)
         session.add(
             build_request_row(
                 payload,
@@ -191,6 +196,7 @@ class RoutingRequestLogService:
                 request_pk=request_pk,
                 blob_keys=blob_keys,
                 blob_bucket=self._bucket,
+                model_switched=model_switched,
             )
         )
         # Legacy billing takes Dari's savings fee here, in the same transaction
@@ -604,6 +610,44 @@ class RoutingRequestLogService:
             select(RoutingRequest.id).where(RoutingRequest.request_id == request_id)
         )
         return result.scalar_one_or_none()
+
+    async def _model_switched(
+        self, session: AsyncSession, payload: RoutingRequestIngestPayload
+    ) -> bool:
+        """Whether this step's model differs from the previous step's model.
+
+        "Previous" is the latest already-stored step with a model in the same
+        context run: same organization, conversation, protocol, router, key,
+        and attributed user. Steps that land out of order can compare against
+        the wrong neighbour; the conversation page recomputes from the final
+        order and the sessions list total tolerates that drift.
+        """
+        model = clip_optional_string(
+            payload.selected_model, max_chars=MODEL_NAME_MAX_CHARS
+        )
+        conversation_id = clip_optional_string(
+            payload.conversation_id, max_chars=CONVERSATION_ID_MAX_CHARS
+        )
+        if model is None or not conversation_id:
+            return False
+        previous = await session.scalar(
+            select(RoutingRequest.selected_model)
+            .where(
+                RoutingRequest.organization_id == payload.organization_id,
+                RoutingRequest.conversation_id == conversation_id,
+                _nullable_equal(RoutingRequest.source_protocol, payload.source_protocol),
+                _nullable_equal(RoutingRequest.router_id, payload.router_id),
+                _nullable_equal(RoutingRequest.api_key_id, payload.api_key_id),
+                _nullable_equal(
+                    RoutingRequest.attributed_user_id, payload.attributed_user_id
+                ),
+                RoutingRequest.selected_model.is_not(None),
+                RoutingRequest.received_at <= payload.received_at,
+            )
+            .order_by(RoutingRequest.received_at.desc(), RoutingRequest.id.desc())
+            .limit(1)
+        )
+        return previous is not None and previous != model
 
     async def _write_blob(
         self,

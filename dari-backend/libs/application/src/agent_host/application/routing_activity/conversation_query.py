@@ -34,7 +34,6 @@ from .conversation_types import (
 )
 from .sql import (
     activity_agent_session_key,
-    activity_conversation_key,
     nullable_columns_equal,
 )
 
@@ -275,6 +274,7 @@ def _searchable_conversation_rows(
     )
     provider_tokens = func.sum(func.coalesce(RoutingRequest.provider_total_tokens, 0))
     provider_spend = func.sum(RoutingRequest.provider_total_cost_usd)
+    model_switches = func.sum(case((RoutingRequest.model_switched.is_(True), 1), else_=0))
     correlation_match = (
         func.max(
             case(
@@ -315,6 +315,7 @@ def _searchable_conversation_rows(
             model_steps.label("model_steps"),
             provider_tokens.label("provider_tokens"),
             provider_spend.label("provider_spend"),
+            model_switches.label("model_switches"),
             correlation_match.label("correlation_match"),
         )
         .where(*criteria)
@@ -327,21 +328,7 @@ def _searchable_conversation_rows(
         )
         .subquery()
     )
-    switches = _switches_by_conversation(criteria)
-    model_switches = func.coalesce(switches.c.model_switches, 0)
-    relation = grouped.outerjoin(
-        switches,
-        and_(
-            grouped.c.source_protocol == switches.c.source_protocol,
-            grouped.c.conversation_key == switches.c.conversation_key,
-            nullable_columns_equal(grouped.c.router_id, switches.c.router_id),
-            nullable_columns_equal(grouped.c.api_key_id, switches.c.api_key_id),
-            nullable_columns_equal(
-                grouped.c.attributed_user_id,
-                switches.c.attributed_user_id,
-            ),
-        ),
-    )
+    relation = grouped
     if filters.search:
         relation = (
             relation.outerjoin(
@@ -373,7 +360,7 @@ def _searchable_conversation_rows(
         grouped.c.provider_tokens,
         grouped.c.provider_spend,
         grouped.c.correlation_match,
-        model_switches.label("model_switches"),
+        grouped.c.model_switches,
     ).select_from(relation)
     if filters.search:
         statement = statement.where(
@@ -566,68 +553,6 @@ def records_by_group(
     for record in records:
         grouped.setdefault(record_group_key(record), []).append(record)
     return grouped
-
-
-def _switches_by_conversation(
-    criteria: tuple[ActivityCriterion, ...],
-) -> Subquery:
-    conversation_key = activity_agent_session_key()
-    context_run_key = activity_conversation_key()
-    partition = (
-        RoutingRequest.source_protocol,
-        context_run_key,
-        RoutingRequest.router_id,
-        RoutingRequest.api_key_id,
-        RoutingRequest.attributed_user_id,
-    )
-    model_history = (
-        select(
-            RoutingRequest.source_protocol.label("source_protocol"),
-            conversation_key.label("conversation_key"),
-            RoutingRequest.router_id.label("router_id"),
-            RoutingRequest.api_key_id.label("api_key_id"),
-            RoutingRequest.attributed_user_id.label("attributed_user_id"),
-            RoutingRequest.selected_model.label("model"),
-            func.lag(RoutingRequest.selected_model)
-            .over(
-                partition_by=partition,
-                order_by=(RoutingRequest.received_at, RoutingRequest.id),
-            )
-            .label("previous_model"),
-        )
-        .where(*criteria, RoutingRequest.selected_model.is_not(None))
-        .subquery()
-    )
-    switch_count = func.sum(
-        case(
-            (
-                and_(
-                    model_history.c.previous_model.is_not(None),
-                    model_history.c.model != model_history.c.previous_model,
-                ),
-                1,
-            ),
-            else_=0,
-        )
-    )
-    return (
-        select(
-            model_history.c.source_protocol,
-            model_history.c.conversation_key,
-            model_history.c.router_id,
-            model_history.c.api_key_id,
-            model_history.c.attributed_user_id,
-            switch_count.label("model_switches"),
-        )
-        .group_by(
-            model_history.c.source_protocol,
-            model_history.c.conversation_key,
-            model_history.c.router_id,
-            model_history.c.api_key_id,
-            model_history.c.attributed_user_id,
-        )
-        .subquery()
-    )
 
 
 def _nullable_equal(
