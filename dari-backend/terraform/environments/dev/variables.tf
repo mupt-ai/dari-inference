@@ -199,6 +199,13 @@ variable "meta_ai_api_key" {
   sensitive   = true
 }
 
+variable "xai_api_key" {
+  description = "xAI API key for dev managed xAI fallback."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
 variable "stripe_secret_key" {
   description = "Stripe secret key for dev credit purchases."
   type        = string

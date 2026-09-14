@@ -102,11 +102,13 @@ async def test_empty_managed_keys_are_treated_as_not_configured() -> None:
         openai_api_key="",
         anthropic_api_key="  ",
         meta_ai_api_key="",
+        xai_api_key=" ",
     )
     assert config.managed_key_for("FIREWORKS_API_KEY") is None
     assert config.managed_key_for("OPENAI_API_KEY") is None
     assert config.managed_key_for("ANTHROPIC_API_KEY") is None
     assert config.managed_key_for("META_AI_API_KEY") is None
+    assert config.managed_key_for("XAI_API_KEY") is None
 
     resolver = ManagedCredentialResolver(
         _FakeOrganizationResolver({}),
@@ -125,6 +127,7 @@ async def test_resolve_many_mixes_user_and_managed_slots() -> None:
             openai_api_key="managed-openai",
             anthropic_api_key="managed-anthropic",
             meta_ai_api_key="managed-meta",
+            xai_api_key="managed-xai",
         ),
     )
     resolved = await resolver.resolve_many(
@@ -134,6 +137,7 @@ async def test_resolve_many_mixes_user_and_managed_slots() -> None:
             "OPENAI_API_KEY",
             "ANTHROPIC_API_KEY",
             "META_AI_API_KEY",
+            "XAI_API_KEY",
             "CUSTOM_USER_SECRET",
         ],
     )
@@ -145,5 +149,7 @@ async def test_resolve_many_mixes_user_and_managed_slots() -> None:
     assert resolved["ANTHROPIC_API_KEY"].managed is True
     assert resolved["META_AI_API_KEY"].value == "managed-meta"
     assert resolved["META_AI_API_KEY"].managed is True
+    assert resolved["XAI_API_KEY"].value == "managed-xai"
+    assert resolved["XAI_API_KEY"].managed is True
     assert resolved["CUSTOM_USER_SECRET"].value == "user-secret"
     assert resolved["CUSTOM_USER_SECRET"].managed is False

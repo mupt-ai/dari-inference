@@ -1129,7 +1129,7 @@ class RecordRoutingUsagePayload(BaseModel):
     router_id: str = Field(min_length=1)
     # Every built-in execution provider is accepted so a provider gaining
     # managed-key support cannot silently drop spend records; openrouter and
-    # xai are BYOK-only today.
+    # amazon-bedrock are BYOK-only today.
     provider: Literal[
         "fireworks",
         "openai",

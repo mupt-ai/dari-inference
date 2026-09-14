@@ -75,7 +75,9 @@
       "max": "glm-5-2"
     },
     "xai/grok-4.6": {
-      "high": "grok-4-6"
+      "medium": "grok-4-6-medium",
+      "high": "grok-4-6",
+      "xhigh": "grok-4-6-xhigh"
     }
   },
   "eval_scoped": {}

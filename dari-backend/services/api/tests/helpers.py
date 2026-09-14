@@ -75,6 +75,7 @@ def build_settings(**overrides: Any) -> Settings:
         "openai_api_key": "test-managed-openai-key",
         "anthropic_api_key": "test-managed-anthropic-key",
         "meta_ai_api_key": "test-managed-meta-ai-key",
+        "xai_api_key": "test-managed-xai-key",
         "routing_internal_token": "test-routing-internal-token",
     }
     defaults.update(overrides)

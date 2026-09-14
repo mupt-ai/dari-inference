@@ -89,6 +89,7 @@ locals {
   routing_grpo_policy_token_configured   = var.routing_grpo_policy_token != null && var.routing_grpo_policy_token != ""
   anthropic_runtime_uses_api_key         = var.anthropic_api_key != null && var.anthropic_api_key != ""
   meta_runtime_uses_api_key              = var.meta_ai_api_key != null && var.meta_ai_api_key != ""
+  xai_runtime_uses_api_key               = var.xai_api_key != null && var.xai_api_key != ""
   posthog_runtime_uses_api_key           = var.posthog_api_key != null && var.posthog_api_key != ""
   stripe_runtime_configured              = var.stripe_secret_key != null && var.stripe_secret_key != ""
   stripe_webhook_configured              = var.stripe_webhook_secret != null && var.stripe_webhook_secret != ""
@@ -498,6 +499,13 @@ resource "google_secret_manager_secret_version" "meta_ai_api_key" {
   secret_data = var.meta_ai_api_key
 }
 
+resource "google_secret_manager_secret_version" "xai_api_key" {
+  count = var.manage_runtime_secret_versions && local.xai_runtime_uses_api_key ? 1 : 0
+
+  secret      = google_secret_manager_secret.runtime["XAI_API_KEY"].id
+  secret_data = var.xai_api_key
+}
+
 resource "google_secret_manager_secret_version" "posthog_api_key" {
   count = var.manage_runtime_secret_versions && local.posthog_runtime_uses_api_key ? 1 : 0
 
@@ -725,6 +733,21 @@ resource "google_cloud_run_v2_service" "api" {
           value_source {
             secret_key_ref {
               secret  = google_secret_manager_secret.runtime["META_AI_API_KEY"].secret_id
+              version = env.value
+            }
+          }
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.xai_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.xai_api_key[0].version : "latest"] : []
+
+        content {
+          name = "XAI_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["XAI_API_KEY"].secret_id
               version = env.value
             }
           }

@@ -1083,7 +1083,7 @@
         "xhigh"
       ],
       "default_thinking_level": "high",
-      "supports_managed_key": false,
+      "supports_managed_key": true,
       "cost": {
         "input": 2,
         "output": 6,

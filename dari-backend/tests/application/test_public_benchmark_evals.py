@@ -1830,7 +1830,7 @@ def test_artificial_analysis_apex_agents_prefers_metadata_score() -> None:
     assert extraction.results[0].row_name == "Kimi K3 (max)"
 
 
-def test_artificial_analysis_maps_grok_4_6_high() -> None:
+def test_artificial_analysis_maps_grok_4_6_reasoning_efforts() -> None:
     aliases = resolve_model_mapping(
         load_model_mapping_index(),
         source_id="artificial_analysis",
@@ -1839,21 +1839,37 @@ def test_artificial_analysis_maps_grok_4_6_high() -> None:
     source_text = _aa_source_text(
         [
             _aa_model_segment(
+                alias="grok-4-6-medium",
+                name="Grok 4.6 (medium)",
+                fields={"intelligence_index": 55.1},
+            ),
+            _aa_model_segment(
                 alias="grok-4-6",
                 name="Grok 4.6 (high)",
                 fields={"intelligence_index": 60.92297113115},
-            )
+            ),
+            _aa_model_segment(
+                alias="grok-4-6-xhigh",
+                name="Grok 4.6 (xhigh)",
+                fields={"intelligence_index": 62.4},
+            ),
         ]
     )
 
     extraction = extract_intelligence_index_results(source_text, aliases)
 
-    grok_result = next(
-        result for result in extraction.results if result.model_id == "xai/grok-4.6"
-    )
-    assert grok_result.score == pytest.approx(60.92297113115)
-    assert grok_result.row_name == "Grok 4.6 (high)"
-    assert grok_result.thinking_level == "high"
+    grok_results = {
+        result.thinking_level: result
+        for result in extraction.results
+        if result.model_id == "xai/grok-4.6"
+    }
+    assert set(grok_results) == {"medium", "high", "xhigh"}
+    assert grok_results["medium"].score == pytest.approx(55.1)
+    assert grok_results["medium"].row_name == "Grok 4.6 (medium)"
+    assert grok_results["high"].score == pytest.approx(60.92297113115)
+    assert grok_results["high"].row_name == "Grok 4.6 (high)"
+    assert grok_results["xhigh"].score == pytest.approx(62.4)
+    assert grok_results["xhigh"].row_name == "Grok 4.6 (xhigh)"
 
 
 def test_artificial_analysis_maps_kimi_k3_efforts() -> None:

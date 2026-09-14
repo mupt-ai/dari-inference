@@ -1,7 +1,7 @@
 """Dari-managed API-key fallbacks for well-known credential slots.
 
 Routers without user-supplied provider credentials fall back to
-platform-managed OpenAI, Anthropic, Fireworks, and Meta keys. Cost for every
+platform-managed OpenAI, Anthropic, Fireworks, Meta, and xAI keys. Cost for every
 managed call is tracked separately and attributed back to the user via the
 `cost_events` table.
 """
@@ -22,6 +22,7 @@ from agent_host.contracts.managed_llm import (
     MANAGED_FIREWORKS_CREDENTIAL_NAME,
     MANAGED_META_CREDENTIAL_NAME,
     MANAGED_OPENAI_CREDENTIAL_NAME,
+    MANAGED_XAI_CREDENTIAL_NAME,
 )
 from .organization_credentials import OrganizationCredentialResolver
 
@@ -34,6 +35,7 @@ class ManagedKeyConfig:
     openai_api_key: str | None = None
     anthropic_api_key: str | None = None
     meta_ai_api_key: str | None = None
+    xai_api_key: str | None = None
 
     def __post_init__(self) -> None:
         """Normalize empty settings values so they do not count as configured keys."""
@@ -47,6 +49,7 @@ class ManagedKeyConfig:
         object.__setattr__(
             self, "meta_ai_api_key", _strip_or_none(self.meta_ai_api_key)
         )
+        object.__setattr__(self, "xai_api_key", _strip_or_none(self.xai_api_key))
 
     @classmethod
     def from_env(cls) -> ManagedKeyConfig:
@@ -56,6 +59,7 @@ class ManagedKeyConfig:
             openai_api_key=_strip_or_none(os.environ.get("OPENAI_API_KEY")),
             anthropic_api_key=_strip_or_none(os.environ.get("ANTHROPIC_API_KEY")),
             meta_ai_api_key=_strip_or_none(os.environ.get("META_AI_API_KEY")),
+            xai_api_key=_strip_or_none(os.environ.get("XAI_API_KEY")),
         )
 
     def managed_key_for(self, name: str) -> str | None:
@@ -69,6 +73,8 @@ class ManagedKeyConfig:
             return self.anthropic_api_key
         if normalized == MANAGED_META_CREDENTIAL_NAME:
             return self.meta_ai_api_key
+        if normalized == MANAGED_XAI_CREDENTIAL_NAME:
+            return self.xai_api_key
         return None
 
 
