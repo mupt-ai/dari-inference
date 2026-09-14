@@ -186,9 +186,11 @@ class RoutingRequestLogService:
         if zdr:
             payload = _zdr_scrubbed_request(payload)
 
+        # Look up the previous step before any blob is written: a database
+        # error here must not leave objects behind with no row to own them.
+        model_switched = await self._model_switched(session, payload)
         request_pk = generate_prefixed_id("rreq")
         blob_keys = await self._write_blobs(payload, request_pk=request_pk)
-        model_switched = await self._model_switched(session, payload)
         session.add(
             build_request_row(
                 payload,
