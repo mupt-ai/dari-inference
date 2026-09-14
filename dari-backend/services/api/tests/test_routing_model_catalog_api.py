@@ -74,7 +74,7 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
         "anthropic/claude-fable-5",
         "anthropic/claude-sonnet-5",
         "anthropic/claude-opus-5",
-        "meta/muse-spark-1.2",
+        "meta/muse-spark-1.3",
         "zai-org/GLM-5.3",
         "zai-org/GLM-5.3-Flash",
     } <= model_ids
@@ -114,14 +114,14 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
     assert catalog_models["zai-org/GLM-5.3"]["supports_managed_key"] is True
     assert catalog_models["zai-org/GLM-5.3-Flash"]["default_provider"] == "fireworks"
     assert catalog_models["zai-org/GLM-5.3-Flash"]["supports_managed_key"] is True
-    assert catalog_models["meta/muse-spark-1.2"] == {
-        "id": "meta/muse-spark-1.2",
+    assert catalog_models["meta/muse-spark-1.3"] == {
+        "id": "meta/muse-spark-1.3",
         "provider": "meta",
         "default_provider": "meta",
         "provider_label": "Meta",
-        "display_name": "Muse Spark 1.2",
+        "display_name": "Muse Spark 1.3",
         "deprecated": False,
-        "native_model_id": "muse-spark-1.2",
+        "native_model_id": "muse-spark-1.3",
         "base_url": "https://api.meta.ai/v1",
         "credential_id": None,
         "api": "openai-completions",
@@ -133,6 +133,7 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
             "medium",
             "high",
             "xhigh",
+            "max",
         ],
         "default_thinking_level": "medium",
         "average_output_tokens": {
@@ -141,6 +142,7 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
             "medium": 400,
             "high": 578,
             "xhigh": 771,
+            "max": 1028,
         },
         "supports_fast_mode": False,
         "supports_managed_key": True,
@@ -153,6 +155,7 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
         "fast_mode_cost": None,
         "custom": False,
     }
+    assert catalog_models["meta/muse-spark-1.2"]["deprecated"] is True
     assert catalog_models["openai/gpt-5.6-sol"]["average_output_tokens"] == {
         "off": 99,
         "low": 230,

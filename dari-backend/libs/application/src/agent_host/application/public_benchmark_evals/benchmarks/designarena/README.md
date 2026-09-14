@@ -86,7 +86,8 @@ permissive without inviting nonsensical values.
 DesignArena exposes both bare rows and setting-suffixed rows. Under the explicitly
 approved September 8, 2026 mapping policy, unclear efforts use `max` as a reviewed
 assumption, not a source-confirmed setting. This applies to Opus 5, Sonnet 5,
-Fable 5, Fable 5.1, Terra, Luna, Kimi K3, and GLM 5.2.
+Fable 5, Fable 5.1, Terra, Luna, Kimi K3, GLM 5.2, GLM 5.3, DeepSeek V4.1 Flash,
+DeepSeek V4 Pro 0813, and DeepSeek V4 Flash 0731.
 Treat rows that differ only by inference setting as the same model
 family. The September 8, 2026 API review confirmed `gpt-5.6-sol-xhigh` in all
 eight configured categories; it maps separately from the existing medium row.
@@ -95,6 +96,21 @@ Astra's bare ID maps to `xhigh`, explicitly stated in its model page and public
 `-xhigh` ID remains `xhigh`; explicit source settings take precedence over the
 `max` assumption. Keep this policy local to reviewed DesignArena aliases, not
 a fallback for other sources or unknown model identities.
+Muse Spark 1.2 does not support a `max` level, so its bare ID maps to
+`xhigh`, its highest supported level, as the same class of reviewed assumption.
+Muse Spark 1.3's rows state their settings explicitly in the display names:
+`muse-spark-1.3` ("Muse Spark 1.3 (xhigh)") maps to `xhigh` and
+`muse-spark-1.3-max` ("Muse Spark 1.3 Max") maps to `max`, mirroring Sol's
+setting-suffixed split.
+The September 14, 2026 API review confirmed the DeepSeek rows: DesignArena's
+bare `deepseek-v4-pro` row (display name "DeepSeek-V4-Pro") is the only pro row
+and tracks the current pro release, which is the 0813 snapshot in the catalog;
+`deepseek-v4-flash-0731` matches the dated catalog snapshot exactly. The bare
+`deepseek-v4-flash` row is left unmapped because it is ambiguous between the
+0731 snapshot and the superseding V4.1 Flash lineage. GLM 5.3 is registered on
+DesignArena (display name "GLM-5.3") but had no leaderboard rows in the
+configured categories at review time; the alias is mapped so scores flow when
+rows appear. GLM 5.3 Flash and Grok 4.6 are not registered on DesignArena.
 New agent/product, image, video, and slide categories need a separate harness
 and modality review before being treated as base-model scores.
 

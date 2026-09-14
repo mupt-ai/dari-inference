@@ -219,21 +219,30 @@ def test_designarena_preserves_explicit_settings() -> None:
 
 
 @pytest.mark.parametrize(
-    "model_id",
+    ("model_id", "expected_level"),
     [
-        "claude-opus-5",
-        "claude-sonnet-5",
-        "claude-fable-5",
-        "claude-fable-5-1",
-        "gpt-5.6-terra",
-        "gpt-5.6-luna",
-        "kimi-k3",
-        "glm-5.2",
+        ("claude-opus-5", "max"),
+        ("claude-sonnet-5", "max"),
+        ("claude-fable-5", "max"),
+        ("claude-fable-5-1", "max"),
+        ("gpt-5.6-terra", "max"),
+        ("gpt-5.6-luna", "max"),
+        ("kimi-k3", "max"),
+        ("glm-5.2", "max"),
+        ("glm-5.3", "max"),
+        ("deepseek-v4-1-flash", "max"),
+        ("deepseek-v4-pro", "max"),
+        ("deepseek-v4-flash-0731", "max"),
+        ("muse-spark-1.2", "xhigh"),
+        ("muse-spark-1.3", "xhigh"),
+        ("muse-spark-1.3-max", "max"),
     ],
 )
-def test_designarena_unclear_settings_use_reviewed_max_assumption(model_id) -> None:
+def test_designarena_unclear_settings_use_reviewed_max_assumption(
+    model_id, expected_level
+) -> None:
     source = json.dumps({"success": True, "data": [{"modelId": model_id, "elo": 1300}]})
     extraction = _extract("evl_public_designarena_code_overall", source)
     assert len(extraction.results) == 1
-    assert extraction.results[0].thinking_level == "max"
+    assert extraction.results[0].thinking_level == expected_level
     assert extraction.results[0].score == 1300
