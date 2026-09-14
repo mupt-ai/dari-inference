@@ -186,12 +186,6 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="DARI_ROUTING_INTERNAL_TOKEN",
     )
-    # The service account Cloud Tasks signs billing finalization tasks as.
-    # Required once the billing policy version is not legacy.
-    billing_task_oidc_service_account_email: str | None = Field(
-        default=None,
-        validation_alias="BILLING_TASK_OIDC_SERVICE_ACCOUNT_EMAIL",
-    )
     routing_log_bucket: str | None = Field(
         default=None,
         validation_alias="ROUTING_LOG_BUCKET",
@@ -290,7 +284,6 @@ class Settings(BaseSettings):
         "stripe_secret_key",
         "stripe_webhook_secret",
         "stripe_monthly_subscription_price_id",
-        "billing_task_oidc_service_account_email",
         mode="before",
     )
     @classmethod
@@ -323,33 +316,9 @@ class Settings(BaseSettings):
             and self.credentials_kms_key_name is None
         ):
             raise ValueError("CREDENTIALS_KMS_KEY_NAME is required.")
-        self._validate_billing_task_oidc()
         if self.is_prod:
             self._validate_production_policy()
         return self
-
-    def _validate_billing_task_oidc(self) -> None:
-        signer_email = self.billing_task_oidc_service_account_email
-        if signer_email is None:
-            if self.billing_policy_version != "legacy":
-                raise ValueError(
-                    "BILLING_TASK_OIDC_SERVICE_ACCOUNT_EMAIL is required when the "
-                    "billing policy version is not legacy."
-                )
-            return
-        if not signer_email.endswith(".iam.gserviceaccount.com"):
-            raise ValueError(
-                "BILLING_TASK_OIDC_SERVICE_ACCOUNT_EMAIL must identify a Google "
-                "service account."
-            )
-        if self.public_api_base_url is None:
-            raise ValueError(
-                "PUBLIC_API_BASE_URL is required when billing task OIDC is configured."
-            )
-        if not self.public_api_base_url.startswith("https://"):
-            raise ValueError(
-                "PUBLIC_API_BASE_URL must use HTTPS when billing task OIDC is configured."
-            )
 
     def _validate_production_policy(self) -> None:
         unsafe: list[str] = []

@@ -1,11 +1,10 @@
-"""Routing billing policy stamps, canonical charges, and finalization."""
+"""Routing billing policy stamps and canonical charges."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Context, Decimal, InvalidOperation, ROUND_HALF_UP
-from typing import Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,11 +20,8 @@ from agent_host.contracts.routing_billing_api import (
 from agent_host.db import (
     COST_EVENT_KIND_ROUTER_FEE,
     CostEvent,
-    BillingEventFinalizationResult,
     OrganizationBillingState,
-    RoutingBillingEvent,
     billing_database_wall_clock_now,
-    finalize_routing_billing_event,
 )
 from agent_host.domain import (
     BILLING_MONEY_SCALE,
@@ -227,7 +223,7 @@ def legacy_router_fee_event(report: RoutingRequestIngestPayload) -> CostEvent | 
 
 
 class RoutingBillingService:
-    """Own the deployment policy, admission stamps, and one finalization transaction."""
+    """Own the deployment policy and admission stamps."""
 
     def __init__(
         self,
@@ -282,79 +278,6 @@ class RoutingBillingService:
         ):
             return self._deployment_policy
         return BILLING_POLICY_VERSION_LEGACY
-
-    async def finalize(
-        self,
-        session: AsyncSession,
-        payload: RoutingBillingFinalizationPayload,
-    ) -> BillingEventFinalizationResult:
-        charge = calculate_routing_charge(payload)
-        # Legacy requests retain the old ledger and deliberately do not require
-        # savings-billing state. Finalization always honors the admission stamp.
-        if payload.billing_policy_version == BILLING_POLICY_VERSION_LEGACY:
-            return BillingEventFinalizationResult(
-                event=None,
-                created=False,
-                balance_charged=False,
-                lease_released=False,
-            )
-        last_attempt = (
-            payload.provider_attempts[-1] if payload.provider_attempts else None
-        )
-        attempts_json = [
-            attempt.model_dump(mode="json") for attempt in payload.provider_attempts
-        ]
-        # The routing report is looked up under the organization lock inside
-        # finalize_routing_billing_event, so a report landing at the same
-        # moment is either seen here or links itself once this commits.
-        event = RoutingBillingEvent(
-            id=generate_prefixed_id("rbe"),
-            organization_id=payload.organization_id,
-            routing_request_id=None,
-            request_id=payload.request_id,
-            billing_policy_version=payload.billing_policy_version,
-            event_schema_version=payload.event_schema_version,
-            provider_attempts=attempts_json,
-            provider=last_attempt.provider if last_attempt is not None else None,
-            model=last_attempt.model if last_attempt is not None else None,
-            provider_key_source=(
-                last_attempt.provider_key_source if last_attempt is not None else None
-            ),
-            provider_request_id=(
-                last_attempt.provider_request_id if last_attempt is not None else None
-            ),
-            provider_input_tokens=_sum_attempt_tokens(
-                payload.provider_attempts, "provider_input_tokens"
-            ),
-            provider_cache_read_tokens=_sum_attempt_tokens(
-                payload.provider_attempts, "provider_cache_read_tokens"
-            ),
-            provider_cache_write_tokens=_sum_attempt_tokens(
-                payload.provider_attempts, "provider_cache_write_tokens"
-            ),
-            provider_output_tokens=_sum_attempt_tokens(
-                payload.provider_attempts, "provider_output_tokens"
-            ),
-            provider_input_cost_usd=charge.provider_input_cost_usd,
-            provider_cache_read_cost_usd=charge.provider_cache_read_cost_usd,
-            provider_cache_write_cost_usd=charge.provider_cache_write_cost_usd,
-            provider_output_cost_usd=charge.provider_output_cost_usd,
-            provider_cost_usd=charge.provider_cost_usd,
-            provider_pricing_known=charge.provider_pricing_known,
-            billable_provider_cost_usd=charge.billable_provider_cost_usd,
-            benchmark_replay_cost_usd=charge.benchmark_replay_cost_usd,
-            benchmark_pricing_known=payload.benchmark_pricing_known,
-            raw_savings_usd=charge.raw_savings_usd,
-            positive_savings_usd=charge.positive_savings_usd,
-            router_fee_usd=charge.router_fee_usd,
-            customer_charge_usd=charge.customer_charge_usd,
-            terminal_outcome=payload.terminal_outcome,
-            admitted_at=payload.admitted_at,
-            finalized_at=payload.finalized_at,
-        )
-        result = await finalize_routing_billing_event(session, event)
-        await session.commit()
-        return result
 
 
 def _attempt_cost_known(attempt: RoutingBillingProviderAttemptPayload) -> bool:
@@ -420,17 +343,3 @@ def _canonical_benchmark_cost(payload: RoutingBillingFinalizationPayload) -> Dec
     if benchmark < 0:
         raise ValueError("Benchmark replay cost must be non-negative.")
     return benchmark
-
-
-def _sum_attempt_tokens(
-    attempts: list[RoutingBillingProviderAttemptPayload],
-    field: Literal[
-        "provider_input_tokens",
-        "provider_cache_read_tokens",
-        "provider_cache_write_tokens",
-        "provider_output_tokens",
-    ],
-) -> int | None:
-    values = [getattr(attempt, field) for attempt in attempts]
-    known = [value for value in values if value is not None]
-    return sum(known) if known else None

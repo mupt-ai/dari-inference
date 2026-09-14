@@ -330,7 +330,6 @@ export class RequestReporter {
     if (this.terminal !== null) return this.terminal;
     const billing = this.registerBilling(outcome);
     const terminal: FrozenProviderTerminal = {
-      persist: () => billing.terminal.persistBestEffort(),
       report: () => this.send(outcome, billing),
     };
     this.terminal = terminal;

@@ -85,10 +85,9 @@ export function createStreamFinalizer(
     frozen ??= freezeStreamTerminal(args, outcome, path);
     // Normal close calls onFinal after the response-owned barrier has already
     // succeeded. A cancellation racing that barrier reaches this branch first
-    // and upgrades the same immutable payload to task-first durability.
+    // and settles the same immutable payload.
     if (path === "detached" && responseOwnedCompleted) return;
-    const billingFinalization = frozen.terminal.persist();
-    await Promise.all([frozen.reporting, billingFinalization]);
+    await frozen.reporting;
     // The response terminator waits for the fast prefix-state write. A client
     // cancellation has nothing left to hold, so its onFinal path skips this.
     if (path === "response_owned") {

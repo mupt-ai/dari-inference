@@ -1,9 +1,5 @@
 import type { InteractionUsage } from "../interaction/types";
-import { captureOperationalError } from "../observability/sentry";
-import { enqueueRoutingBillingFinalizationTask } from "../platform/cloud_tasks";
-import { internalBackendFetch } from "../platform/internal_backend";
 import type { BillingAdmissionStamp, ProviderKeySource, ResolvedRouter } from "../types";
-import { trackBackgroundTelemetry } from "./background";
 import { finiteNumber, isRecord, tokenCount } from "./ingest_values";
 
 const BILLING_EVENT_SCHEMA_VERSION = 1;
@@ -50,10 +46,6 @@ export type RoutingBillingFinalizationPayload = {
 
 export type FrozenRoutingBillingTerminal = {
   readPayload(): RoutingBillingFinalizationPayload;
-  /** Resolve once the canonical charge is durably enqueued; reject otherwise. */
-  persist(): Promise<void>;
-  /** Like persist, but report a failure once instead of rejecting. */
-  persistBestEffort(): Promise<void>;
 };
 
 type BillingFinalizationIdentity = {
@@ -78,12 +70,11 @@ export function admissionStampFrom(credentials: ResolvedRouter): BillingAdmissio
 /**
  * One request-scoped terminal register. The first terminal facts and timestamp
  * win; every later response hook, catch, or duplicate provider terminal event
- * observes the same serialized bytes and shares one Cloud Tasks enqueue.
+ * observes the same serialized bytes, which the routing report carries as the
+ * request's billing facts.
  */
 export class RoutingBillingFinalization {
   private terminal: FrozenRoutingBillingTerminal | null = null;
-  private durability: Promise<void> | null = null;
-  private bestEffort: Promise<void> | null = null;
 
   constructor(private readonly identity: BillingFinalizationIdentity) {}
 
@@ -111,41 +102,9 @@ export class RoutingBillingFinalization {
     const terminal: FrozenRoutingBillingTerminal = {
       readPayload: () =>
         JSON.parse(serializedPayload) as RoutingBillingFinalizationPayload,
-      persist: () => this.#ensureDurable(serializedPayload),
-      persistBestEffort: () => this.#ensureDurableBestEffort(serializedPayload),
     };
     this.terminal = terminal;
     return terminal;
-  }
-
-  #ensureDurable(serializedPayload: string): Promise<void> {
-    if (this.identity.admission.billingPolicyVersion === "legacy") {
-      return Promise.resolve();
-    }
-    this.durability ??= enqueueRoutingBillingFinalizationTask(
-      this.identity.requestId,
-      serializedPayload,
-    ).catch(async (enqueueError: unknown) => {
-      // Cloud Tasks exhausted its retries. The finalize handler is idempotent
-      // by request id, so hand it the same payload directly instead of
-      // leaving the lease to the sweep and the charge to nobody.
-      try {
-        await deliverFinalizationDirectly(serializedPayload);
-      } catch {
-        throw enqueueError;
-      }
-    });
-    trackBackgroundTelemetry(this.durability);
-    return this.durability;
-  }
-
-  #ensureDurableBestEffort(serializedPayload: string): Promise<void> {
-    this.bestEffort ??= this.#ensureDurable(serializedPayload).catch(
-      (error: unknown) => {
-        captureBillingDurabilityFailure(error, this.identity.requestId);
-      },
-    );
-    return this.bestEffort;
   }
 }
 
@@ -207,18 +166,6 @@ export function routingBillingProviderAttemptFacts(args: {
   };
 }
 
-export function captureBillingDurabilityFailure(
-  error: unknown,
-  requestId: string,
-  routerId?: string,
-): void {
-  captureOperationalError(error, {
-    code: "billing_finalization_failed",
-    requestId,
-    routerId,
-  });
-}
-
 function providerRequestId(message: Record<string, unknown> | null): string | null {
   return message !== null &&
     typeof message.responseId === "string" &&
@@ -246,13 +193,4 @@ function finalizedAtFor(admittedAt: string): string {
   return Number.isFinite(admittedAtMs) && now <= admittedAtMs
     ? admittedAt
     : new Date(now).toISOString();
-}
-
-const FINALIZATION_TASK_PATH = "/internal/tasks/routing-billing/finalize";
-
-async function deliverFinalizationDirectly(serializedPayload: string): Promise<void> {
-  const response = await internalBackendFetch(FINALIZATION_TASK_PATH, serializedPayload);
-  if (!response.ok) {
-    throw new Error(`Direct billing finalization failed with HTTP ${response.status}.`);
-  }
 }

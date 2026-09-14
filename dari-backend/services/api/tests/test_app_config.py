@@ -227,57 +227,11 @@ def test_settings_read_billing_policy_version(monkeypatch) -> None:
     assert Settings().billing_policy_version == "legacy"
 
     monkeypatch.setenv("DARI_BILLING_POLICY_VERSION", "savings_v1")
-    with pytest.raises(ValidationError, match="required when the billing policy"):
-        Settings()
-    monkeypatch.setenv("BILLING_TASK_OIDC_SERVICE_ACCOUNT_EMAIL", SIGNER_EMAIL)
-    monkeypatch.setenv("PUBLIC_API_BASE_URL", "https://api.test.dari.dev")
     assert Settings().billing_policy_version == "savings_v1"
 
     monkeypatch.setenv("DARI_BILLING_POLICY_VERSION", "active")
     with pytest.raises(ValidationError):
         Settings()
-
-
-SIGNER_EMAIL = "dari-billing-tasks@dari-test.iam.gserviceaccount.com"
-
-
-def test_settings_accept_a_billing_task_signer_with_an_https_origin() -> None:
-    settings = build_settings(
-        billing_task_oidc_service_account_email=SIGNER_EMAIL,
-        public_api_base_url="https://api.test.dari.dev",
-    )
-
-    assert settings.billing_task_oidc_service_account_email == SIGNER_EMAIL
-    assert build_settings().billing_task_oidc_service_account_email is None
-
-
-def test_settings_reject_an_unsafe_billing_task_signer() -> None:
-    with pytest.raises(ValidationError, match="Google service account"):
-        build_settings(
-            billing_task_oidc_service_account_email="ops@dari.dev",
-            public_api_base_url="https://api.test.dari.dev",
-        )
-
-    with pytest.raises(ValidationError, match="PUBLIC_API_BASE_URL is required"):
-        build_settings(billing_task_oidc_service_account_email=SIGNER_EMAIL)
-
-    with pytest.raises(ValidationError, match="must use HTTPS"):
-        build_settings(
-            billing_task_oidc_service_account_email=SIGNER_EMAIL,
-            public_api_base_url="http://api.test.dari.dev",
-        )
-
-
-def test_non_legacy_policy_requires_a_billing_task_signer() -> None:
-    with pytest.raises(ValidationError, match="required when the billing policy"):
-        build_settings(billing_policy_version="savings_v1")
-
-    settings = build_settings(
-        billing_policy_version="savings_v1",
-        billing_task_oidc_service_account_email=SIGNER_EMAIL,
-        public_api_base_url="https://api.test.dari.dev",
-    )
-    assert settings.billing_policy_version == "savings_v1"
 
 
 def test_build_settings_is_hermetic_against_ambient_environment(monkeypatch) -> None:

@@ -4,41 +4,20 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
     AUTO_ROUTER_SELECTION_FEE_USD,
-    RoutingBillingService,
     calculate_routing_charge,
 )
 from agent_host.contracts import RoutingBillingFinalizationPayload
 from agent_host.contracts.routing_api import RoutingBillingProviderAttemptPayload
-from agent_host.db import (
-    BillingRecordConflictError,
-    OrganizationBillingState,
-    RoutingBillingEvent,
-    acquire_routing_request_lease,
-)
 
 from billing_repository_test_support import (
-    SessionFactory,
-    seed_organization,
     sqlite_sessions as sqlite_sessions,
 )
 
 
 NOW = datetime(2026, 9, 1, 12, tzinfo=UTC)
-
-
-async def _mark_organization_active(
-    session: AsyncSession,
-    organization_id: str,
-) -> None:
-    state = await session.get(OrganizationBillingState, organization_id)
-    assert state is not None
-    state.billing_policy_version = "savings_v1"
-    state.activated_at = NOW
-    await session.flush()
 
 
 def _payload(
@@ -296,86 +275,6 @@ def test_calculator_quantizes_inputs_and_fee_half_up_once() -> None:
     assert calculated.customer_charge_usd == Decimal("0.0000000002")
 
 
-@pytest.mark.asyncio
-async def test_service_persists_and_decrements_an_identical_retry_once(
-    sqlite_sessions: SessionFactory,
-) -> None:
-    async with sqlite_sessions() as session:
-        organization_id = await seed_organization(session, "service_once")
-        await _mark_organization_active(session, organization_id)
-        service = RoutingBillingService(deployment_policy="savings_v1")
-        payload = _payload(organization_id=organization_id)
-
-        first = await service.finalize(session, payload)
-        second = await service.finalize(session, payload)
-
-        assert first.event is not None
-        assert second.event is not None
-        assert first.created is True
-        assert second.created is False
-        assert second.event.id == first.event.id
-        assert first.event.customer_charge_usd == Decimal("0.4600000000")
-        state = await session.get(OrganizationBillingState, organization_id)
-        assert state is not None
-        assert state.balance_usd == Decimal("19.5400000000")
-
-        with pytest.raises(BillingRecordConflictError, match="router_fee_usd"):
-            await service.finalize(
-                session,
-                _payload(
-                    organization_id=organization_id,
-                    benchmark_replay_cost_usd="2.0000000000",
-                ),
-            )
-
-
-@pytest.mark.asyncio
-async def test_service_keeps_legacy_inert(
-    sqlite_sessions: SessionFactory,
-) -> None:
-    async with sqlite_sessions() as session:
-        organization_id = await seed_organization(
-            session,
-            "legacy_inert",
-            with_billing_state=False,
-        )
-        service = RoutingBillingService(deployment_policy="legacy")
-        result = await service.finalize(
-            session,
-            _payload(
-                organization_id=organization_id,
-                billing_policy_version="legacy",
-            ),
-        )
-        assert result.event is None
-        assert await session.get(RoutingBillingEvent, "request-1") is None
-
-
-@pytest.mark.asyncio
-async def test_service_keeps_subscription_traffic_not_billable(
-    sqlite_sessions: SessionFactory,
-) -> None:
-    async with sqlite_sessions() as session:
-        organization_id = await seed_organization(session, "service_kinds")
-        await _mark_organization_active(session, organization_id)
-        service = RoutingBillingService(deployment_policy="savings_v1")
-        subscription = await service.finalize(
-            session,
-            _payload(
-                request_id="subscription-request",
-                organization_id=organization_id,
-                attempt_changes={"provider_key_source": "subscription"},
-            ),
-        )
-
-        assert subscription.event is not None
-        assert subscription.event.customer_charge_usd == Decimal("0.0000000000")
-        assert subscription.balance_charged is False
-        state = await session.get(OrganizationBillingState, organization_id)
-        assert state is not None
-        assert state.balance_usd == Decimal("20.0000000000")
-
-
 def _selection_payload(**changes: object) -> RoutingBillingFinalizationPayload:
     return _payload(
         provider_attempts=[],
@@ -406,34 +305,3 @@ def test_calculator_charges_a_flat_fee_for_auto_router_selections() -> None:
     assert calculated.raw_savings_usd == Decimal("0")
     assert calculated.router_fee_usd == AUTO_ROUTER_SELECTION_FEE_USD
     assert calculated.customer_charge_usd == Decimal("0.0010000000")
-
-
-@pytest.mark.asyncio
-async def test_service_charges_a_selection_and_releases_its_lease(
-    sqlite_sessions: SessionFactory,
-) -> None:
-    async with sqlite_sessions() as session:
-        organization_id = await seed_organization(session, "service_selection")
-        await _mark_organization_active(session, organization_id)
-        admitted = await acquire_routing_request_lease(
-            session,
-            organization_id=organization_id,
-            request_id="selection-1",
-            lease_duration=timedelta(minutes=35),
-            counts_toward_concurrency=False,
-        )
-        assert admitted.outcome == "acquired"
-
-        result = await RoutingBillingService(deployment_policy="savings_v1").finalize(
-            session,
-            _selection_payload(request_id="selection-1", organization_id=organization_id),
-        )
-
-        assert result.event is not None
-        assert result.event.terminal_outcome == "selection"
-        assert result.event.customer_charge_usd == Decimal("0.0010000000")
-        assert result.balance_charged is True
-        assert result.lease_released is True
-        state = await session.get(OrganizationBillingState, organization_id)
-        assert state is not None
-        assert state.balance_usd == Decimal("19.9990000000")

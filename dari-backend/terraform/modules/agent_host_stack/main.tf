@@ -587,11 +587,6 @@ resource "google_cloud_run_v2_service" "api" {
         value = var.billing_policy_version
       }
 
-      env {
-        name  = "BILLING_TASK_OIDC_SERVICE_ACCOUNT_EMAIL"
-        value = google_service_account.billing_tasks.email
-      }
-
       dynamic "env" {
         for_each = local.public_api_base_url == null ? [] : [local.public_api_base_url]
 

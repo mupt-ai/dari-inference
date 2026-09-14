@@ -7,7 +7,6 @@ import type { InteractionRequest, ProviderIdentity } from "../interaction/types"
 import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import type { ProviderCompletion, ProviderEventStream } from "../providers/pi";
 import type { SelectorBackend, SelectorBackends } from "../strategies/routing";
-import { clearGoogleMetadataTokenCache } from "../platform/google_metadata";
 import { drainBackgroundTelemetry } from "../telemetry/background";
 
 export const originalFetch = globalThis.fetch;
@@ -57,7 +56,6 @@ export const testState: {
     supportedThinkingLevels: string[];
   }>;
   ingestPayloads: Array<Record<string, unknown>>;
-  billingFinalizationPayloads: Array<Record<string, unknown>>;
   prefixStatePayloads: Array<Record<string, unknown>>;
   // Delays the fast prefix-state write's mock response, for barrier tests.
   prefixStateDelayMs: number;
@@ -90,7 +88,6 @@ export const testState: {
   completionResponseOverride: null,
   modelMetadataById: {},
   ingestPayloads: [],
-  billingFinalizationPayloads: [],
   prefixStatePayloads: [],
   prefixStateDelayMs: 0,
   grpoPolicyBackend: null,
@@ -422,16 +419,6 @@ export function routerFetchMock(args: {
       testState.ingestPayloads.push(JSON.parse(String(init?.body)));
       return Response.json({ id: "rreq_test" }, { status: 202 });
     }
-    if (url.includes("/computeMetadata/")) {
-      return Response.json({ access_token: "token", expires_in: 3600 });
-    }
-    if (url.includes("cloudtasks.googleapis.com")) {
-      const task = JSON.parse(String(init?.body)).task;
-      testState.billingFinalizationPayloads.push(
-        JSON.parse(Buffer.from(task.httpRequest.body, "base64").toString("utf8")),
-      );
-      return Response.json({ name: task.name });
-    }
     if (url.endsWith("/internal/routing/prefix-entries")) {
       if (testState.prefixStateDelayMs > 0) await sleep(testState.prefixStateDelayMs);
       testState.prefixStatePayloads.push(JSON.parse(String(init?.body)));
@@ -725,7 +712,6 @@ beforeEach(() => {
   testState.completionGate = null;
   testState.completionBeforeReturn = null;
   testState.ingestPayloads = [];
-  testState.billingFinalizationPayloads = [];
   testState.prefixStatePayloads = [];
   testState.prefixStateDelayMs = 0;
   testState.titleUpdates = [];
@@ -772,11 +758,6 @@ beforeEach(() => {
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
   delete process.env.DARI_ROUTING_SELECTOR_MODEL;
   process.env.DARI_CONVERSATION_TITLE_MODEL = "openai/gpt-5.6-luna";
-  process.env.GOOGLE_CLOUD_PROJECT = "dari-test";
-  process.env.BILLING_TASKS_LOCATION = "us-central1";
-  process.env.BILLING_FINALIZATION_TASK_QUEUE = "billing-finalize";
-  process.env.GCE_METADATA_HOST = "metadata.test";
-  clearGoogleMetadataTokenCache();
   testState.grpoPolicyBackend = null;
   globalThis.fetch = routerFetchMock({
     resolveBodyCheck: (body) => {
@@ -796,11 +777,6 @@ afterEach(async () => {
   delete process.env.DARI_ROUTING_INTERNAL_TOKEN;
   delete process.env.DARI_ROUTING_SELECTOR_API_KEY;
   delete process.env.DARI_ROUTING_SELECTOR_MODEL;
-  delete process.env.GOOGLE_CLOUD_PROJECT;
-  delete process.env.BILLING_TASKS_LOCATION;
-  delete process.env.BILLING_FINALIZATION_TASK_QUEUE;
-  delete process.env.GCE_METADATA_HOST;
-  clearGoogleMetadataTokenCache();
   globalThis.fetch = originalFetch;
 });
 
