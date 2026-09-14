@@ -5,9 +5,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type { IssuedOrganizationApiKey } from "@/lib/auth";
 import { cn } from "@/lib/utils";
+import { OnboardingPicker } from "./OnboardingPicker";
 
 import {
   AGENT_TOOLS,
+  type OnboardingPath,
   DOCS_QUICKSTART_URL,
   KEY_PLACEHOLDER,
   SNIPPET_LANGUAGES,
@@ -15,53 +17,36 @@ import {
   type SnippetLanguage,
 } from "./onboardingConfig";
 
-export function WelcomeStep() {
-  const tasks = [
-    {
-      title: "Create A Routing Key",
-      detail: "Routing keys authenticate traffic to the router endpoint.",
-    },
-    {
-      title: "Send Your First Request",
-      detail: "Use the default /v1 router — no configuration needed.",
-    },
-    {
-      title: "Connect A Coding Agent",
-      detail: "Optional: route Claude Code, Codex, or Pi through Dari.",
-    },
-    {
-      title: "Customize With Your Own Router",
-      detail: "Pick models, provider keys, and evals when you're ready.",
-    },
-  ];
-
+export function WelcomeStep({ path, onPathChange }: {
+  path: OnboardingPath;
+  onPathChange: (path: OnboardingPath) => void;
+}) {
   return (
-    <div className="space-y-4">
-      <div>
-        <h3 className="text-sm font-medium">One Endpoint, Every Model</h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Dari gives you an OpenAI-compatible endpoint that routes each request
-          to the best model for the job. No SDK changes — point your existing
-          client at Dari and go.
-        </p>
-      </div>
-      <ol className="divide-y divide-border border border-border">
-        {tasks.map((item, index) => (
-          <li key={item.title} className="flex gap-3 p-3">
-            <span className="font-mono text-xs text-brand">
-              {String(index + 1).padStart(2, "0")}
+    <div className="space-y-4 text-left">
+      <h3 className="text-sm font-medium">How Will You Use Dari?</h3>
+      <div role="group" aria-label="Setup Path" className="divide-y divide-border border border-border">
+        {([
+          { value: "agents", title: "Coding Agents", detail: "Claude Code, Codex, or Pi" },
+          { value: "api", title: "API Integration", detail: "Connect your app with an API key" },
+        ] as const).map((item) => (
+          <button
+            key={item.value}
+            type="button"
+            aria-pressed={path === item.value}
+            onClick={() => onPathChange(item.value)}
+            className={cn(
+              "flex w-full items-start gap-3 p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+              path === item.value ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-muted/30"
+            )}
+          >
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium">{item.title}</span>
+              <span className="mt-1 block text-xs text-muted-foreground">{item.detail}</span>
             </span>
-            <span className="min-w-0">
-              <span className="block text-sm text-foreground">
-                {item.title}
-              </span>
-              <span className="mt-0.5 block text-xs text-muted-foreground">
-                {item.detail}
-              </span>
-            </span>
-          </li>
+            {path === item.value ? <Check className="h-4 w-4 shrink-0 self-center text-brand" aria-hidden="true" /> : null}
+          </button>
         ))}
-      </ol>
+      </div>
     </div>
   );
 }
@@ -96,16 +81,14 @@ export function RoutingKeyStep({
       <div>
         <h3 className="text-sm font-medium">Create A Routing Key</h3>
         <p className="mt-1 text-sm text-muted-foreground">
-          This key authorizes requests to the router endpoint. The full key is
-          shown only once, right after creation.
+          Shown once. Copy it somewhere safe.
         </p>
       </div>
       {issued ? (
         <div className="border border-brand/60 bg-brand/5 p-4">
           <p className="text-sm font-medium">Copy Your Key Now</p>
           <p className="mt-1 text-xs text-muted-foreground">
-            Store it somewhere safe — you won't be able to retrieve it again.
-            It's also pre-filled into the next step's code snippet.
+            You won't be able to retrieve it later.
           </p>
           <div className="mt-3 flex items-stretch gap-2">
             <div
@@ -209,33 +192,15 @@ export function FirstRequestStep({
       <div>
         <h3 className="text-sm font-medium">Send Your First Request</h3>
         <p className="mt-1 text-sm text-muted-foreground">
-          The default router is live at <code>/v1</code> with a Dari-managed
-          model set. Use <code>dari/routing</code> as the model and Dari picks
-          the right one per request.
+          Try the default router with your key.
         </p>
       </div>
-      <div
-        role="group"
-        aria-label="Snippet Language"
-        className="inline-flex divide-x divide-border border border-border text-xs"
-      >
-        {SNIPPET_LANGUAGES.map((item) => (
-          <button
-            key={item.value}
-            type="button"
-            aria-pressed={language === item.value}
-            onClick={() => onLanguageChange(item.value)}
-            className={cn(
-              "px-3 py-1.5 transition-colors",
-              language === item.value
-                ? "bg-accent text-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <OnboardingPicker
+        ariaLabel="Snippet Language"
+        items={SNIPPET_LANGUAGES}
+        value={language}
+        onChange={onLanguageChange}
+      />
       <SnippetPanel
         snippet={snippet}
         copied={copied}
@@ -261,69 +226,49 @@ export function FirstRequestStep({
 }
 
 export function CodingAgentsStep({
-  agentTool,
-  snippet,
-  hasIssuedKey,
-  copied,
-  copyError,
-  onAgentToolChange,
-  onCopy,
+  agentTool, snippet, copied, copyError, onAgentToolChange, onCopy,
 }: {
   agentTool: AgentTool;
   snippet: string;
-  hasIssuedKey: boolean;
   copied: boolean;
   copyError: string | null;
   onAgentToolChange: (tool: AgentTool) => void;
   onCopy: () => void;
 }) {
   return (
-    <div className="space-y-4">
-      <div>
-        <h3 className="text-sm font-medium">Connect A Coding Agent</h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Optional — point Claude Code, Codex, or Pi at the router and every
-          session gets per-request model routing. Skip this if you only need
-          the API.
-        </p>
-      </div>
-      <div
-        role="group"
-        aria-label="Coding Agent"
-        className="inline-flex divide-x divide-border border border-border text-xs"
-      >
-        {AGENT_TOOLS.map((item) => (
+    <div className="space-y-3 text-left">
+      <h3 className="text-sm font-medium">Connect A Coding Agent</h3>
+      <div className="border border-border">
+        <div className="border-b border-border">
+          <OnboardingPicker
+            className="flex border-0"
+            ariaLabel="Coding Agent"
+            items={AGENT_TOOLS}
+            value={agentTool}
+            onChange={onAgentToolChange}
+          />
+        </div>
+        <div className="flex items-center gap-3 bg-muted/20 px-3 py-3">
+          <div className="min-w-0 flex-1 font-mono text-xs leading-5">
+            {snippet.split("\n").map((command) => (
+              <div key={command} className="flex items-start gap-2">
+                <span aria-hidden="true" className="select-none text-muted-foreground">$</span>
+                <code className="min-w-0 whitespace-pre-wrap break-all">{command}</code>
+              </div>
+            ))}
+          </div>
           <button
-            key={item.value}
             type="button"
-            aria-pressed={agentTool === item.value}
-            onClick={() => onAgentToolChange(item.value)}
-            className={cn(
-              "px-3 py-1.5 transition-colors",
-              agentTool === item.value
-                ? "bg-accent text-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            )}
+            aria-label="Copy Agent Setup"
+            title={copied ? "Copied" : "Copy Setup"}
+            onClick={onCopy}
+            className="shrink-0 p-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           >
-            {item.label}
+            {copied ? <Check className="h-4 w-4 text-brand" /> : <Copy className="h-4 w-4" />}
           </button>
-        ))}
+          <span role="status" className="sr-only">{copied ? "Setup copied" : ""}</span>
+        </div>
       </div>
-      <SnippetPanel
-        snippet={snippet}
-        copied={copied}
-        copyLabel="Copy Agent Setup"
-        maxHeightClass="max-h-64"
-        onCopy={onCopy}
-      />
-      {snippet ? (
-        <p className="text-xs text-muted-foreground">
-          {hasIssuedKey
-            ? "Your new routing key is embedded in this snippet."
-            : "Replace dari_... with a routing key from the API Keys page."}{" "}
-          Watch each model selection under Activity.
-        </p>
-      ) : null}
       <CopyError message={copyError} />
     </div>
   );
@@ -339,11 +284,9 @@ export function NextStepsStep({
   return (
     <div className="space-y-4">
       <div>
-        <h3 className="text-sm font-medium">You're Set Up</h3>
+        <h3 className="text-sm font-medium">Keep Going</h3>
         <p className="mt-1 text-sm text-muted-foreground">
-          The default <code>/v1</code> router works out of the box with a
-          Dari-managed model set. When you want control over models, provider
-          keys, or evals, create a router of your own.
+          Create a custom router when you need more control.
         </p>
       </div>
       <div className="flex flex-wrap gap-2">
@@ -359,7 +302,7 @@ export function NextStepsStep({
         ) : null}
       </div>
       <p className="text-xs text-muted-foreground">
-        Full walkthroughs, streaming, and coding-agent setup live in the{" "}
+        More API examples in the{" "}
         <a
           href={DOCS_QUICKSTART_URL}
           target="_blank"
@@ -405,7 +348,7 @@ function SnippetPanel({
           aria-label={copyLabel}
           onClick={onCopy}
           className={cn(
-            "absolute right-1.5 top-1.5 h-7 gap-1.5 border border-border bg-background px-1.5 text-xs text-muted-foreground hover:text-foreground",
+            "absolute right-1.5 top-1/2 -translate-y-1/2 h-7 gap-1.5 bg-transparent px-1.5 text-xs text-muted-foreground hover:text-foreground",
             copied && "text-brand hover:text-brand"
           )}
         >

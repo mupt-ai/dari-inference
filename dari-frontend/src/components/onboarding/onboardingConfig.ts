@@ -2,15 +2,19 @@ export const DOCS_QUICKSTART_URL =
   "https://docs.dari.dev/router/quickstart";
 export const KEY_PLACEHOLDER = "<ROUTING_API_KEY>";
 
-export const STEPS = [
-  { key: "welcome", label: "Welcome" },
-  { key: "key", label: "Routing Key" },
-  { key: "request", label: "First Request" },
-  { key: "agents", label: "Coding Agents" },
-  { key: "next", label: "Next Steps" },
-] as const;
+export const DARI_CLI_INSTALL_COMMAND =
+  "curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-cli/main/install.sh | bash";
+export type OnboardingPath = "agents" | "api";
 
-export type OnboardingStep = (typeof STEPS)[number]["key"];
+export function onboardingSteps(path: OnboardingPath) {
+  return [
+    { key: "welcome", label: "Choose Your Setup" },
+    ...(path === "agents"
+      ? [{ key: "agents", label: "Coding Agents" }]
+      : [{ key: "key", label: "Routing Key" }, { key: "request", label: "First Request" }]),
+    { key: "next", label: "Next Steps" },
+  ];
+}
 
 export const SNIPPET_LANGUAGES = [
   { value: "curl", label: "cURL" },
@@ -74,59 +78,7 @@ console.log(response.choices[0].message.content);`;
   }
 }
 
-export function buildAgentSnippet(
-  tool: AgentTool,
-  routingOrigin: string,
-  apiKey: string | null
-): string {
-  const key = apiKey ?? "dari_...";
-  switch (tool) {
-    case "claude-code":
-      return `export DARI_ROUTING_API_KEY="${key}"
-
-ANTHROPIC_BASE_URL="${routingOrigin}" \\
-ANTHROPIC_AUTH_TOKEN="$DARI_ROUTING_API_KEY" \\
-ANTHROPIC_API_KEY="" \\
-CLAUDE_CODE_EFFORT_LEVEL="auto" \\
-claude --model dari/routing`;
-    case "codex":
-      return `export DARI_ROUTING_API_KEY="${key}"
-
-mkdir -p ~/.codex
-cat > ~/.codex/dari.config.toml <<'EOF'
-model = "dari/routing"
-model_provider = "dari"
-model_reasoning_summary = "none"
-
-[model_providers.dari]
-name = "Dari"
-base_url = "${routingOrigin}/v1"
-env_key = "DARI_ROUTING_API_KEY"
-wire_api = "responses"
-EOF
-
-codex --profile dari`;
-    case "pi":
-      return `export DARI_ROUTING_API_KEY="${key}"
-
-# Writes ~/.pi/agent/models.json only if it doesn't exist; if it does,
-# merge the "dari" provider below into it manually.
-mkdir -p ~/.pi/agent
-[ -f ~/.pi/agent/models.json ] && echo "models.json exists — merge manually" || cat > ~/.pi/agent/models.json <<'EOF'
-{
-  "providers": {
-    "dari": {
-      "baseUrl": "${routingOrigin}/v1",
-      "api": "openai-completions",
-      "apiKey": "$DARI_ROUTING_API_KEY",
-      "models": [
-        {"id": "dari/routing", "name": "Dari Router", "reasoning": false}
-      ]
-    }
-  }
-}
-EOF
-
-pi --provider dari --model dari/routing`;
-  }
+export function buildAgentSnippet(tool: AgentTool): string {
+  const flag = tool === "claude-code" ? "claude" : tool;
+  return `${DARI_CLI_INSTALL_COMMAND}\ndari --${flag}`;
 }

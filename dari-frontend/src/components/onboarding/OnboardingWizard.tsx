@@ -13,7 +13,8 @@ import { cn, copyTextToClipboard, errorMessage } from "@/lib/utils";
 import {
   buildAgentSnippet,
   buildSnippet,
-  STEPS,
+  onboardingSteps,
+  type OnboardingPath,
   type AgentTool,
   type SnippetLanguage,
 } from "./onboardingConfig";
@@ -44,6 +45,8 @@ export function OnboardingWizard({
   onDismiss: () => void;
 }) {
   const navigate = useNavigate();
+  const [path, setPath] = useState<OnboardingPath>("agents");
+  const steps = onboardingSteps(path);
   const [stepIndex, setStepIndex] = useState(0);
   const [keyLabel, setKeyLabel] = useState("My First Routing Key");
   const [creating, setCreating] = useState(false);
@@ -111,6 +114,7 @@ export function OnboardingWizard({
     setConfirmingClose(false);
     setCreating(false);
     setStepIndex(0);
+    setPath("agents");
     setKeyLabel("My First Routing Key");
     setCreateError(null);
     setIssued(null);
@@ -120,8 +124,8 @@ export function OnboardingWizard({
     setCopyError(null);
   }, [open, organizationId]);
 
-  const step = STEPS[stepIndex];
-  const isLastStep = stepIndex === STEPS.length - 1;
+  const step = steps[stepIndex];
+  const isLastStep = stepIndex === steps.length - 1;
   // Keyboard-isolate the wizard behind the confirm overlay. React 18's
   // types don't know `inert`, hence the cast.
   const inertWhileConfirming = (
@@ -129,11 +133,7 @@ export function OnboardingWizard({
   ) as React.HTMLAttributes<HTMLDivElement>;
   const endpointBase = defaultRouterEndpointBase(ROUTING_URL);
   const snippet = buildSnippet(language, endpointBase, issued?.api_key ?? null);
-  const agentSnippet = buildAgentSnippet(
-    agentTool,
-    ROUTING_URL,
-    issued?.api_key ?? null,
-  );
+  const agentSnippet = buildAgentSnippet(agentTool);
 
   async function handleCopy(target: string, value: string) {
     const epoch = closeEpochRef.current;
@@ -146,7 +146,9 @@ export function OnboardingWizard({
       );
       return;
     }
-    if (issuedRef.current) keySavedRef.current = true;
+    if (issuedRef.current && (target === "key" || target === "snippet")) {
+      keySavedRef.current = true;
+    }
     setCopiedTarget(target);
     window.setTimeout(() => {
       setCopiedTarget((current) => (current === target ? null : current));
@@ -231,7 +233,7 @@ export function OnboardingWizard({
         <DialogPrimitive.Content
           className={cn(
             "fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-3xl -translate-x-1/2 -translate-y-1/2",
-            "border border-border bg-card shadow-lg focus:outline-none",
+            "max-h-[calc(100dvh-2rem)] overflow-y-auto border border-border bg-card focus:outline-none",
             "data-[state=open]:animate-in data-[state=closed]:animate-out",
             "data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0",
             "data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
@@ -241,13 +243,13 @@ export function OnboardingWizard({
           <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-4">
             <div>
               <DialogPrimitive.Title className="text-base font-medium text-foreground">
-                Get Started With The Dari API
+                Get Started With Dari
               </DialogPrimitive.Title>
               <DialogPrimitive.Description className="mt-1 text-sm text-muted-foreground">
-                Send your first routed request in a couple of minutes.
+                Choose how you want to use Dari.
               </DialogPrimitive.Description>
               <p className="mt-1 text-xs uppercase tracking-widest text-muted-foreground md:hidden">
-                Step {stepIndex + 1} Of {STEPS.length}
+                Step {stepIndex + 1} Of {steps.length}
               </p>
             </div>
             <button
@@ -264,7 +266,7 @@ export function OnboardingWizard({
 
           <div className="flex">
             <aside className="hidden w-48 shrink-0 flex-col gap-1 border-r border-border p-4 md:flex">
-              {STEPS.map((item, index) => {
+              {steps.map((item, index) => {
                 const done = index < stepIndex;
                 const active = index === stepIndex;
                 return (
@@ -295,8 +297,8 @@ export function OnboardingWizard({
               })}
             </aside>
 
-            <div className="min-h-[380px] min-w-0 flex-1 p-6">
-              {step.key === "welcome" ? <WelcomeStep /> : null}
+            <div className="min-w-0 flex-1 p-6">
+              {step.key === "welcome" ? <WelcomeStep path={path} onPathChange={setPath} /> : null}
 
               {step.key === "key" ? (
                 <RoutingKeyStep
@@ -337,7 +339,6 @@ export function OnboardingWizard({
                 <CodingAgentsStep
                   agentTool={agentTool}
                   snippet={agentSnippet}
-                  hasIssuedKey={issued !== null}
                   copied={copiedTarget === "agent-snippet"}
                   copyError={copyError}
                   onAgentToolChange={(nextTool) => {
