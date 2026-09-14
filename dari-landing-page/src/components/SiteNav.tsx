@@ -21,8 +21,8 @@ export function Nav() {
         <div className="nav-links">
           <a href={docsHref} target="_blank" rel="noreferrer">Docs</a>
           <a href="/pricing" aria-current={onPricing ? "page" : undefined}>Pricing</a>
-          <a className="nav-call" href={demoHref}>Book A Call</a>
-          <a className="nav-cta" href={appHref}>Get Started</a>
+          <a className="nav-action nav-call" href={demoHref}>Book A Call</a>
+          <a className="nav-action nav-cta" href={appHref}>Get Started</a>
         </div>
       </nav>
     </header>
