@@ -96,6 +96,7 @@ def conversation_summary(
     *,
     entities: ConversationEntityMaps,
     title: str | None = None,
+    model_switches: int | None = None,
 ) -> RoutingConversationSummary:
     first = records[0]
     last = records[-1]
@@ -150,7 +151,13 @@ def conversation_summary(
             1 for record in records if record.request_kind == "user_message"
         ),
         model_steps=len(records),
-        model_switches=_context_run_switch_count(records),
+        # The list passes the count stamped at ingest, matching its totals and
+        # sort; the conversation page derives it from the complete ordered run.
+        model_switches=(
+            _context_run_switch_count(records)
+            if model_switches is None
+            else model_switches
+        ),
         model_path=model_path,
         provider_path=provider_path,
         provider_total_tokens=sum(

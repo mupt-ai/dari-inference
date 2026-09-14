@@ -49,6 +49,9 @@ class ConversationTotals:
 class ConversationGroupPage:
     groups: tuple[ConversationGroupKey, ...]
     totals: ConversationTotals
+    # Per-group switch counts from the same statement as the totals and the
+    # sort, so a row never disagrees with the header it sits under.
+    model_switches: dict[ConversationGroupKey, int]
 
 
 async def load_conversation_skill_events(
@@ -238,19 +241,23 @@ async def load_conversation_group_page(
         )
     ).all()
     totals_row = result_rows[0]
-    groups = tuple(
-        ConversationGroupKey(
+    page_switches: dict[ConversationGroupKey, int] = {}
+    groups: list[ConversationGroupKey] = []
+    for row in result_rows:
+        if row.conversation_key is None:
+            continue
+        key = ConversationGroupKey(
             source_protocol=activity_source_protocol(row.source_protocol),
             conversation_key=str(row.conversation_key),
             router_id=row.router_id,
             api_key_id=row.api_key_id,
             attributed_user_id=row.attributed_user_id,
         )
-        for row in result_rows
-        if row.conversation_key is not None
-    )
+        groups.append(key)
+        page_switches[key] = int(row.model_switches or 0)
     return ConversationGroupPage(
-        groups=groups,
+        groups=tuple(groups),
+        model_switches=page_switches,
         totals=ConversationTotals(
             conversation_count=int(totals_row.conversation_count),
             model_switches=int(totals_row.total_model_switches),

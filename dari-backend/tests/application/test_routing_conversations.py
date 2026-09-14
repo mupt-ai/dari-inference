@@ -963,9 +963,11 @@ async def test_conversation_list_applies_shared_activity_dimensions(
 
     assert page.conversation_count == 1
     # The switch is a property of the step, stamped at ingest, so a model
-    # filter that keeps only the switched-to step still reports it.
+    # filter that keeps only the switched-to step still reports it, and the
+    # row shows the same number as the header it sits under.
     assert page.model_switches == 1
     assert len(page.conversations) == 1
+    assert page.conversations[0].model_switches == page.model_switches
     conversation = page.conversations[0]
     assert conversation.conversation_ref == "rreq_primary-tool"
     assert conversation.api_key_id == conversation_env.primary_key_id
