@@ -181,10 +181,9 @@ export async function completeNonStreaming(args: {
     providerLatencyMs: result.latencyMs,
     execution: reportedExecution(choice.execution),
   } as const;
-  // Provider economics are terminal now. Register them before a speculative
-  // selector/report barrier so task durability can begin independently.
+  // Provider economics are terminal now. Register them before the speculative
+  // selector/report barrier so the frozen facts cannot change afterwards.
   const terminal = args.reporter.freezeProviderTerminal(providerOutcome);
-  const billingFinalization = terminal.persist();
   // Settle the speculative selector before reporting, mirroring the stream
   // path: the report builds the prefix entry, whose next_model must carry
   // the selector's next-turn choice (and its trace), not the speculative
@@ -199,10 +198,7 @@ export async function completeNonStreaming(args: {
   // Every turn — speculative or not — holds its response on the fast
   // prefix-state write, so an immediate continuation always resolves this
   // turn's entry. Bounded by PREFIX_STATE_WRITE_WAIT_MS.
-  await Promise.all([
-    args.reporter.waitForPrefixEntryWrite(),
-    billingFinalization,
-  ]);
+  await args.reporter.waitForPrefixEntryWrite();
   return {
     choice,
     output,
@@ -312,7 +308,6 @@ async function settleTerminal(args: {
   reportBarrier?: Promise<unknown>;
 }): Promise<void> {
   const terminal = args.reporter.freezeProviderTerminal(args.outcome);
-  const billingFinalization = terminal.persist();
   try {
     await args.reportBarrier;
   } catch (error) {
@@ -323,7 +318,6 @@ async function settleTerminal(args: {
     });
   }
   terminal.report();
-  await billingFinalization;
 }
 
 async function reportTerminalProviderFailure(args: {

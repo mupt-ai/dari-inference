@@ -62,7 +62,6 @@ export async function handleRoutedCompletion(args: {
   } catch (error) {
     const terminal = prepared.reporter.freezeFailure(error);
     terminal.report();
-    await terminal.persist();
     const response = args.errorResponse(error);
     captureRequestError(error, {
       request: args.request,

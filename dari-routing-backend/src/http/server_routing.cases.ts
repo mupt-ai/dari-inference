@@ -50,11 +50,7 @@ test("retries the primary model before falling back to a different provider", as
   testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 2;
   selectOpenAI();
   globalThis.fetch = routerFetchMock({
-    resolveResponse: fallbackRouter({
-      primary_retries: 1,
-      billing_policy_version: "savings_v1",
-      admitted_at: "2026-08-31T12:00:00+00:00",
-    }),
+    resolveResponse: fallbackRouter({ primary_retries: 1 }),
   });
 
   const response = await postChat({
@@ -104,10 +100,9 @@ test("retries the primary model before falling back to a different provider", as
       ],
     },
   });
-  expect(testState.billingFinalizationPayloads).toHaveLength(1);
-  expect(testState.billingFinalizationPayloads[0]).toMatchObject({
-    terminal_outcome: "completed",
-    provider_attempts: [
+  expect(testState.ingestPayloads[0]).toMatchObject({
+    billing_terminal_outcome: "completed",
+    billing_provider_attempts: [
       {
         provider: "openai",
         provider_key_source: "managed",
@@ -131,9 +126,6 @@ test("retries the primary model before falling back to a different provider", as
       },
     ],
   });
-  expect(testState.ingestPayloads[0]?.billing_provider_attempts).toEqual(
-    testState.billingFinalizationPayloads[0]?.provider_attempts,
-  );
 });
 
 test("fallback inherits a selector-granted lease", async () => {

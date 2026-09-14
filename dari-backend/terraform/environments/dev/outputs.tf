@@ -110,14 +110,6 @@ output "routing_service_account_email" {
   value = module.agent_host_stack.routing_service_account_email
 }
 
-output "billing_task_oidc_service_account_email" {
-  value = module.agent_host_stack.billing_task_oidc_service_account_email
-}
-
-output "billing_finalization_task_queue_name" {
-  value = module.agent_host_stack.billing_finalization_task_queue_name
-}
-
 output "worker_service_account_email" {
   value = module.agent_host_stack.worker_service_account_email
 }

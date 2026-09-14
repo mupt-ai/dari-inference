@@ -151,7 +151,6 @@ for (const protocolCase of protocolCases) {
       expect(reporter.providerAttempts).toBe(1);
       expect(reporter.providerOutcomes).toEqual(["completed"]);
       expect(reporter.prefixWaits).toBe(1);
-      expect(reporter.billingWaits).toBe(1);
       expect(fetchCalls).toHaveLength(1);
     } finally {
       fetchRelease.resolve();
@@ -214,7 +213,6 @@ for (const protocolCase of protocolCases) {
         },
       });
       expect(reporter.prefixWaits).toBe(0);
-      expect(reporter.billingWaits).toBe(1);
       expect(fetchCalls).toBe(0);
 
       providerRelease.resolve();
@@ -270,7 +268,6 @@ for (const protocolCase of protocolCases) {
       expect(callbacks.onFinal).toEqual(["aborted"]);
       expect(reporter.providerAttempts).toBe(1);
       expect(reporter.providerOutcomes).toEqual(["customer_canceled"]);
-      expect(reporter.billingWaits).toBe(1);
     });
   }
 
@@ -333,7 +330,6 @@ for (const protocolCase of protocolCases) {
       const usage = reported.message?.usage as { cost: { total: number } };
       expect(usage.cost.total).toBeCloseTo(ESTIMATED_PROMPT_COST, 12);
       expect(reporter.prefixWaits).toBe(0);
-      expect(reporter.billingWaits).toBe(1);
       expect(usagePayloads).toHaveLength(1);
       expect(usagePayloads[0]).toMatchObject({
         usage_estimated: true,
@@ -461,7 +457,6 @@ for (const protocolCase of protocolCases) {
       expect(reporter.providerAttempts).toBe(1);
       expect(reporter.providerOutcomes).toEqual(["completed"]);
       expect(reporter.prefixWaits).toBe(1);
-      expect(reporter.billingWaits).toBe(2);
       expect(fetchCalls).toBe(1);
     } finally {
       fetchRelease.resolve();
@@ -503,7 +498,6 @@ for (const protocolCase of protocolCases) {
       expect(reporter.providerAttempts).toBe(1);
       expect(reporter.providerOutcomes).toEqual(["completed"]);
       expect(reporter.prefixWaits).toBe(1);
-      expect(reporter.billingWaits).toBe(1);
       expect(fetchCalls).toBe(1);
       expect(
         loggedErrors.filter(
@@ -541,7 +535,6 @@ type ReporterCounts = {
   providerOutcomes: ReportableProviderOutcome["status"][];
   reportedOutcomes: ReportableProviderOutcome[];
   prefixWaits: number;
-  billingWaits: number;
 };
 
 function callbackCounts(): CallbackCounts {
@@ -555,7 +548,6 @@ function reporterCounts(): ReporterCounts {
     providerOutcomes: [],
     reportedOutcomes: [],
     prefixWaits: 0,
-    billingWaits: 0,
   };
 }
 
@@ -600,9 +592,6 @@ function countingReporter(counts: ReporterCounts): RoutedRuntimeReporter {
     },
     freezeProviderTerminal(outcome) {
       return {
-        async persist() {
-          counts.billingWaits += 1;
-        },
         report() {
           counts.providerOutcomes.push(outcome.status);
           counts.reportedOutcomes.push(outcome);
@@ -611,9 +600,6 @@ function countingReporter(counts: ReporterCounts): RoutedRuntimeReporter {
     },
     freezeFailure() {
       return {
-        async persist() {
-          counts.billingWaits += 1;
-        },
         report() {},
       };
     },

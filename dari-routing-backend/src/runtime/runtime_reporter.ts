@@ -59,7 +59,6 @@ export type ProviderAttemptRecord = ProviderAttemptReport & {
 };
 
 export type FrozenProviderTerminal = {
-  persist(): Promise<void>;
   report(): void;
 };
 
@@ -89,7 +88,6 @@ export type ExperimentRoutedRuntimeReporter = RoutedRuntimeReporter & {
 
 export function createExperimentRoutedRuntimeReporter(): ExperimentRoutedRuntimeReporter {
   const terminal: FrozenProviderTerminal = {
-    async persist() {},
     report() {},
   };
   const reporter: ExperimentRoutedRuntimeReporter = {

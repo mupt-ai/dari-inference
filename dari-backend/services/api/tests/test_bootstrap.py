@@ -8,31 +8,6 @@ from app import bootstrap
 from tests.helpers import build_settings
 
 
-_SIGNER_SETTINGS = {
-    "billing_task_oidc_service_account_email": (
-        "dari-billing-tasks@dari-test.iam.gserviceaccount.com"
-    ),
-    "public_api_base_url": "https://api.test.dari.dev",
-}
-
-
-@pytest.mark.asyncio
-async def test_task_oidc_verifier_exists_only_when_a_signer_is_configured() -> None:
-    unconfigured = await bootstrap.build_api_dependencies(build_settings())
-    try:
-        assert unconfigured.billing_task_oidc_verifier is None
-    finally:
-        await unconfigured.engine.dispose()
-
-    configured = await bootstrap.build_api_dependencies(
-        build_settings(billing_policy_version="savings_v1", **_SIGNER_SETTINGS)
-    )
-    try:
-        assert configured.billing_task_oidc_verifier is not None
-    finally:
-        await configured.engine.dispose()
-
-
 def test_build_engine_delegates_to_postgres_engine_builder(monkeypatch) -> None:
     fake_engine = SimpleNamespace(name="postgres-engine")
     monkeypatch.setattr(bootstrap, "build_async_engine", lambda: fake_engine)
@@ -79,9 +54,7 @@ def test_build_object_store_filesystem_and_gcs_branches(monkeypatch, tmp_path) -
             object_store_filesystem_root=str(tmp_path),
         )
     )
-    gcs_store = bootstrap.build_object_store(
-        build_settings(object_store_backend="gcs")
-    )
+    gcs_store = bootstrap.build_object_store(build_settings(object_store_backend="gcs"))
 
     assert isinstance(filesystem_store, FakeFileSystemStore)
     assert captured["filesystem_root"] == str(tmp_path)

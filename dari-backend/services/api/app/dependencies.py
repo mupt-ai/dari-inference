@@ -33,7 +33,6 @@ from agent_host.application import (
 from agent_host.execution import RoutingUsageRecorder
 from app.auth import SupabaseJwtVerifier, VerifiedSupabaseUser
 from app.settings import Settings, get_settings
-from app.task_oidc import BillingTaskOidcVerifier
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -213,13 +212,6 @@ def get_routing_billing_admission_service(
     if service is None:
         raise RuntimeError("Routing billing admission is not configured.")
     return service
-
-
-def get_billing_task_oidc_verifier(
-    request: Request,
-) -> BillingTaskOidcVerifier | None:
-    """Return the Google task verifier, or None when billing tasks are unconfigured."""
-    return getattr(request.app.state, "billing_task_oidc_verifier", None)
 
 
 def require_internal_token(settings: Settings, internal_token: str | None) -> None:

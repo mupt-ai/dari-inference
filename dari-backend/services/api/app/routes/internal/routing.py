@@ -14,7 +14,6 @@ from agent_host.application import (
     PersonalSubscriptionUnavailableError,
     RoutingBillingAdmissionDeniedError,
     RoutingBillingAdmissionService,
-    RoutingBillingService,
     RoutingRequestLogService,
     RoutingConversationTitleService,
 )
@@ -44,7 +43,6 @@ from app.dependencies import (
     get_eval_service,
     get_model_router_service,
     get_routing_billing_admission_service,
-    get_routing_billing_service,
     get_routing_request_log_service,
     get_routing_conversation_title_service,
     get_routing_usage_recorder,
@@ -463,21 +461,9 @@ async def record_routing_usage(
     internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
     settings: Settings = Depends(get_app_settings),
     recorder: RoutingUsageRecorder = Depends(get_routing_usage_recorder),
-    routing_billing: RoutingBillingService = Depends(get_routing_billing_service),
 ) -> RecordRoutingUsageResponseBody:
     """Bill one routed LLM call made with a Dari-managed provider key."""
     require_internal_token(settings, internal_token)
-    configured_policy = await routing_billing.organization_policy(
-        session, organization_id=payload.organization_id
-    )
-    if (
-        configured_policy == "savings_v1"
-        or payload.billing_policy_version == "savings_v1"
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Legacy usage reporting is disabled for savings_v1 admissions.",
-        )
     return RecordRoutingUsageResponseBody(
         event_id=await recorder.record_llm_call(payload)
     )
