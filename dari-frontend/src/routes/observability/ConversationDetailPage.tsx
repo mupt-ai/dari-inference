@@ -222,11 +222,6 @@ function ConversationDetailContent({
               conversation={conversation}
               title={title}
             />
-            <ConversationModelRoute
-              steps={steps}
-              modelPath={conversation.model_path}
-              totalModelSteps={conversation.model_steps}
-            />
             {conversation.context_runs > 1 ? (
               <ConversationContextRuns
                 runs={contextRuns}
@@ -241,18 +236,25 @@ function ConversationDetailContent({
                 focusToolCallId={focusToolCallId}
               />
             ) : (
-              <ConversationTimeline
-                steps={steps}
-                toolExchanges={toolExchanges}
-                toolExchangesTruncated={toolExchangesTruncated}
-                totalSteps={conversation.model_steps}
-                hasMore={hasMore}
-                loadingMore={loadingMore}
-                loadMoreError={loadMoreError}
-                onLoadMore={loadMore}
-                focusStepId={focusStepId}
-                focusToolCallId={focusToolCallId}
-              />
+              <>
+                <ConversationModelRoute
+                  steps={steps}
+                  modelPath={conversation.model_path}
+                  totalModelSteps={conversation.model_steps}
+                />
+                <ConversationTimeline
+                  steps={steps}
+                  toolExchanges={toolExchanges}
+                  toolExchangesTruncated={toolExchangesTruncated}
+                  totalSteps={conversation.model_steps}
+                  hasMore={hasMore}
+                  loadingMore={loadingMore}
+                  loadMoreError={loadMoreError}
+                  onLoadMore={loadMore}
+                  focusStepId={focusStepId}
+                  focusToolCallId={focusToolCallId}
+                />
+              </>
             )}
           </>
         )}

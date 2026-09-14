@@ -24,10 +24,12 @@ export function ConversationModelRoute({
   steps,
   modelPath,
   totalModelSteps,
+  className = "mt-5",
 }: {
   steps: RoutingConversationStep[];
   modelPath: string[];
   totalModelSteps: number;
+  className?: string;
 }) {
   const totals = modelRouteTotals(steps);
   const [expanded, setExpanded] = useState(false);
@@ -35,7 +37,7 @@ export function ConversationModelRoute({
   const partialTotals = steps.length < totalModelSteps;
 
   return (
-    <Panel className="mt-5">
+    <Panel className={className}>
       <div
         className={cn(
           "flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-5",
@@ -49,7 +51,7 @@ export function ConversationModelRoute({
           </p>
           {partialTotals ? (
             <p className="mt-1 text-[10px] text-muted-foreground">
-              {`Usage totals reflect the ${steps.length} loaded ${steps.length === 1 ? "step" : "steps"}; the route shows the full conversation.`}
+              {`Usage totals reflect the ${steps.length} loaded ${steps.length === 1 ? "step" : "steps"}; the route shows the full context run.`}
             </p>
           ) : null}
         </div>
@@ -103,7 +105,7 @@ function ModelRouteTotals({ totals }: { totals: ModelRouteTotal[] }) {
   return (
     <table className="w-full table-fixed border-t border-border text-left text-[10px]">
       <caption className="sr-only">
-        Usage totals for each model in this conversation.
+        Usage totals for each model in this context run.
       </caption>
       <colgroup>
         <col className="w-[58%] sm:w-[44%]" />

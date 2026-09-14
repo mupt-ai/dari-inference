@@ -429,6 +429,10 @@ async def test_agent_session_groups_compacted_context_runs(
         "run-before",
         "run-after",
     ]
+    assert [run.model_path for run in detail.context_runs] == [
+        ("openai/gpt-5.6-sol",),
+        ("anthropic/claude-fable-5",),
+    ]
     assert [step.conversation_id for step in detail.steps] == [
         "run-before",
         "run-after",

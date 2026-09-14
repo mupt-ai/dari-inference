@@ -33,6 +33,7 @@ def _detail(**overrides: Any) -> RoutingConversationDetail:
                 first_at=NOW,
                 last_at=NOW + timedelta(seconds=10),
                 model_steps=2,
+                model_path=("openai/gpt-5.6-sol", "anthropic/claude-fable-5"),
             ),
         ),
         steps=(_step(),),

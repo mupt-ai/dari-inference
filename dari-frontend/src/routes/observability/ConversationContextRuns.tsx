@@ -3,6 +3,7 @@ import type {
   RoutingConversationStep,
 } from "@/lib/routingConversations";
 import type { RoutingToolExchange } from "@/lib/routingToolExchanges";
+import { ConversationModelRoute } from "@/routes/observability/ConversationModelRoute";
 import { ConversationTimeline } from "@/routes/observability/ConversationTimeline";
 import { formatNumber, formatShortDate } from "@/routes/observability/activityMetrics";
 
@@ -73,6 +74,12 @@ export function ConversationContextRuns({
                 {key}
               </code>
             </div>
+            <ConversationModelRoute
+              steps={runSteps}
+              modelPath={run.model_path}
+              totalModelSteps={run.model_steps}
+              className="mb-4"
+            />
             <ConversationTimeline
               steps={runSteps}
               toolExchanges={toolExchanges}

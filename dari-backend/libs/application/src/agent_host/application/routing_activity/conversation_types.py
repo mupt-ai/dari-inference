@@ -106,6 +106,7 @@ class RoutingContextRunSummary:
     first_at: datetime
     last_at: datetime
     model_steps: int
+    model_path: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)

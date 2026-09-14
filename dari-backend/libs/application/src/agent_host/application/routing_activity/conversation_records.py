@@ -106,8 +106,8 @@ def conversation_summary(
     retention = _retention(records, current_router_zdr=current_router_zdr)
     source_protocol = activity_source_protocol(first.source_protocol)
     resolved_title = title if title is not None else _latest_conversation_title(records)
-    model_path = _consecutive_path(record.selected_model for record in records)
-    provider_path = _consecutive_path(record.selected_provider for record in records)
+    model_path = consecutive_path(record.selected_model for record in records)
+    provider_path = consecutive_path(record.selected_provider for record in records)
     spend_values = [
         Decimal(record.provider_total_cost_usd)
         for record in records
@@ -310,7 +310,7 @@ def _retention(
     return "retained"
 
 
-def _consecutive_path(values: Iterable[str | None]) -> tuple[str, ...]:
+def consecutive_path(values: Iterable[str | None]) -> tuple[str, ...]:
     path: list[str] = []
     for value in values:
         if value is not None and (not path or path[-1] != value):

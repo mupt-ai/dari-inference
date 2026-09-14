@@ -71,6 +71,7 @@ class RoutingContextRunSummaryResponseBody(BaseModel):
     first_at: datetime
     last_at: datetime
     model_steps: int
+    model_path: list[str]
 
 
 class RoutingConversationSkillEventResponseBody(BaseModel):

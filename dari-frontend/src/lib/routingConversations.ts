@@ -108,6 +108,7 @@ export type RoutingClientRequestFormat =
 export type RoutingContextRunSummary = {
   context_run_ref: string;
   conversation_id: string | null;
+  model_path: string[];
   first_at: string;
   last_at: string;
   model_steps: number;

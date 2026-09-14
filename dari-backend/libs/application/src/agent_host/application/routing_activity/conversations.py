@@ -25,6 +25,7 @@ from .conversation_query import (
     validated_conversation_filters,
 )
 from .conversation_records import (
+    consecutive_path,
     conversation_step,
     conversation_summary,
     load_conversation_entity_maps,
@@ -197,6 +198,9 @@ class RoutingConversationService:
                     first_at=records[0].received_at,
                     last_at=records[-1].received_at,
                     model_steps=len(records),
+                    model_path=consecutive_path(
+                        record.selected_model for record in records
+                    ),
                 )
                 for records in run_records.values()
             ),
