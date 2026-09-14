@@ -1,13 +1,6 @@
 """Database package exports."""
 
 from .base import Base, metadata
-from .billing_event_repository import (
-    BillingEventFinalizationResult,
-    attach_routing_billing_event_to_request,
-    finalize_routing_billing_event,
-    find_routing_request_id_for_billing_event,
-    list_finalized_routing_requests_without_billing_events,
-)
 from .billing_funding_repository import (
     attach_pending_funding_instrument,
     fail_billing_funding_receipt,
@@ -108,7 +101,6 @@ __all__ = [
     "AcquiredRoutingLease",
     "ActiveCreditGrantSummary",
     "Base",
-    "BillingEventFinalizationResult",
     "BillingFundingReceipt",
     "BillingFundingReceiptNotFoundError",
     "BillingFundingStateError",
@@ -156,7 +148,6 @@ __all__ = [
     "apply_authoritative_auto_reload_outcome",
     "apply_billing_purchase_evidence",
     "attach_pending_funding_instrument",
-    "attach_routing_billing_event_to_request",
     "billing_database_now",
     "billing_database_wall_clock_now",
     "build_async_engine",
@@ -167,11 +158,8 @@ __all__ = [
     "create_organization_billing_state_once",
     "disable_organization_auto_reload",
     "fail_billing_funding_receipt",
-    "finalize_routing_billing_event",
-    "find_routing_request_id_for_billing_event",
     "insert_billing_funding_receipt_once",
     "insert_billing_purchase_operation_once",
-    "list_finalized_routing_requests_without_billing_events",
     "list_stale_pending_funding_receipt_ids",
     "lock_organization_billing_state",
     "metadata",

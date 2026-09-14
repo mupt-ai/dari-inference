@@ -1589,13 +1589,6 @@ test(
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const routerId = String(input).match(/\/internal\/routing\/routers\/([^/]+)\/resolve/)?.[1];
       if (!routerId) return originalFetch(input, init);
-      const resolveBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      const admissionStamp = resolveBody.admission
-        ? {
-            billing_policy_version: "legacy",
-            admitted_at: "2026-08-31T00:00:00.123456+00:00",
-          }
-        : {};
       if (routerId === "rtr_slow_selector") {
         return Response.json({
           router_id: routerId,
@@ -1606,7 +1599,6 @@ test(
           provider_keys: { openai: "sk-managed-openai" },
           provider_key_sources: { openai: "managed" },
           evals: [],
-          ...admissionStamp,
         });
       }
       return Response.json({
@@ -1618,7 +1610,6 @@ test(
         provider_keys: { openai: "sk-managed-openai" },
         provider_key_sources: { openai: "managed" },
         evals: [],
-        ...admissionStamp,
       });
     }) as unknown as typeof fetch;
 

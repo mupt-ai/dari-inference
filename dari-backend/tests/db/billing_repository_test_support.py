@@ -18,7 +18,6 @@ from agent_host.db import (
     BillingPurchaseOperation,
     Organization,
     OrganizationBillingState,
-    RoutingBillingEvent,
     User,
     metadata,
 )
@@ -96,72 +95,6 @@ async def seed_organization(
         session.add(state)
     await session.commit()
     return organization_id
-
-
-def billing_event(
-    *,
-    event_id: str,
-    organization_id: str,
-    request_id: str,
-    routing_request_id: str | None = None,
-    provider_cost: str = "1.0000000000",
-    router_fee: str = "0.2000000000",
-) -> RoutingBillingEvent:
-    provider = Decimal(provider_cost)
-    fee = Decimal(router_fee)
-    return RoutingBillingEvent(
-        id=event_id,
-        organization_id=organization_id,
-        routing_request_id=routing_request_id,
-        request_id=request_id,
-        billing_policy_version="savings_v1",
-        event_schema_version=1,
-        provider_attempts=[
-            {
-                "provider": "openai",
-                "model": "openai/gpt-5-mini",
-                "provider_key_source": "managed",
-                "role": "primary",
-                "attempt": 1,
-                "outcome": "completed",
-                "provider_request_id": "provider-request",
-                "provider_input_tokens": 10,
-                "provider_cache_read_tokens": 2,
-                "provider_cache_write_tokens": 0,
-                "provider_output_tokens": 5,
-                "provider_input_cost_usd": provider_cost,
-                "provider_cache_read_cost_usd": "0",
-                "provider_cache_write_cost_usd": "0",
-                "provider_output_cost_usd": "0",
-                "provider_cost_usd": provider_cost,
-                "provider_pricing_known": True,
-            }
-        ],
-        provider="openai",
-        model="openai/gpt-5-mini",
-        provider_key_source="managed",
-        provider_request_id="provider-request",
-        provider_input_tokens=10,
-        provider_cache_read_tokens=2,
-        provider_cache_write_tokens=0,
-        provider_output_tokens=5,
-        provider_input_cost_usd=provider,
-        provider_cache_read_cost_usd=Decimal("0"),
-        provider_cache_write_cost_usd=Decimal("0"),
-        provider_output_cost_usd=Decimal("0"),
-        provider_cost_usd=provider,
-        provider_pricing_known=True,
-        billable_provider_cost_usd=provider,
-        benchmark_replay_cost_usd=provider + Decimal("2"),
-        benchmark_pricing_known=True,
-        raw_savings_usd=Decimal("2"),
-        positive_savings_usd=Decimal("2"),
-        router_fee_usd=fee,
-        customer_charge_usd=provider + fee,
-        terminal_outcome="completed",
-        admitted_at=NOW,
-        finalized_at=NOW + timedelta(seconds=5),
-    )
 
 
 def funding_receipt(

@@ -5,8 +5,7 @@ import { HttpError } from "../http/errors";
 import { executionProviderForModel } from "../models/execution_provider";
 import { captureOperationalError } from "../observability/sentry";
 import { internalBackendFetch } from "../platform/internal_backend";
-import type { BillingPolicyVersion, ProviderKeySource, ResolvedRouter } from "../types";
-import { admissionStampFrom } from "./billing_finalization";
+import type { ProviderKeySource, ResolvedRouter } from "../types";
 
 export type RoutingUsageContext = {
   organizationId: string;
@@ -14,17 +13,7 @@ export type RoutingUsageContext = {
   provider: Provider;
   model: string;
   startedAt: Date;
-  billingPolicyVersion: BillingPolicyVersion;
-  admittedAt: string;
 };
-
-// Gates spend that always bills org credits on org_credits_exhausted; older
-// control planes omit the flag, which reads as not exhausted.
-export function assertOrgCreditsForSelectionFee(billable: boolean, credentials: ResolvedRouter): void {
-  if (billable && credentials.org_credits_exhausted === true) {
-    throw creditExhaustedError();
-  }
-}
 
 /**
  * Reject billable requests before the routing decision once the org's
@@ -53,15 +42,12 @@ export function usageContextFor(args: {
 }): RoutingUsageContext | undefined {
   if (!args.billable || args.keySource !== "managed") return undefined;
   if (args.credentials.credit_exhausted) throw creditExhaustedError();
-  const admission = admissionStampFrom(args.credentials);
   return {
     organizationId: args.credentials.organization_id,
     routerId: args.routerId,
     provider: executionProviderForModel(args.credentials, args.selectedModel),
     model: args.selectedModel,
     startedAt: new Date(),
-    billingPolicyVersion: admission.billingPolicyVersion,
-    admittedAt: admission.admittedAt,
   };
 }
 
@@ -74,19 +60,6 @@ export function usageContextFor(args: {
  * instead.
  */
 export async function reportRoutingUsage(context: RoutingUsageContext, message: Record<string, unknown>): Promise<void> {
-  if (context.billingPolicyVersion !== "legacy") {
-    reportUsageFailure(
-      new Error(
-        `Legacy usage reporting was suppressed for a ${context.billingPolicyVersion} admission.`,
-      ),
-      {
-        organization_id: context.organizationId,
-        router_id: context.routerId,
-        model: context.model,
-      },
-    );
-    return;
-  }
   const payload = usagePayload(context, message);
   if (payload.total_cost_usd === "0") {
     console.error("Routing usage billed at zero cost; model pricing may be missing.", usageLogFields(payload));
@@ -138,8 +111,6 @@ function usagePayload(context: RoutingUsageContext, message: Record<string, unkn
     cached_input_cost_usd: usd(cost.cacheRead),
     output_cost_usd: usd(cost.output),
     total_cost_usd: usd(cost.total) ?? "0",
-    billing_policy_version: context.billingPolicyVersion,
-    admitted_at: context.admittedAt,
     started_at: context.startedAt.toISOString(),
     ended_at: new Date().toISOString(),
   };

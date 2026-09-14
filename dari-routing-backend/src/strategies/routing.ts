@@ -30,14 +30,10 @@ import { isBedrockApi } from "../providers/model_capabilities";
 import { completeInteractionModel, modelContextWindow } from "../providers/pi";
 import type {
   AwsSigV4ProviderAuth,
-  BillingAdmissionAction,
-  BillingAdmissionDenialCode,
   ClientHarness,
   ProviderAuth,
-  RoutingAdmission,
   ResolvedRouter,
 } from "../types";
-import { BILLING_ADMISSION_ACTION_BY_CODE } from "../types";
 import { deriveFallbackDecision } from "./fallback_decision";
 
 // The backend enforces the same limit defensively. Fingerprint lookup variants
@@ -50,7 +46,6 @@ export async function resolveRouter(args: {
   conversationId?: string;
   includePublicEvalCatalog?: boolean;
   clientHarness?: ClientHarness;
-  admission?: RoutingAdmission;
 }): Promise<ResolvedRouter> {
   const body = {
     api_key: args.apiKey,
@@ -60,14 +55,6 @@ export async function resolveRouter(args: {
     ...(args.conversationId ? { conversation_id: args.conversationId } : {}),
     ...(args.includePublicEvalCatalog ? { include_public_eval_catalog: true } : {}),
     ...(args.clientHarness ? { client_harness: args.clientHarness } : {}),
-    ...(args.admission
-      ? {
-          admission: {
-            request_id: args.admission.requestId,
-            kind: args.admission.kind,
-          },
-        }
-      : {}),
   };
 
   let response: Response;
@@ -102,34 +89,11 @@ export async function resolveRouter(args: {
   ) {
     throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
   }
-  const billingPolicyVersion = resolved.billing_policy_version;
-  const admittedAt = resolved.admitted_at;
-  const hasAdmissionStamp = billingPolicyVersion !== undefined && billingPolicyVersion !== null;
-  const hasAdmittedAt = admittedAt !== undefined && admittedAt !== null;
-  if (
-    hasAdmissionStamp !== hasAdmittedAt ||
-    (args.admission !== undefined && !hasAdmissionStamp) ||
-    (args.admission === undefined && hasAdmissionStamp) ||
-    (hasAdmissionStamp && !isBillingPolicyVersion(billingPolicyVersion)) ||
-    (hasAdmittedAt && !isOffsetDateTime(admittedAt))
-  ) {
-    throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
-  }
   return resolved as ResolvedRouter;
 }
 
-function isBillingPolicyVersion(value: unknown): boolean {
-  return value === "legacy" || value === "savings_v1";
-}
-
-function isOffsetDateTime(value: unknown): boolean {
-  if (typeof value !== "string" || value.length === 0) return false;
-  if (!/(?:Z|[+-]\d{2}:\d{2})$/i.test(value)) return false;
-  return Number.isFinite(Date.parse(value));
-}
-
 async function expectedResolutionError(response: Response): Promise<HttpError | null> {
-  if (response.status !== 402 && response.status !== 424) return null;
+  if (response.status !== 424) return null;
   let payload: unknown;
   try {
     payload = await response.json();
@@ -139,22 +103,6 @@ async function expectedResolutionError(response: Response): Promise<HttpError | 
   if (!isRecord(payload) || !isRecord(payload.detail)) return null;
   const code = payload.detail.code;
   const message = payload.detail.message;
-  if (response.status === 402) {
-    const action = payload.detail.action;
-    const expected = billingAdmissionForCode(code);
-    if (
-      expected === null ||
-      typeof message !== "string" ||
-      !message.trim() ||
-      Array.from(message).length > 500 ||
-      action !== expected.action
-    ) {
-      return null;
-    }
-    return new HttpError(402, message, expected.code, undefined, {
-      action: expected.action,
-    });
-  }
   if (
     code !== "personal_subscription_unavailable"
     || typeof message !== "string"
@@ -163,22 +111,6 @@ async function expectedResolutionError(response: Response): Promise<HttpError | 
     return null;
   }
   return new HttpError(424, message, code);
-}
-
-function billingAdmissionForCode(
-  value: unknown,
-): {
-  code: BillingAdmissionDenialCode;
-  action: BillingAdmissionAction;
-} | null {
-  if (
-    typeof value !== "string" ||
-    !Object.prototype.hasOwnProperty.call(BILLING_ADMISSION_ACTION_BY_CODE, value)
-  ) {
-    return null;
-  }
-  const code = value as BillingAdmissionDenialCode;
-  return { code, action: BILLING_ADMISSION_ACTION_BY_CODE[code] };
 }
 
 export type SelectorTrace = {

@@ -83,7 +83,6 @@ export function prepareProviderExecution(args: {
   routerId: string;
   pricing: PricingLookup;
   conversationId: string;
-  reportLegacyManagedUsage: boolean;
   promptCacheKey?: string;
   costEstimates?: readonly CandidateCostEstimate[];
 }): ProviderExecution {
@@ -118,15 +117,13 @@ export function prepareProviderExecution(args: {
     ),
     provider,
     providerKeySource,
-    usageContext: args.reportLegacyManagedUsage
-      ? usageContextFor({
-          billable: args.billable,
-          credentials: args.credentials,
-          routerId: args.routerId,
-          selectedModel: model,
-          keySource: providerKeySource,
-        })
-      : undefined,
+    usageContext: usageContextFor({
+      billable: args.billable,
+      credentials: args.credentials,
+      routerId: args.routerId,
+      selectedModel: model,
+      keySource: providerKeySource,
+    }),
     headers: {
       "X-Dari-Selected-Model": model,
       "X-Dari-Thinking-Level": args.decision.reasoningEffort,

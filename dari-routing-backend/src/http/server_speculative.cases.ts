@@ -556,7 +556,6 @@ test("a zero-credit BYOK org is refused before speculation runs a provider", asy
         { when: "complex", use: "anthropic/claude-sonnet-4-6", thinking_level: "medium" },
       ] },
       credit_exhausted: true,
-      org_credits_exhausted: true,
       speculative_routing: true,
       prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-byok-exhausted" })],
     }),

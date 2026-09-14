@@ -19,9 +19,7 @@ from agent_host.db import (
 from billing_repository_postgres_test_support import (
     TEST_TIMEOUT_SECONDS,
     SessionFactory,
-    billing_event,
     cleanup,
-    finalize,
     postgres_sessions as postgres_sessions,
     seed_orgs,
     wait_until_backend_is_lock_blocked,
@@ -188,109 +186,6 @@ async def test_postgres_funding_insert_and_release_share_one_lock_order(
             assert receipt_count == 1
             assert state is not None
             assert state.balance_usd == Decimal("10")
-    finally:
-        await cleanup(session_factory, identities)
-
-
-@pytest.mark.asyncio
-async def test_postgres_charge_and_funding_race_is_serialized_and_bounded(
-    postgres_sessions: SessionFactory,
-) -> None:
-    session_factory = postgres_sessions
-    identities = await seed_orgs(
-        session_factory,
-        count=8,
-        with_stripe_customer=True,
-        billing_active=True,
-    )
-    admitted_at = datetime.now(tz=UTC)
-    expires_at = admitted_at + timedelta(days=365)
-    cases = [
-        (
-            organization_id,
-            f"charge-{index}-{uuid.uuid4().hex}",
-            f"funding-{index}-{uuid.uuid4().hex}",
-            f"purchase-{index}-{uuid.uuid4().hex}",
-        )
-        for index, (organization_id, _) in enumerate(identities)
-    ]
-    try:
-        async with session_factory() as session:
-            for organization_id, _, receipt_id, source_id in cases:
-                result = await insert_billing_funding_receipt_once(
-                    session,
-                    BillingFundingReceipt(
-                        id=receipt_id,
-                        organization_id=organization_id,
-                        funding_kind="manual_purchase",
-                        source_id=source_id,
-                        requested_amount_usd=Decimal("10"),
-                        requested_expires_at=expires_at,
-                        status="pending",
-                        note="concurrent charge/funding order",
-                    ),
-                )
-                assert result.created is True
-            await session.commit()
-
-        async def release(
-            organization_id: str,
-            receipt_id: str,
-            source_id: str,
-        ) -> bool:
-            async with session_factory() as session:
-                result = await release_billing_funding_receipt(
-                    session,
-                    receipt_id=receipt_id,
-                    organization_id=organization_id,
-                    metronome_instrument_id=f"commit-{source_id}",
-                    released_at=admitted_at,
-                )
-                await session.commit()
-                return result.changed
-
-        operations = await asyncio.wait_for(
-            asyncio.gather(
-                *(
-                    operation
-                    for organization_id, request_id, receipt_id, source_id in cases
-                    for operation in (
-                        finalize(
-                            session_factory,
-                            billing_event(
-                                event_id=f"event-{request_id}",
-                                organization_id=organization_id,
-                                request_id=request_id,
-                                admitted_at=admitted_at,
-                            ),
-                        ),
-                        release(organization_id, receipt_id, source_id),
-                    )
-                )
-            ),
-            timeout=TEST_TIMEOUT_SECONDS,
-        )
-        assert all(result.created for result in operations[::2])
-        assert all(operations[1::2])
-
-        async with session_factory() as session:
-            balances = tuple(
-                await session.scalars(
-                    select(
-                        OrganizationBillingState.balance_usd
-                    ).where(
-                        OrganizationBillingState.organization_id.in_(
-                            organization_id for organization_id, _ in identities
-                        )
-                    )
-                )
-            )
-            # With no local debt ledger, either serialized order is valid. The
-            # bounded difference is the single in-flight $1.20 request.
-            assert set(map(Decimal, balances)) <= {
-                Decimal("8.8"),
-                Decimal("10"),
-            }
     finally:
         await cleanup(session_factory, identities)
 

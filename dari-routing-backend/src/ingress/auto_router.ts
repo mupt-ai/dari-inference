@@ -13,10 +13,8 @@ import { errorResponse, HttpError } from "../http/errors";
 import { captureRequestError } from "../observability/sentry";
 import { resolveRouter } from "../strategies/routing";
 import type { SelectorBackends, SelectorRun } from "../strategies/routing";
-import { assertOrgCreditsForSelectionFee, reportRoutingUsage } from "../telemetry/usage";
+import { assertCreditAvailableBeforeRouting, reportRoutingUsage } from "../telemetry/usage";
 import { trackBackgroundTelemetry } from "../telemetry/background";
-import { admissionStampFrom } from "../telemetry/billing_finalization";
-import type { BillingAdmissionStamp } from "../types";
 import { parseJsonRequest } from "./json";
 
 const AUTO_ROUTER_MODEL = "dari/auto-router";
@@ -31,14 +29,9 @@ export async function handleAutoRouterSelect(
   let organizationId: string | undefined;
   try {
     const apiKey = bearerToken(request.headers);
-    const credentials = await resolveRouter({
-      routerId: "default",
-      apiKey,
-      admission: { requestId, kind: "auto_router_selection" },
-    });
+    const credentials = await resolveRouter({ routerId: "default", apiKey });
     organizationId = credentials.organization_id;
-    const admission = admissionStampFrom(credentials);
-    assertOrgCreditsForSelectionFee(true, credentials);
+    assertCreditAvailableBeforeRouting(true, credentials);
 
     const payload = await parseJsonRequest<ChatCompletionRequest>(request);
     const { candidates, previousDecision, selectorInput } = decodeUntrustedSelectorRequest(payload);
@@ -64,7 +57,7 @@ export async function handleAutoRouterSelect(
     });
 
     trackBackgroundTelemetry(
-      billAutoRouterCall(organizationId, startedAt, requestId, admission),
+      billAutoRouterCall(organizationId, startedAt, requestId),
     );
     return responseWithRequestId(
       new Response(decisionToResponseText(run.decision, run.outputText), {
@@ -113,7 +106,6 @@ async function billAutoRouterCall(
   organizationId: string,
   startedAt: number,
   requestId: string,
-  admission: BillingAdmissionStamp,
 ): Promise<void> {
   await reportRoutingUsage(
     {
@@ -122,8 +114,6 @@ async function billAutoRouterCall(
       provider: AUTO_ROUTER_PROVIDER,
       model: AUTO_ROUTER_MODEL,
       startedAt: new Date(startedAt),
-      billingPolicyVersion: admission.billingPolicyVersion,
-      admittedAt: admission.admittedAt,
     },
     {
       responseId: `auto-router-${requestId}`,

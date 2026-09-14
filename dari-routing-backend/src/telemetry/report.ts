@@ -37,7 +37,7 @@ import {
   type SelectorRun,
   type SelectorTrace,
 } from "../strategies/routing";
-import type { BillingAdmissionStamp, ResolvedRouter } from "../types";
+import type { ResolvedRouter } from "../types";
 import type { HarnessConversationIdentity } from "../runtime/harness_identity";
 import { trackBackgroundTelemetry } from "./background";
 import {
@@ -192,7 +192,6 @@ export class RequestReporter {
       looseChain: readonly string[];
       targetsByModel: ReadonlyMap<string, ProviderIdentity>;
       fingerprints: { tool_choice_fp: string; response_format_fp: string };
-      admission: BillingAdmissionStamp;
       billingFinalization: RoutingBillingFinalization;
     }
   ) {}
@@ -544,10 +543,8 @@ export class RequestReporter {
         request_kind: observability.requestKind,
         received_at: a.receivedAt.toISOString(),
         completed_at: billingPayload.finalized_at,
-        billing_policy_version: a.admission.billingPolicyVersion,
         billing_terminal_outcome: billingPayload.terminal_outcome,
         billing_provider_attempts: billingPayload.provider_attempts,
-        admitted_at: a.admission.admittedAt,
         stream: a.interaction.stream,
         zdr: a.zdr,
         status: outcome.status,

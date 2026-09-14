@@ -729,8 +729,6 @@ function providerExecution(
     pricing: prepared.routing.pricing,
     conversationId: prepared.routing.conversationId,
     costEstimates: prepared.routing.reportingCostEstimates,
-    reportLegacyManagedUsage:
-      prepared.credentials.billing_policy_version === "legacy",
     promptCacheKey: prepared.interaction.promptCacheKey,
   });
 }

@@ -20,7 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 PREDECESSOR_REVISION = "d97dddcde8de"
 SAVINGS_BILLING_REVISION = "218d81a319ba"
 PRUNE_REVISION = "d03b98c5674d"
-HEAD_REVISION = "5c93bad504ac"
+HEAD_REVISION = "1420307513c3"
 NEW_TABLES = {
     "billing_funding_receipts",
     "billing_purchase_operations",
@@ -39,8 +39,7 @@ ROUTING_REQUEST_BILLING_COLUMNS = {
     "billing_terminal_outcome",
 }
 ROUTING_REQUEST_BILLING_CHECKS = {
-    "ck_routing_requests_billing_admission_stamp_coherent",
-    "ck_routing_requests_billing_policy_version_valid",
+    "ck_routing_requests_billing_facts_coherent",
     "ck_routing_requests_billing_reconciliation_attempt_coherent",
     "ck_routing_requests_billing_terminal_outcome_valid",
 }

@@ -17,17 +17,13 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from agent_host.db import (
-    BillingEventFinalizationResult,
     BillingFundingReceipt,
     Organization,
     OrganizationBillingState,
-    RoutingBillingEvent,
     RoutingLeaseAcquireResult,
-    RoutingRequest,
     RoutingRequestLease,
     User,
     acquire_routing_request_lease,
-    finalize_routing_billing_event,
     metadata,
 )
 from agent_host.db.billing_repository_support import database_wall_clock_now
@@ -167,16 +163,6 @@ async def cleanup(
             )
         )
         await session.execute(
-            delete(RoutingBillingEvent).where(
-                RoutingBillingEvent.organization_id.in_(organization_ids)
-            )
-        )
-        await session.execute(
-            delete(RoutingRequest).where(
-                RoutingRequest.organization_id.in_(organization_ids)
-            )
-        )
-        await session.execute(
             delete(OrganizationBillingState).where(
                 OrganizationBillingState.organization_id.in_(organization_ids)
             )
@@ -186,121 +172,6 @@ async def cleanup(
         )
         await session.execute(delete(User).where(User.id.in_(user_ids)))
         await session.commit()
-
-
-def billing_event(
-    *,
-    event_id: str,
-    organization_id: str,
-    request_id: str,
-    admitted_at: datetime,
-    routing_request_id: str | None = None,
-    router_fee_usd: Decimal = Decimal("0.2"),
-    billable: bool = True,
-) -> RoutingBillingEvent:
-    provider_cost_usd = Decimal("1") if billable else Decimal("0")
-    fee_usd = router_fee_usd if billable else Decimal("0")
-    savings_usd = Decimal("2") if billable else Decimal("0")
-    finalized_at = admitted_at + timedelta(seconds=5)
-    return RoutingBillingEvent(
-        id=event_id,
-        organization_id=organization_id,
-        routing_request_id=routing_request_id,
-        request_id=request_id,
-        billing_policy_version="savings_v1",
-        event_schema_version=1,
-        provider_attempts=[
-            {
-                "provider": "openai",
-                "model": "openai/gpt-5-mini",
-                "provider_key_source": "managed",
-                "role": "primary",
-                "attempt": 1,
-                "outcome": "completed" if billable else "provider_failed",
-                "provider_request_id": f"provider-{request_id}",
-                "provider_input_tokens": 10 if billable else 0,
-                "provider_cache_read_tokens": 2 if billable else 0,
-                "provider_cache_write_tokens": 0,
-                "provider_output_tokens": 5 if billable else 0,
-                "provider_input_cost_usd": str(provider_cost_usd),
-                "provider_cache_read_cost_usd": "0",
-                "provider_cache_write_cost_usd": "0",
-                "provider_output_cost_usd": "0",
-                "provider_cost_usd": str(provider_cost_usd),
-                "provider_pricing_known": True,
-            }
-        ],
-        provider="openai",
-        model="openai/gpt-5-mini",
-        provider_key_source="managed",
-        provider_request_id=f"provider-{request_id}",
-        provider_input_tokens=10 if billable else 0,
-        provider_cache_read_tokens=2 if billable else 0,
-        provider_cache_write_tokens=0,
-        provider_output_tokens=5 if billable else 0,
-        provider_input_cost_usd=provider_cost_usd,
-        provider_cache_read_cost_usd=Decimal("0"),
-        provider_cache_write_cost_usd=Decimal("0"),
-        provider_output_cost_usd=Decimal("0"),
-        provider_cost_usd=provider_cost_usd,
-        provider_pricing_known=True,
-        billable_provider_cost_usd=provider_cost_usd,
-        benchmark_replay_cost_usd=(
-            provider_cost_usd + savings_usd if billable else Decimal("0")
-        ),
-        benchmark_pricing_known=True,
-        raw_savings_usd=savings_usd,
-        positive_savings_usd=savings_usd,
-        router_fee_usd=fee_usd,
-        customer_charge_usd=provider_cost_usd + fee_usd,
-        terminal_outcome="completed" if billable else "provider_failed",
-        admitted_at=admitted_at,
-        finalized_at=finalized_at,
-    )
-
-
-def routing_request(
-    *,
-    row_id: str,
-    organization_id: str,
-    request_id: str,
-    admitted_at: datetime,
-) -> RoutingRequest:
-    return RoutingRequest(
-        id=row_id,
-        organization_id=organization_id,
-        request_id=request_id,
-        billing_policy_version="savings_v1",
-        billing_terminal_outcome="completed",
-        billing_provider_attempts=[
-            {
-                "provider": "openai",
-                "model": "openai/gpt-5-mini",
-                "provider_key_source": "managed",
-                "role": "primary",
-                "attempt": 1,
-                "outcome": "completed",
-                "provider_request_id": f"provider-{request_id}",
-                "provider_input_tokens": 10,
-                "provider_cache_read_tokens": 2,
-                "provider_cache_write_tokens": 0,
-                "provider_output_tokens": 5,
-                "provider_input_cost_usd": "1",
-                "provider_cache_read_cost_usd": "0",
-                "provider_cache_write_cost_usd": "0",
-                "provider_output_cost_usd": "0",
-                "provider_cost_usd": "1",
-                "provider_pricing_known": True,
-            }
-        ],
-        admitted_at=admitted_at,
-        completed_at=admitted_at + timedelta(seconds=5),
-        stream=False,
-        status="completed",
-        message_count=1,
-        has_tools=False,
-        received_at=admitted_at,
-    )
 
 
 async def acquire(
@@ -346,13 +217,3 @@ async def wait_until_backend_is_lock_blocked(
                 return
             await asyncio.sleep(0.01)
     raise AssertionError("PostgreSQL contender did not block on the expected row lock.")
-
-
-async def finalize(
-    session_factory: SessionFactory,
-    event: RoutingBillingEvent,
-) -> BillingEventFinalizationResult:
-    async with session_factory() as session:
-        result = await finalize_routing_billing_event(session, event)
-        await session.commit()
-        return result

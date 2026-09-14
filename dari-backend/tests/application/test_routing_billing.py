@@ -49,13 +49,11 @@ def _payload(
     values: dict[str, object] = {
         "request_id": "request-1",
         "organization_id": "org-placeholder",
-        "billing_policy_version": "savings_v1",
         "event_schema_version": 1,
         "provider_attempts": [attempt],
         "benchmark_replay_cost_usd": "1.0000000000",
         "benchmark_pricing_known": True,
         "terminal_outcome": "completed",
-        "admitted_at": NOW,
         "finalized_at": NOW + timedelta(seconds=5),
     }
     values.update(changes)

@@ -5,20 +5,17 @@ export class HttpError extends Error {
   readonly status: number;
   readonly code: string;
   readonly param?: string;
-  readonly action?: string;
 
   constructor(
     status: number,
     message: string,
     code = "invalid_request_error",
     param?: string,
-    options?: { action?: string },
   ) {
     super(message);
     this.status = status;
     this.code = code;
     this.param = param;
-    this.action = options?.action;
   }
 }
 
@@ -61,7 +58,6 @@ export function errorResponse(error: unknown): Response {
         type: normalized.status >= 500 ? "server_error" : "invalid_request_error",
         code: normalized.code,
         ...(normalized.param ? { param: normalized.param } : {}),
-        ...(normalized.action ? { action: normalized.action } : {}),
       },
     },
     { status: normalized.status }
@@ -73,7 +69,6 @@ function normalizeError(error: unknown): {
   message: string;
   code: string;
   param?: string;
-  action?: string;
 } {
   if (error instanceof HttpError) {
     return {
@@ -81,7 +76,6 @@ function normalizeError(error: unknown): {
       message: error.message,
       code: error.code,
       param: error.param,
-      action: error.action,
     };
   }
   if (error instanceof RouterCoreError) {
