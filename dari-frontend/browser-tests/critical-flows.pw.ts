@@ -45,6 +45,41 @@ const authURL = requiredEnv("BROWSER_TEST_AUTH_URL");
 const internalToken = requiredEnv("BROWSER_TEST_INTERNAL_TOKEN");
 const supabaseURL = requiredEnv("BROWSER_TEST_SUPABASE_URL");
 
+test("restored onboarding is compact and left aligned", async ({ page, request }) => {
+  const session = await createSession(request, "onboarding");
+  await bootstrapUser(request, session.access_token);
+  const storageKey = `sb-${new URL(supabaseURL).hostname.split(".")[0]}-auth-token`;
+  await page.addInitScript(
+    ({ key, value }) => window.localStorage.setItem(key, JSON.stringify(value)),
+    { key: storageKey, value: session },
+  );
+  await page.goto("/routers");
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading", { name: "How Will You Use Dari?" })).toHaveCSS("text-align", "left");
+  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await expect(dialog.locator("code").first()).toContainText("install.sh | bash");
+  await expect(dialog.locator("code").last()).toHaveText("dari --claude");
+  await dialog.getByRole("button", { name: "Codex", exact: true }).click();
+  await expect(dialog.locator("code").last()).toHaveText("dari --codex");
+  await expect(dialog.getByRole("button", { name: "Copy Agent Setup" })).toHaveCSS("border-top-width", "0px");
+  await page.screenshot({ path: "browser-test-results/restored-onboarding-desktop.png" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(dialog.getByRole("button", { name: "Continue", exact: true })).toBeInViewport();
+  await page.screenshot({ path: "browser-test-results/restored-onboarding-mobile.png" });
+  await dialog.getByRole("button", { name: "Back", exact: true }).click();
+  await dialog.getByRole("button", { name: /API Integration/ }).click();
+  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await dialog.getByRole("button", { name: "Create Routing Key", exact: true }).click();
+  await expect(dialog.getByRole("textbox", { name: "New Routing API Key" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Back", exact: true }).click();
+  await dialog.getByRole("button", { name: /Coding Agents/ }).click();
+  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  await dialog.getByRole("button", { name: "Copy Agent Setup" }).click();
+  await expect(dialog.getByRole("status")).toHaveText("Setup copied");
+  await dialog.getByRole("button", { name: "Close Setup Guide" }).click();
+  await expect(page.getByRole("alertdialog")).toBeVisible();
+});
+
 test("creates and edits a router", async ({ page, request }) => {
   const session = await createSession(request, "router");
   await bootstrapUser(request, session.access_token);
