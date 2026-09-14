@@ -157,9 +157,9 @@ def legacy_router_fee_event(report: RoutingRequestIngestPayload) -> CostEvent | 
     """Dari's savings fee for one legacy request, as a credit-consuming cost event.
 
     The routing report already carries the attempt facts and the benchmark
-    replay cost, so the same calculator that prices savings requests prices
-    the fee here. Savings admissions are charged by finalization instead, and
-    a request with nothing to charge writes no row.
+    replay cost, so the shared calculator prices the fee here. Only legacy
+    admissions are charged this way, and a request with nothing to charge
+    writes no row.
     """
     if (
         report.billing_policy_version != "legacy"

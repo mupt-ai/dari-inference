@@ -925,9 +925,9 @@ class RoutingRequestIngestPayload(BaseModel):
     # timestamp would silently skew the cache-warmth window; require offsets.
     received_at: AwareDatetime
     completed_at: AwareDatetime | None = None
-    # Present as a set only for requests admitted under a billing policy. The
-    # same facts are the canonical finalization event; the report keeps a copy
-    # so the ledger row can be linked and audited from the request record.
+    # Present as a set only for requests admitted under a billing policy. These
+    # are the request's billing facts: the router fee is priced from them at
+    # ingest and Activity reads them from the request record.
     billing_policy_version: BillingPolicyVersion | None = None
     billing_terminal_outcome: RoutingBillingTerminalOutcome | None = None
     billing_provider_attempts: list[RoutingBillingProviderAttemptPayload] | None = (
