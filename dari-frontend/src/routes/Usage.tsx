@@ -262,11 +262,17 @@ export default function Usage() {
               <div className="grid gap-4 lg:grid-cols-3">
                 <div
                   className={`flex min-h-72 flex-col border p-4 ${
-                    isPro ? "border-border" : "border-primary bg-primary/5 shadow-sm"
+                    isPro ? "border-border" : "border-brand/50 bg-brand/5"
                   }`}
                 >
-                  <div className="text-sm font-medium">API Routing</div>
-                  <div className="mt-3 flex items-baseline gap-1">
+                  <div
+                    className={`text-xs uppercase tracking-widest ${
+                      isPro ? "text-muted-foreground" : "text-brand"
+                    }`}
+                  >
+                    API Routing
+                  </div>
+                  <div className="mt-3 flex items-baseline gap-1.5">
                     <span className="text-3xl font-medium">10%</span>
                     <span className="text-sm text-muted-foreground">of savings</span>
                   </div>
@@ -274,23 +280,25 @@ export default function Usage() {
                     Pay 10% of what Dari saves on API spend, including with your own
                     provider keys.
                   </p>
-                  <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
-                    <li>• 10% Of API Savings</li>
-                    <li>• Includes Your Provider Keys</li>
-                    <li>• Keep 90% Of Savings</li>
-                  </ul>
-                  <Button type="button" variant="outline" disabled={isPro}>
+                  <PlanFeatures items={["Includes Your Provider Keys", "Keep 90% Of Savings"]} />
+                  <Button type="button" variant="outline" disabled={isPro} className="mt-4">
                     {isPro ? "Available" : "Current Plan"}
                   </Button>
                 </div>
 
                 <div
                   className={`flex min-h-72 flex-col border p-4 ${
-                    isPro ? "border-primary bg-primary/5 shadow-sm" : "border-border"
+                    isPro ? "border-brand/50 bg-brand/5" : "border-border"
                   }`}
                 >
-                  <div className="text-sm font-medium">Bring Your Subscription</div>
-                  <div className="mt-3 flex items-baseline gap-1">
+                  <div
+                    className={`text-xs uppercase tracking-widest ${
+                      isPro ? "text-brand" : "text-muted-foreground"
+                    }`}
+                  >
+                    Bring Your Subscription
+                  </div>
+                  <div className="mt-3 flex items-baseline gap-1.5">
                     <span className="text-3xl font-medium">
                       {formatUsd(monthlySubscriptionAmount)}
                     </span>
@@ -299,11 +307,7 @@ export default function Usage() {
                   <p className="mt-3 text-sm text-muted-foreground">
                     Use Dari with an AI subscription you already have.
                   </p>
-                  <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
-                    <li>• Your Existing Subscription</li>
-                    <li>• Flat Monthly Fee</li>
-                    <li>• No Savings-Based Fee On Subscription Usage</li>
-                  </ul>
+                  <PlanFeatures items={["Flat Monthly Fee", "No Savings-Based Fee On Subscription Usage"]} />
                   <div className="mt-4 flex flex-col gap-3">
                     {subscriptionError && (
                       <div className="border border-destructive/50 bg-destructive/10 p-2 text-xs text-destructive-foreground">
@@ -338,18 +342,15 @@ export default function Usage() {
                 </div>
 
                 <div className="flex min-h-72 flex-col border border-border p-4">
-                  <div className="text-sm font-medium">Enterprise</div>
+                  <div className="text-xs uppercase tracking-widest text-muted-foreground">
+                    Enterprise
+                  </div>
                   <div className="mt-3 text-3xl font-medium">Custom</div>
                   <p className="mt-3 text-sm text-muted-foreground">
                     Custom routing, support, and savings programs.
                   </p>
-                  <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
-                    <li>• Private Router</li>
-                    <li>• Custom Savings Baseline</li>
-                    <li>• Volume Pricing</li>
-                    <li>• Dedicated Support</li>
-                  </ul>
-                  <Button type="button" variant="outline" asChild>
+                  <PlanFeatures items={["Private Router", "Volume Pricing", "Dedicated Support"]} />
+                  <Button type="button" variant="outline" asChild className="mt-4">
                     <a href={ENTERPRISE_BOOK_CALL_URL}>Book A Call</a>
                   </Button>
                 </div>
@@ -385,6 +386,16 @@ export default function Usage() {
         </div>
       ) : null}
     </div>
+  );
+}
+
+function PlanFeatures({ items }: { items: readonly string[] }) {
+  return (
+    <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
+      {items.map((item) => (
+        <li key={item}>• {item}</li>
+      ))}
+    </ul>
   );
 }
 

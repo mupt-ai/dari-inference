@@ -115,8 +115,22 @@
       }
     },
     {
+      "id": "meta/muse-spark-1.3",
+      "display_name": "Muse Spark 1.3",
+      "default_provider": "meta",
+      "average_output_tokens": {
+        "minimal": 193,
+        "low": 300,
+        "medium": 400,
+        "high": 578,
+        "xhigh": 771,
+        "max": 1028
+      }
+    },
+    {
       "id": "meta/muse-spark-1.2",
       "display_name": "Muse Spark 1.2",
+      "deprecated": true,
       "default_provider": "meta",
       "average_output_tokens": {
         "minimal": 193,
@@ -180,6 +194,16 @@
     {
       "id": "deepseek-ai/DeepSeek-V4-Flash-0731",
       "display_name": "DeepSeek V4 Flash 0731",
+      "default_provider": "fireworks",
+      "average_output_tokens": {
+        "off": 199,
+        "high": 598,
+        "max": 797
+      }
+    },
+    {
+      "id": "deepseek-ai/DeepSeek-V4.1-Flash",
+      "display_name": "DeepSeek V4.1 Flash",
       "default_provider": "fireworks",
       "average_output_tokens": {
         "off": 199,
