@@ -54,14 +54,18 @@ def upgrade() -> None:
 def downgrade() -> None:
     """Revert the migration.
 
-    Rows ingested after the upgrade carry billing facts without a stamp and
-    violate the restored constraints; clear their facts first on a database
-    that must go back.
+    Rows ingested after the upgrade carry billing facts without a stamp, a
+    shape the restored constraints reject, so their facts are cleared first.
     """
     op.drop_constraint(
         "ck_routing_requests_billing_facts_coherent",
         "routing_requests",
         type_="check",
+    )
+    op.execute(
+        "UPDATE routing_requests "
+        "SET billing_terminal_outcome = NULL, billing_provider_attempts = NULL "
+        "WHERE billing_policy_version IS NULL AND billing_terminal_outcome IS NOT NULL"
     )
     op.create_check_constraint(
         "ck_routing_requests_billing_policy_version_valid",
