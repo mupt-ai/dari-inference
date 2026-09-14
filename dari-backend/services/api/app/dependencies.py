@@ -24,8 +24,6 @@ from agent_host.application import (
     OrganizationService,
     ModelRouterService,
     RoutingActivityService,
-    RoutingBillingAdmissionService,
-    RoutingBillingService,
     RoutingConversationService,
     RoutingConversationTitleService,
     RoutingRequestLogService,
@@ -194,24 +192,6 @@ def get_routing_request_log_service(
     route (after internal auth) rather than silently dropping reports.
     """
     return getattr(request.app.state, "routing_request_log_service", None)
-
-
-def get_routing_billing_service(request: Request) -> RoutingBillingService:
-    """Return the deployment billing policy and admission stamps."""
-    service = getattr(request.app.state, "routing_billing_service", None)
-    if service is None:
-        raise RuntimeError("Routing billing service is not configured.")
-    return service
-
-
-def get_routing_billing_admission_service(
-    request: Request,
-) -> RoutingBillingAdmissionService:
-    """Return atomic active-policy request admission."""
-    service = getattr(request.app.state, "routing_billing_admission_service", None)
-    if service is None:
-        raise RuntimeError("Routing billing admission is not configured.")
-    return service
 
 
 def require_internal_token(settings: Settings, internal_token: str | None) -> None:

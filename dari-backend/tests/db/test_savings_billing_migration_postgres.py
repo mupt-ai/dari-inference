@@ -20,7 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 PREDECESSOR_REVISION = "d97dddcde8de"
 SAVINGS_BILLING_REVISION = "218d81a319ba"
 PRUNE_REVISION = "d03b98c5674d"
-HEAD_REVISION = "1420307513c3"
+HEAD_REVISION = "5006fa81d284"
 NEW_TABLES = {
     "billing_funding_receipts",
     "billing_purchase_operations",
@@ -29,11 +29,10 @@ NEW_TABLES = {
     "routing_billing_events",
     "routing_request_leases",
 }
-# The prune revision drops the Metronome webhook table again.
-HEAD_TABLES = NEW_TABLES - {"metronome_webhook_receipts"}
+# The prune revision drops the Metronome webhook table again, and the
+# admission removal drops the lease table.
+HEAD_TABLES = NEW_TABLES - {"metronome_webhook_receipts", "routing_request_leases"}
 ROUTING_REQUEST_BILLING_COLUMNS = {
-    "admitted_at",
-    "billing_policy_version",
     "billing_provider_attempts",
     "billing_reconciliation_attempted_at",
     "billing_terminal_outcome",
@@ -230,7 +229,6 @@ def test_savings_billing_migration_round_trips_and_matches_metadata(
         assert {
             "routing_billing_events",
             "organization_billing_state",
-            "routing_request_leases",
         } <= diagnostics_views
         assert ROUTING_REQUEST_BILLING_COLUMNS <= {
             column["name"]

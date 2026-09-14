@@ -385,14 +385,3 @@ variable "sentry_dsn_routing" {
   type        = string
   default     = null
 }
-
-variable "billing_policy_version" {
-  description = "Billing policy version the API stamps on activated organizations. legacy is the kill switch; later versions apply to every activated organization on deploy."
-  type        = string
-  default     = "legacy"
-
-  validation {
-    condition     = contains(["legacy", "savings_v1"], var.billing_policy_version)
-    error_message = "billing_policy_version must be legacy or savings_v1."
-  }
-}

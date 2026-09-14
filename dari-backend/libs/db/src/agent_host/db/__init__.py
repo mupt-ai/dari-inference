@@ -8,20 +8,11 @@ from .billing_funding_repository import (
     list_stale_pending_funding_receipt_ids,
     release_billing_funding_receipt,
 )
-from .billing_lease_repository import (
-    AcquiredRoutingLease,
-    DeniedRoutingAdmission,
-    RoutingLeaseAcquireResult,
-    acquire_routing_request_lease,
-    reap_expired_routing_request_leases,
-    release_routing_request_lease,
-)
 from .billing_models import (
     BillingFundingReceipt,
     BillingPurchaseOperation,
     OrganizationBillingState,
     RoutingBillingEvent,
-    RoutingRequestLease,
 )
 from .billing_purchase_repository import (
     apply_billing_purchase_evidence,
@@ -37,9 +28,6 @@ from .billing_repository_support import (
 )
 from .billing_repository_support import (
     database_now as billing_database_now,
-)
-from .billing_repository_support import (
-    database_wall_clock_now as billing_database_wall_clock_now,
 )
 from .billing_state_repository import (
     apply_authoritative_auto_reload_outcome,
@@ -98,7 +86,6 @@ from .settings import DbSettings
 
 __all__ = [
     "AccessLookup",
-    "AcquiredRoutingLease",
     "ActiveCreditGrantSummary",
     "Base",
     "BillingFundingReceipt",
@@ -117,7 +104,6 @@ __all__ = [
     "CostEventAggregateRow",
     "CostEventScope",
     "DbSettings",
-    "DeniedRoutingAdmission",
     "Eval",
     "EvalScore",
     "ModelRouter",
@@ -135,21 +121,17 @@ __all__ = [
     "OrganizationMembership",
     "ROUTING_REQUEST_STATUS_VALUES",
     "RoutingBillingEvent",
-    "RoutingLeaseAcquireResult",
     "RoutingModelCatalogEntry",
     "RoutingPrefixEntry",
     "RoutingRequest",
-    "RoutingRequestLease",
     "RoutingToolResultObservation",
     "RoutingToolSkillEvent",
     "User",
-    "acquire_routing_request_lease",
     "aggregate_cost_events_by_scope",
     "apply_authoritative_auto_reload_outcome",
     "apply_billing_purchase_evidence",
     "attach_pending_funding_instrument",
     "billing_database_now",
-    "billing_database_wall_clock_now",
     "build_async_engine",
     "build_async_session_factory",
     "claim_payment_method_setup_card",
@@ -165,11 +147,9 @@ __all__ = [
     "metadata",
     "new_funding_is_blocked",
     "organization_id_for_stripe_customer",
-    "reap_expired_routing_request_leases",
     "record_payment_method_setup_session",
     "record_stripe_customer_once",
     "release_billing_funding_receipt",
-    "release_routing_request_lease",
     "request_organization_auto_reload",
     "require_locked_new_funding_allowed",
     "set_organization_risk_block",

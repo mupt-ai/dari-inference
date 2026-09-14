@@ -12,8 +12,6 @@ from agent_host.application import (
     OrganizationCredentialNotFoundError,
     OrganizationNotFoundError,
     PersonalSubscriptionUnavailableError,
-    RoutingBillingAdmissionDeniedError,
-    RoutingBillingAdmissionService,
     RoutingRequestLogService,
     RoutingConversationTitleService,
 )
@@ -42,7 +40,6 @@ from app.dependencies import (
     get_db_session,
     get_eval_service,
     get_model_router_service,
-    get_routing_billing_admission_service,
     get_routing_request_log_service,
     get_routing_conversation_title_service,
     get_routing_usage_recorder,
@@ -64,9 +61,6 @@ async def resolve_model_router(
     service: ModelRouterService = Depends(get_model_router_service),
     eval_service: EvalService = Depends(get_eval_service),
     cost_event_service: CostEventService = Depends(get_cost_event_service),
-    routing_billing_admission_service: RoutingBillingAdmissionService = Depends(
-        get_routing_billing_admission_service
-    ),
 ) -> ResolveRouterResponseBody:
     require_internal_token(settings, internal_token)
 
@@ -105,42 +99,11 @@ async def resolve_model_router(
             session,
             model_configs=resolved.model_configs,
         )
-    # Acquire the durable lease only after every fallible local lookup. From
-    # here to response construction, the resolved data is already materialized.
-    # Release the read transaction first so a high-concurrency organization
-    # cannot exhaust the pool with callers waiting for a second admission
-    # connection while each still holds its resolver connection.
-    admission_stamp = None
-    if payload.admission is not None:
-        await session.rollback()
-        try:
-            admission_stamp = await routing_billing_admission_service.admit(
-                organization_id=resolved.organization_id,
-                request_id=payload.admission.request_id,
-                kind=payload.admission.kind,
-            )
-        except RoutingBillingAdmissionDeniedError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_402_PAYMENT_REQUIRED,
-                detail=exc.detail.model_dump(mode="json"),
-            ) from exc
-    if (
-        admission_stamp is not None
-        and admission_stamp.billing_policy_version == "savings_v1"
-    ):
-        org_credits_exhausted = False
-        credit_exhausted = False
-    else:
-        # Until the single activation instant, the legacy grant-minus-cost gate
-        # remains authoritative. Activated requests are gated on the ledger
-        # balance by admission above and skip the legacy gate entirely. Every
-        # key source is gated: user-key requests owe the router fee too.
-        org_credits_exhausted = (
-            await cost_event_service.is_organization_credit_exhausted(
-                session, organization_id=resolved.organization_id
-            )
-        )
-        credit_exhausted = org_credits_exhausted
+    # The grant-minus-cost gate. Every key source is gated: user-key requests
+    # owe the router fee too.
+    credit_exhausted = await cost_event_service.is_organization_credit_exhausted(
+        session, organization_id=resolved.organization_id
+    )
     return ResolveRouterResponseBody(
         router_id=resolved.router_id,
         organization_id=resolved.organization_id,
@@ -161,15 +124,6 @@ async def resolve_model_router(
         image_capability_filtering=resolved.image_capability_filtering,
         lease_context_enabled=resolved.lease_context_enabled,
         credit_exhausted=credit_exhausted,
-        org_credits_exhausted=org_credits_exhausted,
-        billing_policy_version=(
-            admission_stamp.billing_policy_version
-            if admission_stamp is not None
-            else None
-        ),
-        admitted_at=(
-            admission_stamp.admitted_at if admission_stamp is not None else None
-        ),
         routing_strategy=resolved.routing_strategy,
         custom_config=(
             resolved.custom_config.to_json()

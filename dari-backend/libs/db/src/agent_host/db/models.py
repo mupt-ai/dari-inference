@@ -1482,14 +1482,9 @@ class RoutingRequest(Base):
         nullable=True,
     )
     request_id: Mapped[str] = mapped_column(Text, nullable=False)
-    billing_policy_version: Mapped[str | None] = mapped_column(Text, nullable=True)
     billing_terminal_outcome: Mapped[str | None] = mapped_column(Text, nullable=True)
     billing_provider_attempts: Mapped[list[dict[str, Any]] | None] = mapped_column(
         JSONB(none_as_null=True).with_variant(JSON(none_as_null=True), "sqlite"),
-        nullable=True,
-    )
-    admitted_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
         nullable=True,
     )
     client_request_id: Mapped[str | None] = mapped_column(Text, nullable=True)
