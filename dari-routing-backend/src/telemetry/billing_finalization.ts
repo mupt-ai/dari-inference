@@ -1,5 +1,5 @@
 import type { InteractionUsage } from "../interaction/types";
-import type { BillingAdmissionStamp, ProviderKeySource, ResolvedRouter } from "../types";
+import type { ProviderKeySource } from "../types";
 import { finiteNumber, isRecord, tokenCount } from "./ingest_values";
 
 const BILLING_EVENT_SCHEMA_VERSION = 1;
@@ -34,13 +34,11 @@ export type RoutingBillingProviderAttemptFacts = {
 export type RoutingBillingFinalizationPayload = {
   request_id: string;
   organization_id: string;
-  billing_policy_version: BillingAdmissionStamp["billingPolicyVersion"];
   event_schema_version: 1;
   provider_attempts: RoutingBillingProviderAttemptFacts[];
   benchmark_replay_cost_usd: string | null;
   benchmark_pricing_known: boolean;
   terminal_outcome: RoutingBillingTerminalOutcome;
-  admitted_at: string;
   finalized_at: string;
 };
 
@@ -51,21 +49,7 @@ export type FrozenRoutingBillingTerminal = {
 type BillingFinalizationIdentity = {
   requestId: string;
   organizationId: string;
-  admission: BillingAdmissionStamp;
 };
-
-/**
- * The admission stamp an admitting resolve returned. resolveRouter already
- * validates the pair; this keeps callers free of optional admission state.
- */
-export function admissionStampFrom(credentials: ResolvedRouter): BillingAdmissionStamp {
-  const billingPolicyVersion = credentials.billing_policy_version;
-  const admittedAt = credentials.admitted_at;
-  if (billingPolicyVersion === null || billingPolicyVersion === undefined || !admittedAt) {
-    throw new Error("Admitting router resolution omitted its billing stamp.");
-  }
-  return { billingPolicyVersion, admittedAt };
-}
 
 /**
  * One request-scoped terminal register. The first terminal facts and timestamp
@@ -84,18 +68,16 @@ export class RoutingBillingFinalization {
     benchmarkReplayCostUsd: number | null,
   ): FrozenRoutingBillingTerminal {
     if (this.terminal !== null) return this.terminal;
-    const finalizedAt = finalizedAtFor(this.identity.admission.admittedAt);
+    const finalizedAt = new Date().toISOString();
     const benchmarkCost = nonnegativeMoney(benchmarkReplayCostUsd);
     const payload: RoutingBillingFinalizationPayload = {
       request_id: this.identity.requestId,
       organization_id: this.identity.organizationId,
-      billing_policy_version: this.identity.admission.billingPolicyVersion,
       event_schema_version: BILLING_EVENT_SCHEMA_VERSION,
       provider_attempts: [...providerAttempts],
       benchmark_replay_cost_usd: benchmarkCost,
       benchmark_pricing_known: benchmarkCost !== null,
       terminal_outcome: terminalOutcome,
-      admitted_at: this.identity.admission.admittedAt,
       finalized_at: finalizedAt,
     };
     const serializedPayload = JSON.stringify(payload);
@@ -182,15 +164,4 @@ function nonnegativeMoney(value: unknown): string | null {
 function nonnegativeTokenCount(value: unknown): number | null {
   const count = tokenCount(value);
   return count === null || count < 0 ? null : count;
-}
-
-function finalizedAtFor(admittedAt: string): string {
-  const now = Date.now();
-  const admittedAtMs = Date.parse(admittedAt);
-  // Date.parse truncates sub-millisecond precision. If both timestamps occupy
-  // the same millisecond (or control-plane time is ahead), reuse the exact
-  // admission value so Python can never observe finalization before admission.
-  return Number.isFinite(admittedAtMs) && now <= admittedAtMs
-    ? admittedAt
-    : new Date(now).toISOString();
 }

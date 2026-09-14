@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from agent_host.application.routing import ROUTING_CONVERSATION_LOOKBACK
-from agent_host.application.routing_billing import legacy_router_fee_event
+from agent_host.application.routing_billing import router_fee_event
 from agent_host.contracts import (
     RoutingPendingLeaseIngestPayload,
     RoutingPrefixEntryIngest,
@@ -190,9 +190,9 @@ class RoutingRequestLogService:
                 model_switched=model_switched,
             )
         )
-        # Legacy billing takes Dari's savings fee here, in the same transaction
-        # as the request row, so a replayed report can never charge it twice.
-        fee = legacy_router_fee_event(payload)
+        # Dari's savings fee is taken here, in the same transaction as the
+        # request row, so a replayed report can never charge it twice.
+        fee = router_fee_event(payload)
         if fee is not None:
             session.add(fee)
         session.add_all(

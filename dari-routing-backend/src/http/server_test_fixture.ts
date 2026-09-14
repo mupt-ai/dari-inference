@@ -482,12 +482,6 @@ export function routerFetchMock(args: {
       api_key_id: null,
       attributed_user_id: null,
       model_fallback_enabled: false,
-      ...(resolveBody.admission
-        ? {
-            billing_policy_version: "legacy",
-            admitted_at: "2026-08-31T00:00:00.123456+00:00",
-          }
-        : {}),
       ...resolveResponse,
       model_configs,
     });

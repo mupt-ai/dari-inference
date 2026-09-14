@@ -17,7 +17,6 @@ from pydantic import (
 )
 
 from agent_host.domain import (
-    BillingPolicyVersion,
     ROUTING_BILLING_ADMISSION_ACTION_BY_CODE,
     RoutingBillingAdmissionAction,
     RoutingBillingAdmissionDenialCode,
@@ -172,7 +171,6 @@ class RoutingBillingFinalizationPayload(BaseModel):
 
     request_id: str = Field(min_length=1, max_length=200)
     organization_id: str = Field(min_length=1)
-    billing_policy_version: BillingPolicyVersion
     event_schema_version: Literal[1]
     provider_attempts: list[RoutingBillingProviderAttemptPayload] = Field(
         default_factory=list,
@@ -181,7 +179,6 @@ class RoutingBillingFinalizationPayload(BaseModel):
     benchmark_replay_cost_usd: NonNegativeDecimalString | None = None
     benchmark_pricing_known: StrictBool
     terminal_outcome: RoutingBillingTerminalOutcome
-    admitted_at: AwareDatetime
     finalized_at: AwareDatetime
 
     @model_validator(mode="after")
@@ -190,8 +187,6 @@ class RoutingBillingFinalizationPayload(BaseModel):
             raise ValueError(
                 "Known benchmark pricing requires a cost; unknown pricing requires null."
             )
-        if self.finalized_at < self.admitted_at:
-            raise ValueError("finalized_at cannot precede admitted_at.")
         if self.terminal_outcome == "selection" and self.benchmark_pricing_known:
             raise ValueError("Auto Router selections carry no benchmark replay.")
         validate_routing_billing_provider_attempt_sequence(

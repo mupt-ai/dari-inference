@@ -6,7 +6,7 @@ import {
 } from "./billing_finalization";
 
 test("the first freeze wins and every later freeze reads the same payload", () => {
-  const finalization = createFinalization("legacy");
+  const finalization = createFinalization();
   const firstTerminal = finalization.freeze("completed", [], null);
   const secondTerminal = finalization.freeze(
     "provider_failed",
@@ -20,29 +20,12 @@ test("the first freeze wins and every later freeze reads the same payload", () =
   expect(first).toMatchObject({
     request_id: "req_1",
     organization_id: "org_1",
-    billing_policy_version: "legacy",
     terminal_outcome: "completed",
     provider_attempts: [],
     benchmark_replay_cost_usd: null,
     benchmark_pricing_known: false,
-    admitted_at: "2026-08-31T00:00:00.123456+00:00",
   });
-  expect(Date.parse(first.finalized_at)).toBeGreaterThanOrEqual(
-    Date.parse(first.admitted_at),
-  );
-});
-
-test("a future microsecond admission cannot finalize a fraction early", () => {
-  const admittedAt = "2999-08-31T00:00:00.123456+00:00";
-  const finalization = new RoutingBillingFinalization({
-    requestId: "req_future",
-    organizationId: "org_1",
-    admission: { billingPolicyVersion: "legacy", admittedAt },
-  });
-
-  expect(
-    finalization.freeze("provider_failed", [], null).readPayload().finalized_at,
-  ).toBe(admittedAt);
+  expect(Number.isFinite(Date.parse(first.finalized_at))).toBe(true);
 });
 
 test("preserves raw monetary strings and requires all authoritative components", () => {
@@ -112,15 +95,9 @@ function attemptFacts(
   });
 }
 
-function createFinalization(
-  billingPolicyVersion: "legacy" | "savings_v1",
-): RoutingBillingFinalization {
+function createFinalization(): RoutingBillingFinalization {
   return new RoutingBillingFinalization({
     requestId: "req_1",
     organizationId: "org_1",
-    admission: {
-      billingPolicyVersion,
-      admittedAt: "2026-08-31T00:00:00.123456+00:00",
-    },
   });
 }

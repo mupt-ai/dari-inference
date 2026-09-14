@@ -178,11 +178,6 @@ def _exact_cent_usd(amount: Decimal, *, field: str) -> Decimal:
     return amount
 
 
-def billing_policy_charges_balance(version: BillingPolicyVersion) -> bool:
-    """Return whether a canonical event under this policy charges the balance."""
-    return version == BILLING_POLICY_VERSION_SAVINGS_V1
-
-
 def effective_billing_concurrency_limit(
     *,
     override: int | None,

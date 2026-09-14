@@ -11,8 +11,6 @@ const mappedRouter = (overrides: Partial<ResolvedRouter> = {}): ResolvedRouter =
   enabled_models: ["xai/grok-4.5"],
   provider_keys: { openrouter: "or-key" },
   provider_key_sources: { openrouter: "user" },
-  billing_policy_version: "legacy",
-  admitted_at: "2026-08-31T00:00:00.123456+00:00",
   model_configs: {
     "xai/grok-4.5": {
       provider: "openrouter",
@@ -36,7 +34,6 @@ const prepare = (credentials: ResolvedRouter) =>
     routerId: credentials.router_id,
     pricing: () => null,
     conversationId: "conv_1",
-    reportLegacyManagedUsage: true,
   });
 
 test("prepareProviderExecution uses the mapped provider key and keeps BYOK unbilled", () => {
@@ -46,35 +43,19 @@ test("prepareProviderExecution uses the mapped provider key and keeps BYOK unbil
   expect(execution.usageContext).toBeUndefined();
 });
 
-test("prepareProviderExecution stamps legacy managed usage and suppresses it for savings", () => {
+test("prepareProviderExecution bills managed-key calls to the organization", () => {
   const managed = mappedRouter({
     provider_keys: { openrouter: "managed-key" },
     provider_key_sources: { openrouter: "managed" },
   });
 
-  const legacy = prepare(managed);
-  expect(legacy.usageContext?.billingPolicyVersion).toBe("legacy");
-  expect(legacy.usageContext?.admittedAt).toBe(
-    "2026-08-31T00:00:00.123456+00:00",
-  );
-
-  const savings = prepareProviderExecution({
-    decision: {
-      selectedModel: "xai/grok-4.5",
-      reasoningEffort: "high",
-      reason: "test",
-    },
-    credentials: {
-      ...managed,
-      billing_policy_version: "savings_v1",
-    },
-    billable: true,
-    routerId: managed.router_id,
-    pricing: () => null,
-    conversationId: "conv_1",
-    reportLegacyManagedUsage: false,
+  const execution = prepare(managed);
+  expect(execution.headers["X-Dari-Provider-Key-Source"]).toBe("managed");
+  expect(execution.usageContext).toMatchObject({
+    organizationId: "org_1",
+    routerId: "rtr_openrouter",
+    model: "xai/grok-4.5",
   });
-  expect(savings.usageContext).toBeUndefined();
 });
 
 test("prepareProviderExecution carries Bedrock SigV4 credentials without exposing them as an API key", () => {
@@ -110,7 +91,6 @@ test("prepareProviderExecution carries Bedrock SigV4 credentials without exposin
     routerId: "rtr_openrouter",
     pricing: () => null,
     conversationId: "conv_1",
-    reportLegacyManagedUsage: true,
   });
 
   expect(execution.apiKey).toBe("");

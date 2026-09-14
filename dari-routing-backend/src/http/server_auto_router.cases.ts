@@ -157,13 +157,13 @@ test("auto-router select bills and returns a decision for a single candidate", a
   expect(testState.usageCalls).toHaveLength(1);
 });
 
-test("auto-router select admits with a non-counting selection kind and returns its request id", async () => {
+test("auto-router select returns its request id and bills the selection with it", async () => {
   testState.grpoPolicyBackend = mockGrpoBackend((cands) => firstCandidateRun(cands));
-  let admission: unknown;
+  let resolveBody: Record<string, unknown> | undefined;
   globalThis.fetch = routerFetchMock({
     expectedRouterId: "default",
     resolveBodyCheck: (body) => {
-      admission = body.admission;
+      resolveBody = body;
     },
     resolveResponse: { ...routerBase, router_id: "default" },
   });
@@ -173,13 +173,12 @@ test("auto-router select admits with a non-counting selection kind and returns i
   expect(response.status).toBe(200);
   const requestId = response.headers.get("X-Request-Id");
   expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
-  expect(admission).toEqual({ request_id: requestId, kind: "auto_router_selection" });
+  expect(Object.keys(resolveBody ?? {})).toEqual(["api_key"]);
   expect(testState.usageCalls).toHaveLength(1);
   expect(testState.usageCalls[0]?.body).toMatchObject({
     provider_request_id: `auto-router-${requestId}`,
-    billing_policy_version: "legacy",
-    admitted_at: "2026-08-31T00:00:00.123456+00:00",
   });
+  expect(testState.usageCalls[0]?.body).not.toHaveProperty("billing_policy_version");
 });
 
 test("auto-router select rejects credit-exhausted orgs before the policy runs", async () => {
@@ -188,7 +187,7 @@ test("auto-router select rejects credit-exhausted orgs before the policy runs", 
     selectCalled = true;
     return firstCandidateRun(cands);
   });
-  mockDefaultRouterResolve({ credit_exhausted: true, org_credits_exhausted: true });
+  mockDefaultRouterResolve({ credit_exhausted: true });
 
   const response = await postAutoRouterSelect(selectorRequestBody(TWO_CANDIDATES));
 
@@ -207,8 +206,7 @@ test("auto-router select rejects credit-exhausted orgs even with BYOK provider k
   });
 
   mockDefaultRouterResolve({
-    credit_exhausted: false,
-    org_credits_exhausted: true,
+    credit_exhausted: true,
     provider_key_sources: { openai: "user", anthropic: "user" },
   });
 

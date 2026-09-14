@@ -30,7 +30,6 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from agent_host.domain import (
-    BILLING_POLICY_VERSION_VALUES,
     ROUTING_BILLING_TERMINAL_OUTCOME_VALUES,
     OrganizationApiKeyKind,
     OrganizationRole,
@@ -1398,16 +1397,9 @@ class RoutingRequest(Base):
             name="ck_routing_requests_status_valid",
         ),
         CheckConstraint(
-            "billing_policy_version IS NULL OR billing_policy_version in "
-            f"({', '.join(repr(value) for value in BILLING_POLICY_VERSION_VALUES)})",
-            name="ck_routing_requests_billing_policy_version_valid",
-        ),
-        CheckConstraint(
-            "(billing_policy_version IS NULL AND admitted_at IS NULL AND "
-            "billing_terminal_outcome IS NULL AND billing_provider_attempts IS NULL) OR "
-            "(billing_policy_version IS NOT NULL AND admitted_at IS NOT NULL AND "
-            "billing_terminal_outcome IS NOT NULL AND billing_provider_attempts IS NOT NULL)",
-            name="ck_routing_requests_billing_admission_stamp_coherent",
+            "(billing_terminal_outcome IS NULL AND billing_provider_attempts IS NULL) OR "
+            "(billing_terminal_outcome IS NOT NULL AND billing_provider_attempts IS NOT NULL)",
+            name="ck_routing_requests_billing_facts_coherent",
         ),
         CheckConstraint(
             "billing_terminal_outcome IS NULL OR billing_terminal_outcome in "

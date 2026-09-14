@@ -10,10 +10,7 @@ import {
 import type { InteractionRequest } from "../interaction/types";
 import { resolveRouter } from "../strategies/routing";
 import { RequestReporter, type ReportedCandidatePruning } from "../telemetry/report";
-import {
-  admissionStampFrom,
-  RoutingBillingFinalization,
-} from "../telemetry/billing_finalization";
+import { RoutingBillingFinalization } from "../telemetry/billing_finalization";
 import type { ClientHarness, ResolvedRouter } from "../types";
 import type { RoutedRuntimeReporter } from "./runtime_reporter";
 import type { RoutedProtocol } from "./routed_protocol";
@@ -62,18 +59,12 @@ export async function prepareRoutedCompletion(args: {
     ...resolveRequest,
     prefixHashes,
     clientHarness: args.clientHarness,
-    admission: {
-      requestId: args.requestId,
-      kind: "routed_inference",
-    },
   });
-  const admission = admissionStampFrom(credentials);
   const canonicalRouterId = credentials.router_id;
   const organizationId = credentials.organization_id;
   const billingFinalization = new RoutingBillingFinalization({
     requestId: args.requestId,
     organizationId,
-    admission,
   });
   const harnessScope = {
     organizationId: credentials.organization_id,
@@ -113,16 +104,7 @@ export async function prepareRoutedCompletion(args: {
     ) {
       throw new Error("Repeated router resolution changed request ownership.");
     }
-    // This lookup is deliberately read-only: re-admitting could return a
-    // different policy stamp. Preserve every gate decided by admission while
-    // accepting only recovered conversation and prefix data.
-    credentials = {
-      ...conversationCredentials,
-      credit_exhausted: credentials.credit_exhausted,
-      org_credits_exhausted: credentials.org_credits_exhausted,
-      billing_policy_version: credentials.billing_policy_version,
-      admitted_at: credentials.admitted_at,
-    };
+    credentials = conversationCredentials;
   }
   const billable = true;
   const routing = await buildRoutingContext({
@@ -161,7 +143,6 @@ export async function prepareRoutedCompletion(args: {
     looseChain: routing.prefix.looseChain,
     targetsByModel: routing.targetsByModel,
     fingerprints: routing.prefix.fingerprints,
-    admission,
     billingFinalization,
   });
 

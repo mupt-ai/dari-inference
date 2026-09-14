@@ -672,8 +672,6 @@ function providerChoice(
             provider: protocolCase.provider,
             model: protocolCase.model,
             startedAt: new Date("2026-08-31T00:00:00Z"),
-            billingPolicyVersion: "legacy",
-            admittedAt: "2026-08-31T00:00:00Z",
           }
         : undefined,
       headers: {},

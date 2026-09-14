@@ -17,9 +17,10 @@ from pydantic import (
     model_validator,
 )
 
+from agent_host.domain import BillingPolicyVersion
+
 from .reasoning_api import ReasoningEffort
 from .routing_billing_api import (
-    BillingPolicyVersion,
     ResolvedProviderKeySource,
     ResolvedProviderKeySources,
     RoutingBillingProviderAttemptPayload,
@@ -925,10 +926,8 @@ class RoutingRequestIngestPayload(BaseModel):
     # timestamp would silently skew the cache-warmth window; require offsets.
     received_at: AwareDatetime
     completed_at: AwareDatetime | None = None
-    # Present as a set only for requests admitted under a billing policy. These
-    # are the request's billing facts: the router fee is priced from them at
-    # ingest and Activity reads them from the request record.
-    billing_policy_version: BillingPolicyVersion | None = None
+    # The request's billing facts, present as a pair: the router fee is priced
+    # from them at ingest and Activity reads them from the request record.
     billing_terminal_outcome: RoutingBillingTerminalOutcome | None = None
     billing_provider_attempts: list[RoutingBillingProviderAttemptPayload] | None = (
         Field(
@@ -936,6 +935,9 @@ class RoutingRequestIngestPayload(BaseModel):
             max_length=20,
         )
     )
+    # Still sent by routing revisions that stamp admission; ignored here and
+    # removed together with the admission path.
+    billing_policy_version: BillingPolicyVersion | None = None
     admitted_at: AwareDatetime | None = None
     stream: bool
     zdr: bool
@@ -1009,27 +1011,16 @@ class RoutingRequestIngestPayload(BaseModel):
             raise ValueError(
                 "client_request_json and client_request_format must be provided together."
             )
-        billing_fields = (
-            self.billing_policy_version,
-            self.billing_terminal_outcome,
-            self.billing_provider_attempts,
-            self.admitted_at,
-        )
-        if any(value is None for value in billing_fields) and any(
-            value is not None for value in billing_fields
-        ):
+        outcome = self.billing_terminal_outcome
+        attempts = self.billing_provider_attempts
+        if (outcome is None) != (attempts is None):
             raise ValueError(
-                "billing policy, terminal outcome, provider attempts, and admission time must be provided together."
+                "billing_terminal_outcome and billing_provider_attempts must be provided together."
             )
-        if self.billing_policy_version is not None:
+        if outcome is not None and attempts is not None:
             if self.completed_at is None:
-                raise ValueError("Stamped routing reports require completed_at.")
-            if self.completed_at < self.admitted_at:
-                raise ValueError("completed_at cannot precede admitted_at.")
-            validate_routing_billing_provider_attempt_sequence(
-                self.billing_provider_attempts,
-                self.billing_terminal_outcome,
-            )
+                raise ValueError("Billed routing reports require completed_at.")
+            validate_routing_billing_provider_attempt_sequence(attempts, outcome)
         ordinals = [event.ordinal for event in self.tool_skill_events]
         if len(ordinals) != len(set(ordinals)):
             raise ValueError("tool_skill_events ordinals must be unique per request.")
@@ -1150,17 +1141,15 @@ class RecordRoutingUsagePayload(BaseModel):
     cached_input_cost_usd: Decimal | None = None
     output_cost_usd: Decimal | None = None
     total_cost_usd: Decimal = Field(ge=0)
+    # Still sent by routing revisions that stamp admission; ignored here and
+    # removed together with the admission path.
     billing_policy_version: BillingPolicyVersion | None = None
     admitted_at: AwareDatetime | None = None
     started_at: AwareDatetime
     ended_at: AwareDatetime
 
     @model_validator(mode="after")
-    def validate_billing_admission(self) -> RecordRoutingUsagePayload:
-        if (self.billing_policy_version is None) != (self.admitted_at is None):
-            raise ValueError(
-                "billing_policy_version and admitted_at must be provided together."
-            )
+    def validate_timing(self) -> RecordRoutingUsagePayload:
         if self.ended_at < self.started_at:
             raise ValueError("ended_at cannot precede started_at.")
         return self

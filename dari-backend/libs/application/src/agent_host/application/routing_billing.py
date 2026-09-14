@@ -153,26 +153,22 @@ def calculate_routing_charge(
     )
 
 
-def legacy_router_fee_event(report: RoutingRequestIngestPayload) -> CostEvent | None:
-    """Dari's savings fee for one legacy request, as a credit-consuming cost event.
+def router_fee_event(report: RoutingRequestIngestPayload) -> CostEvent | None:
+    """Dari's savings fee for one request, as a credit-consuming cost event.
 
     The routing report already carries the attempt facts and the benchmark
-    replay cost, so the shared calculator prices the fee here. Only legacy
-    admissions are charged this way, and a request with nothing to charge
-    writes no row.
+    replay cost, so the shared calculator prices the fee here. A request with
+    nothing to charge writes no row.
     """
     if (
-        report.billing_policy_version != "legacy"
-        or report.billing_terminal_outcome is None
+        report.billing_terminal_outcome is None
         or report.billing_provider_attempts is None
-        or report.admitted_at is None
     ):
         return None
     try:
         payload = RoutingBillingFinalizationPayload(
             request_id=report.request_id,
             organization_id=report.organization_id,
-            billing_policy_version="legacy",
             event_schema_version=1,
             provider_attempts=report.billing_provider_attempts,
             benchmark_replay_cost_usd=(
@@ -182,14 +178,13 @@ def legacy_router_fee_event(report: RoutingRequestIngestPayload) -> CostEvent | 
             ),
             benchmark_pricing_known=report.benchmark_replay_cost_usd is not None,
             terminal_outcome=report.billing_terminal_outcome,
-            admitted_at=report.admitted_at,
             finalized_at=report.completed_at or report.received_at,
         )
         charge = calculate_routing_charge(payload)
     except ValueError as exc:
         capture_exception(
             exc,
-            operation="billing.legacy_router_fee_skipped",
+            operation="billing.router_fee_skipped",
             context={
                 "request_id": report.request_id,
                 "organization_id": report.organization_id,
