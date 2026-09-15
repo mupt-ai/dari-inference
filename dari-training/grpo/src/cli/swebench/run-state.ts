@@ -2,6 +2,8 @@ import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
+import type { AnonymousEvalScoreFormat } from "@mupt-ai/dari-router/policy-engine";
+
 import { isHarborRow } from "../../adapters/harbor/harbor_rows.js";
 import {
   interleaveTaskRows,
@@ -72,6 +74,7 @@ interface GrpoRunManifest {
   agentStepPenaltyWeight: number;
   leaseTurns: number[];
   decisionTurnLag: number;
+  evalScoreFormat: AnonymousEvalScoreFormat;
   agentStepPenaltyBasis: "extra_model_calls";
   thinkingTokenPenaltyWeight: number;
   preferenceBonusWeight: number;
@@ -274,6 +277,7 @@ function createRunManifest(
     agentStepPenaltyWeight: options.agentStepPenaltyWeight,
     leaseTurns: options.leaseTurns,
     decisionTurnLag: options.decisionTurnLag,
+    evalScoreFormat: options.evalScoreFormat,
     agentStepPenaltyBasis: "extra_model_calls",
     thinkingTokenPenaltyWeight: options.thinkingTokenPenaltyWeight,
     preferenceBonusWeight: options.preferenceBonusWeight,
@@ -453,6 +457,11 @@ function assertRunManifest(
   }
   if (!("decisionTurnLag" in manifest) && expected.decisionTurnLag === 0) {
     delete (stableExpected as Partial<GrpoRunManifest>).decisionTurnLag;
+  }
+  // Runs recorded before the eval score format existed always prompted with
+  // candidate standing; only a raw-score resume against them must mismatch.
+  if (!("evalScoreFormat" in manifest) && expected.evalScoreFormat === "standing") {
+    delete (stableExpected as Partial<GrpoRunManifest>).evalScoreFormat;
   }
   if (JSON.stringify(manifest) !== JSON.stringify(stableExpected)) {
     throw new Error("Existing GRPO run manifest does not match requested options");

@@ -120,6 +120,14 @@ describe("SWE-bench GRPO options", () => {
     );
   });
 
+  it("prompts with raw eval scores unless candidate standing is requested", () => {
+    expect(options()).toMatchObject({ evalScoreFormat: "raw" });
+    expect(options("--eval-score-format", "standing")).toMatchObject({ evalScoreFormat: "standing" });
+    expect(() => options("--eval-score-format", "z")).toThrow(
+      "--eval-score-format must be one of standing, raw",
+    );
+  });
+
   it("accepts an explicit thinking-token penalty for router verbosity", () => {
     expect(options("--thinking-token-penalty-weight", "0.02")).toMatchObject({
       thinkingTokenPenaltyWeight: 0.02,

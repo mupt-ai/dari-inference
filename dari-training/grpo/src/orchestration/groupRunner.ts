@@ -309,6 +309,7 @@ async function createTurnSelectors(
         routerHistoryCharBudget: options.routerHistoryCharBudget,
         leaseTurns: options.leaseTurns,
         decisionTurnLag: options.decisionTurnLag,
+        evalScoreFormat: options.evalScoreFormat,
         existingDecisions,
         ...(restoredLeaseObservation === undefined
           ? {}

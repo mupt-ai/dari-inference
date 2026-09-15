@@ -253,6 +253,7 @@ function createGroupOptions(
     thinkingTokenPenaltyWeight: args.options.thinkingTokenPenaltyWeight,
     preferenceBonusWeight: args.options.preferenceBonusWeight,
     preferredModels: args.options.preferredModels,
+    evalScoreFormat: args.options.evalScoreFormat,
     ...(args.options.routerHistoryCharBudget === undefined
       ? {}
       : { routerHistoryCharBudget: args.options.routerHistoryCharBudget }),

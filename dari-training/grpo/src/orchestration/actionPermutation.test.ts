@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { ANONYMOUS_ACTION_SYSTEM_PROMPT } from "@mupt-ai/dari-router/policy-engine";
+import {
+  ANONYMOUS_ACTION_RAW_SCORE_SYSTEM_PROMPT,
+  ANONYMOUS_ACTION_SYSTEM_PROMPT,
+} from "@mupt-ai/dari-router/policy-engine";
 
 import type { ProductionRoutingState } from "../routing/productionRouting.js";
 import {
@@ -136,6 +139,35 @@ describe("GRPO action permutation", () => {
     expect(prompt.match(/^- Cost: 1 turn \$.+, 10 turns \$.+, 100 turns \$.+$/gm)).toHaveLength(3);
     expect(prompt).toContain("<previous_action>");
     expect(prompt).toContain("<conversation>");
+  });
+
+  it("shows raw leaderboard scores instead of candidate standing when asked", () => {
+    const standing = createGrpoAnonymousRoutingState({ state: productionState(), seed: 42 });
+    const raw = createGrpoAnonymousRoutingState({
+      state: productionState(),
+      seed: 42,
+      evalScoreFormat: "raw",
+    });
+
+    // Same seed, same letters: the format changes only what the policy reads.
+    expect(raw.actionPermutation).toEqual(standing.actionPermutation);
+    expect(raw.policyPrompt.messages[0]).toEqual({
+      role: "system",
+      content: ANONYMOUS_ACTION_RAW_SCORE_SYSTEM_PROMPT,
+    });
+    const prompt = raw.policyPrompt.messages[1].content;
+    expect(prompt).toContain(
+      "<benchmarks>\n- SWE-bench (scale 0–100, higher is better): Coding reliability\n</benchmarks>",
+    );
+    expect(prompt).toContain("- SWE-bench: Score 90");
+    expect(prompt).toContain("- SWE-bench: Score 70");
+    expect(prompt).toContain("- SWE-bench: Score 40");
+    expect(prompt).not.toContain("Rank ");
+    expect(prompt).not.toContain(", Z ");
+    expect(prompt).not.toContain(CHEAP);
+    expect(prompt).not.toContain(STRONG);
+    expect(prompt).not.toContain(MEDIUM);
+    expect(standing.policyPrompt.messages[1].content).not.toContain("Score ");
   });
 
   it("changes the mapping across seeds while retaining the same candidates", () => {

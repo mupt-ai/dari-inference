@@ -7,7 +7,6 @@
 import { createHash } from "node:crypto";
 
 import {
-  ANONYMOUS_ACTION_SYSTEM_PROMPT,
   anonymizeSelectorInput,
   assignStableAnonymousActions,
   buildAnonymousPolicyPrompt,
@@ -15,6 +14,7 @@ import {
   parseAnonymousActionSelection,
   requiredString,
   type AnonymousActionSlot,
+  type AnonymousEvalScoreFormat,
 } from "@mupt-ai/dari-router/policy-engine";
 
 import type { JsonObject } from "../types.js";
@@ -66,6 +66,9 @@ export function createGrpoAnonymousRoutingState(args: {
   state: ProductionRoutingState;
   seed: number;
   leaseTurns?: readonly number[];
+  // How benchmark evidence is rendered for the policy; defaults to the
+  // production standing (rank and z-score). "raw" shows leaderboard values.
+  evalScoreFormat?: AnonymousEvalScoreFormat;
   // The trajectory's full candidate roster. Letters are assigned over it so a
   // candidate keeps one letter for the whole loop even when context-window
   // pruning shrinks the active menu; omitted, the active set is the roster.
@@ -79,7 +82,7 @@ export function createGrpoAnonymousRoutingState(args: {
     createRng(deriveSeed(args.seed, "actions")),
   );
   const selectorInput = anonymizeSelectorInput(args.state.selectorInput, slots);
-  const policyPrompt = buildAnonymousPolicyPrompt(selectorInput, slots);
+  const policyPrompt = buildAnonymousPolicyPrompt(selectorInput, slots, args.evalScoreFormat);
 
   return {
     schemaVersion: 1,
@@ -92,7 +95,7 @@ export function createGrpoAnonymousRoutingState(args: {
     },
     policyPrompt: {
       messages: [
-        { role: "system", content: ANONYMOUS_ACTION_SYSTEM_PROMPT },
+        { role: "system", content: policyPrompt.messages[0].content },
         { role: "user", content: policyPrompt.messages[1].content },
       ],
       actions: [...policyPrompt.actions],

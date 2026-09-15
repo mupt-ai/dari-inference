@@ -3,7 +3,11 @@ import { readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 
 
-import { FIXED_TURN_COST_PROJECTED_TURNS } from "@mupt-ai/dari-router/policy-engine";
+import {
+  FIXED_TURN_COST_PROJECTED_TURNS,
+  parseAnonymousEvalScoreFormat,
+  type AnonymousEvalScoreFormat,
+} from "@mupt-ai/dari-router/policy-engine";
 
 import { DEFAULT_HARBOR_DATASET } from "../../adapters/harbor/defaults.js";
 import type { JsonObject } from "../../types.js";
@@ -70,6 +74,7 @@ export const GRPO_RUN_FLAGS = [
   "agent-step-penalty-weight",
   "lease-turns",
   "decision-turn-lag",
+  "eval-score-format",
   "thinking-token-penalty-weight",
   "preference-bonus-weight",
   "preferred-models",
@@ -109,6 +114,10 @@ export interface RunGrpoOptions {
   agentStepPenaltyWeight: number;
   leaseTurns: number[];
   decisionTurnLag: number;
+  // How the policy prompt shows benchmark evidence: each benchmark's raw
+  // leaderboard value ("raw", the training default) or candidate-relative
+  // rank and z-score ("standing", what production prompts with today).
+  evalScoreFormat: AnonymousEvalScoreFormat;
   thinkingTokenPenaltyWeight: number;
   preferenceBonusWeight: number;
   preferredModels: string[];
@@ -256,6 +265,10 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
   if (leaseTurns.length > 0 && decisionTurnLag >= Math.min(...leaseTurns)) {
     throw new Error("--decision-turn-lag must be shorter than the shortest lease");
   }
+  const evalScoreFormat = parseAnonymousEvalScoreFormat(
+    stringValueFlag(flags, "eval-score-format") ?? "raw",
+    "--eval-score-format",
+  );
   const agentStepPenaltyWeight = numberFlag(flags, "agent-step-penalty-weight") ?? 0;
   if (!Number.isFinite(agentStepPenaltyWeight) || agentStepPenaltyWeight < 0) {
     throw new Error("--agent-step-penalty-weight must be finite and non-negative");
@@ -347,6 +360,7 @@ export function resolveOptions(flags: Flags): RunGrpoOptions {
     agentStepPenaltyWeight,
     leaseTurns,
     decisionTurnLag,
+    evalScoreFormat,
     thinkingTokenPenaltyWeight,
     preferenceBonusWeight,
     preferredModels,

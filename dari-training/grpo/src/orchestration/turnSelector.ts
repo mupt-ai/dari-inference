@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 
-import { compactRoutingHistory } from "@mupt-ai/dari-router/policy-engine";
+import {
+  compactRoutingHistory,
+  type AnonymousEvalScoreFormat,
+} from "@mupt-ai/dari-router/policy-engine";
 
 import type { ModelTurnSelection } from "../agent/trajectoryTypes.js";
 import type { SandboxNodeState } from "../agent/types.js";
@@ -87,6 +90,8 @@ export class GrpoTrajectoryTurnSelector {
       // the switch adds no latency: training needs only the information set to
       // match, so the capture is synchronous here.
       decisionTurnLag?: number | undefined;
+      // Benchmark evidence format in the policy prompt; defaults to standing.
+      evalScoreFormat?: AnonymousEvalScoreFormat | undefined;
       existingDecisions?: GrpoTurnDecision[] | undefined;
       // Lag-captured routing state restored from artifacts on resume, so the
       // post-lease decision keeps training's information set across restarts.
@@ -377,6 +382,9 @@ export class GrpoTrajectoryTurnSelector {
       state: this.compactedSelectorState(observed),
       seed: actionSeed,
       leaseTurns: leaseMenu,
+      ...(this.options.evalScoreFormat === undefined
+        ? {}
+        : { evalScoreFormat: this.options.evalScoreFormat }),
       ...(this.options.allCandidates === undefined
         ? {}
         : { allCandidates: this.options.allCandidates }),

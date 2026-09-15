@@ -171,7 +171,7 @@ PUBLIC_BENCHMARK_DESCRIPTIONS = {
     ),
     "evl_public_aa_enterprise_ops_gym": (
         "Tests multi-step enterprise workflows in which agents use tools to change application state across business domains. "
-        "Measures whether the requested work is actually completed, not merely described. Grading checks the final state of the underlying databases."
+        "Measures whether the requested work is actually completed, not merely described. The score is the percentage of workflows whose final database state passes grading."
     ),
     "evl_public_aa_gdp_pdf": (
         "Tests reasoning over long professional documents against detailed assignment requirements. "
@@ -255,7 +255,7 @@ PUBLIC_BENCHMARK_DESCRIPTIONS = {
     ),
     "evl_public_vals_srebench": (
         "Asks agents to reverse engineer real-world binaries chosen to avoid benchmark contamination. "
-        "Measures analyzing compiled software to recover its behavior. Despite its name, this is a software reverse-engineering benchmark, not site-reliability incident response."
+        "Measures analyzing compiled software to recover its behavior. Despite its name, this is a software reverse-engineering benchmark, not site-reliability incident response. The score is task accuracy in Vals' runs."
     ),
     "evl_public_vals_tax_agent": (
         "Asks agents to investigate research-grade US tax questions using the Tax Agent Bench harness. "

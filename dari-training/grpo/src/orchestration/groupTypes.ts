@@ -1,3 +1,5 @@
+import type { AnonymousEvalScoreFormat } from "@mupt-ai/dari-router/policy-engine";
+
 import type { SandboxRunOptions } from "../agent/types.js";
 import type { TrajectoryRunManager } from "../sandbox/runtime.js";
 import type { JsonObject } from "../types.js";
@@ -31,6 +33,9 @@ export interface RunGrpoTaskGroupOptions {
   // Turns before lease expiry at which the next decision's observation is
   // captured, mirroring a deployment that prefetches the reroute.
   decisionTurnLag?: number;
+  // Benchmark evidence shown to the policy: candidate-relative standing
+  // (default) or raw leaderboard scores.
+  evalScoreFormat?: AnonymousEvalScoreFormat;
 }
 
 export interface GrpoGroupResult extends JsonObject {
