@@ -191,6 +191,78 @@ test("saves and selects Bedrock credentials", async ({ page, request }) => {
   ).toHaveText(/Bedrock Smoke IAM/);
 });
 
+test("saves and selects Microsoft Azure credentials", async ({ page, request }) => {
+  const session = await createSession(request, "azure-credentials");
+  await bootstrapUser(request, session.access_token);
+  await signIn(page, session);
+
+  await page.goto("/credentials");
+  await page.getByRole("button", { name: "Add Credential" }).click();
+
+  const credentialDialog = page.getByRole("dialog", {
+    name: "Add Provider Credential",
+  });
+  await credentialDialog.getByRole("button", { name: "Provider" }).click();
+  await page.getByRole("menuitemradio", { name: "Microsoft Azure" }).click();
+  await credentialDialog.getByLabel("Credential Name").fill("Azure Smoke");
+  await credentialDialog.getByLabel("API Key").fill("azure-test-key");
+  await credentialDialog
+    .getByRole("button", { name: "Save Credential" })
+    .click();
+  await expect(credentialDialog.getByRole("alert")).toHaveText(
+    "Enter the Azure resource endpoint.",
+  );
+  await credentialDialog
+    .getByLabel("Endpoint", { exact: true })
+    .fill("https://dari-smoke.services.ai.azure.com/");
+  await credentialDialog
+    .getByRole("button", { name: "Save Credential" })
+    .click();
+  await expect(
+    page.getByRole("cell", { name: "Azure Smoke", exact: true }),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Edit Azure Smoke" }).click();
+  const editDialog = page.getByRole("dialog", { name: "Edit Credential" });
+  await expect(editDialog.getByLabel("Endpoint", { exact: true })).toHaveValue(
+    "https://dari-smoke.services.ai.azure.com",
+  );
+  await editDialog
+    .getByLabel("Endpoint", { exact: true })
+    .fill("https://dari-smoke-eu.openai.azure.com");
+  await editDialog.getByRole("button", { name: "Save Changes" }).click();
+  await expect(editDialog).toHaveCount(0);
+  await page.getByRole("button", { name: "Edit Azure Smoke" }).click();
+  await expect(editDialog.getByLabel("Endpoint", { exact: true })).toHaveValue(
+    "https://dari-smoke-eu.openai.azure.com",
+  );
+  await editDialog.getByRole("button", { name: "Close Credential Dialog" }).click();
+
+  await page.goto("/routers/new");
+  await page.getByRole("button", { name: "Add Models" }).first().click();
+  await page
+    .getByRole("searchbox", { name: "Search Models" })
+    .fill("Claude Sonnet 5");
+  await page
+    .getByRole("checkbox", { name: "Select Claude Sonnet 5" })
+    .check();
+  await page.getByRole("button", { name: "Add Selected Models" }).click();
+
+  const credentialSource = page.getByRole("group", {
+    name: "Claude Sonnet 5 Credential Source",
+  });
+  await credentialSource.getByRole("button", { name: "Saved" }).click();
+  await page
+    .getByRole("button", { name: "Claude Sonnet 5 Saved Credential" })
+    .click();
+  await page
+    .getByRole("menuitemradio", { name: "Azure Smoke · Microsoft Azure" })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Claude Sonnet 5 Saved Credential" }),
+  ).toHaveText(/Azure Smoke/);
+});
+
 test("filters conversations and opens conversation detail", async ({
   page,
   request,

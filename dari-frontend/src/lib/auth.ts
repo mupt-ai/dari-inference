@@ -141,7 +141,13 @@ export type OrganizationCredential = {
   name: string;
   label: string | null;
   provider: string | null;
-  auth_scheme: "api_key" | "aws_sigv4" | "aws_assume_role" | "oauth" | null;
+  auth_scheme:
+    | "api_key"
+    | "aws_sigv4"
+    | "aws_assume_role"
+    | "azure_api_key"
+    | "oauth"
+    | null;
   safe_metadata: Record<string, string>;
   payload_version: number;
   credential_kind: "secret" | "oauth";
@@ -184,10 +190,19 @@ export type AwsAssumeRoleTrust = {
   external_id: string;
 };
 
+// The resource origin (https://<resource>.services.ai.azure.com); Dari
+// appends the OpenAI or Anthropic path per model.
+export type AzureApiKeyProviderAuth = {
+  type: "azure_api_key";
+  api_key: string;
+  endpoint: string;
+};
+
 export type ProviderCredentialAuth =
   | { type: "api_key"; api_key: string }
   | AwsSigV4ProviderAuth
-  | AwsAssumeRoleProviderAuth;
+  | AwsAssumeRoleProviderAuth
+  | AzureApiKeyProviderAuth;
 
 export type CreateProviderCredentialInput = {
   label: string;
@@ -199,6 +214,7 @@ export type UpdateProviderCredentialInput = {
   label: string;
   auth?: ProviderCredentialAuth;
   region?: string;
+  endpoint?: string;
 };
 
 type OrganizationApiKeyKind = "manual" | "managed_cli";

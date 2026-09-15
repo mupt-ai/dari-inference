@@ -37,10 +37,16 @@ from agent_host.domain import OrganizationRole, generate_prefixed_id
 
 from .errors import OrganizationCredentialNotFoundError
 from .organizations import _require_admin_membership, _require_membership
-from .routing_credentials import AWS_AUTH_SCHEMES, normalize_aws_assume_role_auth
+from .routing_credentials import (
+    AWS_AUTH_SCHEMES,
+    AZURE_API_KEY_SCHEME,
+    normalize_aws_assume_role_auth,
+    normalize_azure_api_key_auth,
+)
 from .routing_model_catalog import normalize_provider_name
+from .routing_model_catalog.providers import endpoint_from_credential
 
-_PROVIDER_AUTH_SCHEMES = frozenset({"api_key", *AWS_AUTH_SCHEMES})
+_PROVIDER_AUTH_SCHEMES = frozenset({"api_key", AZURE_API_KEY_SCHEME, *AWS_AUTH_SCHEMES})
 
 
 def _value_fingerprint(value: str) -> str:
@@ -327,14 +333,13 @@ class OrganizationCredentialService:
             if request.region is not None:
                 if auth_scheme not in AWS_AUTH_SCHEMES:
                     raise ValueError("Only AWS credentials have a region.")
-                try:
-                    material = json.loads(value)
-                except json.JSONDecodeError as exc:
-                    raise ValueError("Stored AWS credential is invalid.") from exc
-                if not isinstance(material, dict):
-                    raise ValueError("Stored AWS credential is invalid.")
-                material["region"] = request.region
-                value = json.dumps(material, sort_keys=True, separators=(",", ":"))
+                value = _with_metadata_field(value, "region", request.region)
+            if request.endpoint is not None:
+                if auth_scheme != AZURE_API_KEY_SCHEME:
+                    raise ValueError(
+                        "Only Microsoft Azure credentials have an endpoint."
+                    )
+                value = _with_metadata_field(value, "endpoint", request.endpoint)
         label, _provider, safe_metadata = _normalize_provider_credential_request(
             label=request.label,
             provider=record.provider or "",
@@ -620,6 +625,17 @@ def normalize_environment_variable_name(value: str) -> str:
     )
 
 
+def _with_metadata_field(value: str, field: str, replacement: str) -> str:
+    try:
+        material = json.loads(value)
+    except json.JSONDecodeError as exc:
+        raise ValueError("Stored provider credential is invalid.") from exc
+    if not isinstance(material, dict):
+        raise ValueError("Stored provider credential is invalid.")
+    material[field] = replacement
+    return json.dumps(material, sort_keys=True, separators=(",", ":"))
+
+
 def _normalize_provider_credential_request(
     *,
     label: str,
@@ -635,10 +651,18 @@ def _normalize_provider_credential_request(
     normalized_provider = normalize_provider_name(provider)
     if auth_scheme not in _PROVIDER_AUTH_SCHEMES:
         raise ValueError(
-            "Provider credentials must use API key, AWS SigV4, or AWS AssumeRole authentication."
+            "Provider credentials must use API key, AWS SigV4, AWS AssumeRole, "
+            "or Microsoft Azure authentication."
         )
     if auth_scheme in AWS_AUTH_SCHEMES and normalized_provider != "amazon-bedrock":
         raise ValueError("AWS credentials are only supported for Amazon Bedrock.")
+    if (auth_scheme == AZURE_API_KEY_SCHEME) != endpoint_from_credential(
+        normalized_provider
+    ):
+        raise ValueError(
+            "Microsoft Azure credentials carry the resource endpoint and are only "
+            "supported for the Microsoft Azure provider."
+        )
     if not value.strip():
         raise ValueError("Credential value must be non-empty.")
     if auth_scheme == "api_key":
@@ -647,7 +671,10 @@ def _normalize_provider_credential_request(
     try:
         material = json.loads(value)
     except json.JSONDecodeError as exc:
-        raise ValueError("AWS credential payload is invalid.") from exc
+        raise ValueError("Provider credential payload is invalid.") from exc
+    if auth_scheme == AZURE_API_KEY_SCHEME:
+        azure = normalize_azure_api_key_auth(material)
+        return normalized_label, normalized_provider, {"endpoint": azure.endpoint}
     if auth_scheme == "aws_assume_role":
         auth = normalize_aws_assume_role_auth(material)
         return (

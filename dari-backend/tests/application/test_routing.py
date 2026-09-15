@@ -4266,3 +4266,108 @@ async def test_model_router_service_rejects_cross_organization_aws_binding() -> 
                 )
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_azure_credential_resolves_per_model_base_urls() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_azure",
+                    email="router-azure@example.test",
+                    display_name="Router Azure",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            credential = await _add_credential(
+                session,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+                credential_id="cred_azure",
+                name="PROVIDER_AZURE_8A9D83315FA9",
+                value=json.dumps(
+                    {
+                        "type": "azure_api_key",
+                        "api_key": "azure-key",
+                        "endpoint": "https://dari.services.ai.azure.com",
+                    }
+                ),
+                provider="azure",
+                auth_scheme="azure_api_key",
+            )
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Azure Router",
+                enabled_models=["openai/gpt-5.6-sol", "anthropic/claude-sonnet-5"],
+                model_providers={
+                    "openai/gpt-5.6-sol": "azure",
+                    "anthropic/claude-sonnet-5": "azure",
+                },
+                provider_keys={},
+                provider_credential_ids={"azure": credential.id},
+                provider_key_sources={"azure": "user"},
+            )
+            assert router.providers == ("azure",)
+            assert router.provider_credential_ids == {"azure": credential.id}
+            assert router.provider_auth == {}
+
+            resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=router.id,
+                organization_id=organization_id,
+            )
+            assert resolved.provider_keys == {"azure": "azure-key"}
+            assert resolved.provider_auth == {}
+            assert resolved.provider_key_sources == {"azure": "user"}
+            sol = resolved.model_configs["openai/gpt-5.6-sol"]
+            assert sol.provider == "azure"
+            assert sol.api == "azure-openai-responses"
+            assert sol.native_model_id == "gpt-5.6-sol"
+            assert sol.base_url == "https://dari.services.ai.azure.com/openai/v1"
+            sonnet = resolved.model_configs["anthropic/claude-sonnet-5"]
+            assert sonnet.provider == "azure"
+            assert sonnet.api == "anthropic-messages"
+            assert sonnet.native_model_id == "claude-sonnet-5"
+            assert sonnet.base_url == "https://dari.services.ai.azure.com/anthropic"
+
+            # An inline key has no endpoint to build the base URL from.
+            with pytest.raises(ValueError, match="requires a saved credential"):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Inline Azure Router",
+                    enabled_models=["openai/gpt-5.6-sol"],
+                    model_providers={"openai/gpt-5.6-sol": "azure"},
+                    provider_keys={"azure": "inline-azure-key"},
+                )
+            # Neither can a plain API-key credential stand in for an Azure one.
+            plain = await _add_credential(
+                session,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+                credential_id="cred_azure_plain",
+                name="PROVIDER_AZURE_PLAIN",
+                value="azure-key",
+                provider="azure",
+                auth_scheme="api_key",
+            )
+            with pytest.raises(ValueError, match="not compatible with Microsoft Azure"):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Plain Azure Router",
+                    enabled_models=["openai/gpt-5.6-sol"],
+                    model_providers={"openai/gpt-5.6-sol": "azure"},
+                    provider_keys={},
+                    provider_credential_ids={"azure": plain.id},
+                )
+    finally:
+        await engine.dispose()

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from .credentials import (
     CredentialAuthScheme,
@@ -34,6 +34,15 @@ class UpsertOrganizationCredentialPayload(BaseModel):
 
 AWS_REGION_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)+-[0-9]+$"
 AWS_ROLE_ARN_PATTERN = r"^arn:aws(?:-[a-z]+)?:iam::[0-9]{12}:role/[\w+=,.@/-]+$"
+# The resource origin only (https://<resource>.services.ai.azure.com); Dari
+# appends the OpenAI or Anthropic path per model.
+AZURE_ENDPOINT_PATTERN = (
+    r"^https://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]{1,5})?$"
+)
+
+
+def normalize_azure_endpoint(value: object) -> object:
+    return value.strip().rstrip("/") if isinstance(value, str) else value
 
 
 class ApiKeyProviderCredentialBody(BaseModel):
@@ -67,10 +76,26 @@ class AwsAssumeRoleProviderCredentialBody(BaseModel):
     region: str = Field(pattern=AWS_REGION_PATTERN)
 
 
+class AzureApiKeyProviderCredentialBody(BaseModel):
+    """Microsoft Azure resource key and endpoint accepted only on typed credential writes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["azure_api_key"]
+    api_key: str = Field(min_length=1)
+    endpoint: str = Field(max_length=1000, pattern=AZURE_ENDPOINT_PATTERN)
+
+    @field_validator("endpoint", mode="before")
+    @classmethod
+    def strip_endpoint(cls, value: object) -> object:
+        return normalize_azure_endpoint(value)
+
+
 ProviderCredentialBody = Annotated[
     ApiKeyProviderCredentialBody
     | AwsSigV4ProviderCredentialBody
-    | AwsAssumeRoleProviderCredentialBody,
+    | AwsAssumeRoleProviderCredentialBody
+    | AzureApiKeyProviderCredentialBody,
     Field(discriminator="type"),
 ]
 
@@ -93,11 +118,23 @@ class UpdateProviderCredentialPayload(BaseModel):
     label: str = Field(min_length=1, max_length=120)
     auth: ProviderCredentialBody | None = None
     region: str | None = Field(default=None, pattern=AWS_REGION_PATTERN)
+    endpoint: str | None = Field(
+        default=None, max_length=1000, pattern=AZURE_ENDPOINT_PATTERN
+    )
+
+    @field_validator("endpoint", mode="before")
+    @classmethod
+    def strip_endpoint(cls, value: object) -> object:
+        return normalize_azure_endpoint(value)
 
     @model_validator(mode="after")
-    def reject_ambiguous_region(self) -> UpdateProviderCredentialPayload:
-        if self.auth is not None and self.region is not None:
-            raise ValueError("region cannot be combined with auth")
+    def reject_ambiguous_metadata_updates(self) -> UpdateProviderCredentialPayload:
+        if self.auth is not None and (
+            self.region is not None or self.endpoint is not None
+        ):
+            raise ValueError("region and endpoint cannot be combined with auth")
+        if self.region is not None and self.endpoint is not None:
+            raise ValueError("region cannot be combined with endpoint")
         return self
 
 

@@ -23,7 +23,7 @@ model_providers:
   xai/grok-4.6: openrouter
 ```
 
-The resolved provider determines which [Provider Credential](/router/configure-provider-keys) Dari uses. OpenRouter and Amazon Bedrock are BYOK-only.
+The resolved provider determines which [Provider Credential](/router/configure-provider-keys) Dari uses. OpenRouter, Amazon Bedrock, and Microsoft Azure are BYOK-only.
 
 Supported OpenAI and Claude models can also be served through Amazon Bedrock:
 
@@ -37,6 +37,19 @@ model_providers:
 ```
 
 Bedrock mappings use `global.` cross-region inference profiles by default. With [AWS Role or AWS IAM authentication](/router/configure-provider-keys#amazon-bedrock), the configured AWS Region selects the Bedrock endpoint and SigV4 signing region. A region embedded in an inference-profile ARN takes precedence. Custom models can bind a regional profile or ARN when you need a specific inference profile.
+
+The same models can be served from your own Microsoft Foundry or Azure OpenAI resource:
+
+```yaml
+enabled_models:
+  - openai/gpt-5.6-sol
+  - anthropic/claude-sonnet-5
+model_providers:
+  openai/gpt-5.6-sol: azure
+  anthropic/claude-sonnet-5: azure
+```
+
+Azure mappings send the model name as the deployment name and take the resource endpoint from the selected [Microsoft Azure credential](/router/configure-provider-keys#microsoft-azure), so keep Foundry's default deployment names.
 
 ## Reasoning Levels
 

@@ -22,6 +22,7 @@ class CostEventProvider(StrEnum):
     XAI = "xai"
     DARI = "dari"
     AMAZON_BEDROCK = "amazon-bedrock"
+    AZURE = "azure"
 
 
 class CostEventKind(StrEnum):

@@ -12,6 +12,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   xai: "xAI",
   dari: "Dari",
   "amazon-bedrock": "Amazon Bedrock",
+  azure: "Microsoft Azure",
 };
 
 /** Display label for a provider slug; custom slugs title-case per segment. */
@@ -37,6 +38,8 @@ const PROVIDER_BASE_URLS: Record<string, string> = {
   // model config overrides base_url or the native id is an inference profile
   // ARN, so this default only pins us-east-1 when nothing else is configured.
   "amazon-bedrock": "https://bedrock-runtime.us-east-1.amazonaws.com",
+  // Microsoft Azure has no default: the control plane derives each model's
+  // base URL from the saved credential's resource endpoint at resolve time.
 };
 
 /** Endpoint fallback when neither the resolved config nor the registry has one. */

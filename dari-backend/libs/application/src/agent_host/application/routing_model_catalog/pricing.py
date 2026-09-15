@@ -38,7 +38,7 @@ def _family_provider(model_id: str, provider: str) -> str:
     must stay in sync with that function and its parity tests.
     """
     normalized = provider.strip().lower()
-    if normalized in ("openai-codex", "amazon-bedrock"):
+    if normalized in ("openai-codex", "amazon-bedrock", "azure"):
         owner = model_id.partition("/")[0].strip().lower()
         if owner in ("openai", "anthropic"):
             return owner

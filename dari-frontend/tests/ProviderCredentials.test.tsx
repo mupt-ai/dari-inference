@@ -74,6 +74,16 @@ const roleCredential: OrganizationCredential = {
   },
 };
 
+const azureCredential: OrganizationCredential = {
+  ...customCredential,
+  id: "cred_azure",
+  name: "PROVIDER_AZURE_789",
+  label: "Azure Production",
+  provider: "azure",
+  auth_scheme: "azure_api_key",
+  safe_metadata: { endpoint: "https://dari.services.ai.azure.com" },
+};
+
 const groups: RouterModelGroup[] = [
   {
     provider: "baseten",
@@ -89,6 +99,7 @@ test("merges built-in, catalog, and saved custom providers", () => {
     value: "amazon-bedrock",
     label: "Amazon Bedrock",
   });
+  expect(options).toContainEqual({ value: "azure", label: "Microsoft Azure" });
   expect(options).toContainEqual({ value: "baseten", label: "Baseten" });
   expect(options).toContainEqual({ value: "acme", label: "Acme" });
 });
@@ -97,7 +108,7 @@ test("renders a provider credential ledger with one add action", () => {
   const markup = renderToStaticMarkup(
     <ProviderCredentials
       organizationId="org_123"
-      credentials={[customCredential, roleCredential]}
+      credentials={[customCredential, roleCredential, azureCredential]}
       modelGroups={groups}
       awsAssumeRole={null}
       disabled={false}
@@ -112,6 +123,10 @@ test("renders a provider credential ledger with one add action", () => {
   expect(markup).toContain("Bedrock Role");
   expect(markup).toContain("AWS Role");
   expect(markup).toContain("arn:aws:iam::123456789012:role/dari-bedrock");
+  expect(markup).toContain("Azure Production");
+  expect(markup).toContain("Microsoft Azure");
+  // The endpoint is edit-only; the ledger keeps the Method column short.
+  expect(markup).not.toContain("https://dari.services.ai.azure.com");
   expect(markup).toContain("Last Used");
   expect(markup).toContain("Never");
   expect(markup).toContain("Add Credential");

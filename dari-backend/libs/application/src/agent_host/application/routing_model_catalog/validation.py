@@ -51,12 +51,14 @@ def normalize_catalog_entries(
         if api is not None and api not in {
             "openai-completions",
             "openai-responses",
+            "azure-openai-responses",
             "anthropic-messages",
             "bedrock-converse-stream",
         }:
             raise ValueError(
                 f"models[{index}].api must be 'openai-completions', 'openai-responses', "
-                "'anthropic-messages', or 'bedrock-converse-stream'."
+                "'azure-openai-responses', 'anthropic-messages', or "
+                "'bedrock-converse-stream'."
             )
         if organization_id is not None and api is None:
             api = "openai-completions"

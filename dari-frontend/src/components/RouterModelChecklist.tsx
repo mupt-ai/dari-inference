@@ -432,6 +432,7 @@ function ModelCredentialSourceRows({
       credential.provider !== null &&
       providers.has(credential.provider) &&
       (credential.provider === "amazon-bedrock" ||
+        credential.provider === "azure" ||
         credential.auth_scheme === "api_key"),
   );
   const catalogCredentials = row.offerings.flatMap((offering) => {

@@ -613,3 +613,128 @@ async def test_credential_service_reports_unknown_deletes() -> None:
 
     await session.close()
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_provider_credentials_store_azure_endpoints_as_safe_metadata() -> None:
+    session, engine = await build_session()
+    await seed_org(session)
+    cipher = InsecureTestCredentialCipher()
+    service = OrganizationCredentialService(cipher=cipher)
+
+    azure_value = json.dumps(
+        {
+            "type": "azure_api_key",
+            "api_key": "azure-key",
+            "endpoint": "https://dari.services.ai.azure.com",
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    created = await service.create_provider_credential(
+        session,
+        "org_123",
+        CreateProviderCredentialRequest(
+            label="Azure Production",
+            provider="azure",
+            auth_scheme="azure_api_key",
+            value=azure_value,
+        ),
+        user_id="usr_owner",
+    )
+    assert created.provider == "azure"
+    assert created.auth_scheme == "azure_api_key"
+    assert created.name.startswith("PROVIDER_AZURE_")
+    assert created.safe_metadata == {"endpoint": "https://dari.services.ai.azure.com"}
+
+    moved = await service.update_provider_credential(
+        session,
+        "org_123",
+        created.id,
+        UpdateProviderCredentialRequest(
+            label="Azure Production",
+            endpoint="https://dari-eu.openai.azure.com",
+        ),
+        user_id="usr_owner",
+    )
+    assert moved.id == created.id
+    assert moved.safe_metadata == {"endpoint": "https://dari-eu.openai.azure.com"}
+    record = await session.get(OrganizationCredential, created.id)
+    assert record is not None
+    assert json.loads(
+        await cipher.decrypt(record.ciphertext, key_name=record.kms_key_name)
+    ) == {
+        "type": "azure_api_key",
+        "api_key": "azure-key",
+        "endpoint": "https://dari-eu.openai.azure.com",
+    }
+
+    with pytest.raises(ValueError, match="only supported for the Microsoft Azure"):
+        await service.create_provider_credential(
+            session,
+            "org_123",
+            CreateProviderCredentialRequest(
+                label="OpenAI Azure Key",
+                provider="openai",
+                auth_scheme="azure_api_key",
+                value=azure_value,
+            ),
+            user_id="usr_owner",
+        )
+    with pytest.raises(ValueError, match="only supported for the Microsoft Azure"):
+        await service.create_provider_credential(
+            session,
+            "org_123",
+            CreateProviderCredentialRequest(
+                label="Azure Without Endpoint",
+                provider="azure",
+                auth_scheme="api_key",
+                value="azure-key",
+            ),
+            user_id="usr_owner",
+        )
+    with pytest.raises(ValueError, match="resource origin"):
+        await service.create_provider_credential(
+            session,
+            "org_123",
+            CreateProviderCredentialRequest(
+                label="Azure With Path",
+                provider="azure",
+                auth_scheme="azure_api_key",
+                value=json.dumps(
+                    {
+                        "type": "azure_api_key",
+                        "api_key": "azure-key",
+                        "endpoint": "https://dari.services.ai.azure.com/openai/v1",
+                    }
+                ),
+            ),
+            user_id="usr_owner",
+        )
+    openrouter = await service.create_provider_credential(
+        session,
+        "org_123",
+        CreateProviderCredentialRequest(
+            label="OpenRouter",
+            provider="openrouter",
+            auth_scheme="api_key",
+            value="or-key",
+        ),
+        user_id="usr_owner",
+    )
+    with pytest.raises(
+        ValueError, match="Only Microsoft Azure credentials have an endpoint"
+    ):
+        await service.update_provider_credential(
+            session,
+            "org_123",
+            openrouter.id,
+            UpdateProviderCredentialRequest(
+                label="OpenRouter",
+                endpoint="https://dari.services.ai.azure.com",
+            ),
+            user_id="usr_owner",
+        )
+
+    await session.close()
+    await engine.dispose()

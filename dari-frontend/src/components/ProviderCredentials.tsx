@@ -29,7 +29,11 @@ import {
 
 export type ProviderOption = { value: string; label: string };
 
-type ProviderAuthScheme = "api_key" | "aws_sigv4" | "aws_assume_role";
+type ProviderAuthScheme =
+  | "api_key"
+  | "aws_sigv4"
+  | "aws_assume_role"
+  | "azure_api_key";
 
 const CUSTOM_PROVIDER_VALUE = "__custom__";
 
@@ -37,10 +41,22 @@ const AUTH_SCHEME_LABELS: Record<ProviderAuthScheme, string> = {
   api_key: "API Key",
   aws_sigv4: "AWS IAM",
   aws_assume_role: "AWS Role",
+  azure_api_key: "API Key",
 };
 
 function isProviderAuthScheme(value: string | null): value is ProviderAuthScheme {
-  return value === "api_key" || value === "aws_sigv4" || value === "aws_assume_role";
+  return (
+    value === "api_key" ||
+    value === "aws_sigv4" ||
+    value === "aws_assume_role" ||
+    value === "azure_api_key"
+  );
+}
+
+// Microsoft Azure keys only work together with the resource endpoint, so the
+// provider fixes the scheme; Amazon Bedrock offers a choice; the rest use keys.
+function defaultAuthScheme(provider: string): ProviderAuthScheme {
+  return provider === "azure" ? "azure_api_key" : "api_key";
 }
 
 export function assumeRoleTrustPolicy(trust: AwsAssumeRoleTrust): string {
@@ -64,6 +80,7 @@ export function assumeRoleTrustPolicy(trust: AwsAssumeRoleTrust): string {
 const FALLBACK_PROVIDERS: ProviderOption[] = [
   { value: "openrouter", label: "OpenRouter" },
   { value: "amazon-bedrock", label: "Amazon Bedrock" },
+  { value: "azure", label: "Microsoft Azure" },
   { value: "openai", label: "OpenAI" },
   { value: "anthropic", label: "Anthropic" },
   { value: "xai", label: "xAI" },
@@ -336,9 +353,14 @@ function ProviderCredentialDialog({
   const [label, setLabel] = useState(credentialLabel(credential));
   const storedAuthScheme = credential?.auth_scheme ?? null;
   const [authScheme, setAuthScheme] = useState<ProviderAuthScheme>(
-    isProviderAuthScheme(storedAuthScheme) ? storedAuthScheme : "api_key",
+    isProviderAuthScheme(storedAuthScheme)
+      ? storedAuthScheme
+      : defaultAuthScheme(provider),
   );
   const [apiKey, setApiKey] = useState("");
+  const [endpoint, setEndpoint] = useState(
+    credential?.safe_metadata.endpoint ?? "",
+  );
   const [accessKeyId, setAccessKeyId] = useState("");
   const [secretAccessKey, setSecretAccessKey] = useState("");
   const [sessionToken, setSessionToken] = useState("");
@@ -374,6 +396,7 @@ function ProviderCredentialDialog({
     }
     let auth: ProviderCredentialAuth | undefined;
     let regionUpdate: string | undefined;
+    let endpointUpdate: string | undefined;
     if (authScheme === "api_key") {
       if (!editing && !apiKey.trim()) {
         setFormError("Enter an API key.");
@@ -381,6 +404,25 @@ function ProviderCredentialDialog({
       }
       if (apiKey.trim()) {
         auth = { type: "api_key", api_key: apiKey.trim() };
+      }
+    } else if (authScheme === "azure_api_key") {
+      const normalizedEndpoint = endpoint.trim().replace(/\/+$/, "");
+      if (!normalizedEndpoint) {
+        setFormError("Enter the Azure resource endpoint.");
+        return;
+      }
+      if (!editing && !apiKey.trim()) {
+        setFormError("Enter the Azure API key.");
+        return;
+      }
+      if (apiKey.trim()) {
+        auth = {
+          type: "azure_api_key",
+          api_key: apiKey.trim(),
+          endpoint: normalizedEndpoint,
+        };
+      } else {
+        endpointUpdate = normalizedEndpoint;
       }
     } else if (authScheme === "aws_assume_role") {
       const normalizedRegion = region.trim();
@@ -435,6 +477,7 @@ function ProviderCredentialDialog({
           label: normalizedLabel,
           ...(auth ? { auth } : {}),
           ...(regionUpdate ? { region: regionUpdate } : {}),
+          ...(endpointUpdate ? { endpoint: endpointUpdate } : {}),
         });
       } else {
         if (auth === undefined) {
@@ -494,7 +537,11 @@ function ProviderCredentialDialog({
                     value={selectedProvider}
                     onValueChange={(value) => {
                       setSelectedProvider(value);
-                      if (value !== "amazon-bedrock") setAuthScheme("api_key");
+                      setAuthScheme((current) =>
+                        value === "amazon-bedrock" && current !== "azure_api_key"
+                          ? current
+                          : defaultAuthScheme(value),
+                      );
                     }}
                     options={[
                       ...providerOptions,
@@ -579,6 +626,37 @@ function ProviderCredentialDialog({
                     }
                   />
                 </Field>
+              ) : authScheme === "azure_api_key" ? (
+                <div className="space-y-3">
+                  <Field label="API Key" htmlFor="provider-credential-api-key">
+                    <Input
+                      id="provider-credential-api-key"
+                      type="password"
+                      autoComplete="new-password"
+                      value={apiKey}
+                      onChange={(event) => setApiKey(event.target.value)}
+                      placeholder={
+                        editing ? "Leave blank to keep current" : "Enter API key"
+                      }
+                    />
+                  </Field>
+                  <Field
+                    label="Endpoint"
+                    htmlFor="provider-credential-endpoint"
+                    help="The Foundry or Azure OpenAI resource endpoint without a path."
+                  >
+                    <Input
+                      id="provider-credential-endpoint"
+                      value={endpoint}
+                      onChange={(event) => setEndpoint(event.target.value)}
+                      placeholder="https://my-resource.services.ai.azure.com"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      className="font-mono"
+                    />
+                  </Field>
+                </div>
               ) : authScheme === "aws_assume_role" ? (
                 <div className="space-y-3">
                   <Field label="Role ARN" htmlFor="provider-credential-role-arn">
@@ -720,19 +798,31 @@ function TrustPolicyBlock({ trust }: { trust: AwsAssumeRoleTrust }) {
 function Field({
   label,
   htmlFor,
+  help,
   children,
 }: {
   label: string;
   htmlFor: string;
+  help?: string;
   children: ReactNode;
 }) {
   return (
-    <label htmlFor={htmlFor} className="block space-y-1.5">
-      <span className="text-[11px] uppercase tracking-widest text-muted-foreground">
-        {label}
-      </span>
+    <div className="space-y-1.5">
+      <div className="flex items-center gap-1.5">
+        <label
+          htmlFor={htmlFor}
+          className="text-[11px] uppercase tracking-widest text-muted-foreground"
+        >
+          {label}
+        </label>
+        {help ? (
+          <HelpTooltip label={`About ${label}`} compact>
+            {help}
+          </HelpTooltip>
+        ) : null}
+      </div>
       {children}
-    </label>
+    </div>
   );
 }
 

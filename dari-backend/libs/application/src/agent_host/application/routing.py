@@ -78,6 +78,7 @@ from .routing_model_catalog import (
     router_model_ids,
     upsert_custom_router_model,
 )
+from .routing_model_catalog.providers import endpoint_from_credential
 from .routing_model_catalog.schemas import RouterModelSuggestionsFile
 from .routing_request_blobs import routing_request_blob_format
 import agent_host.application.routing_credentials as routing_credentials
@@ -1777,7 +1778,10 @@ class ModelRouterService:
     ) -> routing_credentials.StoredProviderCredential:
         if record.credential_kind != "secret":
             raise ValueError(f"Credential {record.name} is not a provider secret.")
-        if record.auth_scheme not in routing_credentials.AWS_AUTH_SCHEMES:
+        if (
+            record.auth_scheme not in routing_credentials.AWS_AUTH_SCHEMES
+            and record.auth_scheme != routing_credentials.AZURE_API_KEY_SCHEME
+        ):
             return routing_credentials.StoredProviderCredential(
                 source="user",
                 credential_id=record.id,
@@ -1786,6 +1790,11 @@ class ModelRouterService:
             record.ciphertext,
             key_name=record.kms_key_name,
         )
+        if record.auth_scheme == routing_credentials.AZURE_API_KEY_SCHEME:
+            return routing_credentials.azure_stored_provider_credential(
+                plaintext,
+                credential_id=record.id,
+            )
         if record.auth_scheme == "aws_assume_role":
             return routing_credentials.StoredProviderCredential(
                 source="user",
@@ -2056,6 +2065,11 @@ class ModelRouterService:
                 aws_sigv4=credential_update.aws_sigv4,
             )
         if key_update is not None:
+            if endpoint_from_credential(provider):
+                raise ValueError(
+                    f"{provider_label(provider)} requires a saved credential that "
+                    "carries the resource endpoint."
+                )
             return routing_credentials.StoredProviderCredential(
                 source="user", key=key_update
             )
