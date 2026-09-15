@@ -132,6 +132,11 @@ resource "google_cloud_run_v2_service" "routing" {
         value = "openai/gpt-5.6-luna"
       }
 
+      env {
+        name  = "DARI_IMAGE_DESCRIPTION_MODEL"
+        value = "openai/gpt-5.6-luna"
+      }
+
       dynamic "env" {
         for_each = local.routing_selector_uses_openai_secret ? [var.manage_runtime_secret_versions && local.openai_runtime_uses_api_key ? google_secret_manager_secret_version.openai_api_key[0].version : "latest"] : []
 

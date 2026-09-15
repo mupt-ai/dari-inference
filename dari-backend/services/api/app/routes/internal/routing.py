@@ -123,6 +123,7 @@ async def resolve_model_router(
         eval_score_imputation=resolved.eval_score_imputation,
         image_capability_filtering=resolved.image_capability_filtering,
         lease_context_enabled=resolved.lease_context_enabled,
+        image_descriptions_enabled=resolved.image_descriptions_enabled,
         credit_exhausted=credit_exhausted,
         routing_strategy=resolved.routing_strategy,
         custom_config=(

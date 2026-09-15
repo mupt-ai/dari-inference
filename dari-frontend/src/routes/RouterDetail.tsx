@@ -88,6 +88,8 @@ export default function RouterDetail() {
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
   const [imageCapabilityFiltering, setImageCapabilityFiltering] =
     useState(true);
+  const [imageDescriptionsEnabled, setImageDescriptionsEnabled] =
+    useState(false);
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [custom, setCustom] = useState(customFormStateFromConfig(null));
@@ -139,6 +141,7 @@ export default function RouterDetail() {
         );
         setEvalScoreImputation(item.eval_score_imputation);
         setImageCapabilityFiltering(item.image_capability_filtering);
+        setImageDescriptionsEnabled(item.image_descriptions_enabled);
         setEvalIds(item.evals.map((evalCard) => evalCard.id));
         setStrategy(item.routing_strategy);
         setCustom(customFormStateFromConfig(item.custom_config));
@@ -245,6 +248,7 @@ export default function RouterDetail() {
         router.personal_oauth_fallback_enabled ||
       evalScoreImputation !== router.eval_score_imputation ||
       imageCapabilityFiltering !== router.image_capability_filtering ||
+      imageDescriptionsEnabled !== router.image_descriptions_enabled ||
       !sameOrderedIds(evalIds, router.evals.map((evalCard) => evalCard.id)) ||
       strategy !== router.routing_strategy ||
       (strategy === "custom" &&
@@ -329,6 +333,7 @@ export default function RouterDetail() {
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
         eval_score_imputation: evalScoreImputation,
         image_capability_filtering: imageCapabilityFiltering,
+        image_descriptions_enabled: imageDescriptionsEnabled,
       });
       setRouter(updated);
       setName(updated.name);
@@ -337,6 +342,7 @@ export default function RouterDetail() {
       setModelProviders(updated.model_providers);
       setEvalScoreImputation(updated.eval_score_imputation);
       setImageCapabilityFiltering(updated.image_capability_filtering);
+      setImageDescriptionsEnabled(updated.image_descriptions_enabled);
       setPrimaryRetries(updated.primary_retries);
       setModelFallbackEnabled(updated.model_fallback_enabled);
       setFallbackRequiresDifferentProvider(
@@ -644,6 +650,8 @@ export default function RouterDetail() {
             onSpeculativeRoutingChange={setSpeculativeRouting}
             imageCapabilityFiltering={imageCapabilityFiltering}
             onImageCapabilityFilteringChange={setImageCapabilityFiltering}
+            imageDescriptionsEnabled={imageDescriptionsEnabled}
+            onImageDescriptionsEnabledChange={setImageDescriptionsEnabled}
             models={models}
             modelGroups={modelGroups}
             modelThinkingLevels={modelThinkingLevels}

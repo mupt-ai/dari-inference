@@ -13,9 +13,11 @@ const OPAQUE_REASONING_OMITTED = "<opaque reasoning omitted>";
 
 // The selector needs readable task history, not provider replay state. This
 // projection intentionally keeps text and tool exchanges while omitting
-// opaque continuation payloads, source item ids, phases, and image bytes.
+// opaque continuation payloads, source item ids, phases, and image bytes. When
+// a description is available for an image, that sentence stands in for it.
 export function selectorMessagesForInteraction(
   interaction: InteractionRequest,
+  imageDescriptions: ReadonlyMap<string, string> = new Map(),
 ): ChatMessage[] {
   const messages: ChatMessage[] = [];
   // Hosted calls are complete provider output groups. Harness calls can be
@@ -50,7 +52,7 @@ export function selectorMessagesForInteraction(
       messages.push({
         role: "tool",
         tool_call_id: item.callId,
-        ...selectorContentField(item.output, item.outputShape),
+        ...selectorContentField(item.output, item.outputShape, imageDescriptions),
       });
       continue;
     }
@@ -73,7 +75,11 @@ export function selectorMessagesForInteraction(
       continue;
     }
 
-    const content = selectorContentField(item.content, item.contentShape);
+    const content = selectorContentField(
+      item.content,
+      item.contentShape,
+      imageDescriptions,
+    );
     const previous = messages.at(-1);
     if (
       item.role === "assistant"
@@ -123,6 +129,7 @@ function appendToolCall(
 function selectorContentField(
   content: InteractionContent[] | string | null,
   shape: InteractionMessage["contentShape"],
+  imageDescriptions: ReadonlyMap<string, string>,
 ): Pick<ChatMessage, "content"> {
   if (shape === "absent") return {};
   if (shape === "null") return { content: null };
@@ -148,6 +155,10 @@ function selectorContentField(
       if (part.type === "text") return { type: "text", text: part.text };
       if (part.type === "tool_reference") {
         return { type: "text", text: `Referenced tool: ${part.toolName}` };
+      }
+      const description = imageDescriptions.get(part.url);
+      if (description !== undefined) {
+        return { type: "text", text: `<image: ${description}>` };
       }
       return {
         type: "image_url",

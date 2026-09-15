@@ -54,6 +54,8 @@ test("advanced settings collapse runtime options and exclude personal subscripti
       onSpeculativeRoutingChange={() => {}}
       imageCapabilityFiltering={true}
       onImageCapabilityFilteringChange={() => {}}
+      imageDescriptionsEnabled={false}
+      onImageDescriptionsEnabledChange={() => {}}
       models={["anthropic/claude-opus-5"]}
       modelGroups={null}
       modelThinkingLevels={{}}
@@ -68,6 +70,7 @@ test("advanced settings collapse runtime options and exclude personal subscripti
   expect(markup).toContain("Primary Retries");
   expect(markup).toContain("Speculative Routing");
   expect(markup).toContain("Image Capability Filtering");
+  expect(markup).toContain("Image Descriptions");
   expect(markup).not.toContain("Use Personal Subscriptions");
 });
 

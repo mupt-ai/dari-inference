@@ -449,3 +449,51 @@ test("projects Anthropic thinking and mixed content without its signature", () =
   ]);
   expect(JSON.stringify(messages)).not.toContain("SECRET_ANTHROPIC_SIGNATURE");
 });
+
+test("substitutes image descriptions for described images and keeps the placeholder otherwise", () => {
+  const messages = selectorMessagesForInteraction(
+    interaction({
+      items: [
+        {
+          type: "message",
+          role: "user",
+          content: [
+            { type: "text", text: "What does this show?" },
+            { type: "image", url: "data:image/png;base64,DESCRIBED", detail: "high" },
+            { type: "image", url: "data:image/png;base64,UNDESCRIBED" },
+          ],
+          contentShape: "parts",
+        },
+        {
+          type: "tool_result",
+          callId: "call_1",
+          kind: "function",
+          name: "screenshot",
+          output: [{ type: "image", url: "data:image/png;base64,DESCRIBED" }],
+          outputShape: "parts",
+        },
+      ],
+    }),
+    new Map([
+      ["data:image/png;base64,DESCRIBED", "A table of quarterly revenue figures."],
+    ]),
+  );
+
+  expect(messages).toEqual([
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "What does this show?" },
+        { type: "text", text: "<image: A table of quarterly revenue figures.>" },
+        { type: "image_url", image_url: { url: "<image omitted>" } },
+      ],
+    },
+    {
+      role: "tool",
+      tool_call_id: "call_1",
+      content: [
+        { type: "text", text: "<image: A table of quarterly revenue figures.>" },
+      ],
+    },
+  ]);
+});

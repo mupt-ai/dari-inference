@@ -96,6 +96,10 @@ export type ResolvedRouter = {
   // inputs carry no task or lease_history keys and no lease history is
   // reconstructed, matching the pre-lease-context wire shape exactly.
   lease_context_enabled?: boolean;
+  // Absent means OFF: image parts reach the selector as a bare placeholder.
+  // When true, each image is described in one sentence by a vision model
+  // and the selector sees that sentence instead.
+  image_descriptions_enabled?: boolean;
   public_eval_catalog?: PublicEvalCatalogCard[] | null;
   prefix_hits?: RouterPrefixHit[];
   routing_strategy?: RoutingStrategy;

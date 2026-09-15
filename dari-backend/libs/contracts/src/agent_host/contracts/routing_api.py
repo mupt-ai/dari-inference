@@ -264,6 +264,7 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     eval_score_imputation: bool = True
     image_capability_filtering: bool = True
     lease_context_enabled: bool = True
+    image_descriptions_enabled: bool = False
 
 
 class UpdateRouterPayload(ProviderCredentialSelectionMixin):
@@ -302,6 +303,7 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     eval_score_imputation: bool | None = None
     image_capability_filtering: bool | None = None
     lease_context_enabled: bool | None = None
+    image_descriptions_enabled: bool | None = None
 
 
 class RouterModelCostResponseBody(BaseModel):
@@ -444,6 +446,7 @@ class RouterResponseBody(BaseModel):
     eval_score_imputation: bool
     image_capability_filtering: bool
     lease_context_enabled: bool
+    image_descriptions_enabled: bool
     evals: list[RouterEvalSummaryResponseBody]
     routing_strategy: RoutingStrategy
     custom_config: RouterCustomConfigBody | None
@@ -709,6 +712,7 @@ class ResolveRouterResponseBody(BaseModel):
     # The routing library treats an ABSENT key as enabled (training-side frozen
     # resolves predate it); managed resolves always send the explicit value.
     lease_context_enabled: bool = True
+    image_descriptions_enabled: bool = False
     public_eval_catalog: list[ResolvePublicEvalCatalogCardBody] | None = Field(
         default=None,
         exclude_if=lambda value: value is None,

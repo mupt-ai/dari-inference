@@ -193,6 +193,37 @@ export function RouterImageCapabilityFilteringField({
   );
 }
 
+export function RouterImageDescriptionsField({
+  checked,
+  onCheckedChange,
+  disabled,
+  id = "router-image-descriptions",
+}: {
+  checked: boolean;
+  onCheckedChange: (next: boolean) => void;
+  disabled?: boolean;
+  id?: string;
+}) {
+  return (
+    <BooleanPickerField
+      checked={checked}
+      onCheckedChange={onCheckedChange}
+      disabled={disabled}
+      id={id}
+      label="Image Descriptions"
+      helpLabel="Image Descriptions Help"
+      helpContent={
+        <>
+          Asks a vision model for a one-sentence summary of what each image
+          contains, such as text, code, a table, or a photo, and shows the
+          router that summary instead of an image placeholder. Adds latency to
+          requests with new images.
+        </>
+      }
+    />
+  );
+}
+
 export function RouterPrimaryRetriesField({
   value,
   onValueChange,
@@ -519,6 +550,8 @@ export function RouterAdvancedSettings({
   onSpeculativeRoutingChange,
   imageCapabilityFiltering,
   onImageCapabilityFilteringChange,
+  imageDescriptionsEnabled,
+  onImageDescriptionsEnabledChange,
   models,
   modelGroups,
   modelThinkingLevels,
@@ -537,6 +570,8 @@ export function RouterAdvancedSettings({
   onSpeculativeRoutingChange: (next: boolean) => void;
   imageCapabilityFiltering: boolean;
   onImageCapabilityFilteringChange: (next: boolean) => void;
+  imageDescriptionsEnabled: boolean;
+  onImageDescriptionsEnabledChange: (next: boolean) => void;
   models: string[];
   modelGroups: RouterModelGroup[] | null;
   modelThinkingLevels: Record<string, ReasoningEffort[]>;
@@ -588,6 +623,12 @@ export function RouterAdvancedSettings({
           onCheckedChange={onImageCapabilityFilteringChange}
           disabled={disabled}
           id={`${idPrefix}-image-capability-filtering`}
+        />
+        <RouterImageDescriptionsField
+          checked={imageDescriptionsEnabled}
+          onCheckedChange={onImageDescriptionsEnabledChange}
+          disabled={disabled}
+          id={`${idPrefix}-image-descriptions`}
         />
         <Separator />
         <RouterOutputTokenOverridesField

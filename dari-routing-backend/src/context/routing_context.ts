@@ -37,6 +37,7 @@ import { pricingLookupForRouter } from "./pricing";
 import { providerPromptAccounting } from "./provider_prompt_accounting";
 import { leaseHistoryFromPrefixHits } from "./lease_history";
 import { interactionLeaseFenceDepth } from "./interaction_lease_depth";
+import { describeInteractionImages } from "./image_description";
 
 export type ImageCapabilityPrunedModel = {
   model: string;
@@ -103,7 +104,15 @@ export async function buildRoutingContext(args: {
   const configuredCandidateModels = requireCandidateModels(
     args.credentials.enabled_models,
   );
-  const selectorMessages = selectorMessagesForInteraction(args.interaction);
+  // Image descriptions (router setting, absent = OFF) replace the selector's
+  // image placeholders with one sentence per image from a vision model.
+  const imageDescriptions = args.credentials.image_descriptions_enabled === true
+    ? await describeInteractionImages(args.interaction)
+    : undefined;
+  const selectorMessages = selectorMessagesForInteraction(
+    args.interaction,
+    imageDescriptions,
+  );
   const leaseDepth = interactionLeaseFenceDepth(args.interaction);
   const metadataLookup = await modelMetadataLookup(args.credentials.model_configs);
   const targetsByModel = new Map<string, ProviderIdentity>();
