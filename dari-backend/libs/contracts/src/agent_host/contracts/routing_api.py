@@ -177,13 +177,38 @@ class AwsSigV4ProviderAuthUpdateBody(BaseModel):
         return self
 
 
+class AwsAssumeRoleProviderAuthBody(BaseModel):
+    """Customer IAM role the routing runtime assumes before signing Bedrock requests."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["aws_assume_role"]
+    role_arn: str = Field(min_length=1, max_length=2048)
+    external_id: str = Field(min_length=1, max_length=1224)
+    region: str = Field(
+        min_length=1,
+        max_length=64,
+        pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)+-[0-9]+$",
+    )
+
+
+ResolvedProviderAuthBody = Annotated[
+    AwsSigV4ProviderAuthBody | AwsAssumeRoleProviderAuthBody,
+    Field(discriminator="type"),
+]
+
+
 class ProviderAuthSummaryBody(BaseModel):
     """Non-secret provider authentication metadata safe for public responses."""
 
     model_config = ConfigDict(extra="forbid")
 
-    type: Literal["aws_sigv4"]
+    type: Literal["aws_sigv4", "aws_assume_role"]
     region: str
+    role_arn: str | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+    )
 
 
 class ProviderCredentialSelectionMixin(BaseModel):
@@ -699,7 +724,7 @@ class ResolveRouterResponseBody(BaseModel):
     attributed_user_id: str | None
     enabled_models: list[str]
     provider_keys: ProviderKeys
-    provider_auth: dict[str, AwsSigV4ProviderAuthBody] = Field(default_factory=dict)
+    provider_auth: dict[str, ResolvedProviderAuthBody] = Field(default_factory=dict)
     provider_key_sources: ResolvedProviderKeySources
     zdr: bool = False
     speculative_routing: bool = True

@@ -78,15 +78,20 @@ locals {
     local.landing_page_origins,
     var.additional_cors_allow_origins,
   ))
-  supabase_configured                    = var.supabase_url != null && var.supabase_publishable_key != null
-  resend_invitation_email_configured     = var.resend_api_key != null && var.resend_api_key != ""
-  e2b_runtime_uses_api_key               = var.e2b_api_key != null && var.e2b_api_key != ""
-  modal_runtime_uses_token               = var.modal_token != null && var.modal_token != ""
-  fireworks_runtime_uses_api_key         = var.fireworks_api_key != null && var.fireworks_api_key != ""
-  openai_runtime_uses_api_key            = var.openai_api_key != null && var.openai_api_key != ""
-  routing_selector_uses_openai_secret    = contains(var.secret_names, "OPENAI_API_KEY")
-  routing_grpo_policy_uses_token         = contains(var.secret_names, "DARI_ROUTING_GRPO_POLICY_TOKEN")
-  routing_grpo_policy_token_configured   = var.routing_grpo_policy_token != null && var.routing_grpo_policy_token != ""
+  supabase_configured                  = var.supabase_url != null && var.supabase_publishable_key != null
+  resend_invitation_email_configured   = var.resend_api_key != null && var.resend_api_key != ""
+  e2b_runtime_uses_api_key             = var.e2b_api_key != null && var.e2b_api_key != ""
+  modal_runtime_uses_token             = var.modal_token != null && var.modal_token != ""
+  fireworks_runtime_uses_api_key       = var.fireworks_api_key != null && var.fireworks_api_key != ""
+  openai_runtime_uses_api_key          = var.openai_api_key != null && var.openai_api_key != ""
+  routing_selector_uses_openai_secret  = contains(var.secret_names, "OPENAI_API_KEY")
+  routing_grpo_policy_uses_token       = contains(var.secret_names, "DARI_ROUTING_GRPO_POLICY_TOKEN")
+  routing_grpo_policy_token_configured = var.routing_grpo_policy_token != null && var.routing_grpo_policy_token != ""
+  aws_assume_role_uses_secrets         = contains(var.secret_names, "DARI_AWS_ASSUME_ROLE_ACCESS_KEY_ID") && contains(var.secret_names, "DARI_AWS_ASSUME_ROLE_SECRET_ACCESS_KEY")
+  aws_assume_role_keys_configured      = var.aws_assume_role_access_key_id != null && var.aws_assume_role_access_key_id != "" && var.aws_assume_role_secret_access_key != null && var.aws_assume_role_secret_access_key != ""
+  aws_assume_role_principal_configured = var.aws_assume_role_principal_arn != null && var.aws_assume_role_principal_arn != ""
+  # Bind routing AssumeRole secrets only when a version will exist: Terraform writes one from the keys, or versions are managed out of band.
+  aws_assume_role_secrets_mounted        = local.aws_assume_role_uses_secrets && (local.aws_assume_role_keys_configured || !var.manage_runtime_secret_versions)
   anthropic_runtime_uses_api_key         = var.anthropic_api_key != null && var.anthropic_api_key != ""
   meta_runtime_uses_api_key              = var.meta_ai_api_key != null && var.meta_ai_api_key != ""
   xai_runtime_uses_api_key               = var.xai_api_key != null && var.xai_api_key != ""
@@ -485,6 +490,20 @@ resource "google_secret_manager_secret_version" "routing_grpo_policy_token" {
   secret_data = var.routing_grpo_policy_token
 }
 
+resource "google_secret_manager_secret_version" "aws_assume_role_access_key_id" {
+  count = var.manage_runtime_secret_versions && local.aws_assume_role_uses_secrets && local.aws_assume_role_keys_configured ? 1 : 0
+
+  secret      = google_secret_manager_secret.runtime["DARI_AWS_ASSUME_ROLE_ACCESS_KEY_ID"].id
+  secret_data = var.aws_assume_role_access_key_id
+}
+
+resource "google_secret_manager_secret_version" "aws_assume_role_secret_access_key" {
+  count = var.manage_runtime_secret_versions && local.aws_assume_role_uses_secrets && local.aws_assume_role_keys_configured ? 1 : 0
+
+  secret      = google_secret_manager_secret.runtime["DARI_AWS_ASSUME_ROLE_SECRET_ACCESS_KEY"].id
+  secret_data = var.aws_assume_role_secret_access_key
+}
+
 resource "google_secret_manager_secret_version" "anthropic_api_key" {
   count = var.manage_runtime_secret_versions && local.anthropic_runtime_uses_api_key ? 1 : 0
 
@@ -752,6 +771,15 @@ resource "google_cloud_run_v2_service" "api" {
       env {
         name  = "DARI_ROUTING_INTERNAL_TOKEN"
         value = random_password.routing_internal_token.result
+      }
+
+      dynamic "env" {
+        for_each = local.aws_assume_role_principal_configured ? [var.aws_assume_role_principal_arn] : []
+
+        content {
+          name  = "DARI_AWS_ASSUME_ROLE_PRINCIPAL_ARN"
+          value = env.value
+        }
       }
 
       dynamic "env" {

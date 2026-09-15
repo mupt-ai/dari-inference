@@ -385,3 +385,23 @@ variable "sentry_dsn_routing" {
   type        = string
   default     = null
 }
+
+variable "aws_assume_role_principal_arn" {
+  description = "ARN of the AWS principal the routing service uses for sts:AssumeRole on customer Bedrock roles. Shown to customers for their trust policy; null disables AWS Role credentials."
+  type        = string
+  default     = null
+}
+
+variable "aws_assume_role_access_key_id" {
+  description = "Access key ID for the AWS principal in aws_assume_role_principal_arn. Stored in Secret Manager for the routing service."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "aws_assume_role_secret_access_key" {
+  description = "Secret access key for the AWS principal in aws_assume_role_principal_arn. Stored in Secret Manager for the routing service."
+  type        = string
+  default     = null
+  sensitive   = true
+}

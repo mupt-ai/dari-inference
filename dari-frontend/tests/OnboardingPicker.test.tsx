@@ -1,6 +1,12 @@
-import { expect, test } from "bun:test";
+import { expect, mock, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { OnboardingPicker } from "../src/components/onboarding/OnboardingPicker";
+
+const utils = await import("../src/lib/utils");
+mock.module("@/lib/utils", () => utils);
+
+const { OnboardingPicker } = await import(
+  "../src/components/onboarding/OnboardingPicker"
+);
 import { AGENT_TOOLS, SNIPPET_LANGUAGES } from "../src/components/onboarding/onboardingConfig";
 
 test("both pickers use the same selection, focus and sizing treatment", () => {

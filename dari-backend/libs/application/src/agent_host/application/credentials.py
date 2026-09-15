@@ -37,7 +37,10 @@ from agent_host.domain import OrganizationRole, generate_prefixed_id
 
 from .errors import OrganizationCredentialNotFoundError
 from .organizations import _require_admin_membership, _require_membership
+from .routing_credentials import AWS_AUTH_SCHEMES, normalize_aws_assume_role_auth
 from .routing_model_catalog import normalize_provider_name
+
+_PROVIDER_AUTH_SCHEMES = frozenset({"api_key", *AWS_AUTH_SCHEMES})
 
 
 def _value_fingerprint(value: str) -> str:
@@ -310,7 +313,7 @@ class OrganizationCredentialService:
             raise ValueError("Provider credential authentication type cannot change.")
         auth_scheme = request.auth_scheme
         if auth_scheme is None:
-            if record.auth_scheme not in {"api_key", "aws_sigv4"}:
+            if record.auth_scheme not in _PROVIDER_AUTH_SCHEMES:
                 raise ValueError(
                     "Stored provider credential authentication is invalid."
                 )
@@ -322,14 +325,14 @@ class OrganizationCredentialService:
                 key_name=record.kms_key_name,
             )
             if request.region is not None:
-                if auth_scheme != "aws_sigv4":
-                    raise ValueError("Only AWS SigV4 credentials have a region.")
+                if auth_scheme not in AWS_AUTH_SCHEMES:
+                    raise ValueError("Only AWS credentials have a region.")
                 try:
                     material = json.loads(value)
                 except json.JSONDecodeError as exc:
-                    raise ValueError("Stored AWS SigV4 credential is invalid.") from exc
+                    raise ValueError("Stored AWS credential is invalid.") from exc
                 if not isinstance(material, dict):
-                    raise ValueError("Stored AWS SigV4 credential is invalid.")
+                    raise ValueError("Stored AWS credential is invalid.")
                 material["region"] = request.region
                 value = json.dumps(material, sort_keys=True, separators=(",", ":"))
         label, _provider, safe_metadata = _normalize_provider_credential_request(
@@ -507,7 +510,7 @@ class OrganizationCredentialService:
             record is None
             or record.credential_kind != "secret"
             or record.provider is None
-            or record.auth_scheme not in {"api_key", "aws_sigv4"}
+            or record.auth_scheme not in _PROVIDER_AUTH_SCHEMES
         ):
             raise OrganizationCredentialNotFoundError(
                 f"Unknown provider credential {credential_id!r}."
@@ -630,12 +633,12 @@ def _normalize_provider_credential_request(
     if len(normalized_label) > 120:
         raise ValueError("Credential label must be at most 120 characters.")
     normalized_provider = normalize_provider_name(provider)
-    if auth_scheme not in {"api_key", "aws_sigv4"}:
+    if auth_scheme not in _PROVIDER_AUTH_SCHEMES:
         raise ValueError(
-            "Provider credentials must use API key or AWS SigV4 authentication."
+            "Provider credentials must use API key, AWS SigV4, or AWS AssumeRole authentication."
         )
-    if auth_scheme == "aws_sigv4" and normalized_provider != "amazon-bedrock":
-        raise ValueError("AWS SigV4 credentials are only supported for Amazon Bedrock.")
+    if auth_scheme in AWS_AUTH_SCHEMES and normalized_provider != "amazon-bedrock":
+        raise ValueError("AWS credentials are only supported for Amazon Bedrock.")
     if not value.strip():
         raise ValueError("Credential value must be non-empty.")
     if auth_scheme == "api_key":
@@ -644,7 +647,18 @@ def _normalize_provider_credential_request(
     try:
         material = json.loads(value)
     except json.JSONDecodeError as exc:
-        raise ValueError("AWS SigV4 credential payload is invalid.") from exc
+        raise ValueError("AWS credential payload is invalid.") from exc
+    if auth_scheme == "aws_assume_role":
+        auth = normalize_aws_assume_role_auth(material)
+        return (
+            normalized_label,
+            normalized_provider,
+            {
+                "region": auth.region,
+                "role_arn": auth.role_arn,
+                "external_id": auth.external_id,
+            },
+        )
     if not isinstance(material, dict) or material.get("type") != "aws_sigv4":
         raise ValueError("AWS SigV4 credential payload is invalid.")
     region = material.get("region")

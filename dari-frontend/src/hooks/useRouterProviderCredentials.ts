@@ -61,7 +61,8 @@ export function useRouterProviderCredentials({
                 credential.credential_kind === "secret" &&
                 credential.provider !== null &&
                 (credential.auth_scheme === "api_key" ||
-                  credential.auth_scheme === "aws_sigv4"),
+                  credential.auth_scheme === "aws_sigv4" ||
+                  credential.auth_scheme === "aws_assume_role"),
             )
             .sort((left, right) =>
               (left.label || left.name).localeCompare(right.label || right.name),

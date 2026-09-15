@@ -482,6 +482,147 @@ def test_router_reuses_and_resolves_saved_bedrock_credential() -> None:
     assert "used by model router" in removed.json()["detail"]
 
 
+def test_router_resolves_saved_bedrock_assume_role_credential() -> None:
+    principal_arn = "arn:aws:iam::210987654321:role/dari-routing"
+    role_arn = "arn:aws:iam::123456789012:role/dari-bedrock"
+    with build_test_client(aws_assume_role_principal_arn=principal_arn) as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.saved_bedrock_role",
+            subject="sup_routing_saved_bedrock_role",
+            email="routing-saved-bedrock-role@example.test",
+        )
+        routing_api_key = _create_routing_api_key(
+            client, token=token, organization_id=organization_id
+        )
+        listed_before = client.get(
+            f"/v1/organizations/{organization_id}/credentials",
+            headers=_auth_headers(token),
+        )
+        credential = client.post(
+            f"/v1/organizations/{organization_id}/credentials/provider-credentials",
+            headers=_auth_headers(token),
+            json={
+                "label": "Bedrock Role",
+                "provider": "amazon-bedrock",
+                "auth": {
+                    "type": "aws_assume_role",
+                    "role_arn": role_arn,
+                    "region": "us-east-1",
+                },
+            },
+        )
+        credential_id = credential.json()["id"]
+        created = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                "name": "Saved Bedrock role router",
+                "enabled_models": ["openai/gpt-5.6-sol"],
+                "model_providers": {"openai/gpt-5.6-sol": "amazon-bedrock"},
+                "provider_credential_ids": {"amazon-bedrock": credential_id},
+                "provider_key_sources": {"amazon-bedrock": "user"},
+            },
+        )
+        router_id = created.json()["id"]
+        resolved = client.post(
+            f"/internal/routing/routers/{router_id}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"api_key": routing_api_key},
+        )
+        moved = client.put(
+            f"/v1/organizations/{organization_id}/credentials/provider-credentials/{credential_id}",
+            headers=_auth_headers(token),
+            json={
+                "label": "Bedrock Role",
+                "auth": {
+                    "type": "aws_assume_role",
+                    "role_arn": f"{role_arn}-eu",
+                    "region": "eu-west-1",
+                },
+            },
+        )
+        resolved_after_move = client.post(
+            f"/internal/routing/routers/{router_id}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"api_key": routing_api_key},
+        )
+
+    assert listed_before.status_code == 200
+    assert listed_before.json()["aws_assume_role"] == {
+        "principal_arn": principal_arn,
+        "external_id": organization_id,
+    }
+    assert credential.status_code == 201
+    assert credential.json()["auth_scheme"] == "aws_assume_role"
+    assert credential.json()["safe_metadata"] == {
+        "region": "us-east-1",
+        "role_arn": role_arn,
+        "external_id": organization_id,
+    }
+    assert created.status_code == 201
+    assert created.json()["provider_auth"] == {
+        "amazon-bedrock": {
+            "type": "aws_assume_role",
+            "region": "us-east-1",
+            "role_arn": role_arn,
+        }
+    }
+    assert resolved.status_code == 200
+    assert resolved.json()["provider_keys"] == {}
+    assert resolved.json()["provider_auth"] == {
+        "amazon-bedrock": {
+            "type": "aws_assume_role",
+            "role_arn": role_arn,
+            "external_id": organization_id,
+            "region": "us-east-1",
+        }
+    }
+    assert resolved.json()["model_configs"]["openai/gpt-5.6-sol"]["api"] == (
+        "bedrock-converse-stream"
+    )
+    assert moved.status_code == 200
+    assert resolved_after_move.status_code == 200
+    assert resolved_after_move.json()["provider_auth"]["amazon-bedrock"] == {
+        "type": "aws_assume_role",
+        "role_arn": f"{role_arn}-eu",
+        "external_id": organization_id,
+        "region": "eu-west-1",
+    }
+
+
+def test_bedrock_assume_role_credentials_require_a_configured_principal() -> None:
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.bedrock_role_disabled",
+            subject="sup_routing_bedrock_role_disabled",
+            email="routing-bedrock-role-disabled@example.test",
+        )
+        listed = client.get(
+            f"/v1/organizations/{organization_id}/credentials",
+            headers=_auth_headers(token),
+        )
+        credential = client.post(
+            f"/v1/organizations/{organization_id}/credentials/provider-credentials",
+            headers=_auth_headers(token),
+            json={
+                "label": "Bedrock Role",
+                "provider": "amazon-bedrock",
+                "auth": {
+                    "type": "aws_assume_role",
+                    "role_arn": "arn:aws:iam::123456789012:role/dari-bedrock",
+                    "region": "us-east-1",
+                },
+            },
+        )
+
+    assert listed.status_code == 200
+    assert listed.json()["aws_assume_role"] is None
+    assert credential.status_code == 400
+    assert "not enabled" in credential.json()["detail"]
+
+
 def test_router_custom_strategy_round_trip() -> None:
     input_config = {
         "rules": [

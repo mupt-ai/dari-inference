@@ -33,12 +33,28 @@ class _AwsSigV4ProviderAuth:
 
 
 @dataclass(frozen=True, slots=True)
+class _AwsAssumeRoleProviderAuth:
+    role_arn: str
+    external_id: str
+    region: str
+
+
+AWS_AUTH_SCHEMES = frozenset({"aws_sigv4", "aws_assume_role"})
+
+
+@dataclass(frozen=True, slots=True)
 class StoredProviderCredential:
     source: ResolvedProviderKeySource
     key: str | None = None
     credential_id: str | None = None
     aws_sigv4: _AwsSigV4ProviderAuth | None = None
+    aws_assume_role: _AwsAssumeRoleProviderAuth | None = None
     oauth_provider: SubscriptionOAuthProvider | None = None
+
+    @property
+    def aws_auth(self) -> _AwsSigV4ProviderAuth | _AwsAssumeRoleProviderAuth | None:
+        """Structured AWS authentication that signs Bedrock requests, if any."""
+        return self.aws_sigv4 if self.aws_sigv4 is not None else self.aws_assume_role
 
 
 def merge_provider_auth_updates(
@@ -145,6 +161,29 @@ def normalize_provider_auth_updates(
 
 
 _AWS_REGION_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)+-[0-9]+$")
+_AWS_ROLE_ARN_PATTERN = re.compile(
+    r"^arn:aws(?:-[a-z]+)?:iam::[0-9]{12}:role/[\w+=,.@/-]+$"
+)
+
+
+def normalize_aws_assume_role_auth(value: object) -> _AwsAssumeRoleProviderAuth:
+    """Validate one decoded ``aws_assume_role`` credential payload."""
+    if not isinstance(value, dict) or value.get("type") != "aws_assume_role":
+        raise ValueError("AWS AssumeRole credential payload is invalid.")
+    role_arn = value.get("role_arn")
+    external_id = value.get("external_id")
+    region = value.get("region")
+    if not isinstance(role_arn, str) or not _AWS_ROLE_ARN_PATTERN.match(role_arn.strip()):
+        raise ValueError("AWS AssumeRole credential role ARN is invalid.")
+    if not isinstance(external_id, str) or not external_id.strip():
+        raise ValueError("AWS AssumeRole credential external ID is invalid.")
+    if not isinstance(region, str) or not _AWS_REGION_PATTERN.match(region.strip()):
+        raise ValueError("AWS AssumeRole credential region is invalid.")
+    return _AwsAssumeRoleProviderAuth(
+        role_arn=role_arn.strip(),
+        external_id=external_id.strip(),
+        region=region.strip(),
+    )
 
 
 def provider_key_sources(
@@ -166,14 +205,20 @@ def provider_credential_ids(
 def provider_auth_summaries(
     credentials: dict[str, StoredProviderCredential],
 ) -> dict[str, dict[str, str]]:
-    return {
-        provider: {
-            "type": "aws_sigv4",
-            "region": credential.aws_sigv4.region,
-        }
-        for provider, credential in sorted(credentials.items())
-        if credential.aws_sigv4 is not None
-    }
+    summaries: dict[str, dict[str, str]] = {}
+    for provider, credential in sorted(credentials.items()):
+        if credential.aws_sigv4 is not None:
+            summaries[provider] = {
+                "type": "aws_sigv4",
+                "region": credential.aws_sigv4.region,
+            }
+        elif credential.aws_assume_role is not None:
+            summaries[provider] = {
+                "type": "aws_assume_role",
+                "region": credential.aws_assume_role.region,
+                "role_arn": credential.aws_assume_role.role_arn,
+            }
+    return summaries
 
 
 def credentials_for_providers(
@@ -240,7 +285,7 @@ def selected_provider_key_source(
     if (
         key_update is not None
         or credential_update is not None
-        or (current is not None and current.aws_sigv4 is not None)
+        or (current is not None and current.aws_auth is not None)
     ):
         return "user"
     if current is not None:
@@ -282,6 +327,31 @@ def parse_aws_sigv4_credential_payload(
     return credential.aws_sigv4
 
 
+def serialize_aws_assume_role_credential_payload(
+    auth: _AwsAssumeRoleProviderAuth,
+) -> str:
+    return json.dumps(
+        {
+            "type": "aws_assume_role",
+            "role_arn": auth.role_arn,
+            "external_id": auth.external_id,
+            "region": auth.region,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
+def parse_aws_assume_role_credential_payload(
+    plaintext: str,
+) -> _AwsAssumeRoleProviderAuth:
+    try:
+        decoded = json.loads(plaintext)
+    except json.JSONDecodeError as exc:
+        raise ValueError("Stored AWS credential payload is invalid.") from exc
+    return normalize_aws_assume_role_auth(decoded)
+
+
 def resolved_organization_provider_credential(
     stored: ResolvedOrganizationCredential,
     *,
@@ -295,6 +365,12 @@ def resolved_organization_provider_credential(
             source="user",
             credential_id=credential_id,
             aws_sigv4=parse_aws_sigv4_credential_payload(value),
+        )
+    if stored.auth_scheme == "aws_assume_role":
+        return StoredProviderCredential(
+            source="user",
+            credential_id=credential_id,
+            aws_assume_role=parse_aws_assume_role_credential_payload(value),
         )
     return StoredProviderCredential(
         source="user",
@@ -322,7 +398,7 @@ def validate_organization_credential_provider(
     compatible_custom_bedrock_credential = (
         allow_custom_bedrock
         and credential_provider == "amazon-bedrock"
-        and auth_scheme == "aws_sigv4"
+        and auth_scheme in AWS_AUTH_SCHEMES
     )
     if credential_kind != "secret":
         raise ValueError(
@@ -337,7 +413,7 @@ def validate_organization_credential_provider(
             f"Credential {credential_name} is not compatible with {provider_label(provider)}."
         )
     if (
-        auth_scheme == "aws_sigv4"
+        auth_scheme in AWS_AUTH_SCHEMES
         and provider != "amazon-bedrock"
         and not compatible_custom_bedrock_credential
     ):
@@ -355,18 +431,18 @@ def model_configs_for_credentials(
         for provider, credential in credentials.items()
         if credential.oauth_provider is not None
     }
-    aws_sigv4_providers = {
+    aws_providers = {
         provider
         for provider, credential in credentials.items()
-        if credential.aws_sigv4 is not None
+        if credential.aws_auth is not None
     }
-    if not oauth_providers and not aws_sigv4_providers:
+    if not oauth_providers and not aws_providers:
         return model_configs
     return {
         model_id: _model_config_for_credential(
             config,
             oauth_providers=oauth_providers,
-            aws_sigv4_providers=aws_sigv4_providers,
+            aws_providers=aws_providers,
         )
         for model_id, config in model_configs.items()
     }
@@ -376,9 +452,9 @@ def _model_config_for_credential(
     config: RouterModelExecutionConfig,
     *,
     oauth_providers: dict[str, SubscriptionOAuthProvider],
-    aws_sigv4_providers: set[str],
+    aws_providers: set[str],
 ) -> RouterModelExecutionConfig:
-    if config.provider in aws_sigv4_providers:
+    if config.provider in aws_providers:
         return replace(config, api="bedrock-converse-stream")
     return _model_config_for_oauth(config, oauth_providers)
 

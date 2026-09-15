@@ -4,7 +4,7 @@ description: "Save provider authentication once, then select it for routers and 
 icon: "shield-halved"
 ---
 
-Provider credentials belong to your organization, not to an individual router. Save each API key or AWS IAM credential once on the **Credentials** page, then select it anywhere that provider is used.
+Provider credentials belong to your organization, not to an individual router. Save each API key or AWS credential once on the **Credentials** page, then select it anywhere that provider is used.
 
 Each built-in router provider uses one of two sources:
 
@@ -45,10 +45,27 @@ dari router create "Production Router" \
 
 ## Amazon Bedrock
 
-Amazon Bedrock supports two saved authentication types:
+Amazon Bedrock supports three saved authentication types:
 
+- **AWS Role** (recommended) is an IAM role in your account that Dari assumes with its own AWS identity before signing each request. No long-lived key leaves your account.
 - **API Key** uses a [Bedrock API key](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html), equivalent to `AWS_BEARER_TOKEN_BEDROCK`. Its IAM identity needs `bedrock:CallWithBearerToken` permission.
-- **AWS IAM** signs each Bedrock request with AWS Signature Version 4. Save an access key ID, secret access key, optional session token, and AWS Region.
+- **AWS IAM** signs each Bedrock request with AWS Signature Version 4 using a saved access key ID, secret access key, optional session token, and AWS Region.
+
+### AWS Role
+
+Open **Credentials**, choose **Add Credential**, select **Amazon Bedrock**, and choose **AWS Role**. The dialog shows the trust policy your role needs: it trusts Dari's AWS principal and requires the External ID shown there, which is your Dari organization ID. Create the role with that trust policy, allow it to invoke every selected model or inference profile, then save the role ARN and AWS Region.
+
+The same values are available from the API. `GET /v1/organizations/current/credentials` returns `aws_assume_role` with `principal_arn` and `external_id`, or `null` when the deployment cannot assume roles.
+
+```bash
+dari credentials provider add amazon-bedrock "Bedrock Production" \
+  --aws-region us-east-1 \
+  --aws-role-arn arn:aws:iam::123456789012:role/dari-bedrock
+```
+
+Dari calls `sts:AssumeRole` with the External ID before each request, caches the temporary credentials, and re-assumes the role a few minutes before they expire. Updating the credential with a new role ARN or Region takes effect on the next request.
+
+### AWS IAM
 
 Create an AWS IAM credential from environment variables:
 
@@ -60,9 +77,9 @@ dari credentials provider add amazon-bedrock "Bedrock Production" \
   --aws-session-token-env AWS_SESSION_TOKEN
 ```
 
-Omit `--aws-session-token-env` for long-lived credentials. The IAM identity must be allowed to invoke every selected model or inference profile. Role assumption, instance profiles, and ambient credential discovery are not supported for per-router authentication.
+Omit `--aws-session-token-env` for long-lived credentials. The IAM identity must be allowed to invoke every selected model or inference profile. Instance profiles and ambient credential discovery are not supported; use an AWS Role credential when you do not want to hand over static keys.
 
-Public API responses expose only non-secret metadata, including the authentication type and AWS Region. Dari does not install saved values in process-wide environment variables or use ambient AWS profiles.
+Public API responses expose only non-secret metadata: the authentication type, AWS Region, and for AWS Role credentials the role ARN and External ID. Dari does not install saved values in process-wide environment variables or use ambient AWS profiles.
 
 ## Update Or Delete
 

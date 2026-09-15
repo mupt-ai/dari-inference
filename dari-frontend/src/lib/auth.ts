@@ -141,7 +141,7 @@ export type OrganizationCredential = {
   name: string;
   label: string | null;
   provider: string | null;
-  auth_scheme: "api_key" | "aws_sigv4" | "oauth" | null;
+  auth_scheme: "api_key" | "aws_sigv4" | "aws_assume_role" | "oauth" | null;
   safe_metadata: Record<string, string>;
   payload_version: number;
   credential_kind: "secret" | "oauth";
@@ -171,9 +171,23 @@ export type UpsertedOrganizationCredential = OrganizationCredential & {
   created: boolean;
 };
 
+export type AwsAssumeRoleProviderAuth = {
+  type: "aws_assume_role";
+  role_arn: string;
+  region: string;
+};
+
+// Trust-policy inputs for AWS Role credentials: the Dari principal that calls
+// AssumeRole and the External ID it presents for this organization.
+export type AwsAssumeRoleTrust = {
+  principal_arn: string;
+  external_id: string;
+};
+
 export type ProviderCredentialAuth =
   | { type: "api_key"; api_key: string }
-  | AwsSigV4ProviderAuth;
+  | AwsSigV4ProviderAuth
+  | AwsAssumeRoleProviderAuth;
 
 export type CreateProviderCredentialInput = {
   label: string;
@@ -220,8 +234,9 @@ export type AwsSigV4ProviderAuth = {
 };
 
 export type ProviderAuthSummary = {
-  type: "aws_sigv4";
+  type: "aws_sigv4" | "aws_assume_role";
   region: string;
+  role_arn?: string | null;
 };
 // What served a request. A router is configured with a user or managed key,
 // but a personal Codex/Claude Code plan can serve the call instead, and that
@@ -469,6 +484,8 @@ export type CredentialsResponse = {
   credentials: OrganizationCredential[];
   // False until the organization is on the Pro plan or an admin enabled them.
   personal_subscriptions_allowed: boolean;
+  // Null when this deployment cannot assume customer roles.
+  aws_assume_role: AwsAssumeRoleTrust | null;
 };
 
 export async function listCredentials(

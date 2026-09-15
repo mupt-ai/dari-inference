@@ -32,6 +32,7 @@ import type {
   ResolvedRouter,
   ResolvedRouterModelConfig,
 } from "../types";
+import { awsRoleCredentials } from "./aws_assume_role";
 import {
   completeInteractionModel,
   streamInteractionModel,
@@ -174,7 +175,7 @@ export async function startProviderStream(args: {
       model: args.execution.model,
       request: args.interaction,
       apiKey: args.execution.apiKey,
-      auth: args.execution.auth,
+      auth: await awsRoleCredentials.resolve(args.execution.auth),
       pricing: args.execution.pricing,
       config: args.execution.config,
       sessionId: args.execution.sessionId,
@@ -276,7 +277,7 @@ async function completeProvider(args: {
     model: args.execution.model,
     request: args.interaction,
     apiKey: args.execution.apiKey,
-    auth: args.execution.auth,
+    auth: await awsRoleCredentials.resolve(args.execution.auth),
     pricing: args.execution.pricing,
     config: args.execution.config,
     sessionId: args.execution.sessionId,
@@ -366,6 +367,7 @@ async function closeAsyncIterator(
 
 function providerSecrets(auth: ProviderAuth): string[] {
   if (auth.type === "bearer") return [auth.apiKey];
+  if (auth.type === "aws_assume_role") return awsRoleCredentials.secrets(auth);
   return [
     auth.access_key_id,
     auth.secret_access_key,

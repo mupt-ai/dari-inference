@@ -61,6 +61,7 @@ module "agent_host_stack" {
   supabase_url                       = var.supabase_url
   secret_names = concat(
     ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "FIREWORKS_API_KEY", "META_AI_API_KEY", "XAI_API_KEY", "INTERNAL_API_TOKEN", "DARI_ROUTING_GRPO_POLICY_TOKEN"],
+    ["DARI_AWS_ASSUME_ROLE_ACCESS_KEY_ID", "DARI_AWS_ASSUME_ROLE_SECRET_ACCESS_KEY"],
     ["E2B_API_KEY", "MODAL_TOKEN"],
     ["SENTRY_DSN_API"],
     ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"],
@@ -78,6 +79,9 @@ module "agent_host_stack" {
   stripe_secret_key                    = var.stripe_secret_key
   stripe_webhook_secret                = var.stripe_webhook_secret
   stripe_monthly_subscription_price_id = var.stripe_monthly_subscription_price_id
+  aws_assume_role_principal_arn        = var.aws_assume_role_principal_arn
+  aws_assume_role_access_key_id        = var.aws_assume_role_access_key_id
+  aws_assume_role_secret_access_key    = var.aws_assume_role_secret_access_key
   vpc_connector_cidr                   = "10.11.0.0/28"
 }
 

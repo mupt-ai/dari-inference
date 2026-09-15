@@ -20,7 +20,7 @@ import {
   type SubscriptionUsageContext,
 } from "./subscription_usage";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
-import type { ProviderAuth, ResolvedRouterModelConfig } from "../types";
+import type { ResolvedProviderAuth, ResolvedRouterModelConfig } from "../types";
 
 type PiAi = {
   completeSimple: (model: Record<string, unknown>, context: Record<string, unknown>, options: Record<string, unknown>) => Promise<Record<string, unknown>>;
@@ -58,7 +58,7 @@ export async function completeInteractionModel(args: {
   model: string;
   request: InteractionRequest;
   apiKey: string;
-  auth?: ProviderAuth;
+  auth?: ResolvedProviderAuth;
   pricing?: ModelPricing | null;
   config?: ResolvedRouterModelConfig;
   sessionId?: string;
@@ -156,7 +156,7 @@ export async function streamInteractionModel(args: {
   model: string;
   request: InteractionRequest;
   apiKey: string;
-  auth?: ProviderAuth;
+  auth?: ResolvedProviderAuth;
   pricing?: ModelPricing | null;
   config?: ResolvedRouterModelConfig;
   sessionId?: string;

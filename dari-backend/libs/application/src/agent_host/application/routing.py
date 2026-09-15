@@ -1767,7 +1767,7 @@ class ModelRouterService:
     ) -> routing_credentials.StoredProviderCredential:
         if record.credential_kind != "secret":
             raise ValueError(f"Credential {record.name} is not a provider secret.")
-        if record.auth_scheme != "aws_sigv4":
+        if record.auth_scheme not in routing_credentials.AWS_AUTH_SCHEMES:
             return routing_credentials.StoredProviderCredential(
                 source="user",
                 credential_id=record.id,
@@ -1776,6 +1776,16 @@ class ModelRouterService:
             record.ciphertext,
             key_name=record.kms_key_name,
         )
+        if record.auth_scheme == "aws_assume_role":
+            return routing_credentials.StoredProviderCredential(
+                source="user",
+                credential_id=record.id,
+                aws_assume_role=(
+                    routing_credentials.parse_aws_assume_role_credential_payload(
+                        plaintext
+                    )
+                ),
+            )
         return routing_credentials.StoredProviderCredential(
             source="user",
             credential_id=record.id,
@@ -1838,6 +1848,7 @@ class ModelRouterService:
                 source="user",
                 credential_id=credential_id,
                 aws_sigv4=credential.aws_sigv4,
+                aws_assume_role=credential.aws_assume_role,
             )
         await session.flush()
         return stored
@@ -2046,7 +2057,7 @@ class ModelRouterService:
             and (
                 current.key is not None
                 or current.credential_id is not None
-                or current.aws_sigv4 is not None
+                or current.aws_auth is not None
             )
         ):
             return current
@@ -2303,23 +2314,30 @@ class ModelRouterService:
         return {
             provider: self._resolved_provider_key(provider, credential)
             for provider, credential in credentials.items()
-            if credential.aws_sigv4 is None
+            if credential.aws_auth is None
         }
 
     def _resolved_provider_auth(
         self, credentials: dict[str, routing_credentials.StoredProviderCredential]
     ) -> dict[str, dict[str, str | None]]:
-        return {
-            provider: {
-                "type": "aws_sigv4",
-                "access_key_id": credential.aws_sigv4.access_key_id,
-                "secret_access_key": credential.aws_sigv4.secret_access_key,
-                "session_token": credential.aws_sigv4.session_token,
-                "region": credential.aws_sigv4.region,
-            }
-            for provider, credential in credentials.items()
-            if credential.aws_sigv4 is not None
-        }
+        resolved: dict[str, dict[str, str | None]] = {}
+        for provider, credential in credentials.items():
+            if credential.aws_sigv4 is not None:
+                resolved[provider] = {
+                    "type": "aws_sigv4",
+                    "access_key_id": credential.aws_sigv4.access_key_id,
+                    "secret_access_key": credential.aws_sigv4.secret_access_key,
+                    "session_token": credential.aws_sigv4.session_token,
+                    "region": credential.aws_sigv4.region,
+                }
+            elif credential.aws_assume_role is not None:
+                resolved[provider] = {
+                    "type": "aws_assume_role",
+                    "role_arn": credential.aws_assume_role.role_arn,
+                    "external_id": credential.aws_assume_role.external_id,
+                    "region": credential.aws_assume_role.region,
+                }
+        return resolved
 
     def _resolved_provider_key(
         self, provider: str, credential: routing_credentials.StoredProviderCredential

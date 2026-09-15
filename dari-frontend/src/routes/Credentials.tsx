@@ -23,6 +23,7 @@ import {
   deleteCredential,
   listCredentials,
   upsertCredential,
+  type AwsAssumeRoleTrust,
   type OrganizationCredential,
 } from "@/lib/auth";
 import {
@@ -44,6 +45,9 @@ export default function Credentials() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [personalSubscriptionsAllowed, setPersonalSubscriptionsAllowed] =
     useState<boolean | null>(null);
+  const [awsAssumeRole, setAwsAssumeRole] = useState<AwsAssumeRoleTrust | null>(
+    null,
+  );
   const [planNoticeDismissed, setPlanNoticeDismissed] = useState(false);
   const [name, setName] = useState("");
   const [value, setValue] = useState("");
@@ -67,13 +71,21 @@ export default function Credentials() {
     setCredentials(null);
     setLoadError(null);
     setPersonalSubscriptionsAllowed(null);
+    setAwsAssumeRole(null);
     setPlanNoticeDismissed(false);
     listCredentials(ctx.currentOrg.id)
-      .then(({ credentials: items, personal_subscriptions_allowed }) => {
-        if (cancelled) return;
-        setCredentials(items);
-        setPersonalSubscriptionsAllowed(personal_subscriptions_allowed);
-      })
+      .then(
+        ({
+          credentials: items,
+          personal_subscriptions_allowed,
+          aws_assume_role,
+        }) => {
+          if (cancelled) return;
+          setCredentials(items);
+          setPersonalSubscriptionsAllowed(personal_subscriptions_allowed);
+          setAwsAssumeRole(aws_assume_role);
+        },
+      )
       .catch((e) => {
         if (!cancelled) {
           setLoadError(e instanceof Error ? e.message : String(e));
@@ -264,6 +276,7 @@ export default function Credentials() {
             organizationId={ctx.currentOrg.id}
             credentials={credentials ?? []}
             modelGroups={modelGroups}
+            awsAssumeRole={awsAssumeRole}
             disabled={!canManage || saving || removing || Boolean(loadError)}
             onChanged={(credential, deleted) => {
               setCredentials((current) => {

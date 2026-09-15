@@ -1,7 +1,8 @@
 import { useMemo, useState, type FormEvent, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { Pencil, Plus, Trash2, X } from "lucide-react";
+import { Check, Copy, Pencil, Plus, Trash2, X } from "lucide-react";
 
+import { HelpTooltip } from "@/components/EvalFormSections";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
@@ -14,15 +15,51 @@ import {
   createProviderCredential,
   deleteProviderCredential,
   updateProviderCredential,
+  type AwsAssumeRoleTrust,
   type OrganizationCredential,
   type ProviderCredentialAuth,
   type RouterModelGroup,
 } from "@/lib/auth";
-import { cn, errorMessage, formatDateTime } from "@/lib/utils";
+import {
+  cn,
+  copyTextToClipboard,
+  errorMessage,
+  formatDateTime,
+} from "@/lib/utils";
 
 export type ProviderOption = { value: string; label: string };
 
+type ProviderAuthScheme = "api_key" | "aws_sigv4" | "aws_assume_role";
+
 const CUSTOM_PROVIDER_VALUE = "__custom__";
+
+const AUTH_SCHEME_LABELS: Record<ProviderAuthScheme, string> = {
+  api_key: "API Key",
+  aws_sigv4: "AWS IAM",
+  aws_assume_role: "AWS Role",
+};
+
+function isProviderAuthScheme(value: string | null): value is ProviderAuthScheme {
+  return value === "api_key" || value === "aws_sigv4" || value === "aws_assume_role";
+}
+
+export function assumeRoleTrustPolicy(trust: AwsAssumeRoleTrust): string {
+  return JSON.stringify(
+    {
+      Version: "2012-10-17",
+      Statement: [
+        {
+          Effect: "Allow",
+          Principal: { AWS: trust.principal_arn },
+          Action: "sts:AssumeRole",
+          Condition: { StringEquals: { "sts:ExternalId": trust.external_id } },
+        },
+      ],
+    },
+    null,
+    2,
+  );
+}
 
 const FALLBACK_PROVIDERS: ProviderOption[] = [
   { value: "openrouter", label: "OpenRouter" },
@@ -52,12 +89,14 @@ export function ProviderCredentials({
   organizationId,
   credentials,
   modelGroups,
+  awsAssumeRole,
   disabled,
   onChanged,
 }: {
   organizationId: string;
   credentials: OrganizationCredential[];
   modelGroups: RouterModelGroup[] | null;
+  awsAssumeRole: AwsAssumeRoleTrust | null;
   disabled: boolean;
   onChanged: (credential: OrganizationCredential, deleted?: boolean) => void;
 }) {
@@ -70,8 +109,7 @@ export function ProviderCredentials({
       credential.credential_scope === "organization" &&
       credential.credential_kind === "secret" &&
       credential.provider !== null &&
-      (credential.auth_scheme === "api_key" ||
-        credential.auth_scheme === "aws_sigv4"),
+      isProviderAuthScheme(credential.auth_scheme),
   ).sort((a, b) => {
     const providerComparison = providerLabel(a.provider, options).localeCompare(
       providerLabel(b.provider, options),
@@ -161,13 +199,17 @@ export function ProviderCredentials({
                   </td>
                   <td className="px-3 py-2.5">
                     <span className="block text-xs text-foreground">
-                      {credential.auth_scheme === "aws_sigv4"
-                        ? "AWS IAM"
+                      {isProviderAuthScheme(credential.auth_scheme)
+                        ? AUTH_SCHEME_LABELS[credential.auth_scheme]
                         : "API Key"}
                     </span>
-                    {credential.auth_scheme === "aws_sigv4" ? (
+                    {credential.auth_scheme === "aws_sigv4" ||
+                    credential.auth_scheme === "aws_assume_role" ? (
                       <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
                         {credential.safe_metadata.region ?? "Region Unknown"}
+                        {credential.safe_metadata.role_arn
+                          ? ` · ${credential.safe_metadata.role_arn}`
+                          : ""}
                       </span>
                     ) : null}
                   </td>
@@ -234,6 +276,7 @@ export function ProviderCredentials({
           }
           providerOptions={options}
           credential={dialog.credential}
+          awsAssumeRole={awsAssumeRole}
           disabled={disabled}
           onSaved={(credential) => {
             onChanged(credential);
@@ -272,6 +315,7 @@ function ProviderCredentialDialog({
   providerName,
   providerOptions,
   credential,
+  awsAssumeRole,
   disabled,
   onSaved,
   onOpenChange,
@@ -281,6 +325,7 @@ function ProviderCredentialDialog({
   providerName: string;
   providerOptions: ProviderOption[];
   credential: OrganizationCredential | null;
+  awsAssumeRole: AwsAssumeRoleTrust | null;
   disabled: boolean;
   onSaved: (credential: OrganizationCredential) => void;
   onOpenChange: (open: boolean) => void;
@@ -289,14 +334,21 @@ function ProviderCredentialDialog({
   const [selectedProvider, setSelectedProvider] = useState(provider);
   const [customProviderSlug, setCustomProviderSlug] = useState("");
   const [label, setLabel] = useState(credentialLabel(credential));
-  const [authScheme, setAuthScheme] = useState<"api_key" | "aws_sigv4">(
-    credential?.auth_scheme === "aws_sigv4" ? "aws_sigv4" : "api_key",
+  const storedAuthScheme = credential?.auth_scheme ?? null;
+  const [authScheme, setAuthScheme] = useState<ProviderAuthScheme>(
+    isProviderAuthScheme(storedAuthScheme) ? storedAuthScheme : "api_key",
   );
   const [apiKey, setApiKey] = useState("");
   const [accessKeyId, setAccessKeyId] = useState("");
   const [secretAccessKey, setSecretAccessKey] = useState("");
   const [sessionToken, setSessionToken] = useState("");
+  const [roleArn, setRoleArn] = useState(credential?.safe_metadata.role_arn ?? "");
   const [region, setRegion] = useState(credential?.safe_metadata.region ?? "");
+  const authSchemeOptions: ProviderAuthScheme[] = [
+    "api_key",
+    "aws_sigv4",
+    ...(awsAssumeRole ? (["aws_assume_role"] as const) : []),
+  ];
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const customProvider = selectedProvider === CUSTOM_PROVIDER_VALUE;
@@ -330,6 +382,22 @@ function ProviderCredentialDialog({
       if (apiKey.trim()) {
         auth = { type: "api_key", api_key: apiKey.trim() };
       }
+    } else if (authScheme === "aws_assume_role") {
+      const normalizedRegion = region.trim();
+      const normalizedRoleArn = roleArn.trim();
+      if (!normalizedRoleArn) {
+        setFormError("Enter the IAM role ARN Dari should assume.");
+        return;
+      }
+      if (!normalizedRegion) {
+        setFormError("Enter the AWS region used for Bedrock requests.");
+        return;
+      }
+      auth = {
+        type: "aws_assume_role",
+        role_arn: normalizedRoleArn,
+        region: normalizedRegion,
+      };
     } else {
       const normalizedRegion = region.trim();
       if (!normalizedRegion) {
@@ -394,7 +462,7 @@ function ProviderCredentialDialog({
         <DialogPrimitive.Content
           className={cn(
             DIALOG_CONTENT_CLASS,
-            "max-h-[calc(100vh-2rem)] max-w-lg overflow-y-auto border border-border p-0 shadow-none",
+            "max-h-[calc(100vh-2rem)] max-w-xl overflow-y-auto border border-border p-0 shadow-none",
           )}
         >
           <div className="flex items-center justify-between gap-4 border-b border-border px-4 py-3">
@@ -478,10 +546,7 @@ function ProviderCredentialDialog({
                     role="group"
                     aria-label="Authentication Type"
                   >
-                    {([
-                      ["api_key", "API Key"],
-                      ["aws_sigv4", "AWS IAM"],
-                    ] as const).map(([value, optionLabel]) => (
+                    {authSchemeOptions.map((value) => (
                       <button
                         key={value}
                         type="button"
@@ -494,7 +559,7 @@ function ProviderCredentialDialog({
                             : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
                         )}
                       >
-                        {optionLabel}
+                        {AUTH_SCHEME_LABELS[value]}
                       </button>
                     ))}
                   </div>
@@ -514,6 +579,32 @@ function ProviderCredentialDialog({
                     }
                   />
                 </Field>
+              ) : authScheme === "aws_assume_role" ? (
+                <div className="space-y-3">
+                  <Field label="Role ARN" htmlFor="provider-credential-role-arn">
+                    <Input
+                      id="provider-credential-role-arn"
+                      value={roleArn}
+                      onChange={(event) => setRoleArn(event.target.value)}
+                      placeholder="arn:aws:iam::123456789012:role/dari-bedrock"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      className="font-mono"
+                    />
+                  </Field>
+                  <Field label="AWS Region" htmlFor="provider-credential-region">
+                    <Input
+                      id="provider-credential-region"
+                      value={region}
+                      onChange={(event) => setRegion(event.target.value)}
+                      placeholder="us-east-1"
+                    />
+                  </Field>
+                  {awsAssumeRole ? (
+                    <TrustPolicyBlock trust={awsAssumeRole} />
+                  ) : null}
+                </div>
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label="AWS Region" htmlFor="provider-credential-region">
@@ -580,6 +671,49 @@ function ProviderCredentialDialog({
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
+  );
+}
+
+function TrustPolicyBlock({ trust }: { trust: AwsAssumeRoleTrust }) {
+  const policy = assumeRoleTrustPolicy(trust);
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy() {
+    if (!(await copyTextToClipboard(policy))) return;
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
+  }
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-widest text-muted-foreground">
+          Trust Policy
+          <HelpTooltip label="About the trust policy">
+            Attach this trust policy to the role and allow it to invoke your
+            Bedrock models. Dari assumes the role with this External ID on
+            every request.
+          </HelpTooltip>
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-7 px-2 text-xs"
+          onClick={handleCopy}
+        >
+          {copied ? (
+            <Check className="mr-1.5 size-3 text-brand" aria-hidden="true" />
+          ) : (
+            <Copy className="mr-1.5 size-3" aria-hidden="true" />
+          )}
+          {copied ? "Copied" : "Copy"}
+        </Button>
+      </div>
+      <pre className="overflow-x-auto border border-border bg-muted/30 p-3 font-mono text-[11px] leading-relaxed text-foreground">
+        {policy}
+      </pre>
+    </div>
   );
 }
 

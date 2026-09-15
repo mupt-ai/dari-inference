@@ -29,7 +29,22 @@ export type AwsSigV4ProviderAuth = {
   region: string;
 };
 
-export type ProviderAuth = BearerProviderAuth | AwsSigV4ProviderAuth;
+// A customer IAM role the routing runtime assumes with Dari's own AWS
+// identity before signing Bedrock requests; the resolve payload carries no
+// customer secret for this type.
+export type AwsAssumeRoleProviderAuth = {
+  type: "aws_assume_role";
+  role_arn: string;
+  external_id: string;
+  region: string;
+};
+
+// Authentication a provider call can use directly.
+export type ResolvedProviderAuth = BearerProviderAuth | AwsSigV4ProviderAuth;
+
+export type ProviderAuth = ResolvedProviderAuth | AwsAssumeRoleProviderAuth;
+
+export type AwsProviderAuth = AwsSigV4ProviderAuth | AwsAssumeRoleProviderAuth;
 
 export type PublicEvalCatalogScore = RouterEvalScore & {
   source_row_name?: string | null;
@@ -76,7 +91,7 @@ export type ResolvedRouter = {
   attributed_user_id: string | null;
   enabled_models: string[];
   provider_keys: Partial<Record<Provider, string>>;
-  provider_auth?: Partial<Record<Provider, AwsSigV4ProviderAuth>>;
+  provider_auth?: Partial<Record<Provider, AwsProviderAuth>>;
   provider_key_sources?: Partial<Record<Provider, ProviderKeySource>>;
   zdr?: boolean;
   speculative_routing?: boolean;

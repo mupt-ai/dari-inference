@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 
-import type { AwsSigV4ProviderAuth } from "../types";
+import type {
+  AwsAssumeRoleProviderAuth,
+  AwsProviderAuth,
+  AwsSigV4ProviderAuth,
+} from "../types";
 import { providerAuthForSelectedModel } from "./routing";
 
 test("requires stored provider authentication for the selected model", () => {
@@ -77,6 +81,39 @@ test("uses request-scoped SigV4 authentication for Amazon Bedrock", () => {
   ).toThrow("Invalid Amazon Bedrock provider authentication");
 });
 
+test("uses AssumeRole authentication for Amazon Bedrock", () => {
+  const auth: AwsAssumeRoleProviderAuth = {
+    type: "aws_assume_role",
+    role_arn: "arn:aws:iam::123456789012:role/dari-bedrock",
+    external_id: "org_123",
+    region: "us-east-1",
+  };
+  const bedrockCredentials = credentials(
+    "anthropic/claude-sonnet-4-6",
+    {},
+    { "amazon-bedrock": "user" },
+    { "amazon-bedrock": auth },
+    "amazon-bedrock",
+  );
+  expect(
+    providerAuthForSelectedModel({
+      selectedModel: "anthropic/claude-sonnet-4-6",
+      credentials: bedrockCredentials,
+    }),
+  ).toEqual(auth);
+  expect(() =>
+    providerAuthForSelectedModel({
+      selectedModel: "anthropic/claude-sonnet-4-6",
+      credentials: {
+        ...bedrockCredentials,
+        provider_auth: {
+          "amazon-bedrock": { ...auth, external_id: " " },
+        },
+      },
+    }),
+  ).toThrow("Invalid Amazon Bedrock provider authentication");
+});
+
 test("uses SigV4 authentication for a custom provider on the Bedrock API", () => {
   const auth: AwsSigV4ProviderAuth = {
     type: "aws_sigv4",
@@ -112,7 +149,7 @@ function credentials(
   model: string,
   providerKeys: Record<string, string>,
   providerKeySources?: Record<string, "managed" | "user">,
-  providerAuth?: Record<string, AwsSigV4ProviderAuth>,
+  providerAuth?: Record<string, AwsProviderAuth>,
   executionProvider?: string,
 ) {
   return {

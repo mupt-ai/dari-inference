@@ -334,6 +334,7 @@ def test_non_admin_members_manage_personal_oauth_but_not_organization_secrets() 
     assert listed_before_connect.json() == {
         "credentials": [],
         "personal_subscriptions_allowed": False,
+        "aws_assume_role": None,
     }
     assert started.status_code == 201
     assert completed.status_code == 200

@@ -47,12 +47,15 @@ from .credentials import (
 )
 from .credentials_api import (
     ApiKeyProviderCredentialBody,
+    AwsAssumeRoleProviderCredentialBody,
+    AwsAssumeRoleTrustBody,
     AwsSigV4ProviderCredentialBody,
     CompleteSubscriptionOAuthPayload,
     CreateOrganizationCredentialPayload,
     CreateProviderCredentialPayload,
     OrganizationCredentialResponseBody,
     OrganizationCredentialsResponseBody,
+    ProviderCredentialBody,
     StartSubscriptionOAuthPayload,
     StartSubscriptionOAuthResponseBody,
     UpsertOrganizationCredentialPayload,
@@ -126,6 +129,7 @@ from .routing_conversation_api import (
     RoutingConversationsResponseBody,
 )
 from .routing_api import (
+    AwsAssumeRoleProviderAuthBody,
     AwsSigV4ProviderAuthBody,
     ClientHarness,
     CreateCustomRouterModelPayload,
@@ -287,6 +291,8 @@ __all__ = [
     "CreateProviderCredentialRequest",
     "CompleteSubscriptionOAuthPayload",
     "ApiKeyProviderCredentialBody",
+    "AwsAssumeRoleProviderCredentialBody",
+    "AwsAssumeRoleTrustBody",
     "AwsSigV4ProviderCredentialBody",
     "CredentialAuthScheme",
     "CredentialKind",
@@ -313,6 +319,7 @@ __all__ = [
     "OrganizationCredentialSummary",
     "ResolvedOrganizationCredential",
     "OrganizationCredentialsResponseBody",
+    "ProviderCredentialBody",
     "StartSubscriptionOAuthPayload",
     "StartSubscriptionOAuthResponseBody",
     "SubscriptionOAuthCredential",
@@ -338,6 +345,7 @@ __all__ = [
     "UpdateOrganizationRequest",
     "REASONING_EFFORT_VALUES",
     "ReasoningEffort",
+    "AwsAssumeRoleProviderAuthBody",
     "AwsSigV4ProviderAuthBody",
     "ClientHarness",
     "CreateCustomRouterModelPayload",

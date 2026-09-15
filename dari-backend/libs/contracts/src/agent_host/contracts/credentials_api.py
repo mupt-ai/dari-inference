@@ -32,6 +32,10 @@ class UpsertOrganizationCredentialPayload(BaseModel):
     value: str = Field(min_length=1)
 
 
+AWS_REGION_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)+-[0-9]+$"
+AWS_ROLE_ARN_PATTERN = r"^arn:aws(?:-[a-z]+)?:iam::[0-9]{12}:role/[\w+=,.@/-]+$"
+
+
 class ApiKeyProviderCredentialBody(BaseModel):
     """Plaintext API key accepted only on typed credential writes."""
 
@@ -50,11 +54,23 @@ class AwsSigV4ProviderCredentialBody(BaseModel):
     access_key_id: str = Field(min_length=1)
     secret_access_key: str = Field(min_length=1)
     session_token: str | None = None
-    region: str = Field(pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)+-[0-9]+$")
+    region: str = Field(pattern=AWS_REGION_PATTERN)
+
+
+class AwsAssumeRoleProviderCredentialBody(BaseModel):
+    """IAM role in the customer's account that Dari assumes to sign Bedrock requests."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["aws_assume_role"]
+    role_arn: str = Field(max_length=2048, pattern=AWS_ROLE_ARN_PATTERN)
+    region: str = Field(pattern=AWS_REGION_PATTERN)
 
 
 ProviderCredentialBody = Annotated[
-    ApiKeyProviderCredentialBody | AwsSigV4ProviderCredentialBody,
+    ApiKeyProviderCredentialBody
+    | AwsSigV4ProviderCredentialBody
+    | AwsAssumeRoleProviderCredentialBody,
     Field(discriminator="type"),
 ]
 
@@ -76,10 +92,7 @@ class UpdateProviderCredentialPayload(BaseModel):
 
     label: str = Field(min_length=1, max_length=120)
     auth: ProviderCredentialBody | None = None
-    region: str | None = Field(
-        default=None,
-        pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)+-[0-9]+$",
-    )
+    region: str | None = Field(default=None, pattern=AWS_REGION_PATTERN)
 
     @model_validator(mode="after")
     def reject_ambiguous_region(self) -> UpdateProviderCredentialPayload:
@@ -110,6 +123,13 @@ class OrganizationCredentialResponseBody(BaseModel):
     deleted_at: datetime | None = None
 
 
+class AwsAssumeRoleTrustBody(BaseModel):
+    """Principal and External ID a customer role must trust for Dari to assume it."""
+
+    principal_arn: str
+    external_id: str
+
+
 class OrganizationCredentialsResponseBody(BaseModel):
     """Organization credential list response."""
 
@@ -117,6 +137,8 @@ class OrganizationCredentialsResponseBody(BaseModel):
     # False until the organization is on the Pro plan or an admin enabled them;
     # connected subscriptions stay saved but routers use their own credentials.
     personal_subscriptions_allowed: bool
+    # None when this deployment has no AWS identity for AssumeRole credentials.
+    aws_assume_role: AwsAssumeRoleTrustBody | None = None
 
 
 class UpsertOrganizationCredentialResponseBody(OrganizationCredentialResponseBody):

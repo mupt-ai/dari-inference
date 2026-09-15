@@ -391,6 +391,31 @@ def test_resolve_router_response_accepts_bedrock_sigv4_authentication() -> None:
     assert auth.session_token == "session-example"
 
 
+def test_resolve_router_response_accepts_bedrock_assume_role_authentication() -> None:
+    response = ResolveRouterResponseBody(
+        router_id="rtr_1",
+        organization_id="org_1",
+        api_key_id=None,
+        attributed_user_id=None,
+        enabled_models=["openai/gpt-5.6-sol"],
+        provider_keys={},
+        provider_auth={
+            "amazon-bedrock": {
+                "type": "aws_assume_role",
+                "role_arn": "arn:aws:iam::123456789012:role/dari-bedrock",
+                "external_id": "org_1",
+                "region": "us-east-1",
+            }
+        },
+        provider_key_sources={"amazon-bedrock": "user"},
+        evals=[],
+    )
+
+    auth = response.provider_auth["amazon-bedrock"]
+    assert auth.type == "aws_assume_role"
+    assert auth.external_id == "org_1"
+
+
 def test_resolve_router_accepts_full_public_eval_catalog() -> None:
     payload = ResolveRouterPayload(
         api_key="dak_router",

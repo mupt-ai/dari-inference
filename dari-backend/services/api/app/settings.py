@@ -178,6 +178,12 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="DARI_ROUTING_INTERNAL_TOKEN",
     )
+    # ARN of the AWS principal the routing service uses for STS AssumeRole.
+    # Customers add it to their role trust policy; None disables the type.
+    aws_assume_role_principal_arn: str | None = Field(
+        default=None,
+        validation_alias="DARI_AWS_ASSUME_ROLE_PRINCIPAL_ARN",
+    )
     routing_log_bucket: str | None = Field(
         default=None,
         validation_alias="ROUTING_LOG_BUCKET",

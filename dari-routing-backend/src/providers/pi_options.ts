@@ -6,7 +6,7 @@ import { toolWireName, toolsByWireName } from "../interaction/tool_identity";
 import { offRequiresWireNone } from "../models/runtime_overrides";
 import { effectiveReasoningForModel } from "./reasoning";
 import { isBedrockApi, isOpenAIResponsesApi } from "./model_capabilities";
-import type { ProviderAuth } from "../types";
+import type { ResolvedProviderAuth } from "../types";
 
 type PiOptionsSupport = {
   getSupportedThinkingLevels?: (model: Record<string, unknown>) => string[];
@@ -17,7 +17,7 @@ const CLAUDE_CODE_USER_AGENT = "claude-cli/2.1.251";
 
 export function buildOptions(
   request: InteractionRequest,
-  auth: ProviderAuth | string,
+  auth: ResolvedProviderAuth | string,
   selectedModel: string,
   model: Record<string, unknown>,
   pi: PiOptionsSupport,
@@ -166,18 +166,18 @@ export function buildOptions(
   return options;
 }
 
-function providerAuthenticationOptions(auth: ProviderAuth): Record<string, unknown> {
+function providerAuthenticationOptions(auth: ResolvedProviderAuth): Record<string, unknown> {
   if (auth.type === "bearer") return { apiKey: auth.apiKey };
   throw new Error("AWS SigV4 authentication requires the Bedrock API.");
 }
 
-function isClaudeCodeOAuth(auth: ProviderAuth, model: Record<string, unknown>): boolean {
+function isClaudeCodeOAuth(auth: ResolvedProviderAuth, model: Record<string, unknown>): boolean {
   return auth.type === "bearer"
     && model.api === "anthropic-messages"
     && auth.apiKey.includes("sk-ant-oat");
 }
 
-function bedrockAuthenticationOptions(auth: ProviderAuth): BedrockOptions {
+function bedrockAuthenticationOptions(auth: ResolvedProviderAuth): BedrockOptions {
   if (auth.type === "bearer") return { apiKey: auth.apiKey };
   return {
     env: {

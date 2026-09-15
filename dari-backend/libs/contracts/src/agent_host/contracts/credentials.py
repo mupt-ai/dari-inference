@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 CredentialKind = Literal["secret", "oauth"]
 CredentialScope = Literal["organization", "user"]
-CredentialAuthScheme = Literal["api_key", "aws_sigv4", "oauth"]
+CredentialAuthScheme = Literal["api_key", "aws_sigv4", "aws_assume_role", "oauth"]
 
 
 class SubscriptionOAuthProvider(StrEnum):

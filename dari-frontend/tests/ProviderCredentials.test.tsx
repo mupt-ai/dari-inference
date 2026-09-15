@@ -20,6 +20,9 @@ mock.module("@/components/ui/dialog-classes", () => ({
 mock.module("@/components/ui/dropdown-select", () => ({
   DropdownSelect: () => null,
 }));
+mock.module("@/components/EvalFormSections", () => ({
+  HelpTooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
 mock.module("@/components/ui/input", () => ({
   Input: (props: InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
 }));
@@ -34,9 +37,8 @@ mock.module("@/lib/auth", () => ({
 }));
 mock.module("@/lib/utils", () => utils);
 
-const { ProviderCredentials, providerOptions } = await import(
-  "../src/components/ProviderCredentials"
-);
+const { ProviderCredentials, assumeRoleTrustPolicy, providerOptions } =
+  await import("../src/components/ProviderCredentials");
 
 const customCredential: OrganizationCredential = {
   id: "cred_acme",
@@ -56,6 +58,20 @@ const customCredential: OrganizationCredential = {
   updated_at: "2026-08-26T00:00:00Z",
   last_used_at: null,
   deleted_at: null,
+};
+
+const roleCredential: OrganizationCredential = {
+  ...customCredential,
+  id: "cred_bedrock_role",
+  name: "PROVIDER_AMAZON_BEDROCK_456",
+  label: "Bedrock Role",
+  provider: "amazon-bedrock",
+  auth_scheme: "aws_assume_role",
+  safe_metadata: {
+    region: "us-east-1",
+    role_arn: "arn:aws:iam::123456789012:role/dari-bedrock",
+    external_id: "org_123",
+  },
 };
 
 const groups: RouterModelGroup[] = [
@@ -81,8 +97,9 @@ test("renders a provider credential ledger with one add action", () => {
   const markup = renderToStaticMarkup(
     <ProviderCredentials
       organizationId="org_123"
-      credentials={[customCredential]}
+      credentials={[customCredential, roleCredential]}
       modelGroups={groups}
+      awsAssumeRole={null}
       disabled={false}
       onChanged={() => undefined}
     />,
@@ -92,9 +109,29 @@ test("renders a provider credential ledger with one add action", () => {
   expect(markup).toContain("Acme Production");
   expect(markup).toContain("Acme");
   expect(markup).toContain("API Key");
+  expect(markup).toContain("Bedrock Role");
+  expect(markup).toContain("AWS Role");
+  expect(markup).toContain("arn:aws:iam::123456789012:role/dari-bedrock");
   expect(markup).toContain("Last Used");
   expect(markup).toContain("Never");
   expect(markup).toContain("Add Credential");
   expect(markup.match(/Add Credential/g)).toHaveLength(1);
   expect(markup).not.toContain("Not Configured");
+});
+
+test("renders the trust policy a customer role must carry", () => {
+  const policy = JSON.parse(
+    assumeRoleTrustPolicy({
+      principal_arn: "arn:aws:iam::210987654321:role/dari-routing",
+      external_id: "org_123",
+    }),
+  );
+  expect(policy.Statement).toEqual([
+    {
+      Effect: "Allow",
+      Principal: { AWS: "arn:aws:iam::210987654321:role/dari-routing" },
+      Action: "sts:AssumeRole",
+      Condition: { StringEquals: { "sts:ExternalId": "org_123" } },
+    },
+  ]);
 });

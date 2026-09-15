@@ -29,6 +29,7 @@ import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "../platform/routing_contract";
 import { isBedrockApi } from "../providers/model_capabilities";
 import { completeInteractionModel, modelContextWindow } from "../providers/pi";
 import type {
+  AwsAssumeRoleProviderAuth,
   AwsSigV4ProviderAuth,
   ClientHarness,
   ProviderAuth,
@@ -386,7 +387,7 @@ export function providerAuthForSelectedModel(args: {
     if (
       key
       || (provider !== "amazon-bedrock" && !isBedrockApi(config?.api))
-      || !isAwsSigV4ProviderAuth(structured)
+      || !(isAwsSigV4ProviderAuth(structured) || isAwsAssumeRoleProviderAuth(structured))
     ) {
       throw new HttpError(
         500,
@@ -403,6 +404,21 @@ export function providerAuthForSelectedModel(args: {
     401,
     `No ${prefix} ${providerLabel(provider)} provider credential is configured for this router.`,
     "missing_provider_key",
+  );
+}
+
+function isAwsAssumeRoleProviderAuth(
+  value: unknown,
+): value is AwsAssumeRoleProviderAuth {
+  return (
+    isRecord(value)
+    && value.type === "aws_assume_role"
+    && typeof value.role_arn === "string"
+    && Boolean(value.role_arn.trim())
+    && typeof value.external_id === "string"
+    && Boolean(value.external_id.trim())
+    && typeof value.region === "string"
+    && Boolean(value.region.trim())
   );
 }
 

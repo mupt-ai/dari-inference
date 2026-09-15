@@ -18,7 +18,8 @@ from agent_host.application import (
 )
 from agent_host.contracts import (
     ApiKeyProviderCredentialBody,
-    AwsSigV4ProviderCredentialBody,
+    AwsAssumeRoleProviderCredentialBody,
+    AwsAssumeRoleTrustBody,
     CompleteSubscriptionOAuthPayload,
     CreateOrganizationCredentialPayload,
     CreateProviderCredentialPayload,
@@ -28,6 +29,7 @@ from agent_host.contracts import (
     CreateOrganizationCredentialRequest,
     OrganizationCredentialResponseBody,
     OrganizationCredentialsResponseBody,
+    ProviderCredentialBody,
     StartSubscriptionOAuthPayload,
     StartSubscriptionOAuthResponseBody,
     UpsertOrganizationCredentialPayload,
@@ -39,11 +41,13 @@ from agent_host.contracts import (
 from agent_host.execution import SubscriptionOAuthProviderError
 from app.dependencies import (
     OrganizationRouteAuthContext,
+    get_app_settings,
     get_db_session,
     get_organization_credential_service,
     get_organization_credential_oauth_service,
     get_organization_route_auth_context,
 )
+from app.settings import Settings
 
 router = APIRouter(
     prefix="/organizations/{organization_id}/credentials",
@@ -58,6 +62,7 @@ async def list_credentials(
     credential_service: OrganizationCredentialService = Depends(
         get_organization_credential_service
     ),
+    settings: Settings = Depends(get_app_settings),
 ) -> OrganizationCredentialsResponseBody:
     """List credentials for one accessible organization."""
     try:
@@ -81,6 +86,7 @@ async def list_credentials(
         personal_subscriptions_allowed=await personal_subscriptions_allowed(
             session, organization_id=org.organization_id
         ),
+        aws_assume_role=_aws_assume_role_trust(settings, org.organization_id),
     )
 
 
@@ -166,9 +172,13 @@ async def create_provider_credential(
     credential_service: OrganizationCredentialService = Depends(
         get_organization_credential_service
     ),
+    settings: Settings = Depends(get_app_settings),
 ) -> OrganizationCredentialResponseBody:
     """Create one provider-typed encrypted credential."""
-    auth_scheme, value = _provider_credential_material(payload.auth)
+    _require_aws_assume_role_enabled(settings, payload.auth)
+    auth_scheme, value = _provider_credential_material(
+        payload.auth, organization_id=org.organization_id
+    )
     try:
         stored = await credential_service.create_provider_credential(
             session,
@@ -205,10 +215,14 @@ async def update_provider_credential(
     credential_service: OrganizationCredentialService = Depends(
         get_organization_credential_service
     ),
+    settings: Settings = Depends(get_app_settings),
 ) -> OrganizationCredentialResponseBody:
     """Update one provider credential while preserving its stable ID."""
+    _require_aws_assume_role_enabled(settings, payload.auth)
     auth_scheme, value = (
-        _provider_credential_material(payload.auth)
+        _provider_credential_material(
+            payload.auth, organization_id=org.organization_id
+        )
         if payload.auth is not None
         else (None, None)
     )
@@ -384,11 +398,54 @@ async def delete_credential(
     )
 
 
+def _aws_assume_role_trust(
+    settings: Settings, organization_id: str
+) -> AwsAssumeRoleTrustBody | None:
+    if not settings.aws_assume_role_principal_arn:
+        return None
+    return AwsAssumeRoleTrustBody(
+        principal_arn=settings.aws_assume_role_principal_arn,
+        # The organization ID is the External ID: unique per customer and not
+        # customer-chosen, which is what the confused-deputy guard needs.
+        external_id=organization_id,
+    )
+
+
+def _require_aws_assume_role_enabled(
+    settings: Settings,
+    auth: ProviderCredentialBody | None,
+) -> None:
+    if (
+        isinstance(auth, AwsAssumeRoleProviderCredentialBody)
+        and not settings.aws_assume_role_principal_arn
+    ):
+        raise HTTPException(
+            status_code=400,
+            detail="AWS AssumeRole credentials are not enabled on this Dari deployment.",
+        )
+
+
 def _provider_credential_material(
-    auth: ApiKeyProviderCredentialBody | AwsSigV4ProviderCredentialBody,
+    auth: ProviderCredentialBody,
+    *,
+    organization_id: str,
 ) -> tuple[CredentialAuthScheme, str]:
     if isinstance(auth, ApiKeyProviderCredentialBody):
         return "api_key", auth.api_key.strip()
+    if isinstance(auth, AwsAssumeRoleProviderCredentialBody):
+        return (
+            "aws_assume_role",
+            json.dumps(
+                {
+                    "type": "aws_assume_role",
+                    "role_arn": auth.role_arn.strip(),
+                    "external_id": organization_id,
+                    "region": auth.region.strip(),
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ),
+        )
     access_key_id = auth.access_key_id.strip()
     secret_access_key = auth.secret_access_key.strip()
     session_token = auth.session_token.strip() if auth.session_token else None

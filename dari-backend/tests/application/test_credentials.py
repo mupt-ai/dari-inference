@@ -262,6 +262,86 @@ async def test_provider_credentials_create_rotate_and_delete_by_stable_id() -> N
 
 
 @pytest.mark.asyncio
+async def test_provider_credentials_store_aws_assume_role_without_secrets() -> None:
+    session, engine = await build_session()
+    await seed_org(session)
+    cipher = InsecureTestCredentialCipher()
+    service = OrganizationCredentialService(cipher=cipher)
+
+    role_value = json.dumps(
+        {
+            "type": "aws_assume_role",
+            "role_arn": "arn:aws:iam::123456789012:role/dari-bedrock",
+            "external_id": "org_123",
+            "region": "us-east-1",
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    created = await service.create_provider_credential(
+        session,
+        "org_123",
+        CreateProviderCredentialRequest(
+            label="Bedrock Role",
+            provider="amazon-bedrock",
+            auth_scheme="aws_assume_role",
+            value=role_value,
+        ),
+        user_id="usr_owner",
+    )
+    assert created.auth_scheme == "aws_assume_role"
+    assert created.safe_metadata == {
+        "region": "us-east-1",
+        "role_arn": "arn:aws:iam::123456789012:role/dari-bedrock",
+        "external_id": "org_123",
+    }
+
+    region_updated = await service.update_provider_credential(
+        session,
+        "org_123",
+        created.id,
+        UpdateProviderCredentialRequest(label="Bedrock Role", region="eu-west-1"),
+        user_id="usr_owner",
+    )
+    assert region_updated.safe_metadata["region"] == "eu-west-1"
+
+    with pytest.raises(ValueError, match="role ARN is invalid"):
+        await service.create_provider_credential(
+            session,
+            "org_123",
+            CreateProviderCredentialRequest(
+                label="Bedrock Role",
+                provider="amazon-bedrock",
+                auth_scheme="aws_assume_role",
+                value=json.dumps(
+                    {
+                        "type": "aws_assume_role",
+                        "role_arn": "not-an-arn",
+                        "external_id": "org_123",
+                        "region": "us-east-1",
+                    }
+                ),
+            ),
+            user_id="usr_owner",
+        )
+    with pytest.raises(ValueError, match="only supported for Amazon Bedrock"):
+        await service.create_provider_credential(
+            session,
+            "org_123",
+            CreateProviderCredentialRequest(
+                label="OpenRouter Role",
+                provider="openrouter",
+                auth_scheme="aws_assume_role",
+                value=role_value,
+            ),
+            user_id="usr_owner",
+        )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_credential_service_rejects_deleting_router_bound_credential() -> None:
     session, engine = await build_session()
     await seed_org(session)

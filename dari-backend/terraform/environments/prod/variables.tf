@@ -262,3 +262,23 @@ variable "posthog_api_key" {
   default     = null
   sensitive   = true
 }
+
+variable "aws_assume_role_principal_arn" {
+  description = "ARN of the prod routing AWS principal that assumes customer Bedrock roles. Not secret; null hides the AWS Role credential type."
+  type        = string
+  default     = null
+}
+
+variable "aws_assume_role_access_key_id" {
+  description = "Access key ID for the prod routing AWS principal."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
+variable "aws_assume_role_secret_access_key" {
+  description = "Secret access key for the prod routing AWS principal."
+  type        = string
+  default     = null
+  sensitive   = true
+}

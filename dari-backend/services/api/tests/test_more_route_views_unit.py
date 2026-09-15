@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from decimal import Decimal
+import inspect
 from typing import Any
 
 from fastapi import HTTPException, Response
@@ -30,6 +31,7 @@ from agent_host.execution import SubscriptionOAuthProviderError
 from app.dependencies import OrganizationRouteAuthContext
 from app.routes.v1.costs import views as cost_views
 from app.routes.v1.credentials import views as credential_views
+from tests.helpers import build_settings
 
 
 NOW = datetime(2026, 5, 17, tzinfo=UTC)
@@ -216,11 +218,17 @@ async def test_credential_routes_translate_service_errors(
         personal_subscriptions_allowed,
     )
     view = getattr(credential_views, view_name)
+    settings = (
+        {"settings": build_settings()}
+        if "settings" in inspect.signature(view).parameters
+        else {}
+    )
     response = await view(
         *args,
         session=object(),
         org=_org_route_auth(),
         credential_service=FakeService(result=result),
+        **settings,
     )
     assert response is not None
 
@@ -231,6 +239,7 @@ async def test_credential_routes_translate_service_errors(
                 session=object(),
                 org=_org_route_auth(),
                 credential_service=FakeService(exc=exc),
+                **settings,
             ),
             status_code,
         )
