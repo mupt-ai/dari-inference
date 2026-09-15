@@ -4,14 +4,14 @@ description: "Save provider authentication once, then select it for routers and 
 icon: "shield-halved"
 ---
 
-Provider credentials belong to your organization, not to an individual router. Save each API key or AWS credential once on the **Credentials** page, then select it anywhere that provider is used.
+Provider credentials belong to your organization, not to an individual router. Save each API key, AWS credential, or Azure resource key once on the **Credentials** page, then select it anywhere that provider is used.
 
 Each built-in router provider uses one of two sources:
 
 - **Managed** uses Dari's provider account when the provider supports it.
 - **Saved Credential** uses an organization credential you created for that provider.
 
-OpenRouter and Amazon Bedrock are BYOK-only. Custom models also select a saved credential for their provider.
+OpenRouter, Amazon Bedrock, and Microsoft Azure are BYOK-only. Custom models also select a saved credential for their provider.
 
 ## Save An API Key
 
@@ -80,6 +80,28 @@ dari credentials provider add amazon-bedrock "Bedrock Production" \
 Omit `--aws-session-token-env` for long-lived credentials. The IAM identity must be allowed to invoke every selected model or inference profile. Instance profiles and ambient credential discovery are not supported; use an AWS Role credential when you do not want to hand over static keys.
 
 Public API responses expose only non-secret metadata: the authentication type, AWS Region, and for AWS Role credentials the role ARN and External ID. Dari does not install saved values in process-wide environment variables or use ambient AWS profiles.
+
+## Microsoft Azure
+
+A Microsoft Azure credential is the API key of one Microsoft Foundry or Azure OpenAI resource plus that resource's endpoint. Dari calls OpenAI deployments through the Azure OpenAI v1 Responses API under `/openai/v1` and Claude deployments through the Foundry Messages API under `/anthropic`, so one Foundry resource (`https://<resource>.services.ai.azure.com`) serves both model families. A classic Azure OpenAI resource (`https://<resource>.openai.azure.com`) serves OpenAI models only.
+
+Open **Credentials**, choose **Add Credential**, select **Microsoft Azure**, then enter the resource API key and the endpoint without a path. Or use the CLI:
+
+```bash
+printf '%s' "$AZURE_API_KEY" | \
+  dari credentials provider add azure "Azure Production" \
+    --azure-endpoint https://my-resource.services.ai.azure.com \
+    --value-stdin
+```
+
+Dari sends the model name as the deployment name, so keep Foundry's default deployment names; deployments named differently are not reachable through the built-in Azure models. Key-based authentication must be enabled on the resource; Microsoft Entra ID authentication is not supported. Public API responses expose only the endpoint.
+
+Change the endpoint without re-entering the key:
+
+```bash
+dari credentials provider update cred_... "Azure Production" \
+  --azure-endpoint https://my-resource-eu.services.ai.azure.com
+```
 
 ## Update Or Delete
 
