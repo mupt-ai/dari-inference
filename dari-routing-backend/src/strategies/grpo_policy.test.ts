@@ -741,7 +741,10 @@ function policyActions(body: Record<string, unknown> | undefined): string[] {
   return responseFormat.json_schema.schema.properties.action.enum;
 }
 
-function modelsAdvertisement(leaseProtocol = false) {
+function modelsAdvertisement(
+  leaseProtocol = false,
+  imageInput: { max_images: number } | false = false,
+) {
   return {
     object: "list",
     data: [
@@ -751,10 +754,121 @@ function modelsAdvertisement(leaseProtocol = false) {
         created: 0,
         owned_by: "private",
         lease_protocol: leaseProtocol,
+        image_input: imageInput,
       },
     ],
   };
 }
+
+const IMAGE_MESSAGES = [
+  {
+    role: "user",
+    content: [
+      { type: "text", text: "transcribe these pages" },
+      { type: "image_url", image_url: { url: "<image 1>" } },
+      { type: "image_url", image_url: { url: "<image 2>" } },
+      { type: "image_url", image_url: { url: "<image 3>" } },
+    ],
+  },
+];
+const IMAGES = [
+  { index: 1, url: "data:image/png;base64,PAGE_ONE" },
+  { index: 2, url: "data:image/png;base64,PAGE_TWO" },
+  { index: 3, url: "data:image/png;base64,PAGE_THREE" },
+];
+
+async function selectWithImages(
+  imageInput: { max_images: number } | false,
+  messages: typeof IMAGE_MESSAGES = IMAGE_MESSAGES,
+): Promise<{ run: Awaited<ReturnType<typeof selectModel>>; wireBody: Record<string, unknown> }> {
+  const selectorBackend = createGrpoPolicySelectorBackend({
+    endpoint: "https://policy.example.test",
+    bearerToken: "policy-secret",
+    model: policyModel,
+  });
+  let wireBody: Record<string, unknown> | undefined;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (String(input).endsWith("/models")) {
+      return Response.json(modelsAdvertisement(false, imageInput));
+    }
+    wireBody = JSON.parse(String(init?.body));
+    const actions = policyActions(wireBody);
+    return Response.json(policyResponse(JSON.stringify({ action: actions[0] })));
+  }) as typeof fetch;
+  const run = await selectModel({
+    messages,
+    images: IMAGES,
+    candidates: mediumCandidates("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"),
+    selectorBackend,
+  });
+  if (wireBody === undefined) throw new Error("policy was not called");
+  return { run, wireBody };
+}
+
+test("attaches request images up to the advertised cap, keeping the trace text-only", async () => {
+  const { run, wireBody } = await selectWithImages({ max_images: 2 });
+
+  const messages = wireBody.messages as Array<{ role: string; content: unknown }>;
+  const user = messages.find((message) => message.role === "user");
+  expect(Array.isArray(user?.content)).toBe(true);
+  const parts = user?.content as Array<Record<string, unknown>>;
+  expect(parts[0]?.type).toBe("text");
+  const text = String(parts[0]?.text);
+  expect(text).toContain("<image 1>");
+  expect(text).toContain("<image 2>");
+  // The third placeholder has no picture, so it must not claim one.
+  expect(text).not.toContain("<image 3>");
+  expect(text).toContain("<image omitted>");
+  expect(parts.slice(1)).toEqual([
+    { type: "image_url", image_url: { url: "data:image/png;base64,PAGE_ONE" } },
+    { type: "image_url", image_url: { url: "data:image/png;base64,PAGE_TWO" } },
+  ]);
+  expect(JSON.stringify(wireBody)).not.toContain("PAGE_THREE");
+
+  const trace = JSON.stringify(run.selectorRequest);
+  expect(trace).not.toContain("PAGE_ONE");
+  expect(trace).toContain("<image 1>");
+  expect(trace).toContain("<image omitted>");
+});
+
+test("attaches only the images whose placeholders survived compaction, relabeled in order", async () => {
+  // History compaction dropped the turn carrying <image 1>; only the later
+  // placeholders reach the prompt.
+  const { run, wireBody } = await selectWithImages({ max_images: 4 }, [
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "continue transcribing" },
+        { type: "image_url", image_url: { url: "<image 3>" } },
+        { type: "image_url", image_url: { url: "<image 2>" } },
+      ],
+    },
+  ]);
+
+  const messages = wireBody.messages as Array<{ role: string; content: unknown }>;
+  const parts = messages.find((message) => message.role === "user")?.content as Array<
+    Record<string, unknown>
+  >;
+  expect(parts.slice(1)).toEqual([
+    { type: "image_url", image_url: { url: "data:image/png;base64,PAGE_THREE" } },
+    { type: "image_url", image_url: { url: "data:image/png;base64,PAGE_TWO" } },
+  ]);
+  const text = String(parts[0]?.text);
+  // Picture 1 is PAGE_THREE and Picture 2 is PAGE_TWO, so the labels follow.
+  expect(text.indexOf("<image 1>")).toBeLessThan(text.indexOf("<image 2>"));
+  expect(text).not.toContain("<image 3>");
+  expect(JSON.stringify(wireBody)).not.toContain("PAGE_ONE");
+  expect(JSON.stringify(run.selectorRequest)).not.toContain("<image 3>");
+});
+
+test("sends a text-only request when the policy does not advertise image input", async () => {
+  const { wireBody } = await selectWithImages(false);
+
+  const messages = wireBody.messages as Array<{ role: string; content: unknown }>;
+  const user = messages.find((message) => message.role === "user");
+  expect(typeof user?.content).toBe("string");
+  expect(JSON.stringify(wireBody)).not.toContain("PAGE_ONE");
+});
 
 function policyResponse(content: string, completionTokens = 3, thinkingTokens = 0) {
   return {

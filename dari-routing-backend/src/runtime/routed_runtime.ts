@@ -607,6 +607,7 @@ async function selectDecision(
   try {
     const routed = await routeDecision({
       selectorMessages: routing.selectorMessages,
+      selectorImages: routing.selectorImages,
       resolution: routing.candidateResolution,
       credentials,
       previousDecision: routing.previousDecision,

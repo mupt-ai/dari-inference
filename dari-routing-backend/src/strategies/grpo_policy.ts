@@ -18,6 +18,11 @@ import {
   type GrpoPolicyCompletion,
 } from "./grpo_policy_response";
 import {
+  IMAGE_OMITTED,
+  SELECTOR_IMAGE_PLACEHOLDERS,
+  type SelectorImage,
+} from "./selector_projection";
+import {
   SELECTOR_OUTPUT_ATTEMPTS,
   SelectorOutputError,
   type SelectorAdapterArgs,
@@ -85,30 +90,36 @@ export function createGrpoPolicySelectorBackend(
   };
   // The menu itself is the code constant SELECTOR_LEASE_TURNS; the endpoint
   // only advertises whether the deployed policy speaks the lease protocol
-  // (/v1/models lease_protocol). A success is cached for the process
-  // lifetime. A failure stays cached briefly so the same request's second
-  // probe (the runtime probes before selection, and select probes again for
-  // the menu) shares the rejection instead of waiting out a second timeout
-  // against a wedged endpoint; later requests re-probe.
-  let advertisedProtocol: Promise<boolean> | undefined;
-  const negotiatedLeaseTurns = (): Promise<readonly number[]> => {
-    if (advertisedProtocol === undefined) {
-      const probe: Promise<boolean> = fetchLeaseProtocol(config).catch((error) => {
-        const clear = setTimeout(() => {
-          // Guarded so a late-firing timer can only expire its own failed
-          // probe, never a probe cached after it.
-          if (advertisedProtocol === probe) advertisedProtocol = undefined;
-        }, DISCOVERY_FAILURE_CACHE_MS);
-        clear.unref?.();
-        throw error;
-      });
-      advertisedProtocol = probe;
+  // (/v1/models lease_protocol) and how many images it accepts. A success is
+  // cached for the process lifetime. A failure stays cached briefly so the
+  // same request's second probe (the runtime probes before selection, and
+  // select probes again for the menu) shares the rejection instead of waiting
+  // out a second timeout against a wedged endpoint; later requests re-probe.
+  let advertised: Promise<PolicyAdvertisement> | undefined;
+  const advertisement = (): Promise<PolicyAdvertisement> => {
+    if (advertised === undefined) {
+      const probe: Promise<PolicyAdvertisement> = fetchPolicyAdvertisement(config)
+        .catch((error) => {
+          const clear = setTimeout(() => {
+            // Guarded so a late-firing timer can only expire its own failed
+            // probe, never a probe cached after it.
+            if (advertised === probe) advertised = undefined;
+          }, DISCOVERY_FAILURE_CACHE_MS);
+          clear.unref?.();
+          throw error;
+        });
+      advertised = probe;
     }
-    return advertisedProtocol.then((leases) => (leases ? SELECTOR_LEASE_TURNS : []));
+    return advertised;
   };
+  const negotiatedLeaseTurns = (): Promise<readonly number[]> =>
+    advertisement().then((entry) => (entry.leaseProtocol ? SELECTOR_LEASE_TURNS : []));
+  const maxImages = (): Promise<number> =>
+    advertisement().then((entry) => entry.maxImages);
   return {
     selectorModel: "grpo-policy",
     negotiatedLeaseTurns,
+    maxImages,
     contextWindowChars: async () =>
       Math.max(
         1,
@@ -116,14 +127,20 @@ export function createGrpoPolicySelectorBackend(
       ),
     prepareMessages: (messages) =>
       compactRoutingHistory(messages, ROUTER_HISTORY_CHAR_BUDGET),
-    select: (args) => callGrpoPolicy(args, config, negotiatedLeaseTurns),
+    select: (args) => callGrpoPolicy(args, config, negotiatedLeaseTurns, maxImages),
   };
 }
+
+type PolicyAdvertisement = {
+  leaseProtocol: boolean;
+  maxImages: number;
+};
 
 async function callGrpoPolicy(
   args: SelectorAdapterArgs,
   config: Required<GrpoPolicyConfig>,
   negotiatedLeaseTurns: () => Promise<readonly number[]>,
+  maxImages: () => Promise<number>,
 ): Promise<SelectorRun> {
   // The trained policy's protocol is built around task and lease-history
   // context; running it without that context would silently degrade routing
@@ -161,12 +178,18 @@ async function callGrpoPolicy(
   );
   const anonymousInput = anonymizeSelectorInput(args.selectorInput as JsonObject, slots);
   const policyPrompt = buildAnonymousPolicyPrompt(anonymousInput, slots);
-  const selectorRequest = policySelectorRequest(
+  const textRequest = policySelectorRequest(
     config.model,
     policyPrompt.messages,
     policyPrompt.actions,
     leaseTurns,
   );
+  // The trace keeps the text-only request so stored selector prompts stay
+  // small; only the wire request carries the image bytes.
+  const { selectorRequest, policyRequest } = args.images === undefined
+    || args.images.length === 0
+    ? { selectorRequest: textRequest, policyRequest: textRequest }
+    : withPolicyImages(textRequest, args.images, await maxImages());
 
   const rejectedOutputTexts: string[] = [];
   const usages: Array<Record<string, unknown> | null> = [];
@@ -174,7 +197,7 @@ async function callGrpoPolicy(
     let sample: GrpoPolicyCompletion;
     let rawText = "";
     try {
-      const result = await fetchPolicyResponse(config, selectorRequest);
+      const result = await fetchPolicyResponse(config, policyRequest);
       rawText = safeTruncate(result.rawText);
       sample = parseGrpoPolicyCompletion(result.body, config.model);
     } catch (error) {
@@ -417,6 +440,64 @@ function policySelectorRequest(
   };
 }
 
+// Attaches the images whose placeholders survived history compaction and
+// prompt sizing, in the order they appear in the rendered prompt, up to the
+// policy's cap. The chat template labels attached pictures 1..N in that
+// order, so the surviving placeholders are relabeled to match and any
+// placeholder without a picture reverts to the omitted marker. Returns the
+// relabeled text-only request for the trace alongside the wire request.
+function withPolicyImages(
+  request: ChatCompletionRequest,
+  images: SelectorImage[],
+  maxImages: number,
+): { selectorRequest: ChatCompletionRequest; policyRequest: ChatCompletionRequest } {
+  const byIndex = new Map(images.map((image) => [image.index, image]));
+  const messages = request.messages ?? [];
+  const text = messages
+    .filter((message) => message.role === "user" && typeof message.content === "string")
+    .map((message) => message.content as string)
+    .join("\n");
+  const attached: SelectorImage[] = [];
+  const labels = new Map<number, string>();
+  for (const match of text.matchAll(SELECTOR_IMAGE_PLACEHOLDERS)) {
+    const index = Number(match[1]);
+    const image = byIndex.get(index);
+    if (image === undefined || labels.has(index) || attached.length >= maxImages) continue;
+    attached.push(image);
+    labels.set(index, `<image ${attached.length}>`);
+  }
+  const relabel = (content: string): string =>
+    content.replace(
+      SELECTOR_IMAGE_PLACEHOLDERS,
+      (placeholder, index: string) => labels.get(Number(index)) ?? IMAGE_OMITTED,
+    );
+  const textMessages = messages.map((message) =>
+    message.role === "user" && typeof message.content === "string"
+      ? { ...message, content: relabel(message.content) }
+      : message,
+  );
+  const selectorRequest = { ...request, messages: textMessages };
+  if (attached.length === 0) return { selectorRequest, policyRequest: selectorRequest };
+  const policyRequest = {
+    ...request,
+    messages: textMessages.map((message) =>
+      message.role === "user" && typeof message.content === "string"
+        ? {
+            ...message,
+            content: [
+              { type: "text", text: message.content },
+              ...attached.map((image) => ({
+                type: "image_url",
+                image_url: { url: image.url },
+              })),
+            ],
+          }
+        : message,
+    ),
+  };
+  return { selectorRequest, policyRequest };
+}
+
 // Performs the HTTP call only; parsing happens in callGrpoPolicy's retry
 // loop so a malformed body can be captured in the selector trace and retried.
 // Returns both the parsed JSON body and the raw response text, so a
@@ -476,9 +557,9 @@ function requiredConfigValue(value: string, label: string): string {
   return normalized;
 }
 
-async function fetchLeaseProtocol(
+async function fetchPolicyAdvertisement(
   config: Required<GrpoPolicyConfig>,
-): Promise<boolean> {
+): Promise<PolicyAdvertisement> {
   let response: Response;
   try {
     response = await fetch(`${config.endpoint}/models`, {
@@ -500,7 +581,7 @@ async function fetchLeaseProtocol(
     );
   }
   const body = (await response.json().catch(() => null)) as {
-    data?: Array<{ id?: string; lease_protocol?: unknown }>;
+    data?: Array<{ id?: string; lease_protocol?: unknown; image_input?: unknown }>;
   } | null;
   const entry = body?.data?.find((model) => model.id === config.model);
   if (entry === undefined) {
@@ -512,9 +593,25 @@ async function fetchLeaseProtocol(
   }
   // Absent means a legacy per-turn deployment; anything but a boolean is a
   // malformed advertisement.
-  const advertised = entry.lease_protocol ?? false;
-  if (typeof advertised !== "boolean") throw invalidPolicyResponse();
-  return advertised;
+  const leaseProtocol = entry.lease_protocol ?? false;
+  if (typeof leaseProtocol !== "boolean") throw invalidPolicyResponse();
+  return { leaseProtocol, maxImages: advertisedMaxImages(entry.image_input) };
+}
+
+// Absent or false means a text-only deployment. A deployment that accepts
+// images advertises {"max_images": N}.
+function advertisedMaxImages(value: unknown): number {
+  if (value === undefined || value === false) return 0;
+  if (
+    typeof value === "object"
+    && value !== null
+    && "max_images" in value
+    && Number.isSafeInteger(value.max_images)
+    && (value.max_images as number) >= 0
+  ) {
+    return value.max_images as number;
+  }
+  throw invalidPolicyResponse();
 }
 
 function positiveIntegerConfig(

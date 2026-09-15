@@ -173,6 +173,7 @@ class ModelRouterSummary:
     image_capability_filtering: bool = True
     lease_context_enabled: bool = True
     image_descriptions_enabled: bool = False
+    selector_image_input_enabled: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -253,6 +254,7 @@ class ResolvedModelRouter:
     image_capability_filtering: bool = True
     lease_context_enabled: bool = True
     image_descriptions_enabled: bool = False
+    selector_image_input_enabled: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -656,6 +658,7 @@ class ModelRouterService:
         image_capability_filtering: bool | None = None,
         lease_context_enabled: bool | None = None,
         image_descriptions_enabled: bool | None = None,
+        selector_image_input_enabled: bool | None = None,
     ) -> ModelRouterSummary:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
@@ -775,6 +778,7 @@ class ModelRouterService:
                 True if lease_context_enabled is None else lease_context_enabled
             ),
             image_descriptions_enabled=bool(image_descriptions_enabled),
+            selector_image_input_enabled=bool(selector_image_input_enabled),
             zdr=False,
             created_by_user_id=user_id,
             created_at=now,
@@ -840,6 +844,7 @@ class ModelRouterService:
                 "image_capability_filtering": record.image_capability_filtering,
                 "lease_context_enabled": record.lease_context_enabled,
                 "image_descriptions_enabled": record.image_descriptions_enabled,
+                "selector_image_input_enabled": record.selector_image_input_enabled,
             },
         )
         return await self._summary(session, record)
@@ -874,6 +879,7 @@ class ModelRouterService:
         image_capability_filtering: bool | None = None,
         lease_context_enabled: bool | None = None,
         image_descriptions_enabled: bool | None = None,
+        selector_image_input_enabled: bool | None = None,
     ) -> ModelRouterSummary:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
@@ -1027,6 +1033,8 @@ class ModelRouterService:
             record.lease_context_enabled = lease_context_enabled
         if image_descriptions_enabled is not None:
             record.image_descriptions_enabled = image_descriptions_enabled
+        if selector_image_input_enabled is not None:
+            record.selector_image_input_enabled = selector_image_input_enabled
         if personal_oauth_fallback_enabled is not None:
             record.personal_oauth_fallback_enabled = personal_oauth_fallback_enabled
         now = datetime.now(tz=UTC)
@@ -1306,6 +1314,7 @@ class ModelRouterService:
             image_capability_filtering=router.image_capability_filtering,
             lease_context_enabled=router.lease_context_enabled,
             image_descriptions_enabled=router.image_descriptions_enabled,
+            selector_image_input_enabled=router.selector_image_input_enabled,
         )
         return resolved
 
@@ -1547,6 +1556,7 @@ class ModelRouterService:
             image_capability_filtering=record.image_capability_filtering,
             lease_context_enabled=record.lease_context_enabled,
             image_descriptions_enabled=record.image_descriptions_enabled,
+            selector_image_input_enabled=record.selector_image_input_enabled,
         )
 
     async def _current_router_eval_ids(

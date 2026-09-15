@@ -115,6 +115,10 @@ export type ResolvedRouter = {
   // When true, each image is described in one sentence by a vision model
   // and the selector sees that sentence instead.
   image_descriptions_enabled?: boolean;
+  // Absent means OFF: the selector sees `<image omitted>` placeholders. When
+  // true, request images are numbered in the selector prompt and attached to
+  // the policy call as image parts, provided the deployed policy accepts them.
+  selector_image_input_enabled?: boolean;
   public_eval_catalog?: PublicEvalCatalogCard[] | null;
   prefix_hits?: RouterPrefixHit[];
   routing_strategy?: RoutingStrategy;

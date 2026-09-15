@@ -342,6 +342,7 @@ export type Router = {
   image_capability_filtering: boolean;
   lease_context_enabled: boolean;
   image_descriptions_enabled: boolean;
+  selector_image_input_enabled: boolean;
   evals: RouterEvalSummary[];
   routing_strategy: RoutingStrategy;
   custom_config: RouterCustomConfig | null;

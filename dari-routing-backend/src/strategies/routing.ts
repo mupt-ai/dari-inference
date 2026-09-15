@@ -36,6 +36,7 @@ import type {
   ResolvedRouter,
 } from "../types";
 import { deriveFallbackDecision } from "./fallback_decision";
+import type { SelectorImage } from "./selector_projection";
 
 // The backend enforces the same limit defensively. Fingerprint lookup variants
 // are already capped and ordered by their caller; this slice protects other
@@ -155,6 +156,10 @@ export type SelectModelArgs = {
   // selector input carries no task or lease_history keys (byte-identical to
   // the pre-lease-context shape) and no task is derived from messages.
   leaseContextEnabled?: boolean;
+  // Images behind the `<image N>` placeholders in `messages`. Only a backend
+  // that advertises image input attaches them; every other selector ignores
+  // them and routes on the placeholders alone.
+  images?: SelectorImage[];
 };
 
 export type SelectorAdapterArgs = SelectModelArgs & {
@@ -175,6 +180,9 @@ export type SelectorBackend = {
   // absent means per-turn decisions (the runtime then applies its stateless
   // hold). Async because the menu is discovered from the policy endpoint.
   negotiatedLeaseTurns?: () => Promise<readonly number[]>;
+  // How many request images the deployed policy accepts per decision; 0 or
+  // absent means the backend routes on text alone.
+  maxImages?: () => Promise<number>;
 };
 
 export type SelectorBackends = {

@@ -8,18 +8,61 @@ import type {
   InteractionToolCall,
 } from "../interaction/types";
 
-const IMAGE_OMITTED = "<image omitted>";
+export const IMAGE_OMITTED = "<image omitted>";
+// Matches every numbered placeholder in a rendered selector prompt.
+export const SELECTOR_IMAGE_PLACEHOLDERS = /<image (\d+)>/g;
 const OPAQUE_REASONING_OMITTED = "<opaque reasoning omitted>";
+
+// An image the selector may receive out of band. `index` is the 1-based
+// position of its `<image N>` placeholder in the projected messages.
+export type SelectorImage = {
+  index: number;
+  url: string;
+};
+
+export type SelectorProjection = {
+  messages: ChatMessage[];
+  // Empty unless image input was requested; then every image part in
+  // `messages` is a numbered placeholder with its bytes listed here.
+  images: SelectorImage[];
+};
 
 // The selector needs readable task history, not provider replay state. This
 // projection intentionally keeps text and tool exchanges while omitting
-// opaque continuation payloads, source item ids, phases, and image bytes. When
-// a description is available for an image, that sentence stands in for it.
+// opaque continuation payloads, source item ids, phases, and image bytes.
+// With `imageInput`, image parts become numbered `<image N>` placeholders and
+// the data URLs are returned separately so the policy adapter can attach them
+// as ordered image parts. Otherwise a described image becomes its one-sentence
+// `<image: ...>` text, and an undescribed one keeps the bare placeholder, so
+// the projection stays byte-identical to the shape the policy was trained on.
 export function selectorMessagesForInteraction(
   interaction: InteractionRequest,
-  imageDescriptions: ReadonlyMap<string, string> = new Map(),
-): ChatMessage[] {
+  options: {
+    imageInput?: boolean;
+    imageDescriptions?: ReadonlyMap<string, string>;
+  } = {},
+): SelectorProjection {
   const messages: ChatMessage[] = [];
+  const images: SelectorImage[] = [];
+  const imagePart = (url: string, detail: string | undefined): Record<string, unknown> => {
+    let placeholder = IMAGE_OMITTED;
+    if (options.imageInput === true) {
+      images.push({ index: images.length + 1, url });
+      placeholder = `<image ${images.length}>`;
+    } else {
+      const description = options.imageDescriptions?.get(url);
+      if (description !== undefined) {
+        return { type: "text", text: `<image: ${description}>` };
+      }
+    }
+    return {
+      type: "image_url",
+      image_url: {
+        url: placeholder,
+        ...(detail !== undefined ? { detail } : {}),
+      },
+    };
+  };
   // Hosted calls are complete provider output groups. Harness calls can be
   // persisted before reasoning that belongs to the same assistant turn.
   const hostedToolCarriers = new WeakSet<ChatMessage>();
@@ -52,7 +95,7 @@ export function selectorMessagesForInteraction(
       messages.push({
         role: "tool",
         tool_call_id: item.callId,
-        ...selectorContentField(item.output, item.outputShape, imageDescriptions),
+        ...selectorContentField(item.output, item.outputShape, imagePart),
       });
       continue;
     }
@@ -75,11 +118,7 @@ export function selectorMessagesForInteraction(
       continue;
     }
 
-    const content = selectorContentField(
-      item.content,
-      item.contentShape,
-      imageDescriptions,
-    );
+    const content = selectorContentField(item.content, item.contentShape, imagePart);
     const previous = messages.at(-1);
     if (
       item.role === "assistant"
@@ -93,7 +132,7 @@ export function selectorMessagesForInteraction(
     messages.push({ role: item.role, ...content });
   }
 
-  return messages;
+  return { messages, images };
 }
 
 function appendToolCall(
@@ -129,7 +168,7 @@ function appendToolCall(
 function selectorContentField(
   content: InteractionContent[] | string | null,
   shape: InteractionMessage["contentShape"],
-  imageDescriptions: ReadonlyMap<string, string>,
+  imagePart: (url: string, detail: string | undefined) => Record<string, unknown>,
 ): Pick<ChatMessage, "content"> {
   if (shape === "absent") return {};
   if (shape === "null") return { content: null };
@@ -156,17 +195,7 @@ function selectorContentField(
       if (part.type === "tool_reference") {
         return { type: "text", text: `Referenced tool: ${part.toolName}` };
       }
-      const description = imageDescriptions.get(part.url);
-      if (description !== undefined) {
-        return { type: "text", text: `<image: ${description}>` };
-      }
-      return {
-        type: "image_url",
-        image_url: {
-          url: IMAGE_OMITTED,
-          ...(part.detail !== undefined ? { detail: part.detail } : {}),
-        },
-      };
+      return imagePart(part.url, part.detail);
     }),
   };
 }

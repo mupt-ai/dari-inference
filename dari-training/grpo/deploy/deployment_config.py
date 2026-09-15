@@ -40,6 +40,16 @@ class HuggingFaceConfig:
 
 
 @dataclass(frozen=True)
+class ImageInputConfig:
+    # Images accepted per decision; the routing backend attaches at most this
+    # many, in placeholder order.
+    max_images: int
+    # Longest edge after downscaling. Bounds the vision tokens per image,
+    # which sizes the engine's context window on top of maxPromptTokens.
+    max_image_edge: int
+
+
+@dataclass(frozen=True)
 class ServiceConfig:
     served_model: str
     max_prompt_tokens: int
@@ -53,6 +63,10 @@ class ServiceConfig:
     # deploy without it renders a different prompt than the numbers were
     # measured under. None keeps the template's default effort.
     reasoning_strength: str | None = None
+    # Present only for a multimodal merge (merge_adapter.py --multimodal):
+    # the service then accepts image parts and advertises image_input on
+    # /v1/models. None keeps the text-only contract.
+    image_input: ImageInputConfig | None = None
 
 
 @dataclass(frozen=True)
@@ -190,9 +204,10 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
             "maxThinkingTokens",
             "leaseProtocol",
             "reasoningStrength",
+            "imageInput",
         },
         "service",
-        optional={"leaseProtocol", "reasoningStrength"},
+        optional={"leaseProtocol", "reasoningStrength", "imageInput"},
     )
     max_thinking_tokens = service["maxThinkingTokens"]
     # 0 answers with the action directly.
@@ -213,6 +228,7 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
         max_thinking_tokens=max_thinking_tokens,
         lease_protocol=_lease_protocol(service.get("leaseProtocol")),
         reasoning_strength=_reasoning_strength(service.get("reasoningStrength")),
+        image_input=_image_input(service.get("imageInput")),
     )
 
     modal = _object(raw["modal"], "modal")
@@ -421,6 +437,21 @@ def _lease_protocol(value: Any) -> bool:
     if not isinstance(value, bool):
         raise ValueError("service.leaseProtocol must be a boolean")
     return value
+
+
+def _image_input(value: Any) -> ImageInputConfig | None:
+    if value is None:
+        return None
+    image_input = _object(value, "service.imageInput")
+    _exact_keys(image_input, {"maxImages", "maxImageEdge"}, "service.imageInput")
+    return ImageInputConfig(
+        max_images=_bounded_integer(
+            image_input["maxImages"], "service.imageInput.maxImages", 1, 64
+        ),
+        max_image_edge=_bounded_integer(
+            image_input["maxImageEdge"], "service.imageInput.maxImageEdge", 64, 4096
+        ),
+    )
 
 
 def _reasoning_strength(value: Any) -> str | None:
