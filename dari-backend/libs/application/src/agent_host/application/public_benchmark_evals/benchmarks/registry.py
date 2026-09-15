@@ -803,16 +803,16 @@ for eval_id, name, slug, score_field, maximum in (
     ("evl_public_aa_tau3_banking", "τ³-Banking", "tau3-banking", "𝜏³-Banking", 100),
     (
         "evl_public_aa_terminalbench_2_1",
-        "Terminal-Bench v2.1",
-        "terminalbench-v2-1",
-        "Terminal-Bench v2.1",
+        "Terminal-Bench 2.1",
+        "terminalbench-2-1",
+        "Terminal-Bench 2.1",
         100,
     ),
     (
         "evl_public_aa_terminalbench_4_0",
-        "Terminal-Bench v4.0",
-        "terminalbench-v4-0",
-        "Terminal-Bench v4.0",
+        "Terminal-Bench 4.0",
+        "terminalbench-4-0",
+        "Terminal-Bench 4.0",
         100,
     ),
 ):

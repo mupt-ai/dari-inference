@@ -47,13 +47,13 @@ def _extract(eval_id: str, source: str):
         ("tau3_banking", "𝜏³-Banking", 0.414432989690722, 41.4432989690722),
         (
             "terminalbench_2_1",
-            "Terminal-Bench v2.1",
+            "Terminal-Bench 2.1",
             0.883895131086142,
             88.3895131086142,
         ),
         (
             "terminalbench_4_0",
-            "Terminal-Bench v4.0",
+            "Terminal-Bench 4.0",
             0.590909090909091,
             59.0909090909091,
         ),
