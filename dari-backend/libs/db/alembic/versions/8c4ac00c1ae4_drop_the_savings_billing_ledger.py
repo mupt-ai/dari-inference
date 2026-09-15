@@ -221,6 +221,11 @@ def upgrade() -> None:
         table_name="billing_purchase_operations",
     )
     op.drop_table("billing_purchase_operations")
+    op.drop_constraint(
+        "ck_routing_requests_billing_reconciliation_attempt_coherent",
+        "routing_requests",
+        type_="check",
+    )
     op.drop_column("routing_requests", "billing_reconciliation_attempted_at")
     _create_view("routing_requests", ROUTING_REQUEST_COLUMNS)
 
@@ -236,6 +241,12 @@ def downgrade() -> None:
             autoincrement=False,
             nullable=True,
         ),
+    )
+    op.create_check_constraint(
+        "ck_routing_requests_billing_reconciliation_attempt_coherent",
+        "routing_requests",
+        "billing_reconciliation_attempted_at IS NULL OR "
+        "(completed_at IS NOT NULL AND billing_reconciliation_attempted_at >= completed_at)",
     )
     op.create_table(
         "billing_purchase_operations",
