@@ -1207,6 +1207,7 @@
       "cost": {
         "input": 0.19,
         "output": 0.51,
+        "cached_input": 0.19,
         "cache_write": 0
       }
     },
