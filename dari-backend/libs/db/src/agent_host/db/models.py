@@ -1406,12 +1406,6 @@ class RoutingRequest(Base):
             f"({', '.join(repr(value) for value in ROUTING_BILLING_TERMINAL_OUTCOME_VALUES)})",
             name="ck_routing_requests_billing_terminal_outcome_valid",
         ),
-        CheckConstraint(
-            "billing_reconciliation_attempted_at IS NULL OR "
-            "(completed_at IS NOT NULL AND "
-            "billing_reconciliation_attempted_at >= completed_at)",
-            name="ck_routing_requests_billing_reconciliation_attempt_coherent",
-        ),
         UniqueConstraint("request_id", name="uq_routing_requests_request_id"),
         Index(
             "ix_routing_requests_organization_id_created_at",
@@ -1667,10 +1661,6 @@ class RoutingRequest(Base):
         nullable=False,
     )
     completed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True),
-        nullable=True,
-    )
-    billing_reconciliation_attempted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
     )

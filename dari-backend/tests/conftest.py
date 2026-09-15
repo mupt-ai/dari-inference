@@ -14,7 +14,6 @@ SOURCE_ROOTS = [
     PROJECT_ROOT / "libs/db/src",
     PROJECT_ROOT / "libs/domain/src",
     PROJECT_ROOT / "libs/execution/src",
-    PROJECT_ROOT / "tests/db",
 ]
 
 for source_root in SOURCE_ROOTS:
