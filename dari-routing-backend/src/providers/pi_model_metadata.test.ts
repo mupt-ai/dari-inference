@@ -138,6 +138,30 @@ test("builds GPT-6 Astra from resolved catalog metadata without Pi registry supp
   });
 });
 
+test("keeps image input for GPT-5.6 Bedrock inference profiles missing from the Pi registry", () => {
+  const config: ResolvedRouterModelConfig = {
+    provider: "amazon-bedrock",
+    native_model_id: "us.openai.gpt-5.6-luna",
+    api: "bedrock-converse-stream",
+    base_url: "https://bedrock-runtime.us-east-1.amazonaws.com",
+    context_window: 1_050_000,
+    max_output_tokens: 128_000,
+    supported_thinking_levels: ["off", "low", "medium", "high", "xhigh", "max"],
+    default_thinking_level: "medium",
+    supports_managed_key: false,
+    cost: { input: 0.2, output: 1.2, cached_input: 0.02, cache_write: 0.25 },
+  };
+
+  const model = buildModel(piFixture, "openai/gpt-5.6-luna", null, config);
+
+  expect(model).toMatchObject({
+    id: "us.openai.gpt-5.6-luna",
+    provider: "amazon-bedrock",
+    api: "bedrock-converse-stream",
+    input: ["text", "image"],
+  });
+});
+
 test("builds Claude Fable 5.1 from resolved catalog metadata without Pi registry support", () => {
   const config: ResolvedRouterModelConfig = {
     provider: "anthropic",

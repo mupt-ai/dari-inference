@@ -51,7 +51,13 @@ const MODEL_COMPAT_OVERRIDES: Record<string, Record<string, unknown>> = {
 };
 
 // Models whose input modalities are not detectable from the Pi registry.
+// GPT-5.6 is registered for Bedrock only under the unprefixed
+// "openai.gpt-5.6-*" ids; Dari executes the "us." inference profiles, which
+// miss the registry and would otherwise be pruned as text-only.
 const MODEL_INPUT_OVERRIDES: Record<string, string[]> = {
+  "openai/gpt-5.6-luna": ["text", "image"],
+  "openai/gpt-5.6-sol": ["text", "image"],
+  "openai/gpt-5.6-terra": ["text", "image"],
   "openai/gpt-6-astra": ["text", "image"],
   "moonshotai/Kimi-K3": ["text", "image"],
   "zai-org/GLM-5.3-Flash": ["text", "image"],
