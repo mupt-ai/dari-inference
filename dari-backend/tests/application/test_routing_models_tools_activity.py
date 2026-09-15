@@ -299,6 +299,7 @@ async def test_models_activity_savings_vs_most_expensive_model(
                 received_at=start + timedelta(seconds=1),
                 conversation_id="conversation-1",
                 model="anthropic/claude-fable-5",
+                model_switched=True,
                 provider="anthropic",
                 input_tokens=100_000,
                 cache_read_tokens=0,
@@ -348,9 +349,10 @@ async def test_models_activity_savings_vs_most_expensive_model(
     assert cheap.savings_vs_most_expensive_usd is not None
     assert Decimal(cheap.savings_vs_most_expensive_usd) == Decimal("0.469")
 
-    # Turn 2 billed 100k uncached input on sonnet, but a sticky sonnet would
-    # have read that prefix warm ($0.3/MTok): $0.18 against $0.45 spent. The
-    # replay charges that overspend instead of reporting $0.
+    # Turn 2 switched back onto sonnet and billed 100k uncached input, but a
+    # sticky sonnet would have read that prefix warm ($0.3/MTok): $0.18
+    # against $0.45 spent. The replay charges that switch-back overspend
+    # instead of reporting $0.
     assert expensive.savings_vs_most_expensive_usd is not None
     assert Decimal(expensive.savings_vs_most_expensive_usd) == Decimal("-0.27")
 
@@ -402,15 +404,34 @@ async def test_benchmark_model_never_reports_positive_savings(
                 benchmark_replay_cost_usd="0.60",
                 benchmark_model_id="anthropic/claude-fable-5",
             ),
+            # A continuation on the benchmark whose actual cache writes exceed
+            # the replay's prompt-growth guess (the provider re-wrote the
+            # prefix for reasons unrelated to routing). The sticky replay
+            # would have paid the same bill, so the shortfall is estimator
+            # drift, not overspend.
             make_request(
                 activity_env,
-                suffix="benchmark-negative-savings",
+                suffix="benchmark-continuation-drift",
                 received_at=start + timedelta(seconds=1),
                 model="anthropic/claude-fable-5",
                 provider="anthropic",
                 cost="0.50",
                 benchmark_replay_cost_usd="0.40",
                 benchmark_model_id="anthropic/claude-fable-5",
+            ),
+            # A switch back onto the benchmark after a cheaper model served
+            # the conversation: the sticky replay kept its cache warm, the
+            # actual step rebuilt it, and that overspend is real.
+            make_request(
+                activity_env,
+                suffix="benchmark-switch-back",
+                received_at=start + timedelta(seconds=2),
+                model="anthropic/claude-fable-5",
+                provider="anthropic",
+                cost="1.09",
+                benchmark_replay_cost_usd="0.05",
+                benchmark_model_id="anthropic/claude-fable-5",
+                model_switched=True,
             ),
         ]
     )
@@ -429,13 +450,13 @@ async def test_benchmark_model_never_reports_positive_savings(
     )
 
     assert activity.models[0].model == "anthropic/claude-fable-5"
-    # The replay's $0.15 apparent savings is discarded, while the separate
-    # $0.10 overspend remains visible.
+    # The replay's $0.15 apparent savings and the continuation's $0.10
+    # shortfall are both discarded; only the $1.04 switch-back rebuild stays.
     assert Decimal(activity.models[0].savings_vs_most_expensive_usd or "0") == Decimal(
-        "-0.10"
+        "-1.04"
     )
     assert Decimal(activity.summary.savings_vs_most_expensive_usd or "0") == Decimal(
-        "-0.10"
+        "-1.04"
     )
 
 

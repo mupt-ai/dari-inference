@@ -225,6 +225,10 @@ def _clamp_benchmark_model_savings(
     selected_model: str,
     benchmark_model: str | None,
 ) -> Decimal:
+    # A benchmark-model step's counterfactual is the step itself, so any
+    # replay delta is estimator drift, not savings. The one real signal is a
+    # switch back onto the benchmark: the sticky replay kept its cache warm,
+    # while the actual step had to rebuild it, so that overspend stays.
     if selected_model == benchmark_model:
         return nonpositive_savings
     return savings
@@ -242,7 +246,11 @@ def _savings_aggregate_columns():
         func.sum(RoutingRequest.provider_total_cost_usd).label("provider_total"),
         func.sum(
             case(
-                (per_request_savings < 0, per_request_savings),
+                (
+                    (RoutingRequest.model_switched.is_(True))
+                    & (per_request_savings < 0),
+                    per_request_savings,
+                ),
                 else_=0,
             )
         ).label("nonpositive_savings_total"),

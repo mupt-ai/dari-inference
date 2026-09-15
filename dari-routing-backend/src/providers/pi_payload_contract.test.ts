@@ -359,6 +359,35 @@ test("an explicit Anthropic thinking budget reaches the provider payload unchang
   });
 });
 
+test("mid-conversation-effort Anthropic models do not opt into thinking block binding", async () => {
+  const config = modelConfig(
+    "anthropic",
+    "claude-fable-5-1",
+    "anthropic-messages",
+    1_000_000,
+    ["low", "medium", "high", "xhigh", "max"],
+    "high",
+  );
+  const request = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    messages: [{ role: "user", content: "Think carefully." }],
+  });
+
+  const payload = await captureInteractionPayload(
+    request,
+    "anthropic/claude-fable-5-1",
+    config,
+  );
+
+  // A dropped block rewrites the prompt from that block on, so the prefix
+  // check must stay off: no block_binding, no binding-controls beta, while
+  // the per-turn effort marker beta remains.
+  expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
+  expect(payload.betas).not.toContain("thinking-binding-controls-2026-08-01");
+  expect(payload.betas).toContain("mid-conversation-output-config-2026-07-01");
+});
+
 test("published Pi payload preserves hosted search replay, annotations, and mixed tools", async () => {
   let captured: Record<string, unknown> | undefined;
   globalThis.fetch = (async (_input, init) => {
@@ -481,11 +510,9 @@ function adaptiveAnthropicCases(
         ? { thinking: { type: "disabled" } }
         : managed
           ? {
-              thinking: {
-                type: "adaptive",
-                display: "summarized",
-                block_binding: { prefix_mismatch_behavior: "drop_block" },
-              },
+              // No block_binding: the preserved-thinking prefix check would
+              // drop replayed blocks on mismatch and re-write the conversation.
+              thinking: { type: "adaptive", display: "summarized" },
               // The top-level effort stays at the fixed "high" default so the
               // cacheable prefix is stable; the requested level rides the
               // trailing positional system marker asserted via markerEffort.
@@ -592,6 +619,9 @@ async function captureInteractionPayload(
   globalThis.fetch = (async (_input, init) => {
     if (typeof init?.body === "string") {
       captured = JSON.parse(init.body) as Record<string, unknown>;
+      // Beta features travel on the header, not in the body.
+      const beta = new Headers(init.headers).get("anthropic-beta");
+      if (beta !== null) captured.betas = beta.split(",").map((value) => value.trim());
     }
     return new Response(JSON.stringify({ error: { message: "payload captured" } }), {
       status: 400,

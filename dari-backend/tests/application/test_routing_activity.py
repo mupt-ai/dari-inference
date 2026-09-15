@@ -306,7 +306,9 @@ async def test_router_activity_aggregates_health_costs_and_hourly_volume(
     assert secondary.messages_sent == 1
     assert secondary.completed_requests == 1
     assert Decimal(secondary.provider_spend_usd or "0") == Decimal("0.004")
-    assert Decimal(secondary.savings_vs_most_expensive_usd or "0") == Decimal("-0.002")
+    # A lone benchmark-model step is its own counterfactual: the replay's
+    # $0.002 shortfall is estimator drift, not a switch-back rebuild.
+    assert Decimal(secondary.savings_vs_most_expensive_usd or "0") == Decimal("0")
     assert [
         (point.bucket_start, point.messages_sent) for point in secondary.series
     ] == [(start + timedelta(hours=2), 1)]

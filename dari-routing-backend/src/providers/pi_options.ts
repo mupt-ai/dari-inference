@@ -73,6 +73,27 @@ export function buildOptions(
       },
     }));
   }
+  if (model.api === "anthropic-messages") {
+    // Pi sends `thinking.block_binding: {prefix_mismatch_behavior:
+    // "drop_block"}` plus the binding-controls beta on mid-conversation-effort
+    // models (Fable 5.1, Opus 5). That opts every request into the preserved-
+    // thinking prefix check: when a replayed thinking block's recorded prefix
+    // no longer matches (client re-render, retry, or provider refusal in the
+    // loop), the API silently drops the block, which mutates the prompt bytes
+    // from that block onward and re-writes the rest of the conversation at
+    // cache-write prices. On organizations not yet enforced (created before
+    // 2026-08-31), opting out keeps the prefix stable and the cache warm; the
+    // API records the mismatch without acting on it.
+    payloadPatches.push((payload) => {
+      const thinking = payload.thinking;
+      if (!isRecord(thinking) || !isRecord(thinking.block_binding)) return undefined;
+      const { block_binding: _dropped, ...thinkingRest } = thinking;
+      const betas = Array.isArray(payload.betas)
+        ? (payload.betas as string[]).filter((beta) => beta !== "thinking-binding-controls-2026-08-01")
+        : payload.betas;
+      return { ...payload, thinking: thinkingRest, betas };
+    });
+  }
   if (
     requiredCapabilitiesFor(request).includes("openai_hosted_web_search") &&
     isOpenAIResponsesApi(model.api)
