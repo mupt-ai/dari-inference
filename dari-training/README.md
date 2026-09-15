@@ -101,9 +101,8 @@ The policy prompt shows each action's raw leaderboard value on that
 benchmark's own scale, with the scale bounds and the benchmark description
 (which names the metric: accuracy, Elo, index, …) in the benchmarks glossary.
 Pass `--eval-score-format standing` to show each action's rank and z-score on
-the scored candidate group instead, which is what production prompts with
-today. The format is frozen in the run manifest; runs started before it existed
-resume only with `standing`.
+the scored candidate group instead. The format is frozen in the run manifest;
+runs started before it existed resume only with `standing`.
 
 ```bash
 export DARI_ROUTER_API_KEY="..."

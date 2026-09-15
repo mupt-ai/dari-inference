@@ -33,8 +33,8 @@ export interface RunGrpoTaskGroupOptions {
   // Turns before lease expiry at which the next decision's observation is
   // captured, mirroring a deployment that prefetches the reroute.
   decisionTurnLag?: number;
-  // Benchmark evidence shown to the policy: candidate-relative standing
-  // (default) or raw leaderboard scores.
+  // Benchmark evidence shown to the policy: raw leaderboard scores
+  // (default) or candidate-relative standing.
   evalScoreFormat?: AnonymousEvalScoreFormat;
 }
 

@@ -117,7 +117,7 @@ describe("GRPO action permutation", () => {
     expect(first.actionPermutation.slots.map((slot) => slot.action)).toEqual(["A", "B", "C"]);
 
     const [systemMessage, userMessage] = first.policyPrompt.messages;
-    expect(systemMessage).toEqual({ role: "system", content: ANONYMOUS_ACTION_SYSTEM_PROMPT });
+    expect(systemMessage).toEqual({ role: "system", content: ANONYMOUS_ACTION_RAW_SCORE_SYSTEM_PROMPT });
     expect(systemMessage.content).toContain(
       "A missing benchmark score means that action was not evaluated",
     );
@@ -130,7 +130,9 @@ describe("GRPO action permutation", () => {
     expect(prompt).not.toContain("thinking_level");
     expect(prompt).not.toContain("reasoning_effort");
     expect(prompt).not.toContain("cheap model");
-    expect(prompt).toContain("<benchmarks>\n- SWE-bench: Coding reliability\n</benchmarks>");
+    expect(prompt).toContain(
+      "<benchmarks>\n- SWE-bench (scale 0–100, higher is better): Coding reliability\n</benchmarks>",
+    );
     expect(prompt).toContain("## Action A");
     expect(prompt).toContain("## Action B");
     expect(prompt).toContain("## Action C");
@@ -141,33 +143,29 @@ describe("GRPO action permutation", () => {
     expect(prompt).toContain("<conversation>");
   });
 
-  it("shows raw leaderboard scores instead of candidate standing when asked", () => {
-    const standing = createGrpoAnonymousRoutingState({ state: productionState(), seed: 42 });
-    const raw = createGrpoAnonymousRoutingState({
+  it("shows candidate standing instead of raw scores when asked", () => {
+    const raw = createGrpoAnonymousRoutingState({ state: productionState(), seed: 42 });
+    const standing = createGrpoAnonymousRoutingState({
       state: productionState(),
       seed: 42,
-      evalScoreFormat: "raw",
+      evalScoreFormat: "standing",
     });
 
     // Same seed, same letters: the format changes only what the policy reads.
-    expect(raw.actionPermutation).toEqual(standing.actionPermutation);
-    expect(raw.policyPrompt.messages[0]).toEqual({
+    expect(standing.actionPermutation).toEqual(raw.actionPermutation);
+    expect(standing.policyPrompt.messages[0]).toEqual({
       role: "system",
-      content: ANONYMOUS_ACTION_RAW_SCORE_SYSTEM_PROMPT,
+      content: ANONYMOUS_ACTION_SYSTEM_PROMPT,
     });
-    const prompt = raw.policyPrompt.messages[1].content;
-    expect(prompt).toContain(
-      "<benchmarks>\n- SWE-bench (scale 0–100, higher is better): Coding reliability\n</benchmarks>",
-    );
-    expect(prompt).toContain("- SWE-bench: Score 90");
-    expect(prompt).toContain("- SWE-bench: Score 70");
-    expect(prompt).toContain("- SWE-bench: Score 40");
-    expect(prompt).not.toContain("Rank ");
-    expect(prompt).not.toContain(", Z ");
+    const prompt = standing.policyPrompt.messages[1].content;
+    expect(prompt).toContain("<benchmarks>\n- SWE-bench: Coding reliability\n</benchmarks>");
+    expect(prompt).toContain("- SWE-bench: Rank 1/3, Z +1.14");
+    expect(prompt).not.toContain("Score ");
+    expect(prompt).not.toContain("scale 0–100");
     expect(prompt).not.toContain(CHEAP);
     expect(prompt).not.toContain(STRONG);
     expect(prompt).not.toContain(MEDIUM);
-    expect(standing.policyPrompt.messages[1].content).not.toContain("Score ");
+    expect(raw.policyPrompt.messages[1].content).not.toContain("Rank ");
   });
 
   it("changes the mapping across seeds while retaining the same candidates", () => {

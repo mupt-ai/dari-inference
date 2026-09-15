@@ -66,8 +66,8 @@ export function createGrpoAnonymousRoutingState(args: {
   state: ProductionRoutingState;
   seed: number;
   leaseTurns?: readonly number[];
-  // How benchmark evidence is rendered for the policy; defaults to the
-  // production standing (rank and z-score). "raw" shows leaderboard values.
+  // How benchmark evidence is rendered for the policy; defaults to raw
+  // leaderboard values. "standing" is rank and z-score within the candidate group.
   evalScoreFormat?: AnonymousEvalScoreFormat;
   // The trajectory's full candidate roster. Letters are assigned over it so a
   // candidate keeps one letter for the whole loop even when context-window

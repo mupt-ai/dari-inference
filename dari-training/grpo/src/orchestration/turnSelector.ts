@@ -90,7 +90,7 @@ export class GrpoTrajectoryTurnSelector {
       // the switch adds no latency: training needs only the information set to
       // match, so the capture is synchronous here.
       decisionTurnLag?: number | undefined;
-      // Benchmark evidence format in the policy prompt; defaults to standing.
+      // Benchmark evidence format in the policy prompt; defaults to raw.
       evalScoreFormat?: AnonymousEvalScoreFormat | undefined;
       existingDecisions?: GrpoTurnDecision[] | undefined;
       // Lag-captured routing state restored from artifacts on resume, so the

@@ -115,8 +115,8 @@ export interface RunGrpoOptions {
   leaseTurns: number[];
   decisionTurnLag: number;
   // How the policy prompt shows benchmark evidence: each benchmark's raw
-  // leaderboard value ("raw", the training default) or candidate-relative
-  // rank and z-score ("standing", what production prompts with today).
+  // leaderboard value ("raw", the default) or candidate-relative rank and
+  // z-score ("standing").
   evalScoreFormat: AnonymousEvalScoreFormat;
   thinkingTokenPenaltyWeight: number;
   preferenceBonusWeight: number;
