@@ -32,15 +32,11 @@ export type SelectorProjection = {
 // opaque continuation payloads, source item ids, phases, and image bytes.
 // With `imageInput`, image parts become numbered `<image N>` placeholders and
 // the data URLs are returned separately so the policy adapter can attach them
-// as ordered image parts. Otherwise a described image becomes its one-sentence
-// `<image: ...>` text, and an undescribed one keeps the bare placeholder, so
-// the projection stays byte-identical to the shape the policy was trained on.
+// as ordered image parts. Without it the projection stays byte-identical to
+// the pre-image-input shape, which the deployed policy was trained on.
 export function selectorMessagesForInteraction(
   interaction: InteractionRequest,
-  options: {
-    imageInput?: boolean;
-    imageDescriptions?: ReadonlyMap<string, string>;
-  } = {},
+  options: { imageInput?: boolean } = {},
 ): SelectorProjection {
   const messages: ChatMessage[] = [];
   const images: SelectorImage[] = [];
@@ -49,11 +45,6 @@ export function selectorMessagesForInteraction(
     if (options.imageInput === true) {
       images.push({ index: images.length + 1, url });
       placeholder = `<image ${images.length}>`;
-    } else {
-      const description = options.imageDescriptions?.get(url);
-      if (description !== undefined) {
-        return { type: "text", text: `<image: ${description}>` };
-      }
     }
     return {
       type: "image_url",

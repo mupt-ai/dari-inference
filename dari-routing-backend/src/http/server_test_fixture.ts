@@ -752,7 +752,6 @@ beforeEach(() => {
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
   delete process.env.DARI_ROUTING_SELECTOR_MODEL;
   process.env.DARI_CONVERSATION_TITLE_MODEL = "openai/gpt-5.6-luna";
-  process.env.DARI_IMAGE_DESCRIPTION_MODEL = "openai/gpt-5.6-luna";
   testState.grpoPolicyBackend = null;
   globalThis.fetch = routerFetchMock({
     resolveBodyCheck: (body) => {

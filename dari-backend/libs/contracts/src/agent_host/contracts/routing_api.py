@@ -289,7 +289,6 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     eval_score_imputation: bool = True
     image_capability_filtering: bool = True
     lease_context_enabled: bool = True
-    image_descriptions_enabled: bool = False
     # Sends request images to the routing policy instead of placeholders.
     # Off by default: it needs a deployed policy that accepts images and adds
     # image payload to every decision.
@@ -332,7 +331,6 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     eval_score_imputation: bool | None = None
     image_capability_filtering: bool | None = None
     lease_context_enabled: bool | None = None
-    image_descriptions_enabled: bool | None = None
     selector_image_input_enabled: bool | None = None
 
 
@@ -476,7 +474,6 @@ class RouterResponseBody(BaseModel):
     eval_score_imputation: bool
     image_capability_filtering: bool
     lease_context_enabled: bool
-    image_descriptions_enabled: bool
     selector_image_input_enabled: bool
     evals: list[RouterEvalSummaryResponseBody]
     routing_strategy: RoutingStrategy
@@ -743,7 +740,6 @@ class ResolveRouterResponseBody(BaseModel):
     # The routing library treats an ABSENT key as enabled (training-side frozen
     # resolves predate it); managed resolves always send the explicit value.
     lease_context_enabled: bool = True
-    image_descriptions_enabled: bool = False
     # Absent means OFF in the routing library; managed resolves always send it.
     selector_image_input_enabled: bool = True
     public_eval_catalog: list[ResolvePublicEvalCatalogCardBody] | None = Field(

@@ -153,7 +153,6 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "eval_score_imputation": False,
         "image_capability_filtering": True,
         "lease_context_enabled": True,
-        "image_descriptions_enabled": False,
         "selector_image_input_enabled": True,
         # A fresh org holds no credits and every key source is gated.
         "credit_exhausted": True,
@@ -826,7 +825,6 @@ def test_router_can_use_managed_provider_keys() -> None:
         "eval_score_imputation": True,
         "image_capability_filtering": True,
         "lease_context_enabled": True,
-        "image_descriptions_enabled": False,
         "selector_image_input_enabled": True,
         "credit_exhausted": True,
         "routing_strategy": "slm",

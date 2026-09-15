@@ -81,8 +81,6 @@ export default function RouterNew() {
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
   const [imageCapabilityFiltering, setImageCapabilityFiltering] =
     useState(true);
-  const [imageDescriptionsEnabled, setImageDescriptionsEnabled] =
-    useState(false);
   const [evalIds, setEvalIds] = useState<string[]>([]);
   const [workloadPreset, setWorkloadPreset] =
     useState<RouterWorkloadPresetId | null>("coding");
@@ -258,7 +256,6 @@ export default function RouterNew() {
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
         eval_score_imputation: evalScoreImputation,
         image_capability_filtering: imageCapabilityFiltering,
-        image_descriptions_enabled: imageDescriptionsEnabled,
       });
       navigate(`/routers/${router.id}`);
     } catch (e) {
@@ -403,8 +400,6 @@ export default function RouterNew() {
             onSpeculativeRoutingChange={setSpeculativeRouting}
             imageCapabilityFiltering={imageCapabilityFiltering}
             onImageCapabilityFilteringChange={setImageCapabilityFiltering}
-            imageDescriptionsEnabled={imageDescriptionsEnabled}
-            onImageDescriptionsEnabledChange={setImageDescriptionsEnabled}
             models={models}
             modelGroups={modelGroups}
             modelThinkingLevels={modelThinkingLevels}

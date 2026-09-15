@@ -24,7 +24,6 @@ DARI_ROUTING_INTERNAL_TOKEN=...
 DARI_ROUTING_SELECTOR_MODEL=openai/gpt-5.6-luna
 DARI_ROUTING_SELECTOR_API_KEY=...
 DARI_CONVERSATION_TITLE_MODEL=openai/gpt-5.6-luna
-DARI_IMAGE_DESCRIPTION_MODEL=openai/gpt-5.6-luna
 DARI_ROUTING_GRPO_POLICY_ENDPOINT=https://your-policy-service.example.com/v1
 DARI_ROUTING_GRPO_POLICY_TOKEN=...
 DARI_ROUTING_GRPO_POLICY_MODEL=router-grpo-fullctx150-nf4
@@ -54,7 +53,3 @@ Conversation-title inference uses the routing service's existing OpenAI
 credential and the required, independently configured
 `DARI_CONVERSATION_TITLE_MODEL` while retaining its own prompt and direct
 provider call.
-
-Routers with image descriptions enabled send each image once to the required
-`DARI_IMAGE_DESCRIPTION_MODEL` with the same credential and hand the selector
-the returned one-sentence description in place of its image placeholder.

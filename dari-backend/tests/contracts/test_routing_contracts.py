@@ -299,7 +299,6 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert default_strategy.eval_score_imputation is True
     assert default_strategy.image_capability_filtering is True
     assert default_strategy.lease_context_enabled is True
-    assert default_strategy.image_descriptions_enabled is False
     assert default_strategy.selector_image_input_enabled is True
     assert speculative_routing_disabled.speculative_routing is False
     assert speculative_routing_disabled.personal_oauth_enabled is False
@@ -317,7 +316,6 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert update_default.personal_oauth_fallback_enabled is None
     assert update_default.image_capability_filtering is None
     assert update_default.lease_context_enabled is None
-    assert update_default.image_descriptions_enabled is None
     assert update_default.selector_image_input_enabled is None
 
     with pytest.raises(ValidationError):

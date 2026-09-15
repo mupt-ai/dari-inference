@@ -110,7 +110,6 @@ async def create_router(
             eval_score_imputation=payload.eval_score_imputation,
             image_capability_filtering=payload.image_capability_filtering,
             lease_context_enabled=payload.lease_context_enabled,
-            image_descriptions_enabled=payload.image_descriptions_enabled,
             selector_image_input_enabled=payload.selector_image_input_enabled,
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
@@ -437,7 +436,6 @@ async def update_router(
             eval_score_imputation=payload.eval_score_imputation,
             image_capability_filtering=payload.image_capability_filtering,
             lease_context_enabled=payload.lease_context_enabled,
-            image_descriptions_enabled=payload.image_descriptions_enabled,
             selector_image_input_enabled=payload.selector_image_input_enabled,
         )
     except (OrganizationNotFoundError, EvalNotFoundError) as exc:
@@ -538,7 +536,6 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             "eval_score_imputation": item.eval_score_imputation,
             "image_capability_filtering": item.image_capability_filtering,
             "lease_context_enabled": item.lease_context_enabled,
-            "image_descriptions_enabled": item.image_descriptions_enabled,
             "selector_image_input_enabled": item.selector_image_input_enabled,
             "created_by_user_id": item.created_by_user_id,
             "created_at": item.created_at,
