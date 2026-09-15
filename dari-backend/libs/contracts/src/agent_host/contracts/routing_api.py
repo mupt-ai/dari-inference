@@ -293,7 +293,7 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     # Sends request images to the routing policy instead of placeholders.
     # Off by default: it needs a deployed policy that accepts images and adds
     # image payload to every decision.
-    selector_image_input_enabled: bool = False
+    selector_image_input_enabled: bool = True
 
 
 class UpdateRouterPayload(ProviderCredentialSelectionMixin):
@@ -745,7 +745,7 @@ class ResolveRouterResponseBody(BaseModel):
     lease_context_enabled: bool = True
     image_descriptions_enabled: bool = False
     # Absent means OFF in the routing library; managed resolves always send it.
-    selector_image_input_enabled: bool = False
+    selector_image_input_enabled: bool = True
     public_eval_catalog: list[ResolvePublicEvalCatalogCardBody] | None = Field(
         default=None,
         exclude_if=lambda value: value is None,

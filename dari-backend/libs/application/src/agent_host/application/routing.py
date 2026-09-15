@@ -173,7 +173,7 @@ class ModelRouterSummary:
     image_capability_filtering: bool = True
     lease_context_enabled: bool = True
     image_descriptions_enabled: bool = False
-    selector_image_input_enabled: bool = False
+    selector_image_input_enabled: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -254,7 +254,7 @@ class ResolvedModelRouter:
     image_capability_filtering: bool = True
     lease_context_enabled: bool = True
     image_descriptions_enabled: bool = False
-    selector_image_input_enabled: bool = False
+    selector_image_input_enabled: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -778,7 +778,11 @@ class ModelRouterService:
                 True if lease_context_enabled is None else lease_context_enabled
             ),
             image_descriptions_enabled=bool(image_descriptions_enabled),
-            selector_image_input_enabled=bool(selector_image_input_enabled),
+            selector_image_input_enabled=(
+                True
+                if selector_image_input_enabled is None
+                else selector_image_input_enabled
+            ),
             zdr=False,
             created_by_user_id=user_id,
             created_at=now,
