@@ -12,10 +12,6 @@ from agent_host.application import (
 from agent_host.contracts import RoutingBillingFinalizationPayload
 from agent_host.contracts.routing_api import RoutingBillingProviderAttemptPayload
 
-from billing_repository_test_support import (
-    sqlite_sessions as sqlite_sessions,
-)
-
 
 NOW = datetime(2026, 9, 1, 12, tzinfo=UTC)
 
