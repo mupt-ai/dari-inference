@@ -44,7 +44,15 @@ export function buildOptions(
     // ignored by providers without session-based caching.
     ...(sessionId ? { sessionId } : {}),
   };
-  if (request.generation.temperature !== undefined) options.temperature = request.generation.temperature;
+  // Pi's Anthropic transport honors compat.supportsTemperature; the OpenAI
+  // transports forward temperature regardless, so drop it here for models
+  // that reject it instead of failing the whole request.
+  if (
+    request.generation.temperature !== undefined
+    && !(isRecord(model.compat) && model.compat.supportsTemperature === false)
+  ) {
+    options.temperature = request.generation.temperature;
+  }
   if (request.generation.topP !== undefined) options.topP = request.generation.topP;
   if (request.generation.maxOutputTokens !== undefined) options.maxTokens = request.generation.maxOutputTokens;
   if (request.generation.stop !== undefined) options.stop = request.generation.stop;

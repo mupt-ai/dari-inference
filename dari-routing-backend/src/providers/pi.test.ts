@@ -715,6 +715,27 @@ test("Azure models require the credential-derived base URL", () => {
   });
 });
 
+test("drops temperature for models that reject it", () => {
+  const request = chatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "Capital of France?" }],
+    temperature: 0.2,
+  });
+  const astra = buildModel(registryFixture, "openai/gpt-6-astra", null, {
+    ...AZURE_OPENAI_CONFIG,
+    native_model_id: "gpt-6-astra",
+    supported_thinking_levels: ["low", "medium", "high", "xhigh", "max"],
+  });
+  expect(astra.compat).toMatchObject({ supportsTemperature: false });
+  expect(buildOptions(request, "azure-key", "openai/gpt-6-astra", astra, piFixture).temperature).toBeUndefined();
+
+  const luna = buildModel(registryFixture, "openai/gpt-5.6-luna", null, {
+    ...AZURE_OPENAI_CONFIG,
+    native_model_id: "gpt-5.6-luna",
+  });
+  expect(buildOptions(request, "azure-key", "openai/gpt-5.6-luna", luna, piFixture).temperature).toBe(0.2);
+});
+
 test("passes the Azure resource key through Pi options", () => {
   const options = buildOptions(
     chatCompletionsToInteraction({

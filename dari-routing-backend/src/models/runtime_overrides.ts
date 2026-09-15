@@ -32,6 +32,13 @@ const MODEL_COMPAT_OVERRIDES: Record<string, Record<string, unknown>> = {
   "anthropic/claude-sonnet-5": {
     supportsTemperature: false,
   },
+  // GPT-6 Astra always reasons and OpenAI rejects temperature on it (400
+  // "Unsupported parameter: 'temperature'"), on api.openai.com and on Azure
+  // alike. The OpenAI transports do not read this flag themselves, so
+  // buildOptions drops the parameter. Live-validated 2026-09-15.
+  "openai/gpt-6-astra": {
+    supportsTemperature: false,
+  },
   // Kimi K3 is not in the installed Pi registry under the Fireworks provider.
   // Fireworks returns preserved thinking in reasoning_content and accepts the
   // model's documented low/high/max reasoning_effort values.
