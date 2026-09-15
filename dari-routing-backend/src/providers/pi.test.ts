@@ -632,6 +632,105 @@ test("unregistered Bedrock model ids resolve the Converse Stream transport defau
   });
 });
 
+// The real Pi registry, typed for the adapter's loose lookup signature.
+const registryFixture = {
+  ...piFixture,
+  getModel: (provider: string, id: string) =>
+    (getModel as (provider: string, id: string) => unknown)(provider, id) as
+      | Record<string, unknown>
+      | undefined,
+};
+
+const AZURE_OPENAI_CONFIG: ResolvedRouterModelConfig = {
+  provider: "azure",
+  native_model_id: "gpt-5.6-sol",
+  api: "azure-openai-responses",
+  base_url: "https://dari.services.ai.azure.com/openai/v1",
+  context_window: 1_050_000,
+  supported_thinking_levels: ["off", "low", "medium", "high", "xhigh", "max"],
+  default_thinking_level: "medium",
+  cost: { input: 4, output: 20, cached_input: 0.4, cache_write: 5 },
+  supports_managed_key: false,
+};
+
+test("Azure OpenAI models resolve Pi's Azure Responses registry under the resolved config", () => {
+  const model = buildModel(registryFixture, "openai/gpt-5.6-sol", null, AZURE_OPENAI_CONFIG);
+
+  expect(model).toMatchObject({
+    id: "gpt-5.6-sol",
+    provider: "azure",
+    api: "azure-openai-responses",
+    baseUrl: "https://dari.services.ai.azure.com/openai/v1",
+    reasoning: true,
+    input: ["text", "image"],
+    defaultThinkingLevel: "medium",
+  });
+  expect(model.cost).toEqual({ input: 4, output: 20, cacheRead: 0.4, cacheWrite: 5 });
+});
+
+test("Claude on Azure keeps the Anthropic registry's model metadata", () => {
+  const model = buildModel(registryFixture, "anthropic/claude-sonnet-5", null, {
+    provider: "azure",
+    native_model_id: "claude-sonnet-5",
+    api: "anthropic-messages",
+    base_url: "https://dari.services.ai.azure.com/anthropic",
+    context_window: 1_000_000,
+    supported_thinking_levels: ["off", "low", "medium", "high", "xhigh", "max"],
+    default_thinking_level: "high",
+    cost: { input: 2, output: 10, cached_input: 0.2, cache_write: 2.5 },
+    supports_managed_key: false,
+  });
+
+  expect(model).toMatchObject({
+    id: "claude-sonnet-5",
+    provider: "azure",
+    api: "anthropic-messages",
+    baseUrl: "https://dari.services.ai.azure.com/anthropic",
+    input: ["text", "image"],
+  });
+  expect(model.compat).toMatchObject({
+    forceAdaptiveThinking: true,
+    supportsTemperature: false,
+  });
+});
+
+test("Azure models require the credential-derived base URL", () => {
+  const { base_url: _baseUrl, ...withoutEndpoint } = AZURE_OPENAI_CONFIG;
+  expect(() => buildModel(piFixture, "openai/gpt-5.6-sol", null, withoutEndpoint)).toThrow(
+    "No base URL is configured for provider azure."
+  );
+  // Custom deployment names miss the registry but keep the Azure transport.
+  expect(
+    buildModel(registryFixture, "openai/gpt-5.6-sol", null, {
+      ...AZURE_OPENAI_CONFIG,
+      native_model_id: "sol-eu",
+      base_url: "https://dari-eu.openai.azure.com/openai/v1",
+    })
+  ).toMatchObject({
+    id: "sol-eu",
+    provider: "azure",
+    api: "azure-openai-responses",
+    baseUrl: "https://dari-eu.openai.azure.com/openai/v1",
+    input: ["text", "image"],
+  });
+});
+
+test("passes the Azure resource key through Pi options", () => {
+  const options = buildOptions(
+    chatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [{ role: "user", content: "Use the Azure resource key." }],
+    }),
+    "azure-key",
+    "openai/gpt-5.6-sol",
+    buildModel(registryFixture, "openai/gpt-5.6-sol", null, AZURE_OPENAI_CONFIG),
+    piFixture,
+  );
+
+  expect(options.apiKey).toBe("azure-key");
+  expect(options.env).toBeUndefined();
+});
+
 test("delegates Bedrock reasoning serialization to Pi", () => {
   const model = {
     id: "global.openai.gpt-5.6-sol",

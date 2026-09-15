@@ -306,7 +306,18 @@ function resolveModelMetadata(
   modelId: string,
   nativeId: string
 ): Record<string, unknown> | undefined {
-  return pi.getModel?.(provider, nativeId) ?? pi.getModel?.(provider, modelId);
+  const registry = registryProvider(provider, modelId);
+  return pi.getModel?.(registry, nativeId) ?? pi.getModel?.(registry, modelId);
+}
+
+// Dari's "azure" provider has no Pi registry of its own. One Foundry resource
+// serves OpenAI deployments through Pi's Azure OpenAI Responses registry and
+// Claude deployments through the Anthropic registry, whose model metadata
+// (input modalities, adaptive-thinking compat, thinking level maps) is the
+// same on Foundry; the resolved config still owns api, base URL, and cost.
+function registryProvider(provider: string, modelId: string): string {
+  if (provider !== "azure") return provider;
+  return providerForModel(modelId) === "anthropic" ? "anthropic" : "azure-openai-responses";
 }
 
 function contextWindowForModel(
@@ -357,5 +368,6 @@ function defaultApi(provider: string): string {
   if (provider === "openai" || provider === "xai") return "openai-responses";
   if (provider === "anthropic") return "anthropic-messages";
   if (provider === "amazon-bedrock") return BEDROCK_API;
+  if (provider === "azure") return "azure-openai-responses";
   return "openai-completions";
 }
