@@ -11,6 +11,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   anthropic: "Anthropic",
   fireworks: "Fireworks",
   "amazon-bedrock": "Amazon Bedrock",
+  azure: "Microsoft Azure",
 };
 
 const ROUTER_STRATEGY_LABELS: Record<RoutingStrategy, string> = {

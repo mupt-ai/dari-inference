@@ -7,6 +7,7 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 
 export function EvalSectionHeader({
   title,
@@ -45,9 +46,12 @@ export function EvalScoreRangeLabel({ children }: { children: ReactNode }) {
 export function HelpTooltip({
   children,
   label,
+  compact = false,
 }: {
   children: ReactNode;
   label: string;
+  // Sized for the 11px uppercase field labels rather than body text.
+  compact?: boolean;
 }) {
   return (
     <TooltipProvider delayDuration={150}>
@@ -56,9 +60,12 @@ export function HelpTooltip({
           <span
             tabIndex={0}
             aria-label={label}
-            className="inline-flex h-4 w-4 cursor-help items-center justify-center text-muted-foreground hover:text-foreground"
+            className={cn(
+              "inline-flex cursor-help items-center justify-center text-muted-foreground hover:text-foreground",
+              compact ? "h-3 w-3" : "h-4 w-4",
+            )}
           >
-            <CircleHelp className="h-3.5 w-3.5" aria-hidden="true" />
+            <CircleHelp className={compact ? "h-3 w-3" : "h-3.5 w-3.5"} aria-hidden="true" />
           </span>
         </TooltipTrigger>
         <TooltipContent
