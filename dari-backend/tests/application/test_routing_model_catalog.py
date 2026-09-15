@@ -117,3 +117,9 @@ def test_provider_min_cache_tokens_bedrock_uses_canonical_owner():
     assert provider_min_cache_tokens("anthropic/claude-fable-5", "amazon-bedrock") == 512
     assert provider_min_cache_tokens("anthropic/claude-opus-5", "amazon-bedrock") == 1024
     assert provider_min_cache_tokens("openai/gpt-5.6-sol", "amazon-bedrock") == 1024
+
+
+def test_provider_min_cache_tokens_azure_uses_canonical_owner():
+    assert provider_min_cache_tokens("anthropic/claude-opus-5", "azure") == 1024
+    assert provider_min_cache_tokens("anthropic/claude-fable-5", "azure") == 512
+    assert provider_min_cache_tokens("openai/gpt-5.6-sol", "azure") == 1024

@@ -1459,3 +1459,123 @@ def test_bedrock_sigv4_credentials_are_redacted_from_public_router_responses() -
     assert resolved.status_code == 200
     assert resolved.json()["provider_keys"] == {}
     assert resolved.json()["provider_auth"] == {"amazon-bedrock": sigv4_auth}
+
+
+def test_router_resolves_saved_azure_credential() -> None:
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.saved_azure_credential",
+            subject="sup_routing_saved_azure_credential",
+            email="routing-saved-azure-credential@example.test",
+        )
+        routing_api_key = _create_routing_api_key(
+            client, token=token, organization_id=organization_id
+        )
+        credential = client.post(
+            f"/v1/organizations/{organization_id}/credentials/provider-credentials",
+            headers=_auth_headers(token),
+            json={
+                "label": "Azure Production",
+                "provider": "azure",
+                "auth": {
+                    "type": "azure_api_key",
+                    "api_key": "azure-key",
+                    "endpoint": "https://dari-prod.services.ai.azure.com/",
+                },
+            },
+        )
+        credential_id = credential.json()["id"]
+        router_payload = {
+            "name": "Saved Azure credential router",
+            "enabled_models": ["openai/gpt-5.6-sol", "anthropic/claude-sonnet-5"],
+            "model_providers": {
+                "openai/gpt-5.6-sol": "azure",
+                "anthropic/claude-sonnet-5": "azure",
+            },
+            "provider_credential_ids": {"azure": credential_id},
+            "provider_key_sources": {"azure": "user"},
+        }
+        created = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json=router_payload,
+        )
+        router_id = created.json()["id"]
+        resolved = client.post(
+            f"/internal/routing/routers/{router_id}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"api_key": routing_api_key},
+        )
+        moved = client.put(
+            f"/v1/organizations/{organization_id}/credentials/provider-credentials/{credential_id}",
+            headers=_auth_headers(token),
+            json={
+                "label": "Azure Production",
+                "endpoint": "https://dari-eu.openai.azure.com",
+            },
+        )
+        resolved_after_move = client.post(
+            f"/internal/routing/routers/{router_id}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"api_key": routing_api_key},
+        )
+        inline = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                "name": "Inline Azure router",
+                "enabled_models": ["openai/gpt-5.6-sol"],
+                "model_providers": {"openai/gpt-5.6-sol": "azure"},
+                "provider_keys": {"azure": "inline-azure-key"},
+            },
+        )
+        credentials = client.get(
+            f"/v1/organizations/{organization_id}/credentials",
+            headers=_auth_headers(token),
+        )
+
+    assert credential.status_code == 201
+    assert credential.json()["auth_scheme"] == "azure_api_key"
+    assert credential.json()["safe_metadata"] == {
+        "endpoint": "https://dari-prod.services.ai.azure.com"
+    }
+    assert created.status_code == 201
+    assert created.json()["providers"] == ["azure"]
+    assert created.json()["provider_credential_ids"] == {"azure": credential_id}
+    assert created.json()["provider_auth"] == {}
+    assert resolved.status_code == 200
+    assert resolved.json()["provider_keys"] == {"azure": "azure-key"}
+    assert resolved.json()["provider_auth"] == {}
+    configs = resolved.json()["model_configs"]
+    assert configs["openai/gpt-5.6-sol"]["provider"] == "azure"
+    assert configs["openai/gpt-5.6-sol"]["api"] == "azure-openai-responses"
+    assert configs["openai/gpt-5.6-sol"]["native_model_id"] == "gpt-5.6-sol"
+    assert configs["openai/gpt-5.6-sol"]["base_url"] == (
+        "https://dari-prod.services.ai.azure.com/openai/v1"
+    )
+    assert configs["anthropic/claude-sonnet-5"]["api"] == "anthropic-messages"
+    assert configs["anthropic/claude-sonnet-5"]["native_model_id"] == "claude-sonnet-5"
+    assert configs["anthropic/claude-sonnet-5"]["base_url"] == (
+        "https://dari-prod.services.ai.azure.com/anthropic"
+    )
+    assert moved.status_code == 200
+    assert moved.json()["safe_metadata"] == {
+        "endpoint": "https://dari-eu.openai.azure.com"
+    }
+    assert resolved_after_move.status_code == 200
+    moved_configs = resolved_after_move.json()["model_configs"]
+    assert moved_configs["openai/gpt-5.6-sol"]["base_url"] == (
+        "https://dari-eu.openai.azure.com/openai/v1"
+    )
+    assert moved_configs["anthropic/claude-sonnet-5"]["base_url"] == (
+        "https://dari-eu.openai.azure.com/anthropic"
+    )
+    assert inline.status_code == 400
+    assert "saved credential" in inline.json()["detail"]
+    listed_credential = next(
+        item
+        for item in credentials.json()["credentials"]
+        if item["id"] == credential_id
+    )
+    assert listed_credential["last_used_at"] is not None

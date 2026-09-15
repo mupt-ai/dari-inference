@@ -19,6 +19,7 @@ from .routing_model_catalog import (
     normalize_provider_name,
     provider_label,
 )
+from .routing_model_catalog.providers import endpoint_from_credential
 
 ProviderKeySource = Literal["user", "managed"]
 ResolvedProviderKeySource = Literal["user", "managed", "subscription"]
@@ -39,7 +40,14 @@ class _AwsAssumeRoleProviderAuth:
     region: str
 
 
+@dataclass(frozen=True, slots=True)
+class _AzureApiKeyProviderAuth:
+    api_key: str
+    endpoint: str
+
+
 AWS_AUTH_SCHEMES = frozenset({"aws_sigv4", "aws_assume_role"})
+AZURE_API_KEY_SCHEME = "azure_api_key"
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +57,9 @@ class StoredProviderCredential:
     credential_id: str | None = None
     aws_sigv4: _AwsSigV4ProviderAuth | None = None
     aws_assume_role: _AwsAssumeRoleProviderAuth | None = None
+    # Microsoft Azure keys ride in `key`; the resource origin that keys the
+    # per-model base URL is kept alongside it.
+    azure_endpoint: str | None = None
     oauth_provider: SubscriptionOAuthProvider | None = None
 
     @property
@@ -164,6 +175,37 @@ _AWS_REGION_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)+-[0-9]+$")
 _AWS_ROLE_ARN_PATTERN = re.compile(
     r"^arn:aws(?:-[a-z]+)?:iam::[0-9]{12}:role/[\w+=,.@/-]+$"
 )
+_AZURE_ENDPOINT_PATTERN = re.compile(
+    r"^https://[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::[0-9]{1,5})?$"
+)
+
+
+def normalize_azure_api_key_auth(value: object) -> _AzureApiKeyProviderAuth:
+    """Validate one decoded ``azure_api_key`` credential payload."""
+    if not isinstance(value, dict) or value.get("type") != AZURE_API_KEY_SCHEME:
+        raise ValueError("Microsoft Azure credential payload is invalid.")
+    api_key = value.get("api_key")
+    endpoint = value.get("endpoint")
+    if not isinstance(api_key, str) or not api_key.strip():
+        raise ValueError("Microsoft Azure credential API key is invalid.")
+    if not isinstance(endpoint, str) or not _AZURE_ENDPOINT_PATTERN.match(
+        endpoint.strip().rstrip("/")
+    ):
+        raise ValueError(
+            "Microsoft Azure credential endpoint must be the resource origin, "
+            "for example https://my-resource.services.ai.azure.com."
+        )
+    return _AzureApiKeyProviderAuth(
+        api_key=api_key.strip(),
+        endpoint=endpoint.strip().rstrip("/"),
+    )
+
+
+def azure_model_base_url(endpoint: str, api: str) -> str:
+    """Per-model base URL on one Azure resource: Claude under /anthropic, else /openai/v1."""
+    if api == "anthropic-messages":
+        return f"{endpoint}/anthropic"
+    return f"{endpoint}/openai/v1"
 
 
 def normalize_aws_assume_role_auth(value: object) -> _AwsAssumeRoleProviderAuth:
@@ -352,6 +394,30 @@ def parse_aws_assume_role_credential_payload(
     return normalize_aws_assume_role_auth(decoded)
 
 
+def parse_azure_api_key_credential_payload(
+    plaintext: str,
+) -> _AzureApiKeyProviderAuth:
+    try:
+        decoded = json.loads(plaintext)
+    except json.JSONDecodeError as exc:
+        raise ValueError("Stored Microsoft Azure credential payload is invalid.") from exc
+    return normalize_azure_api_key_auth(decoded)
+
+
+def azure_stored_provider_credential(
+    plaintext: str,
+    *,
+    credential_id: str,
+) -> StoredProviderCredential:
+    auth = parse_azure_api_key_credential_payload(plaintext)
+    return StoredProviderCredential(
+        source="user",
+        key=auth.api_key,
+        credential_id=credential_id,
+        azure_endpoint=auth.endpoint,
+    )
+
+
 def resolved_organization_provider_credential(
     stored: ResolvedOrganizationCredential,
     *,
@@ -372,6 +438,8 @@ def resolved_organization_provider_credential(
             credential_id=credential_id,
             aws_assume_role=parse_aws_assume_role_credential_payload(value),
         )
+    if stored.auth_scheme == AZURE_API_KEY_SCHEME:
+        return azure_stored_provider_credential(value, credential_id=credential_id)
     return StoredProviderCredential(
         source="user",
         key=value,
@@ -420,6 +488,10 @@ def validate_organization_credential_provider(
         raise ValueError(
             f"Credential {credential_name} is not compatible with {provider_label(provider)}."
         )
+    if (auth_scheme == AZURE_API_KEY_SCHEME) != endpoint_from_credential(provider):
+        raise ValueError(
+            f"Credential {credential_name} is not compatible with {provider_label(provider)}."
+        )
 
 
 def model_configs_for_credentials(
@@ -436,13 +508,19 @@ def model_configs_for_credentials(
         for provider, credential in credentials.items()
         if credential.aws_auth is not None
     }
-    if not oauth_providers and not aws_providers:
+    azure_endpoints = {
+        provider: credential.azure_endpoint
+        for provider, credential in credentials.items()
+        if credential.azure_endpoint is not None
+    }
+    if not oauth_providers and not aws_providers and not azure_endpoints:
         return model_configs
     return {
         model_id: _model_config_for_credential(
             config,
             oauth_providers=oauth_providers,
             aws_providers=aws_providers,
+            azure_endpoints=azure_endpoints,
         )
         for model_id, config in model_configs.items()
     }
@@ -453,9 +531,13 @@ def _model_config_for_credential(
     *,
     oauth_providers: dict[str, SubscriptionOAuthProvider],
     aws_providers: set[str],
+    azure_endpoints: dict[str, str],
 ) -> RouterModelExecutionConfig:
     if config.provider in aws_providers:
         return replace(config, api="bedrock-converse-stream")
+    endpoint = azure_endpoints.get(config.provider)
+    if endpoint is not None:
+        return replace(config, base_url=azure_model_base_url(endpoint, config.api))
     return _model_config_for_oauth(config, oauth_providers)
 
 

@@ -390,3 +390,61 @@ def test_amazon_bedrock_offerings_cover_openai_and_claude_models_byok_only() -> 
     assert fable.native_model_id == "us.anthropic.claude-fable-5-1"
     assert fable.context_window == 1_000_000
     assert fable.max_output_tokens == 128_000
+
+
+def test_microsoft_azure_is_a_builtin_provider_whose_endpoint_comes_from_the_credential() -> None:
+    from agent_host.application.routing_model_catalog.providers import (
+        default_api,
+        default_base_url,
+        endpoint_from_credential,
+        is_builtin_provider,
+        provider_label,
+    )
+
+    assert is_builtin_provider("azure")
+    assert provider_label("azure") == "Microsoft Azure"
+    assert default_api("azure") == "azure-openai-responses"
+    assert default_base_url("azure") is None
+    assert endpoint_from_credential("azure")
+    assert not endpoint_from_credential("amazon-bedrock")
+
+
+def test_microsoft_azure_offerings_cover_openai_and_claude_models_byok_only() -> None:
+    from agent_host.application.routing_model_catalog.execution import (
+        execution_config_from_entry,
+    )
+    from agent_host.application.routing_model_catalog.loader import (
+        built_in_router_model_offerings,
+    )
+
+    azure = {
+        entry.id: entry for entry in built_in_router_model_offerings()
+        if entry.provider == "azure"
+    }
+
+    assert set(azure) == {
+        "openai/gpt-6-astra",
+        "openai/gpt-5.6-sol",
+        "openai/gpt-5.6-terra",
+        "openai/gpt-5.6-luna",
+        "anthropic/claude-opus-5",
+        "anthropic/claude-sonnet-5",
+        "anthropic/claude-fable-5-1",
+    }
+    for entry in azure.values():
+        owner, _, model_name = entry.id.partition("/")
+        assert entry.provider_label == "Microsoft Azure"
+        # The saved credential supplies the resource endpoint per router.
+        assert entry.base_url is None
+        assert entry.supports_managed_key is False
+        # Azure deployments default to the model name.
+        assert entry.native_model_id == model_name
+        assert entry.api == (
+            "anthropic-messages" if owner == "anthropic" else "azure-openai-responses"
+        )
+        assert entry.context_window is not None
+        assert entry.cost is not None
+
+    config = execution_config_from_entry(azure["openai/gpt-5.6-sol"])
+    assert config.base_url is None
+    assert config.api == "azure-openai-responses"

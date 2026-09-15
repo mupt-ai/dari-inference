@@ -20,6 +20,7 @@ from agent_host.contracts import (
     ApiKeyProviderCredentialBody,
     AwsAssumeRoleProviderCredentialBody,
     AwsAssumeRoleTrustBody,
+    AzureApiKeyProviderCredentialBody,
     CompleteSubscriptionOAuthPayload,
     CreateOrganizationCredentialPayload,
     CreateProviderCredentialPayload,
@@ -236,6 +237,7 @@ async def update_provider_credential(
                 auth_scheme=auth_scheme,
                 value=value,
                 region=payload.region,
+                endpoint=payload.endpoint,
             ),
             user_id=org.user_id,
         )
@@ -432,6 +434,19 @@ def _provider_credential_material(
 ) -> tuple[CredentialAuthScheme, str]:
     if isinstance(auth, ApiKeyProviderCredentialBody):
         return "api_key", auth.api_key.strip()
+    if isinstance(auth, AzureApiKeyProviderCredentialBody):
+        return (
+            "azure_api_key",
+            json.dumps(
+                {
+                    "type": "azure_api_key",
+                    "api_key": auth.api_key.strip(),
+                    "endpoint": auth.endpoint,
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ),
+        )
     if isinstance(auth, AwsAssumeRoleProviderCredentialBody):
         return (
             "aws_assume_role",

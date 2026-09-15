@@ -13,6 +13,9 @@ class ProviderDefaults:
     label: str
     base_url: str | None
     api: str
+    # The saved credential carries the customer's resource endpoint, so
+    # built-in mappings for this provider declare no base_url of their own.
+    endpoint_from_credential: bool = False
 
 
 _PROVIDER_DEFAULTS: Mapping[str, ProviderDefaults] = MappingProxyType(
@@ -50,6 +53,15 @@ _PROVIDER_DEFAULTS: Mapping[str, ProviderDefaults] = MappingProxyType(
             label="Amazon Bedrock",
             base_url="https://bedrock-runtime.us-east-1.amazonaws.com",
             api="bedrock-converse-stream",
+        ),
+        # One Foundry resource serves OpenAI deployments under /openai/v1 and
+        # Claude deployments under /anthropic; each mapping's api picks the
+        # path and the credential endpoint picks the host.
+        "azure": ProviderDefaults(
+            label="Microsoft Azure",
+            base_url=None,
+            api="azure-openai-responses",
+            endpoint_from_credential=True,
         ),
     }
 )
@@ -93,3 +105,8 @@ def default_api(provider: str) -> str:
 def default_base_url(provider: str) -> str | None:
     defaults = _PROVIDER_DEFAULTS.get(provider.strip().lower())
     return defaults.base_url if defaults is not None else None
+
+
+def endpoint_from_credential(provider: str) -> bool:
+    defaults = _PROVIDER_DEFAULTS.get(provider.strip().lower())
+    return defaults is not None and defaults.endpoint_from_credential

@@ -55,6 +55,30 @@
       }
     },
     {
+      "model_id": "openai/gpt-6-astra",
+      "provider": "azure",
+      "provider_label": "Microsoft Azure",
+      "native_model_id": "gpt-6-astra",
+      "api": "azure-openai-responses",
+      "context_window": 1050000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "medium",
+      "supports_managed_key": false,
+      "cost": {
+        "input": 10,
+        "output": 50,
+        "cached_input": 1,
+        "cache_write": 12.5
+      }
+    },
+    {
       "model_id": "openai/gpt-5.6-sol",
       "provider": "openai",
       "native_model_id": "gpt-5.6-sol",
@@ -118,6 +142,30 @@
       "api": "bedrock-converse-stream",
       "context_window": 1050000,
       "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "medium",
+      "supports_managed_key": false,
+      "cost": {
+        "input": 4,
+        "output": 20,
+        "cached_input": 0.4,
+        "cache_write": 5
+      }
+    },
+    {
+      "model_id": "openai/gpt-5.6-sol",
+      "provider": "azure",
+      "provider_label": "Microsoft Azure",
+      "native_model_id": "gpt-5.6-sol",
+      "api": "azure-openai-responses",
+      "context_window": 1050000,
       "supported_thinking_levels": [
         "off",
         "low",
@@ -217,6 +265,30 @@
       }
     },
     {
+      "model_id": "openai/gpt-5.6-terra",
+      "provider": "azure",
+      "provider_label": "Microsoft Azure",
+      "native_model_id": "gpt-5.6-terra",
+      "api": "azure-openai-responses",
+      "context_window": 1050000,
+      "supported_thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "medium",
+      "supports_managed_key": false,
+      "cost": {
+        "input": 2,
+        "output": 12,
+        "cached_input": 0.2,
+        "cache_write": 2.5
+      }
+    },
+    {
       "model_id": "openai/gpt-5.6-luna",
       "provider": "openai",
       "native_model_id": "gpt-5.6-luna",
@@ -280,6 +352,30 @@
       "api": "bedrock-converse-stream",
       "context_window": 1050000,
       "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "medium",
+      "supports_managed_key": false,
+      "cost": {
+        "input": 0.2,
+        "output": 1.2,
+        "cached_input": 0.02,
+        "cache_write": 0.25
+      }
+    },
+    {
+      "model_id": "openai/gpt-5.6-luna",
+      "provider": "azure",
+      "provider_label": "Microsoft Azure",
+      "native_model_id": "gpt-5.6-luna",
+      "api": "azure-openai-responses",
+      "context_window": 1050000,
       "supported_thinking_levels": [
         "off",
         "low",
@@ -380,6 +476,31 @@
       }
     },
     {
+      "model_id": "anthropic/claude-opus-5",
+      "provider": "azure",
+      "provider_label": "Microsoft Azure",
+      "native_model_id": "claude-opus-5",
+      "api": "anthropic-messages",
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "supports_managed_key": false,
+      "cost": {
+        "input": 5,
+        "output": 25,
+        "cached_input": 0.5,
+        "cache_write": 6.25
+      }
+    },
+    {
       "model_id": "anthropic/claude-sonnet-5",
       "provider": "anthropic",
       "native_model_id": "claude-sonnet-5",
@@ -455,6 +576,31 @@
       }
     },
     {
+      "model_id": "anthropic/claude-sonnet-5",
+      "provider": "azure",
+      "provider_label": "Microsoft Azure",
+      "native_model_id": "claude-sonnet-5",
+      "api": "anthropic-messages",
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "supports_managed_key": false,
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cached_input": 0.2,
+        "cache_write": 2.5
+      }
+    },
+    {
       "model_id": "anthropic/claude-fable-5-1",
       "provider": "anthropic",
       "native_model_id": "claude-fable-5-1",
@@ -483,6 +629,30 @@
       "native_model_id": "us.anthropic.claude-fable-5-1",
       "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com",
       "api": "bedrock-converse-stream",
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "supports_managed_key": false,
+      "cost": {
+        "input": 10,
+        "output": 50,
+        "cached_input": 0.25,
+        "cache_write": 12.5
+      }
+    },
+    {
+      "model_id": "anthropic/claude-fable-5-1",
+      "provider": "azure",
+      "provider_label": "Microsoft Azure",
+      "native_model_id": "claude-fable-5-1",
+      "api": "anthropic-messages",
       "context_window": 1000000,
       "max_output_tokens": 128000,
       "supported_thinking_levels": [

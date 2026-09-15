@@ -10,7 +10,9 @@ from typing import Any, Literal
 
 CredentialKind = Literal["secret", "oauth"]
 CredentialScope = Literal["organization", "user"]
-CredentialAuthScheme = Literal["api_key", "aws_sigv4", "aws_assume_role", "oauth"]
+CredentialAuthScheme = Literal[
+    "api_key", "aws_sigv4", "aws_assume_role", "azure_api_key", "oauth"
+]
 
 
 class SubscriptionOAuthProvider(StrEnum):
@@ -91,6 +93,7 @@ class UpdateProviderCredentialRequest:
     auth_scheme: CredentialAuthScheme | None = None
     value: str | None = None
     region: str | None = None
+    endpoint: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

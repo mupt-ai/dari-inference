@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-from .providers import default_api, default_base_url
+from .providers import default_api, default_base_url, endpoint_from_credential
 from .types import RouterModelCatalogEntry, RouterModelExecutionConfig
 
 
 def validate_platform_execution_metadata(entry: RouterModelCatalogEntry) -> None:
     if not entry.native_model_id:
         raise ValueError(f"Router model {entry.id!r} is missing native_model_id.")
-    if default_base_url(entry.provider) is None and entry.base_url is None:
+    if (
+        entry.base_url is None
+        and default_base_url(entry.provider) is None
+        and not endpoint_from_credential(entry.provider)
+    ):
         raise ValueError(f"Router model {entry.id!r} is missing base_url.")
     if entry.context_window is None:
         raise ValueError(f"Router model {entry.id!r} is missing context_window.")

@@ -75,3 +75,67 @@ def test_aws_credential_update_rejects_partial_secret_replacement() -> None:
                 },
             }
         )
+
+
+def test_azure_credential_body_normalizes_the_resource_endpoint() -> None:
+    payload = CreateProviderCredentialPayload.model_validate(
+        {
+            "label": "Azure Production",
+            "provider": "azure",
+            "auth": {
+                "type": "azure_api_key",
+                "api_key": "azure-key",
+                "endpoint": " https://dari.services.ai.azure.com/ ",
+            },
+        }
+    )
+    assert payload.auth.type == "azure_api_key"
+    assert payload.auth.endpoint == "https://dari.services.ai.azure.com"
+
+    for endpoint in (
+        "https://dari.services.ai.azure.com/openai/v1",
+        "http://dari.services.ai.azure.com",
+        "dari.services.ai.azure.com",
+    ):
+        with pytest.raises(ValidationError, match="endpoint"):
+            CreateProviderCredentialPayload.model_validate(
+                {
+                    "label": "Azure Production",
+                    "provider": "azure",
+                    "auth": {
+                        "type": "azure_api_key",
+                        "api_key": "azure-key",
+                        "endpoint": endpoint,
+                    },
+                }
+            )
+
+
+def test_azure_credential_update_allows_endpoint_only_change() -> None:
+    payload = UpdateProviderCredentialPayload.model_validate(
+        {
+            "label": "Azure Production",
+            "endpoint": "https://dari-eu.openai.azure.com/",
+        }
+    )
+    assert payload.auth is None
+    assert payload.endpoint == "https://dari-eu.openai.azure.com"
+
+    with pytest.raises(
+        ValidationError, match="region cannot be combined with endpoint"
+    ):
+        UpdateProviderCredentialPayload.model_validate(
+            {
+                "label": "Azure Production",
+                "region": "us-east-1",
+                "endpoint": "https://dari-eu.openai.azure.com",
+            }
+        )
+    with pytest.raises(ValidationError, match="cannot be combined with auth"):
+        UpdateProviderCredentialPayload.model_validate(
+            {
+                "label": "Azure Production",
+                "endpoint": "https://dari-eu.openai.azure.com",
+                "auth": {"type": "api_key", "api_key": "sk-test"},
+            }
+        )
