@@ -31,7 +31,7 @@ function interaction(
 }
 
 test("projects readable ordered history without provider state or image bytes", () => {
-  const messages = selectorMessagesForInteraction(
+  const { messages } = selectorMessagesForInteraction(
     interaction({
       instructions: "Follow repository instructions.",
       items: [
@@ -140,7 +140,7 @@ test("projects readable ordered history without provider state or image bytes", 
 });
 
 test("marks unreadable reasoning while preserving custom and hosted tool history", () => {
-  const messages = selectorMessagesForInteraction(
+  const { messages } = selectorMessagesForInteraction(
     interaction({
       items: [
         {
@@ -201,7 +201,7 @@ test("marks unreadable reasoning while preserving custom and hosted tool history
 });
 
 test("coalesces a Codex tool call persisted before its terminal reasoning", () => {
-  const messages = selectorMessagesForInteraction(
+  const { messages } = selectorMessagesForInteraction(
     interaction({
       items: [
         {
@@ -275,7 +275,7 @@ test("opaque reasoning preserves boundaries between provider output groups", () 
       encryptedContent: "opaque",
     },
   };
-  const messages = selectorMessagesForInteraction(
+  const { messages } = selectorMessagesForInteraction(
     interaction({
       items: [
         {
@@ -326,7 +326,7 @@ test("opaque reasoning preserves boundaries between provider output groups", () 
 });
 
 test("projects Chat tool exchanges after protocol validation", () => {
-  const messages = selectorMessagesForInteraction(
+  const { messages } = selectorMessagesForInteraction(
     chatCompletionsToInteraction({
       model: "dari/routing",
       messages: [
@@ -389,7 +389,7 @@ test("projects Anthropic thinking and mixed content without its signature", () =
     thinking: "Need the README.",
     signature: "SECRET_ANTHROPIC_SIGNATURE",
   });
-  const messages = selectorMessagesForInteraction(
+  const { messages } = selectorMessagesForInteraction(
     anthropicMessagesToInteraction({
       model: "dari/routing",
       max_tokens: 4096,
@@ -451,7 +451,7 @@ test("projects Anthropic thinking and mixed content without its signature", () =
 });
 
 test("substitutes image descriptions for described images and keeps the placeholder otherwise", () => {
-  const messages = selectorMessagesForInteraction(
+  const { messages } = selectorMessagesForInteraction(
     interaction({
       items: [
         {
@@ -474,9 +474,11 @@ test("substitutes image descriptions for described images and keeps the placehol
         },
       ],
     }),
-    new Map([
-      ["data:image/png;base64,DESCRIBED", "A table of quarterly revenue figures."],
-    ]),
+    {
+      imageDescriptions: new Map([
+        ["data:image/png;base64,DESCRIBED", "A table of quarterly revenue figures."],
+      ]),
+    },
   );
 
   expect(messages).toEqual([
@@ -496,4 +498,57 @@ test("substitutes image descriptions for described images and keeps the placehol
       ],
     },
   ]);
+});
+
+test("numbers images and returns their bytes only when image input is requested", () => {
+  const request = interaction({
+    items: [
+      {
+        type: "message",
+        role: "user",
+        content: [
+          { type: "text", text: "Transcribe these pages." },
+          { type: "image", url: "data:image/png;base64,PAGE_ONE", detail: "high" },
+          { type: "image", url: "data:image/png;base64,PAGE_TWO" },
+        ],
+        contentShape: "parts",
+      },
+      {
+        type: "tool_result",
+        callId: "call_1",
+        kind: "function",
+        name: "read",
+        output: [{ type: "image", url: "data:image/png;base64,CROP" }],
+        outputShape: "parts",
+      },
+    ],
+  });
+
+  const withImages = selectorMessagesForInteraction(request, { imageInput: true });
+  expect(withImages.images).toEqual([
+    { index: 1, url: "data:image/png;base64,PAGE_ONE" },
+    { index: 2, url: "data:image/png;base64,PAGE_TWO" },
+    { index: 3, url: "data:image/png;base64,CROP" },
+  ]);
+  expect(withImages.messages).toEqual([
+    {
+      role: "user",
+      content: [
+        { type: "text", text: "Transcribe these pages." },
+        { type: "image_url", image_url: { url: "<image 1>", detail: "high" } },
+        { type: "image_url", image_url: { url: "<image 2>" } },
+      ],
+    },
+    {
+      role: "tool",
+      tool_call_id: "call_1",
+      content: [{ type: "image_url", image_url: { url: "<image 3>" } }],
+    },
+  ]);
+  expect(JSON.stringify(withImages.messages)).not.toContain("PAGE_ONE");
+
+  const withoutImages = selectorMessagesForInteraction(request);
+  expect(withoutImages.images).toEqual([]);
+  expect(JSON.stringify(withoutImages.messages)).not.toContain("<image 1>");
+  expect(JSON.stringify(withoutImages.messages)).toContain("<image omitted>");
 });

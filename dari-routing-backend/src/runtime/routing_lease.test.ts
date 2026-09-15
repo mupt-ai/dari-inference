@@ -192,7 +192,7 @@ test.each([
 ] as const)("%s retains fixed-turn lease position", (_name, interaction) => {
   const result = leasedRoutingDecision({
     strategy: "slm",
-    messages: selectorMessagesForInteraction(interaction),
+    messages: selectorMessagesForInteraction(interaction).messages,
     previousDecision: prev(),
   });
 

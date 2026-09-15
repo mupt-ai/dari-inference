@@ -54,6 +54,17 @@ for the deployment. All deployment identity and runtime choices are explicit:
 - Modal app, environment, secret, cache volume, GPU, and autoscaling
 - pinned CUDA image and Python package versions
 
+`service.imageInput` (optional) turns on request images: `{"maxImages": N,
+"maxImageEdge": PIXELS}`. It requires a merged artifact built with
+`merge_adapter.py --multimodal`, which keeps the base's vision tower; the
+server refuses to start when the merge manifest and the config disagree. The
+gateway then accepts `image_url` parts with base64 data URLs on user messages
+(at most `maxImages` per request, each downscaled to `maxImageEdge` on its
+longest edge before the vision encoder), and `/v1/models` advertises
+`image_input: {"max_images": N}` so the routing backend attaches images only
+for routers with `selector_image_input_enabled`. Without it the service keeps
+the text-only contract and advertises `image_input: false`.
+
 `gatewayTimeoutSeconds` must cover the configured GPU startup timeout plus one
 GPU request-timeout window per gateway container. Each gateway container accepts
 one request at a time, which gives every accepted scale-to-zero request enough

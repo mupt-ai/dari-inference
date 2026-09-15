@@ -19,10 +19,24 @@ export function withSelectorFallback(
   fallback: SelectorBackend,
 ): SelectorBackend {
   const negotiatedLeaseTurns = primary.negotiatedLeaseTurns;
+  const maxImages = primary.maxImages;
   return {
     selectorModel: primary.selectorModel,
     contextWindowChars: primary.contextWindowChars,
     ...(primary.prepareMessages ? { prepareMessages: primary.prepareMessages } : {}),
+    ...(maxImages
+      ? {
+          // Discovery failure means the endpoint is unreachable; select will
+          // fall back to the LLM selector, which routes on placeholders.
+          maxImages: async () => {
+            try {
+              return await maxImages();
+            } catch {
+              return 0;
+            }
+          },
+        }
+      : {}),
     ...(negotiatedLeaseTurns
       ? {
           // Discovery failure means the endpoint is unreachable, not that the

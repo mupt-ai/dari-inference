@@ -26,7 +26,10 @@ import {
   modelSupportsHostedWebSearch,
   providerApiCanSerializeResponseFormat,
 } from "../providers/model_capabilities";
-import { selectorMessagesForInteraction } from "../strategies/selector_projection";
+import {
+  selectorMessagesForInteraction,
+  type SelectorImage,
+} from "../strategies/selector_projection";
 import type { ResolvedRouter } from "../types";
 import {
   interactionPrefixContext,
@@ -71,6 +74,9 @@ export type RoutingContext = {
   prefix: InteractionPrefixContext;
   targetsByModel: ReadonlyMap<string, ProviderIdentity>;
   selectorMessages: ChatMessage[];
+  // Images referenced by `<image N>` placeholders in selectorMessages; empty
+  // unless the router opted into selector image input.
+  selectorImages: SelectorImage[];
   // Absent when the router has lease context disabled: no reconstruction runs
   // and downstream selector inputs must stay in the pre-lease-context shape.
   leaseHistory?: SelectorLeaseHistoryEntry[];
@@ -104,15 +110,15 @@ export async function buildRoutingContext(args: {
   const configuredCandidateModels = requireCandidateModels(
     args.credentials.enabled_models,
   );
+  const imageInput = args.credentials.selector_image_input_enabled === true;
   // Image descriptions (router setting, absent = OFF) replace the selector's
-  // image placeholders with one sentence per image from a vision model.
-  const imageDescriptions = args.credentials.image_descriptions_enabled === true
+  // image placeholders with one sentence per image from a vision model. Image
+  // input takes precedence: a policy that sees the pictures needs no summary.
+  const imageDescriptions = !imageInput && args.credentials.image_descriptions_enabled === true
     ? await describeInteractionImages(args.interaction)
     : undefined;
-  const selectorMessages = selectorMessagesForInteraction(
-    args.interaction,
-    imageDescriptions,
-  );
+  const { messages: selectorMessages, images: selectorImages } =
+    selectorMessagesForInteraction(args.interaction, { imageInput, imageDescriptions });
   const leaseDepth = interactionLeaseFenceDepth(args.interaction);
   const metadataLookup = await modelMetadataLookup(args.credentials.model_configs);
   const targetsByModel = new Map<string, ProviderIdentity>();
@@ -239,6 +245,7 @@ export async function buildRoutingContext(args: {
     prefix,
     targetsByModel,
     selectorMessages,
+    selectorImages,
     ...(leaseHistory !== undefined ? { leaseHistory } : {}),
     providerBlockDepthFor: promptAccounting.providerBlockDepthFor,
   };

@@ -9,6 +9,7 @@ import { publicCatalogSelectorEvals } from "../context/eval_catalog";
 import { HttpError } from "../http/errors";
 import { executionProviderForModel } from "../models/execution_provider";
 import { selectModel, type SelectorBackend, type SelectorRun } from "./routing";
+import type { SelectorImage } from "./selector_projection";
 import type { ResolvedRouter } from "../types";
 
 export type RoutedDecision = {
@@ -20,6 +21,7 @@ export type RoutedDecision = {
 
 type RouteDecisionArgs = {
   selectorMessages: ChatMessage[];
+  selectorImages?: SelectorImage[];
   resolution: StrategyCandidateResolution;
   credentials: ResolvedRouter;
   previousDecision?: PreviousDecision;
@@ -54,6 +56,9 @@ export async function routeDecision(
 
   const run = await selectModel({
     messages: args.selectorMessages,
+    ...(args.selectorImages !== undefined && args.selectorImages.length > 0
+      ? { images: args.selectorImages }
+      : {}),
     candidates: resolution.candidates,
     allCandidates: resolution.allCandidates,
     evals: credentials.evals ?? [],

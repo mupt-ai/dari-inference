@@ -37,6 +37,49 @@ class DeploymentConfigTest(unittest.TestCase):
             configs["dari-router-1-0-dev"].service.reasoning_strength, "low"
         )
 
+    def test_image_input_defaults_to_text_only(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, _ = write_fixture(root)
+
+            config = load_deployment_config(config_path)
+
+        self.assertIsNone(config.service.image_input)
+        self.assertIsNone(config.runtime_payload(root, "rev")["service"]["image_input"])
+
+    def test_parses_image_input_limits(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, raw = write_fixture(root)
+            raw["service"]["imageInput"] = {"maxImages": 8, "maxImageEdge": 1024}
+            config_path.write_text(json.dumps(raw))
+
+            config = load_deployment_config(config_path)
+            payload = config.runtime_payload(root, "rev")
+
+        self.assertEqual(config.service.image_input.max_images, 8)
+        self.assertEqual(config.service.image_input.max_image_edge, 1024)
+        self.assertEqual(
+            payload["service"]["image_input"], {"max_images": 8, "max_image_edge": 1024}
+        )
+
+    def test_rejects_malformed_image_input(self) -> None:
+        for image_input in (
+            {"maxImages": 8},
+            {"maxImages": 0, "maxImageEdge": 1024},
+            {"maxImages": 8, "maxImageEdge": 32},
+            {"maxImages": 8, "maxImageEdge": 1024, "extra": True},
+            "yes",
+        ):
+            with self.subTest(image_input=image_input), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                config_path, raw = write_fixture(root)
+                raw["service"]["imageInput"] = image_input
+                config_path.write_text(json.dumps(raw))
+
+                with self.assertRaises(ValueError):
+                    load_deployment_config(config_path)
+
     def test_reasoning_strength_defaults_to_template_effort(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

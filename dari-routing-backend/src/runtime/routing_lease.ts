@@ -167,6 +167,7 @@ export async function prefetchNextLease(
   try {
     const routed = await routeDecision({
       selectorMessages: prepared.routing.selectorMessages,
+      selectorImages: prepared.routing.selectorImages,
       resolution: prepared.routing.candidateResolution,
       credentials: prepared.credentials,
       previousDecision: prepared.routing.previousDecision,

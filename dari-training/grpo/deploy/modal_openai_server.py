@@ -10,6 +10,7 @@ import uuid
 
 import modal
 
+from image_input import decode_images, image_token_budget, prompt_messages
 from openai_contract import offered_actions
 
 
@@ -34,8 +35,12 @@ SERVICE = CONFIG["service"]
 MODAL = CONFIG["modal"]
 RUNTIME = CONFIG["runtime"]
 RESOLVED = CONFIG["resolved"]
+# None keeps the text-only contract; a dict carries max_images and
+# max_image_edge for a multimodal merge.
+IMAGE_INPUT = SERVICE.get("image_input")
 ADAPTER_ROOT = Path(RESOLVED["adapter_dir"])
 OPENAI_CONTRACT_PATH = Path(__file__).with_name("openai_contract.py")
+IMAGE_INPUT_PATH = Path(__file__).with_name("image_input.py")
 UPLOAD_FILES = ("adapter_config.json", "adapter_model.safetensors")
 # Cold boots and container losses take minutes, far past the routing
 # backend's 60s abort, so waiting longer than this only produces completions
@@ -86,6 +91,11 @@ gateway_image = (
         "/root/openai_contract.py",
         copy=True,
     )
+    .add_local_file(
+        str(IMAGE_INPUT_PATH),
+        "/root/image_input.py",
+        copy=True,
+    )
 )
 
 vllm_image = (
@@ -114,6 +124,11 @@ vllm_image = (
     .add_local_file(
         str(OPENAI_CONTRACT_PATH),
         "/root/openai_contract.py",
+        copy=True,
+    )
+    .add_local_file(
+        str(IMAGE_INPUT_PATH),
+        "/root/image_input.py",
         copy=True,
     )
 )
@@ -168,18 +183,9 @@ def validate_request(body: dict[str, Any]) -> list[str]:
         raise ValueError("top_logprobs must be an integer from 0 to 20")
     if top_logprobs > 0 and not logprobs:
         raise ValueError("top_logprobs requires logprobs=true")
-    messages = body.get("messages")
-    if (
-        not isinstance(messages, list)
-        or not messages
-        or any(
-            not isinstance(message, dict)
-            or message.get("role") not in {"system", "user", "assistant"}
-            or not isinstance(message.get("content"), str)
-            for message in messages
-        )
-    ):
-        raise ValueError("messages must contain string content")
+    # Message shape (and image count) is validated here; the template
+    # messages and image payloads are rebuilt by the caller.
+    prompt_messages(body.get("messages"), IMAGE_INPUT)
     return offered_actions(body, max_actions=SERVICE["max_actions"])
 
 
@@ -321,7 +327,18 @@ class VllmModel:
             )
         if manifest.get("base_revision") != ARTIFACT["base_revision"]:
             raise RuntimeError("merged model base revision does not match config")
+        if bool(manifest.get("multimodal")) != (IMAGE_INPUT is not None):
+            raise RuntimeError(
+                "merged model multimodality does not match service.imageInput"
+            )
         self.tokenizer = AutoTokenizer.from_pretrained(str(merged_dir))
+        # Images expand into vision tokens after the gateway's text-token
+        # check, so the window grows by the worst case per image.
+        image_tokens = (
+            IMAGE_INPUT["max_images"] * image_token_budget(IMAGE_INPUT["max_image_edge"])
+            if IMAGE_INPUT
+            else 0
+        )
         # The async engine continuously batches concurrent decisions, trading
         # strict batch-of-1 reproducibility (near-tie greedy picks can depend
         # on co-batched traffic) for a several-fold throughput gain per GPU.
@@ -334,6 +351,7 @@ class VllmModel:
                 quantization="fp8",
                 max_model_len=SERVICE["max_prompt_tokens"]
                 + SERVICE["max_thinking_tokens"]
+                + image_tokens
                 + 64,
                 gpu_memory_utilization=0.92,
                 enable_prefix_caching=True,
@@ -341,6 +359,11 @@ class VllmModel:
                 # runs one sequence at a time, so the default 1024-seq batch
                 # only inflates CUDA graph capture and warmup during cold boot.
                 max_num_seqs=64,
+                **(
+                    {"limit_mm_per_prompt": {"image": IMAGE_INPUT["max_images"]}}
+                    if IMAGE_INPUT
+                    else {}
+                ),
             )
         )
         self.merged_sha256 = manifest["merged_sha256"]
@@ -366,21 +389,29 @@ class VllmModel:
 
             return AsyncLLMEngine
 
-    async def final_output(self, prompt_ids: list[int], params):
+    async def final_output(self, prompt_ids: list[int], params, images: list[Any]):
         from vllm import TokensPrompt
 
+        # The chat template left one <|image_pad|> per picture in the token
+        # prompt; vLLM's multimodal processor expands each into that image's
+        # vision tokens, so the images ride along in placeholder order.
+        prompt = (
+            TokensPrompt(prompt_token_ids=prompt_ids, multi_modal_data={"image": images})
+            if images
+            else TokensPrompt(prompt_token_ids=prompt_ids)
+        )
         final = None
         async for out in self.engine.generate(
-            TokensPrompt(prompt_token_ids=prompt_ids),
+            prompt,
             params,
             request_id=uuid.uuid4().hex,
         ):
             final = out
         if final is None:
             raise RuntimeError("vLLM generate produced no output")
-        return final.outputs[0]
+        return final
 
-    async def think(self, prompt_ids: list[int]) -> list[int]:
+    async def think(self, prompt_ids: list[int], images: list[Any]) -> list[int]:
         from vllm import SamplingParams
 
         budget = SERVICE["max_thinking_tokens"]
@@ -389,15 +420,18 @@ class VllmModel:
         end_token_id = thinking_end_token_id(self.tokenizer)
         # Matching training, the closer is the only terminator: raw EOS is an
         # ordinary token during thinking, or forced closers would diverge.
-        output = await self.final_output(
-            prompt_ids,
-            SamplingParams(
-                temperature=0,
-                max_tokens=budget - 1,
-                stop_token_ids=[end_token_id],
-                ignore_eos=True,
-            ),
-        )
+        output = (
+            await self.final_output(
+                prompt_ids,
+                SamplingParams(
+                    temperature=0,
+                    max_tokens=budget - 1,
+                    stop_token_ids=[end_token_id],
+                    ignore_eos=True,
+                ),
+                images,
+            )
+        ).outputs[0]
         produced = list(output.token_ids)
         if produced and produced[-1] == end_token_id:
             produced.pop()
@@ -425,14 +459,20 @@ class VllmModel:
         actions, lease_turns = validate_request(body)
         completions, choices = action_completions(self.tokenizer, actions, lease_turns)
         validate_output_limit(body, choices)
-        prompt_ids = validated_prompt_token_ids(self.tokenizer, body["messages"])
+        template_messages, image_payloads = prompt_messages(body["messages"], IMAGE_INPUT)
+        prompt_ids = validated_prompt_token_ids(self.tokenizer, template_messages)
+        images = (
+            decode_images(image_payloads, IMAGE_INPUT["max_image_edge"])
+            if image_payloads
+            else []
+        )
         started = time.perf_counter()
-        thinking_ids = await self.think(prompt_ids)
+        thinking_ids = await self.think(prompt_ids, images)
         # Grammar-constrained decoding may emit non-canonical token splits
         # (digits one at a time), so the canonical choice length is not an
         # upper bound; the grammar itself terminates generation, the budget
         # only needs to never truncate mid-choice.
-        action_output = await self.final_output(
+        action_request = await self.final_output(
             prompt_ids + thinking_ids,
             SamplingParams(
                 temperature=0,
@@ -440,6 +480,13 @@ class VllmModel:
                 logprobs=max(1, int(body.get("top_logprobs", 0) or 0)),
                 **self.constrained_choice_kwargs(completions),
             ),
+            images,
+        )
+        action_output = action_request.outputs[0]
+        # With images the engine's prompt is longer than the text tokens the
+        # gateway counted; report what was actually prefilled.
+        prompt_tokens = len(action_request.prompt_token_ids or prompt_ids) - len(
+            thinking_ids
         )
         latency_ms = (time.perf_counter() - started) * 1000
         # A trailing EOS is transport framing, not part of the guided choice:
@@ -527,9 +574,9 @@ class VllmModel:
                 }
             ],
             "usage": {
-                "prompt_tokens": len(prompt_ids),
+                "prompt_tokens": prompt_tokens,
                 "completion_tokens": len(thinking_ids) + len(generated_with_eos),
-                "total_tokens": len(prompt_ids)
+                "total_tokens": prompt_tokens
                 + len(thinking_ids)
                 + len(generated_with_eos),
             },
@@ -543,6 +590,7 @@ class VllmModel:
                 ).hexdigest(),
                 "completion_token_ids": generated_with_eos,
                 "thinking_tokens": len(thinking_ids),
+                "images": len(images),
                 "inference_latency_ms": latency_ms,
             },
         }
@@ -622,6 +670,11 @@ def web():
                     # protocol: true switches it to lease negotiation with
                     # its own constant menu.
                     "lease_protocol": bool(SERVICE.get("lease_protocol", False)),
+                    # False keeps routers on placeholders; a limit lets the
+                    # routing backend attach that many request images.
+                    "image_input": (
+                        {"max_images": IMAGE_INPUT["max_images"]} if IMAGE_INPUT else False
+                    ),
                 }
             ],
         }
@@ -644,7 +697,8 @@ def web():
             actions, lease_turns = validate_request(body)
             _, choices = action_completions(gateway_tokenizer, actions, lease_turns)
             validate_output_limit(body, choices)
-            validated_prompt_token_ids(gateway_tokenizer, body["messages"])
+            template_messages, _ = prompt_messages(body["messages"], IMAGE_INPUT)
+            validated_prompt_token_ids(gateway_tokenizer, template_messages)
         except LookupError as error:
             raise HTTPException(status_code=404, detail=str(error)) from error
         except (ValueError, KeyError, TypeError) as error:

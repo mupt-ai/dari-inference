@@ -116,7 +116,7 @@ test.each([
   (_name, request) => {
     expect(interactionLeaseFenceDepth(request)).toBe(
       conversationBlockCount({
-        messages: selectorMessagesForInteraction(request),
+        messages: selectorMessagesForInteraction(request).messages,
       }),
     );
   },
@@ -157,7 +157,7 @@ test("canonical lease depth preserves reasoning and hosted-tool grouping", () =>
 
   expect(interactionLeaseFenceDepth(request)).toBe(
     conversationBlockCount({
-      messages: selectorMessagesForInteraction(request),
+      messages: selectorMessagesForInteraction(request).messages,
     }),
   );
 });
