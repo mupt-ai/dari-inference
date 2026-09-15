@@ -21,6 +21,9 @@ on:
         options:
           - router-slm-v3
           - dari-router-1-0
+          # Multimodal merge of dari-router-1.0 (service.imageInput); dev only
+          # until the real-image variant is evaluated against descriptions.
+          - dari-router-1-0-mm
       adapter_revision:
         description: >-
           Revision of the config's huggingFace repo to serve (branch, tag, or
