@@ -213,7 +213,7 @@ test("saves and selects Microsoft Azure credentials", async ({ page, request }) 
     "Enter the Azure resource endpoint.",
   );
   await credentialDialog
-    .getByLabel("Endpoint")
+    .getByLabel("Endpoint", { exact: true })
     .fill("https://dari-smoke.services.ai.azure.com/");
   await credentialDialog
     .getByRole("button", { name: "Save Credential" })
@@ -224,16 +224,16 @@ test("saves and selects Microsoft Azure credentials", async ({ page, request }) 
 
   await page.getByRole("button", { name: "Edit Azure Smoke" }).click();
   const editDialog = page.getByRole("dialog", { name: "Edit Credential" });
-  await expect(editDialog.getByLabel("Endpoint")).toHaveValue(
+  await expect(editDialog.getByLabel("Endpoint", { exact: true })).toHaveValue(
     "https://dari-smoke.services.ai.azure.com",
   );
   await editDialog
-    .getByLabel("Endpoint")
+    .getByLabel("Endpoint", { exact: true })
     .fill("https://dari-smoke-eu.openai.azure.com");
   await editDialog.getByRole("button", { name: "Save Changes" }).click();
   await expect(editDialog).toHaveCount(0);
   await page.getByRole("button", { name: "Edit Azure Smoke" }).click();
-  await expect(editDialog.getByLabel("Endpoint")).toHaveValue(
+  await expect(editDialog.getByLabel("Endpoint", { exact: true })).toHaveValue(
     "https://dari-smoke-eu.openai.azure.com",
   );
   await editDialog.getByRole("button", { name: "Close Credential Dialog" }).click();
