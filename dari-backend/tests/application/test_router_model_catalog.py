@@ -430,6 +430,16 @@ def test_microsoft_azure_offerings_cover_openai_and_claude_models_byok_only() ->
         "anthropic/claude-opus-5",
         "anthropic/claude-sonnet-5",
         "anthropic/claude-fable-5-1",
+        "deepseek-ai/DeepSeek-V4-Flash-0731",
+        "xai/grok-4.6",
+    }
+    expected_api = {
+        "openai": "azure-openai-responses",
+        "anthropic": "anthropic-messages",
+        # Foundry serves partner models through its OpenAI-compatible
+        # chat completions endpoint.
+        "deepseek-ai": "openai-completions",
+        "xai": "openai-completions",
     }
     for entry in azure.values():
         owner, _, model_name = entry.id.partition("/")
@@ -439,9 +449,7 @@ def test_microsoft_azure_offerings_cover_openai_and_claude_models_byok_only() ->
         assert entry.supports_managed_key is False
         # Azure deployments default to the model name.
         assert entry.native_model_id == model_name
-        assert entry.api == (
-            "anthropic-messages" if owner == "anthropic" else "azure-openai-responses"
-        )
+        assert entry.api == expected_api[owner]
         assert entry.context_window is not None
         assert entry.cost is not None
 

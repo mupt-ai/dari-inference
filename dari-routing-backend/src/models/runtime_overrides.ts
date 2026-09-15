@@ -50,6 +50,25 @@ const MODEL_COMPAT_OVERRIDES: Record<string, Record<string, unknown>> = {
   },
 };
 
+// Serving-provider specific compat that replaces the model-level override
+// above. Microsoft Foundry serves DeepSeek through its own OpenAI-compatible
+// endpoint: the `thinking` parameter the deepseek thinking format sends is
+// rejected (400 unrecognized_request_argument), plain reasoning_effort
+// (none/low/high/max) is accepted, and reasoning comes back in
+// reasoning_content. Grok on Foundry takes reasoning_effort the same way.
+// Live-validated against a Foundry resource on 2026-09-15.
+const PROVIDER_MODEL_COMPAT_OVERRIDES: Record<string, Record<string, Record<string, unknown>>> = {
+  azure: {
+    "deepseek-ai/DeepSeek-V4-Flash-0731": {
+      supportsReasoningEffort: true,
+      requiresReasoningContentOnAssistantMessages: true,
+    },
+    "xai/grok-4.6": {
+      supportsReasoningEffort: true,
+    },
+  },
+};
+
 // Models whose input modalities are not detectable from the Pi registry.
 // GPT-5.6 is registered for Bedrock only under the unprefixed
 // "openai.gpt-5.6-*" ids; Dari executes the "us." inference profiles, which
@@ -61,6 +80,9 @@ const MODEL_INPUT_OVERRIDES: Record<string, string[]> = {
   "openai/gpt-6-astra": ["text", "image"],
   "moonshotai/Kimi-K3": ["text", "image"],
   "zai-org/GLM-5.3-Flash": ["text", "image"],
+  // Grok 4.6 is registered for xAI's Responses API only; Foundry serves it
+  // through chat completions with the same text and image input.
+  "xai/grok-4.6": ["text", "image"],
 };
 
 const MODEL_OFF_WIRE_NONE: ReadonlySet<string> = new Set([
@@ -82,7 +104,10 @@ export function inputModalitiesOverride(modelId: string): string[] | undefined {
 }
 
 export function runtimeCompat(provider: string, registered: Record<string, unknown> | undefined, modelId?: string): unknown {
-  const compatOverride = modelId ? MODEL_COMPAT_OVERRIDES[canonicalModelId(modelId)] : undefined;
+  const canonical = modelId ? canonicalModelId(modelId) : undefined;
+  const compatOverride = canonical
+    ? PROVIDER_MODEL_COMPAT_OVERRIDES[provider]?.[canonical] ?? MODEL_COMPAT_OVERRIDES[canonical]
+    : undefined;
   if (provider !== "fireworks") {
     if (compatOverride === undefined) return registered?.compat;
     return {

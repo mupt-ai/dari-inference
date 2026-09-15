@@ -578,3 +578,63 @@ test("Fireworks DeepSeek pricing uses resolved catalog cache rates", async () =>
   expect(pro.cost).toEqual({ input: 1.74, output: 3.48, cacheRead: 0.145, cacheWrite: 0 });
   expect(flash.cost).toEqual({ input: 0.14, output: 0.28, cacheRead: 0.03, cacheWrite: 0 });
 });
+
+const AZURE_DEEPSEEK_CONFIG: ResolvedRouterModelConfig = {
+  provider: "azure",
+  native_model_id: "DeepSeek-V4-Flash-0731",
+  api: "openai-completions",
+  base_url: "https://dari.services.ai.azure.com/openai/v1",
+  context_window: 1_000_000,
+  max_output_tokens: 384_000,
+  supported_thinking_levels: ["off", "high", "max"],
+  default_thinking_level: "high",
+  supports_managed_key: false,
+  cost: { input: 0.19, output: 0.51, cache_write: 0 },
+};
+
+test("DeepSeek on Azure drops the deepseek thinking format Fireworks needs", () => {
+  // Foundry rejects the `thinking` parameter and takes plain reasoning_effort.
+  const azure = buildModel(piFixture, "deepseek-ai/DeepSeek-V4-Flash-0731", null, AZURE_DEEPSEEK_CONFIG);
+  expect(azure).toMatchObject({
+    id: "DeepSeek-V4-Flash-0731",
+    provider: "azure",
+    api: "openai-completions",
+    reasoning: true,
+    input: ["text"],
+  });
+  expect(azure.compat).toEqual({
+    supportsReasoningEffort: true,
+    requiresReasoningContentOnAssistantMessages: true,
+  });
+
+  const fireworks = buildModel(piFixture, "deepseek-ai/DeepSeek-V4-Flash-0731", null, {
+    ...AZURE_DEEPSEEK_CONFIG,
+    provider: "fireworks",
+    native_model_id: "accounts/fireworks/models/deepseek-v4-flash-0731",
+    base_url: "https://api.fireworks.ai/inference/v1",
+  });
+  expect(fireworks.compat).toMatchObject({ thinkingFormat: "deepseek", supportsReasoningEffort: true });
+});
+
+test("Grok on Azure keeps image input and sends reasoning_effort over chat completions", () => {
+  const model = buildModel(piFixture, "xai/grok-4.6", null, {
+    provider: "azure",
+    native_model_id: "grok-4.6",
+    api: "openai-completions",
+    base_url: "https://dari.services.ai.azure.com/openai/v1",
+    context_window: 200_000,
+    max_output_tokens: 128_000,
+    supported_thinking_levels: ["low", "medium", "high", "xhigh"],
+    default_thinking_level: "high",
+    supports_managed_key: false,
+    cost: { input: 2, output: 6, cached_input: 0.5, cache_write: 0 },
+  });
+  expect(model).toMatchObject({
+    id: "grok-4.6",
+    provider: "azure",
+    api: "openai-completions",
+    reasoning: true,
+    input: ["text", "image"],
+    compat: { supportsReasoningEffort: true },
+  });
+});
