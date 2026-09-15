@@ -17,8 +17,6 @@ from pydantic import (
     model_validator,
 )
 
-from agent_host.domain import BillingPolicyVersion
-
 from .reasoning_api import ReasoningEffort
 from .routing_billing_api import (
     ResolvedProviderKeySource,
@@ -561,18 +559,6 @@ class RouterRequestsResponseBody(BaseModel):
     next_offset: int | None
 
 
-RoutingAdmissionKind = Literal["routed_inference", "auto_router_selection"]
-
-
-class ResolveRouterAdmissionBody(BaseModel):
-    """One request that needs an immutable billing admission stamp."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    request_id: str = Field(min_length=1, max_length=200)
-    kind: RoutingAdmissionKind
-
-
 class ResolveRouterPayload(BaseModel):
     """Internal request to resolve a router for one routing API key."""
 
@@ -586,7 +572,6 @@ class ResolveRouterPayload(BaseModel):
     )
     conversation_id: str | None = Field(default=None, min_length=1, max_length=200)
     include_public_eval_catalog: bool = False
-    admission: ResolveRouterAdmissionBody | None = None
 
 
 class ResolveRouterEvalScoreBody(BaseModel):
@@ -740,26 +725,6 @@ class ResolveRouterResponseBody(BaseModel):
     # The request must be refused: the organization's credits are exhausted.
     # Every key source is gated because user-key requests owe the router fee.
     credit_exhausted: bool = False
-    # Org-level exhaustion; equal to credit_exhausted for legacy admissions and
-    # kept for older routing runtimes that read it separately.
-    org_credits_exhausted: bool = False
-    # Present as a pair only when the request explicitly asks for admission.
-    billing_policy_version: BillingPolicyVersion | None = Field(
-        default=None,
-        exclude_if=lambda value: value is None,
-    )
-    admitted_at: AwareDatetime | None = Field(
-        default=None,
-        exclude_if=lambda value: value is None,
-    )
-
-    @model_validator(mode="after")
-    def validate_billing_admission_stamp(self) -> ResolveRouterResponseBody:
-        if (self.billing_policy_version is None) != (self.admitted_at is None):
-            raise ValueError(
-                "billing_policy_version and admitted_at must be provided together."
-            )
-        return self
 
 
 class RoutingUsageIngest(BaseModel):
@@ -935,10 +900,6 @@ class RoutingRequestIngestPayload(BaseModel):
             max_length=20,
         )
     )
-    # Still sent by routing revisions that stamp admission; ignored here and
-    # removed together with the admission path.
-    billing_policy_version: BillingPolicyVersion | None = None
-    admitted_at: AwareDatetime | None = None
     stream: bool
     zdr: bool
     status: RoutingRequestStatus
@@ -1141,10 +1102,6 @@ class RecordRoutingUsagePayload(BaseModel):
     cached_input_cost_usd: Decimal | None = None
     output_cost_usd: Decimal | None = None
     total_cost_usd: Decimal = Field(ge=0)
-    # Still sent by routing revisions that stamp admission; ignored here and
-    # removed together with the admission path.
-    billing_policy_version: BillingPolicyVersion | None = None
-    admitted_at: AwareDatetime | None = None
     started_at: AwareDatetime
     ended_at: AwareDatetime
 

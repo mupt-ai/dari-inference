@@ -166,12 +166,7 @@ from .routing_activity import (
 )
 from .routing_billing import (
     AUTO_ROUTER_SELECTION_FEE_USD,
-    RoutingBillingService,
     calculate_routing_charge,
-)
-from .routing_billing_admission import (
-    RoutingBillingAdmissionDeniedError,
-    RoutingBillingAdmissionService,
 )
 from .routing_model_catalog import (
     RouterModelCatalogEntry,
@@ -235,9 +230,6 @@ __all__ = [
     "RouterRequestUsageSummary",
     "RoutingRequestLogResult",
     "RoutingRequestLogService",
-    "RoutingBillingAdmissionDeniedError",
-    "RoutingBillingAdmissionService",
-    "RoutingBillingService",
     "AUTO_ROUTER_SELECTION_FEE_USD",
     "calculate_routing_charge",
     "RoutingConversationTitleService",

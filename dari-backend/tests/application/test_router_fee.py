@@ -93,23 +93,6 @@ async def test_managed_key_request_pays_the_fee_on_top_of_provider_cost(
 
 
 @pytest.mark.asyncio
-async def test_stamped_reports_from_older_routing_revisions_still_pay(
-    log_env: LogEnv,
-) -> None:
-    report = _report(
-        log_env,
-        request_id="fee-stamped",
-    ).model_copy(
-        update={"billing_policy_version": "legacy", "admitted_at": RECEIVED_AT}
-    )
-
-    await log_env.service.record_request(log_env.session, report)
-
-    rows = await _fee_rows(log_env)
-    assert [Decimal(row.total_cost_usd) for row in rows] == [Decimal("0.10")]
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "overrides",
     [

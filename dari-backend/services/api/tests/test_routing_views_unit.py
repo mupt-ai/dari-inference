@@ -543,7 +543,6 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     assert response.model_fallback_enabled is False
     assert response.fallback_requires_different_provider is False
     assert response.credit_exhausted is False
-    assert response.org_credits_exhausted is False
     assert router_service.calls == [
         (
             "resolve_router",
@@ -567,7 +566,6 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         cost_event_service=FakeCostEventService(credit_exhausted=True),
     )
     assert exhausted.credit_exhausted is True
-    assert exhausted.org_credits_exhausted is True
 
     catalog_service = FakeEvalService(
         (

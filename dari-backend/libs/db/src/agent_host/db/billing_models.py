@@ -1,4 +1,4 @@
-"""Savings billing tables: organization state, leases, funding, purchases, events."""
+"""Savings billing tables: organization state, funding, purchases, events."""
 
 from __future__ import annotations
 
@@ -154,39 +154,6 @@ class OrganizationBillingState(Base):
     )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
-    )
-
-
-class RoutingRequestLease(Base):
-    """One cross-instance organization-concurrency lease per request."""
-
-    __tablename__ = "routing_request_leases"
-    __table_args__ = (
-        Index(
-            "ix_routing_request_leases_counting_organization_expires_at",
-            "organization_id",
-            "expires_at",
-            postgresql_where=text("counts_toward_concurrency = true"),
-            sqlite_where=text("counts_toward_concurrency = 1"),
-        ),
-        Index("ix_routing_request_leases_expires_at", "expires_at"),
-    )
-
-    request_id: Mapped[str] = mapped_column(Text, primary_key=True)
-    organization_id: Mapped[str] = mapped_column(
-        Text,
-        ForeignKey(
-            "organizations.id",
-            name="fk_routing_request_leases_organization_id_organizations",
-            ondelete="CASCADE",
-        ),
-        nullable=False,
-    )
-    expires_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
-    )
-    counts_toward_concurrency: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, server_default=text("true")
     )
 
 

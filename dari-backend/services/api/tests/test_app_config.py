@@ -221,19 +221,6 @@ def test_settings_allow_empty_stripe_env_values(monkeypatch) -> None:
     assert settings.stripe_monthly_subscription_price_id is None
 
 
-def test_settings_read_billing_policy_version(monkeypatch) -> None:
-    _set_minimal_runtime_env(monkeypatch)
-
-    assert Settings().billing_policy_version == "legacy"
-
-    monkeypatch.setenv("DARI_BILLING_POLICY_VERSION", "savings_v1")
-    assert Settings().billing_policy_version == "savings_v1"
-
-    monkeypatch.setenv("DARI_BILLING_POLICY_VERSION", "active")
-    with pytest.raises(ValidationError):
-        Settings()
-
-
 def test_build_settings_is_hermetic_against_ambient_environment(monkeypatch) -> None:
     monkeypatch.setenv("HOST", "127.0.0.1")
     monkeypatch.setenv("PORT", "9090")

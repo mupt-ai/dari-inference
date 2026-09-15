@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from decimal import Decimal
 import uuid
 
@@ -20,10 +20,7 @@ from agent_host.db import (
     BillingFundingReceipt,
     Organization,
     OrganizationBillingState,
-    RoutingLeaseAcquireResult,
-    RoutingRequestLease,
     User,
-    acquire_routing_request_lease,
     metadata,
 )
 from agent_host.db.billing_repository_support import database_wall_clock_now
@@ -153,11 +150,6 @@ async def cleanup(
     user_ids = [user_id for _, user_id in identities]
     async with session_factory() as session:
         await session.execute(
-            delete(RoutingRequestLease).where(
-                RoutingRequestLease.organization_id.in_(organization_ids)
-            )
-        )
-        await session.execute(
             delete(BillingFundingReceipt).where(
                 BillingFundingReceipt.organization_id.in_(organization_ids)
             )
@@ -172,23 +164,6 @@ async def cleanup(
         )
         await session.execute(delete(User).where(User.id.in_(user_ids)))
         await session.commit()
-
-
-async def acquire(
-    session_factory: SessionFactory,
-    *,
-    organization_id: str,
-    request_id: str,
-) -> RoutingLeaseAcquireResult:
-    async with session_factory() as session:
-        result = await acquire_routing_request_lease(
-            session,
-            organization_id=organization_id,
-            request_id=request_id,
-            lease_duration=timedelta(minutes=31),
-        )
-        await session.commit()
-        return result
 
 
 async def wait_until_database_time(

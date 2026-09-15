@@ -435,7 +435,6 @@ def test_org_custom_router_model_catalog_is_scoped() -> None:
     assert resolved.json()["provider_key_sources"] == {"acme": "user"}
     # No credits yet: user-key routers are gated like managed ones.
     assert resolved.json()["credit_exhausted"] is True
-    assert resolved.json()["org_credits_exhausted"] is True
     assert delete_referenced_credential.status_code == 400
     assert (
         "used by custom router provider"

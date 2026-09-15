@@ -1,6 +1,5 @@
-"""Canonical product policy for savings billing and request admission."""
+"""Canonical product policy for savings billing."""
 
-from dataclasses import dataclass
 from decimal import Decimal
 import re
 from typing import Literal
@@ -56,39 +55,6 @@ ROUTING_BILLING_TERMINAL_OUTCOME_VALUES: tuple[RoutingBillingTerminalOutcome, ..
 )
 
 AUTO_RELOAD_OPERATIONAL_STATUS_ENABLED: AutoReloadOperationalStatus = "enabled"
-DEFAULT_RESTRICTED_CONCURRENCY_LIMIT = 3
-DEFAULT_RELOAD_READY_CONCURRENCY_LIMIT = 1_000
-MAX_BILLING_CONCURRENCY_LIMIT = 2_147_483_647
-
-RoutingBillingAdmissionDenialCode = Literal[
-    "credits_exhausted",
-    "billing_blocked",
-    "concurrency_limited",
-]
-RoutingBillingAdmissionAction = Literal[
-    "add_credits",
-    "contact_support",
-    "retry_later",
-]
-
-ROUTING_BILLING_ADMISSION_ACTION_BY_CODE: dict[
-    RoutingBillingAdmissionDenialCode,
-    RoutingBillingAdmissionAction,
-] = {
-    "credits_exhausted": "add_credits",
-    "billing_blocked": "contact_support",
-    "concurrency_limited": "retry_later",
-}
-
-
-@dataclass(frozen=True, slots=True)
-class RoutingBillingAdmissionFacts:
-    """Organization facts needed for one pure billing-admission decision."""
-
-    risk_block_reason: str | None
-    balance_usd: Decimal
-
-
 BILLING_CREDIT_FUNDING_KIND_VALUES: tuple[BillingFundingKind, ...] = (
     "trial",
     "admin_grant",
@@ -176,39 +142,3 @@ def _exact_cent_usd(amount: Decimal, *, field: str) -> Decimal:
     if amount * 100 != (amount * 100).to_integral_value():
         raise ValueError(f"{field} must be expressed in whole cents.")
     return amount
-
-
-def effective_billing_concurrency_limit(
-    *,
-    override: int | None,
-    has_successful_payment: bool,
-    auto_reload_requested: bool,
-    auto_reload_operational_status: AutoReloadOperationalStatus,
-    risk_block_reason: str | None,
-) -> int:
-    """Derive the product limit from organization facts read under one lock."""
-    if override is not None:
-        if not 1 <= override <= MAX_BILLING_CONCURRENCY_LIMIT:
-            raise ValueError(
-                "concurrency limit override must fit a positive database integer."
-            )
-        return override
-    if (
-        has_successful_payment
-        and auto_reload_requested
-        and auto_reload_operational_status == AUTO_RELOAD_OPERATIONAL_STATUS_ENABLED
-        and risk_block_reason is None
-    ):
-        return DEFAULT_RELOAD_READY_CONCURRENCY_LIMIT
-    return DEFAULT_RESTRICTED_CONCURRENCY_LIMIT
-
-
-def routing_billing_admission_denial(
-    facts: RoutingBillingAdmissionFacts,
-) -> RoutingBillingAdmissionDenialCode | None:
-    """Evaluate the balance and risk outcomes; concurrency is decided by the lease."""
-    if facts.risk_block_reason is not None:
-        return "billing_blocked"
-    if facts.balance_usd <= 0:
-        return "credits_exhausted"
-    return None

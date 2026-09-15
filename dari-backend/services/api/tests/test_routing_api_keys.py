@@ -155,7 +155,6 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "lease_context_enabled": True,
         # A fresh org holds no credits and every key source is gated.
         "credit_exhausted": True,
-        "org_credits_exhausted": True,
         "routing_strategy": "slm",
         "custom_config": None,
         "model_thinking_levels": {"openai/gpt-5.6-sol": ["off"]},
@@ -685,7 +684,6 @@ def test_router_can_use_managed_provider_keys() -> None:
         "image_capability_filtering": True,
         "lease_context_enabled": True,
         "credit_exhausted": True,
-        "org_credits_exhausted": True,
         "routing_strategy": "slm",
         "custom_config": None,
         "model_thinking_levels": {
@@ -1079,11 +1077,9 @@ def test_internal_resolve_splits_managed_and_org_credit_exhaustion() -> None:
     assert user_router.status_code == 201
     assert resolved_managed.status_code == 200
     assert resolved_managed.json()["credit_exhausted"] is True
-    assert resolved_managed.json()["org_credits_exhausted"] is True
     assert resolved_user.status_code == 200
     # User-key routers owe the router fee, so exhaustion gates them too.
     assert resolved_user.json()["credit_exhausted"] is True
-    assert resolved_user.json()["org_credits_exhausted"] is True
 
 
 def test_internal_routing_usage_records_managed_cost_event() -> None:

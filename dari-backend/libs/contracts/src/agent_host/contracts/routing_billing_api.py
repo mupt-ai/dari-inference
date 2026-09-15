@@ -1,4 +1,4 @@
-"""Contracts for routing billing admission and finalization."""
+"""Contracts for routing billing facts and the charge calculator."""
 
 from __future__ import annotations
 
@@ -16,12 +16,7 @@ from pydantic import (
     model_validator,
 )
 
-from agent_host.domain import (
-    ROUTING_BILLING_ADMISSION_ACTION_BY_CODE,
-    RoutingBillingAdmissionAction,
-    RoutingBillingAdmissionDenialCode,
-    RoutingBillingTerminalOutcome,
-)
+from agent_host.domain import RoutingBillingTerminalOutcome
 
 
 # What actually served a request. Routers are configured with a user or managed
@@ -54,22 +49,6 @@ NonNegativeDecimalString = Annotated[
     StrictStr,
     AfterValidator(_validate_non_negative_decimal_string),
 ]
-
-
-class RoutingBillingAdmissionDeniedBody(BaseModel):
-    """Stable public reason and recovery action for one HTTP 402 denial."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    code: RoutingBillingAdmissionDenialCode
-    message: str = Field(min_length=1, max_length=500)
-    action: RoutingBillingAdmissionAction
-
-    @model_validator(mode="after")
-    def validate_recovery_action(self) -> RoutingBillingAdmissionDeniedBody:
-        if self.action != ROUTING_BILLING_ADMISSION_ACTION_BY_CODE[self.code]:
-            raise ValueError("Billing admission code and recovery action do not match.")
-        return self
 
 
 class RoutingBillingProviderAttemptPayload(BaseModel):

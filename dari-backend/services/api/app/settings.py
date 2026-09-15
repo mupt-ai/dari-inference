@@ -9,7 +9,6 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
-from agent_host.domain import BillingPolicyVersion
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -174,13 +173,6 @@ class Settings(BaseSettings):
     stripe_monthly_subscription_price_id: str | None = Field(
         default=None,
         validation_alias="STRIPE_MONTHLY_SUBSCRIPTION_PRICE_ID",
-    )
-    # The policy version this deployment stamps on activated organizations.
-    # legacy is the kill switch: every request is stamped legacy regardless of
-    # organization state.
-    billing_policy_version: BillingPolicyVersion = Field(
-        default="legacy",
-        validation_alias="DARI_BILLING_POLICY_VERSION",
     )
     routing_internal_token: str | None = Field(
         default=None,

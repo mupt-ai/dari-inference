@@ -563,8 +563,8 @@ jobs:
             --project "${GCP_PROJECT_ID}" \
             >/dev/null
 
-          # Routing requires the API's admission stamp on every resolution,
-          # so the API revision must be serving before routing rolls forward.
+          # Roll the API first so routing never runs ahead of the control-plane
+          # contract it calls.
           gcloud run deploy "${CLOUD_RUN_SERVICE_NAME}" \
             --image "${{ steps.api-image.outputs.api_image }}" \
             --region "${GCP_REGION}" \
