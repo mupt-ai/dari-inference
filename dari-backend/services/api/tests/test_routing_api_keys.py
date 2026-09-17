@@ -175,6 +175,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                 "api": "openai-responses",
                 "base_url": "https://api.openai.com/v1",
                 "context_window": 1_050_000,
+                "standard_context_limit": 272000,
                 "supported_thinking_levels": [
                     "off",
                     "low",
@@ -848,6 +849,7 @@ def test_router_can_use_managed_provider_keys() -> None:
                 "api": "openai-responses",
                 "base_url": "https://api.openai.com/v1",
                 "context_window": 1_050_000,
+                "standard_context_limit": 272000,
                 "supported_thinking_levels": [
                     "off",
                     "low",
@@ -930,6 +932,7 @@ def test_meta_muse_spark_resolves_with_managed_key_and_execution_metadata() -> N
         "api": "openai-completions",
         "base_url": "https://api.meta.ai/v1",
         "context_window": 1_048_576,
+        "standard_context_limit": None,
         "max_output_tokens": 131_072,
         "supported_thinking_levels": [
             "minimal",

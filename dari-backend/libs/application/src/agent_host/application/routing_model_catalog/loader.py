@@ -120,6 +120,7 @@ def built_in_router_model_offerings() -> tuple[RouterModelCatalogEntry, ...]:
                 base_url=mapping.base_url,
                 api=mapping.api,
                 context_window=mapping.context_window,
+                standard_context_limit=mapping.standard_context_limit,
                 max_output_tokens=mapping.max_output_tokens,
                 supported_thinking_levels=mapping.supported_thinking_levels,
                 default_thinking_level=mapping.default_thinking_level,

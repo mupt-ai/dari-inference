@@ -126,6 +126,7 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
         "credential_id": None,
         "api": "openai-completions",
         "context_window": 1_048_576,
+        "standard_context_limit": None,
         "max_output_tokens": 131_072,
         "supported_thinking_levels": [
             "minimal",
@@ -447,6 +448,7 @@ def test_org_custom_router_model_catalog_is_scoped() -> None:
             "api": "openai-completions",
             "base_url": "https://llm.acme.example/v1",
             "context_window": 262000,
+            "standard_context_limit": None,
             "supported_thinking_levels": None,
             "default_thinking_level": None,
             "average_output_tokens": None,

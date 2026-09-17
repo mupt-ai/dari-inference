@@ -278,6 +278,7 @@ export type RouterModel = {
   base_url?: string | null;
   credential_id?: string | null;
   context_window?: number | null;
+  standard_context_limit?: number | null;
   max_output_tokens?: number | null;
   supported_thinking_levels?: ReasoningEffort[] | null;
   default_thinking_level?: ReasoningEffort | null;

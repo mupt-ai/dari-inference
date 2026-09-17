@@ -34,6 +34,7 @@ class _CatalogProviderModelMapping(BaseModel):
     base_url: str | None = None
     api: str | None = None
     context_window: int | None = None
+    standard_context_limit: int | None = None
     max_output_tokens: int | None = None
     supported_thinking_levels: tuple[str, ...] | None = None
     default_thinking_level: str | None = None

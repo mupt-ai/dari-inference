@@ -5,6 +5,7 @@
       "provider": "openai",
       "native_model_id": "gpt-6-astra",
       "context_window": 1050000,
+      "standard_context_limit": 272000,
       "max_output_tokens": 128000,
       "supported_thinking_levels": [
         "low",
@@ -37,6 +38,7 @@
       "base_url": "https://openrouter.ai/api/v1",
       "api": "openai-completions",
       "context_window": 1050000,
+      "standard_context_limit": 272000,
       "max_output_tokens": 128000,
       "supported_thinking_levels": [
         "low",
@@ -61,6 +63,7 @@
       "native_model_id": "gpt-6-astra",
       "api": "azure-openai-responses",
       "context_window": 1050000,
+      "standard_context_limit": 272000,
       "max_output_tokens": 128000,
       "supported_thinking_levels": [
         "low",
@@ -83,6 +86,7 @@
       "provider": "openai",
       "native_model_id": "gpt-5.6-sol",
       "context_window": 1050000,
+      "standard_context_limit": 272000,
       "supported_thinking_levels": [
         "off",
         "low",
@@ -115,6 +119,7 @@
       "base_url": "https://openrouter.ai/api/v1",
       "api": "openai-completions",
       "context_window": 1050000,
+      "standard_context_limit": 272000,
       "max_output_tokens": 128000,
       "supported_thinking_levels": [
         "off",
@@ -141,6 +146,7 @@
       "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com",
       "api": "bedrock-converse-stream",
       "context_window": 1050000,
+      "standard_context_limit": 272000,
       "max_output_tokens": 128000,
       "supported_thinking_levels": [
         "off",
@@ -166,6 +172,7 @@
       "native_model_id": "gpt-5.6-sol",
       "api": "azure-openai-responses",
       "context_window": 1050000,
+      "standard_context_limit": 272000,
       "supported_thinking_levels": [
         "off",
         "low",
@@ -188,6 +195,7 @@
       "provider": "openai",
       "native_model_id": "gpt-5.6-terra",
       "context_window": 1050000,
+      "standard_context_limit": 272000,
       "supported_thinking_levels": [
         "off",
         "low",
@@ -220,6 +228,7 @@
       "base_url": "https://openrouter.ai/api/v1",
       "api": "openai-completions",
       "context_window": 1050000,
+      "standard_context_limit": 272000,
       "max_output_tokens": 128000,
       "supported_thinking_levels": [
         "off",
@@ -246,6 +255,7 @@
       "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com",
       "api": "bedrock-converse-stream",
       "context_window": 1050000,
+      "standard_context_limit": 272000,
       "max_output_tokens": 128000,
       "supported_thinking_levels": [
         "off",
@@ -271,6 +281,7 @@
       "native_model_id": "gpt-5.6-terra",
       "api": "azure-openai-responses",
       "context_window": 1050000,
+      "standard_context_limit": 272000,
       "supported_thinking_levels": [
         "off",
         "low",
@@ -293,6 +304,7 @@
       "provider": "openai",
       "native_model_id": "gpt-5.6-luna",
       "context_window": 1050000,
+      "standard_context_limit": 272000,
       "supported_thinking_levels": [
         "off",
         "low",
@@ -325,6 +337,7 @@
       "base_url": "https://openrouter.ai/api/v1",
       "api": "openai-completions",
       "context_window": 1050000,
+      "standard_context_limit": 272000,
       "max_output_tokens": 128000,
       "supported_thinking_levels": [
         "off",
@@ -351,6 +364,7 @@
       "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com",
       "api": "bedrock-converse-stream",
       "context_window": 1050000,
+      "standard_context_limit": 272000,
       "max_output_tokens": 128000,
       "supported_thinking_levels": [
         "off",
@@ -376,6 +390,7 @@
       "native_model_id": "gpt-5.6-luna",
       "api": "azure-openai-responses",
       "context_window": 1050000,
+      "standard_context_limit": 272000,
       "supported_thinking_levels": [
         "off",
         "low",
@@ -1271,6 +1286,7 @@
       "base_url": "https://api.x.ai/v1",
       "api": "openai-responses",
       "context_window": 500000,
+      "standard_context_limit": 200000,
       "max_output_tokens": 500000,
       "supported_thinking_levels": [
         "low",
@@ -1295,6 +1311,7 @@
       "base_url": "https://openrouter.ai/api/v1",
       "api": "openai-completions",
       "context_window": 500000,
+      "standard_context_limit": 200000,
       "max_output_tokens": 500000,
       "supported_thinking_levels": [
         "low",

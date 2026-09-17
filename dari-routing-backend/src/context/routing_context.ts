@@ -16,6 +16,7 @@ import {
 import { randomUUID } from "node:crypto";
 
 import { HttpError } from "../http/errors";
+import { effectiveContextWindow } from "../models/context_limits";
 import { requiredCapabilitiesFor } from "../interaction/capabilities";
 import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
@@ -172,6 +173,8 @@ export async function buildRoutingContext(args: {
     customConfig: args.credentials.custom_config,
     modelPrices: args.credentials.model_prices ?? {},
     pricing,
+    promptTokenLimitFor: (model) => effectiveContextWindow(args.credentials.model_configs?.[model]),
+    requiresPromptEstimateFor: (model) => args.credentials.model_configs?.[model]?.standard_context_limit != null,
     averageOutputTokensByModel: Object.fromEntries(
       Object.entries(args.credentials.model_configs ?? {}).map(([model, config]) => [
         model,

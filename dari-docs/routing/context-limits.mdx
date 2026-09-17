@@ -1,0 +1,20 @@
+---
+title: "Context Limits"
+description: "Routing within a provider's standard-price context range."
+---
+
+Dari excludes model/provider candidates when the estimated full input exceeds
+their standard-price context limit. This is a pricing boundary, not a universal
+context cap: models with no long-context surcharge retain their full window.
+
+Cached input counts toward this boundary. If no compatible candidate remains,
+the request fails with `context_length_exceeded`; Dari does not silently truncate
+the conversation. Compact or shorten the conversation before retrying.
+
+The model catalog API exposes `standard_context_limit` alongside `context_window`.
+A null standard limit means the offering has no configured pricing boundary.
+Codex receives a context window capped at that boundary.
+
+Input accounting uses estimates, including prior provider-reported usage when
+available. Estimates are not exact provider token counts and cannot guarantee a
+request close to the boundary will avoid a surcharge.

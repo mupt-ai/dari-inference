@@ -9,6 +9,7 @@ import {
 } from "@mupt-ai/dari-router/policy-engine";
 
 import { executionProviderForModel } from "../models/execution_provider";
+import { HttpError } from "../http/errors";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
 import {
   CustomerDisconnectedError,
@@ -88,6 +89,11 @@ export function prepareProviderExecution(args: {
   costEstimates?: readonly CandidateCostEstimate[];
 }): ProviderExecution {
   const model = args.decision.selectedModel;
+  const promptEstimate = promptTokenEstimateFor(args.costEstimates, model, args.decision.reasoningEffort);
+  const limit = args.credentials.model_configs?.[model]?.standard_context_limit;
+  if (limit != null && (promptEstimate === undefined || promptEstimate.promptTokens > limit)) {
+    throw new HttpError(400, "The prompt exceeds this model's standard-price context range. Shorten or compact the conversation.", "context_length_exceeded");
+  }
   const provider = executionProviderForModel(args.credentials, model);
   // Missing declarations are user-owned so unknown control-plane data cannot
   // accidentally trigger managed-key billing.
@@ -111,11 +117,7 @@ export function prepareProviderExecution(args: {
       ? args.promptCacheKey
       : args.conversationId,
     reasoningEffort: args.decision.reasoningEffort,
-    promptEstimate: promptTokenEstimateFor(
-      args.costEstimates,
-      model,
-      args.decision.reasoningEffort,
-    ),
+    promptEstimate,
     provider,
     providerKeySource,
     usageContext: usageContextFor({

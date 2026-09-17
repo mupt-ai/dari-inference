@@ -946,11 +946,14 @@ test("warm 1M-token Fable incumbent still allows switching to cold GLM when fixe
         [coldSwitch]: { input: 1.4, output: 4.4, cached_input: 0.14, cache_write: 0 },
       },
       model_configs: {
-        [incumbent]: testModelConfig(
-          incumbent,
-          { input: 10, output: 50, cached_input: 1, cache_write: 12.5 },
-          ["medium", "high", "xhigh"],
-        ),
+        [incumbent]: {
+          ...testModelConfig(
+            incumbent,
+            { input: 10, output: 50, cached_input: 1, cache_write: 12.5 },
+            ["medium", "high", "xhigh"],
+          ),
+          context_window: 1_050_000,
+        },
         [coldSwitch]: testModelConfig(
           coldSwitch,
           { input: 1.4, output: 4.4, cached_input: 0.14, cache_write: 0 },

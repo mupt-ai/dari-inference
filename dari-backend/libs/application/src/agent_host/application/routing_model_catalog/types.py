@@ -34,6 +34,7 @@ class RouterModelCatalogEntry:
     credential_id: str | None = None
     api: str | None = None
     context_window: int | None = None
+    standard_context_limit: int | None = None
     max_output_tokens: int | None = None
     supported_thinking_levels: tuple[str, ...] | None = None
     default_thinking_level: str | None = None
@@ -68,6 +69,7 @@ class RouterModelExecutionConfig:
     cost: RouterModelCost
     supported_thinking_levels: tuple[str, ...] | None
     supports_managed_key: bool
+    standard_context_limit: int | None = None
     max_output_tokens: int | None = None
     average_output_tokens: dict[str, int] | None = None
     default_thinking_level: str | None = None

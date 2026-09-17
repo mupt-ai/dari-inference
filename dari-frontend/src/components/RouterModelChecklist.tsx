@@ -203,6 +203,7 @@ export function RouterModelChecklist({
                           </TooltipTrigger>
                           <TooltipContent className="rounded-none shadow-none">
                             Cached Input: {displayedCost.cached_input == null ? "Input Rate" : `${formatCost(displayedCost.cached_input)} /M`}
+                            <span className="block">Standard-price context only. Requests above a provider's pricing threshold are excluded.</span>
                           </TooltipContent>
                         </Tooltip>
                       ) : null}

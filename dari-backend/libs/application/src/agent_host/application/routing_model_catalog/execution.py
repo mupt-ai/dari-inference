@@ -36,6 +36,7 @@ def execution_config_from_entry(
         api=entry.api or default_api(entry.provider),
         base_url=entry.base_url or default_base_url(entry.provider),
         context_window=entry.context_window,
+        standard_context_limit=entry.standard_context_limit,
         max_output_tokens=entry.max_output_tokens,
         cost=entry.cost,
         supported_thinking_levels=entry.supported_thinking_levels,

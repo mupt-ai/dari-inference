@@ -1,16 +1,17 @@
 import type { ResolvedRouter } from "../types";
+import { effectiveContextWindow } from "../models/context_limits";
 import { modelSupportsHostedWebSearch } from "../providers/model_capabilities";
 
 const DEFAULT_CODEX_CONTEXT_WINDOW = 128_000;
 
 function codexRouterContextWindow(router: Pick<ResolvedRouter, "enabled_models" | "model_configs">): number {
   const windows = router.enabled_models.map((model) => {
-    const configured = router.model_configs?.[model]?.context_window;
+    const configured = effectiveContextWindow(router.model_configs?.[model]);
     return typeof configured === "number" && Number.isFinite(configured) && configured > 0
       ? Math.floor(configured)
       : DEFAULT_CODEX_CONTEXT_WINDOW;
   });
-  return windows.length > 0 ? Math.min(...windows) : DEFAULT_CODEX_CONTEXT_WINDOW;
+  return windows.length > 0 ? Math.max(...windows) : DEFAULT_CODEX_CONTEXT_WINDOW;
 }
 
 function codexRouterSupportsHostedWebSearch(

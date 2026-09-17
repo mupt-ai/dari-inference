@@ -149,6 +149,7 @@ async def resolve_model_router(
                 "api": config.api,
                 "base_url": config.base_url,
                 "context_window": config.context_window,
+                "standard_context_limit": config.standard_context_limit,
                 "max_output_tokens": config.max_output_tokens,
                 "supported_thinking_levels": list(config.supported_thinking_levels)
                 if config.supported_thinking_levels is not None

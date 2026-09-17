@@ -7,6 +7,7 @@ import {
   type ReasoningEffort,
 } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "../http/errors";
+import { effectiveContextWindow } from "../models/context_limits";
 import { defaultBaseUrl } from "../models/provider_defaults";
 import { contextWindowOverride, inputModalitiesOverride, runtimeCompat } from "../models/runtime_overrides";
 import { BEDROCK_API } from "./model_capabilities";
@@ -326,10 +327,10 @@ function contextWindowForModel(
   config?: ResolvedRouterModelConfig
 ): number | null {
   const registeredWindow = typeof registered?.contextWindow === "number" ? registered.contextWindow : null;
-  const configWindow = typeof config?.context_window === "number" ? config.context_window : null;
+  const configWindow = effectiveContextWindow(config);
   const override = contextWindowOverride(modelId);
   const configured = configWindow ?? registeredWindow;
-  if (override === undefined) return configured;
+  if (configWindow !== null || override === undefined) return configured;
   return Math.max(configured ?? 0, override);
 }
 

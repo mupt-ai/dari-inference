@@ -124,6 +124,10 @@ def normalize_catalog_entries(
                 credential_id=credential_id,
                 api=api,
                 context_window=context_window,
+                standard_context_limit=normalize_optional_positive_int(
+                    item.standard_context_limit,
+                    label=f"models[{index}].standard_context_limit",
+                ),
                 max_output_tokens=max_output_tokens,
                 supported_thinking_levels=supported_levels,
                 default_thinking_level=default_thinking_level,
