@@ -1,15 +1,13 @@
-"""Credit purchase billing use cases."""
+"""Credit purchase and Pro subscription billing use cases."""
 
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
 import logging
 from datetime import UTC, datetime
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Any, Protocol
+from typing import Any
 
-import stripe
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -21,240 +19,26 @@ from agent_host.db import (
 )
 from agent_host.domain import generate_prefixed_id
 
+from .constants import (
+    MONTHLY_SUBSCRIPTION_CREDIT_USD,
+    PRO_BILLING_SUBSCRIPTION_STATUSES,
+)
+from .stripe_client import (
+    BILLING_KIND_CREDIT_PURCHASE,
+    BILLING_KIND_MONTHLY_SUBSCRIPTION,
+    CreatedCheckoutSession,
+    StripeCheckoutClient,
+    StripeSubscription,
+    datetime_from_unix,
+)
+
 
 MINIMUM_CREDIT_PURCHASE_USD = Decimal("5.00")
 MAXIMUM_CREDIT_PURCHASE_USD = Decimal("500.00")
-MONTHLY_SUBSCRIPTION_CREDIT_USD = Decimal("20.00")
 _CENTS = Decimal("0.01")
 _CREDIT_SCALE = Decimal("0.0000000001")
-_BILLING_KIND_CREDIT_PURCHASE = "credit_purchase"
-_BILLING_KIND_MONTHLY_SUBSCRIPTION = "monthly_subscription"
 
 logger = logging.getLogger(__name__)
-
-
-@dataclass(frozen=True, slots=True)
-class CreatedCheckoutSession:
-    """A Stripe Checkout session created for one purchase amount."""
-
-    id: str
-    url: str
-
-
-@dataclass(frozen=True, slots=True)
-class CanceledSubscription:
-    """A Stripe subscription after cancellation state is changed."""
-
-    id: str
-    status: str
-    cancel_at_period_end: bool
-    current_period_end: datetime | None
-
-
-class StripeCheckoutClient(Protocol):
-    """Small Stripe boundary used by the billing service."""
-
-    def create_checkout_session(
-        self,
-        *,
-        organization_id: str,
-        amount_usd: Decimal,
-        success_url: str,
-        cancel_url: str,
-    ) -> CreatedCheckoutSession: ...
-
-    def create_subscription_checkout_session(
-        self,
-        *,
-        organization_id: str,
-        price_id: str,
-        amount_usd: Decimal,
-        success_url: str,
-        cancel_url: str,
-    ) -> CreatedCheckoutSession: ...
-
-    def cancel_subscription(
-        self,
-        *,
-        subscription_id: str,
-    ) -> CanceledSubscription: ...
-
-    def resume_subscription(
-        self,
-        *,
-        subscription_id: str,
-    ) -> CanceledSubscription: ...
-
-    def find_active_subscription_for_organization(
-        self,
-        *,
-        organization_id: str,
-    ) -> CanceledSubscription | None: ...
-
-    def parse_webhook_event(self, *, payload: bytes, signature: str) -> dict: ...
-
-
-class StripeSdkCheckoutClient:
-    """Stripe SDK client for Checkout sessions and webhook signatures."""
-
-    def __init__(self, *, secret_key: str, webhook_secret: str) -> None:
-        if not webhook_secret:
-            raise ValueError("STRIPE_WEBHOOK_SECRET is required for Stripe billing.")
-        self._secret_key = secret_key
-        self._webhook_secret = webhook_secret
-
-    def create_checkout_session(
-        self,
-        *,
-        organization_id: str,
-        amount_usd: Decimal,
-        success_url: str,
-        cancel_url: str,
-    ) -> CreatedCheckoutSession:
-        amount_cents = int(
-            (normalize_credit_purchase_amount(amount_usd) * 100).to_integral_exact()
-        )
-        try:
-            session = stripe.checkout.Session.create(
-                api_key=self._secret_key,
-                mode="payment",
-                line_items=[
-                    {
-                        "price_data": {
-                            "currency": "usd",
-                            "unit_amount": amount_cents,
-                            "product_data": {"name": "Dari credits"},
-                        },
-                        "quantity": 1,
-                    }
-                ],
-                success_url=success_url,
-                cancel_url=cancel_url,
-                metadata={
-                    "billing_kind": _BILLING_KIND_CREDIT_PURCHASE,
-                    "organization_id": organization_id,
-                    "credit_amount_usd": str(amount_usd),
-                },
-            )
-        except stripe.StripeError as exc:
-            raise RuntimeError("Stripe Checkout session creation failed.") from exc
-
-        checkout_session_id = _stripe_value(session, "id")
-        checkout_session_url = _stripe_value(session, "url")
-        if not isinstance(checkout_session_id, str) or not isinstance(
-            checkout_session_url, str
-        ):
-            raise RuntimeError("Stripe Checkout session response is missing id or url.")
-        return CreatedCheckoutSession(id=checkout_session_id, url=checkout_session_url)
-
-    def create_subscription_checkout_session(
-        self,
-        *,
-        organization_id: str,
-        price_id: str,
-        amount_usd: Decimal,
-        success_url: str,
-        cancel_url: str,
-    ) -> CreatedCheckoutSession:
-        metadata = {
-            "billing_kind": _BILLING_KIND_MONTHLY_SUBSCRIPTION,
-            "organization_id": organization_id,
-            "credit_amount_usd": str(amount_usd),
-        }
-        try:
-            session = stripe.checkout.Session.create(
-                api_key=self._secret_key,
-                mode="subscription",
-                line_items=[{"price": price_id, "quantity": 1}],
-                success_url=success_url,
-                cancel_url=cancel_url,
-                metadata=metadata,
-                subscription_data={"metadata": metadata},
-            )
-        except stripe.StripeError as exc:
-            raise RuntimeError(
-                "Stripe subscription Checkout session creation failed."
-            ) from exc
-
-        checkout_session_id = _stripe_value(session, "id")
-        checkout_session_url = _stripe_value(session, "url")
-        if not isinstance(checkout_session_id, str) or not isinstance(
-            checkout_session_url, str
-        ):
-            raise RuntimeError("Stripe Checkout session response is missing id or url.")
-        return CreatedCheckoutSession(id=checkout_session_id, url=checkout_session_url)
-
-    def cancel_subscription(
-        self,
-        *,
-        subscription_id: str,
-    ) -> CanceledSubscription:
-        try:
-            subscription = stripe.Subscription.modify(
-                subscription_id,
-                api_key=self._secret_key,
-                cancel_at_period_end=True,
-            )
-        except stripe.StripeError as exc:
-            raise RuntimeError("Stripe subscription cancellation failed.") from exc
-        return _decode_stripe_subscription(subscription)
-
-    def resume_subscription(
-        self,
-        *,
-        subscription_id: str,
-    ) -> CanceledSubscription:
-        try:
-            subscription = stripe.Subscription.modify(
-                subscription_id,
-                api_key=self._secret_key,
-                cancel_at_period_end=False,
-            )
-        except stripe.StripeError as exc:
-            raise RuntimeError("Stripe subscription resume failed.") from exc
-        return _decode_stripe_subscription(subscription)
-
-    def find_active_subscription_for_organization(
-        self,
-        *,
-        organization_id: str,
-    ) -> CanceledSubscription | None:
-        query = (
-            "metadata['billing_kind']:'monthly_subscription' "
-            f"AND metadata['organization_id']:'{organization_id}' "
-            "AND status:'active'"
-        )
-        try:
-            subscriptions = stripe.Subscription.search(
-                api_key=self._secret_key,
-                query=query,
-                limit=1,
-            )
-        except stripe.StripeError as exc:
-            raise RuntimeError("Stripe subscription lookup failed.") from exc
-        data = _stripe_value(subscriptions, "data")
-        if not isinstance(data, list) or not data:
-            return None
-        return _decode_stripe_subscription(data[0])
-
-    def parse_webhook_event(self, *, payload: bytes, signature: str) -> dict:
-        try:
-            event = stripe.Webhook.construct_event(
-                payload=payload,
-                sig_header=signature,
-                secret=self._webhook_secret,
-            )
-        except (ValueError, stripe.SignatureVerificationError) as exc:
-            raise ValueError(str(exc)) from exc
-        if hasattr(event, "to_dict_recursive"):
-            decoded = event.to_dict_recursive()
-        elif isinstance(event, dict):
-            decoded = event
-        else:
-            decoded = dict(event)
-        if not isinstance(decoded, dict):
-            raise ValueError("Stripe webhook payload must be a JSON object.")
-        return decoded
 
 
 class BillingService:
@@ -266,10 +50,12 @@ class BillingService:
         stripe_client: StripeCheckoutClient | None,
         web_app_url: str | None,
         monthly_subscription_price_id: str | None = None,
+        complimentary_coupon_id: str | None = None,
     ) -> None:
         self._stripe_client = stripe_client
         self._web_app_url = web_app_url.rstrip("/") if web_app_url else None
         self._monthly_subscription_price_id = monthly_subscription_price_id
+        self._complimentary_coupon_id = complimentary_coupon_id
 
     @property
     def minimum_purchase_usd(self) -> Decimal:
@@ -289,15 +75,14 @@ class BillingService:
         organization_id: str,
         amount_usd: Decimal,
     ) -> CreatedCheckoutSession:
-        if self._stripe_client is None:
-            raise RuntimeError("Stripe billing is not configured.")
+        client = self._require_stripe()
         if self._web_app_url is None:
             raise RuntimeError("DARI_WEB_APP_URL is required for Stripe Checkout.")
         normalized_amount = normalize_credit_purchase_amount(amount_usd)
         success_url = f"{self._web_app_url}/usage?checkout=success"
         cancel_url = f"{self._web_app_url}/usage?checkout=cancelled"
         return await asyncio.to_thread(
-            self._stripe_client.create_checkout_session,
+            client.create_checkout_session,
             organization_id=organization_id,
             amount_usd=normalized_amount,
             success_url=success_url,
@@ -306,68 +91,123 @@ class BillingService:
 
     async def create_subscription_checkout_session(
         self,
+        session: AsyncSession,
         *,
         organization_id: str,
     ) -> CreatedCheckoutSession:
-        if self._stripe_client is None:
-            raise RuntimeError("Stripe billing is not configured.")
+        client = self._require_stripe()
         if self._web_app_url is None:
             raise RuntimeError("DARI_WEB_APP_URL is required for Stripe Checkout.")
         if self._monthly_subscription_price_id is None:
             raise RuntimeError(
                 "STRIPE_MONTHLY_SUBSCRIPTION_PRICE_ID is required for subscription Checkout."
             )
-        amount_usd = MONTHLY_SUBSCRIPTION_CREDIT_USD
-        success_url = f"{self._web_app_url}/usage?checkout=subscription_success"
-        cancel_url = f"{self._web_app_url}/usage?checkout=subscription_cancelled"
+        if (
+            await self._find_subscription(session, organization_id=organization_id)
+            is not None
+        ):
+            raise ValueError("This organization already has an active Pro plan.")
         return await asyncio.to_thread(
-            self._stripe_client.create_subscription_checkout_session,
+            client.create_subscription_checkout_session,
             organization_id=organization_id,
             price_id=self._monthly_subscription_price_id,
-            amount_usd=amount_usd,
-            success_url=success_url,
-            cancel_url=cancel_url,
+            amount_usd=MONTHLY_SUBSCRIPTION_CREDIT_USD,
+            success_url=f"{self._web_app_url}/usage?checkout=subscription_success",
+            cancel_url=f"{self._web_app_url}/usage?checkout=subscription_cancelled",
         )
+
+    async def grant_complimentary_pro(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+    ) -> StripeSubscription:
+        """Put an organization on Pro without charging it.
+
+        A card-backed subscription gets the 100% coupon and keeps its card;
+        an organization without one gets a $0 subscription. Either way Stripe
+        keeps issuing invoices, so credits arrive through the same webhook as
+        paid Pro.
+        """
+        client = self._require_stripe()
+        if self._monthly_subscription_price_id is None:
+            raise RuntimeError(
+                "STRIPE_MONTHLY_SUBSCRIPTION_PRICE_ID is required for complimentary Pro."
+            )
+        if self._complimentary_coupon_id is None:
+            raise RuntimeError(
+                "STRIPE_COMPLIMENTARY_COUPON_ID is required for complimentary Pro."
+            )
+        if not await _billable_organization_exists(
+            session, organization_id=organization_id
+        ):
+            raise LookupError(f"Unknown organization {organization_id!r}.")
+        current = await self._find_subscription(
+            session, organization_id=organization_id
+        )
+        if current is None:
+            granted = await asyncio.to_thread(
+                client.create_complimentary_subscription,
+                organization_id=organization_id,
+                price_id=self._monthly_subscription_price_id,
+                coupon_id=self._complimentary_coupon_id,
+                amount_usd=MONTHLY_SUBSCRIPTION_CREDIT_USD,
+            )
+        else:
+            granted = await asyncio.to_thread(
+                client.apply_complimentary_coupon,
+                subscription_id=current.id,
+                coupon_id=self._complimentary_coupon_id,
+            )
+        await _record_subscription(
+            session, organization_id=organization_id, subscription=granted
+        )
+        return granted
+
+    async def revoke_complimentary_pro(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+    ) -> StripeSubscription:
+        """Take complimentary Pro away; a card-backed subscription resumes charging."""
+        client = self._require_stripe()
+        if not await _billable_organization_exists(
+            session, organization_id=organization_id
+        ):
+            raise LookupError(f"Unknown organization {organization_id!r}.")
+        current = await self._find_subscription(
+            session, organization_id=organization_id
+        )
+        if current is None or not current.complimentary:
+            raise ValueError("This organization does not have complimentary Pro.")
+        revoked = await asyncio.to_thread(
+            client.revoke_complimentary_subscription,
+            subscription_id=current.id,
+        )
+        await _record_subscription(
+            session, organization_id=organization_id, subscription=revoked
+        )
+        return revoked
 
     async def cancel_subscription(
         self,
         session: AsyncSession,
         *,
         organization_id: str,
-    ) -> CanceledSubscription:
-        if self._stripe_client is None:
-            raise RuntimeError("Stripe billing is not configured.")
-        subscription_id = await _active_subscription_id_for_organization(
-            session,
-            organization_id=organization_id,
+    ) -> StripeSubscription:
+        client = self._require_stripe()
+        current = await self._find_subscription(
+            session, organization_id=organization_id
         )
-        if subscription_id is None:
-            fallback = await asyncio.to_thread(
-                self._stripe_client.find_active_subscription_for_organization,
-                organization_id=organization_id,
-            )
-            if fallback is None:
-                raise ValueError("This organization does not have an active Pro plan.")
-            subscription_id = fallback.id
-            await _upsert_billing_subscription(
-                session,
-                organization_id=organization_id,
-                subscription_id=fallback.id,
-                status=fallback.status,
-                cancel_at_period_end=fallback.cancel_at_period_end,
-                current_period_end=fallback.current_period_end,
-            )
+        if current is None:
+            raise ValueError("This organization does not have an active Pro plan.")
         canceled = await asyncio.to_thread(
-            self._stripe_client.cancel_subscription,
-            subscription_id=subscription_id,
+            client.cancel_subscription,
+            subscription_id=current.id,
         )
-        await _upsert_billing_subscription(
-            session,
-            organization_id=organization_id,
-            subscription_id=canceled.id,
-            status=canceled.status,
-            cancel_at_period_end=canceled.cancel_at_period_end,
-            current_period_end=canceled.current_period_end,
+        await _record_subscription(
+            session, organization_id=organization_id, subscription=canceled
         )
         return canceled
 
@@ -376,46 +216,84 @@ class BillingService:
         session: AsyncSession,
         *,
         organization_id: str,
-    ) -> CanceledSubscription:
-        if self._stripe_client is None:
-            raise RuntimeError("Stripe billing is not configured.")
-        subscription_id = (
-            await _scheduled_cancellation_subscription_id_for_organization(
-                session,
-                organization_id=organization_id,
-            )
+    ) -> StripeSubscription:
+        client = self._require_stripe()
+        current = await self._find_subscription(
+            session, organization_id=organization_id
         )
-        if subscription_id is None:
-            fallback = await asyncio.to_thread(
-                self._stripe_client.find_active_subscription_for_organization,
-                organization_id=organization_id,
-            )
-            if fallback is None or not fallback.cancel_at_period_end:
-                raise ValueError(
-                    "This organization does not have a scheduled Pro cancellation."
-                )
-            subscription_id = fallback.id
-            await _upsert_billing_subscription(
-                session,
-                organization_id=organization_id,
-                subscription_id=fallback.id,
-                status=fallback.status,
-                cancel_at_period_end=fallback.cancel_at_period_end,
-                current_period_end=fallback.current_period_end,
+        if current is None or not current.cancel_at_period_end:
+            raise ValueError(
+                "This organization does not have a scheduled Pro cancellation."
             )
         resumed = await asyncio.to_thread(
-            self._stripe_client.resume_subscription,
-            subscription_id=subscription_id,
+            client.resume_subscription,
+            subscription_id=current.id,
         )
-        await _upsert_billing_subscription(
-            session,
-            organization_id=organization_id,
-            subscription_id=resumed.id,
-            status=resumed.status,
-            cancel_at_period_end=resumed.cancel_at_period_end,
-            current_period_end=resumed.current_period_end,
+        await _record_subscription(
+            session, organization_id=organization_id, subscription=resumed
         )
         return resumed
+
+    async def _retire_complimentary_subscription_superseded_by(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+        paid_subscription_id: str,
+    ) -> None:
+        """A paid checkout can finish after a comp was granted: the checkout
+        guard only runs when the session is created, and the page stays open
+        for a day. The org chose to pay, so the comped subscription ends at
+        its period end. Ending it rather than revoking it matters for a
+        card-backed comp: revoking would strip the coupon and leave two
+        subscriptions billing."""
+        comp = await _other_live_complimentary_subscription(
+            session,
+            organization_id=organization_id,
+            exclude_subscription_id=paid_subscription_id,
+        )
+        if comp is None or comp.cancel_at_period_end:
+            return
+        ended = await asyncio.to_thread(
+            self._require_stripe().cancel_subscription,
+            subscription_id=comp.provider_subscription_id,
+        )
+        await _record_subscription(
+            session, organization_id=organization_id, subscription=ended
+        )
+
+    def _require_stripe(self) -> StripeCheckoutClient:
+        if self._stripe_client is None:
+            raise RuntimeError("Stripe billing is not configured.")
+        return self._stripe_client
+
+    async def _find_subscription(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+    ) -> StripeSubscription | None:
+        """The organization's live subscription: our row first, then Stripe."""
+        row = await _active_subscription_for_organization(
+            session, organization_id=organization_id
+        )
+        if row is not None:
+            return StripeSubscription(
+                id=row.provider_subscription_id,
+                status=row.status,
+                cancel_at_period_end=row.cancel_at_period_end,
+                current_period_end=row.current_period_end,
+                complimentary=row.complimentary,
+            )
+        found = await asyncio.to_thread(
+            self._require_stripe().find_active_subscription_for_organization,
+            organization_id=organization_id,
+        )
+        if found is not None:
+            await _record_subscription(
+                session, organization_id=organization_id, subscription=found
+            )
+        return found
 
     async def handle_stripe_webhook(
         self,
@@ -424,9 +302,7 @@ class BillingService:
         payload: bytes,
         signature: str,
     ) -> bool:
-        if self._stripe_client is None:
-            raise RuntimeError("Stripe billing is not configured.")
-        event = self._stripe_client.parse_webhook_event(
+        event = self._require_stripe().parse_webhook_event(
             payload=payload,
             signature=signature,
         )
@@ -454,12 +330,12 @@ class BillingService:
         metadata = obj.get("metadata") or {}
         if not isinstance(checkout_session_id, str) or not isinstance(metadata, dict):
             raise ValueError("Stripe checkout session webhook is missing metadata.")
-        billing_kind = metadata.get("billing_kind") or _BILLING_KIND_CREDIT_PURCHASE
+        billing_kind = metadata.get("billing_kind") or BILLING_KIND_CREDIT_PURCHASE
         organization_id = metadata.get("organization_id")
         amount_raw = metadata.get("credit_amount_usd")
         if not isinstance(organization_id, str) or amount_raw is None:
             raise ValueError("Stripe checkout session webhook has invalid metadata.")
-        if billing_kind == _BILLING_KIND_CREDIT_PURCHASE:
+        if billing_kind == BILLING_KIND_CREDIT_PURCHASE:
             if not await _billable_organization_exists(
                 session,
                 organization_id=organization_id,
@@ -483,7 +359,7 @@ class BillingService:
                 source_id=checkout_session_id,
                 note=f"Stripe credit purchase: ${amount_usd:.2f} credits",
             )
-        if billing_kind == _BILLING_KIND_MONTHLY_SUBSCRIPTION:
+        if billing_kind == BILLING_KIND_MONTHLY_SUBSCRIPTION:
             if not await _billable_organization_exists(
                 session,
                 organization_id=organization_id,
@@ -507,7 +383,13 @@ class BillingService:
                     status="active",
                     cancel_at_period_end=False,
                     current_period_end=None,
-                    preserve_cancellation_state=True,
+                    complimentary=False,
+                    preserve_subscription_state=True,
+                )
+                await self._retire_complimentary_subscription_superseded_by(
+                    session,
+                    organization_id=organization_id,
+                    paid_subscription_id=subscription_id,
                 )
             invoice_id = obj.get("invoice")
             if not isinstance(invoice_id, str):
@@ -530,7 +412,7 @@ class BillingService:
         metadata = _subscription_invoice_metadata(obj)
         if not isinstance(invoice_id, str) or metadata is None:
             return False
-        if metadata.get("billing_kind") != _BILLING_KIND_MONTHLY_SUBSCRIPTION:
+        if metadata.get("billing_kind") != BILLING_KIND_MONTHLY_SUBSCRIPTION:
             return False
         organization_id = metadata.get("organization_id")
         amount_raw = metadata.get("credit_amount_usd")
@@ -561,7 +443,8 @@ class BillingService:
                 status="active",
                 cancel_at_period_end=False,
                 current_period_end=None,
-                preserve_cancellation_state=True,
+                complimentary=metadata.get("complimentary") == "true",
+                preserve_subscription_state=True,
             )
         return await _grant_monthly_subscription_credit(
             session,
@@ -581,7 +464,7 @@ class BillingService:
         metadata = obj.get("metadata") or {}
         if not isinstance(metadata, dict):
             return False
-        if metadata.get("billing_kind") != _BILLING_KIND_MONTHLY_SUBSCRIPTION:
+        if metadata.get("billing_kind") != BILLING_KIND_MONTHLY_SUBSCRIPTION:
             return False
         organization_id = metadata.get("organization_id")
         subscription_id = obj.get("id")
@@ -609,8 +492,9 @@ class BillingService:
             subscription_id=subscription_id,
             status=status if isinstance(status, str) else "unknown",
             cancel_at_period_end=bool(obj.get("cancel_at_period_end")),
-            current_period_end=_datetime_from_unix(obj.get("current_period_end")),
+            current_period_end=datetime_from_unix(obj.get("current_period_end")),
             deleted=event.get("type") == "customer.subscription.deleted",
+            complimentary=metadata.get("complimentary") == "true",
         )
         return True
 
@@ -657,20 +541,20 @@ async def _billable_organization_exists(
     return organization is not None
 
 
-async def _active_subscription_id_for_organization(
+async def _active_subscription_for_organization(
     session: AsyncSession,
     *,
     organization_id: str,
-) -> str | None:
+) -> OrganizationBillingSubscription | None:
+    """The newest row that puts the organization on Pro, whatever its cancellation state."""
     return await session.scalar(
-        select(OrganizationBillingSubscription.provider_subscription_id)
+        select(OrganizationBillingSubscription)
         .where(
             OrganizationBillingSubscription.organization_id == organization_id,
             OrganizationBillingSubscription.provider == "stripe",
             OrganizationBillingSubscription.status.in_(
-                ["active", "trialing", "past_due"]
+                PRO_BILLING_SUBSCRIPTION_STATUSES
             ),
-            OrganizationBillingSubscription.cancel_at_period_end.is_(False),
             OrganizationBillingSubscription.deleted_at.is_(None),
         )
         .order_by(OrganizationBillingSubscription.created_at.desc())
@@ -678,24 +562,43 @@ async def _active_subscription_id_for_organization(
     )
 
 
-async def _scheduled_cancellation_subscription_id_for_organization(
+async def _other_live_complimentary_subscription(
     session: AsyncSession,
     *,
     organization_id: str,
-) -> str | None:
+    exclude_subscription_id: str,
+) -> OrganizationBillingSubscription | None:
     return await session.scalar(
-        select(OrganizationBillingSubscription.provider_subscription_id)
-        .where(
+        select(OrganizationBillingSubscription).where(
             OrganizationBillingSubscription.organization_id == organization_id,
             OrganizationBillingSubscription.provider == "stripe",
+            OrganizationBillingSubscription.provider_subscription_id
+            != exclude_subscription_id,
+            OrganizationBillingSubscription.complimentary.is_(True),
             OrganizationBillingSubscription.status.in_(
-                ["active", "trialing", "past_due"]
+                PRO_BILLING_SUBSCRIPTION_STATUSES
             ),
-            OrganizationBillingSubscription.cancel_at_period_end.is_(True),
             OrganizationBillingSubscription.deleted_at.is_(None),
         )
-        .order_by(OrganizationBillingSubscription.created_at.desc())
-        .limit(1)
+    )
+
+
+async def _record_subscription(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    subscription: StripeSubscription,
+) -> None:
+    """Mirror what Stripe just told us about a subscription."""
+    await _upsert_billing_subscription(
+        session,
+        organization_id=organization_id,
+        subscription_id=subscription.id,
+        status=subscription.status,
+        cancel_at_period_end=subscription.cancel_at_period_end,
+        current_period_end=subscription.current_period_end,
+        complimentary=subscription.complimentary,
+        deleted=subscription.status == "canceled",
     )
 
 
@@ -719,20 +622,26 @@ def _update_billing_subscription(
     status: str,
     cancel_at_period_end: bool,
     current_period_end: datetime | None,
+    complimentary: bool,
     deleted: bool,
-    preserve_cancellation_state: bool,
+    preserve_subscription_state: bool,
 ) -> None:
+    # Invoice and checkout events prove the subscription exists and is paid,
+    # not what its cancellation or complimentary state is. Only subscription
+    # events and our own Stripe calls overwrite those.
     existing_cancel_at_period_end = bool(subscription.cancel_at_period_end)
     subscription.organization_id = organization_id
     subscription.status = status
+    if not preserve_subscription_state:
+        subscription.complimentary = complimentary
     subscription.cancel_at_period_end = (
         existing_cancel_at_period_end or cancel_at_period_end
-        if preserve_cancellation_state
+        if preserve_subscription_state
         else cancel_at_period_end
     )
     subscription.current_period_end = (
         subscription.current_period_end
-        if preserve_cancellation_state and current_period_end is None
+        if preserve_subscription_state and current_period_end is None
         else current_period_end
     )
     subscription.updated_at = datetime.now(tz=UTC)
@@ -747,8 +656,9 @@ async def _upsert_billing_subscription(
     status: str,
     cancel_at_period_end: bool,
     current_period_end: datetime | None,
+    complimentary: bool,
     deleted: bool = False,
-    preserve_cancellation_state: bool = False,
+    preserve_subscription_state: bool = False,
 ) -> None:
     existing = await _load_billing_subscription(
         session,
@@ -765,6 +675,7 @@ async def _upsert_billing_subscription(
                 provider_subscription_id=subscription_id,
                 status=status,
                 cancel_at_period_end=cancel_at_period_end,
+                complimentary=complimentary,
                 current_period_end=current_period_end,
                 deleted_at=datetime.now(tz=UTC) if deleted else None,
             )
@@ -777,7 +688,8 @@ async def _upsert_billing_subscription(
             cancel_at_period_end=cancel_at_period_end,
             current_period_end=current_period_end,
             deleted=deleted,
-            preserve_cancellation_state=preserve_cancellation_state,
+            preserve_subscription_state=preserve_subscription_state,
+            complimentary=complimentary,
         )
     try:
         await session.commit()
@@ -798,7 +710,8 @@ async def _upsert_billing_subscription(
             cancel_at_period_end=cancel_at_period_end,
             current_period_end=current_period_end,
             deleted=deleted,
-            preserve_cancellation_state=preserve_cancellation_state,
+            preserve_subscription_state=preserve_subscription_state,
+            complimentary=complimentary,
         )
         await session.commit()
 
@@ -863,27 +776,6 @@ async def _grant_credit_once(
     return True
 
 
-def _decode_stripe_subscription(subscription: Any) -> CanceledSubscription:
-    subscription_id = _stripe_value(subscription, "id")
-    if not isinstance(subscription_id, str):
-        raise RuntimeError("Stripe subscription response is missing id.")
-    status = _stripe_value(subscription, "status")
-    return CanceledSubscription(
-        id=subscription_id,
-        status=status if isinstance(status, str) else "unknown",
-        cancel_at_period_end=bool(_stripe_value(subscription, "cancel_at_period_end")),
-        current_period_end=_datetime_from_unix(
-            _stripe_value(subscription, "current_period_end")
-        ),
-    )
-
-
-def _datetime_from_unix(value: Any) -> datetime | None:
-    if isinstance(value, int | float):
-        return datetime.fromtimestamp(value, tz=UTC)
-    return None
-
-
 def _subscription_invoice_subscription_id(obj: Any) -> str | None:
     if not isinstance(obj, dict):
         return None
@@ -914,7 +806,7 @@ def _subscription_invoice_metadata(obj: Any) -> dict[str, Any] | None:
     for candidate in candidates:
         if (
             isinstance(candidate, dict)
-            and candidate.get("billing_kind") == _BILLING_KIND_MONTHLY_SUBSCRIPTION
+            and candidate.get("billing_kind") == BILLING_KIND_MONTHLY_SUBSCRIPTION
         ):
             return candidate
     return None
@@ -927,12 +819,6 @@ def _nested_dict(obj: dict[str, Any], *keys: str) -> Any:
             return None
         current = current.get(key)
     return current
-
-
-def _stripe_value(obj: Any, key: str) -> Any:
-    if isinstance(obj, dict):
-        return obj.get(key)
-    return getattr(obj, key, None)
 
 
 def _is_duplicate_credit_source_error(exc: IntegrityError) -> bool:

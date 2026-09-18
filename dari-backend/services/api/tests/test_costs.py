@@ -156,7 +156,42 @@ def test_get_organization_usage_reports_pro_for_active_subscription() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["billing_plan"] == "pro"
+    assert body["billing_plan_complimentary"] is False
     assert Decimal(body["credit_granted_usd"]) == Decimal("200.0000000000")
+
+
+def test_get_organization_usage_reports_complimentary_pro() -> None:
+    with build_test_client() as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.owner.comp_usage",
+            subject="sup_owner_comp_usage",
+            email="usage-comp-owner@example.test",
+            display_name="Usage Comp Owner",
+        )
+        bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers={"Authorization": f"Bearer {user_token}"},
+        )
+        assert bootstrap.status_code == 200
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        _seed_billing_subscription(
+            client.app,
+            organization_id=organization_id,
+            status="active",
+            cancel_at_period_end=False,
+            complimentary=True,
+        )
+
+        response = client.get(
+            f"/v1/organizations/{organization_id}/usage",
+            headers={"Authorization": f"Bearer {user_token}"},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["billing_plan"] == "pro"
+    assert body["billing_plan_complimentary"] is True
 
 
 def test_get_organization_usage_reports_free_after_subscription_deleted() -> None:
@@ -328,6 +363,7 @@ def _seed_billing_subscription(
     organization_id: str,
     status: str,
     cancel_at_period_end: bool,
+    complimentary: bool = False,
 ) -> None:
     async def seed() -> None:
         session_factory = app.state.db_session_factory
@@ -340,6 +376,7 @@ def _seed_billing_subscription(
                     provider_subscription_id=f"sub_{organization_id}",
                     status=status,
                     cancel_at_period_end=cancel_at_period_end,
+                    complimentary=complimentary,
                 )
             )
             await session.commit()

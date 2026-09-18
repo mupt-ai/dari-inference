@@ -10,7 +10,7 @@ import pytest
 
 from agent_host.contracts import (
     AdminGrantCreditsPayload,
-    AdminUpdatePersonalSubscriptionsPayload,
+    AdminUpdateComplimentaryProPayload,
     AdminUpdateRouterRetentionPayload,
 )
 from app.routes.v1.admin import views as admin_views
@@ -32,9 +32,7 @@ class FakeAdminService:
     async def update_router_retention(self, *args: Any, **kwargs: Any) -> object:
         raise self.error
 
-    async def update_personal_subscriptions(
-        self, *args: Any, **kwargs: Any
-    ) -> object:
+    async def organization_summary(self, *args: Any, **kwargs: Any) -> object:
         raise self.error
 
     async def grant_credits(self, *args: Any, **kwargs: Any) -> object:
@@ -75,18 +73,46 @@ async def test_update_admin_router_retention_translates_lookup_errors() -> None:
     assert exc_info.value.status_code == 404
 
 
+class _OkAdminService:
+    async def organization_summary(self, *args: Any, **kwargs: Any) -> object:
+        return object()
+
+
+class _FakeBillingService:
+    def __init__(self, error: Exception) -> None:
+        self.error = error
+
+    async def grant_complimentary_pro(self, *args: Any, **kwargs: Any) -> object:
+        raise self.error
+
+    async def revoke_complimentary_pro(self, *args: Any, **kwargs: Any) -> object:
+        raise self.error
+
+
 @pytest.mark.asyncio
-async def test_update_admin_personal_subscriptions_translates_lookup_errors() -> None:
-    with pytest.raises(HTTPException) as exc_info:
-        await admin_views.update_admin_personal_subscriptions(
+async def test_update_admin_complimentary_pro_translates_errors() -> None:
+    async def call(admin_service: object, billing_service: object, enabled: bool):
+        return await admin_views.update_admin_complimentary_pro(
             "org_123",
-            AdminUpdatePersonalSubscriptionsPayload(enabled=True),
+            AdminUpdateComplimentaryProPayload(enabled=enabled),
             _admin_user_id="admin_123",
             session=object(),
-            admin_service=FakeAdminService(LookupError("missing")),
+            admin_service=admin_service,
+            billing_service=billing_service,
         )
 
-    assert exc_info.value.status_code == 404
+    with pytest.raises(HTTPException) as missing:
+        await call(_OkAdminService(), _FakeBillingService(LookupError("missing")), True)
+    with pytest.raises(HTTPException) as not_complimentary:
+        await call(_OkAdminService(), _FakeBillingService(ValueError("no comp")), False)
+    with pytest.raises(HTTPException) as unconfigured:
+        await call(
+            _OkAdminService(), _FakeBillingService(RuntimeError("no coupon")), True
+        )
+
+    assert missing.value.status_code == 404
+    assert not_complimentary.value.status_code == 400
+    assert unconfigured.value.status_code == 503
 
 
 @pytest.mark.asyncio

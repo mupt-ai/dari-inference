@@ -174,6 +174,10 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="STRIPE_MONTHLY_SUBSCRIPTION_PRICE_ID",
     )
+    stripe_complimentary_coupon_id: str | None = Field(
+        default=None,
+        validation_alias="STRIPE_COMPLIMENTARY_COUPON_ID",
+    )
     routing_internal_token: str | None = Field(
         default=None,
         validation_alias="DARI_ROUTING_INTERNAL_TOKEN",
@@ -282,6 +286,7 @@ class Settings(BaseSettings):
         "stripe_secret_key",
         "stripe_webhook_secret",
         "stripe_monthly_subscription_price_id",
+        "stripe_complimentary_coupon_id",
         mode="before",
     )
     @classmethod

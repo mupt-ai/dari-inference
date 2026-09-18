@@ -82,6 +82,7 @@ export default function Usage() {
   );
   const billingPlan = usage?.billing_plan ?? "free";
   const isPro = billingPlan === "pro";
+  const isComplimentaryPro = usage?.billing_plan_complimentary ?? false;
   const subscriptionCanceling =
     usage?.billing_subscription_cancel_at_period_end ?? false;
   const subscriptionPeriodEnd = usage?.billing_subscription_current_period_end;
@@ -296,7 +297,9 @@ export default function Usage() {
                       isPro ? "text-brand" : "text-muted-foreground"
                     }`}
                   >
-                    Bring Your Subscription
+                    {isComplimentaryPro
+                      ? "[Complimentary] Bring Your Subscription"
+                      : "Bring Your Subscription"}
                   </div>
                   <div className="mt-3 flex items-baseline gap-1.5">
                     <span className="text-3xl font-medium">

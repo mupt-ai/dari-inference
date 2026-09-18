@@ -111,7 +111,9 @@ class Organization(Base):
         DateTime(timezone=True),
         nullable=True,
     )
-    # Platform-admin override: personal subscriptions otherwise need the Pro plan.
+    # Retired admin override, replaced by complimentary Pro subscriptions.
+    # Nothing reads it; it stays until those organizations are re-granted,
+    # then a follow-up migration drops it.
     personal_subscriptions_enabled: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -1039,6 +1041,12 @@ class OrganizationBillingSubscription(Base):
     provider_subscription_id: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     cancel_at_period_end: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=false(),
+    )
+    # Granted by a platform admin rather than paid for.
+    complimentary: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
         server_default=false(),

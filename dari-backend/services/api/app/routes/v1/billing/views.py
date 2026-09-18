@@ -99,12 +99,15 @@ async def create_subscription_checkout_session(
             user_id=user_id,
         )
         checkout = await billing_service.create_subscription_checkout_session(
+            session,
             organization_id=organization_id,
         )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except OrganizationAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     return CreateSubscriptionCheckoutSessionResponseBody(

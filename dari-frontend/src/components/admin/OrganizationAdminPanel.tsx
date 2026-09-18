@@ -21,7 +21,7 @@ import { Input } from "@/components/ui/input";
 import {
   getAdminOrganizationDetail,
   searchAdminOrganizations,
-  updateAdminPersonalSubscriptions,
+  updateAdminComplimentaryPro,
   updateAdminRouterRetention,
   type AdminOrganizationDetail,
   type AdminOrganizationSummary,
@@ -50,7 +50,7 @@ export function OrganizationAdminPanel({
   const [grantOpen, setGrantOpen] = useState(false);
   const [switchingOrgId, setSwitchingOrgId] = useState<string | null>(null);
   const [updatingRouterId, setUpdatingRouterId] = useState<string | null>(null);
-  const [updatingPersonalSubscriptions, setUpdatingPersonalSubscriptions] =
+  const [updatingComplimentaryPro, setUpdatingComplimentaryPro] =
     useState(false);
 
   useEffect(() => {
@@ -169,28 +169,30 @@ export function OrganizationAdminPanel({
     }
   };
 
-  const updatePersonalSubscriptions = async (
+  const updateComplimentaryPro = async (
     org: AdminOrganizationSummary,
     enabled: boolean,
   ) => {
     if (!detail) return;
     setError(null);
     setInfo(null);
-    setUpdatingPersonalSubscriptions(true);
+    setUpdatingComplimentaryPro(true);
     try {
-      const updated = await updateAdminPersonalSubscriptions(org.id, {
+      const updated = await updateAdminComplimentaryPro(org.id, {
         enabled,
       });
       setDetail((current) =>
         current ? { ...current, organization: updated } : current,
       );
       setInfo(
-        `${enabled ? "Enabled" : "Disabled"} the personal subscriptions override for ${updated.name}.`,
+        enabled
+          ? `Granted complimentary Pro to ${updated.name}.`
+          : `Revoked complimentary Pro from ${updated.name}.`,
       );
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
-      setUpdatingPersonalSubscriptions(false);
+      setUpdatingComplimentaryPro(false);
     }
   };
 
@@ -265,8 +267,8 @@ export function OrganizationAdminPanel({
               onSwitch={switchToOrganization}
               updatingRouterId={updatingRouterId}
               onUpdateRouterRetention={updateRouterRetention}
-              updatingPersonalSubscriptions={updatingPersonalSubscriptions}
-              onUpdatePersonalSubscriptions={updatePersonalSubscriptions}
+              updatingComplimentaryPro={updatingComplimentaryPro}
+              onUpdateComplimentaryPro={updateComplimentaryPro}
             />
           ) : (
             <EmptyState>

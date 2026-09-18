@@ -99,6 +99,7 @@ locals {
   stripe_runtime_configured              = var.stripe_secret_key != null && var.stripe_secret_key != ""
   stripe_webhook_configured              = var.stripe_webhook_secret != null && var.stripe_webhook_secret != ""
   stripe_monthly_subscription_configured = var.stripe_monthly_subscription_price_id != null && var.stripe_monthly_subscription_price_id != ""
+  stripe_complimentary_coupon_configured = var.stripe_complimentary_coupon_id != null && var.stripe_complimentary_coupon_id != ""
   sentry_api_dsn_configured              = var.sentry_dsn_api != null
   sentry_routing_dsn_configured          = var.sentry_dsn_routing != null
 
@@ -859,6 +860,15 @@ resource "google_cloud_run_v2_service" "api" {
 
         content {
           name  = "STRIPE_MONTHLY_SUBSCRIPTION_PRICE_ID"
+          value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.stripe_complimentary_coupon_configured ? [var.stripe_complimentary_coupon_id] : []
+
+        content {
+          name  = "STRIPE_COMPLIMENTARY_COUPON_ID"
           value = env.value
         }
       }

@@ -8,13 +8,12 @@ from agent_host.contracts import (
     SubscriptionOAuthCredential,
     SubscriptionOAuthProvider,
 )
-from agent_host.db import Organization, OrganizationBillingSubscription
+from agent_host.db import OrganizationBillingSubscription
 from tests.helpers import (
     build_test_client,
     install_recording_invitation_email_sender,
     install_test_supabase_user,
 )
-
 
 
 class FakeSubscriptionOAuthClient:
@@ -115,14 +114,14 @@ def test_owner_can_upsert_list_and_delete_credentials_without_plaintext_reads() 
     assert listed.status_code == 200
     assert listed.json()["credentials"] == [
         {
-                "id": created_by_id.json()["id"],
-                "name": "ACME_API_KEY",
-                "label": None,
-                "provider": None,
-                "auth_scheme": None,
-                "safe_metadata": {},
-                "payload_version": 1,
-                "credential_kind": "secret",
+            "id": created_by_id.json()["id"],
+            "name": "ACME_API_KEY",
+            "label": None,
+            "provider": None,
+            "auth_scheme": None,
+            "safe_metadata": {},
+            "payload_version": 1,
+            "credential_kind": "secret",
             "credential_scope": "organization",
             "owner_user_id": None,
             "oauth_provider": None,
@@ -134,14 +133,14 @@ def test_owner_can_upsert_list_and_delete_credentials_without_plaintext_reads() 
             "deleted_at": None,
         },
         {
-                "id": updated.json()["id"],
-                "name": "OPENAI_API_KEY",
-                "label": None,
-                "provider": None,
-                "auth_scheme": None,
-                "safe_metadata": {},
-                "payload_version": 1,
-                "credential_kind": "secret",
+            "id": updated.json()["id"],
+            "name": "OPENAI_API_KEY",
+            "label": None,
+            "provider": None,
+            "auth_scheme": None,
+            "safe_metadata": {},
+            "payload_version": 1,
+            "credential_kind": "secret",
             "credential_scope": "organization",
             "owner_user_id": None,
             "oauth_provider": None,
@@ -377,11 +376,26 @@ def test_credential_list_reports_whether_personal_subscriptions_are_allowed() ->
             assert listed.status_code == 200
             return listed.json()["personal_subscriptions_allowed"]
 
-        async def set_override(enabled: bool) -> None:
+        async def set_complimentary(enabled: bool) -> None:
             async with session_factory() as session:
-                organization = await session.get(Organization, organization_id)
-                assert organization is not None
-                organization.personal_subscriptions_enabled = enabled
+                if enabled:
+                    session.add(
+                        OrganizationBillingSubscription(
+                            id=f"obs_comp_{organization_id}",
+                            organization_id=organization_id,
+                            provider="stripe",
+                            provider_subscription_id=f"sub_comp_{organization_id}",
+                            status="active",
+                            cancel_at_period_end=False,
+                            complimentary=True,
+                        )
+                    )
+                else:
+                    row = await session.get(
+                        OrganizationBillingSubscription, f"obs_comp_{organization_id}"
+                    )
+                    assert row is not None
+                    row.deleted_at = datetime.now(tz=UTC)
                 await session.commit()
 
         async def start_pro() -> None:
@@ -399,9 +413,9 @@ def test_credential_list_reports_whether_personal_subscriptions_are_allowed() ->
                 await session.commit()
 
         free = listed_allowed()
-        asyncio.run(set_override(True))
+        asyncio.run(set_complimentary(True))
         overridden = listed_allowed()
-        asyncio.run(set_override(False))
+        asyncio.run(set_complimentary(False))
         asyncio.run(start_pro())
         pro = listed_allowed()
 
