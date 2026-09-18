@@ -10,7 +10,7 @@ from fastapi import HTTPException
 import pytest
 
 from agent_host.application import (
-    CanceledSubscription,
+    StripeSubscription,
     CostSummary,
     CreatedCheckoutSession,
     LlmCostBreakdown,
@@ -514,7 +514,7 @@ async def test_billing_credit_purchase_config_route() -> None:
         (
             "cancel_subscription",
             ("org_123",),
-            CanceledSubscription(
+            StripeSubscription(
                 id="sub_123",
                 status="active",
                 cancel_at_period_end=True,
@@ -530,7 +530,7 @@ async def test_billing_credit_purchase_config_route() -> None:
         (
             "resume_subscription",
             ("org_123",),
-            CanceledSubscription(
+            StripeSubscription(
                 id="sub_123",
                 status="active",
                 cancel_at_period_end=False,

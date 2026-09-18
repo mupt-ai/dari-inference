@@ -79,7 +79,6 @@ from agent_host.db import (
     ModelRouter,
     ModelRouterEnabledModel,
     ModelRouterProviderCredentialBinding,
-    Organization,
     OrganizationApiKey,
     OrganizationBillingSubscription,
     OrganizationCredential,
@@ -203,10 +202,18 @@ async def _create_unassigned_routing_key(
 async def _allow_personal_subscriptions(
     session: AsyncSession, organization_id: str
 ) -> None:
-    """Personal subscriptions need the Pro plan; tests use the admin override."""
-    organization = await session.get(Organization, organization_id)
-    assert organization is not None
-    organization.personal_subscriptions_enabled = True
+    """Personal subscriptions need the Pro plan; tests grant complimentary Pro."""
+    session.add(
+        OrganizationBillingSubscription(
+            id=f"obs_{organization_id}",
+            organization_id=organization_id,
+            provider="stripe",
+            provider_subscription_id=f"sub_{organization_id}",
+            status="active",
+            cancel_at_period_end=False,
+            complimentary=True,
+        )
+    )
     await session.flush()
 
 
@@ -1861,7 +1868,7 @@ async def test_claude_code_harness_scopes_anthropic_personal_oauth() -> None:
 
 
 @pytest.mark.asyncio
-async def test_personal_subscriptions_need_the_pro_plan_or_admin_override() -> None:
+async def test_personal_subscriptions_need_the_pro_plan_paid_or_complimentary() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     cipher = InsecureTestCredentialCipher()
     organization_service, router_service = _services(
@@ -1931,15 +1938,22 @@ async def test_personal_subscriptions_need_the_pro_plan_or_admin_override() -> N
             assert gated.provider_keys == {"anthropic": "sk-ant-api-router"}
             assert gated.provider_key_sources == {"anthropic": "user"}
 
-            organization = await session.get(Organization, organization_id)
-            assert organization is not None
-            organization.personal_subscriptions_enabled = True
+            complimentary = OrganizationBillingSubscription(
+                id="obs_plan_gate_complimentary",
+                organization_id=organization_id,
+                provider="stripe",
+                provider_subscription_id="sub_plan_gate_complimentary",
+                status="active",
+                cancel_at_period_end=False,
+                complimentary=True,
+            )
+            session.add(complimentary)
             await session.flush()
-            overridden = await resolve()
-            assert overridden.provider_keys == {"anthropic": "sk-ant-oat-personal"}
-            assert overridden.provider_key_sources == {"anthropic": "subscription"}
+            comped = await resolve()
+            assert comped.provider_keys == {"anthropic": "sk-ant-oat-personal"}
+            assert comped.provider_key_sources == {"anthropic": "subscription"}
 
-            organization.personal_subscriptions_enabled = False
+            complimentary.deleted_at = datetime.now(tz=UTC)
             session.add(
                 OrganizationBillingSubscription(
                     id="obs_plan_gate",

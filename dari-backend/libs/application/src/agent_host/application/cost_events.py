@@ -20,11 +20,7 @@ from agent_host.db import (
 )
 
 from .constants import PRO_BILLING_SUBSCRIPTION_STATUSES
-from .errors import (
-    OrganizationAccessError,
-    OrganizationCreditExhaustedError,
-    OrganizationNotFoundError,
-)
+from .errors import OrganizationAccessError, OrganizationNotFoundError
 
 
 CostScopeKind = Literal["organization"]
@@ -59,6 +55,8 @@ class CostSummary:
     credit_exhausted: bool | None = None
     next_credit_expiration_at: datetime | None = None
     billing_plan: BillingPlan | None = None
+    # Pro granted by a platform admin: a Stripe subscription with a 100% coupon.
+    billing_plan_complimentary: bool | None = None
     billing_subscription_cancel_at_period_end: bool | None = None
     billing_subscription_current_period_end: datetime | None = None
 
@@ -77,7 +75,6 @@ class CostEventService:
         *,
         organization_id: str,
         principal_id: str,
-        lock_for_update: bool = False,
         include_billing_state: bool = True,
     ) -> CostSummary:
         if organization_id != principal_id:
@@ -85,11 +82,7 @@ class CostEventService:
                 f"Organization {organization_id!r} is not accessible "
                 f"to principal {principal_id!r}."
             )
-        await _require_organization(
-            session,
-            organization_id=organization_id,
-            lock_for_update=lock_for_update,
-        )
+        await _require_organization(session, organization_id=organization_id)
         rows = await aggregate_cost_events_by_scope(
             session,
             scope="organization",
@@ -120,8 +113,7 @@ class CostEventService:
             next_credit_expiration_at=credit_grants.next_expiration_at,
             **(
                 await _billing_state_for_organization(
-                    session,
-                    organization_id=organization_id,
+                    session, organization_id=organization_id
                 )
                 if include_billing_state
                 else {}
@@ -143,36 +135,6 @@ class CostEventService:
         )
         return summary.credit_exhausted is True
 
-    async def ensure_organization_has_remaining_credit(
-        self,
-        session: AsyncSession,
-        *,
-        organization_id: str,
-    ) -> None:
-        """Reject new work when an organization's credits are exhausted."""
-        summary = await self.get_organization_cost_summary(
-            session,
-            organization_id=organization_id,
-            principal_id=organization_id,
-            lock_for_update=True,
-            include_billing_state=False,
-        )
-        if summary.credit_exhausted:
-            if summary.credit_granted_usd is None or summary.credit_used_usd is None:
-                raise RuntimeError("Credit summary is missing credit totals.")
-            if summary.credit_granted_usd == 0:
-                message = (
-                    "Organization credits are exhausted. "
-                    "This organization has no active credits."
-                )
-            else:
-                message = (
-                    "Organization credits are exhausted. "
-                    f"This organization has used ${summary.credit_used_usd:.2f} "
-                    f"of its ${summary.credit_granted_usd:.2f} active credits."
-                )
-            raise OrganizationCreditExhaustedError(message)
-
 
 def _build_summary(
     scope_kind: CostScopeKind,
@@ -183,6 +145,7 @@ def _build_summary(
     credit_used_usd: Decimal | None = None,
     next_credit_expiration_at: datetime | None = None,
     billing_plan: BillingPlan | None = None,
+    billing_plan_complimentary: bool | None = None,
     billing_subscription_cancel_at_period_end: bool | None = None,
     billing_subscription_current_period_end: datetime | None = None,
 ) -> CostSummary:
@@ -227,6 +190,7 @@ def _build_summary(
         credit_exhausted=credit_exhausted,
         next_credit_expiration_at=next_credit_expiration_at,
         billing_plan=billing_plan,
+        billing_plan_complimentary=billing_plan_complimentary,
         billing_subscription_cancel_at_period_end=billing_subscription_cancel_at_period_end,
         billing_subscription_current_period_end=billing_subscription_current_period_end,
     )
@@ -258,12 +222,10 @@ async def personal_subscriptions_allowed(
     *,
     organization_id: str,
 ) -> bool:
-    """Personal subscriptions ride on the Pro plan unless an admin enabled them."""
+    """Personal subscriptions ride on the Pro plan, paid or complimentary."""
     organization = await session.get(Organization, organization_id)
     if organization is None or organization.deleted_at is not None:
         return False
-    if organization.personal_subscriptions_enabled:
-        return True
     return (
         await active_pro_subscription(session, organization_id=organization_id)
         is not None
@@ -281,12 +243,14 @@ async def _billing_state_for_organization(
     if subscription is not None:
         return {
             "billing_plan": "pro",
+            "billing_plan_complimentary": subscription.complimentary,
             "billing_subscription_cancel_at_period_end": subscription.cancel_at_period_end,
             "billing_subscription_current_period_end": subscription.current_period_end,
         }
 
     return {
         "billing_plan": "free",
+        "billing_plan_complimentary": False,
         "billing_subscription_cancel_at_period_end": None,
         "billing_subscription_current_period_end": None,
     }
@@ -296,14 +260,7 @@ async def _require_organization(
     session: AsyncSession,
     *,
     organization_id: str,
-    lock_for_update: bool,
 ) -> None:
-    statement = select(Organization).where(
-        Organization.id == organization_id,
-        Organization.deleted_at.is_(None),
-    )
-    if lock_for_update:
-        statement = statement.with_for_update()
-    organization = (await session.execute(statement)).scalar_one_or_none()
-    if organization is None:
+    organization = await session.get(Organization, organization_id)
+    if organization is None or organization.deleted_at is not None:
         raise OrganizationNotFoundError(f"Unknown organization {organization_id!r}.")

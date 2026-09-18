@@ -223,6 +223,7 @@ def build_billing_service(settings: Settings) -> BillingService:
         stripe_client=stripe_client,
         web_app_url=settings.web_app_url,
         monthly_subscription_price_id=settings.stripe_monthly_subscription_price_id,
+        complimentary_coupon_id=settings.stripe_complimentary_coupon_id,
     )
 
 

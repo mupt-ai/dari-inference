@@ -8,7 +8,6 @@ from .errors import (
     OrganizationAccessError,
     OrganizationApiKeyNotFoundError,
     OrganizationCredentialNotFoundError,
-    OrganizationCreditExhaustedError,
     OrganizationInvitationEmailError,
     OrganizationInvitationError,
     OrganizationMemberNotFoundError,
@@ -21,10 +20,6 @@ from .errors import (
 from .admin import AdminService
 from .billing import (
     BillingService,
-    CanceledSubscription,
-    CreatedCheckoutSession,
-    StripeCheckoutClient,
-    StripeSdkCheckoutClient,
 )
 from .cost_events import (
     CostEventService,
@@ -164,6 +159,12 @@ from .routing_activity import (
     ToolExchangeState,
     ToolSkillInventorySort,
 )
+from .stripe_client import (
+    CreatedCheckoutSession,
+    StripeCheckoutClient,
+    StripeSdkCheckoutClient,
+    StripeSubscription,
+)
 from .routing_billing import (
     AUTO_ROUTER_SELECTION_FEE_USD,
     calculate_routing_charge,
@@ -179,7 +180,6 @@ __all__ = [
     "ROUTER_REQUESTS_MAX_LIMIT",
     "AdminService",
     "BillingService",
-    "CanceledSubscription",
     "CostEventService",
     "CostScopeKind",
     "CostSummary",
@@ -203,7 +203,6 @@ __all__ = [
     "OrganizationCredentialNotFoundError",
     "OrganizationCredentialService",
     "OrganizationCredentialOAuthService",
-    "OrganizationCreditExhaustedError",
     "OrganizationInvitationEmail",
     "OrganizationInvitationEmailError",
     "OrganizationInvitationEmailSender",
@@ -317,6 +316,7 @@ __all__ = [
     "ModelRouterSummary",
     "StripeCheckoutClient",
     "StripeSdkCheckoutClient",
+    "StripeSubscription",
     "SubscriptionOAuthClient",
     "normalize_environment_variable_name",
     "deserialize_subscription_oauth_credential",

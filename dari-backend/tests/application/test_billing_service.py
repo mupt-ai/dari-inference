@@ -17,7 +17,7 @@ from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
     BillingService,
-    CanceledSubscription,
+    StripeSubscription,
     CreatedCheckoutSession,
 )
 from agent_host.application.billing import (
@@ -37,7 +37,7 @@ class _FakeStripeClient:
     def __init__(self) -> None:
         self.calls: list[dict[str, object]] = []
         self.event: dict[str, object] | None = None
-        self.active_subscription: CanceledSubscription | None = None
+        self.active_subscription: StripeSubscription | None = None
 
     def create_checkout_session(self, **kwargs: object) -> CreatedCheckoutSession:
         self.calls.append(kwargs)
@@ -56,18 +56,18 @@ class _FakeStripeClient:
             url="https://checkout.example.test/subscription",
         )
 
-    def cancel_subscription(self, **kwargs: object) -> CanceledSubscription:
+    def cancel_subscription(self, **kwargs: object) -> StripeSubscription:
         self.calls.append(kwargs)
-        return CanceledSubscription(
+        return StripeSubscription(
             id=str(kwargs["subscription_id"]),
             status="active",
             cancel_at_period_end=True,
             current_period_end=datetime(2026, 6, 1, tzinfo=UTC),
         )
 
-    def resume_subscription(self, **kwargs: object) -> CanceledSubscription:
+    def resume_subscription(self, **kwargs: object) -> StripeSubscription:
         self.calls.append(kwargs)
-        return CanceledSubscription(
+        return StripeSubscription(
             id=str(kwargs["subscription_id"]),
             status="active",
             cancel_at_period_end=False,
@@ -77,9 +77,38 @@ class _FakeStripeClient:
     def find_active_subscription_for_organization(
         self,
         **kwargs: object,
-    ) -> CanceledSubscription | None:
+    ) -> StripeSubscription | None:
         self.calls.append(kwargs)
         return self.active_subscription
+
+    def apply_complimentary_coupon(self, **kwargs: object) -> StripeSubscription:
+        self.calls.append(kwargs)
+        return StripeSubscription(
+            id=str(kwargs["subscription_id"]),
+            status="active",
+            cancel_at_period_end=False,
+            current_period_end=datetime(2026, 6, 1, tzinfo=UTC),
+            complimentary=True,
+        )
+
+    def create_complimentary_subscription(self, **kwargs: object) -> StripeSubscription:
+        self.calls.append(kwargs)
+        return StripeSubscription(
+            id="sub_complimentary",
+            status="active",
+            cancel_at_period_end=False,
+            current_period_end=datetime(2026, 6, 1, tzinfo=UTC),
+            complimentary=True,
+        )
+
+    def revoke_complimentary_subscription(self, **kwargs: object) -> StripeSubscription:
+        self.calls.append(kwargs)
+        return StripeSubscription(
+            id=str(kwargs["subscription_id"]),
+            status="canceled",
+            cancel_at_period_end=False,
+            current_period_end=None,
+        )
 
     def parse_webhook_event(self, *, payload: bytes, signature: str) -> dict:
         del payload
@@ -168,6 +197,7 @@ async def test_subscription_checkout_cancel_and_resume_fallback_paths() -> None:
                 amount_usd=Decimal("12.50"),
             )
             subscription_checkout = await service.create_subscription_checkout_session(
+                session,
                 organization_id="org_checkout",
             )
             assert checkout.id == "cs_credit"
@@ -177,7 +207,7 @@ async def test_subscription_checkout_cancel_and_resume_fallback_paths() -> None:
             )
             assert fake.calls[1]["price_id"] == "price_monthly"
 
-            fake.active_subscription = CanceledSubscription(
+            fake.active_subscription = StripeSubscription(
                 id="sub_cancel_fallback",
                 status="active",
                 cancel_at_period_end=False,
@@ -190,7 +220,7 @@ async def test_subscription_checkout_cancel_and_resume_fallback_paths() -> None:
             assert canceled.id == "sub_cancel_fallback"
             assert canceled.cancel_at_period_end is True
 
-            fake.active_subscription = CanceledSubscription(
+            fake.active_subscription = StripeSubscription(
                 id="sub_resume_fallback",
                 status="active",
                 cancel_at_period_end=True,
@@ -210,7 +240,7 @@ async def test_subscription_checkout_cancel_and_resume_fallback_paths() -> None:
                     organization_id="org_cancel_missing",
                 )
 
-            fake.active_subscription = CanceledSubscription(
+            fake.active_subscription = StripeSubscription(
                 id="sub_not_canceling",
                 status="active",
                 cancel_at_period_end=False,
@@ -591,6 +621,7 @@ async def test_billing_private_integrity_error_edges() -> None:
             status="active",
             cancel_at_period_end=False,
             current_period_end=None,
+            complimentary=False,
         )
     assert missing_after_race.rolled_back is True
 
@@ -602,5 +633,6 @@ async def test_billing_private_integrity_error_edges() -> None:
         status="active",
         cancel_at_period_end=False,
         current_period_end=None,
+        complimentary=False,
     )
     assert deleted_after_race.rolled_back is True

@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 
 from agent_host.application import (
     BillingService,
-    CanceledSubscription,
+    StripeSubscription,
     CreatedCheckoutSession,
     StripeSdkCheckoutClient,
 )
@@ -25,16 +25,18 @@ from agent_host.application.billing import (
     MINIMUM_CREDIT_PURCHASE_USD,
     MONTHLY_SUBSCRIPTION_CREDIT_USD,
     _grant_credit_once,
-    _datetime_from_unix,
-    _decode_stripe_subscription,
     _is_duplicate_credit_source_error,
     _nested_dict,
-    _stripe_value,
     _subscription_invoice_metadata,
     _subscription_invoice_subscription_id,
     _upsert_billing_subscription,
     normalize_credit_purchase_amount,
     normalize_subscription_credit_amount,
+)
+from agent_host.application.stripe_client import (
+    _decode_stripe_subscription,
+    _stripe_value,
+    datetime_from_unix,
 )
 from agent_host.db import (
     Organization,
@@ -53,6 +55,13 @@ class FakeStripeClient:
     def __init__(self) -> None:
         self.created: list[dict] = []
         self.event: dict | None = None
+        self.active_subscription: StripeSubscription | None = StripeSubscription(
+            id="sub_test_123",
+            status="active",
+            cancel_at_period_end=False,
+            current_period_end=datetime(2026, 6, 1, tzinfo=UTC),
+        )
+        self.revoke_status = "canceled"
 
     def create_checkout_session(self, **kwargs):  # noqa: ANN003, ANN201
         self.created.append(kwargs)
@@ -70,7 +79,7 @@ class FakeStripeClient:
 
     def cancel_subscription(self, **kwargs):  # noqa: ANN003, ANN201
         self.created.append(kwargs)
-        return CanceledSubscription(
+        return StripeSubscription(
             id=kwargs["subscription_id"],
             status="active",
             cancel_at_period_end=True,
@@ -79,7 +88,7 @@ class FakeStripeClient:
 
     def resume_subscription(self, **kwargs):  # noqa: ANN003, ANN201
         self.created.append(kwargs)
-        return CanceledSubscription(
+        return StripeSubscription(
             id=kwargs["subscription_id"],
             status="active",
             cancel_at_period_end=False,
@@ -88,11 +97,36 @@ class FakeStripeClient:
 
     def find_active_subscription_for_organization(self, **kwargs):  # noqa: ANN003, ANN201
         self.created.append(kwargs)
-        return CanceledSubscription(
-            id="sub_test_123",
+        return self.active_subscription
+
+    def apply_complimentary_coupon(self, **kwargs):  # noqa: ANN003, ANN201
+        self.created.append(kwargs)
+        return StripeSubscription(
+            id=kwargs["subscription_id"],
             status="active",
             cancel_at_period_end=False,
             current_period_end=datetime(2026, 6, 1, tzinfo=UTC),
+            complimentary=True,
+        )
+
+    def create_complimentary_subscription(self, **kwargs):  # noqa: ANN003, ANN201
+        self.created.append(kwargs)
+        return StripeSubscription(
+            id="sub_comp_123",
+            status="active",
+            cancel_at_period_end=False,
+            current_period_end=datetime(2026, 6, 1, tzinfo=UTC),
+            complimentary=True,
+        )
+
+    def revoke_complimentary_subscription(self, **kwargs):  # noqa: ANN003, ANN201
+        self.created.append(kwargs)
+        return StripeSubscription(
+            id=kwargs["subscription_id"],
+            status=self.revoke_status,
+            cancel_at_period_end=False,
+            current_period_end=datetime(2026, 6, 1, tzinfo=UTC),
+            complimentary=False,
         )
 
     def parse_webhook_event(self, *, payload: bytes, signature: str) -> dict:
@@ -358,7 +392,7 @@ def test_stripe_sdk_client_validates_stripe_response_shapes(monkeypatch) -> None
         },
     )
     found = client.find_active_subscription_for_organization(organization_id="org_123")
-    assert found == CanceledSubscription(
+    assert found == StripeSubscription(
         id="sub_123",
         status="active",
         cancel_at_period_end=True,
@@ -426,7 +460,9 @@ def test_billing_service_config_errors_and_properties() -> None:
         )
     with pytest.raises(RuntimeError, match="Stripe billing is not configured"):
         asyncio.run(
-            unconfigured.create_subscription_checkout_session(organization_id="org_123")
+            unconfigured.create_subscription_checkout_session(
+                object(), organization_id="org_123"
+            )
         )
     with pytest.raises(RuntimeError, match="Stripe billing is not configured"):
         asyncio.run(
@@ -451,7 +487,9 @@ def test_billing_service_config_errors_and_properties() -> None:
         )
     with pytest.raises(RuntimeError, match="DARI_WEB_APP_URL"):
         asyncio.run(
-            no_web_url.create_subscription_checkout_session(organization_id="org_123")
+            no_web_url.create_subscription_checkout_session(
+                object(), organization_id="org_123"
+            )
         )
 
     no_price = BillingService(
@@ -460,7 +498,9 @@ def test_billing_service_config_errors_and_properties() -> None:
     )
     with pytest.raises(RuntimeError, match="STRIPE_MONTHLY_SUBSCRIPTION_PRICE_ID"):
         asyncio.run(
-            no_price.create_subscription_checkout_session(organization_id="org_123")
+            no_price.create_subscription_checkout_session(
+                object(), organization_id="org_123"
+            )
         )
 
 
@@ -507,7 +547,7 @@ def test_billing_amount_and_metadata_helpers() -> None:
     assert _nested_dict({"a": "not-dict"}, "a", "b") is None
     assert _stripe_value({"id": "dict_id"}, "id") == "dict_id"
     assert _stripe_value(type("Obj", (), {"id": "attr_id"})(), "id") == "attr_id"
-    assert _datetime_from_unix("not-a-timestamp") is None
+    assert datetime_from_unix("not-a-timestamp") is None
     with pytest.raises(RuntimeError, match="missing id"):
         _decode_stripe_subscription({"status": "active"})
 
@@ -1347,7 +1387,7 @@ def test_subscription_service_uses_stripe_fallbacks_for_cancel_and_resume() -> N
     class CancelFallbackStripeClient(FakeStripeClient):
         def find_active_subscription_for_organization(self, **kwargs):  # noqa: ANN003, ANN201
             self.created.append(kwargs)
-            return CanceledSubscription(
+            return StripeSubscription(
                 id="sub_cancel_fallback",
                 status="active",
                 cancel_at_period_end=False,
@@ -1357,7 +1397,7 @@ def test_subscription_service_uses_stripe_fallbacks_for_cancel_and_resume() -> N
     class ResumeFallbackStripeClient(FakeStripeClient):
         def find_active_subscription_for_organization(self, **kwargs):  # noqa: ANN003, ANN201
             self.created.append(kwargs)
-            return CanceledSubscription(
+            return StripeSubscription(
                 id="sub_resume_fallback",
                 status="active",
                 cancel_at_period_end=True,
@@ -1443,6 +1483,7 @@ def test_billing_private_helpers_cover_deleted_and_integrity_edges() -> None:
                     status="active",
                     cancel_at_period_end=False,
                     current_period_end=None,
+                    complimentary=False,
                 )
                 row = await session.scalar(
                     select(OrganizationBillingSubscription).where(
@@ -1536,6 +1577,7 @@ def test_billing_private_helpers_cover_deleted_and_integrity_edges() -> None:
             status="active",
             cancel_at_period_end=True,
             current_period_end=datetime(2026, 6, 1, tzinfo=UTC),
+            complimentary=False,
         )
     )
     assert upsert.rolled_back is True
@@ -1543,11 +1585,14 @@ def test_billing_private_helpers_cover_deleted_and_integrity_edges() -> None:
     assert upsert.existing.status == "active"
 
 
-def _billing(fake: FakeStripeClient) -> BillingService:
+def _billing(
+    fake: FakeStripeClient, *, complimentary_coupon_id: str | None = "coupon_test_free"
+) -> BillingService:
     return BillingService(
         stripe_client=fake,
         web_app_url="https://app.dari.test",
         monthly_subscription_price_id="price_test_monthly",
+        complimentary_coupon_id=complimentary_coupon_id,
     )
 
 
@@ -1603,3 +1648,176 @@ async def _load_billing_subscriptions(
 async def _load_organization(app, organization_id: str) -> Organization | None:  # noqa: ANN001
     async with app.state.db_session_factory() as session:
         return await session.get(Organization, organization_id)
+
+
+def _bootstrap_org(client, *, tag: str) -> tuple[str, str]:  # noqa: ANN001
+    token = install_test_supabase_user(
+        client.app,
+        token=f"header.{tag}.payload",
+        subject=f"sup_{tag}",
+        email=f"{tag}@example.test",
+        display_name=tag,
+    )
+    bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(token))
+    assert bootstrap.status_code == 200
+    return token, bootstrap.json()["organizations"][0]["id"]
+
+
+def test_grant_complimentary_pro_coupons_an_existing_card_backed_subscription() -> None:
+    fake = FakeStripeClient()
+    billing = _billing(fake)
+    with build_test_client() as client:
+        _, organization_id = _bootstrap_org(client, tag="comp_existing")
+        asyncio.run(
+            _seed_billing_subscription(
+                client.app,
+                organization_id=organization_id,
+                subscription_id="sub_paid_1",
+                status="active",
+                cancel_at_period_end=False,
+            )
+        )
+
+        async def grant() -> StripeSubscription:
+            async with client.app.state.db_session_factory() as session:
+                return await billing.grant_complimentary_pro(
+                    session, organization_id=organization_id
+                )
+
+        granted = asyncio.run(grant())
+        rows = asyncio.run(_load_billing_subscriptions(client.app, organization_id))
+
+    # The card stays attached; only the coupon is applied.
+    assert fake.created == [
+        {"subscription_id": "sub_paid_1", "coupon_id": "coupon_test_free"}
+    ]
+    assert granted.complimentary is True
+    assert [(row.provider_subscription_id, row.complimentary) for row in rows] == [
+        ("sub_paid_1", True)
+    ]
+
+
+def test_grant_and_revoke_complimentary_pro_for_a_cardless_organization() -> None:
+    fake = FakeStripeClient()
+    fake.active_subscription = None
+    billing = _billing(fake)
+    with build_test_client() as client:
+        _, organization_id = _bootstrap_org(client, tag="comp_cardless")
+
+        async def grant() -> None:
+            async with client.app.state.db_session_factory() as session:
+                await billing.grant_complimentary_pro(
+                    session, organization_id=organization_id
+                )
+
+        async def revoke() -> StripeSubscription:
+            async with client.app.state.db_session_factory() as session:
+                return await billing.revoke_complimentary_pro(
+                    session, organization_id=organization_id
+                )
+
+        async def checkout_blocked() -> bool:
+            async with client.app.state.db_session_factory() as session:
+                try:
+                    await billing.create_subscription_checkout_session(
+                        session, organization_id=organization_id
+                    )
+                except ValueError as exc:
+                    return "already has an active Pro plan" in str(exc)
+                return False
+
+        asyncio.run(grant())
+        after_grant = asyncio.run(
+            _load_billing_subscriptions(client.app, organization_id)
+        )
+        blocked = asyncio.run(checkout_blocked())
+        revoked = asyncio.run(revoke())
+        after_revoke = asyncio.run(
+            _load_billing_subscriptions(client.app, organization_id)
+        )
+
+        async def revoke_again() -> str:
+            async with client.app.state.db_session_factory() as session:
+                try:
+                    await billing.revoke_complimentary_pro(
+                        session, organization_id=organization_id
+                    )
+                except ValueError as exc:
+                    return str(exc)
+                return ""
+
+        second_revoke = asyncio.run(revoke_again())
+
+    created = fake.created[1]
+    assert created["organization_id"] == organization_id
+    assert created["price_id"] == "price_test_monthly"
+    assert created["coupon_id"] == "coupon_test_free"
+    assert created["amount_usd"] == Decimal("20.00")
+    assert [
+        (row.provider_subscription_id, row.complimentary, row.deleted_at is None)
+        for row in after_grant
+    ] == [("sub_comp_123", True, True)]
+    # No card can be added while comped: subscription checkout is refused.
+    assert blocked is True
+    assert fake.created[2] == {"subscription_id": "sub_comp_123"}
+    assert revoked.status == "canceled"
+    assert [(row.complimentary, row.deleted_at is None) for row in after_revoke] == [
+        (False, False)
+    ]
+    assert "does not have complimentary Pro" in second_revoke
+
+
+def test_grant_complimentary_pro_requires_coupon_configuration() -> None:
+    fake = FakeStripeClient()
+    billing = _billing(fake, complimentary_coupon_id=None)
+    with build_test_client() as client:
+        _, organization_id = _bootstrap_org(client, tag="comp_unconfigured")
+
+        async def grant() -> None:
+            async with client.app.state.db_session_factory() as session:
+                await billing.grant_complimentary_pro(
+                    session, organization_id=organization_id
+                )
+
+        with pytest.raises(RuntimeError, match="STRIPE_COMPLIMENTARY_COUPON_ID"):
+            asyncio.run(grant())
+    assert fake.created == []
+
+
+def test_subscription_webhook_tracks_complimentary_metadata() -> None:
+    fake = FakeStripeClient()
+    with build_test_client() as client:
+        _, organization_id = _bootstrap_org(client, tag="comp_webhook")
+        client.app.state.billing_service = _billing(fake)
+
+        def send(metadata: dict[str, str]) -> None:
+            payload = {
+                "type": "customer.subscription.updated",
+                "data": {
+                    "object": {
+                        "id": "sub_comp_webhook",
+                        "status": "active",
+                        "cancel_at_period_end": False,
+                        "current_period_end": 1_800_000_000,
+                        "metadata": {
+                            "billing_kind": "monthly_subscription",
+                            "organization_id": organization_id,
+                            **metadata,
+                        },
+                    }
+                },
+            }
+            response = client.post(
+                "/v1/billing/stripe/webhook",
+                headers={"Stripe-Signature": "test_signature"},
+                content=json.dumps(payload).encode("utf-8"),
+            )
+            assert response.status_code == 200
+
+        send({"complimentary": "true"})
+        comped = asyncio.run(_load_billing_subscriptions(client.app, organization_id))
+        send({})
+        plain = asyncio.run(_load_billing_subscriptions(client.app, organization_id))
+
+    assert [row.complimentary for row in comped] == [True]
+    assert [row.complimentary for row in plain] == [False]

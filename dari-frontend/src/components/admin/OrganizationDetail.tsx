@@ -25,8 +25,8 @@ export function OrganizationDetail({
   onSwitch,
   updatingRouterId,
   onUpdateRouterRetention,
-  updatingPersonalSubscriptions,
-  onUpdatePersonalSubscriptions,
+  updatingComplimentaryPro,
+  onUpdateComplimentaryPro,
 }: {
   detail: AdminOrganizationDetail;
   currentOrgId: string;
@@ -39,8 +39,8 @@ export function OrganizationDetail({
     router: AdminRouterSummary,
     zdr: boolean,
   ) => Promise<void>;
-  updatingPersonalSubscriptions: boolean;
-  onUpdatePersonalSubscriptions: (
+  updatingComplimentaryPro: boolean;
+  onUpdateComplimentaryPro: (
     org: AdminOrganizationSummary,
     enabled: boolean,
   ) => Promise<void>;
@@ -66,16 +66,12 @@ export function OrganizationDetail({
             <DetailRow label="Created By" value={org.created_by_email} />
             <DetailRow
               label="Plan"
-              value={org.billing_plan === "pro" ? "Pro" : "Free"}
-            />
-            <DetailRow
-              label="Personal Subscriptions"
               value={
-                org.billing_plan === "pro"
-                  ? "Allowed By Pro Plan"
-                  : org.personal_subscriptions_enabled
-                    ? "Allowed By Admin Override"
-                    : "Requires Pro Plan"
+                org.complimentary_pro
+                  ? "Pro (Complimentary)"
+                  : org.billing_plan === "pro"
+                    ? "Pro"
+                    : "Free"
               }
             />
           </dl>
@@ -98,19 +94,19 @@ export function OrganizationDetail({
           <Button
             type="button"
             variant="outline"
-            disabled={isDeleted || updatingPersonalSubscriptions}
+            disabled={isDeleted || updatingComplimentaryPro}
             onClick={() =>
-              void onUpdatePersonalSubscriptions(
+              void onUpdateComplimentaryPro(
                 org,
-                !org.personal_subscriptions_enabled,
+                !org.complimentary_pro,
               )
             }
           >
-            {updatingPersonalSubscriptions
+            {updatingComplimentaryPro
               ? "Updating…"
-              : org.personal_subscriptions_enabled
-                ? "Disable Subscription Override"
-                : "Enable Subscription Override"}
+              : org.complimentary_pro
+                ? "Revoke Complimentary Pro"
+                : "Grant Complimentary Pro"}
           </Button>
           <Button type="button" onClick={onGrant} className="gap-2">
             <Plus className="h-4 w-4" />

@@ -79,6 +79,7 @@ module "agent_host_stack" {
   stripe_secret_key                    = var.stripe_secret_key
   stripe_webhook_secret                = var.stripe_webhook_secret
   stripe_monthly_subscription_price_id = var.stripe_monthly_subscription_price_id
+  stripe_complimentary_coupon_id       = var.stripe_complimentary_coupon_id
   aws_assume_role_principal_arn        = var.aws_assume_role_principal_arn
   aws_assume_role_access_key_id        = var.aws_assume_role_access_key_id
   aws_assume_role_secret_access_key    = var.aws_assume_role_secret_access_key

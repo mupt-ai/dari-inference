@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -245,21 +246,18 @@ async def test_admin_service_search_detail_and_credit_paths() -> None:
                 zdr=True,
             )
             with pytest.raises(LookupError):
-                await service.update_personal_subscriptions(
-                    session,
-                    organization_id="org_missing",
-                    enabled=True,
+                await service.organization_summary(
+                    session, organization_id="org_missing"
                 )
-            subscriptions_allowed = await service.update_personal_subscriptions(
-                session,
-                organization_id="org_admin",
-                enabled=True,
+            summary = await service.organization_summary(
+                session, organization_id="org_admin"
             )
 
         assert found[0].id == "org_admin"
         assert detail.organization.billing_plan == "pro"
-        assert detail.organization.personal_subscriptions_enabled is False
-        assert subscriptions_allowed.personal_subscriptions_enabled is True
+        assert detail.organization.complimentary_pro is False
+        assert summary.billing_plan == "pro"
+        assert summary.complimentary_pro is False
         assert found[0].credit_remaining_usd == Decimal("11.25")
         assert detail.users[0].total_cost_usd == Decimal("1.5000000000")
         assert detail.routers[0].name == "admin-router"
@@ -287,10 +285,6 @@ async def test_cost_event_service_summaries_and_access_edges() -> None:
             assert organization.billing_plan == "pro"
             assert organization.credit_remaining_usd == Decimal("11.2500000000")
             assert organization.llm.event_count == 1
-            await service.ensure_organization_has_remaining_credit(
-                session,
-                organization_id="org_admin",
-            )
 
             with pytest.raises(Exception, match="not accessible"):
                 await service.get_organization_cost_summary(
@@ -299,9 +293,33 @@ async def test_cost_event_service_summaries_and_access_edges() -> None:
                     principal_id="org_other",
                 )
             with pytest.raises(Exception, match="Unknown organization"):
-                await service.ensure_organization_has_remaining_credit(
+                await service.get_organization_cost_summary(
                     session,
                     organization_id="org_missing",
+                    principal_id="org_missing",
                 )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_admin_summary_marks_complimentary_subscriptions() -> None:
+    engine, session_factory = await _build_session_factory()
+    try:
+        async with session_factory() as session:
+            await _seed_admin_org(session)
+            subscription = await session.scalar(
+                select(OrganizationBillingSubscription).where(
+                    OrganizationBillingSubscription.organization_id == "org_admin"
+                )
+            )
+            assert subscription is not None
+            subscription.complimentary = True
+            await session.commit()
+
+            listed = await AdminService().search_organizations(session, query="admin")
+
+        assert listed[0].billing_plan == "pro"
+        assert listed[0].complimentary_pro is True
     finally:
         await engine.dispose()

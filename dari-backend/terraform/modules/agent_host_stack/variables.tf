@@ -250,6 +250,12 @@ variable "stripe_monthly_subscription_price_id" {
   default     = null
 }
 
+variable "stripe_complimentary_coupon_id" {
+  description = "Stripe 100%-off forever Coupon ID the API applies to subscriptions for complimentary Pro."
+  type        = string
+  default     = null
+}
+
 variable "api_hostname" {
   description = "Optional public hostname served through a global HTTPS load balancer for the API."
   type        = string

@@ -244,6 +244,12 @@ variable "stripe_monthly_subscription_price_id" {
   default     = "price_1TUv3CK02ZQnX56eBc5EMdaG"
 }
 
+variable "stripe_complimentary_coupon_id" {
+  description = "Stripe prod 100%-off forever Coupon ID for complimentary Pro subscriptions."
+  type        = string
+  default     = null
+}
+
 variable "sentry_dsn_api" {
   description = "Sentry DSN for the prod API service. Not secret; configure through GitHub environment/repository variables."
   type        = string

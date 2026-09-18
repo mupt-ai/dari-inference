@@ -82,6 +82,7 @@ export default function Usage() {
   );
   const billingPlan = usage?.billing_plan ?? "free";
   const isPro = billingPlan === "pro";
+  const isComplimentaryPro = usage?.billing_plan_complimentary ?? false;
   const subscriptionCanceling =
     usage?.billing_subscription_cancel_at_period_end ?? false;
   const subscriptionPeriodEnd = usage?.billing_subscription_current_period_end;
@@ -320,6 +321,11 @@ export default function Usage() {
                         {subscriptionPeriodEnd
                           ? ` for ${formatDate(subscriptionPeriodEnd)}.`
                           : "."}
+                      </div>
+                    )}
+                    {isComplimentaryPro && (
+                      <div className="border border-border bg-muted/40 p-2 text-xs text-muted-foreground">
+                        Complimentary Plan
                       </div>
                     )}
                     <Button

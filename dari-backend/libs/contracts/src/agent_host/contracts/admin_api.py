@@ -48,8 +48,8 @@ class AdminOrganizationSummaryResponseBody(BaseModel):
     credit_used_usd: Decimal
     credit_remaining_usd: Decimal
     billing_plan: Literal["free", "pro"]
-    # Admin override that allows personal subscriptions without the Pro plan.
-    personal_subscriptions_enabled: bool
+    # Pro granted by a platform admin: the Stripe subscription carries a 100% coupon.
+    complimentary_pro: bool
 
 
 class AdminOrganizationSearchResponseBody(BaseModel):
@@ -85,8 +85,8 @@ class AdminUpdateRouterRetentionPayload(BaseModel):
     zdr: bool
 
 
-class AdminUpdatePersonalSubscriptionsPayload(BaseModel):
-    """Allow or revoke personal subscriptions for an organization without Pro."""
+class AdminUpdateComplimentaryProPayload(BaseModel):
+    """Grant or revoke complimentary Pro for an organization."""
 
     model_config = ConfigDict(extra="forbid")
 

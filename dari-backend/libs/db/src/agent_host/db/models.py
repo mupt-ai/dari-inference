@@ -111,13 +111,6 @@ class Organization(Base):
         DateTime(timezone=True),
         nullable=True,
     )
-    # Platform-admin override: personal subscriptions otherwise need the Pro plan.
-    personal_subscriptions_enabled: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        default=False,
-        server_default=text("false"),
-    )
     created_by_user: Mapped[User] = relationship(
         back_populates="created_organizations",
         foreign_keys=[created_by_user_id],
@@ -1036,6 +1029,12 @@ class OrganizationBillingSubscription(Base):
     provider_subscription_id: Mapped[str] = mapped_column(Text, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     cancel_at_period_end: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=false(),
+    )
+    # Pro granted by a platform admin: the subscription carries a 100% coupon.
+    complimentary: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
         server_default=false(),

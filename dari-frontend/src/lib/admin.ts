@@ -20,7 +20,7 @@ export type AdminOrganizationSummary = {
   credit_used_usd: string;
   credit_remaining_usd: string;
   billing_plan: "free" | "pro";
-  personal_subscriptions_enabled: boolean;
+  complimentary_pro: boolean;
 };
 
 export type AdminRouterSummary = {
@@ -93,14 +93,14 @@ export async function updateAdminRouterRetention(
   );
 }
 
-export async function updateAdminPersonalSubscriptions(
+export async function updateAdminComplimentaryPro(
   organizationId: string,
   params: { enabled: boolean },
 ): Promise<AdminOrganizationSummary> {
   return apiFetch<AdminOrganizationSummary>(
     `/v1/admin/organizations/${encodeURIComponent(
       organizationId,
-    )}/personal-subscriptions`,
+    )}/complimentary-pro`,
     {
       method: "PATCH",
       body: params,

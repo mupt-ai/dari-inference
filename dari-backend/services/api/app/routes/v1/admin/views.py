@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
     AdminService,
+    BillingService,
     PublicBenchmarkEvalService,
 )
 from agent_host.contracts import (
@@ -20,13 +21,14 @@ from agent_host.contracts import (
     AdminOrganizationSearchResponseBody,
     AdminOrganizationSummaryResponseBody,
     AdminRouterSummaryResponseBody,
-    AdminUpdatePersonalSubscriptionsPayload,
+    AdminUpdateComplimentaryProPayload,
     AdminUpdateRouterRetentionPayload,
     AdminUserSummaryResponseBody,
 )
 from app.dependencies import (
     get_admin_service,
     get_admin_user_id,
+    get_billing_service,
     get_db_session,
 )
 
@@ -95,25 +97,36 @@ async def get_admin_organization_detail(
 
 
 @router.patch(
-    "/organizations/{organization_id}/personal-subscriptions",
+    "/organizations/{organization_id}/complimentary-pro",
     response_model=AdminOrganizationSummaryResponseBody,
 )
-async def update_admin_personal_subscriptions(
+async def update_admin_complimentary_pro(
     organization_id: str,
-    payload: AdminUpdatePersonalSubscriptionsPayload,
+    payload: AdminUpdateComplimentaryProPayload,
     _admin_user_id: str = Depends(get_admin_user_id),
     session: AsyncSession = Depends(get_db_session),
     admin_service: AdminService = Depends(get_admin_service),
+    billing_service: BillingService = Depends(get_billing_service),
 ) -> AdminOrganizationSummaryResponseBody:
-    """Allow personal subscriptions for one organization without the Pro plan."""
+    """Grant or revoke complimentary Pro for one organization."""
     try:
-        summary = await admin_service.update_personal_subscriptions(
-            session,
-            organization_id=organization_id,
-            enabled=payload.enabled,
+        if payload.enabled:
+            await billing_service.grant_complimentary_pro(
+                session, organization_id=organization_id
+            )
+        else:
+            await billing_service.revoke_complimentary_pro(
+                session, organization_id=organization_id
+            )
+        summary = await admin_service.organization_summary(
+            session, organization_id=organization_id
         )
     except LookupError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     return AdminOrganizationSummaryResponseBody.model_validate(
         summary,
         from_attributes=True,

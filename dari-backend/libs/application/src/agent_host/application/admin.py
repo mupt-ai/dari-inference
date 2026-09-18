@@ -51,7 +51,7 @@ class AdminOrganizationSummary:
     credit_used_usd: Decimal
     credit_remaining_usd: Decimal
     billing_plan: BillingPlan
-    personal_subscriptions_enabled: bool
+    complimentary_pro: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,22 +162,18 @@ class AdminService:
             routers=await self._list_routers(session, organization_id=organization_id),
         )
 
-    async def update_personal_subscriptions(
+    async def organization_summary(
         self,
         session: AsyncSession,
         *,
         organization_id: str,
-        enabled: bool,
     ) -> AdminOrganizationSummary:
-        """Allow personal subscriptions for one organization without the Pro plan."""
-        organization = await session.get(Organization, organization_id)
-        if organization is None or organization.deleted_at is not None:
-            raise LookupError(f"Unknown organization {organization_id!r}.")
-        organization.personal_subscriptions_enabled = enabled
-        await session.commit()
+        """One organization's admin summary."""
         summaries = await self._list_organizations(
             session, filters=(Organization.id == organization_id), limit=1
         )
+        if not summaries:
+            raise LookupError(f"Unknown organization {organization_id!r}.")
         return summaries[0]
 
     async def update_router_retention(
@@ -306,8 +302,8 @@ class AdminService:
                         credit_granted - credit_used, Decimal("0")
                     ),
                     billing_plan="pro" if pro_subscription is not None else "free",
-                    personal_subscriptions_enabled=(
-                        organization.personal_subscriptions_enabled
+                    complimentary_pro=(
+                        pro_subscription is not None and pro_subscription.complimentary
                     ),
                 )
             )
