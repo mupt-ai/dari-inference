@@ -103,9 +103,7 @@ class BillingService:
                 "STRIPE_MONTHLY_SUBSCRIPTION_PRICE_ID is required for subscription Checkout."
             )
         if (
-            await _active_subscription_for_organization(
-                session, organization_id=organization_id
-            )
+            await self._find_subscription(session, organization_id=organization_id)
             is not None
         ):
             raise ValueError("This organization already has an active Pro plan.")
@@ -160,7 +158,6 @@ class BillingService:
                 client.apply_complimentary_coupon,
                 subscription_id=current.id,
                 coupon_id=self._complimentary_coupon_id,
-                restore_cancellation=current.cancel_at_period_end,
             )
         await _record_subscription(
             session, organization_id=organization_id, subscription=granted

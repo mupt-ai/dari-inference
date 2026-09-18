@@ -80,7 +80,6 @@ class StripeCheckoutClient(Protocol):
         *,
         subscription_id: str,
         coupon_id: str,
-        restore_cancellation: bool,
     ) -> StripeSubscription: ...
 
     def create_complimentary_subscription(
@@ -257,19 +256,22 @@ class StripeSdkCheckoutClient:
         *,
         subscription_id: str,
         coupon_id: str,
-        restore_cancellation: bool,
     ) -> StripeSubscription:
         """Stop charging an existing subscription; the card stays attached.
 
         A scheduled cancellation is cleared so the comp does not expire with
-        the period, and remembered so revoke can put it back. Stripe merges
-        metadata, so a repeat grant that finds nothing to remember leaves an
-        earlier memory in place.
+        the period, and remembered so revoke can put it back. The decision
+        reads Stripe, not our row, so a cancellation we have not heard about
+        yet is still remembered. Stripe merges metadata, so a repeat grant
+        that finds nothing to remember leaves an earlier memory in place.
         """
         metadata = {"complimentary": "true"}
-        if restore_cancellation:
-            metadata["complimentary_restore_cancellation"] = "true"
         try:
+            live = stripe.Subscription.retrieve(
+                subscription_id, api_key=self._secret_key
+            )
+            if _stripe_value(live, "cancel_at_period_end"):
+                metadata["complimentary_restore_cancellation"] = "true"
             subscription = stripe.Subscription.modify(
                 subscription_id,
                 api_key=self._secret_key,
@@ -392,11 +394,18 @@ def _decode_stripe_subscription(subscription: Any) -> StripeSubscription:
         id=subscription_id,
         status=status if isinstance(status, str) else "unknown",
         cancel_at_period_end=bool(_stripe_value(subscription, "cancel_at_period_end")),
-        current_period_end=datetime_from_unix(
-            _stripe_value(subscription, "current_period_end")
-        ),
+        current_period_end=datetime_from_unix(_period_end(subscription)),
         complimentary=_stripe_metadata(subscription).get("complimentary") == "true",
     )
+
+
+def _period_end(subscription: Any) -> Any:
+    """Newer Stripe API versions carry the period end on the items instead."""
+    value = _stripe_value(subscription, "current_period_end")
+    if value is not None:
+        return value
+    items = _stripe_value(_stripe_value(subscription, "items") or {}, "data") or []
+    return _stripe_value(items[0], "current_period_end") if items else None
 
 
 def datetime_from_unix(value: Any) -> datetime | None:

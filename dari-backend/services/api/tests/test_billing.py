@@ -600,6 +600,7 @@ def test_create_credit_checkout_session_for_member() -> None:
 
 def test_create_subscription_checkout_session_for_member() -> None:
     fake = FakeStripeClient()
+    fake.active_subscription = None  # a fresh org: nothing on Stripe either
     with build_test_client(web_app_url="https://app.dari.test") as client:
         client.app.state.billing_service = _billing(fake)
         token = install_test_supabase_user(
@@ -624,11 +625,11 @@ def test_create_subscription_checkout_session_for_member() -> None:
         "checkout_session_id": "cs_sub_test_123",
         "checkout_url": "https://checkout.stripe.test/pay/cs_sub_test_123",
     }
-    assert fake.created[0]["organization_id"] == organization_id
-    assert fake.created[0]["price_id"] == "price_test_monthly"
-    assert fake.created[0]["amount_usd"] == Decimal("20.00")
+    assert fake.created[1]["organization_id"] == organization_id
+    assert fake.created[1]["price_id"] == "price_test_monthly"
+    assert fake.created[1]["amount_usd"] == Decimal("20.00")
     assert (
-        fake.created[0]["success_url"]
+        fake.created[1]["success_url"]
         == "https://app.dari.test/usage?checkout=subscription_success"
     )
 
@@ -1691,11 +1692,7 @@ def test_grant_complimentary_pro_coupons_an_existing_card_backed_subscription() 
 
     # The card stays attached; only the coupon is applied.
     assert fake.created == [
-        {
-            "subscription_id": "sub_paid_1",
-            "coupon_id": "coupon_test_free",
-            "restore_cancellation": False,
-        }
+        {"subscription_id": "sub_paid_1", "coupon_id": "coupon_test_free"}
     ]
     assert granted.complimentary is True
     assert [(row.provider_subscription_id, row.complimentary) for row in rows] == [
@@ -1993,10 +1990,17 @@ def test_sdk_search_picks_the_newest_subscription_in_a_pro_status(
     assert "metadata['organization_id']:'org_1'" in str(seen["query"])
 
 
-def test_sdk_grant_only_writes_the_cancellation_memory_when_there_is_one(
+def test_sdk_grant_remembers_a_live_cancellation_and_never_erases_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     writes: list[dict[str, object]] = []
+    live: dict[str, object] = {
+        "id": "sub_p",
+        "status": "active",
+        "cancel_at_period_end": True,
+    }
+
+    monkeypatch.setattr("stripe.Subscription.retrieve", lambda *_a, **_k: live)
 
     def modify(subscription_id: str, **kwargs: object) -> dict[str, object]:
         writes.append(kwargs)
@@ -2004,18 +2008,59 @@ def test_sdk_grant_only_writes_the_cancellation_memory_when_there_is_one(
 
     monkeypatch.setattr("stripe.Subscription.modify", modify)
     client = StripeSdkCheckoutClient(secret_key="sk_test_123", webhook_secret="whsec_1")
-    client.apply_complimentary_coupon(
-        subscription_id="sub_p", coupon_id="c", restore_cancellation=True
-    )
-    client.apply_complimentary_coupon(
-        subscription_id="sub_p", coupon_id="c", restore_cancellation=False
-    )
+    client.apply_complimentary_coupon(subscription_id="sub_p", coupon_id="c")
+    live["cancel_at_period_end"] = False  # a repeat grant after the org resumed
+    client.apply_complimentary_coupon(subscription_id="sub_p", coupon_id="c")
 
-    # The second write must not carry the key at all; an empty value would
-    # erase what the first grant remembered.
+    # The decision comes from Stripe, and the second write must not carry
+    # the key at all; an empty value would erase what the first remembered.
     assert writes[0]["metadata"] == {
         "complimentary": "true",
         "complimentary_restore_cancellation": "true",
     }
     assert writes[1]["metadata"] == {"complimentary": "true"}
     assert all(w["cancel_at_period_end"] is False for w in writes)
+
+
+def test_sdk_decodes_the_period_end_from_items_on_newer_api_versions() -> None:
+    from agent_host.application.stripe_client import _decode_stripe_subscription
+
+    decoded = _decode_stripe_subscription(
+        {
+            "id": "sub_i",
+            "status": "active",
+            "cancel_at_period_end": True,
+            "items": {"data": [{"current_period_end": 1_800_000_000}]},
+            "metadata": {},
+        }
+    )
+    assert decoded.current_period_end == datetime.fromtimestamp(1_800_000_000, tz=UTC)
+
+
+def test_subscription_checkout_refused_when_only_stripe_knows_the_subscription() -> (
+    None
+):
+    """The guard falls back to Stripe search, and records what it finds."""
+    fake = FakeStripeClient()  # its search returns an active sub_test_123
+    with build_test_client(web_app_url="https://app.dari.test") as client:
+        client.app.state.billing_service = _billing(fake)
+        token = install_test_supabase_user(
+            client.app,
+            token="header.billing.guard",
+            subject="sup_billing_guard",
+            email="billing-guard@example.test",
+        )
+        bootstrap = client.post(
+            "/v1/me/bootstrap", headers={"Authorization": f"Bearer {token}"}
+        )
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        response = client.post(
+            f"/v1/billing/organizations/{organization_id}/subscription-checkout-sessions",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        rows = asyncio.run(_load_billing_subscriptions(client.app, organization_id))
+
+    assert response.status_code == 400
+    assert "already has an active Pro plan" in response.json()["detail"]
+    assert [row.provider_subscription_id for row in rows] == ["sub_test_123"]
+    assert all("price_id" not in call for call in fake.created)
