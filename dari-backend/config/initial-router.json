@@ -13,33 +13,11 @@
     "evl_public_aa_gdpval",
     "evl_public_aa_scicode"
   ],
-  "enabled_models": [
-    "openai/gpt-6-astra",
-    "zai-org/GLM-5.3-Flash",
-    "zai-org/GLM-5.3"
-  ],
-  "model_thinking_levels": {
-    "openai/gpt-6-astra": [
-      "medium",
-      "xhigh"
-    ],
-    "zai-org/GLM-5.3-Flash": [
-      "high"
-    ],
-    "zai-org/GLM-5.3": [
-      "high"
-    ]
-  },
   "speculative_routing": true,
   "primary_retries": 3,
   "model_fallback_enabled": true,
   "fallback_requires_different_provider": true,
   "personal_oauth_enabled": false,
   "personal_oauth_fallback_enabled": false,
-  "eval_score_imputation": true,
-  "model_providers": {
-    "openai/gpt-6-astra": "openai",
-    "zai-org/GLM-5.3-Flash": "fireworks",
-    "zai-org/GLM-5.3": "fireworks"
-  }
+  "eval_score_imputation": true
 }

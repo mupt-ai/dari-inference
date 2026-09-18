@@ -75,8 +75,8 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
         "anthropic/claude-sonnet-5",
         "anthropic/claude-opus-5",
         "meta/muse-spark-1.3",
-        "zai-org/GLM-5.3",
         "zai-org/GLM-5.3-Flash",
+        "zai-org/GLM-5.3",
     } <= model_ids
     assert {
         "openai/gpt-5.5-pro",
@@ -103,8 +103,7 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
         "cache_write": 25.0,
     }
     assert (
-        catalog_models["anthropic/claude-fable-5-1"]["default_thinking_level"]
-        == "high"
+        catalog_models["anthropic/claude-fable-5-1"]["default_thinking_level"] == "high"
     )
     assert catalog_models["anthropic/claude-fable-5-1"]["cost"]["cached_input"] == 0.25
     assert catalog_models["anthropic/claude-fable-5"]["deprecated"] is True
@@ -233,9 +232,7 @@ def test_org_router_model_catalog_hides_deprecated_by_default() -> None:
         )
 
     model_ids = {
-        model["id"]
-        for group in catalog.json()["groups"]
-        for model in group["models"]
+        model["id"] for group in catalog.json()["groups"] for model in group["models"]
     }
     assert "anthropic/claude-fable-5" not in model_ids
     assert "anthropic/claude-haiku-4-5" not in model_ids
@@ -266,26 +263,24 @@ def test_org_router_model_suggestions_are_shared_and_hide_deprecated() -> None:
         )
 
     assert suggestions.status_code == 200
-    by_id = {
-        item["id"]: item for item in suggestions.json()["suggestions"]
-    }
-    assert set(by_id) == {"general", "codex", "claude-code"}
-    assert list(by_id["general"]["models"]) == [
+    by_id = {item["id"]: item for item in suggestions.json()["suggestions"]}
+    assert set(by_id) == {"default", "codex", "claude"}
+    assert list(by_id["default"]["models"]) == [
         "openai/gpt-6-astra",
-        "zai-org/GLM-5.3",
         "zai-org/GLM-5.3-Flash",
+        "zai-org/GLM-5.3",
     ]
     assert list(by_id["codex"]["models"]) == [
         "openai/gpt-6-astra",
         "openai/gpt-5.6-terra",
         "openai/gpt-5.6-luna",
     ]
-    assert list(by_id["claude-code"]["models"]) == [
+    assert list(by_id["claude"]["models"]) == [
         "anthropic/claude-fable-5-1",
         "anthropic/claude-opus-5",
         "zai-org/GLM-5.3-Flash",
     ]
-    assert by_id["claude-code"]["models"]["anthropic/claude-fable-5-1"] == ["high"]
+    assert by_id["claude"]["models"]["anthropic/claude-fable-5-1"] == ["high"]
     for item in by_id.values():
         assert "anthropic/claude-fable-5" not in item["models"]
 
