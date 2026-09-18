@@ -205,7 +205,9 @@ async def test_subscription_checkout_cancel_and_resume_fallback_paths() -> None:
             assert fake.calls[0]["success_url"] == (
                 "https://app.example.test/usage?checkout=success"
             )
-            assert fake.calls[1]["price_id"] == "price_monthly"
+            assert (
+                fake.calls[2]["price_id"] == "price_monthly"
+            )  # calls[1] is the guard lookup
 
             fake.active_subscription = StripeSubscription(
                 id="sub_cancel_fallback",
