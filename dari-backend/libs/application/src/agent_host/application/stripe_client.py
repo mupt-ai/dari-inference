@@ -80,6 +80,7 @@ class StripeCheckoutClient(Protocol):
         *,
         subscription_id: str,
         coupon_id: str,
+        restore_cancellation: bool,
     ) -> StripeSubscription: ...
 
     def create_complimentary_subscription(
@@ -256,15 +257,25 @@ class StripeSdkCheckoutClient:
         *,
         subscription_id: str,
         coupon_id: str,
+        restore_cancellation: bool,
     ) -> StripeSubscription:
-        """Stop charging an existing subscription; the card stays attached."""
+        """Stop charging an existing subscription; the card stays attached.
+
+        A scheduled cancellation is cleared so the comp does not expire with
+        the period, and remembered so revoke can put it back.
+        """
         try:
             subscription = stripe.Subscription.modify(
                 subscription_id,
                 api_key=self._secret_key,
                 discounts=[{"coupon": coupon_id}],
                 cancel_at_period_end=False,
-                metadata={"complimentary": "true"},
+                metadata={
+                    "complimentary": "true",
+                    "complimentary_restore_cancellation": (
+                        "true" if restore_cancellation else ""
+                    ),
+                },
             )
         except stripe.StripeError as exc:
             raise RuntimeError("Stripe complimentary coupon update failed.") from exc
@@ -326,13 +337,21 @@ class StripeSdkCheckoutClient:
                         subscription_id, api_key=self._secret_key
                     )
             else:
-                # One write, so Stripe emits one event: the coupon and the
-                # marker cannot arrive out of order. Empty values unset both.
+                # One write, so Stripe emits one event: the coupon, the marker
+                # and the cancellation state cannot arrive out of order. Empty
+                # values unset the metadata keys.
+                metadata = _stripe_metadata(subscription)
                 subscription = stripe.Subscription.modify(
                     subscription_id,
                     api_key=self._secret_key,
                     discounts="",
-                    metadata={"complimentary": ""},
+                    cancel_at_period_end=(
+                        metadata.get("complimentary_restore_cancellation") == "true"
+                    ),
+                    metadata={
+                        "complimentary": "",
+                        "complimentary_restore_cancellation": "",
+                    },
                 )
         except stripe.StripeError as exc:
             raise RuntimeError(

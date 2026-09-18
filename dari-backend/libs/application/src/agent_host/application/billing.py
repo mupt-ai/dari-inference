@@ -160,6 +160,7 @@ class BillingService:
                 client.apply_complimentary_coupon,
                 subscription_id=current.id,
                 coupon_id=self._complimentary_coupon_id,
+                restore_cancellation=current.cancel_at_period_end,
             )
         await _record_subscription(
             session, organization_id=organization_id, subscription=granted

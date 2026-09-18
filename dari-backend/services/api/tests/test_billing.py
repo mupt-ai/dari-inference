@@ -1691,7 +1691,11 @@ def test_grant_complimentary_pro_coupons_an_existing_card_backed_subscription() 
 
     # The card stays attached; only the coupon is applied.
     assert fake.created == [
-        {"subscription_id": "sub_paid_1", "coupon_id": "coupon_test_free"}
+        {
+            "subscription_id": "sub_paid_1",
+            "coupon_id": "coupon_test_free",
+            "restore_cancellation": False,
+        }
     ]
     assert granted.complimentary is True
     assert [(row.provider_subscription_id, row.complimentary) for row in rows] == [
@@ -1870,16 +1874,30 @@ def test_sdk_revoke_is_idempotent_and_writes_once(
     monkeypatch.setattr("stripe.Subscription.retrieve", make("retrieve", card_backed))
     resumed = client.revoke_complimentary_subscription(subscription_id="sub_p")
 
+    # The grant had cleared a scheduled cancellation: revoke puts it back.
+    had_cancelled = {
+        **card_backed,
+        "metadata": {
+            "complimentary": "true",
+            "complimentary_restore_cancellation": "true",
+        },
+    }
+    monkeypatch.setattr("stripe.Subscription.retrieve", make("retrieve", had_cancelled))
+    client.revoke_complimentary_subscription(subscription_id="sub_p")
+
     assert [name for name, _ in calls] == [
         "retrieve",
         "cancel",
         "retrieve",
         "retrieve",
         "modify",
+        "retrieve",
+        "modify",
     ]
-    assert calls[4][1]["discounts"] == "" and calls[4][1]["metadata"] == {
-        "complimentary": ""
-    }
+    cleared = {"complimentary": "", "complimentary_restore_cancellation": ""}
+    assert calls[4][1]["discounts"] == "" and calls[4][1]["metadata"] == cleared
+    assert calls[4][1]["cancel_at_period_end"] is False
+    assert calls[6][1]["cancel_at_period_end"] is True
     assert cancelled.status == "canceled" and cancelled.complimentary is True
     assert resumed.status == "active" and resumed.complimentary is False
 
