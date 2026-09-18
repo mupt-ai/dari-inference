@@ -6,51 +6,64 @@
       "description": "The models behind the default Dari Recommended Router.",
       "models": {
         "openai/gpt-6-astra": [
-          "medium",
-          "xhigh"
+          "medium"
         ],
-        "zai-org/GLM-5.3-Flash": [
+        "openai/gpt-5.6-luna": [
           "high"
         ],
-        "zai-org/GLM-5.3": [
+        "openai/gpt-5.6-sol": [
           "high"
         ]
-      }
+      },
+      "eval_ids": []
     },
     {
       "id": "codex",
       "label": "Codex",
-      "description": "GPT-6 Astra, GPT-5.6 Terra, and GPT-5.6 Luna.",
+      "description": "The models used by the default router for Codex and Pi.",
       "models": {
         "openai/gpt-6-astra": [
-          "medium",
-          "xhigh"
-        ],
-        "openai/gpt-5.6-terra": [
-          "medium",
-          "high",
-          "max"
+          "medium"
         ],
         "openai/gpt-5.6-luna": [
-          "medium"
+          "high"
+        ],
+        "openai/gpt-5.6-sol": [
+          "high"
         ]
-      }
+      },
+      "eval_ids": []
     },
     {
       "id": "claude",
       "label": "Claude",
-      "description": "Claude Fable 5.1, Opus 5, and GLM 5.3 Flash.",
+      "description": "Claude Fable 5.1, GLM 5.3 Flash, Grok 4.6, and GPT-5.6 Sol.",
       "models": {
         "anthropic/claude-fable-5-1": [
           "high"
         ],
-        "anthropic/claude-opus-5": [
-          "high"
-        ],
         "zai-org/GLM-5.3-Flash": [
           "high"
+        ],
+        "xai/grok-4.6": [
+          "high"
+        ],
+        "openai/gpt-5.6-sol": [
+          "medium"
         ]
-      }
+      },
+      "eval_ids": [
+        "evl_public_aa_intelligence_index",
+        "evl_public_aa_hle",
+        "evl_public_vals_terminal_bench_2_1",
+        "evl_public_vals_vibe_code_bench",
+        "evl_public_aa_gdpval",
+        "evl_public_aa_scicode",
+        "evl_public_vals_skillsbench",
+        "evl_public_vals_code_migration",
+        "evl_public_aa_automationbench",
+        "evl_public_vals_live_code_bench"
+      ]
     }
   ]
 }

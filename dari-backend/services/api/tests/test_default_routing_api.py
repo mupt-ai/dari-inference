@@ -145,13 +145,13 @@ def test_default_router_resolves_and_can_be_switched() -> None:
 
     expected_models = [
         "openai/gpt-6-astra",
-        "zai-org/GLM-5.3-Flash",
-        "zai-org/GLM-5.3",
+        "openai/gpt-5.6-luna",
+        "openai/gpt-5.6-sol",
     ]
     expected_levels = {
-        "openai/gpt-6-astra": ["medium", "xhigh"],
-        "zai-org/GLM-5.3-Flash": ["high"],
-        "zai-org/GLM-5.3": ["high"],
+        "openai/gpt-6-astra": ["medium"],
+        "openai/gpt-5.6-luna": ["high"],
+        "openai/gpt-5.6-sol": ["high"],
     }
     assert resolved_a.status_code == resolved_b.status_code == 200
     assert resolved_a.json()["organization_id"] == organization_a
@@ -163,14 +163,8 @@ def test_default_router_resolves_and_can_be_switched() -> None:
     assert resolved_b.json()["enabled_models"] == expected_models
     assert resolved_a.json()["model_thinking_levels"] == expected_levels
     assert resolved_b.json()["model_thinking_levels"] == expected_levels
-    assert resolved_a.json()["provider_key_sources"] == {
-        "fireworks": "managed",
-        "openai": "managed",
-    }
-    assert resolved_b.json()["provider_key_sources"] == {
-        "fireworks": "managed",
-        "openai": "managed",
-    }
+    assert resolved_a.json()["provider_key_sources"] == {"openai": "managed"}
+    assert resolved_b.json()["provider_key_sources"] == {"openai": "managed"}
     assert resolved_a.json()["routing_strategy"] == "slm"
     assert resolved_a.json()["speculative_routing"] is True
     assert resolved_management.status_code == 200

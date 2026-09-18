@@ -32,22 +32,36 @@ const suggestions: RouterModelSuggestion[] = [
   {
     id: "claude",
     label: "Claude Code",
-    description: "Claude Fable 5.1, Opus 5, and GLM 5.3 Flash.",
+    description: "Claude Fable 5.1, GLM 5.3 Flash, Grok 4.6, and GPT-5.6 Sol.",
+    model_ids: [
+      "anthropic/claude-fable-5-1",
+      "zai-org/GLM-5.3-Flash",
+      "xai/grok-4.6",
+      "openai/gpt-5.6-sol",
+    ],
     models: {
       "anthropic/claude-fable-5-1": ["high"],
-      "anthropic/claude-opus-5": ["high"],
       "zai-org/GLM-5.3-Flash": ["high"],
+      "xai/grok-4.6": ["high"],
+      "openai/gpt-5.6-sol": ["medium"],
     },
+    eval_ids: ["evl_public_vals_terminal_bench_2_1"],
   },
   {
     id: "codex",
     label: "Codex",
     description: "GPT-5.6 Sol, Terra, and Luna.",
+    model_ids: [
+      "openai/gpt-5.6-sol",
+      "openai/gpt-5.6-terra",
+      "openai/gpt-5.6-luna",
+    ],
     models: {
       "openai/gpt-5.6-sol": ["medium", "xhigh"],
       "openai/gpt-5.6-terra": ["medium"],
       "openai/gpt-5.6-luna": ["medium"],
     },
+    eval_ids: [],
   },
 ];
 
@@ -59,13 +73,13 @@ test("applying a suggestion selects only available non-deprecated models", () =>
 
   expect(Object.keys(result.modelThinkingLevels)).toEqual([
     "anthropic/claude-fable-5-1",
-    "anthropic/claude-opus-5",
     "zai-org/GLM-5.3-Flash",
+    "openai/gpt-5.6-sol",
   ]);
   expect(result.modelProviders).toEqual({
     "anthropic/claude-fable-5-1": "anthropic",
-    "anthropic/claude-opus-5": "anthropic",
     "zai-org/GLM-5.3-Flash": "zai-org",
+    "openai/gpt-5.6-sol": "openai",
   });
 });
 
@@ -110,7 +124,10 @@ test("every shared preset applies its exact models and reasoning levels", () => 
         default_thinking_level: levels[0],
       })),
     }];
-    const result = applyModelSuggestion(preset, catalog);
+    const result = applyModelSuggestion(
+      { ...preset, model_ids: Object.keys(preset.models) },
+      catalog,
+    );
     expect(result.modelThinkingLevels).toEqual(preset.models);
   }
 });

@@ -105,10 +105,7 @@ async def test_initial_router_is_an_ordinary_editable_default_router() -> None:
             assert initial.name == config.name
             assert initial.is_default
             assert initial.enabled_models == config.enabled_models
-            assert initial.provider_key_sources == {
-                "fireworks": "managed",
-                "openai": "managed",
-            }
+            assert initial.provider_key_sources == {"openai": "managed"}
 
             await session.execute(
                 delete(ModelRouterProviderCredentialBinding).where(
@@ -122,10 +119,7 @@ async def test_initial_router_is_an_ordinary_editable_default_router() -> None:
                 initial.id,
                 user_id=user_id,
             )
-            assert legacy_initial.provider_key_sources == {
-                "fireworks": "managed",
-                "openai": "managed",
-            }
+            assert legacy_initial.provider_key_sources == {"openai": "managed"}
 
             # Personal subscriptions need the Pro plan; grant complimentary Pro.
             session.add(
