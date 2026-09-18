@@ -148,9 +148,7 @@ async def list_router_model_catalog(
     return RouterModelCatalogResponseBody.from_groups(groups)
 
 
-@router.get(
-    "/model-suggestions", response_model=RouterModelSuggestionsResponseBody
-)
+@router.get("/model-suggestions", response_model=RouterModelSuggestionsResponseBody)
 async def list_router_model_suggestions(
     session: AsyncSession = Depends(get_db_session),
     org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
@@ -172,10 +170,12 @@ async def list_router_model_suggestions(
                 id=suggestion.id,
                 label=suggestion.label,
                 description=suggestion.description,
+                model_ids=list(suggestion.models),
                 models={
                     model_id: list(levels)
                     for model_id, levels in suggestion.models.items()
                 },
+                eval_ids=list(suggestion.eval_ids),
             )
             for suggestion in suggestions.suggestions
         ]

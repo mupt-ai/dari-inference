@@ -706,7 +706,9 @@ export type RouterModelSuggestion = {
   id: string;
   label: string;
   description: string;
+  model_ids: string[];
   models: Record<string, ReasoningEffort[]>;
+  eval_ids: string[];
 };
 
 type RouterModelSuggestionsResponse = {

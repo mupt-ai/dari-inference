@@ -93,6 +93,8 @@ class RouterModelSuggestionConfig(BaseModel):
     description: str
     # Ordered model id -> recommended thinking levels for the CLI pickers.
     models: dict[str, tuple[str, ...]]
+    # Ordered eval IDs for presets that create a dedicated router.
+    eval_ids: tuple[str, ...]
 
 
 class RouterModelSuggestionsFile(BaseModel):

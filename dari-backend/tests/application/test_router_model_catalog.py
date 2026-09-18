@@ -217,26 +217,26 @@ def test_initial_router_configuration_uses_the_slm_policy_candidate_family() -> 
 
     assert config.alias == "default"
     assert config.eval_ids == (
-        "evl_public_aa_long_context_reasoning",
-        "evl_public_designarena_code_overall",
-        "evl_public_aa_intelligence_index",
-        "evl_public_designarena_data_viz",
-        "evl_public_designarena_website",
-        "evl_public_aa_hle",
-        "evl_public_vals_terminal_bench_2_1",
+        "evl_public_vals_code_migration",
+        "evl_public_aa_terminalbench_4_0",
+        "evl_public_vals_index",
         "evl_public_vals_vibe_code_bench",
+        "evl_public_aa_automationbench",
         "evl_public_aa_gdpval",
         "evl_public_aa_scicode",
+        "evl_public_aa_briefcase",
+        "evl_public_aa_intelligence_index",
+        "evl_public_vals_excel_modeling",
     )
     assert config.enabled_models == (
         "openai/gpt-6-astra",
-        "zai-org/GLM-5.3-Flash",
-        "zai-org/GLM-5.3",
+        "openai/gpt-5.6-luna",
+        "openai/gpt-5.6-sol",
     )
     assert config.model_thinking_levels == {
-        "openai/gpt-6-astra": ("medium", "xhigh"),
-        "zai-org/GLM-5.3-Flash": ("high",),
-        "zai-org/GLM-5.3": ("high",),
+        "openai/gpt-6-astra": ("medium",),
+        "openai/gpt-5.6-luna": ("high",),
+        "openai/gpt-5.6-sol": ("high",),
     }
     assert config.speculative_routing is True
     assert config.primary_retries == 3
@@ -495,6 +495,7 @@ def test_preset_config_requires_exactly_three_named_presets(
                         "label": name,
                         "description": "test",
                         "models": {"test/model": ["high"]},
+                        "eval_ids": [],
                     }
                     for name in ids
                 ]

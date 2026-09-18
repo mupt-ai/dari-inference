@@ -429,8 +429,10 @@ class RouterModelSuggestionResponseBody(BaseModel):
     id: str
     label: str
     description: str
+    model_ids: list[str]
     # Ordered model id -> recommended thinking levels.
     models: dict[str, list[ReasoningEffort]]
+    eval_ids: list[str]
 
 
 class RouterModelSuggestionsResponseBody(BaseModel):

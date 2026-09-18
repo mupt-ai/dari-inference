@@ -59,6 +59,7 @@ from .organizations import (
     OrganizationService,
     _require_admin_membership,
 )
+from .public_benchmark_evals import PUBLIC_BENCHMARK_EVALS
 from .routing_model_catalog import (
     RouterModelCatalogEntry,
     RouterModelCatalogGroup,
@@ -411,9 +412,7 @@ class ModelRouterService:
             RouterModelCatalogGroup(
                 provider=group.provider,
                 provider_label=group.provider_label,
-                models=tuple(
-                    model for model in group.models if not model.deprecated
-                ),
+                models=tuple(model for model in group.models if not model.deprecated),
                 supports_managed_key=group.supports_managed_key,
                 custom=group.custom,
             )
@@ -432,10 +431,24 @@ class ModelRouterService:
             session, organization_id=organization_id, user_id=user_id
         )
         suggestions = router_model_suggestions_document().suggestions
-        catalog_models = {
-            model.id: model for model in catalog_document().models
-        }
+        catalog_models = {model.id: model for model in catalog_document().models}
         for suggestion in suggestions:
+            if len(suggestion.eval_ids) > ROUTER_EVAL_IMPORTS_MAX_COUNT:
+                raise RuntimeError(
+                    f"Router model suggestion {suggestion.id!r} cannot import more than "
+                    f"{ROUTER_EVAL_IMPORTS_MAX_COUNT} evals."
+                )
+            if len(set(suggestion.eval_ids)) != len(suggestion.eval_ids):
+                raise RuntimeError(
+                    f"Router model suggestion {suggestion.id!r} eval IDs must be unique."
+                )
+            for eval_id in suggestion.eval_ids:
+                eval_config = PUBLIC_BENCHMARK_EVALS.get(eval_id)
+                if eval_config is None or not eval_config.enabled:
+                    raise RuntimeError(
+                        f"Router model suggestion {suggestion.id!r} references "
+                        f"unknown or disabled public eval {eval_id!r}."
+                    )
             for model_id in suggestion.models:
                 model = catalog_models.get(model_id)
                 if model is None:
@@ -1340,12 +1353,16 @@ class ModelRouterService:
         if not prefix_hashes and not conversation_id:
             return ()
         cutoff = datetime.now(tz=UTC) - ROUTING_CONVERSATION_LOOKBACK
-        base_query = select(RoutingPrefixEntry).where(
-            RoutingPrefixEntry.router_id == router_id,
-            RoutingPrefixEntry.updated_at > cutoff,
-        ).order_by(
-            RoutingPrefixEntry.updated_at.desc(),
-            RoutingPrefixEntry.message_depth.desc(),
+        base_query = (
+            select(RoutingPrefixEntry)
+            .where(
+                RoutingPrefixEntry.router_id == router_id,
+                RoutingPrefixEntry.updated_at > cutoff,
+            )
+            .order_by(
+                RoutingPrefixEntry.updated_at.desc(),
+                RoutingPrefixEntry.message_depth.desc(),
+            )
         )
         entries: list[RoutingPrefixEntry] = []
         if prefix_hashes:
