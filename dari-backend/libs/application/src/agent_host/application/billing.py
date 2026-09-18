@@ -357,7 +357,7 @@ class BillingService:
                     cancel_at_period_end=False,
                     current_period_end=None,
                     complimentary=False,
-                    preserve_cancellation_state=True,
+                    preserve_subscription_state=True,
                 )
             invoice_id = obj.get("invoice")
             if not isinstance(invoice_id, str):
@@ -412,7 +412,7 @@ class BillingService:
                 cancel_at_period_end=False,
                 current_period_end=None,
                 complimentary=metadata.get("complimentary") == "true",
-                preserve_cancellation_state=True,
+                preserve_subscription_state=True,
             )
         return await _grant_monthly_subscription_credit(
             session,
@@ -569,20 +569,24 @@ def _update_billing_subscription(
     current_period_end: datetime | None,
     complimentary: bool,
     deleted: bool,
-    preserve_cancellation_state: bool,
+    preserve_subscription_state: bool,
 ) -> None:
+    # Invoice and checkout events prove the subscription exists and is paid,
+    # not what its cancellation or complimentary state is. Only subscription
+    # events and our own Stripe calls overwrite those.
     existing_cancel_at_period_end = bool(subscription.cancel_at_period_end)
     subscription.organization_id = organization_id
     subscription.status = status
-    subscription.complimentary = complimentary
+    if not preserve_subscription_state:
+        subscription.complimentary = complimentary
     subscription.cancel_at_period_end = (
         existing_cancel_at_period_end or cancel_at_period_end
-        if preserve_cancellation_state
+        if preserve_subscription_state
         else cancel_at_period_end
     )
     subscription.current_period_end = (
         subscription.current_period_end
-        if preserve_cancellation_state and current_period_end is None
+        if preserve_subscription_state and current_period_end is None
         else current_period_end
     )
     subscription.updated_at = datetime.now(tz=UTC)
@@ -599,7 +603,7 @@ async def _upsert_billing_subscription(
     current_period_end: datetime | None,
     complimentary: bool,
     deleted: bool = False,
-    preserve_cancellation_state: bool = False,
+    preserve_subscription_state: bool = False,
 ) -> None:
     existing = await _load_billing_subscription(
         session,
@@ -629,7 +633,7 @@ async def _upsert_billing_subscription(
             cancel_at_period_end=cancel_at_period_end,
             current_period_end=current_period_end,
             deleted=deleted,
-            preserve_cancellation_state=preserve_cancellation_state,
+            preserve_subscription_state=preserve_subscription_state,
             complimentary=complimentary,
         )
     try:
@@ -651,7 +655,7 @@ async def _upsert_billing_subscription(
             cancel_at_period_end=cancel_at_period_end,
             current_period_end=current_period_end,
             deleted=deleted,
-            preserve_cancellation_state=preserve_cancellation_state,
+            preserve_subscription_state=preserve_subscription_state,
             complimentary=complimentary,
         )
         await session.commit()

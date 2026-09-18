@@ -299,21 +299,30 @@ class StripeSdkCheckoutClient:
         *,
         subscription_id: str,
     ) -> StripeSubscription:
-        """Cancel a comp-created subscription, or resume charging a card-backed one."""
+        """Cancel a comp-created subscription, or resume charging a card-backed one.
+
+        Every step is safe to repeat and the marker comes off last, so a
+        revoke that fails part-way can simply be run again.
+        """
         try:
-            # An empty value unsets the key; the response says which kind this is.
-            subscription = stripe.Subscription.modify(
-                subscription_id,
-                api_key=self._secret_key,
-                metadata={"complimentary": ""},
+            subscription = stripe.Subscription.retrieve(
+                subscription_id, api_key=self._secret_key
             )
             if _stripe_metadata(subscription).get("complimentary_created") == "true":
-                subscription = stripe.Subscription.cancel(
-                    subscription_id, api_key=self._secret_key
-                )
+                if _stripe_value(subscription, "status") != "canceled":
+                    subscription = stripe.Subscription.cancel(
+                        subscription_id, api_key=self._secret_key
+                    )
             else:
-                stripe.Subscription.delete_discount(
-                    subscription_id, api_key=self._secret_key
+                if _stripe_value(subscription, "discounts"):
+                    stripe.Subscription.delete_discount(
+                        subscription_id, api_key=self._secret_key
+                    )
+                # An empty value unsets the key.
+                subscription = stripe.Subscription.modify(
+                    subscription_id,
+                    api_key=self._secret_key,
+                    metadata={"complimentary": ""},
                 )
         except stripe.StripeError as exc:
             raise RuntimeError(

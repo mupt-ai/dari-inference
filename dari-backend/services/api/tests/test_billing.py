@@ -121,12 +121,14 @@ class FakeStripeClient:
 
     def revoke_complimentary_subscription(self, **kwargs):  # noqa: ANN003, ANN201
         self.created.append(kwargs)
+        # A cancelled comp-created subscription keeps its marker; a card-backed
+        # one has it cleared.
         return StripeSubscription(
             id=kwargs["subscription_id"],
             status=self.revoke_status,
             cancel_at_period_end=False,
             current_period_end=datetime(2026, 6, 1, tzinfo=UTC),
-            complimentary=False,
+            complimentary=self.revoke_status == "canceled",
         )
 
     def parse_webhook_event(self, *, payload: bytes, signature: str) -> dict:
@@ -1761,8 +1763,9 @@ def test_grant_and_revoke_complimentary_pro_for_a_cardless_organization() -> Non
     assert blocked is True
     assert fake.created[2] == {"subscription_id": "sub_comp_123"}
     assert revoked.status == "canceled"
+    # The cancelled row keeps its history; it is deleted, so it grants nothing.
     assert [(row.complimentary, row.deleted_at is None) for row in after_revoke] == [
-        (False, False)
+        (True, False)
     ]
     assert "does not have complimentary Pro" in second_revoke
 
@@ -1823,7 +1826,7 @@ def test_subscription_webhook_tracks_complimentary_metadata() -> None:
     assert [row.complimentary for row in plain] == [False]
 
 
-def test_sdk_revoke_clears_the_marker_before_cancelling_or_removing_the_coupon(
+def test_sdk_revoke_is_idempotent_and_clears_the_marker_last(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[tuple[str, dict[str, object]]] = []
@@ -1836,31 +1839,116 @@ def test_sdk_revoke_clears_the_marker_before_cancelling_or_removing_the_coupon(
         return call
 
     client = StripeSdkCheckoutClient(secret_key="sk_test_123", webhook_secret="whsec_1")
-    created_by_comp = {
+    comp_created = {
         "id": "sub_c",
         "status": "active",
-        "metadata": {"complimentary_created": "true"},
+        "metadata": {"complimentary": "true", "complimentary_created": "true"},
     }
-    monkeypatch.setattr("stripe.Subscription.modify", make("modify", created_by_comp))
+    monkeypatch.setattr("stripe.Subscription.retrieve", make("retrieve", comp_created))
     monkeypatch.setattr(
         "stripe.Subscription.cancel",
-        make("cancel", {**created_by_comp, "status": "canceled"}),
+        make("cancel", {**comp_created, "status": "canceled"}),
     )
     monkeypatch.setattr(
         "stripe.Subscription.delete_discount", make("delete_discount", {})
     )
+    monkeypatch.setattr("stripe.Subscription.modify", make("modify", {}))
     cancelled = client.revoke_complimentary_subscription(subscription_id="sub_c")
 
-    card_backed = {"id": "sub_p", "status": "active", "metadata": {}}
-    monkeypatch.setattr("stripe.Subscription.modify", make("modify", card_backed))
+    # Already cancelled: nothing to do but report it.
+    monkeypatch.setattr(
+        "stripe.Subscription.retrieve",
+        make("retrieve", {**comp_created, "status": "canceled"}),
+    )
+    client.revoke_complimentary_subscription(subscription_id="sub_c")
+
+    card_backed = {
+        "id": "sub_p",
+        "status": "active",
+        "metadata": {"complimentary": "true"},
+        "discounts": ["di_1"],
+    }
+    monkeypatch.setattr("stripe.Subscription.retrieve", make("retrieve", card_backed))
+    monkeypatch.setattr(
+        "stripe.Subscription.modify",
+        make("modify", {**card_backed, "metadata": {}, "discounts": []}),
+    )
     resumed = client.revoke_complimentary_subscription(subscription_id="sub_p")
 
+    # Half-revoked earlier (coupon gone, marker still set): only the marker is cleared.
+    monkeypatch.setattr(
+        "stripe.Subscription.retrieve",
+        make("retrieve", {**card_backed, "discounts": []}),
+    )
+    client.revoke_complimentary_subscription(subscription_id="sub_p")
+
     assert [name for name, _ in calls] == [
-        "modify",
+        "retrieve",
         "cancel",
-        "modify",
+        "retrieve",
+        "retrieve",
         "delete_discount",
+        "modify",
+        "retrieve",
+        "modify",
     ]
-    assert calls[0][1]["metadata"] == {"complimentary": ""}
-    assert cancelled.status == "canceled" and cancelled.complimentary is False
+    assert calls[5][1]["metadata"] == {"complimentary": ""}
+    assert cancelled.status == "canceled" and cancelled.complimentary is True
     assert resumed.status == "active" and resumed.complimentary is False
+
+
+def test_invoice_webhook_keeps_the_complimentary_marker() -> None:
+    """A replayed paid-period invoice must not flip a comped row back to paid."""
+    fake = FakeStripeClient()
+    with build_test_client() as client:
+        _, organization_id = _bootstrap_org(client, tag="comp_replay")
+        client.app.state.billing_service = _billing(fake)
+        asyncio.run(
+            _seed_billing_subscription(
+                client.app,
+                organization_id=organization_id,
+                subscription_id="sub_comp_replay",
+                status="active",
+                cancel_at_period_end=False,
+            )
+        )
+
+        async def mark_complimentary() -> None:
+            async with client.app.state.db_session_factory() as session:
+                row = await session.get(
+                    OrganizationBillingSubscription, "obs_sub_comp_replay"
+                )
+                assert row is not None
+                row.complimentary = True
+                await session.commit()
+
+        asyncio.run(mark_complimentary())
+        payload = {
+            "type": "invoice.paid",
+            "data": {
+                "object": {
+                    "id": "in_before_comp",
+                    "subscription": "sub_comp_replay",
+                    "parent": {
+                        "subscription_details": {
+                            "metadata": {
+                                "billing_kind": "monthly_subscription",
+                                "organization_id": organization_id,
+                                "credit_amount_usd": "20.00",
+                            }
+                        }
+                    },
+                }
+            },
+        }
+        response = client.post(
+            "/v1/billing/stripe/webhook",
+            headers={"Stripe-Signature": "test_signature"},
+            content=json.dumps(payload).encode("utf-8"),
+        )
+        rows = asyncio.run(_load_billing_subscriptions(client.app, organization_id))
+
+    assert response.status_code == 200
+    assert [(row.provider_subscription_id, row.complimentary) for row in rows] == [
+        ("sub_comp_replay", True)
+    ]
