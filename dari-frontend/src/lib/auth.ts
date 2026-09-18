@@ -170,6 +170,7 @@ export type SubscriptionOAuthStart = {
   provider: SubscriptionOAuthProvider;
   session_token: string;
   authorization_url: string;
+  user_code?: string | null;
   expires_at: string;
 };
 

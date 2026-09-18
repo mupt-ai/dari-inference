@@ -47,6 +47,7 @@ class FakeOAuthClient:
             authorization_url=f"https://auth.example.test/{provider.value}",
             expires_at=datetime.now(tz=UTC) + timedelta(minutes=10),
             flow_payload={"nonce": "flow-nonce"},
+            user_code="ABCD-EFGH",
         )
 
     async def complete(
@@ -177,6 +178,7 @@ async def test_oauth_service_starts_completes_and_replaces_subscription() -> Non
         )
 
     assert started.authorization_url.endswith("openai_codex")
+    assert started.user_code == "ABCD-EFGH"
     assert completed.name == "OPENAI_CODEX_OAUTH_TOKEN"
     assert completed.credential_kind == "oauth"
     assert completed.oauth_provider == SubscriptionOAuthProvider.OPENAI_CODEX

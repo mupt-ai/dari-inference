@@ -199,6 +199,7 @@ class StartSubscriptionOAuthResponseBody(BaseModel):
     session_token: str
     authorization_url: str
     expires_at: datetime
+    user_code: str | None = None
 
 
 class CompleteSubscriptionOAuthPayload(BaseModel):
@@ -207,4 +208,4 @@ class CompleteSubscriptionOAuthPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     session_token: str = Field(min_length=1)
-    authorization_response: str = Field(min_length=1)
+    authorization_response: str = ""

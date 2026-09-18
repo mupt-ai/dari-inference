@@ -122,6 +122,7 @@ class SubscriptionOAuthAuthorization:
     authorization_url: str
     expires_at: datetime
     flow_payload: dict[str, Any]
+    user_code: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,3 +133,4 @@ class SubscriptionOAuthStart:
     session_token: str
     authorization_url: str
     expires_at: datetime
+    user_code: str | None = None

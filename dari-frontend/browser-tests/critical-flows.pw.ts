@@ -120,6 +120,44 @@ test("creates and edits a router", async ({ page, request }) => {
   await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
 });
 
+test("OpenAI subscription uses a device code without a localhost callback", async ({ page, request }) => {
+  const session = await createSession(request, "codex-device-code");
+  await bootstrapUser(request, session.access_token);
+  await signIn(page, session);
+  await page.route("**/credentials/oauth/sessions", (route) => route.fulfill({
+    json: {
+      provider: "openai_codex",
+      session_token: "test-session",
+      authorization_url: "https://auth.openai.com/codex/device",
+      user_code: "ABCD-EFGH",
+      expires_at: new Date(Date.now() + 900_000).toISOString(),
+    },
+  }));
+  let checks = 0;
+  await page.route("**/credentials/oauth/sessions/complete", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ session_token: "test-session", authorization_response: "" });
+    checks++;
+    await route.fulfill({ status: 400, json: { detail: "OpenAI approval is still pending. Enter the code at OpenAI, finish approval, then try again." } });
+  });
+  // Keep the test offline; opening OpenAI itself requires real user authorization.
+  await page.addInitScript(() => { window.open = (() => ({ location: { href: "" }, close() {} })) as unknown as typeof window.open; });
+  await page.goto("/credentials");
+  await page.getByRole("button", { name: "Connect OpenAI Subscription", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).not.toContainText("localhost");
+  await dialog.getByRole("button", { name: "Continue To OpenAI" }).click();
+  await expect(dialog).toContainText("ABCD-EFGH");
+  await expect(dialog.getByRole("textbox")).toHaveCount(0);
+  await expect(dialog.getByRole("link", { name: "Continue To OpenAI" })).toHaveAttribute("href", "https://auth.openai.com/codex/device");
+  await page.screenshot({ path: "browser-test-results/codex-device-code.png" });
+  await dialog.getByRole("button", { name: "Connect Subscription" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("still pending");
+  await dialog.getByRole("button", { name: "Connect Subscription" }).click();
+  await expect.poll(() => checks).toBe(2);
+  await dialog.getByRole("button", { name: "Close OpenAI Subscription Connection Dialog" }).click();
+  await expect(dialog).not.toBeVisible();
+});
+
 test("saves and selects Bedrock credentials", async ({ page, request }) => {
   const session = await createSession(request, "bedrock-credentials");
   await bootstrapUser(request, session.access_token);
