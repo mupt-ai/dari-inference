@@ -262,20 +262,20 @@ class StripeSdkCheckoutClient:
         """Stop charging an existing subscription; the card stays attached.
 
         A scheduled cancellation is cleared so the comp does not expire with
-        the period, and remembered so revoke can put it back.
+        the period, and remembered so revoke can put it back. Stripe merges
+        metadata, so a repeat grant that finds nothing to remember leaves an
+        earlier memory in place.
         """
+        metadata = {"complimentary": "true"}
+        if restore_cancellation:
+            metadata["complimentary_restore_cancellation"] = "true"
         try:
             subscription = stripe.Subscription.modify(
                 subscription_id,
                 api_key=self._secret_key,
                 discounts=[{"coupon": coupon_id}],
                 cancel_at_period_end=False,
-                metadata={
-                    "complimentary": "true",
-                    "complimentary_restore_cancellation": (
-                        "true" if restore_cancellation else ""
-                    ),
-                },
+                metadata=metadata,
             )
         except stripe.StripeError as exc:
             raise RuntimeError("Stripe complimentary coupon update failed.") from exc

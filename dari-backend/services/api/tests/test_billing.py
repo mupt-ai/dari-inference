@@ -1991,3 +1991,31 @@ def test_sdk_search_picks_the_newest_subscription_in_a_pro_status(
     assert found is not None and found.id == "sub_mid_past_due"
     assert "status" not in str(seen["query"])
     assert "metadata['organization_id']:'org_1'" in str(seen["query"])
+
+
+def test_sdk_grant_only_writes_the_cancellation_memory_when_there_is_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    writes: list[dict[str, object]] = []
+
+    def modify(subscription_id: str, **kwargs: object) -> dict[str, object]:
+        writes.append(kwargs)
+        return {"id": subscription_id, "status": "active", "metadata": {}}
+
+    monkeypatch.setattr("stripe.Subscription.modify", modify)
+    client = StripeSdkCheckoutClient(secret_key="sk_test_123", webhook_secret="whsec_1")
+    client.apply_complimentary_coupon(
+        subscription_id="sub_p", coupon_id="c", restore_cancellation=True
+    )
+    client.apply_complimentary_coupon(
+        subscription_id="sub_p", coupon_id="c", restore_cancellation=False
+    )
+
+    # The second write must not carry the key at all; an empty value would
+    # erase what the first grant remembered.
+    assert writes[0]["metadata"] == {
+        "complimentary": "true",
+        "complimentary_restore_cancellation": "true",
+    }
+    assert writes[1]["metadata"] == {"complimentary": "true"}
+    assert all(w["cancel_at_period_end"] is False for w in writes)
