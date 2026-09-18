@@ -297,7 +297,9 @@ export default function Usage() {
                       isPro ? "text-brand" : "text-muted-foreground"
                     }`}
                   >
-                    Bring Your Subscription
+                    {isComplimentaryPro
+                      ? "[Complimentary] Bring Your Subscription"
+                      : "Bring Your Subscription"}
                   </div>
                   <div className="mt-3 flex items-baseline gap-1.5">
                     <span className="text-3xl font-medium">
@@ -321,11 +323,6 @@ export default function Usage() {
                         {subscriptionPeriodEnd
                           ? ` for ${formatDate(subscriptionPeriodEnd)}.`
                           : "."}
-                      </div>
-                    )}
-                    {isComplimentaryPro && (
-                      <div className="border border-border bg-muted/40 p-2 text-xs text-muted-foreground">
-                        Complimentary Plan
                       </div>
                     )}
                     <Button

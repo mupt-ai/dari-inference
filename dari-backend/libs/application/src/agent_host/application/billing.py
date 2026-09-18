@@ -234,6 +234,31 @@ class BillingService:
         )
         return resumed
 
+    async def _retire_complimentary_subscription_superseded_by(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+        paid_subscription_id: str,
+    ) -> None:
+        """A paid checkout can finish after a comp was granted: the checkout
+        guard only runs when the session is created, and the page stays open
+        for a day. The org chose to pay, so the free subscription goes."""
+        comp = await _other_live_complimentary_subscription(
+            session,
+            organization_id=organization_id,
+            exclude_subscription_id=paid_subscription_id,
+        )
+        if comp is None:
+            return
+        revoked = await asyncio.to_thread(
+            self._require_stripe().revoke_complimentary_subscription,
+            subscription_id=comp.provider_subscription_id,
+        )
+        await _record_subscription(
+            session, organization_id=organization_id, subscription=revoked
+        )
+
     def _require_stripe(self) -> StripeCheckoutClient:
         if self._stripe_client is None:
             raise RuntimeError("Stripe billing is not configured.")
@@ -357,6 +382,11 @@ class BillingService:
                     current_period_end=None,
                     complimentary=False,
                     preserve_subscription_state=True,
+                )
+                await self._retire_complimentary_subscription_superseded_by(
+                    session,
+                    organization_id=organization_id,
+                    paid_subscription_id=subscription_id,
                 )
             invoice_id = obj.get("invoice")
             if not isinstance(invoice_id, str):
@@ -526,6 +556,27 @@ async def _active_subscription_for_organization(
         )
         .order_by(OrganizationBillingSubscription.created_at.desc())
         .limit(1)
+    )
+
+
+async def _other_live_complimentary_subscription(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    exclude_subscription_id: str,
+) -> OrganizationBillingSubscription | None:
+    return await session.scalar(
+        select(OrganizationBillingSubscription).where(
+            OrganizationBillingSubscription.organization_id == organization_id,
+            OrganizationBillingSubscription.provider == "stripe",
+            OrganizationBillingSubscription.provider_subscription_id
+            != exclude_subscription_id,
+            OrganizationBillingSubscription.complimentary.is_(True),
+            OrganizationBillingSubscription.status.in_(
+                PRO_BILLING_SUBSCRIPTION_STATUSES
+            ),
+            OrganizationBillingSubscription.deleted_at.is_(None),
+        )
     )
 
 

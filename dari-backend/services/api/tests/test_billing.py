@@ -2064,3 +2064,59 @@ def test_subscription_checkout_refused_when_only_stripe_knows_the_subscription()
     assert "already has an active Pro plan" in response.json()["detail"]
     assert [row.provider_subscription_id for row in rows] == ["sub_test_123"]
     assert all("price_id" not in call for call in fake.created)
+
+
+def test_paid_checkout_completing_after_a_comp_retires_the_free_subscription() -> None:
+    fake = FakeStripeClient()
+    with build_test_client() as client:
+        _, organization_id = _bootstrap_org(client, tag="comp_then_checkout")
+        client.app.state.billing_service = _billing(fake)
+        asyncio.run(
+            _seed_billing_subscription(
+                client.app,
+                organization_id=organization_id,
+                subscription_id="sub_comp_free",
+                status="active",
+                cancel_at_period_end=False,
+            )
+        )
+
+        async def mark_complimentary() -> None:
+            async with client.app.state.db_session_factory() as session:
+                row = await session.get(
+                    OrganizationBillingSubscription, "obs_sub_comp_free"
+                )
+                assert row is not None
+                row.complimentary = True
+                await session.commit()
+
+        asyncio.run(mark_complimentary())
+        payload = {
+            "type": "checkout.session.completed",
+            "data": {
+                "object": {
+                    "id": "cs_late",
+                    "payment_status": "paid",
+                    "subscription": "sub_paid_late",
+                    "invoice": "in_paid_late",
+                    "metadata": {
+                        "billing_kind": "monthly_subscription",
+                        "organization_id": organization_id,
+                        "credit_amount_usd": "20.00",
+                    },
+                }
+            },
+        }
+        response = client.post(
+            "/v1/billing/stripe/webhook",
+            headers={"Stripe-Signature": "test_signature"},
+            content=json.dumps(payload).encode("utf-8"),
+        )
+        rows = asyncio.run(_load_billing_subscriptions(client.app, organization_id))
+
+    assert response.status_code == 200
+    assert fake.created == [{"subscription_id": "sub_comp_free"}]
+    assert sorted(
+        (row.provider_subscription_id, row.complimentary, row.deleted_at is None)
+        for row in rows
+    ) == [("sub_comp_free", True, False), ("sub_paid_late", False, True)]
