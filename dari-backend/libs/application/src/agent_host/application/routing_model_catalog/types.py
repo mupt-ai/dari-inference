@@ -9,6 +9,15 @@ from agent_host.contracts import REASONING_EFFORT_VALUES
 
 
 @dataclass(frozen=True, slots=True)
+class RouterModelCostTier:
+    input_tokens_above: int
+    input: float
+    output: float
+    cached_input: float | None = None
+    cache_write: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class RouterModelCost:
     input: float
     output: float
@@ -18,6 +27,7 @@ class RouterModelCost:
     cache_write: float | None = None
     cached_input_set: bool = True
     cache_write_set: bool = True
+    tiers: tuple[RouterModelCostTier, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

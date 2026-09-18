@@ -101,6 +101,7 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
         "output": 100.0,
         "cached_input": 2.0,
         "cache_write": 25.0,
+        "tiers": [{"input_tokens_above": 272000, "input": 40.0, "output": 150.0, "cached_input": 4.0, "cache_write": 50.0}],
     }
     assert (
         catalog_models["anthropic/claude-fable-5-1"]["default_thinking_level"] == "high"
@@ -170,6 +171,7 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
         "output": 24.0,
         "cached_input": 0.4,
         "cache_write": 5.0,
+        "tiers": [{"input_tokens_above": 272000, "input": 8.0, "output": 36.0, "cached_input": 0.8, "cache_write": 10.0}],
     }
     assert created.status_code == 201
     assert created.json()["fast_models"] == ["openai/gpt-5.6-terra"]
@@ -183,6 +185,7 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
         "output": 24.0,
         "cached_input": 0.4,
         "cache_write": 5.0,
+        "tiers": [{"input_tokens_above": 272000, "input": 8.0, "output": 36.0, "cached_input": 0.8, "cache_write": 10.0}],
     }
     terra = resolved.json()["model_configs"]["openai/gpt-5.6-terra"]
     assert terra["native_model_id"] == "gpt-5.6-terra"
@@ -210,6 +213,7 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
         "output": 24.0,
         "cached_input": 0.4,
         "cache_write": 5.0,
+        "tiers": [{"input_tokens_above": 272000, "input": 8.0, "output": 36.0, "cached_input": 0.8, "cache_write": 10.0}],
     }
 
 

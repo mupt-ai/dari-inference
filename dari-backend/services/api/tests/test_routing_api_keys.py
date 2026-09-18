@@ -152,6 +152,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "fallback_requires_different_provider": True,
         "eval_score_imputation": False,
         "image_capability_filtering": True,
+        "allow_long_context": False,
         "lease_context_enabled": True,
         "selector_image_input_enabled": True,
         # A fresh org holds no credits and every key source is gated.
@@ -166,6 +167,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                 "output": 20.0,
                 "cached_input": 0.4,
                 "cache_write": 5.0,
+                "tiers": [{"input_tokens_above": 272000, "input": 8.0, "output": 30.0, "cached_input": 0.8, "cache_write": 10.0}],
             }
         },
         "model_configs": {
@@ -198,6 +200,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                     "output": 20.0,
                     "cached_input": 0.4,
                     "cache_write": 5.0,
+                    "tiers": [{"input_tokens_above": 272000, "input": 8.0, "output": 30.0, "cached_input": 0.8, "cache_write": 10.0}],
                 },
                 "supports_managed_key": True,
                 "fast_mode": False,
@@ -206,6 +209,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                     "output": 40.0,
                     "cached_input": 0.8,
                     "cache_write": 10.0,
+                    "tiers": [{"input_tokens_above": 272000, "input": 16.0, "output": 60.0, "cached_input": 1.6, "cache_write": 20.0}],
                 },
             }
         },
@@ -825,6 +829,7 @@ def test_router_can_use_managed_provider_keys() -> None:
         "fallback_requires_different_provider": True,
         "eval_score_imputation": True,
         "image_capability_filtering": True,
+        "allow_long_context": False,
         "lease_context_enabled": True,
         "selector_image_input_enabled": True,
         "credit_exhausted": True,
@@ -840,6 +845,7 @@ def test_router_can_use_managed_provider_keys() -> None:
                 "output": 20.0,
                 "cached_input": 0.4,
                 "cache_write": 5.0,
+                "tiers": [{"input_tokens_above": 272000, "input": 8.0, "output": 30.0, "cached_input": 0.8, "cache_write": 10.0}],
             }
         },
         "model_configs": {
@@ -872,6 +878,7 @@ def test_router_can_use_managed_provider_keys() -> None:
                     "output": 20.0,
                     "cached_input": 0.4,
                     "cache_write": 5.0,
+                    "tiers": [{"input_tokens_above": 272000, "input": 8.0, "output": 30.0, "cached_input": 0.8, "cache_write": 10.0}],
                 },
                 "supports_managed_key": True,
                 "fast_mode": False,
@@ -880,6 +887,7 @@ def test_router_can_use_managed_provider_keys() -> None:
                     "output": 40.0,
                     "cached_input": 0.8,
                     "cache_write": 10.0,
+                    "tiers": [{"input_tokens_above": 272000, "input": 16.0, "output": 60.0, "cached_input": 1.6, "cache_write": 20.0}],
                 },
             }
         },

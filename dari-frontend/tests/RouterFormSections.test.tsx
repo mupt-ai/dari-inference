@@ -68,6 +68,9 @@ test("advanced settings collapse runtime options and exclude personal subscripti
   expect(markup).toContain("Primary Retries");
   expect(markup).toContain("Speculative Routing");
   expect(markup).toContain("Image Capability Filtering");
+  expect(markup).toContain("Allow Long Context");
+  expect(markup).toContain("Off by default");
+  expect(markup).toContain("entire request");
   expect(markup).not.toContain("Use Personal Subscriptions");
 });
 

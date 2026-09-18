@@ -168,6 +168,7 @@ def normalize_cost(cost: RouterModelCost, *, label: str) -> RouterModelCost:
         ),
         cached_input_set=cost.cached_input_set,
         cache_write_set=cost.cache_write_set,
+        tiers=cost.tiers,
     )
 
 

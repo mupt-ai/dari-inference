@@ -19,5 +19,12 @@ export function modelPricingForRouter(
     output: price.output,
     cacheRead: price.cached_input ?? price.input,
     cacheWrite: price.cache_write ?? price.input,
+    ...(price.tiers?.length ? { tiers: price.tiers.map((tier) => ({
+      inputTokensAbove: tier.input_tokens_above,
+      input: tier.input,
+      output: tier.output,
+      cacheRead: tier.cached_input ?? tier.input,
+      cacheWrite: tier.cache_write ?? tier.input,
+    })) } : {}),
   };
 }

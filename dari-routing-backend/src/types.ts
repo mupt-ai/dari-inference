@@ -71,6 +71,7 @@ export type ResolvedRouterModelConfig = {
   base_url?: string | null;
   context_window?: number | null;
   standard_context_limit?: number | null;
+  allow_long_context?: boolean;
   max_output_tokens?: number | null;
   supported_thinking_levels?: ReasoningEffort[] | null;
   default_thinking_level?: ReasoningEffort | null;
@@ -95,6 +96,7 @@ export type ResolvedRouter = {
   provider_auth?: Partial<Record<Provider, AwsProviderAuth>>;
   provider_key_sources?: Partial<Record<Provider, ProviderKeySource>>;
   zdr?: boolean;
+  allow_long_context?: boolean;
   speculative_routing?: boolean;
   primary_retries?: number;
   model_fallback_enabled?: boolean;

@@ -50,7 +50,12 @@ export function estimateBenchmarkReplay(args: {
   const outputTokens = nonnegativeInteger(args.outputTokens);
   const priorDepth = priorBenchmarkDepth(args.priorHit);
   const depth = Math.max(priorDepth, promptTokens);
-  const benchmark = benchmarkPrice(args.enabledModels, args.modelPrices);
+  const effectivePrices = Object.fromEntries(Object.entries(args.modelPrices).map(([model, base]) => {
+    const tier = base.tiers?.filter((entry) => promptTokens > entry.input_tokens_above)
+      .sort((left, right) => right.input_tokens_above - left.input_tokens_above)[0];
+    return [model, tier ?? base];
+  }));
+  const benchmark = benchmarkPrice(args.enabledModels, effectivePrices);
   if (benchmark === null) {
     return {
       costUsd: null,

@@ -107,6 +107,26 @@ async def test_prices_cache_within_refresh_interval() -> None:
     assert transport.calls["count"] == 1  # type: ignore[attr-defined]
 
 
+async def test_prices_preserve_context_tiers_without_time_overrides() -> None:
+    feed = OpenRouterPriceFeed(transport=_transport([_models_response([{
+        "id": "openai/test",
+        "pricing": {
+            "prompt": "0.000004", "completion": "0.000020",
+            "input_cache_read": "0.0000004",
+            "overrides": [
+                {"min_prompt_tokens": 272000, "prompt": "0.000008", "completion": "0.000030", "input_cache_read": "0.0000008"},
+                {"utc_days": ["saturday"], "prompt": "0.000001"},
+            ],
+        },
+    }])]))
+    price = (await feed.prices())["openai/test"]
+    assert len(price.tiers) == 1
+    assert price.tiers[0].input_tokens_above == 272000
+    assert price.tiers[0].input == 8
+    assert price.tiers[0].output == 30
+    assert price.tiers[0].cached_input == 0.8
+
+
 async def test_failed_refresh_serves_last_known_prices() -> None:
     transport = _transport(
         [

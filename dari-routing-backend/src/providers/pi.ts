@@ -327,7 +327,7 @@ function contextWindowForModel(
   config?: ResolvedRouterModelConfig
 ): number | null {
   const registeredWindow = typeof registered?.contextWindow === "number" ? registered.contextWindow : null;
-  const configWindow = effectiveContextWindow(config);
+  const configWindow = effectiveContextWindow(config, config?.allow_long_context === true);
   const override = contextWindowOverride(modelId);
   const configured = configWindow ?? registeredWindow;
   if (configWindow !== null || override === undefined) return configured;
@@ -345,6 +345,13 @@ function modelPricingFromConfig(config: ResolvedRouterModelConfig | undefined): 
     output: configuredCost.output,
     cacheRead: configuredCost.cached_input ?? configuredCost.input,
     cacheWrite: configuredCost.cache_write ?? configuredCost.input,
+    ...(configuredCost.tiers?.length ? { tiers: configuredCost.tiers.map((tier) => ({
+      inputTokensAbove: tier.input_tokens_above,
+      input: tier.input,
+      output: tier.output,
+      cacheRead: tier.cached_input ?? tier.input,
+      cacheWrite: tier.cache_write ?? tier.input,
+    })) } : {}),
   };
 }
 

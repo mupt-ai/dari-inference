@@ -122,6 +122,7 @@ async def resolve_model_router(
         ),
         eval_score_imputation=resolved.eval_score_imputation,
         image_capability_filtering=resolved.image_capability_filtering,
+        allow_long_context=resolved.allow_long_context,
         lease_context_enabled=resolved.lease_context_enabled,
         selector_image_input_enabled=resolved.selector_image_input_enabled,
         credit_exhausted=credit_exhausted,
@@ -139,6 +140,7 @@ async def resolve_model_router(
                 "output": cost.output,
                 "cached_input": cost.cached_input,
                 "cache_write": cost.cache_write,
+                "tiers": cost.tiers,
             }
             for model, cost in resolved.model_prices.items()
         },
@@ -161,6 +163,7 @@ async def resolve_model_router(
                     "output": config.cost.output,
                     "cached_input": config.cost.cached_input,
                     "cache_write": config.cost.cache_write,
+                    "tiers": config.cost.tiers,
                 },
                 "supports_managed_key": config.supports_managed_key,
                 "fast_mode": config.fast_mode,
@@ -170,6 +173,7 @@ async def resolve_model_router(
                         "output": config.fast_mode_cost.output,
                         "cached_input": config.fast_mode_cost.cached_input,
                         "cache_write": config.fast_mode_cost.cache_write,
+                        "tiers": config.fast_mode_cost.tiers,
                     }
                     if config.fast_mode_cost is not None
                     else None

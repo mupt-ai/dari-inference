@@ -7,6 +7,16 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, StrictInt, model_validator
 
 
+class _CatalogCostTier(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    input_tokens_above: StrictInt
+    input: float
+    output: float
+    cached_input: float | None = None
+    cache_write: float | None = None
+
+
 class _CatalogCost(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -14,6 +24,7 @@ class _CatalogCost(BaseModel):
     output: float
     cached_input: float | None = None
     cache_write: float | None = None
+    tiers: tuple[_CatalogCostTier, ...] = ()
 
 
 class _CatalogCanonicalModel(BaseModel):
