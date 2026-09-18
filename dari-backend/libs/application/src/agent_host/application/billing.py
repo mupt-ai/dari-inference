@@ -243,20 +243,23 @@ class BillingService:
     ) -> None:
         """A paid checkout can finish after a comp was granted: the checkout
         guard only runs when the session is created, and the page stays open
-        for a day. The org chose to pay, so the free subscription goes."""
+        for a day. The org chose to pay, so the comped subscription ends at
+        its period end. Ending it rather than revoking it matters for a
+        card-backed comp: revoking would strip the coupon and leave two
+        subscriptions billing."""
         comp = await _other_live_complimentary_subscription(
             session,
             organization_id=organization_id,
             exclude_subscription_id=paid_subscription_id,
         )
-        if comp is None:
+        if comp is None or comp.cancel_at_period_end:
             return
-        revoked = await asyncio.to_thread(
-            self._require_stripe().revoke_complimentary_subscription,
+        ended = await asyncio.to_thread(
+            self._require_stripe().cancel_subscription,
             subscription_id=comp.provider_subscription_id,
         )
         await _record_subscription(
-            session, organization_id=organization_id, subscription=revoked
+            session, organization_id=organization_id, subscription=ended
         )
 
     def _require_stripe(self) -> StripeCheckoutClient:

@@ -55,6 +55,8 @@ class FakeStripeClient:
     def __init__(self) -> None:
         self.created: list[dict] = []
         self.event: dict | None = None
+        # Subscriptions Stripe would report as complimentary from their metadata.
+        self.complimentary_ids: set[str] = set()
         self.active_subscription: StripeSubscription | None = StripeSubscription(
             id="sub_test_123",
             status="active",
@@ -84,6 +86,7 @@ class FakeStripeClient:
             status="active",
             cancel_at_period_end=True,
             current_period_end=datetime(2026, 6, 1, tzinfo=UTC),
+            complimentary=kwargs["subscription_id"] in self.complimentary_ids,
         )
 
     def resume_subscription(self, **kwargs):  # noqa: ANN003, ANN201
@@ -2066,8 +2069,9 @@ def test_subscription_checkout_refused_when_only_stripe_knows_the_subscription()
     assert all("price_id" not in call for call in fake.created)
 
 
-def test_paid_checkout_completing_after_a_comp_retires_the_free_subscription() -> None:
+def test_paid_checkout_completing_after_a_comp_ends_the_comped_subscription() -> None:
     fake = FakeStripeClient()
+    fake.complimentary_ids = {"sub_comp_free"}
     with build_test_client() as client:
         _, organization_id = _bootstrap_org(client, tag="comp_then_checkout")
         client.app.state.billing_service = _billing(fake)
@@ -2115,8 +2119,15 @@ def test_paid_checkout_completing_after_a_comp_retires_the_free_subscription() -
         rows = asyncio.run(_load_billing_subscriptions(client.app, organization_id))
 
     assert response.status_code == 200
+    # Cancelled at period end, not revoked: a card-backed comp keeps its
+    # coupon until it ends, so nothing bills twice.
     assert fake.created == [{"subscription_id": "sub_comp_free"}]
     assert sorted(
-        (row.provider_subscription_id, row.complimentary, row.deleted_at is None)
+        (
+            row.provider_subscription_id,
+            row.complimentary,
+            row.cancel_at_period_end,
+            row.deleted_at is None,
+        )
         for row in rows
-    ) == [("sub_comp_free", True, False), ("sub_paid_late", False, True)]
+    ) == [("sub_comp_free", True, True, True), ("sub_paid_late", False, False, True)]
