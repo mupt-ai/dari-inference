@@ -19,7 +19,10 @@ from agent_host.db import (
 )
 from agent_host.domain import generate_prefixed_id
 
-from .constants import MONTHLY_SUBSCRIPTION_CREDIT_USD
+from .constants import (
+    MONTHLY_SUBSCRIPTION_CREDIT_USD,
+    PRO_BILLING_SUBSCRIPTION_STATUSES,
+)
 from .stripe_client import (
     BILLING_KIND_CREDIT_PURCHASE,
     BILLING_KIND_MONTHLY_SUBSCRIPTION,
@@ -34,8 +37,6 @@ MINIMUM_CREDIT_PURCHASE_USD = Decimal("5.00")
 MAXIMUM_CREDIT_PURCHASE_USD = Decimal("500.00")
 _CENTS = Decimal("0.01")
 _CREDIT_SCALE = Decimal("0.0000000001")
-# Rows in these statuses are the organization's live Stripe subscription.
-_LIVE_SUBSCRIPTION_STATUSES = ("active", "trialing", "past_due")
 
 logger = logging.getLogger(__name__)
 
@@ -514,13 +515,15 @@ async def _active_subscription_for_organization(
     *,
     organization_id: str,
 ) -> OrganizationBillingSubscription | None:
-    """The newest live subscription row, whatever its cancellation state."""
+    """The newest row that puts the organization on Pro, whatever its cancellation state."""
     return await session.scalar(
         select(OrganizationBillingSubscription)
         .where(
             OrganizationBillingSubscription.organization_id == organization_id,
             OrganizationBillingSubscription.provider == "stripe",
-            OrganizationBillingSubscription.status.in_(_LIVE_SUBSCRIPTION_STATUSES),
+            OrganizationBillingSubscription.status.in_(
+                PRO_BILLING_SUBSCRIPTION_STATUSES
+            ),
             OrganizationBillingSubscription.deleted_at.is_(None),
         )
         .order_by(OrganizationBillingSubscription.created_at.desc())

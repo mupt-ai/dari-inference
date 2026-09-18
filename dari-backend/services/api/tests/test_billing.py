@@ -1939,3 +1939,27 @@ def test_invoice_webhook_keeps_the_complimentary_marker() -> None:
     assert [(row.provider_subscription_id, row.complimentary) for row in rows] == [
         ("sub_comp_replay", True)
     ]
+
+
+def test_sdk_search_picks_the_newest_subscription_in_a_pro_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, object] = {}
+
+    def search(**kwargs: object) -> dict[str, object]:
+        seen.update(kwargs)
+        return {
+            "data": [
+                {"id": "sub_new_canceled", "status": "canceled", "created": 300},
+                {"id": "sub_old_unpaid", "status": "unpaid", "created": 100},
+                {"id": "sub_mid_past_due", "status": "past_due", "created": 200},
+            ]
+        }
+
+    monkeypatch.setattr("stripe.Subscription.search", search)
+    client = StripeSdkCheckoutClient(secret_key="sk_test_123", webhook_secret="whsec_1")
+    found = client.find_active_subscription_for_organization(organization_id="org_1")
+
+    assert found is not None and found.id == "sub_mid_past_due"
+    assert "status" not in str(seen["query"])
+    assert "metadata['organization_id']:'org_1'" in str(seen["query"])

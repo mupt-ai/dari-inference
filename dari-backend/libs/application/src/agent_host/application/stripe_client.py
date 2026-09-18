@@ -9,6 +9,8 @@ from typing import Any, Protocol
 
 import stripe
 
+from .constants import PRO_BILLING_SUBSCRIPTION_STATUSES
+
 
 BILLING_KIND_CREDIT_PURCHASE = "credit_purchase"
 BILLING_KIND_MONTHLY_SUBSCRIPTION = "monthly_subscription"
@@ -221,23 +223,33 @@ class StripeSdkCheckoutClient:
         *,
         organization_id: str,
     ) -> StripeSubscription | None:
+        # Stripe search cannot mix AND with OR, so match on metadata and pick
+        # the newest subscription in a Pro status here.
         query = (
             "metadata['billing_kind']:'monthly_subscription' "
-            f"AND metadata['organization_id']:'{organization_id}' "
-            "AND status:'active'"
+            f"AND metadata['organization_id']:'{organization_id}'"
         )
         try:
             subscriptions = stripe.Subscription.search(
                 api_key=self._secret_key,
                 query=query,
-                limit=1,
+                limit=10,
             )
         except stripe.StripeError as exc:
             raise RuntimeError("Stripe subscription lookup failed.") from exc
         data = _stripe_value(subscriptions, "data")
-        if not isinstance(data, list) or not data:
+        if not isinstance(data, list):
             return None
-        return _decode_stripe_subscription(data[0])
+        live = [
+            subscription
+            for subscription in data
+            if _stripe_value(subscription, "status")
+            in PRO_BILLING_SUBSCRIPTION_STATUSES
+        ]
+        if not live:
+            return None
+        newest = max(live, key=lambda item: _stripe_value(item, "created") or 0)
+        return _decode_stripe_subscription(newest)
 
     def apply_complimentary_coupon(
         self,
