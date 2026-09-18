@@ -93,27 +93,7 @@ class StripeCheckoutClient(Protocol):
         self,
         *,
         subscription_id: str,
-    ) -> StripeSubscription:
-        """Cancel a comp-created subscription, or resume charging a card-backed one."""
-        try:
-            subscription = stripe.Subscription.modify(
-                subscription_id,
-                api_key=self._secret_key,
-                metadata={"complimentary": ""},
-            )
-            if _stripe_metadata(subscription).get("complimentary_created") == "true":
-                subscription = stripe.Subscription.cancel(
-                    subscription_id, api_key=self._secret_key
-                )
-            else:
-                stripe.Subscription.delete_discount(
-                    subscription_id, api_key=self._secret_key
-                )
-        except stripe.StripeError as exc:
-            raise RuntimeError(
-                "Stripe complimentary subscription revoke failed."
-            ) from exc
-        return _decode_stripe_subscription(subscription)
+    ) -> StripeSubscription: ...
 
     def parse_webhook_event(self, *, payload: bytes, signature: str) -> dict: ...
 
@@ -321,22 +301,19 @@ class StripeSdkCheckoutClient:
     ) -> StripeSubscription:
         """Cancel a comp-created subscription, or resume charging a card-backed one."""
         try:
-            subscription = stripe.Subscription.retrieve(
-                subscription_id, api_key=self._secret_key
+            # An empty value unsets the key; the response says which kind this is.
+            subscription = stripe.Subscription.modify(
+                subscription_id,
+                api_key=self._secret_key,
+                metadata={"complimentary": ""},
             )
-            metadata = _stripe_value(subscription, "metadata") or {}
-            if _stripe_value(metadata, "complimentary_created") == "true":
+            if _stripe_metadata(subscription).get("complimentary_created") == "true":
                 subscription = stripe.Subscription.cancel(
                     subscription_id, api_key=self._secret_key
                 )
             else:
                 stripe.Subscription.delete_discount(
                     subscription_id, api_key=self._secret_key
-                )
-                subscription = stripe.Subscription.modify(
-                    subscription_id,
-                    api_key=self._secret_key,
-                    metadata={"complimentary": ""},
                 )
         except stripe.StripeError as exc:
             raise RuntimeError(

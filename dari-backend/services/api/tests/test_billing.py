@@ -1821,3 +1821,46 @@ def test_subscription_webhook_tracks_complimentary_metadata() -> None:
 
     assert [row.complimentary for row in comped] == [True]
     assert [row.complimentary for row in plain] == [False]
+
+
+def test_sdk_revoke_clears_the_marker_before_cancelling_or_removing_the_coupon(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, dict[str, object]]] = []
+
+    def make(name: str, result: dict[str, object]):  # noqa: ANN202
+        def call(subscription_id: str, **kwargs: object) -> dict[str, object]:
+            calls.append((name, {"subscription_id": subscription_id, **kwargs}))
+            return result
+
+        return call
+
+    client = StripeSdkCheckoutClient(secret_key="sk_test_123", webhook_secret="whsec_1")
+    created_by_comp = {
+        "id": "sub_c",
+        "status": "active",
+        "metadata": {"complimentary_created": "true"},
+    }
+    monkeypatch.setattr("stripe.Subscription.modify", make("modify", created_by_comp))
+    monkeypatch.setattr(
+        "stripe.Subscription.cancel",
+        make("cancel", {**created_by_comp, "status": "canceled"}),
+    )
+    monkeypatch.setattr(
+        "stripe.Subscription.delete_discount", make("delete_discount", {})
+    )
+    cancelled = client.revoke_complimentary_subscription(subscription_id="sub_c")
+
+    card_backed = {"id": "sub_p", "status": "active", "metadata": {}}
+    monkeypatch.setattr("stripe.Subscription.modify", make("modify", card_backed))
+    resumed = client.revoke_complimentary_subscription(subscription_id="sub_p")
+
+    assert [name for name, _ in calls] == [
+        "modify",
+        "cancel",
+        "modify",
+        "delete_discount",
+    ]
+    assert calls[0][1]["metadata"] == {"complimentary": ""}
+    assert cancelled.status == "canceled" and cancelled.complimentary is False
+    assert resumed.status == "active" and resumed.complimentary is False
