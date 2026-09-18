@@ -1042,7 +1042,7 @@ class OrganizationBillingSubscription(Base):
         nullable=False,
         server_default=false(),
     )
-    # Pro granted by a platform admin: the subscription carries a 100% coupon.
+    # Granted by a platform admin rather than paid for.
     complimentary: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,

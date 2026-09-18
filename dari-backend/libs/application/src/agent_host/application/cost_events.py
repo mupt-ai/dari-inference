@@ -55,7 +55,7 @@ class CostSummary:
     credit_exhausted: bool | None = None
     next_credit_expiration_at: datetime | None = None
     billing_plan: BillingPlan | None = None
-    # Pro granted by a platform admin: a Stripe subscription with a 100% coupon.
+    # Granted by a platform admin rather than paid for.
     billing_plan_complimentary: bool | None = None
     billing_subscription_cancel_at_period_end: bool | None = None
     billing_subscription_current_period_end: datetime | None = None

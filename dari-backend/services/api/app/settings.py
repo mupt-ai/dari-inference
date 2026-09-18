@@ -174,7 +174,6 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="STRIPE_MONTHLY_SUBSCRIPTION_PRICE_ID",
     )
-    # 100% off forever: complimentary Pro is this coupon on a real subscription.
     stripe_complimentary_coupon_id: str | None = Field(
         default=None,
         validation_alias="STRIPE_COMPLIMENTARY_COUPON_ID",

@@ -48,7 +48,7 @@ class AdminOrganizationSummaryResponseBody(BaseModel):
     credit_used_usd: Decimal
     credit_remaining_usd: Decimal
     billing_plan: Literal["free", "pro"]
-    # Pro granted by a platform admin: the Stripe subscription carries a 100% coupon.
+    # Granted by a platform admin rather than paid for.
     complimentary_pro: bool
 
 

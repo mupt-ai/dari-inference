@@ -245,7 +245,7 @@ variable "stripe_monthly_subscription_price_id" {
 }
 
 variable "stripe_complimentary_coupon_id" {
-  description = "Stripe prod 100%-off forever Coupon ID for complimentary Pro subscriptions."
+  description = "Stripe prod Coupon ID for complimentary Pro subscriptions."
   type        = string
   default     = "dari_complimentary_pro"
 }
