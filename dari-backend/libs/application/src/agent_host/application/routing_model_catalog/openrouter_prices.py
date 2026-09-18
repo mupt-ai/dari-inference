@@ -17,6 +17,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from types import MappingProxyType
+from .types import RouterModelCostTier
 
 import httpx
 
@@ -36,6 +37,7 @@ class OpenRouterModelPrice:
     output: float
     cached_input: float | None
     cache_write: float | None
+    tiers: tuple[RouterModelCostTier, ...] = ()
 
 
 class OpenRouterPriceFeed:
@@ -122,7 +124,42 @@ def _model_price(pricing: object) -> OpenRouterModelPrice | None:
         output=output_rate,
         cached_input=_per_mtok(pricing.get("input_cache_read")),
         cache_write=_per_mtok(pricing.get("input_cache_write")),
+        tiers=_context_tiers(pricing),
     )
+
+
+def _context_tiers(pricing: dict) -> tuple[RouterModelCostTier, ...]:
+    tiers = []
+    overrides = pricing.get("overrides", [])
+    if not isinstance(overrides, list):
+        return ()
+    for override in overrides:
+        if not isinstance(override, dict):
+            continue
+        threshold = override.get("min_prompt_tokens")
+        if (
+            not isinstance(threshold, int)
+            or isinstance(threshold, bool)
+            or threshold <= 0
+        ):
+            continue
+        if any(key in override for key in ("utc_days", "utc_start", "utc_end")):
+            continue
+        merged = {**pricing, **override}
+        input_rate = _per_mtok(merged.get("prompt"))
+        output_rate = _per_mtok(merged.get("completion"))
+        if input_rate is None or output_rate is None:
+            continue
+        tiers.append(
+            RouterModelCostTier(
+                input_tokens_above=threshold,
+                input=input_rate,
+                output=output_rate,
+                cached_input=_per_mtok(merged.get("input_cache_read")),
+                cache_write=_per_mtok(merged.get("input_cache_write")),
+            )
+        )
+    return tuple(tiers)
 
 
 def _per_mtok(value: object) -> float | None:
@@ -133,6 +170,6 @@ def _per_mtok(value: object) -> float | None:
         rate = Decimal(str(value)) * _MTOK
     except InvalidOperation:
         return None
-    if rate < 0:
+    if not rate.is_finite() or rate < 0:
         return None
     return float(rate)

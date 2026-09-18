@@ -108,8 +108,34 @@ def benchmark_replay_cost_expression(
         )
     else:
         fresh_input_rate = Decimal(str(cost.input))
-    return (
+    base_expression = (
         warm_tokens_expr * cached_rate(cost)
         + (prompt_tokens_expr - warm_tokens_expr) * fresh_input_rate
         + output_tokens_expr * Decimal(str(cost.output))
     ) / _MTOK
+    if not cost.tiers:
+        return base_expression
+    return case(
+        *[
+            (
+                prompt_tokens_expr > tier.input_tokens_above,
+                benchmark_replay_cost_expression(
+                    RouterModelCost(
+                        input=tier.input,
+                        output=tier.output,
+                        cached_input=tier.cached_input,
+                        cache_write=tier.cache_write,
+                    ),
+                    model_id,
+                    provider,
+                    warm_tokens_expr,
+                    prompt_tokens_expr,
+                    output_tokens_expr,
+                ),
+            )
+            for tier in sorted(
+                cost.tiers, key=lambda tier: tier.input_tokens_above, reverse=True
+            )
+        ],
+        else_=base_expression,
+    )

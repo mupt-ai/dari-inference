@@ -21,13 +21,31 @@
         "input": 10,
         "output": 50,
         "cached_input": 1,
-        "cache_write": 12.5
+        "cache_write": 12.5,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 20,
+            "output": 75,
+            "cached_input": 2,
+            "cache_write": 25
+          }
+        ]
       },
       "fast_mode_cost": {
         "input": 20,
         "output": 100,
         "cached_input": 2,
-        "cache_write": 25
+        "cache_write": 25,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 40,
+            "output": 150,
+            "cached_input": 4,
+            "cache_write": 50
+          }
+        ]
       }
     },
     {
@@ -53,7 +71,16 @@
         "input": 10,
         "output": 50,
         "cached_input": 1,
-        "cache_write": 12.5
+        "cache_write": 12.5,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 20,
+            "output": 75,
+            "cached_input": 2,
+            "cache_write": 25
+          }
+        ]
       }
     },
     {
@@ -78,7 +105,16 @@
         "input": 10,
         "output": 50,
         "cached_input": 1,
-        "cache_write": 12.5
+        "cache_write": 12.5,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 20,
+            "output": 75,
+            "cached_input": 2,
+            "cache_write": 25
+          }
+        ]
       }
     },
     {
@@ -102,13 +138,31 @@
         "input": 4,
         "output": 20,
         "cached_input": 0.4,
-        "cache_write": 5
+        "cache_write": 5,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 8,
+            "output": 30,
+            "cached_input": 0.8,
+            "cache_write": 10
+          }
+        ]
       },
       "fast_mode_cost": {
         "input": 8,
         "output": 40,
         "cached_input": 0.8,
-        "cache_write": 10
+        "cache_write": 10,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 16,
+            "output": 60,
+            "cached_input": 1.6,
+            "cache_write": 20
+          }
+        ]
       }
     },
     {
@@ -135,7 +189,16 @@
         "input": 5,
         "output": 30,
         "cached_input": 0.5,
-        "cache_write": 6.25
+        "cache_write": 6.25,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 10,
+            "output": 45,
+            "cached_input": 1,
+            "cache_write": 12.5
+          }
+        ]
       }
     },
     {
@@ -162,7 +225,16 @@
         "input": 4,
         "output": 20,
         "cached_input": 0.4,
-        "cache_write": 5
+        "cache_write": 5,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 8,
+            "output": 30,
+            "cached_input": 0.8,
+            "cache_write": 10
+          }
+        ]
       }
     },
     {
@@ -187,7 +259,16 @@
         "input": 4,
         "output": 20,
         "cached_input": 0.4,
-        "cache_write": 5
+        "cache_write": 5,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 8,
+            "output": 30,
+            "cached_input": 0.8,
+            "cache_write": 10
+          }
+        ]
       }
     },
     {
@@ -211,13 +292,31 @@
         "input": 2,
         "output": 12,
         "cached_input": 0.2,
-        "cache_write": 2.5
+        "cache_write": 2.5,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 4,
+            "output": 18,
+            "cached_input": 0.4,
+            "cache_write": 5
+          }
+        ]
       },
       "fast_mode_cost": {
         "input": 4,
         "output": 24,
         "cached_input": 0.4,
-        "cache_write": 5
+        "cache_write": 5,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 8,
+            "output": 36,
+            "cached_input": 0.8,
+            "cache_write": 10
+          }
+        ]
       }
     },
     {
@@ -244,7 +343,16 @@
         "input": 1,
         "output": 6,
         "cached_input": 0.1,
-        "cache_write": 1.25
+        "cache_write": 1.25,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 2,
+            "output": 9,
+            "cached_input": 0.2,
+            "cache_write": 2.5
+          }
+        ]
       }
     },
     {
@@ -271,7 +379,16 @@
         "input": 2,
         "output": 12,
         "cached_input": 0.2,
-        "cache_write": 2.5
+        "cache_write": 2.5,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 4,
+            "output": 18,
+            "cached_input": 0.4,
+            "cache_write": 5
+          }
+        ]
       }
     },
     {
@@ -296,7 +413,16 @@
         "input": 2,
         "output": 12,
         "cached_input": 0.2,
-        "cache_write": 2.5
+        "cache_write": 2.5,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 4,
+            "output": 18,
+            "cached_input": 0.4,
+            "cache_write": 5
+          }
+        ]
       }
     },
     {
@@ -320,13 +446,31 @@
         "input": 0.2,
         "output": 1.2,
         "cached_input": 0.02,
-        "cache_write": 0.25
+        "cache_write": 0.25,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 0.4,
+            "output": 1.7999999999999998,
+            "cached_input": 0.04,
+            "cache_write": 0.5
+          }
+        ]
       },
       "fast_mode_cost": {
         "input": 0.4,
         "output": 2.4,
         "cached_input": 0.04,
-        "cache_write": 0.5
+        "cache_write": 0.5,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 0.8,
+            "output": 3.5999999999999996,
+            "cached_input": 0.08,
+            "cache_write": 1
+          }
+        ]
       }
     },
     {
@@ -353,7 +497,16 @@
         "input": 0.1,
         "output": 0.6,
         "cached_input": 0.01,
-        "cache_write": 0.125
+        "cache_write": 0.125,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 0.2,
+            "output": 0.8999999999999999,
+            "cached_input": 0.02,
+            "cache_write": 0.25
+          }
+        ]
       }
     },
     {
@@ -380,7 +533,16 @@
         "input": 0.2,
         "output": 1.2,
         "cached_input": 0.02,
-        "cache_write": 0.25
+        "cache_write": 0.25,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 0.4,
+            "output": 1.7999999999999998,
+            "cached_input": 0.04,
+            "cache_write": 0.5
+          }
+        ]
       }
     },
     {
@@ -405,7 +567,16 @@
         "input": 0.2,
         "output": 1.2,
         "cached_input": 0.02,
-        "cache_write": 0.25
+        "cache_write": 0.25,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 0.4,
+            "output": 1.7999999999999998,
+            "cached_input": 0.04,
+            "cache_write": 0.5
+          }
+        ]
       }
     },
     {
@@ -1300,7 +1471,16 @@
         "input": 2,
         "output": 6,
         "cached_input": 0.5,
-        "cache_write": 0
+        "cache_write": 0,
+        "tiers": [
+          {
+            "input_tokens_above": 200000,
+            "input": 4,
+            "output": 12,
+            "cached_input": 1,
+            "cache_write": 0
+          }
+        ]
       }
     },
     {
@@ -1325,7 +1505,16 @@
         "input": 2,
         "output": 6,
         "cached_input": 0.5,
-        "cache_write": 0
+        "cache_write": 0,
+        "tiers": [
+          {
+            "input_tokens_above": 200000,
+            "input": 4,
+            "output": 12,
+            "cached_input": 1,
+            "cache_write": 0
+          }
+        ]
       }
     },
     {

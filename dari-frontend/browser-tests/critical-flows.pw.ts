@@ -112,6 +112,11 @@ test("creates and edits a router", async ({ page, request }) => {
   await expect(page.getByText("Step 4 of 4: Finish")).toBeVisible();
   await expect(page.getByText("Advanced Settings")).toBeVisible();
   await expect(page.getByText("Primary Retries")).toBeHidden();
+  await page.getByText("Advanced Settings", { exact: true }).click();
+  const longContext = page.getByRole("group", { name: "Allow Long Context About Long Context", exact: true });
+  await expect(longContext.getByRole("button", { name: "Disabled", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await longContext.getByRole("button", { name: "Enabled", exact: true }).click();
+  await page.screenshot({ path: "browser-test-results/long-context-opt-in.png" });
 
   await page.getByLabel("Router Name").fill("Browser Smoke Router");
   await page.getByRole("button", { name: "Create" }).click();
@@ -121,6 +126,10 @@ test("creates and edits a router", async ({ page, request }) => {
   ).toBeVisible();
 
   await page.getByPlaceholder("Router Name").fill("Browser Smoke Router Edited");
+  await page.getByRole("button", { name: "Routing", exact: true }).click();
+  await page.getByText("Advanced Settings", { exact: true }).click();
+  await expect(longContext.getByRole("button", { name: "Enabled", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await longContext.getByRole("button", { name: "Disabled", exact: true }).click();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(
     page.getByRole("heading", { name: "Browser Smoke Router Edited" }),

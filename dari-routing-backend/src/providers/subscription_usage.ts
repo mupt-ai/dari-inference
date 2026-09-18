@@ -1,4 +1,4 @@
-import { isRecord, providerMinCacheTokens, type ModelPricing } from "@mupt-ai/dari-router/policy-engine";
+import { isRecord, pricingForPrompt, providerMinCacheTokens, type ModelPricing } from "@mupt-ai/dari-router/policy-engine";
 
 // The ChatGPT subscription backend reports cached prompt tokens but never
 // cache_write_tokens, so every fresh token lands in the input bucket and is
@@ -46,7 +46,8 @@ export function subscriptionCacheWriteUsage(
   context: SubscriptionUsageContext
 ): unknown {
   if (context.api !== SUBSCRIPTION_RESPONSES_API || !isRecord(usage)) return usage;
-  const pricing = context.pricing;
+  const pricing = context.pricing === null ? null : pricingForPrompt(context.pricing,
+    (finiteNumber(usage.input) ?? 0) + (finiteNumber(usage.cacheRead) ?? 0) + (finiteNumber(usage.cacheWrite) ?? 0));
   // Without a write premium the buckets price identically, so moving tokens
   // between them would change the report without changing the cost.
   if (!pricing || !(pricing.cacheWrite > pricing.input)) return usage;
@@ -88,7 +89,9 @@ export function modelPricingFromPiModel(model: Record<string, unknown>): ModelPr
   const cacheRead = finiteNumber(cost.cacheRead);
   const cacheWrite = finiteNumber(cost.cacheWrite);
   if (input === null || output === null || cacheRead === null || cacheWrite === null) return null;
-  return { input, output, cacheRead, cacheWrite };
+  const tiers = Array.isArray(cost.tiers) ? cost.tiers.filter((tier): tier is NonNullable<ModelPricing["tiers"]>[number] =>
+    isRecord(tier) && [tier.inputTokensAbove, tier.input, tier.output, tier.cacheRead, tier.cacheWrite].every((rate) => finiteNumber(rate) !== null)) : [];
+  return { input, output, cacheRead, cacheWrite, ...(tiers.length ? { tiers } : {}) };
 }
 
 function finiteNumber(value: unknown): number | null {

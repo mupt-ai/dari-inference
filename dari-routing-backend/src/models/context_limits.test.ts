@@ -15,4 +15,5 @@ test("standard-price caps apply only to tiered models", () => {
   expect(effectiveContextWindow({ ...config, standard_context_limit: 272_000 })).toBe(272_000);
   expect(effectiveContextWindow({ ...config, context_window: 128_000, standard_context_limit: 272_000 })).toBe(128_000);
   expect(effectiveContextWindow(undefined)).toBeNull();
+  expect(effectiveContextWindow({ ...config, standard_context_limit: 272_000 }, true)).toBe(1_050_000);
 });

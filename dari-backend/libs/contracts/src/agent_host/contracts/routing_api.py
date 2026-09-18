@@ -288,6 +288,7 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     personal_oauth_fallback_enabled: bool = True
     eval_score_imputation: bool = True
     image_capability_filtering: bool = True
+    allow_long_context: bool = False
     lease_context_enabled: bool = True
     # Sends request images to the routing policy instead of placeholders.
     # Off by default: it needs a deployed policy that accepts images and adds
@@ -330,8 +331,19 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     personal_oauth_fallback_enabled: bool | None = None
     eval_score_imputation: bool | None = None
     image_capability_filtering: bool | None = None
+    allow_long_context: bool | None = None
     lease_context_enabled: bool | None = None
     selector_image_input_enabled: bool | None = None
+
+
+class RouterModelCostTierBody(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    input_tokens_above: int = Field(ge=0)
+    input: float = Field(ge=0)
+    output: float = Field(ge=0)
+    cached_input: float | None = Field(default=None, ge=0)
+    cache_write: float | None = Field(default=None, ge=0)
 
 
 class RouterModelCostResponseBody(BaseModel):
@@ -345,6 +357,9 @@ class RouterModelCostResponseBody(BaseModel):
     output: float
     cached_input: float | None = None
     cache_write: float | None = None
+    tiers: list[RouterModelCostTierBody] = Field(
+        default_factory=list, exclude_if=lambda value: not value
+    )
 
 
 class RouterModelResponseBody(BaseModel):
@@ -474,6 +489,7 @@ class RouterResponseBody(BaseModel):
     personal_oauth_fallback_enabled: bool
     eval_score_imputation: bool
     image_capability_filtering: bool
+    allow_long_context: bool = False
     lease_context_enabled: bool
     selector_image_input_enabled: bool
     evals: list[RouterEvalSummaryResponseBody]
@@ -739,6 +755,7 @@ class ResolveRouterResponseBody(BaseModel):
     evals: list[ResolveRouterEvalBody]
     eval_score_imputation: bool = True
     image_capability_filtering: bool = True
+    allow_long_context: bool = False
     # The routing library treats an ABSENT key as enabled (training-side frozen
     # resolves predate it); managed resolves always send the explicit value.
     lease_context_enabled: bool = True

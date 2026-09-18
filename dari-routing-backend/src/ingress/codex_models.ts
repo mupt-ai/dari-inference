@@ -4,9 +4,9 @@ import { modelSupportsHostedWebSearch } from "../providers/model_capabilities";
 
 const DEFAULT_CODEX_CONTEXT_WINDOW = 128_000;
 
-function codexRouterContextWindow(router: Pick<ResolvedRouter, "enabled_models" | "model_configs">): number {
+function codexRouterContextWindow(router: Pick<ResolvedRouter, "enabled_models" | "model_configs" | "allow_long_context">): number {
   const windows = router.enabled_models.map((model) => {
-    const configured = effectiveContextWindow(router.model_configs?.[model]);
+    const configured = effectiveContextWindow(router.model_configs?.[model], router.allow_long_context === true);
     return typeof configured === "number" && Number.isFinite(configured) && configured > 0
       ? Math.floor(configured)
       : DEFAULT_CODEX_CONTEXT_WINDOW;
@@ -24,7 +24,7 @@ function codexRouterSupportsHostedWebSearch(
 }
 
 export function codexModelsResponse(
-  router: Pick<ResolvedRouter, "enabled_models" | "model_configs">,
+  router: Pick<ResolvedRouter, "enabled_models" | "model_configs" | "allow_long_context">,
   supportsImageInput: boolean
 ): Record<string, unknown> {
   const contextWindow = codexRouterContextWindow(router);

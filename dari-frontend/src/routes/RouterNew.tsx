@@ -75,6 +75,7 @@ export default function RouterNew() {
   const [fallbackRequiresDifferentProvider, setFallbackRequiresDifferentProvider] =
     useState(true);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
+  const [allowLongContext, setAllowLongContext] = useState(false);
   const [personalOAuthEnabled, setPersonalOAuthEnabled] = useState(true);
   const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
     useState(true);
@@ -131,6 +132,7 @@ export default function RouterNew() {
     setPersonalOAuthFallbackEnabled(true);
     setEvalScoreImputation(true);
     setImageCapabilityFiltering(true);
+    setAllowLongContext(false);
     setEvalIds([]);
     setWorkloadPreset("coding");
     setModelSuggestion("default");
@@ -256,6 +258,7 @@ export default function RouterNew() {
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
         eval_score_imputation: evalScoreImputation,
         image_capability_filtering: imageCapabilityFiltering,
+        allow_long_context: allowLongContext,
       });
       navigate(`/routers/${router.id}`);
     } catch (e) {
@@ -399,6 +402,8 @@ export default function RouterNew() {
             speculativeRouting={speculativeRouting}
             onSpeculativeRoutingChange={setSpeculativeRouting}
             imageCapabilityFiltering={imageCapabilityFiltering}
+            allowLongContext={allowLongContext}
+            onAllowLongContextChange={setAllowLongContext}
             onImageCapabilityFilteringChange={setImageCapabilityFiltering}
             models={models}
             modelGroups={modelGroups}

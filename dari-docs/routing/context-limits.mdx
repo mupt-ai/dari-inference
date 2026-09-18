@@ -3,7 +3,7 @@ title: "Context Limits"
 description: "Routing within a provider's standard-price context range."
 ---
 
-Dari excludes model/provider candidates when the estimated full input exceeds
+Dari defaults to excluding model/provider candidates when the estimated full input exceeds
 their standard-price context limit. This is a pricing boundary, not a universal
 context cap: models with no long-context surcharge retain their full window.
 
@@ -18,3 +18,23 @@ Codex receives a context window capped at that boundary.
 Input accounting uses estimates, including prior provider-reported usage when
 available. Estimates are not exact provider token counts and cannot guarantee a
 request close to the boundary will avoid a surcharge.
+
+## Allow Long Context
+
+Enable **Allow Long Context** in a router's **Advanced Settings** to opt in to
+the provider's full context window. This setting defaults to false for existing
+and new routers. Long-context rates can apply to the entire request, including
+cached input and output, not only the tokens above the threshold.
+
+Set `allow_long_context: true` in the create/update router API or a router YAML
+manifest. From the CLI:
+
+```sh
+dari router update <router-id> --allow-long-context
+dari router update <router-id> --allow-long-context=false
+```
+
+Omitting the field on update preserves the current setting. The model catalog
+exposes pricing `tiers` with `input_tokens_above` and the applicable per-million
+rates. Routing estimates reevaluate tiers as projected conversations grow;
+provider usage accounting selects the tier using the full reported input count.

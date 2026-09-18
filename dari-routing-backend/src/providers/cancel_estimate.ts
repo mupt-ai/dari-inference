@@ -3,6 +3,7 @@ import type {
   ModelPricing,
   ReasoningEffort,
 } from "@mupt-ai/dari-router/policy-engine";
+import { pricingForPrompt } from "@mupt-ai/dari-router/policy-engine";
 import type {
   InteractionOutput,
   InteractionUsage,
@@ -91,7 +92,7 @@ export function estimatedCancelUsage(args: {
     (args.delivered.textChars + args.delivered.reasoningChars) /
       ESTIMATED_CHARS_PER_TOKEN,
   );
-  const price = args.pricing ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+  const price = pricingForPrompt(args.pricing ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, input + cacheRead);
   const cost = {
     input: (input * price.input) / MTOK,
     output: (output * price.output) / MTOK,

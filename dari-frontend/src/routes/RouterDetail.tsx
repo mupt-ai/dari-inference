@@ -82,6 +82,7 @@ export default function RouterDetail() {
   const [fallbackRequiresDifferentProvider, setFallbackRequiresDifferentProvider] =
     useState(true);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
+  const [allowLongContext, setAllowLongContext] = useState(false);
   const [personalOAuthEnabled, setPersonalOAuthEnabled] = useState(true);
   const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
     useState(true);
@@ -139,6 +140,7 @@ export default function RouterDetail() {
         );
         setEvalScoreImputation(item.eval_score_imputation);
         setImageCapabilityFiltering(item.image_capability_filtering);
+        setAllowLongContext(item.allow_long_context ?? false);
         setEvalIds(item.evals.map((evalCard) => evalCard.id));
         setStrategy(item.routing_strategy);
         setCustom(customFormStateFromConfig(item.custom_config));
@@ -245,6 +247,7 @@ export default function RouterDetail() {
         router.personal_oauth_fallback_enabled ||
       evalScoreImputation !== router.eval_score_imputation ||
       imageCapabilityFiltering !== router.image_capability_filtering ||
+      allowLongContext !== (router.allow_long_context ?? false) ||
       !sameOrderedIds(evalIds, router.evals.map((evalCard) => evalCard.id)) ||
       strategy !== router.routing_strategy ||
       (strategy === "custom" &&
@@ -329,6 +332,7 @@ export default function RouterDetail() {
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
         eval_score_imputation: evalScoreImputation,
         image_capability_filtering: imageCapabilityFiltering,
+        allow_long_context: allowLongContext,
       });
       setRouter(updated);
       setName(updated.name);
@@ -337,6 +341,7 @@ export default function RouterDetail() {
       setModelProviders(updated.model_providers);
       setEvalScoreImputation(updated.eval_score_imputation);
       setImageCapabilityFiltering(updated.image_capability_filtering);
+      setAllowLongContext(updated.allow_long_context ?? false);
       setPrimaryRetries(updated.primary_retries);
       setModelFallbackEnabled(updated.model_fallback_enabled);
       setFallbackRequiresDifferentProvider(
@@ -643,6 +648,8 @@ export default function RouterDetail() {
             speculativeRouting={speculativeRouting}
             onSpeculativeRoutingChange={setSpeculativeRouting}
             imageCapabilityFiltering={imageCapabilityFiltering}
+            allowLongContext={allowLongContext}
+            onAllowLongContextChange={setAllowLongContext}
             onImageCapabilityFilteringChange={setImageCapabilityFiltering}
             models={models}
             modelGroups={modelGroups}

@@ -13,7 +13,7 @@ from collections.abc import Mapping
 from typing import Protocol
 
 from .openrouter_prices import OpenRouterModelPrice, OpenRouterPriceFeed
-from .types import RouterModelCatalogEntry, RouterModelCost, RouterModelExecutionConfig
+from .types import RouterModelCatalogEntry, RouterModelCost, RouterModelCostTier, RouterModelExecutionConfig
 
 OPENROUTER_PROVIDER = "openrouter"
 
@@ -95,4 +95,20 @@ def _live_cost(
             price.cached_input if price.cached_input else snapshot.cached_input
         ),
         cache_write=(price.cache_write if price.cache_write else snapshot.cache_write),
+        tiers=_overlay_tiers(snapshot.tiers, price.tiers),
     )
+
+
+def _overlay_tiers(
+    snapshots: tuple[RouterModelCostTier, ...],
+    live: tuple[RouterModelCostTier, ...],
+) -> tuple[RouterModelCostTier, ...]:
+    tiers = {tier.input_tokens_above: tier for tier in snapshots}
+    for tier in live:
+        snapshot = tiers.get(tier.input_tokens_above)
+        tiers[tier.input_tokens_above] = dataclasses.replace(
+            tier,
+            cached_input=tier.cached_input or (snapshot.cached_input if snapshot else None),
+            cache_write=tier.cache_write or (snapshot.cache_write if snapshot else None),
+        )
+    return tuple(tiers[threshold] for threshold in sorted(tiers))

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from agent_host.application.routing_model_catalog.types import RouterModelCostTier
 
 import dataclasses
 from datetime import UTC, datetime, timedelta
@@ -389,6 +390,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 fallback_requires_different_provider=False,
                 eval_score_imputation=True,
                 image_capability_filtering=False,
+                allow_long_context=True,
                 lease_context_enabled=False,
                 selector_image_input_enabled=False,
             )
@@ -499,6 +501,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert router.model_fallback_enabled is True
     assert router.fallback_requires_different_provider is True
     assert router.image_capability_filtering is True
+    assert router.allow_long_context is False
     assert router.lease_context_enabled is True
     assert router.selector_image_input_enabled is True
     assert router.model_thinking_levels == {
@@ -526,6 +529,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert updated.fallback_requires_different_provider is False
     assert updated.eval_score_imputation is True
     assert updated.image_capability_filtering is False
+    assert updated.allow_long_context is True
     assert updated.lease_context_enabled is False
     assert updated.selector_image_input_enabled is False
     assert [item.id for item in preserved_imports.evals] == ["evl_router_benchmark"]
@@ -550,6 +554,8 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert resolved.fallback_requires_different_provider is False
     assert resolved.eval_score_imputation is True
     assert resolved.image_capability_filtering is False
+    assert resolved.allow_long_context is True
+    assert preserved_imports.allow_long_context is True
     assert resolved.lease_context_enabled is False
     assert resolved.selector_image_input_enabled is False
     assert len(resolved.prefix_hits) == 1
@@ -1677,6 +1683,7 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
             assert unassigned.fast_models == ("openai/gpt-5.6-terra",)
             assert unassigned.model_configs["openai/gpt-5.6-terra"].fast_mode is True
             assert unassigned.model_prices["openai/gpt-5.6-terra"] == RouterModelCost(
+                tiers=(RouterModelCostTier(272000, 8, 36, 0.8, 10),),
                 input=4,
                 output=24,
                 cached_input=0.4,
@@ -1700,6 +1707,7 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 assert runtime_config.supports_fast_mode is False
                 assert runtime_config.fast_mode is False
                 assert resolved.model_prices["openai/gpt-5.6-terra"] == RouterModelCost(
+                    tiers=(RouterModelCostTier(272000, 4, 18, 0.4, 5),),
                     input=2,
                     output=12,
                     cached_input=0.2,
@@ -3291,6 +3299,7 @@ def test_default_router_model_catalog_has_current_openai_models() -> None:
     assert "openai/gpt-5.4-mini" not in model_ids
     assert "openai/gpt-5.4-nano" not in model_ids
     assert entries["openai/gpt-5.6-sol"].cost == RouterModelCost(
+        tiers=(RouterModelCostTier(272000, 8, 30, 0.8, 10),),
         input=4,
         output=20,
         cached_input=0.4,
@@ -3298,6 +3307,7 @@ def test_default_router_model_catalog_has_current_openai_models() -> None:
     )
     assert entries["openai/gpt-5.6-sol"].supports_fast_mode is True
     assert entries["openai/gpt-5.6-sol"].fast_mode_cost == RouterModelCost(
+        tiers=(RouterModelCostTier(272000, 16, 60, 1.6, 20),),
         input=8,
         output=40,
         cached_input=0.8,
@@ -3305,6 +3315,7 @@ def test_default_router_model_catalog_has_current_openai_models() -> None:
     )
     assert entries["openai/gpt-5.6-terra"].supports_fast_mode is True
     assert entries["openai/gpt-5.6-terra"].fast_mode_cost == RouterModelCost(
+        tiers=(RouterModelCostTier(272000, 8, 36, 0.8, 10),),
         input=4,
         output=24,
         cached_input=0.4,
@@ -3389,6 +3400,7 @@ async def test_router_model_execution_configs_skip_unknown_models() -> None:
         await engine.dispose()
     assert set(configs) == {"openai/gpt-5.6-sol"}
     assert configs["openai/gpt-5.6-sol"].cost == RouterModelCost(
+        tiers=(RouterModelCostTier(272000, 8, 30, 0.8, 10),),
         input=4,
         output=20,
         cached_input=0.4,

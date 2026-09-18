@@ -171,6 +171,7 @@ class ModelRouterSummary:
     personal_oauth_fallback_enabled: bool = True
     eval_score_imputation: bool = True
     image_capability_filtering: bool = True
+    allow_long_context: bool = False
     lease_context_enabled: bool = True
     selector_image_input_enabled: bool = True
 
@@ -251,6 +252,7 @@ class ResolvedModelRouter:
     fallback_requires_different_provider: bool = True
     eval_score_imputation: bool = True
     image_capability_filtering: bool = True
+    allow_long_context: bool = False
     lease_context_enabled: bool = True
     selector_image_input_enabled: bool = True
 
@@ -654,6 +656,7 @@ class ModelRouterService:
         personal_oauth_fallback_enabled: bool | None = None,
         eval_score_imputation: bool | None = True,
         image_capability_filtering: bool | None = None,
+        allow_long_context: bool | None = None,
         lease_context_enabled: bool | None = None,
         selector_image_input_enabled: bool | None = None,
     ) -> ModelRouterSummary:
@@ -771,6 +774,7 @@ class ModelRouterService:
                 if image_capability_filtering is None
                 else image_capability_filtering
             ),
+            allow_long_context=allow_long_context is True,
             lease_context_enabled=(
                 True if lease_context_enabled is None else lease_context_enabled
             ),
@@ -842,6 +846,7 @@ class ModelRouterService:
                 ),
                 "eval_score_imputation": record.eval_score_imputation,
                 "image_capability_filtering": record.image_capability_filtering,
+                "allow_long_context": record.allow_long_context,
                 "lease_context_enabled": record.lease_context_enabled,
                 "selector_image_input_enabled": record.selector_image_input_enabled,
             },
@@ -876,6 +881,7 @@ class ModelRouterService:
         personal_oauth_fallback_enabled: bool | None = None,
         eval_score_imputation: bool | None = None,
         image_capability_filtering: bool | None = None,
+        allow_long_context: bool | None = None,
         lease_context_enabled: bool | None = None,
         selector_image_input_enabled: bool | None = None,
     ) -> ModelRouterSummary:
@@ -1027,6 +1033,8 @@ class ModelRouterService:
             record.eval_score_imputation = eval_score_imputation
         if image_capability_filtering is not None:
             record.image_capability_filtering = image_capability_filtering
+        if allow_long_context is not None:
+            record.allow_long_context = allow_long_context
         if lease_context_enabled is not None:
             record.lease_context_enabled = lease_context_enabled
         if selector_image_input_enabled is not None:
@@ -1308,6 +1316,7 @@ class ModelRouterService:
             ),
             eval_score_imputation=router.eval_score_imputation,
             image_capability_filtering=router.image_capability_filtering,
+            allow_long_context=router.allow_long_context,
             lease_context_enabled=router.lease_context_enabled,
             selector_image_input_enabled=router.selector_image_input_enabled,
         )
@@ -1549,6 +1558,7 @@ class ModelRouterService:
             personal_oauth_fallback_enabled=record.personal_oauth_fallback_enabled,
             eval_score_imputation=record.eval_score_imputation,
             image_capability_filtering=record.image_capability_filtering,
+            allow_long_context=record.allow_long_context,
             lease_context_enabled=record.lease_context_enabled,
             selector_image_input_enabled=record.selector_image_input_enabled,
         )

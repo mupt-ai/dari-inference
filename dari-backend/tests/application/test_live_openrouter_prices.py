@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from dataclasses import replace
 
 from agent_host.application.routing_model_catalog import live_prices
 from agent_host.application.routing_model_catalog.live_prices import (
@@ -12,6 +13,7 @@ from agent_host.application.routing_model_catalog.live_prices import (
 from agent_host.application.routing_model_catalog.types import (
     RouterModelCatalogEntry,
     RouterModelCost,
+    RouterModelCostTier,
     RouterModelExecutionConfig,
 )
 from agent_host.application.routing_model_catalog.openrouter_prices import (
@@ -136,3 +138,26 @@ async def test_zero_marketplace_cache_rates_keep_snapshot_pricing(
     assert updated.cost.input == pytest.approx(0.7)
     assert updated.cost.cached_input == entries[0].cost.cached_input
     assert updated.cost.cache_write == entries[0].cost.cache_write
+
+
+@pytest.mark.parametrize("cache_rate", [None, 0.0])
+async def test_context_overlay_preserves_snapshot_cache_rates_and_limit(monkeypatch, cache_rate):
+    snapshot = RouterModelCostTier(272000, 8, 30, 0.8, 10)
+    later = RouterModelCostTier(500000, 12, 40, 1.2, 15)
+    cost = RouterModelCost(4, 20, 0.4, 5, tiers=(snapshot, later))
+    entry = replace(_entry("openrouter", "z-ai/glm-5.2"), cost=cost, standard_context_limit=272000)
+    config = replace(_config("openrouter"), cost=cost, standard_context_limit=272000)
+    monkeypatch.setattr(live_prices, "_feed", _StaticFeed({
+        "z-ai/glm-5.2": OpenRouterModelPrice(3, 15, cache_rate, cache_rate, tiers=(
+            RouterModelCostTier(272000, 6, 25, cache_rate, cache_rate),
+            RouterModelCostTier(700000, 14, 50, cache_rate, cache_rate),
+        )),
+    }))
+    (updated,) = await entries_with_live_openrouter_prices((entry,))
+    resolved = (await configs_with_live_openrouter_prices({"test": config}))["test"]
+    assert updated.standard_context_limit == resolved.standard_context_limit == 272000
+    assert updated.cost == resolved.cost
+    assert updated.cost.tiers[0] == RouterModelCostTier(272000, 6, 25, 0.8, 10)
+    assert updated.cost.tiers[1] == later
+    assert updated.cost.tiers[2].cached_input is None
+    assert updated.cost.tiers[2].cache_write is None

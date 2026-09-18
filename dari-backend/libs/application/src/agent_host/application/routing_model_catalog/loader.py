@@ -20,7 +20,12 @@ from .schemas import (
     ProviderModelMappingsFile,
     RouterModelSuggestionsFile,
 )
-from .types import InitialRouterConfiguration, RouterModelCatalogEntry, RouterModelCost
+from .types import (
+    InitialRouterConfiguration,
+    RouterModelCatalogEntry,
+    RouterModelCost,
+    RouterModelCostTier,
+)
 from .validation import normalize_catalog_entries
 
 
@@ -150,6 +155,10 @@ def built_in_router_model_offerings() -> tuple[RouterModelCatalogEntry, ...]:
                     output=mapping.cost.output,
                     cached_input=mapping.cost.cached_input,
                     cache_write=mapping.cost.cache_write,
+                    tiers=tuple(
+                        RouterModelCostTier(**tier.model_dump())
+                        for tier in mapping.cost.tiers
+                    ),
                 ),
                 fast_mode_cost=(
                     RouterModelCost(
@@ -157,6 +166,10 @@ def built_in_router_model_offerings() -> tuple[RouterModelCatalogEntry, ...]:
                         output=mapping.fast_mode_cost.output,
                         cached_input=mapping.fast_mode_cost.cached_input,
                         cache_write=mapping.fast_mode_cost.cache_write,
+                        tiers=tuple(
+                            RouterModelCostTier(**tier.model_dump())
+                            for tier in mapping.fast_mode_cost.tiers
+                        ),
                     )
                     if mapping.fast_mode_cost is not None
                     else None

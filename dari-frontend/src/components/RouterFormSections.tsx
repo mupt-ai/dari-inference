@@ -519,6 +519,8 @@ export function RouterAdvancedSettings({
   onSpeculativeRoutingChange,
   imageCapabilityFiltering,
   onImageCapabilityFilteringChange,
+  allowLongContext = false,
+  onAllowLongContextChange,
   models,
   modelGroups,
   modelThinkingLevels,
@@ -537,6 +539,8 @@ export function RouterAdvancedSettings({
   onSpeculativeRoutingChange: (next: boolean) => void;
   imageCapabilityFiltering: boolean;
   onImageCapabilityFilteringChange: (next: boolean) => void;
+  allowLongContext?: boolean;
+  onAllowLongContextChange?: (next: boolean) => void;
   models: string[];
   modelGroups: RouterModelGroup[] | null;
   modelThinkingLevels: Record<string, ReasoningEffort[]>;
@@ -588,6 +592,15 @@ export function RouterAdvancedSettings({
           onCheckedChange={onImageCapabilityFilteringChange}
           disabled={disabled}
           id={`${idPrefix}-image-capability-filtering`}
+        />
+        <BooleanPickerField
+          checked={allowLongContext}
+          onCheckedChange={(next) => onAllowLongContextChange?.(next)}
+          disabled={disabled}
+          id={`${idPrefix}-allow-long-context`}
+          label="Allow Long Context"
+          helpLabel="About Long Context"
+          helpContent="Off by default. Allow requests above a provider's standard-price context range. Higher input, cached input, and output rates may apply to the entire request."
         />
         <Separator />
         <RouterOutputTokenOverridesField

@@ -173,8 +173,12 @@ export async function buildRoutingContext(args: {
     customConfig: args.credentials.custom_config,
     modelPrices: args.credentials.model_prices ?? {},
     pricing,
-    promptTokenLimitFor: (model) => effectiveContextWindow(args.credentials.model_configs?.[model]),
-    requiresPromptEstimateFor: (model) => args.credentials.model_configs?.[model]?.standard_context_limit != null,
+    promptTokenLimitFor: (model) => effectiveContextWindow(
+      args.credentials.model_configs?.[model],
+      args.credentials.allow_long_context === true,
+    ),
+    requiresPromptEstimateFor: (model) => args.credentials.allow_long_context !== true
+      && args.credentials.model_configs?.[model]?.standard_context_limit != null,
     averageOutputTokensByModel: Object.fromEntries(
       Object.entries(args.credentials.model_configs ?? {}).map(([model, config]) => [
         model,
