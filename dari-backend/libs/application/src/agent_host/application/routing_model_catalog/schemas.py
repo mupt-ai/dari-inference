@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, StrictInt
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, StrictInt, model_validator
 
 
 class _CatalogCost(BaseModel):
@@ -45,15 +47,12 @@ class _CatalogProviderModelMapping(BaseModel):
     fast_mode_cost: _CatalogCost | None = None
 
 
-class InitialRouterConfigFile(BaseModel):
+class InitialRouterSettingsFile(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     alias: str
     name: str
     eval_ids: tuple[str, ...]
-    enabled_models: tuple[str, ...]
-    model_providers: dict[str, str]
-    model_thinking_levels: dict[str, tuple[str, ...]]
     speculative_routing: bool = False
     primary_retries: StrictInt = 1
     model_fallback_enabled: bool = False
@@ -61,6 +60,12 @@ class InitialRouterConfigFile(BaseModel):
     personal_oauth_enabled: bool = True
     personal_oauth_fallback_enabled: bool = True
     eval_score_imputation: bool = True
+
+
+class InitialRouterConfigFile(InitialRouterSettingsFile):
+    enabled_models: tuple[str, ...]
+    model_providers: dict[str, str]
+    model_thinking_levels: dict[str, tuple[str, ...]]
 
 
 class CatalogFile(BaseModel):
@@ -72,7 +77,7 @@ class CatalogFile(BaseModel):
 class RouterModelSuggestionConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    id: str
+    id: Literal["codex", "claude", "default"]
     label: str
     description: str
     # Ordered model id -> recommended thinking levels for the CLI pickers.
@@ -83,6 +88,17 @@ class RouterModelSuggestionsFile(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     suggestions: tuple[RouterModelSuggestionConfig, ...]
+
+    @model_validator(mode="after")
+    def require_three_presets(self) -> RouterModelSuggestionsFile:
+        ids = [suggestion.id for suggestion in self.suggestions]
+        if len(ids) != 3 or set(ids) != {"codex", "claude", "default"}:
+            raise ValueError(
+                "Router presets must contain exactly codex, claude, and default."
+            )
+        if any(not suggestion.models for suggestion in self.suggestions):
+            raise ValueError("Router presets must contain at least one model.")
+        return self
 
 
 class ProviderModelMappingsFile(BaseModel):

@@ -59,9 +59,7 @@ def test_default_router_model_catalog_has_context_windows() -> None:
     assert astra.fast_mode_cost.input == 20.0
     assert astra.fast_mode_cost.output == 100.0
 
-    fable = next(
-        entry for entry in entries if entry.id == "anthropic/claude-fable-5-1"
-    )
+    fable = next(entry for entry in entries if entry.id == "anthropic/claude-fable-5-1")
     assert fable.provider == "anthropic"
     assert fable.native_model_id == "claude-fable-5-1"
     assert fable.context_window == 1_000_000
@@ -145,9 +143,7 @@ def test_default_router_model_catalog_has_context_windows() -> None:
     assert glm.cost.cached_input == 0.26
     assert glm.cost.cache_write == 0.0
 
-    glm_flash = next(
-        entry for entry in entries if entry.id == "zai-org/GLM-5.3-Flash"
-    )
+    glm_flash = next(entry for entry in entries if entry.id == "zai-org/GLM-5.3-Flash")
     assert glm_flash.provider == "fireworks"
     assert glm_flash.native_model_id == "accounts/fireworks/models/glm-5p3-flash"
     assert glm_flash.max_output_tokens is None
@@ -392,7 +388,9 @@ def test_amazon_bedrock_offerings_cover_openai_and_claude_models_byok_only() -> 
     assert fable.max_output_tokens == 128_000
 
 
-def test_microsoft_azure_is_a_builtin_provider_whose_endpoint_comes_from_the_credential() -> None:
+def test_microsoft_azure_is_a_builtin_provider_whose_endpoint_comes_from_the_credential() -> (
+    None
+):
     from agent_host.application.routing_model_catalog.providers import (
         default_api,
         default_base_url,
@@ -418,7 +416,8 @@ def test_microsoft_azure_offerings_cover_openai_and_claude_models_byok_only() ->
     )
 
     azure = {
-        entry.id: entry for entry in built_in_router_model_offerings()
+        entry.id: entry
+        for entry in built_in_router_model_offerings()
         if entry.provider == "azure"
     }
 
@@ -456,3 +455,48 @@ def test_microsoft_azure_offerings_cover_openai_and_claude_models_byok_only() ->
     config = execution_config_from_entry(azure["openai/gpt-5.6-sol"])
     assert config.base_url is None
     assert config.api == "azure-openai-responses"
+
+
+def test_default_preset_is_the_only_source_of_initial_router_models() -> None:
+    presets = routing_model_catalog_loader.router_model_suggestions_document()
+    assert {item.id for item in presets.suggestions} == {"codex", "claude", "default"}
+    default = next(item for item in presets.suggestions if item.id == "default")
+    config = initial_router_configuration()
+    assert config.enabled_models == tuple(default.models)
+    assert dict(config.model_thinking_levels) == default.models
+    catalog = routing_model_catalog_loader.catalog_document()
+    providers = {model.id: model.default_provider for model in catalog.models}
+    assert dict(config.model_providers) == {
+        model_id: providers[model_id] for model_id in default.models
+    }
+
+
+@pytest.mark.parametrize(
+    "ids",
+    [
+        ("codex", "claude"),
+        ("codex", "claude", "claude"),
+        ("general", "codex", "claude"),
+    ],
+)
+def test_preset_config_requires_exactly_three_named_presets(
+    ids: tuple[str, ...],
+) -> None:
+    from agent_host.application.routing_model_catalog.schemas import (
+        RouterModelSuggestionsFile,
+    )
+
+    with pytest.raises(ValueError):
+        RouterModelSuggestionsFile.model_validate(
+            {
+                "suggestions": [
+                    {
+                        "id": name,
+                        "label": name,
+                        "description": "test",
+                        "models": {"test/model": ["high"]},
+                    }
+                    for name in ids
+                ]
+            }
+        )

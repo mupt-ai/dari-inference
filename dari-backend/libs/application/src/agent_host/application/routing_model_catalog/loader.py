@@ -16,6 +16,7 @@ from .providers import normalize_provider_name, validate_provider_name
 from .schemas import (
     CatalogFile,
     InitialRouterConfigFile,
+    InitialRouterSettingsFile,
     ProviderModelMappingsFile,
     RouterModelSuggestionsFile,
 )
@@ -66,8 +67,24 @@ def provider_model_mappings_document() -> ProviderModelMappingsFile:
 @lru_cache(maxsize=1)
 def initial_router_config() -> InitialRouterConfigFile:
     try:
-        return InitialRouterConfigFile.model_validate_json(
+        settings = InitialRouterSettingsFile.model_validate_json(
             INITIAL_ROUTER_PATH.read_text(encoding="utf-8")
+        )
+        preset = next(
+            item
+            for item in router_model_suggestions_document().suggestions
+            if item.id == "default"
+        )
+        providers = {
+            model.id: model.default_provider for model in catalog_document().models
+        }
+        return InitialRouterConfigFile(
+            **settings.model_dump(),
+            enabled_models=tuple(preset.models),
+            model_thinking_levels=preset.models,
+            model_providers={
+                model_id: providers[model_id] for model_id in preset.models
+            },
         )
     except Exception as exc:
         raise RuntimeError(

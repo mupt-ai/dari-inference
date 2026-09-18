@@ -87,6 +87,14 @@ test("creates and edits a router", async ({ page, request }) => {
 
   await page.goto("/routers/new");
   await expect(page.getByRole("heading", { name: "Create Router" })).toBeVisible();
+  const presets = page.getByRole("group", { name: "Suggested Models" });
+  await expect(presets.getByRole("button", { name: /^Default/ })).toHaveAttribute("aria-pressed", "true");
+  await presets.getByRole("button", { name: /^Codex/ }).click();
+  await expect(presets.getByRole("button", { name: /^Codex/ })).toHaveAttribute("aria-pressed", "true");
+  await presets.getByRole("button", { name: /^Claude/ }).click();
+  await expect(presets.getByRole("button", { name: /^Claude/ })).toHaveAttribute("aria-pressed", "true");
+  await presets.getByRole("button", { name: /^Default/ }).click();
+  await page.screenshot({ path: "browser-test-results/shared-model-presets.png" });
 
   await page.getByRole("button", { name: "Add Models" }).first().click();
   await page.getByRole("searchbox", { name: "Search Models" }).fill("Kimi K3");
@@ -202,7 +210,7 @@ test("saves and selects Bedrock credentials", async ({ page, request }) => {
   await expect(page.getByText("us-west-2", { exact: true })).toBeVisible();
 
   await page.goto("/routers/new");
-  // Add a Bedrock-capable model; the General suggestion defaults to Astra.
+  // Add a Bedrock-capable model; the Default suggestion defaults to Astra.
   await page.getByRole("button", { name: "Add Models" }).first().click();
   await page
     .getByRole("searchbox", { name: "Search Models" })

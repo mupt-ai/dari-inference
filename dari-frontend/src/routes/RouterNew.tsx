@@ -85,7 +85,7 @@ export default function RouterNew() {
   const [workloadPreset, setWorkloadPreset] =
     useState<RouterWorkloadPresetId | null>("coding");
   const [modelSuggestion, setModelSuggestion] =
-    useState<RouterModelSuggestionId | null>("general");
+    useState<RouterModelSuggestionId | null>("default");
   const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
   const [custom, setCustom] = useState(defaultCustomFormState());
   const [outputTokenOverrides, setOutputTokenOverrides] =
@@ -133,7 +133,7 @@ export default function RouterNew() {
     setImageCapabilityFiltering(true);
     setEvalIds([]);
     setWorkloadPreset("coding");
-    setModelSuggestion("general");
+    setModelSuggestion("default");
     setStrategy("slm");
     setCustom(defaultCustomFormState());
     setOutputTokenOverrides({});

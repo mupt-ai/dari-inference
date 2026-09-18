@@ -30,7 +30,7 @@ const groups: RouterModelGroup[] = [
 
 const suggestions: RouterModelSuggestion[] = [
   {
-    id: "claude-code",
+    id: "claude",
     label: "Claude Code",
     description: "Claude Fable 5.1, Opus 5, and GLM 5.3 Flash.",
     models: {
@@ -53,7 +53,7 @@ const suggestions: RouterModelSuggestion[] = [
 
 test("applying a suggestion selects only available non-deprecated models", () => {
   const result = applyModelSuggestion(
-    suggestions.find((suggestion) => suggestion.id === "claude-code")!,
+    suggestions.find((suggestion) => suggestion.id === "claude")!,
     groups,
   );
 
@@ -92,3 +92,25 @@ function model(
     ...overrides,
   };
 }
+
+// Exercise the deploy-owned presets rather than maintaining another copy of
+// their model lists in frontend fixtures.
+import presetConfig from "../../dari-backend/config/router-model-suggestions.json";
+
+test("every shared preset applies its exact models and reasoning levels", () => {
+  expect(presetConfig.suggestions.map((item) => item.id).sort()).toEqual([
+    "claude", "codex", "default",
+  ]);
+  for (const preset of presetConfig.suggestions) {
+    const catalog: RouterModelGroup[] = [{
+      provider: "managed",
+      provider_label: "Managed",
+      models: Object.entries(preset.models).map(([id, levels]) => model(id, false, {
+        supported_thinking_levels: levels,
+        default_thinking_level: levels[0],
+      })),
+    }];
+    const result = applyModelSuggestion(preset, catalog);
+    expect(result.modelThinkingLevels).toEqual(preset.models);
+  }
+});
