@@ -229,7 +229,7 @@ variable "stripe_monthly_subscription_price_id" {
 variable "stripe_complimentary_coupon_id" {
   description = "Stripe test-mode 100%-off forever Coupon ID for complimentary Pro subscriptions."
   type        = string
-  default     = null
+  default     = "dari_complimentary_pro"
 }
 
 variable "sentry_dsn_api" {
