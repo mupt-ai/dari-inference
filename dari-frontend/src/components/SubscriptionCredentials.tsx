@@ -33,7 +33,6 @@ const PROVIDERS: Record<SubscriptionOAuthProvider, SubscriptionProviderConfig> =
         "Used for OpenAI requests attributed to you, in any organization.",
       approvalLabel: "Continue To OpenAI",
       connectedMessage: "Connected OpenAI Subscription.",
-      callbackUrl: "http://localhost:1455/auth/callback",
     },
     anthropic_claude_code: {
       provider: "anthropic_claude_code",

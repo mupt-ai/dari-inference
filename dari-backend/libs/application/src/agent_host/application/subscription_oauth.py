@@ -96,6 +96,7 @@ class OrganizationCredentialOAuthService:
             provider=provider,
             session_token=session_token,
             authorization_url=authorization.authorization_url,
+            user_code=authorization.user_code,
             expires_at=authorization.expires_at,
         )
 

@@ -101,7 +101,7 @@ test("codex models endpoint authenticates and returns conservative model metadat
         input_modalities: ["text", "image"],
         supports_search_tool: false,
         use_responses_lite: false,
-        auto_review_model_override: null,
+        auto_review_model_override: "dari/routing",
         tool_mode: null,
         multi_agent_version: null,
       },

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-import hashlib
 from io import BytesIO
 import json
 from urllib.error import HTTPError, URLError
@@ -125,50 +124,74 @@ async def test_anthropic_refresh_retains_omitted_refresh_token(monkeypatch) -> N
 
 
 @pytest.mark.asyncio
-async def test_openai_pkce_flow_accepts_redirect(monkeypatch) -> None:
-    posted: list[dict[str, object]] = []
+async def test_openai_device_code_flow(monkeypatch) -> None:
+    posted = []
 
-    async def fake_post_form(url, payload, *, operation):  # noqa: ANN001, ANN202
+    async def fake_post_json(url, payload, *, operation):
+        posted.append((url, payload))
+        if url.endswith("/usercode"):
+            return {
+                "device_auth_id": "private-id",
+                "usercode": "ABCD-EFGH",
+                "interval": "5",
+            }
+        return {
+            "authorization_code": "approved-code",
+            "code_verifier": "provider-verifier",
+        }
+
+    async def fake_post_form(url, payload, *, operation):
         assert url == openai.TOKEN_URL
-        assert operation == "OpenAI subscription token exchange"
-        posted.append(payload)
+        assert payload == {
+            "grant_type": "authorization_code",
+            "client_id": openai.CLIENT_ID,
+            "code": "approved-code",
+            "code_verifier": "provider-verifier",
+            "redirect_uri": "https://auth.openai.com/deviceauth/callback",
+        }
         return {
             "id_token": openai_access_token(),
             "access_token": openai_access_token(None),
             "refresh_token": "refresh-token",
         }
 
+    monkeypatch.setattr(openai, "post_json", fake_post_json)
     monkeypatch.setattr(openai, "post_form", fake_post_form)
     client = openai_client()
-
     started = await client.start(SubscriptionOAuthProvider.OPENAI_CODEX)
-    query = parse_qs(urlparse(started.authorization_url).query)
-    state = started.flow_payload["state"]
+    assert started.authorization_url == "https://auth.openai.com/codex/device"
+    assert started.user_code == "ABCD-EFGH"
+    assert started.expires_at > datetime.now(tz=UTC)
     completed = await client.complete(
         SubscriptionOAuthProvider.OPENAI_CODEX,
         flow_payload=started.flow_payload,
-        authorization_response=(
-            f"http://localhost:1455/auth/callback?code=openai-code&state={state}"
-        ),
+        authorization_response="",
     )
-
-    assert started.authorization_url.startswith(openai.AUTHORIZE_URL)
-    assert query["client_id"] == [openai.CLIENT_ID]
-    assert query["redirect_uri"] == [openai.REDIRECT_URI]
-    assert query["scope"] == [openai.SCOPES]
-    assert query["code_challenge"] == [
-        encoding.url_safe_base64(
-            hashlib.sha256(started.flow_payload["code_verifier"].encode()).digest()
-        )
-    ]
-    assert query["code_challenge_method"] == ["S256"]
-    assert query["id_token_add_organizations"] == ["true"]
-    assert query["codex_cli_simplified_flow"] == ["true"]
-    assert query["originator"] == ["dari"]
     assert completed.account_id == "acct_123"
-    assert posted[0]["code"] == "openai-code"
-    assert posted[0]["code_verifier"] == started.flow_payload["code_verifier"]
-    assert posted[0]["redirect_uri"] == openai.REDIRECT_URI
+    assert posted == [
+        (f"{openai.DEVICE_AUTH_URL}/usercode", {"client_id": openai.CLIENT_ID}),
+        (
+            f"{openai.DEVICE_AUTH_URL}/token",
+            {"device_auth_id": "private-id", "user_code": "ABCD-EFGH"},
+        ),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status", [403, 404, 429, 500])
+async def test_openai_device_approval_pending_and_failure(monkeypatch, status) -> None:
+    async def fake_post_json(*args, **kwargs):
+        cause = HTTPError("https://auth.openai.com", status, "private", None, None)
+        raise SubscriptionOAuthProviderError("Provider failure") from cause
+
+    monkeypatch.setattr(openai, "post_json", fake_post_json)
+    expected = ValueError if status in (403, 404) else SubscriptionOAuthProviderError
+    with pytest.raises(expected):
+        await openai_client().complete(
+            SubscriptionOAuthProvider.OPENAI_CODEX,
+            flow_payload={"device_auth_id": "id", "user_code": "code"},
+            authorization_response="ignored-browser-input",
+        )
 
 
 @pytest.mark.asyncio
@@ -248,17 +271,17 @@ def test_provider_client_rejects_duplicate_connections() -> None:
 
 @pytest.mark.asyncio
 async def test_completion_validates_response_and_state() -> None:
-    client = openai_client()
+    client = anthropic_client()
     flow = {"code_verifier": "verifier", "state": "expected"}
     with pytest.raises(ValueError, match="required"):
         await client.complete(
-            SubscriptionOAuthProvider.OPENAI_CODEX,
+            SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
             flow_payload=flow,
             authorization_response=" ",
         )
     with pytest.raises(ValueError, match="state does not match"):
         await client.complete(
-            SubscriptionOAuthProvider.OPENAI_CODEX,
+            SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
             flow_payload=flow,
             authorization_response="code#different",
         )

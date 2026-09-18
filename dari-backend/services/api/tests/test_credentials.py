@@ -25,6 +25,7 @@ class FakeSubscriptionOAuthClient:
             authorization_url=f"https://auth.example.test/{provider.value}",
             expires_at=datetime.now(tz=UTC) + timedelta(minutes=10),
             flow_payload={"provider": provider.value},
+            user_code="ABCD-EFGH" if provider is SubscriptionOAuthProvider.OPENAI_CODEX else None,
         )
 
     async def complete(
@@ -35,7 +36,7 @@ class FakeSubscriptionOAuthClient:
         authorization_response: str,
     ) -> SubscriptionOAuthCredential:
         assert flow_payload == {"provider": provider.value}
-        assert authorization_response == f"{provider.value}-code"
+        assert authorization_response == ("" if provider is SubscriptionOAuthProvider.OPENAI_CODEX else f"{provider.value}-code")
         return SubscriptionOAuthCredential(
             provider=provider,
             access_token=f"{provider.value}-access",
@@ -182,12 +183,14 @@ def test_owner_can_connect_subscription_credentials() -> None:
             headers=_auth_headers(user_token),
             json={"provider": "openai_codex"},
         )
+        assert started.json()["user_code"] == "ABCD-EFGH"
+        assert "flow_payload" not in started.json()
         completed = client.post(
             f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
             headers=_auth_headers(user_token),
             json={
                 "session_token": started.json()["session_token"],
-                "authorization_response": "openai_codex-code",
+                "authorization_response": "",
             },
         )
         anthropic_started = client.post(
@@ -299,7 +302,7 @@ def test_non_admin_members_manage_personal_oauth_but_not_organization_secrets() 
             headers=_auth_headers(member_token),
             json={
                 "session_token": started.json()["session_token"],
-                "authorization_response": "openai_codex-code",
+                "authorization_response": "",
             },
         )
         listed_after_connect = client.get(

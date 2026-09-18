@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from urllib.parse import urlencode
+from urllib.error import HTTPError
 
 from agent_host.contracts import (
     SubscriptionOAuthAuthorization,
@@ -13,21 +13,16 @@ from agent_host.contracts import (
 )
 
 from ..subscription_oauth import SubscriptionOAuthProviderError
-from .authorization import (
-    generate_pkce_pair,
-    parse_authorization_response,
-    random_url_safe,
-)
 from .http import post_form, post_json
 from .tokens import jwt_payload, positive_int, required_string
 
 
 CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
 AUTH_BASE_URL = "https://auth.openai.com"
-AUTHORIZE_URL = f"{AUTH_BASE_URL}/oauth/authorize"
+AUTHORIZE_URL = f"{AUTH_BASE_URL}/codex/device"
+DEVICE_AUTH_URL = f"{AUTH_BASE_URL}/api/accounts/deviceauth"
 TOKEN_URL = f"{AUTH_BASE_URL}/oauth/token"
-REDIRECT_URI = "http://localhost:1455/auth/callback"
-SCOPES = "openid profile email offline_access api.connectors.read api.connectors.invoke"
+REDIRECT_URI = f"{AUTH_BASE_URL}/deviceauth/callback"
 FLOW_TIMEOUT = timedelta(minutes=15)
 ACCOUNT_CLAIM = "https://api.openai.com/auth"
 
@@ -38,26 +33,23 @@ class OpenAIOAuthConnection:
     provider = SubscriptionOAuthProvider.OPENAI_CODEX
 
     async def start(self) -> SubscriptionOAuthAuthorization:
-        verifier, challenge = generate_pkce_pair()
-        state = random_url_safe(32)
-        query = urlencode(
-            {
-                "response_type": "code",
-                "client_id": CLIENT_ID,
-                "redirect_uri": REDIRECT_URI,
-                "scope": SCOPES,
-                "code_challenge": challenge,
-                "code_challenge_method": "S256",
-                "id_token_add_organizations": "true",
-                "codex_cli_simplified_flow": "true",
-                "state": state,
-                "originator": "dari",
-            }
+        payload = await post_json(
+            f"{DEVICE_AUTH_URL}/usercode",
+            {"client_id": CLIENT_ID},
+            operation="OpenAI device code request",
+        )
+        user_code = required_string(
+            {"user_code": payload.get("user_code") or payload.get("usercode")},
+            "user_code",
         )
         return SubscriptionOAuthAuthorization(
-            authorization_url=f"{AUTHORIZE_URL}?{query}",
+            authorization_url=AUTHORIZE_URL,
             expires_at=datetime.now(tz=UTC) + FLOW_TIMEOUT,
-            flow_payload={"code_verifier": verifier, "state": state},
+            user_code=user_code,
+            flow_payload={
+                "device_auth_id": required_string(payload, "device_auth_id"),
+                "user_code": user_code,
+            },
         )
 
     async def complete(
@@ -66,13 +58,28 @@ class OpenAIOAuthConnection:
         flow_payload: dict[str, Any],
         authorization_response: str,
     ) -> SubscriptionOAuthCredential:
-        verifier = required_string(flow_payload, "code_verifier")
-        expected_state = required_string(flow_payload, "state")
-        if not authorization_response.strip():
-            raise ValueError("OpenAI authorization code or redirect URL is required.")
-        code, returned_state = parse_authorization_response(authorization_response)
-        if returned_state is not None and returned_state != expected_state:
-            raise ValueError("OpenAI authorization state does not match. Start again.")
+        # The provider, not browser-supplied input, supplies the authorization code.
+        try:
+            approval = await post_json(
+                f"{DEVICE_AUTH_URL}/token",
+                {
+                    "device_auth_id": required_string(flow_payload, "device_auth_id"),
+                    "user_code": required_string(flow_payload, "user_code"),
+                },
+                operation="OpenAI device approval check",
+            )
+        except SubscriptionOAuthProviderError as exc:
+            if isinstance(exc.__cause__, HTTPError) and exc.__cause__.code in (
+                403,
+                404,
+            ):
+                raise ValueError(
+                    "OpenAI approval is still pending. Enter the code at OpenAI, "
+                    "finish approval, then try again."
+                ) from exc
+            raise
+        code = required_string(approval, "authorization_code")
+        verifier = required_string(approval, "code_verifier")
         token = await post_form(
             TOKEN_URL,
             {

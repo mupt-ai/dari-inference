@@ -30,7 +30,7 @@ export type SubscriptionProviderConfig = {
   description: string;
   approvalLabel: string;
   connectedMessage: string;
-  callbackUrl: string;
+  callbackUrl?: string;
 };
 
 type SubscriptionCredentialCardProps = {
@@ -94,7 +94,7 @@ export function SubscriptionCredentialCard({
   async function finishAuthorization(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const response = authorizationResponse.trim();
-    if (!activeFlow || !response) return;
+    if (!activeFlow || (!activeFlow.user_code && !response)) return;
 
     setCompleting(true);
     setError(null);
@@ -231,7 +231,9 @@ export function SubscriptionCredentialCard({
                 </DialogPrimitive.Title>
                 <DialogPrimitive.Description className="mt-1 text-xs text-muted-foreground">
                   {activeFlow
-                    ? "Paste the full localhost URL from your browser's address bar. The error page is expected."
+                    ? activeFlow.user_code
+                      ? "Enter this code at OpenAI, approve access, then return here to connect."
+                      : "Paste the full localhost URL from your browser's address bar. The error page is expected."
                     : starting
                       ? "Opening the authorization page…"
                       : error
@@ -254,33 +256,58 @@ export function SubscriptionCredentialCard({
             {activeFlow ? (
               <form onSubmit={finishAuthorization}>
                 <fieldset className="space-y-4 px-4 py-4" disabled={completing}>
-                  <label
-                    htmlFor={`subscription-authorization-response-${config.provider}`}
-                    className="block space-y-1.5"
-                  >
-                    <span className="text-[11px] uppercase tracking-widest text-muted-foreground">
-                      Localhost URL
-                    </span>
-                    <Input
-                      id={`subscription-authorization-response-${config.provider}`}
-                      value={authorizationResponse}
-                      onChange={(event) =>
-                        setAuthorizationResponse(event.target.value)
-                      }
-                      placeholder={config.callbackUrl}
-                      autoCapitalize="off"
-                      spellCheck={false}
-                      className="font-mono"
-                      autoFocus
-                    />
-                  </label>
+                  {activeFlow.user_code ? (
+                    <div className="space-y-3">
+                      <p className="text-[11px] uppercase tracking-widest text-muted-foreground">
+                        One-Time Code
+                      </p>
+                      <p className="select-all border border-border p-3 font-mono text-xl tracking-widest">
+                        {activeFlow.user_code}
+                      </p>
+                      <a
+                        href={activeFlow.authorization_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-xs text-brand underline"
+                      >
+                        Continue To OpenAI
+                      </a>
+                      <p className="text-xs text-muted-foreground">
+                        The code expires in 15 minutes. Only enter it if you started this connection.
+                      </p>
+                    </div>
+                  ) : (
+                    <label
+                      htmlFor={`subscription-authorization-response-${config.provider}`}
+                      className="block space-y-1.5"
+                    >
+                      <span className="text-[11px] uppercase tracking-widest text-muted-foreground">
+                        Localhost URL
+                      </span>
+                      <Input
+                        id={`subscription-authorization-response-${config.provider}`}
+                        value={authorizationResponse}
+                        onChange={(event) =>
+                          setAuthorizationResponse(event.target.value)
+                        }
+                        placeholder={config.callbackUrl}
+                        autoCapitalize="off"
+                        spellCheck={false}
+                        className="font-mono"
+                        autoFocus
+                      />
+                    </label>
+                  )}
                   {error ? <ConnectionError message={error} /> : null}
                 </fieldset>
                 <div className="flex justify-end border-t border-border px-4 py-3">
                   <Button
                     type="submit"
                     size="sm"
-                    disabled={completing || !authorizationResponse.trim()}
+                    disabled={
+                      completing ||
+                      (!activeFlow.user_code && !authorizationResponse.trim())
+                    }
                   >
                     {completing ? (
                       <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
@@ -312,9 +339,9 @@ export function SubscriptionCredentialCard({
               <>
                 <div className="px-4 py-4">
                   <p className="text-xs leading-5 text-muted-foreground">
-                    After approval, your browser will redirect to a localhost
-                    page that may fail to load. This is expected. Copy the full
-                    URL from the address bar, return here, and paste it to finish.
+                    {config.provider === "openai_codex"
+                      ? "Get a one-time code to enter at OpenAI. Enable device code login in your ChatGPT security settings if needed, approve access, then return here to connect."
+                      : "After approval, your browser will redirect to a localhost page that may fail to load. This is expected. Copy the full URL from the address bar, return here, and paste it to finish."}
                   </p>
                 </div>
                 <div className="flex justify-end border-t border-border px-4 py-3">
