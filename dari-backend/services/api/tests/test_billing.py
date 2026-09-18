@@ -1885,10 +1885,19 @@ def test_sdk_revoke_is_idempotent_and_writes_once(
     monkeypatch.setattr("stripe.Subscription.retrieve", make("retrieve", had_cancelled))
     client.revoke_complimentary_subscription(subscription_id="sub_p")
 
+    # The org cancelled while comped: revoke must keep that, not charge the card.
+    cancelled_while_comped = {**card_backed, "cancel_at_period_end": True}
+    monkeypatch.setattr(
+        "stripe.Subscription.retrieve", make("retrieve", cancelled_while_comped)
+    )
+    client.revoke_complimentary_subscription(subscription_id="sub_p")
+
     assert [name for name, _ in calls] == [
         "retrieve",
         "cancel",
         "retrieve",
+        "retrieve",
+        "modify",
         "retrieve",
         "modify",
         "retrieve",
@@ -1898,6 +1907,7 @@ def test_sdk_revoke_is_idempotent_and_writes_once(
     assert calls[4][1]["discounts"] == "" and calls[4][1]["metadata"] == cleared
     assert calls[4][1]["cancel_at_period_end"] is False
     assert calls[6][1]["cancel_at_period_end"] is True
+    assert calls[8][1]["cancel_at_period_end"] is True
     assert cancelled.status == "canceled" and cancelled.complimentary is True
     assert resumed.status == "active" and resumed.complimentary is False
 

@@ -345,8 +345,12 @@ class StripeSdkCheckoutClient:
                     subscription_id,
                     api_key=self._secret_key,
                     discounts="",
+                    # Keep a cancellation the org scheduled while comped, and
+                    # restore one the grant cleared. Never charge a card the
+                    # org asked us to stop charging.
                     cancel_at_period_end=(
-                        metadata.get("complimentary_restore_cancellation") == "true"
+                        bool(_stripe_value(subscription, "cancel_at_period_end"))
+                        or metadata.get("complimentary_restore_cancellation") == "true"
                     ),
                     metadata={
                         "complimentary": "",
