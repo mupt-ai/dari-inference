@@ -301,8 +301,8 @@ class StripeSdkCheckoutClient:
     ) -> StripeSubscription:
         """Cancel a comp-created subscription, or resume charging a card-backed one.
 
-        Every step is safe to repeat and the marker comes off last, so a
-        revoke that fails part-way can simply be run again.
+        Every step is safe to repeat, so a revoke that fails part-way can
+        simply be run again.
         """
         try:
             subscription = stripe.Subscription.retrieve(
@@ -314,14 +314,12 @@ class StripeSdkCheckoutClient:
                         subscription_id, api_key=self._secret_key
                     )
             else:
-                if _stripe_value(subscription, "discounts"):
-                    stripe.Subscription.delete_discount(
-                        subscription_id, api_key=self._secret_key
-                    )
-                # An empty value unsets the key.
+                # One write, so Stripe emits one event: the coupon and the
+                # marker cannot arrive out of order. Empty values unset both.
                 subscription = stripe.Subscription.modify(
                     subscription_id,
                     api_key=self._secret_key,
+                    discounts="",
                     metadata={"complimentary": ""},
                 )
         except stripe.StripeError as exc:

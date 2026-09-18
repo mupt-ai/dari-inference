@@ -1826,7 +1826,7 @@ def test_subscription_webhook_tracks_complimentary_metadata() -> None:
     assert [row.complimentary for row in plain] == [False]
 
 
-def test_sdk_revoke_is_idempotent_and_clears_the_marker_last(
+def test_sdk_revoke_is_idempotent_and_writes_once(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[tuple[str, dict[str, object]]] = []
@@ -1849,10 +1849,8 @@ def test_sdk_revoke_is_idempotent_and_clears_the_marker_last(
         "stripe.Subscription.cancel",
         make("cancel", {**comp_created, "status": "canceled"}),
     )
-    monkeypatch.setattr(
-        "stripe.Subscription.delete_discount", make("delete_discount", {})
-    )
-    monkeypatch.setattr("stripe.Subscription.modify", make("modify", {}))
+    cleared = {"id": "sub_p", "status": "active", "metadata": {}, "discounts": []}
+    monkeypatch.setattr("stripe.Subscription.modify", make("modify", cleared))
     cancelled = client.revoke_complimentary_subscription(subscription_id="sub_c")
 
     # Already cancelled: nothing to do but report it.
@@ -1862,6 +1860,7 @@ def test_sdk_revoke_is_idempotent_and_clears_the_marker_last(
     )
     client.revoke_complimentary_subscription(subscription_id="sub_c")
 
+    # Card-backed: the coupon and the marker come off in a single write.
     card_backed = {
         "id": "sub_p",
         "status": "active",
@@ -1869,30 +1868,18 @@ def test_sdk_revoke_is_idempotent_and_clears_the_marker_last(
         "discounts": ["di_1"],
     }
     monkeypatch.setattr("stripe.Subscription.retrieve", make("retrieve", card_backed))
-    monkeypatch.setattr(
-        "stripe.Subscription.modify",
-        make("modify", {**card_backed, "metadata": {}, "discounts": []}),
-    )
     resumed = client.revoke_complimentary_subscription(subscription_id="sub_p")
-
-    # Half-revoked earlier (coupon gone, marker still set): only the marker is cleared.
-    monkeypatch.setattr(
-        "stripe.Subscription.retrieve",
-        make("retrieve", {**card_backed, "discounts": []}),
-    )
-    client.revoke_complimentary_subscription(subscription_id="sub_p")
 
     assert [name for name, _ in calls] == [
         "retrieve",
         "cancel",
         "retrieve",
         "retrieve",
-        "delete_discount",
-        "modify",
-        "retrieve",
         "modify",
     ]
-    assert calls[5][1]["metadata"] == {"complimentary": ""}
+    assert calls[4][1]["discounts"] == "" and calls[4][1]["metadata"] == {
+        "complimentary": ""
+    }
     assert cancelled.status == "canceled" and cancelled.complimentary is True
     assert resumed.status == "active" and resumed.complimentary is False
 
