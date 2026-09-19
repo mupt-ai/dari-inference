@@ -31,7 +31,7 @@ Build `dari-router` before validating `dari-routing-backend` or `dari-training`;
 - Run `bash scripts/run_migration_lint.sh` in `dari-backend` before opening any PR that adds a migration; CI runs it too. A finding is a sequencing question, not a comment to add: make the migration additive or split the release, then put `op.execute("-- squawk-ignore <rule>")` only in the contract migration, naming the earlier release. Never in the same PR as the model change.
 - When a plan includes a migration that removes, renames, or tightens anything, the plan states the release sequence.
   - A column is in use until it leaves the SQLAlchemy model and the diagnostics views: the ORM selects every mapped column, so "nothing reads it" is not enough.
-  - Drop: release 1 removes the mapping and any diagnostics view reference; release 2 drops the column.
+  - Drop: release 1 removes the mapping and any diagnostics view reference, and loosens the column's NOT NULL unless it has a server default; release 2 drops the column.
   - Rename: release 1 adds the new column nullable, dual-writes, reads new with fallback to old, and backfills; then the old column follows the Drop sequence, with its NOT NULL loosened in the same release its mapping goes. Three releases, never two.
   - NOT NULL: release 1 adds it nullable or with a server default and starts writing it; backfill; release 2 adds the constraint.
   - Anything else, same two questions: what does the revision still serving select or write, and what does the database still require that the new code no longer writes?
