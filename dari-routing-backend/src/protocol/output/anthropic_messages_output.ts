@@ -108,6 +108,9 @@ export function anthropicRouting(
     reasoning_effort: decision.reasoningEffort,
     reason: decision.reason,
     ...(conversationId ? { conversation_id: conversationId } : {}),
+    ...(decision.leaseTurnsRemaining === undefined
+      ? {}
+      : { lease_turns_remaining: decision.leaseTurnsRemaining }),
   };
 }
 

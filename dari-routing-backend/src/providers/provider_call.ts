@@ -135,6 +135,9 @@ export function prepareProviderExecution(args: {
       "X-Dari-Thinking-Level": args.decision.reasoningEffort,
       "X-Dari-Provider-Key-Source": providerKeySource,
       "X-Dari-Conversation-Id": args.conversationId,
+      ...(args.decision.leaseTurnsRemaining === undefined
+        ? {}
+        : { "X-Dari-Lease-Turns-Remaining": String(args.decision.leaseTurnsRemaining) }),
     },
   };
 }

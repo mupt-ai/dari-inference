@@ -151,7 +151,8 @@
 
 /* Responsive */
 @media (max-width:640px) {
-  .wrap,.nav { width:calc(100% - 40px); }
+  /* SiteNav uses .page-shell, not .nav; keep one content column. */
+  .ld .wrap, .ld .page-shell, .wrap, .nav { width:calc(100% - 40px); }
   .nav { flex-wrap:wrap; height:auto; padding:14px 0; gap:12px; }
   .nav nav { flex-wrap:wrap; gap:14px; }
   .ld h1 { font-size:clamp(38px,10.5vw,48px); }
@@ -172,4 +173,23 @@
   .feature.is-flipped>div { order:0; }
   .fig-lane { grid-template-columns:52px repeat(4,1fr); gap:4px; padding:10px 12px; }
   .fig-bar { grid-template-columns:80px 1fr 48px; gap:8px; padding:7px 12px; }
+}
+
+/* iPhone: keep the centered hero, but stop the column from drifting. */
+@media (max-width:640px) {
+  .ld { overflow-x:clip; -webkit-text-size-adjust:100%; text-size-adjust:100%; }
+  .ld .lp-hero.is-center .wrap > * { min-width:0; max-width:100%; }
+  .ld .lp-hero.is-center h1 { max-width:min(14ch, 100%); text-wrap:balance; }
+  .ld.v-linear .hero-actions {
+    width:100%;
+    flex-direction:column;
+    align-items:center;
+    justify-content:center;
+  }
+  .ld.v-linear .hero-actions a,
+  .ld.v-linear .hero-actions .pill { width:auto; max-width:100%; }
+  .ld.v-linear .agent-start .cmd-line { align-items:flex-start; min-width:0; }
+  .ld.v-linear .agent-start .cmd-lines { min-width:0; overflow-x:auto; overscroll-behavior-x:contain; }
+  .ld.v-linear .agent-start .cmd-lines > div { white-space:nowrap; }
+  .ld.v-linear .agent-start .cmd-line code { overflow-wrap:normal; white-space:nowrap; }
 }

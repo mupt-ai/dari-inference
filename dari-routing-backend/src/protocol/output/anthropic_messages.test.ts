@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { decodeUntrustedProviderContinuationState } from "../../interaction/provider_continuation_state";
 import type { InteractionOutput, InteractionRequest, ProviderIdentity } from "../../interaction/types";
 import { anthropicMessagesResponse } from "./anthropic_messages";
+import { anthropicRouting } from "./anthropic_messages_output";
 
 const CLAUDE: ProviderIdentity = {
   provider: "anthropic",
@@ -82,6 +83,23 @@ test("serializes canonical output as Anthropic Messages with client-carried thin
     thinking: "Inspect first.",
     signature: "native-signature",
   });
+});
+
+test("omits lease turns remaining from dari_routing when the decision has no lease", () => {
+  expect(anthropicRouting({
+    selectedModel: "anthropic/claude-sonnet-4-6",
+    reasoningEffort: "high",
+    reason: "selected",
+  })).not.toHaveProperty("lease_turns_remaining");
+});
+
+test("includes lease turns remaining in dari_routing when the decision holds a lease", () => {
+  expect(anthropicRouting({
+    selectedModel: "anthropic/claude-sonnet-4-6",
+    reasoningEffort: "high",
+    reason: "Lease hold: 1 committed turns remaining.",
+    leaseTurnsRemaining: 1,
+  })).toMatchObject({ lease_turns_remaining: 1 });
 });
 
 function output(overrides: Partial<InteractionOutput>): InteractionOutput {

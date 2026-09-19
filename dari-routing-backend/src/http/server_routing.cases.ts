@@ -19,6 +19,7 @@ test("chat completions use resolved managed provider keys for selected models", 
   expect(response.status).toBe(200);
   expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-4.1-mini");
   expect(response.headers.get("x-dari-provider-key-source")).toBe("managed");
+  expect(response.headers.get("x-dari-lease-turns-remaining")).toBeNull();
   const body = await response.json();
   expect(body.dari_routing).toMatchObject({ selected_model: "openai/gpt-4.1-mini", reasoning_effort: "off" });
   expect(body.choices[0].message.content).toBe("hello");
@@ -169,6 +170,7 @@ test("fallback inherits a selector-granted lease", async () => {
   expect(response.headers.get("x-dari-selected-model")).toBe(
     "anthropic/claude-sonnet-4-6",
   );
+  expect(response.headers.get("x-dari-lease-turns-remaining")).toBe("9");
   expect(testState.prefixStatePayloads[0].prefix_entry).toMatchObject({
     model: "anthropic/claude-sonnet-4-6",
     next_model: "anthropic/claude-sonnet-4-6",
