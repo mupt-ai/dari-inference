@@ -27,6 +27,9 @@ Build `dari-router` before validating `dari-routing-backend` or `dari-training`;
 ## Subproject hazards
 
 - Generate structural Alembic migrations from SQLAlchemy metadata against an upgraded database; do not hand-write them.
+- A migration must be safe with the code version before it and after it: Cloud Run keeps the previous revision serving until the new one is healthy, and the deploy applies migrations before the API rolls. Additive changes ship with their code. Removing, renaming, or tightening anything running code touches ships as expand, code, contract across releases, and the contract migration lands only after the code that stopped depending on the old shape is on `main`.
+- Run `bash scripts/run_migration_lint.sh` in `dari-backend` before opening any PR that adds a migration; CI runs it too. A finding is a sequencing question, not a comment to add: make the migration additive or split the release, then put `op.execute("-- squawk-ignore <rule>")` only in the contract migration, naming the earlier release. Never in the same PR as the model change.
+- When a plan includes a migration that removes, renames, or tightens anything, the plan states the release sequence.
 - Keep protocol translation directional: client input in `src/protocol/input`, canonical interactions in `src/interaction`, client output in `src/protocol/output`, and provider translation in `src/providers`.
 - Training tests and ordinary validation must not make paid provider or sandbox calls.
 - `dari-routing-backend` keeps a copied `dari-router` dependency. After rebuilding the router, refresh it before training validation: `(cd dari-routing-backend && rm -rf node_modules/@mupt-ai/dari-router && bun install)`.

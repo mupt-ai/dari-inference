@@ -22,4 +22,5 @@ uv sync --group dev --frozen
 
 bash scripts/check_api_lint.sh
 bash scripts/run_db_migration_checks.sh
+bash scripts/run_migration_lint.sh
 bash scripts/run_backend_coverage.sh
