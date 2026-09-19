@@ -26,4 +26,10 @@ dari eval create \
 
 Use `--file -` to read CSV data from standard input. The command validates the CSV before creating the scorecard and prints the created eval as JSON.
 
+Filter scorecards by model from the filter button on **Evals**, or with the CLI. A scorecard matches when it scores every listed model. Add thinking levels after a colon to require a score at any of those levels for that model:
+
+```bash
+dari eval list --model anthropic/claude-fable-5:medium,high --model openai/gpt-5.6-sol
+```
+
 Import the eval from the router create or edit page. Dari prefers a score matching both model and reasoning level, then falls back to that model's row with a blank level. Scores inform selection; they do not define a fixed formula.

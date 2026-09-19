@@ -117,6 +117,13 @@ class EvalScoreResponseBody(BaseModel):
     created_at: datetime
 
 
+class EvalModelSummaryResponseBody(BaseModel):
+    """One scored model and the thinking levels it was scored at."""
+
+    model_id: str
+    thinking_levels: list[ReasoningEffort]
+
+
 class EvalSummaryResponseBody(BaseModel):
     """List item for one eval scorecard."""
 
@@ -130,6 +137,7 @@ class EvalSummaryResponseBody(BaseModel):
     organization_id: str | None
     created_by_user_id: str | None
     row_count: int
+    models: list[EvalModelSummaryResponseBody]
     created_at: datetime
     updated_at: datetime
     deleted_at: datetime | None

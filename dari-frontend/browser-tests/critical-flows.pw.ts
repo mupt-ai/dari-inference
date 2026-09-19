@@ -310,6 +310,55 @@ test("saves and selects Microsoft Azure credentials", async ({ page, request }) 
   ).toHaveText(/Azure Smoke/);
 });
 
+test("filters evals by model and thinking level", async ({ page, request }) => {
+  const session = await createSession(request, "eval-filter");
+  const user = await bootstrapUser(request, session.access_token);
+  const organizationId = user.organizations[0].id;
+  const fable = "anthropic/claude-fable-5";
+  for (const [name, scores] of Object.entries({
+    "Fable Medium Eval": [
+      { model_id: fable, score: 70, thinking_level: "medium" },
+      { model_id: "openai/gpt-5.6-sol", score: 60, thinking_level: "high" },
+    ],
+    "Fable Max Eval": [{ model_id: fable, score: 80, thinking_level: "max" }],
+    "Sol Only Eval": [{ model_id: "openai/gpt-5.6-sol", score: 65 }],
+  })) {
+    const response = await request.post(
+      `${apiURL}/v1/organizations/${organizationId}/evals`,
+      { headers: authHeaders(session.access_token), data: { name, scores } },
+    );
+    expect(response.status()).toBe(201);
+  }
+  await signIn(page, session);
+
+  await page.goto("/evals");
+  await page.getByRole("button", { name: "Filter Evals by Model" }).click();
+  const dialog = page.getByRole("dialog", { name: "Filter Evals by Model" });
+  await expect(dialog.getByRole("group", { name: "Anthropic" })).toBeVisible();
+  await dialog.getByRole("searchbox", { name: "Search Models" }).fill("fable");
+  await expect(dialog.getByRole("group", { name: "OpenAI" })).toHaveCount(0);
+  await dialog.getByRole("checkbox", { name: /^claude-fable-5 \d/ }).check();
+  await expect(dialog.getByText("Matches 2 of")).toBeVisible();
+  const levels = dialog.getByRole("group", {
+    name: `Thinking Levels for ${fable}`,
+  });
+  await levels.getByRole("button", { name: "Medium" }).click();
+  await expect(levels.getByRole("button", { name: "Medium" })).toHaveAttribute("aria-pressed", "true");
+  await expect(levels.getByRole("button", { name: "Any Level" })).toHaveAttribute("aria-pressed", "false");
+  await expect(dialog.getByText("Matches 1 of")).toBeVisible();
+  await page.screenshot({ path: "browser-test-results/eval-model-filter.png" });
+  await dialog.getByRole("button", { name: "Apply" }).click();
+
+  await expect(page).toHaveURL(/model=anthropic%2Fclaude-fable-5%3Amedium/);
+  await expect(page.getByRole("link", { name: "Open Fable Medium Eval" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open Fable Max Eval" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Open Sol Only Eval" })).toHaveCount(0);
+  await page.screenshot({ path: "browser-test-results/eval-model-filter-applied.png" });
+
+  await page.getByRole("button", { name: "Clear Filter" }).click();
+  await expect(page.getByRole("link", { name: "Open Sol Only Eval" })).toBeVisible();
+});
+
 test("filters conversations and opens conversation detail", async ({
   page,
   request,

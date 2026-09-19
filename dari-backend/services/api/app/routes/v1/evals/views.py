@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
+    EvalModelFilter,
     EvalNotFoundError,
     EvalService,
     OrganizationAccessError,
@@ -13,6 +14,7 @@ from agent_host.application import (
     OrganizationPermissionError,
 )
 from agent_host.contracts import (
+    REASONING_EFFORT_VALUES,
     CreateEvalPayload,
     EvalImputationCardResponseBody,
     EvalResponseBody,
@@ -36,8 +38,32 @@ from app.dependencies import (
 router = APIRouter(prefix="/organizations/{organization_id}/evals", tags=["evals"])
 
 
+def _parse_model_filter(value: str) -> EvalModelFilter:
+    """Parse `<model_id>` or `<model_id>:<level>,<level>`.
+
+    Eval model ids are free-form, so a suffix only counts as thinking levels
+    when every entry is a known level.
+    """
+    model_id, separator, suffix = value.rpartition(":")
+    levels = tuple(level.strip().lower() for level in suffix.split(","))
+    if (
+        separator
+        and model_id
+        and all(level in REASONING_EFFORT_VALUES for level in levels)
+    ):
+        return EvalModelFilter(model_id=model_id.strip(), thinking_levels=levels)
+    return EvalModelFilter(model_id=value.strip())
+
+
 @router.get("", response_model=EvalsResponseBody)
 async def list_evals(
+    model: list[str] = Query(
+        default_factory=list,
+        description=(
+            "Keep evals that score every given model. Append `:<level>,<level>` "
+            "to require any of those thinking levels for that model."
+        ),
+    ),
     session: AsyncSession = Depends(get_db_session),
     org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: EvalService = Depends(get_eval_service),
@@ -47,6 +73,7 @@ async def list_evals(
             session,
             org.organization_id,
             user_id=org.user_id,
+            model_filters=[_parse_model_filter(value) for value in model],
         )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
