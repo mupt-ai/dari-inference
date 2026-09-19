@@ -286,6 +286,12 @@ async def test_eval_service_batches_score_counts_when_listing() -> None:
         and "eval_scores" in statement
     ]
     assert len(score_selects) == 1
+    # Listing reads every score of every visible eval, so it selects only what
+    # the summary needs, not full rows of large org-owned scorecards.
+    selected_columns = score_selects[0].split(" FROM ")[0]
+    assert "eval_scores.model_id" in selected_columns
+    assert "eval_scores.notes" not in selected_columns
+    assert "eval_scores.score" not in selected_columns
 
 
 @pytest.mark.asyncio

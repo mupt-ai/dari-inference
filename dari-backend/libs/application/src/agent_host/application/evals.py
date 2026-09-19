@@ -29,6 +29,7 @@ from agent_host.domain import generate_prefixed_id
 
 from .eval_scores import (
     visible_eval_score_count,
+    visible_eval_score_metadata_by_eval,
     visible_eval_scores,
     visible_eval_scores_by_eval,
 )
@@ -146,14 +147,15 @@ class EvalService:
             .order_by(Eval.created_at.desc(), Eval.id.asc())
         )
         records = list(result.scalars())
-        scores_by_eval = await visible_eval_scores_by_eval(
+        scores_by_eval = await visible_eval_score_metadata_by_eval(
             session, [record.id for record in records]
         )
         summaries = [
             self._summary(
                 record,
-                scores=[
-                    self._score_summary(score) for score in scores_by_eval[record.id]
+                score_keys=[
+                    (model_id, _metadata_thinking_level(metadata_json))
+                    for model_id, metadata_json in scores_by_eval[record.id]
                 ],
             )
             for record in records
@@ -212,7 +214,11 @@ class EvalService:
                 scores_by_eval[record.id],
                 model_configs=model_configs,
             )
-            details.append(_eval_detail(self._summary(record, scores=scores), scores))
+            details.append(
+                _eval_detail(
+                    self._summary(record, score_keys=_score_keys(scores)), scores
+                )
+            )
         return details
 
     async def resolve_public_catalog(
@@ -499,7 +505,7 @@ class EvalService:
         return record
 
     def _summary(
-        self, record: Eval, *, scores: Sequence[EvalScoreSummary]
+        self, record: Eval, *, score_keys: Sequence[tuple[str, str | None]]
     ) -> EvalSummary:
         source_name, source_url = _public_benchmark_source(record.id)
         return EvalSummary(
@@ -512,8 +518,8 @@ class EvalService:
             source_url=source_url,
             organization_id=record.organization_id,
             created_by_user_id=record.created_by_user_id,
-            row_count=len(scores),
-            models=_eval_model_summaries(scores),
+            row_count=len(score_keys),
+            models=_eval_model_summaries(score_keys),
             created_at=record.created_at,
             updated_at=record.updated_at,
             deleted_at=record.deleted_at,
@@ -521,7 +527,9 @@ class EvalService:
 
     async def _detail(self, session: AsyncSession, record: Eval) -> EvalDetail:
         scores = tuple(await self._scores(session, record.id))
-        return _eval_detail(self._summary(record, scores=scores), scores)
+        return _eval_detail(
+            self._summary(record, score_keys=_score_keys(scores)), scores
+        )
 
     async def _score_count(self, session: AsyncSession, eval_id: str) -> int:
         return await visible_eval_score_count(session, eval_id)
@@ -612,14 +620,20 @@ def _eval_detail(
     )
 
 
-def _eval_model_summaries(
+def _score_keys(
     scores: Sequence[EvalScoreSummary],
+) -> list[tuple[str, str | None]]:
+    return [(score.model_id, score.thinking_level) for score in scores]
+
+
+def _eval_model_summaries(
+    score_keys: Sequence[tuple[str, str | None]],
 ) -> tuple[EvalModelSummary, ...]:
     levels_by_model: dict[str, set[str]] = {}
-    for score in scores:
-        levels = levels_by_model.setdefault(score.model_id, set())
-        if score.thinking_level is not None:
-            levels.add(score.thinking_level)
+    for model_id, thinking_level in score_keys:
+        levels = levels_by_model.setdefault(model_id, set())
+        if thinking_level is not None:
+            levels.add(thinking_level)
     return tuple(
         EvalModelSummary(
             model_id=model_id,
