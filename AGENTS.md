@@ -30,6 +30,11 @@ Build `dari-router` before validating `dari-routing-backend` or `dari-training`;
 - A migration must be safe with the code version before it and after it: Cloud Run keeps the previous revision serving until the new one is healthy, and the deploy applies migrations before the API rolls. Additive changes ship with their code. Removing, renaming, or tightening anything running code touches ships as expand, code, contract across releases, and the contract migration lands only after the code that stopped depending on the old shape is on `main`.
 - Run `bash scripts/run_migration_lint.sh` in `dari-backend` before opening any PR that adds a migration; CI runs it too. A finding is a sequencing question, not a comment to add: make the migration additive or split the release, then put `op.execute("-- squawk-ignore <rule>")` only in the contract migration, naming the earlier release. Never in the same PR as the model change.
 - When a plan includes a migration that removes, renames, or tightens anything, the plan states the release sequence.
+  - A column is in use until it leaves the SQLAlchemy model: the ORM selects every mapped column, so "nothing reads it" is not enough.
+  - Drop: release 1 removes the mapping and any diagnostics view reference; release 2 drops the column.
+  - Rename: release 1 adds the new column nullable and dual-writes, reading new with fallback to old; backfill; release 2 drops the old column and the fallback.
+  - NOT NULL: release 1 adds it nullable or with a server default and starts writing it; backfill; release 2 adds the constraint.
+  - Anything else, same test: what does the revision still serving select or write?
 - Keep protocol translation directional: client input in `src/protocol/input`, canonical interactions in `src/interaction`, client output in `src/protocol/output`, and provider translation in `src/providers`.
 - Training tests and ordinary validation must not make paid provider or sandbox calls.
 - `dari-routing-backend` keeps a copied `dari-router` dependency. After rebuilding the router, refresh it before training validation: `(cd dari-routing-backend && rm -rf node_modules/@mupt-ai/dari-router && bun install)`.

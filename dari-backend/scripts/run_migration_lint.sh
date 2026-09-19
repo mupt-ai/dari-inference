@@ -12,7 +12,7 @@
 # shape. See AGENTS.md.
 #
 # Usage:
-#   bash scripts/run_migration_lint.sh                # revisions new since MIGRATION_LINT_BASE (origin/main)
+#   bash scripts/run_migration_lint.sh                # revisions new since MIGRATION_LINT_BASE (origin/main), plus untracked ones
 #   bash scripts/run_migration_lint.sh <revision.py>  # specific revision files
 
 set -euo pipefail
@@ -24,8 +24,6 @@ cd "${REPO_ROOT}"
 readonly SQUAWK_VERSION="2.65.0"
 readonly VERSIONS_DIR="libs/db/alembic/versions"
 readonly BASE_REF="${MIGRATION_LINT_BASE:-origin/main}"
-# Offline rendering never connects, but the Alembic env still resolves a URL.
-export DATABASE_URL="${DATABASE_URL:-postgresql://lint:lint@localhost:5432/lint}"
 
 ensure_squawk() {
   if command -v squawk >/dev/null 2>&1 && [[ "$(squawk --version 2>/dev/null)" == "squawk ${SQUAWK_VERSION}" ]]; then
@@ -61,31 +59,37 @@ collect_revisions() {
     printf '%s\n' "$@"
     return
   fi
+  # Explicit checks: `set -e` is suppressed inside the caller's `if`.
   if ! git rev-parse --verify --quiet "${BASE_REF}" >/dev/null; then
-    git fetch --quiet --depth=1 origin "${BASE_REF#origin/}"
+    git fetch --quiet --depth=1 origin "${BASE_REF#origin/}" || return 1
   fi
   # Tree-to-tree comparison: works on shallow clones with no merge base.
-  git diff --name-only --diff-filter=A --relative "${BASE_REF}" HEAD -- "${VERSIONS_DIR}"
-  git ls-files --others --exclude-standard -- "${VERSIONS_DIR}"
+  git diff --name-only --diff-filter=A --relative "${BASE_REF}" HEAD -- "${VERSIONS_DIR}" || return 1
+  git ls-files --others --exclude-standard -- "${VERSIONS_DIR}" || return 1
 }
 
-revision_range() {
+render_revision() {
+  # Runs the revision's upgrade() against an offline migration context, so
+  # only this revision's DDL is produced, whatever its parents.
   uv run --frozen python - "$1" <<'PY'
-import re
+import importlib.util
+import io
 import sys
 
-source = open(sys.argv[1], encoding="utf-8").read()
-revision = re.search(r'^revision\s*=\s*["\']([^"\']+)["\']', source, re.M)
-down = re.search(r"^down_revision\s*=\s*(.+)$", source, re.M)
-if revision is None or down is None:
-    sys.exit(f"{sys.argv[1]}: could not read revision identifiers")
-target = down.group(1).strip()
-if target.startswith("("):
-    print("merge")  # merge revisions carry no DDL
-elif target == "None":
-    print(f"base:{revision.group(1)}")
-else:
-    print(f"{target.strip(chr(34) + chr(39))}:{revision.group(1)}")
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
+
+path = sys.argv[1]
+spec = importlib.util.spec_from_file_location("lint_revision", path)
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+buffer = io.StringIO()
+context = MigrationContext.configure(
+    dialect_name="postgresql", opts={"as_sql": True, "output_buffer": buffer}
+)
+with Operations.context(context):
+    module.upgrade()
+sys.stdout.write(buffer.getvalue())
 PY
 }
 
@@ -95,10 +99,15 @@ trap 'rm -rf "${rendered}"' EXIT
 main() {
   local squawk
   squawk="$(ensure_squawk)"
+  local listing
+  if ! listing="$(collect_revisions "$@")"; then
+    echo "Could not determine which Alembic revisions are new; refusing to pass." >&2
+    return 1
+  fi
   local revisions=()
   while IFS= read -r line; do
     [[ -n "${line}" ]] && revisions+=("${line}")
-  done < <(collect_revisions "$@" | sort -u)
+  done < <(printf '%s\n' "${listing}" | sort -u)
   if ((${#revisions[@]} == 0)); then
     echo "No new Alembic revisions to lint."
     return 0
@@ -107,16 +116,19 @@ main() {
   local failures=0
   rendered="$(mktemp -d "${TMPDIR:-/tmp}/dari-migration-lint.XXXXXX")"
   for revision in "${revisions[@]}"; do
-    local range sql
-    range="$(revision_range "${revision}")"
-    if [[ "${range}" == "merge" ]]; then
-      echo "Skipping merge revision ${revision}"
+    local sql
+    sql="${rendered}/$(basename "${revision%.py}").sql"
+    echo "Rendering ${revision}"
+    if ! render_revision "${revision}" > "${sql}"; then
+      echo "Could not render ${revision} offline; refusing to pass." >&2
+      failures=$((failures + 1))
       continue
     fi
-    sql="${rendered}/$(basename "${revision%.py}").sql"
-    echo "Rendering ${revision} (${range})"
-    uv run --frozen alembic -c libs/db/alembic.ini upgrade "${range}" --sql > "${sql}" 2>/dev/null
-    # Offline rendering terminates every op.execute with ";" and follows it
+    if [[ ! -s "${sql}" ]]; then
+      echo "No DDL in ${revision}."
+      continue
+    fi
+    # as_sql rendering terminates every op.execute with ";" and follows it
     # with a blank line. Squawk needs "-- squawk-ignore <rule>" without the
     # semicolon and directly above the statement it covers.
     perl -0pi -e 's/^(--[ \t]*squawk-ignore[^;\n]*);[ \t]*\n(?:[ \t]*\n)*/$1\n/mg' "${sql}"
