@@ -1,0 +1,17 @@
+# Squawk lints the SQL that new Alembic revisions render.
+# Run: bash scripts/run_migration_lint.sh
+pg_version = "16.0"
+excluded_rules = [
+  # Alembic runs each revision inside one transaction; lock and statement
+  # timeouts belong in alembic/env.py, not repeated in every revision.
+  "require-lock-timeout",
+  "require-statement-timeout",
+  # Tables are small, and CONCURRENTLY would force an autocommit block in
+  # every index migration.
+  "require-concurrent-index-creation",
+  "require-concurrent-index-deletion",
+  # Integer columns are a deliberate convention here.
+  "prefer-bigint-over-int",
+  # IF NOT EXISTS guards hide mistakes in generated revisions.
+  "prefer-robust-stmts",
+]
