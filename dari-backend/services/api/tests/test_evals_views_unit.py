@@ -9,6 +9,8 @@ import pytest
 
 from agent_host.application import (
     EvalDetail,
+    EvalModelFilter,
+    EvalModelSummary,
     EvalNotFoundError,
     EvalScoreSummary,
     EvalSummary,
@@ -60,6 +62,7 @@ def _summary(*, deleted: bool = False) -> EvalSummary:
         organization_id="org_123",
         created_by_user_id="user_123",
         row_count=1,
+        models=(EvalModelSummary(model_id="openai/gpt-5.5", thinking_levels=()),),
         created_at=NOW,
         updated_at=NOW,
         deleted_at=NOW if deleted else None,
@@ -215,6 +218,7 @@ async def test_eval_views_translate_successes_and_errors() -> None:
         service=FakeEvalService(result=detail),
     )
     listed = await eval_views.list_evals(
+        model=[],
         session=object(),
         org=_org_context(),
         service=FakeEvalService(result=[_summary()]),
@@ -256,6 +260,7 @@ async def test_eval_views_translate_successes_and_errors() -> None:
     assert response.status_code == 201
     assert created.scores[0].model_id == "openai/gpt-5.5"
     assert listed.evals[0].id == "evl_123"
+    assert listed.evals[0].models[0].model_id == "openai/gpt-5.5"
     assert found.row_count == 1
     assert updated.name == "SWE-bench Verified"
     assert replaced.scores[0].score == 87
@@ -265,7 +270,7 @@ async def test_eval_views_translate_successes_and_errors() -> None:
     route_cases: list[tuple[str, tuple[Any, ...], list[tuple[Exception, int]]]] = [
         (
             "list_evals",
-            (),
+            ([],),
             [
                 (OrganizationNotFoundError("missing"), 404),
                 (OrganizationAccessError("denied"), 403),
@@ -348,3 +353,15 @@ async def test_eval_views_translate_successes_and_errors() -> None:
                 ),
                 status_code,
             )
+
+
+def test_parse_model_filter_only_treats_known_levels_as_a_suffix() -> None:
+    parse = eval_views._parse_model_filter
+
+    assert parse("anthropic/claude-fable-5") == EvalModelFilter(
+        model_id="anthropic/claude-fable-5"
+    )
+    assert parse("anthropic/claude-fable-5:Medium, high") == EvalModelFilter(
+        model_id="anthropic/claude-fable-5", thinking_levels=("medium", "high")
+    )
+    assert parse("ollama/llama3:8b") == EvalModelFilter(model_id="ollama/llama3:8b")

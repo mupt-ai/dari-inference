@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, fields
 from datetime import UTC, datetime
 import math
 
@@ -29,7 +29,7 @@ from agent_host.domain import generate_prefixed_id
 
 from .eval_scores import (
     visible_eval_score_count,
-    visible_eval_score_counts,
+    visible_eval_score_metadata_by_eval,
     visible_eval_scores,
     visible_eval_scores_by_eval,
 )
@@ -60,6 +60,20 @@ class EvalScoreSummary:
 
 
 @dataclass(frozen=True, slots=True)
+class EvalModelSummary:
+    model_id: str
+    thinking_levels: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class EvalModelFilter:
+    """One selected model; empty thinking_levels matches any level."""
+
+    model_id: str
+    thinking_levels: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
 class EvalSummary:
     id: str
     name: str
@@ -71,6 +85,7 @@ class EvalSummary:
     organization_id: str | None
     created_by_user_id: str | None
     row_count: int
+    models: tuple[EvalModelSummary, ...]
     created_at: datetime
     updated_at: datetime
     deleted_at: datetime | None
@@ -115,6 +130,7 @@ class EvalService:
         organization_id: str,
         *,
         user_id: str,
+        model_filters: Sequence[EvalModelFilter] = (),
     ) -> list[EvalSummary]:
         await _require_admin_membership(
             session, organization_id=organization_id, user_id=user_id
@@ -131,12 +147,23 @@ class EvalService:
             .order_by(Eval.created_at.desc(), Eval.id.asc())
         )
         records = list(result.scalars())
-        score_counts = await visible_eval_score_counts(
-            session, tuple(record.id for record in records)
+        scores_by_eval = await visible_eval_score_metadata_by_eval(
+            session, [record.id for record in records]
         )
-        return [
-            self._summary(record, row_count=score_counts[record.id])
+        summaries = [
+            self._summary(
+                record,
+                score_keys=[
+                    (model_id, _metadata_thinking_level(metadata_json))
+                    for model_id, metadata_json in scores_by_eval[record.id]
+                ],
+            )
             for record in records
+        ]
+        return [
+            summary
+            for summary in summaries
+            if _eval_matches_model_filters(summary.models, model_filters)
         ]
 
     async def get_eval(
@@ -188,9 +215,8 @@ class EvalService:
                 model_configs=model_configs,
             )
             details.append(
-                EvalDetail(
-                    **asdict(self._summary(record, row_count=len(scores))),
-                    scores=scores,
+                _eval_detail(
+                    self._summary(record, score_keys=_score_keys(scores)), scores
                 )
             )
         return details
@@ -478,7 +504,9 @@ class EvalService:
             raise EvalNotFoundError(f"Unknown eval {eval_id!r}.")
         return record
 
-    def _summary(self, record: Eval, *, row_count: int) -> EvalSummary:
+    def _summary(
+        self, record: Eval, *, score_keys: Sequence[tuple[str, str | None]]
+    ) -> EvalSummary:
         source_name, source_url = _public_benchmark_source(record.id)
         return EvalSummary(
             id=record.id,
@@ -490,7 +518,8 @@ class EvalService:
             source_url=source_url,
             organization_id=record.organization_id,
             created_by_user_id=record.created_by_user_id,
-            row_count=row_count,
+            row_count=len(score_keys),
+            models=_eval_model_summaries(score_keys),
             created_at=record.created_at,
             updated_at=record.updated_at,
             deleted_at=record.deleted_at,
@@ -498,10 +527,8 @@ class EvalService:
 
     async def _detail(self, session: AsyncSession, record: Eval) -> EvalDetail:
         scores = tuple(await self._scores(session, record.id))
-        summary = self._summary(record, row_count=len(scores))
-        return EvalDetail(
-            **asdict(summary),
-            scores=scores,
+        return _eval_detail(
+            self._summary(record, score_keys=_score_keys(scores)), scores
         )
 
     async def _score_count(self, session: AsyncSession, eval_id: str) -> int:
@@ -581,6 +608,58 @@ class EvalService:
                     created_at=created_at,
                 )
             )
+
+
+def _eval_detail(
+    summary: EvalSummary, scores: tuple[EvalScoreSummary, ...]
+) -> EvalDetail:
+    # Not asdict(): it would recurse into the nested model summaries.
+    return EvalDetail(
+        **{field.name: getattr(summary, field.name) for field in fields(summary)},
+        scores=scores,
+    )
+
+
+def _score_keys(
+    scores: Sequence[EvalScoreSummary],
+) -> list[tuple[str, str | None]]:
+    return [(score.model_id, score.thinking_level) for score in scores]
+
+
+def _eval_model_summaries(
+    score_keys: Sequence[tuple[str, str | None]],
+) -> tuple[EvalModelSummary, ...]:
+    levels_by_model: dict[str, set[str]] = {}
+    for model_id, thinking_level in score_keys:
+        levels = levels_by_model.setdefault(model_id, set())
+        if thinking_level is not None:
+            levels.add(thinking_level)
+    return tuple(
+        EvalModelSummary(
+            model_id=model_id,
+            thinking_levels=tuple(
+                level for level in REASONING_EFFORT_VALUES if level in levels
+            ),
+        )
+        for model_id, levels in levels_by_model.items()
+    )
+
+
+def _eval_matches_model_filters(
+    models: Sequence[EvalModelSummary],
+    model_filters: Sequence[EvalModelFilter],
+) -> bool:
+    """Every selected model must be scored, at any of its selected levels."""
+    levels_by_model = {model.model_id: model.thinking_levels for model in models}
+    for model_filter in model_filters:
+        levels = levels_by_model.get(model_filter.model_id)
+        if levels is None:
+            return False
+        if model_filter.thinking_levels and not set(levels).intersection(
+            model_filter.thinking_levels
+        ):
+            return False
+    return True
 
 
 def _resolved_eval_score_summaries(

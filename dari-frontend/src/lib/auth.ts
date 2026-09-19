@@ -474,6 +474,7 @@ export type EvalSummary = {
   organization_id: string | null;
   created_by_user_id: string | null;
   row_count: number;
+  models: Array<{ model_id: string; thinking_levels: ReasoningEffort[] }>;
   created_at: string;
   updated_at: string;
   deleted_at: string | null;

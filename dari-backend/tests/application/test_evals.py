@@ -13,7 +13,13 @@ from sqlalchemy.pool import StaticPool
 import pytest
 
 import agent_host.application.evals as evals_module
-from agent_host.application import EvalNotFoundError, EvalService, OrganizationService
+from agent_host.application import (
+    EvalModelFilter,
+    EvalModelSummary,
+    EvalNotFoundError,
+    EvalService,
+    OrganizationService,
+)
 from agent_host.application.eval_scores import visible_eval_scores_by_eval
 from agent_host.application.public_benchmark_evals import HIL_EVAL_ID
 from agent_host.application.public_benchmark_evals.benchmarks.registry import (
@@ -280,6 +286,83 @@ async def test_eval_service_batches_score_counts_when_listing() -> None:
         and "eval_scores" in statement
     ]
     assert len(score_selects) == 1
+    # Listing reads every score of every visible eval, so it selects only what
+    # the summary needs, not full rows of large org-owned scorecards.
+    selected_columns = score_selects[0].split(" FROM ")[0]
+    assert "eval_scores.model_id" in selected_columns
+    assert "eval_scores.notes" not in selected_columns
+    assert "eval_scores.score" not in selected_columns
+
+
+@pytest.mark.asyncio
+async def test_eval_service_lists_models_and_filters_by_model_and_level() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, eval_service = _services()
+    fable = "anthropic/claude-fable-5"
+    sol = "openai/gpt-5.6-sol"
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_eval_model_filter",
+                    email="eval-model-filter@example.test",
+                    display_name="Eval Model Filter",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            fable_medium = await eval_service.create_eval(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Fable Medium",
+                description=None,
+                scores=[
+                    {"model_id": fable, "score": 70, "thinking_level": "xhigh"},
+                    {"model_id": fable, "score": 60, "thinking_level": "medium"},
+                    {"model_id": sol, "score": 50},
+                ],
+            )
+            fable_unleveled = await eval_service.create_eval(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Fable Unleveled",
+                description=None,
+                scores=[{"model_id": fable, "score": 65}],
+            )
+
+            async def listed_ids(*model_filters: EvalModelFilter) -> set[str]:
+                listed = await eval_service.list_evals(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    model_filters=model_filters,
+                )
+                return {item.id for item in listed}
+
+            unfiltered = await eval_service.list_evals(
+                session, organization_id, user_id=bootstrapped.user_id
+            )
+            any_level = await listed_ids(EvalModelFilter(fable))
+            either_level = await listed_ids(EvalModelFilter(fable, ("medium", "high")))
+            missing_level = await listed_ids(EvalModelFilter(fable, ("high",)))
+            both_models = await listed_ids(EvalModelFilter(fable), EvalModelFilter(sol))
+            unknown_model = await listed_ids(EvalModelFilter("openai/unknown"))
+    finally:
+        await engine.dispose()
+
+    models_by_eval = {item.id: item.models for item in unfiltered}
+    assert models_by_eval[fable_medium.id] == (
+        EvalModelSummary(model_id=fable, thinking_levels=("medium", "xhigh")),
+        EvalModelSummary(model_id=sol, thinking_levels=()),
+    )
+    assert fable_medium.models == models_by_eval[fable_medium.id]
+    assert any_level == {fable_medium.id, fable_unleveled.id}
+    assert either_level == {fable_medium.id}
+    assert missing_level == set()
+    assert both_models == {fable_medium.id}
+    assert unknown_model == set()
 
 
 @pytest.mark.asyncio

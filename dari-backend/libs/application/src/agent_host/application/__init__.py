@@ -30,6 +30,8 @@ from .cost_events import (
 )
 from .evals import (
     EvalDetail,
+    EvalModelFilter,
+    EvalModelSummary,
     EvalScoreSummary,
     EvalService,
     EvalSummary,
@@ -185,6 +187,8 @@ __all__ = [
     "CostSummary",
     "CreatedCheckoutSession",
     "EvalDetail",
+    "EvalModelFilter",
+    "EvalModelSummary",
     "EvalNotFoundError",
     "EvalScoreSummary",
     "EvalService",

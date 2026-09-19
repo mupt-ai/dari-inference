@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
-import { ChevronRight, ExternalLink, Plus } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Link, useOutletContext, useSearchParams } from "react-router-dom";
+import { ChevronRight, ExternalLink, Plus, X } from "lucide-react";
 
+import { EvalModelFilterDialog } from "@/components/EvalModelFilterDialog";
 import { TabButton } from "@/components/TabButton";
 import { Button } from "@/components/ui/button";
 import {
@@ -12,24 +13,60 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { useEvals } from "@/hooks/useEvals";
+import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
 import type { EvalSummary } from "@/lib/auth";
+import {
+  buildEvalFilterModelGroups,
+  evalMatchesModelFilter,
+  parseEvalModelFilter,
+  withEvalModelFilter,
+  type EvalModelFilter,
+} from "@/lib/evalModelFilter";
 import {
   groupPublicEvalsBySource,
   type EvalSourceGroup,
 } from "@/lib/evalSourceGroups";
 import { formatScoreRange } from "@/lib/evalScoreRange";
+import { thinkingLevelLabel } from "@/lib/reasoning";
 import { formatDate } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
 export default function Evals() {
   const ctx = useOutletContext<AppContext>();
   const { evals, error } = useEvals(ctx.currentOrg.id);
+  // The catalog only marks which scored models are the org's own; the filter
+  // still works, without a Your Models group, if it fails to load.
+  const { models: catalogModels } = useRouterModelCatalog(ctx.currentOrg.id);
   const [activeTab, setActiveTab] = useState<"your" | "public">("your");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const modelFilter = useMemo(
+    () => parseEvalModelFilter(searchParams),
+    [searchParams],
+  );
+  const setModelFilter = (next: EvalModelFilter) =>
+    setSearchParams(withEvalModelFilter(searchParams, next), { replace: true });
+  const filterModelGroups = useMemo(
+    () =>
+      buildEvalFilterModelGroups(
+        evals ?? [],
+        new Set(
+          catalogModels.filter((model) => model.custom).map((model) => model.id),
+        ),
+      ),
+    [evals, catalogModels],
+  );
+  const filtering = Object.keys(modelFilter).length > 0;
 
   const publicEvals = evals?.filter((item) => item.organization_id === null) ?? [];
-  const publicSourceGroups = groupPublicEvalsBySource(publicEvals);
   const organizationEvals =
     evals?.filter((item) => item.organization_id !== null) ?? [];
+  const visiblePublicEvals = publicEvals.filter((item) =>
+    evalMatchesModelFilter(item, modelFilter),
+  );
+  const visibleOrganizationEvals = organizationEvals.filter((item) =>
+    evalMatchesModelFilter(item, modelFilter),
+  );
+  const publicSourceGroups = groupPublicEvalsBySource(visiblePublicEvals);
 
   useEffect(() => {
     if (evals === null) return;
@@ -75,7 +112,14 @@ export default function Evals() {
         <EmptyState />
       ) : (
         <div className="space-y-4">
-          <div className="flex gap-6 border-b border-border">
+          <div className="flex items-end gap-6 border-b border-border">
+            <EvalModelFilterDialog
+              value={modelFilter}
+              onChange={setModelFilter}
+              groups={filterModelGroups}
+              evals={evals ?? []}
+              className="mb-1"
+            />
             <TabButton
               active={activeTab === "your"}
               onClick={() => setActiveTab("your")}
@@ -89,9 +133,14 @@ export default function Evals() {
               Public Evals
             </TabButton>
           </div>
+          {filtering ? (
+            <ActiveModelFilter value={modelFilter} onChange={setModelFilter} />
+          ) : null}
           {activeTab === "your" ? (
-            organizationEvals.length > 0 ? (
-              <EvalGrid evals={organizationEvals} />
+            visibleOrganizationEvals.length > 0 ? (
+              <EvalGrid evals={visibleOrganizationEvals} />
+            ) : organizationEvals.length > 0 ? (
+              <NoFilterMatches label="Your Evals" />
             ) : (
               <EmptyState />
             )
@@ -101,6 +150,8 @@ export default function Evals() {
                 <PublicEvalSourceSection key={group.key} group={group} />
               ))}
             </div>
+          ) : publicEvals.length > 0 ? (
+            <NoFilterMatches label="Public Evals" />
           ) : (
             <div className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
               No Public Evals are available yet.
@@ -108,6 +159,60 @@ export default function Evals() {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function ActiveModelFilter({
+  value,
+  onChange,
+}: {
+  value: EvalModelFilter;
+  onChange: (value: EvalModelFilter) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      {Object.entries(value).map(([modelId, levels]) => (
+        <span
+          key={modelId}
+          className="inline-flex min-w-0 max-w-full items-center border border-border"
+        >
+          <span className="min-w-0 truncate py-1 pl-2 text-foreground">
+            {modelId}
+          </span>
+          {levels.length > 0 ? (
+            <span className="shrink-0 py-1 pl-2 text-muted-foreground">
+              {levels.map(thinkingLevelLabel).join(", ")}
+            </span>
+          ) : null}
+          <button
+            type="button"
+            onClick={() => {
+              const { [modelId]: _removed, ...rest } = value;
+              onChange(rest);
+            }}
+            aria-label={`Remove ${modelId} From Filter`}
+            className="ml-1 inline-flex size-6 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            <X className="size-3" aria-hidden="true" />
+          </button>
+        </span>
+      ))}
+      <button
+        type="button"
+        onClick={() => onChange({})}
+        className="px-1 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      >
+        Clear Filter
+      </button>
+    </div>
+  );
+}
+
+function NoFilterMatches({ label }: { label: string }) {
+  return (
+    <div className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
+      No {label} score every selected model at the selected thinking levels.
     </div>
   );
 }
