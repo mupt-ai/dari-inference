@@ -32,9 +32,9 @@ Build `dari-router` before validating `dari-routing-backend` or `dari-training`;
 - When a plan includes a migration that removes, renames, or tightens anything, the plan states the release sequence.
   - A column is in use until it leaves the SQLAlchemy model: the ORM selects every mapped column, so "nothing reads it" is not enough.
   - Drop: release 1 removes the mapping and any diagnostics view reference; release 2 drops the column.
-  - Rename: release 1 adds the new column nullable and dual-writes, reading new with fallback to old; backfill; release 2 drops the old column and the fallback.
+  - Rename: release 1 adds the new column nullable, dual-writes, reads new with fallback to old, and backfills; then the old column follows the Drop sequence, with its NOT NULL loosened in the same release its mapping goes. Three releases, never two.
   - NOT NULL: release 1 adds it nullable or with a server default and starts writing it; backfill; release 2 adds the constraint.
-  - Anything else, same test: what does the revision still serving select or write?
+  - Anything else, same two questions: what does the revision still serving select or write, and what does the database still require that the new code no longer writes?
 - Keep protocol translation directional: client input in `src/protocol/input`, canonical interactions in `src/interaction`, client output in `src/protocol/output`, and provider translation in `src/providers`.
 - Training tests and ordinary validation must not make paid provider or sandbox calls.
 - `dari-routing-backend` keeps a copied `dari-router` dependency. After rebuilding the router, refresh it before training validation: `(cd dari-routing-backend && rm -rf node_modules/@mupt-ai/dari-router && bun install)`.
