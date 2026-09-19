@@ -184,6 +184,11 @@ export function EvalModelFilterDialog({
                       // A search should never hide its matches in a collapsed group.
                       setCollapsedGroups(new Set());
                     }}
+                    // Enter confirms a search, not the dialog: without this
+                    // it would submit the form, applying and closing.
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") event.preventDefault();
+                    }}
                     placeholder="Search Models or Providers…"
                     className="pl-9"
                     autoFocus

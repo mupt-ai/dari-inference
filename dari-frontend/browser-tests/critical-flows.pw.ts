@@ -336,6 +336,8 @@ test("filters evals by model and thinking level", async ({ page, request }) => {
   const dialog = page.getByRole("dialog", { name: "Filter Evals by Model" });
   await expect(dialog.getByRole("group", { name: "Anthropic" })).toBeVisible();
   await dialog.getByRole("searchbox", { name: "Search Models" }).fill("fable");
+  await dialog.getByRole("searchbox", { name: "Search Models" }).press("Enter");
+  await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("group", { name: "OpenAI" })).toHaveCount(0);
   await dialog.getByRole("checkbox", { name: /^claude-fable-5 \d/ }).check();
   await expect(dialog.getByText("Matches 2 of")).toBeVisible();
