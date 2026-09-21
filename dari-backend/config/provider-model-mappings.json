@@ -1541,6 +1541,97 @@
       }
     },
     {
+      "model_id": "xai/grok-4.7",
+      "provider": "xai",
+      "provider_label": "xAI",
+      "native_model_id": "grok-4.7",
+      "base_url": "https://api.x.ai/v1",
+      "api": "openai-responses",
+      "context_window": 500000,
+      "standard_context_limit": 200000,
+      "max_output_tokens": 500000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "default_thinking_level": "high",
+      "supports_managed_key": true,
+      "cost": {
+        "input": 2,
+        "output": 6,
+        "cached_input": 0.5,
+        "cache_write": 0,
+        "tiers": [
+          {
+            "input_tokens_above": 200000,
+            "input": 4,
+            "output": 12,
+            "cached_input": 1,
+            "cache_write": 0
+          }
+        ]
+      }
+    },
+    {
+      "model_id": "xai/grok-4.7",
+      "provider": "openrouter",
+      "provider_label": "OpenRouter",
+      "native_model_id": "x-ai/grok-4.7",
+      "base_url": "https://openrouter.ai/api/v1",
+      "api": "openai-completions",
+      "context_window": 500000,
+      "standard_context_limit": 200000,
+      "max_output_tokens": 500000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "default_thinking_level": "high",
+      "supports_managed_key": false,
+      "cost": {
+        "input": 2,
+        "output": 6,
+        "cached_input": 0.5,
+        "cache_write": 0,
+        "tiers": [
+          {
+            "input_tokens_above": 200000,
+            "input": 4,
+            "output": 12,
+            "cached_input": 1,
+            "cache_write": 0
+          }
+        ]
+      }
+    },
+    {
+      "model_id": "xai/grok-4.7",
+      "provider": "azure",
+      "provider_label": "Microsoft Azure",
+      "native_model_id": "grok-4.7",
+      "api": "openai-completions",
+      "context_window": 200000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "default_thinking_level": "high",
+      "supports_managed_key": false,
+      "cost": {
+        "input": 2,
+        "output": 6,
+        "cached_input": 0.5,
+        "cache_write": 0
+      }
+    },
+    {
       "model_id": "meta/muse-spark-1.2",
       "provider": "openrouter",
       "provider_label": "OpenRouter",

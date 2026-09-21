@@ -638,3 +638,26 @@ test("Grok on Azure keeps image input and sends reasoning_effort over chat compl
     compat: { supportsReasoningEffort: true },
   });
 });
+
+test("Grok 4.7 on Azure keeps image input and sends reasoning_effort over chat completions", () => {
+  const model = buildModel(piFixture, "xai/grok-4.7", null, {
+    provider: "azure",
+    native_model_id: "grok-4.7",
+    api: "openai-completions",
+    base_url: "https://dari.services.ai.azure.com/openai/v1",
+    context_window: 200_000,
+    max_output_tokens: 128_000,
+    supported_thinking_levels: ["low", "medium", "high", "xhigh"],
+    default_thinking_level: "high",
+    supports_managed_key: false,
+    cost: { input: 2, output: 6, cached_input: 0.5, cache_write: 0 },
+  });
+  expect(model).toMatchObject({
+    id: "grok-4.7",
+    provider: "azure",
+    api: "openai-completions",
+    reasoning: true,
+    input: ["text", "image"],
+    compat: { supportsReasoningEffort: true },
+  });
+});

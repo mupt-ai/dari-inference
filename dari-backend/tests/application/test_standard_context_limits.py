@@ -16,7 +16,7 @@ def test_standard_context_limits_reach_catalog_and_execution():
         assert response.standard_context_limit == limit
         if entry.id.startswith("openai/gpt-"):
             assert limit == 272_000
-        elif entry.id == "xai/grok-4.6" and entry.provider != "azure":
+        elif entry.id in {"xai/grok-4.6", "xai/grok-4.7"} and entry.provider != "azure":
             assert limit == 200_000
         else:
             assert limit is None

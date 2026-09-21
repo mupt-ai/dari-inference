@@ -78,6 +78,11 @@
       "medium": "grok-4-6-medium",
       "high": "grok-4-6",
       "xhigh": "grok-4-6-xhigh"
+    },
+    "xai/grok-4.7": {
+      "medium": "grok-4-7-medium",
+      "high": "grok-4-7",
+      "xhigh": "grok-4-7-xhigh"
     }
   },
   "eval_scoped": {}

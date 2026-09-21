@@ -32,17 +32,17 @@ const suggestions: RouterModelSuggestion[] = [
   {
     id: "claude",
     label: "Claude Code",
-    description: "Claude Fable 5.1, GLM 5.3 Flash, Grok 4.6, and GPT-5.6 Sol.",
+    description: "Claude Fable 5.1, GLM 5.3 Flash, Grok 4.7, and GPT-5.6 Sol.",
     model_ids: [
       "anthropic/claude-fable-5-1",
       "zai-org/GLM-5.3-Flash",
-      "xai/grok-4.6",
+      "xai/grok-4.7",
       "openai/gpt-5.6-sol",
     ],
     models: {
       "anthropic/claude-fable-5-1": ["high"],
       "zai-org/GLM-5.3-Flash": ["high"],
-      "xai/grok-4.6": ["high"],
+      "xai/grok-4.7": ["high"],
       "openai/gpt-5.6-sol": ["medium"],
     },
     eval_ids: ["evl_public_vals_terminal_bench_2_1"],

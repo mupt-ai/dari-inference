@@ -73,6 +73,9 @@ const PROVIDER_MODEL_COMPAT_OVERRIDES: Record<string, Record<string, Record<stri
     "xai/grok-4.6": {
       supportsReasoningEffort: true,
     },
+    "xai/grok-4.7": {
+      supportsReasoningEffort: true,
+    },
   },
 };
 
@@ -87,9 +90,10 @@ const MODEL_INPUT_OVERRIDES: Record<string, string[]> = {
   "openai/gpt-6-astra": ["text", "image"],
   "moonshotai/Kimi-K3": ["text", "image"],
   "zai-org/GLM-5.3-Flash": ["text", "image"],
-  // Grok 4.6 is registered for xAI's Responses API only; Foundry serves it
-  // through chat completions with the same text and image input.
+  // Grok 4.6 and 4.7 are registered for xAI's Responses API only; Foundry
+  // serves them through chat completions with the same text and image input.
   "xai/grok-4.6": ["text", "image"],
+  "xai/grok-4.7": ["text", "image"],
 };
 
 const MODEL_OFF_WIRE_NONE: ReadonlySet<string> = new Set([

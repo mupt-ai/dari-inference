@@ -33,6 +33,7 @@ def test_default_router_model_catalog_has_context_windows() -> None:
         "zai-org/GLM-5.3-Flash": 1_048_576,
         "moonshotai/Kimi-K3": 1_048_576,
         "xai/grok-4.6": 500_000,
+        "xai/grok-4.7": 500_000,
     }.items() <= {entry.id: entry.context_window for entry in entries}.items()
 
     astra = next(entry for entry in entries if entry.id == "openai/gpt-6-astra")
@@ -96,6 +97,24 @@ def test_default_router_model_catalog_has_context_windows() -> None:
     assert legacy_haiku.deprecated is True
     legacy_glm = next(entry for entry in entries if entry.id == "zai-org/GLM-5.2")
     assert legacy_glm.deprecated is True
+    legacy_deepseek_pro = next(
+        entry for entry in entries if entry.id == "deepseek-ai/DeepSeek-V4-Pro-0813"
+    )
+    assert legacy_deepseek_pro.deprecated is True
+    legacy_deepseek_flash = next(
+        entry
+        for entry in entries
+        if entry.id == "deepseek-ai/DeepSeek-V4-Flash-0731"
+    )
+    assert legacy_deepseek_flash.deprecated is True
+    legacy_grok = next(entry for entry in entries if entry.id == "xai/grok-4.6")
+    assert legacy_grok.deprecated is True
+    current_grok = next(entry for entry in entries if entry.id == "xai/grok-4.7")
+    assert current_grok.deprecated is False
+    current_deepseek_flash = next(
+        entry for entry in entries if entry.id == "deepseek-ai/DeepSeek-V4.1-Flash"
+    )
+    assert current_deepseek_flash.deprecated is False
 
     kimi_k3 = next(entry for entry in entries if entry.id == "moonshotai/Kimi-K3")
     assert kimi_k3.native_model_id == "accounts/fireworks/models/kimi-k3"
@@ -431,6 +450,7 @@ def test_microsoft_azure_offerings_cover_openai_and_claude_models_byok_only() ->
         "anthropic/claude-fable-5-1",
         "deepseek-ai/DeepSeek-V4-Flash-0731",
         "xai/grok-4.6",
+        "xai/grok-4.7",
     }
     expected_api = {
         "openai": "azure-openai-responses",

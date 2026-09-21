@@ -68,6 +68,16 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
     assert index.source_wide["artificial_analysis"]["zai-org/GLM-5.3-Flash"] == {
         "max": "glm-5-3-flash"
     }
+    assert index.source_wide["artificial_analysis"]["xai/grok-4.6"] == {
+        "medium": "grok-4-6-medium",
+        "high": "grok-4-6",
+        "xhigh": "grok-4-6-xhigh"
+    }
+    assert index.source_wide["artificial_analysis"]["xai/grok-4.7"] == {
+        "medium": "grok-4-7-medium",
+        "high": "grok-4-7",
+        "xhigh": "grok-4-7-xhigh"
+    }
     assert index.source_reported["vals_ai"]["openai/gpt-6-astra"] == (
         "openai/gpt-6-astra"
     )
@@ -86,6 +96,8 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
         index.source_reported["vals_ai"]["deepseek-ai/DeepSeek-V4-Flash-0731"]
         == "deepseek/deepseek-v4-flash-0731"
     )
+    assert index.source_reported["vals_ai"]["xai/grok-4.6"] == "grok/grok-4.6"
+    assert index.source_reported["vals_ai"]["xai/grok-4.7"] == "grok/grok-4.7"
     assert index.eval_scoped[("scale_ai", HIL_EVAL_ID)]["openai/gpt-5.6-sol"] == {
         "medium": "GPT 5.6 Sol"
     }

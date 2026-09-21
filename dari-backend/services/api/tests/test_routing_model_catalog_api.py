@@ -241,7 +241,12 @@ def test_org_router_model_catalog_hides_deprecated_by_default() -> None:
     assert "anthropic/claude-fable-5" not in model_ids
     assert "anthropic/claude-haiku-4-5" not in model_ids
     assert "zai-org/GLM-5.2" not in model_ids
+    assert "deepseek-ai/DeepSeek-V4-Flash-0731" not in model_ids
+    assert "deepseek-ai/DeepSeek-V4-Pro-0813" not in model_ids
+    assert "xai/grok-4.6" not in model_ids
     assert "anthropic/claude-fable-5-1" in model_ids
+    assert "deepseek-ai/DeepSeek-V4.1-Flash" in model_ids
+    assert "xai/grok-4.7" in model_ids
 
     model_ids_with_deprecated = {
         model["id"]
@@ -251,6 +256,9 @@ def test_org_router_model_catalog_hides_deprecated_by_default() -> None:
     assert "anthropic/claude-fable-5" in model_ids_with_deprecated
     assert "anthropic/claude-haiku-4-5" in model_ids_with_deprecated
     assert "zai-org/GLM-5.2" in model_ids_with_deprecated
+    assert "deepseek-ai/DeepSeek-V4-Flash-0731" in model_ids_with_deprecated
+    assert "deepseek-ai/DeepSeek-V4-Pro-0813" in model_ids_with_deprecated
+    assert "xai/grok-4.6" in model_ids_with_deprecated
 
 
 def test_org_router_model_suggestions_are_shared_and_hide_deprecated() -> None:
@@ -287,13 +295,13 @@ def test_org_router_model_suggestions_are_shared_and_hide_deprecated() -> None:
     assert list(by_id["claude"]["models"]) == [
         "anthropic/claude-fable-5-1",
         "zai-org/GLM-5.3-Flash",
-        "xai/grok-4.6",
+        "xai/grok-4.7",
         "openai/gpt-5.6-sol",
     ]
     assert by_id["claude"]["model_ids"] == [
         "anthropic/claude-fable-5-1",
         "zai-org/GLM-5.3-Flash",
-        "xai/grok-4.6",
+        "xai/grok-4.7",
         "openai/gpt-5.6-sol",
     ]
     assert by_id["claude"]["models"]["anthropic/claude-fable-5-1"] == ["high"]
@@ -313,6 +321,7 @@ def test_org_router_model_suggestions_are_shared_and_hide_deprecated() -> None:
     ]
     for item in by_id.values():
         assert "anthropic/claude-fable-5" not in item["models"]
+        assert "xai/grok-4.6" not in item["models"]
 
 
 def test_org_custom_router_model_catalog_is_scoped() -> None:

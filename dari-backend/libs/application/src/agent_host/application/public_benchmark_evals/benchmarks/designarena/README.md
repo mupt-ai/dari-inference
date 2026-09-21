@@ -110,7 +110,8 @@ and tracks the current pro release, which is the 0813 snapshot in the catalog;
 0731 snapshot and the superseding V4.1 Flash lineage. GLM 5.3 is registered on
 DesignArena (display name "GLM-5.3") but had no leaderboard rows in the
 configured categories at review time; the alias is mapped so scores flow when
-rows appear. GLM 5.3 Flash and Grok 4.6 are not registered on DesignArena.
+rows appear. GLM 5.3 Flash, Grok 4.6, and Grok 4.7 are not registered on
+DesignArena.
 New agent/product, image, video, and slide categories need a separate harness
 and modality review before being treated as base-model scores.
 

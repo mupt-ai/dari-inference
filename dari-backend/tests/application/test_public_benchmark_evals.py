@@ -1121,6 +1121,10 @@ def test_vals_ai_reviewed_mappings_restore_harness_rows_and_exclude_haiku() -> N
                 "accuracy": 78.277,
                 "reasoning_effort": "high",
             },
+            "grok/grok-4.7": {
+                "accuracy": 79.512,
+                "reasoning_effort": "high",
+            },
         }
     )
 
@@ -1134,6 +1138,7 @@ def test_vals_ai_reviewed_mappings_restore_harness_rows_and_exclude_haiku() -> N
         terminal_by_key[("deepseek-ai/DeepSeek-V4-Flash-0731", "off")].score == 67.041
     )
     assert terminal_by_key[("xai/grok-4.6", "high")].score == 78.277
+    assert terminal_by_key[("xai/grok-4.7", "high")].score == 79.512
     assert terminal_extraction.dropped_labels == ()
     assert "openai/gpt-5.5" in terminal_extraction.unmapped_labels
     assert "openai/gpt-5.5-factory" in terminal_extraction.unmapped_labels
@@ -1870,6 +1875,48 @@ def test_artificial_analysis_maps_grok_4_6_reasoning_efforts() -> None:
     assert grok_results["high"].row_name == "Grok 4.6 (high)"
     assert grok_results["xhigh"].score == pytest.approx(62.4)
     assert grok_results["xhigh"].row_name == "Grok 4.6 (xhigh)"
+
+
+def test_artificial_analysis_maps_grok_4_7_reasoning_efforts() -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="artificial_analysis",
+        eval_id=AA_INTELLIGENCE_INDEX_EVAL_ID,
+    )
+    source_text = _aa_source_text(
+        [
+            _aa_model_segment(
+                alias="grok-4-7-medium",
+                name="Grok 4.7 (medium)",
+                fields={"intelligence_index": 56.3},
+            ),
+            _aa_model_segment(
+                alias="grok-4-7",
+                name="Grok 4.7 (high)",
+                fields={"intelligence_index": 62.02297113115},
+            ),
+            _aa_model_segment(
+                alias="grok-4-7-xhigh",
+                name="Grok 4.7 (xhigh)",
+                fields={"intelligence_index": 63.6},
+            ),
+        ]
+    )
+
+    extraction = extract_intelligence_index_results(source_text, aliases)
+
+    grok_results = {
+        result.thinking_level: result
+        for result in extraction.results
+        if result.model_id == "xai/grok-4.7"
+    }
+    assert set(grok_results) == {"medium", "high", "xhigh"}
+    assert grok_results["medium"].score == pytest.approx(56.3)
+    assert grok_results["medium"].row_name == "Grok 4.7 (medium)"
+    assert grok_results["high"].score == pytest.approx(62.02297113115)
+    assert grok_results["high"].row_name == "Grok 4.7 (high)"
+    assert grok_results["xhigh"].score == pytest.approx(63.6)
+    assert grok_results["xhigh"].row_name == "Grok 4.7 (xhigh)"
 
 
 def test_artificial_analysis_maps_kimi_k3_efforts() -> None:

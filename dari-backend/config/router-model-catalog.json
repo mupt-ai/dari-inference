@@ -173,6 +173,7 @@
     {
       "id": "deepseek-ai/DeepSeek-V4-Pro-0813",
       "display_name": "DeepSeek V4 Pro 0813",
+      "deprecated": true,
       "default_provider": "fireworks",
       "average_output_tokens": {
         "off": 193,
@@ -194,6 +195,7 @@
     {
       "id": "deepseek-ai/DeepSeek-V4-Flash-0731",
       "display_name": "DeepSeek V4 Flash 0731",
+      "deprecated": true,
       "default_provider": "fireworks",
       "average_output_tokens": {
         "off": 199,
@@ -214,6 +216,18 @@
     {
       "id": "xai/grok-4.6",
       "display_name": "Grok 4.6",
+      "deprecated": true,
+      "default_provider": "xai",
+      "average_output_tokens": {
+        "low": 465,
+        "medium": 465,
+        "high": 465,
+        "xhigh": 465
+      }
+    },
+    {
+      "id": "xai/grok-4.7",
+      "display_name": "Grok 4.7",
       "default_provider": "xai",
       "average_output_tokens": {
         "low": 465,
