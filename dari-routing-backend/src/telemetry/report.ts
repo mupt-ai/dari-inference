@@ -67,6 +67,7 @@ import {
   reportPendingLease,
   reportPrefixState,
 } from "./prefix_state";
+import { subscriptionUsageLimitFromFailure } from "../providers/subscription_limits";
 import { scrubSecrets } from "./scrub";
 import { encodeRetainedInteractionRequest } from "./requests/retained_interaction_request";
 import { toolResultObservations, toolSkillEvents } from "./tools/observations";
@@ -748,7 +749,9 @@ function reportOutcome(args: ReportableProviderOutcome): ReportOutcome {
   if (args.status === "provider_error") {
     return {
       status: "provider_error",
-      errorCode: "provider_execution_failed",
+      errorCode: subscriptionUsageLimitFromFailure(args.message) === null
+        ? "provider_execution_failed"
+        : "subscription_usage_limit",
       errorMessage:
         typeof args.message.errorMessage === "string"
           ? args.message.errorMessage

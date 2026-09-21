@@ -233,6 +233,8 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         "created_at",
         "updated_at",
         "last_used_at",
+        "unavailable_until",
+        "unavailable_reason",
         "deleted_at",
     } == set(credential_table.c.keys())
     assert {

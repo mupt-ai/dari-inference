@@ -15,6 +15,7 @@ import type {
   RouterModelGroup,
   RouterModelSuggestion,
   RoutingStrategy,
+  SubscriptionFallbackModel,
 } from "@/lib/auth";
 import { type RouterModelSuggestionId } from "@/lib/routerModelSuggestions";
 import type { ProviderKeyMode } from "@/lib/routerProviderCredentials";
@@ -32,7 +33,10 @@ import {
 } from "@/lib/routerCustomRules";
 import type { ReasoningEffort } from "@/lib/reasoning";
 import type { OutputTokenOverrides } from "@/lib/routerOutputTokenOverrides";
-import { providerLabel, shortModelName } from "@/routes/routerModels";
+import {
+  providerLabel,
+  shortModelName,
+} from "@/routes/routerModels";
 
 const STRATEGY_OPTIONS: {
   value: RoutingStrategy;
@@ -444,6 +448,8 @@ export function RouterModelsKeysSection({
   onProviderKeyModeChange,
   missingUserKeyProviders,
   missingKeysAction,
+  subscriptionFallbackModels,
+  onSubscriptionFallbackModelsChange,
   disabled,
 }: {
   modelGroups: RouterModelGroup[] | null;
@@ -464,6 +470,10 @@ export function RouterModelsKeysSection({
   onProviderKeyModeChange: (provider: string, mode: ProviderKeyMode) => void;
   missingUserKeyProviders: string[];
   missingKeysAction: string;
+  subscriptionFallbackModels: Record<string, SubscriptionFallbackModel> | null;
+  onSubscriptionFallbackModelsChange: (
+    next: Record<string, SubscriptionFallbackModel>,
+  ) => void;
   disabled: boolean;
 }) {
   return (
@@ -491,6 +501,8 @@ export function RouterModelsKeysSection({
           providerKeyModes={providerKeyModes}
           onProviderCredentialChange={onProviderCredentialChange}
           onProviderKeyModeChange={onProviderKeyModeChange}
+          subscriptionFallbackModels={subscriptionFallbackModels}
+          onSubscriptionFallbackModelsChange={onSubscriptionFallbackModelsChange}
           disabled={disabled}
         />
       )}

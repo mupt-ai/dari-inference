@@ -496,6 +496,68 @@ class OrganizationCredentialService:
             await session.commit()
         return self._build_summary(record)
 
+    async def mark_user_oauth_unavailable(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: str,
+        provider: SubscriptionOAuthProvider,
+        until: datetime,
+        reason: str,
+    ) -> bool:
+        """Hold a user's subscription out of routing until the provider's reset."""
+        record = await session.scalar(
+            select(OrganizationCredential).where(
+                OrganizationCredential.scope == "user",
+                OrganizationCredential.owner_user_id == user_id,
+                OrganizationCredential.credential_kind == "oauth",
+                OrganizationCredential.oauth_provider == provider.value,
+                OrganizationCredential.deleted_at.is_(None),
+            )
+        )
+        if record is None:
+            return False
+        record.unavailable_until = until
+        record.unavailable_reason = reason
+        await session.commit()
+        return True
+
+    async def mark_credential_available(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        name: str,
+        *,
+        user_id: str,
+    ) -> OrganizationCredentialSummary:
+        """Clear a usage-limit hold on the caller's own subscription credential."""
+        await _require_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        record = await self._get_credential(
+            session,
+            organization_id=organization_id,
+            owner_user_id=user_id,
+            credential_scope="user",
+            name=name,
+        )
+        if record.deleted_at is not None:
+            raise OrganizationCredentialNotFoundError(
+                f"Unknown organization credential {record.name!r}."
+            )
+        if (
+            record.unavailable_until is not None
+            or record.unavailable_reason is not None
+        ):
+            record.unavailable_until = None
+            record.unavailable_reason = None
+            record.updated_at = datetime.now(tz=UTC)
+            record.updated_by_user_id = user_id
+            await session.commit()
+        return self._build_summary(record)
+
     async def _get_provider_credential(
         self,
         session: AsyncSession,
@@ -611,8 +673,19 @@ class OrganizationCredentialService:
             created_at=normalize_utc(record.created_at),
             updated_at=normalize_utc(record.updated_at),
             last_used_at=normalize_utc(record.last_used_at),
+            unavailable_until=_active_unavailable_until(record),
+            unavailable_reason=(
+                record.unavailable_reason
+                if _active_unavailable_until(record) is not None
+                else None
+            ),
             deleted_at=normalize_utc(record.deleted_at),
         )
+
+
+def _active_unavailable_until(record: OrganizationCredential) -> datetime | None:
+    until = normalize_utc(record.unavailable_until)
+    return until if until is not None and until > datetime.now(tz=UTC) else None
 
 
 def normalize_environment_variable_name(value: str) -> str:

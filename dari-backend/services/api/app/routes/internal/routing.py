@@ -10,6 +10,7 @@ from agent_host.application import (
     EvalService,
     ModelRouterService,
     OrganizationCredentialNotFoundError,
+    OrganizationCredentialService,
     OrganizationNotFoundError,
     PersonalSubscriptionUnavailableError,
     RoutingRequestLogService,
@@ -31,6 +32,8 @@ from agent_host.contracts import (
     RoutingPrefixStateIngestResponseBody,
     RoutingRequestIngestPayload,
     RoutingRequestIngestResponseBody,
+    RoutingSubscriptionUnavailablePayload,
+    RoutingSubscriptionUnavailableResponseBody,
 )
 from agent_host.execution import RoutingUsageRecorder, SubscriptionOAuthProviderError
 from app.dependencies import (
@@ -40,6 +43,7 @@ from app.dependencies import (
     get_db_session,
     get_eval_service,
     get_model_router_service,
+    get_organization_credential_service,
     get_routing_request_log_service,
     get_routing_conversation_title_service,
     get_routing_usage_recorder,
@@ -354,6 +358,31 @@ async def ingest_routing_pending_lease(
         )
     updated = await service.record_pending_lease(session, payload)
     return RoutingPendingLeaseIngestResponseBody(updated_rows=updated)
+
+
+@router.post(
+    "/subscriptions/unavailable",
+    response_model=RoutingSubscriptionUnavailableResponseBody,
+)
+async def mark_subscription_unavailable(
+    payload: RoutingSubscriptionUnavailablePayload,
+    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_db_session),
+    credential_service: OrganizationCredentialService = Depends(
+        get_organization_credential_service
+    ),
+) -> RoutingSubscriptionUnavailableResponseBody:
+    """Hold a user's exhausted subscription out of routing until it resets."""
+    require_internal_token(settings, internal_token)
+    updated = await credential_service.mark_user_oauth_unavailable(
+        session,
+        user_id=payload.user_id,
+        provider=payload.oauth_provider,
+        until=payload.unavailable_until,
+        reason=payload.reason,
+    )
+    return RoutingSubscriptionUnavailableResponseBody(updated=updated)
 
 
 @router.post(

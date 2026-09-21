@@ -5,18 +5,26 @@ export class HttpError extends Error {
   readonly status: number;
   readonly code: string;
   readonly param?: string;
+  // Response headers the error carries to the client, such as retry-after.
+  readonly headers?: Record<string, string>;
 
   constructor(
     status: number,
     message: string,
     code = "invalid_request_error",
     param?: string,
+    headers?: Record<string, string>,
   ) {
     super(message);
     this.status = status;
     this.code = code;
     this.param = param;
+    this.headers = headers;
   }
+}
+
+export function errorResponseHeaders(error: unknown): Record<string, string> {
+  return error instanceof HttpError && error.headers ? error.headers : {};
 }
 
 // @mupt-ai/dari-router is transport-agnostic; its error kinds map onto the HTTP
@@ -55,13 +63,18 @@ export function errorResponse(error: unknown): Response {
     {
       error: {
         message: normalized.message,
-        type: normalized.status >= 500 ? "server_error" : "invalid_request_error",
+        type: openAiErrorType(normalized.status),
         code: normalized.code,
         ...(normalized.param ? { param: normalized.param } : {}),
       },
     },
-    { status: normalized.status }
+    { status: normalized.status, headers: errorResponseHeaders(error) }
   );
+}
+
+function openAiErrorType(status: number): string {
+  if (status === 429) return "rate_limit_error";
+  return status >= 500 ? "server_error" : "invalid_request_error";
 }
 
 function normalizeError(error: unknown): {

@@ -27,6 +27,7 @@ import { useRouterProviderCredentials } from "@/hooks/useRouterProviderCredentia
 import {
   createRouter,
   type RoutingStrategy,
+  type SubscriptionFallbackModel,
 } from "@/lib/auth";
 import type { ReasoningEffort } from "@/lib/reasoning";
 import {
@@ -79,6 +80,8 @@ export default function RouterNew() {
   const [personalOAuthEnabled, setPersonalOAuthEnabled] = useState(true);
   const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
     useState(true);
+  const [subscriptionFallbackModels, setSubscriptionFallbackModels] =
+    useState<Record<string, SubscriptionFallbackModel>>({});
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
   const [imageCapabilityFiltering, setImageCapabilityFiltering] =
     useState(true);
@@ -116,6 +119,7 @@ export default function RouterNew() {
     models,
     modelGroups,
     modelProviders,
+    subscriptionFallbackModels,
   });
 
   useEffect(() => {
@@ -130,6 +134,7 @@ export default function RouterNew() {
     setSpeculativeRouting(true);
     setPersonalOAuthEnabled(true);
     setPersonalOAuthFallbackEnabled(true);
+    setSubscriptionFallbackModels({});
     setEvalScoreImputation(true);
     setImageCapabilityFiltering(true);
     setAllowLongContext(false);
@@ -256,6 +261,7 @@ export default function RouterNew() {
         speculative_routing: speculativeRouting,
         personal_oauth_enabled: personalOAuthEnabled,
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
+        subscription_fallback_models: subscriptionFallbackModels,
         eval_score_imputation: evalScoreImputation,
         image_capability_filtering: imageCapabilityFiltering,
         allow_long_context: allowLongContext,
@@ -460,6 +466,10 @@ export default function RouterNew() {
             onProviderKeyModeChange={handleProviderKeyModeChange}
             missingUserKeyProviders={missingUserKeyProviders}
             missingKeysAction="continue"
+            subscriptionFallbackModels={
+              personalOAuthEnabled ? subscriptionFallbackModels : null
+            }
+            onSubscriptionFallbackModelsChange={setSubscriptionFallbackModels}
             disabled={creating}
           />
         </div>

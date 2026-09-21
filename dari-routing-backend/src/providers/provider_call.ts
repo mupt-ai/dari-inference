@@ -35,6 +35,12 @@ import type {
 } from "../types";
 import { awsRoleCredentials } from "./aws_assume_role";
 import {
+  attachProviderResponseCapture,
+  createProviderResponseCapture,
+  type ProviderFetch,
+  type ProviderResponseCapture,
+} from "./response_capture";
+import {
   completeInteractionModel,
   streamInteractionModel,
   type ProviderEventStream,
@@ -56,6 +62,9 @@ type ProviderCallConfig = {
 export type ProviderExecution = ProviderCallConfig & {
   provider: Provider;
   providerKeySource: ProviderKeySource;
+  // The user whose personal subscription serves this call; undefined for
+  // router-owned keys.
+  subscriptionUserId?: string;
   usageContext: RoutingUsageContext | undefined;
   headers: Record<string, string>;
 };
@@ -70,12 +79,16 @@ export type CompletedProviderCall = {
 export type StartedCompletion = {
   promise: Promise<CompletedProviderCall>;
   customerAbort: ProviderAttemptAbort;
+  // Present only for subscription-served calls, whose rejected responses the
+  // runtime must classify (usage limits) from raw status, headers, and body.
+  responseCapture?: ProviderResponseCapture;
 };
 
 export type StartedStream = {
   providerStream: ProviderEventStream;
   providerStartedMs: number;
   customerAbort: ProviderAttemptAbort;
+  responseCapture?: ProviderResponseCapture;
 };
 
 export function prepareProviderExecution(args: {
@@ -123,6 +136,9 @@ export function prepareProviderExecution(args: {
     promptEstimate,
     provider,
     providerKeySource,
+    ...(providerKeySource === "subscription" && args.credentials.attributed_user_id
+      ? { subscriptionUserId: args.credentials.attributed_user_id }
+      : {}),
     usageContext: usageContextFor({
       billable: args.billable,
       credentials: args.credentials,
@@ -150,19 +166,27 @@ export function startProviderCompletion(args: {
   const customerAbort = createProviderAttemptAbort({
     clientSignal: args.clientSignal,
   });
+  const responseCapture = responseCaptureFor(args.execution);
   const promise = customerAbort.aborted
     ? Promise.reject(new CustomerDisconnectedError())
     : completeProvider({
         interaction: args.interaction,
         execution: args.execution,
         signal: customerAbort.signal,
+        fetch: responseCapture?.fetch,
       });
   void promise.then(
     () => customerAbort.dispose(),
     () => customerAbort.dispose(),
   );
   promise.catch(() => undefined);
-  return { promise, customerAbort };
+  return { promise, customerAbort, responseCapture };
+}
+
+function responseCaptureFor(execution: ProviderExecution): ProviderResponseCapture | undefined {
+  return execution.providerKeySource === "subscription"
+    ? createProviderResponseCapture()
+    : undefined;
 }
 
 export async function startProviderStream(args: {
@@ -178,6 +202,7 @@ export async function startProviderStream(args: {
     customerAbort.dispose();
     throw new CustomerDisconnectedError();
   }
+  const responseCapture = responseCaptureFor(args.execution);
   try {
     const providerStream = await streamInteractionModel({
       model: args.execution.model,
@@ -189,6 +214,7 @@ export async function startProviderStream(args: {
       sessionId: args.execution.sessionId,
       selectedReasoningEffort: args.execution.reasoningEffort,
       signal: customerAbort.signal,
+      fetch: responseCapture?.fetch,
     });
     return {
       providerStream: {
@@ -197,12 +223,13 @@ export async function startProviderStream(args: {
       },
       providerStartedMs,
       customerAbort,
+      responseCapture,
     };
   } catch (error) {
     const canceled = customerAbort.aborted;
     customerAbort.dispose();
     if (canceled) throw new CustomerDisconnectedError();
-    throw error;
+    throw attachProviderResponseCapture(error, responseCapture);
   }
 }
 
@@ -279,6 +306,7 @@ async function completeProvider(args: {
   interaction: InteractionRequest;
   execution: ProviderCallConfig;
   signal?: AbortSignal;
+  fetch?: ProviderFetch;
 }): Promise<CompletedProviderCall> {
   const providerStartedAt = new Date();
   const completion = await completeInteractionModel({
@@ -291,6 +319,7 @@ async function completeProvider(args: {
     sessionId: args.execution.sessionId,
     selectedReasoningEffort: args.execution.reasoningEffort,
     signal: args.signal,
+    fetch: args.fetch,
   });
   return {
     ...completion,

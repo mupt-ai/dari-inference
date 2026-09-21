@@ -157,6 +157,8 @@ class OrganizationCredentialResponseBody(BaseModel):
     created_at: datetime
     updated_at: datetime
     last_used_at: datetime | None = None
+    unavailable_until: datetime | None = None
+    unavailable_reason: str | None = None
     deleted_at: datetime | None = None
 
 

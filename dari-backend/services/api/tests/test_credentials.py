@@ -130,6 +130,8 @@ def test_owner_can_upsert_list_and_delete_credentials_without_plaintext_reads() 
             "created_at": created_by_id.json()["created_at"],
             "updated_at": created_by_id.json()["updated_at"],
             "last_used_at": None,
+            "unavailable_until": None,
+            "unavailable_reason": None,
             "deleted_at": None,
         },
         {
@@ -149,6 +151,8 @@ def test_owner_can_upsert_list_and_delete_credentials_without_plaintext_reads() 
             "created_at": updated.json()["created_at"],
             "updated_at": updated.json()["updated_at"],
             "last_used_at": None,
+            "unavailable_until": None,
+            "unavailable_reason": None,
             "deleted_at": None,
         },
     ]
@@ -422,3 +426,93 @@ def test_credential_list_reports_whether_personal_subscriptions_are_allowed() ->
     assert free is False
     assert overridden is True
     assert pro is True
+
+
+def test_subscription_usage_limit_hold_round_trips_through_the_api() -> None:
+    internal_headers = {"X-Dari-Internal-Token": "test-routing-internal-token"}
+    with build_test_client() as client:
+        token = install_test_supabase_user(
+            client.app,
+            token="header.holder.payload",
+            subject="sup_holder_123",
+            email="holder@example.test",
+            display_name="Holder",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(token))
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        user_id = bootstrap.json()["user_id"]
+        client.app.state.organization_credential_oauth_service._oauth_client = (
+            FakeSubscriptionOAuthClient()
+        )
+        started = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
+            headers=_auth_headers(token),
+            json={"provider": "openai_codex"},
+        )
+        completed = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
+            headers=_auth_headers(token),
+            json={
+                "session_token": started.json()["session_token"],
+                "authorization_response": "",
+            },
+        )
+        assert completed.status_code == 200
+        assert completed.json()["unavailable_until"] is None
+
+        resets_at = (datetime.now(tz=UTC) + timedelta(hours=2)).replace(microsecond=0)
+        unauthorized = client.post(
+            "/internal/routing/subscriptions/unavailable",
+            headers={"X-Dari-Internal-Token": "wrong"},
+            json={
+                "user_id": user_id,
+                "oauth_provider": "openai_codex",
+                "unavailable_until": resets_at.isoformat(),
+                "reason": "ChatGPT usage limit reached.",
+            },
+        )
+        assert unauthorized.status_code == 401
+        held = client.post(
+            "/internal/routing/subscriptions/unavailable",
+            headers=internal_headers,
+            json={
+                "user_id": user_id,
+                "oauth_provider": "openai_codex",
+                "unavailable_until": resets_at.isoformat(),
+                "reason": "ChatGPT usage limit reached.",
+            },
+        )
+        assert held.status_code == 200
+        assert held.json() == {"updated": True}
+        unknown = client.post(
+            "/internal/routing/subscriptions/unavailable",
+            headers=internal_headers,
+            json={
+                "user_id": user_id,
+                "oauth_provider": "anthropic_claude_code",
+                "unavailable_until": resets_at.isoformat(),
+                "reason": "Claude Code usage limit reached.",
+            },
+        )
+        assert unknown.json() == {"updated": False}
+
+        listed = client.get(
+            f"/v1/organizations/{organization_id}/credentials",
+            headers=_auth_headers(token),
+        )
+        [credential] = listed.json()["credentials"]
+        assert datetime.fromisoformat(credential["unavailable_until"]) == resets_at
+        assert credential["unavailable_reason"] == "ChatGPT usage limit reached."
+
+        cleared = client.post(
+            f"/v1/organizations/{organization_id}/credentials/OPENAI_CODEX_OAUTH_TOKEN/mark-available",
+            headers=_auth_headers(token),
+        )
+        assert cleared.status_code == 200
+        assert cleared.json()["unavailable_until"] is None
+        assert cleared.json()["unavailable_reason"] is None
+        missing = client.post(
+            f"/v1/organizations/{organization_id}/credentials/ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN/mark-available",
+            headers=_auth_headers(token),
+        )
+        assert missing.status_code == 404

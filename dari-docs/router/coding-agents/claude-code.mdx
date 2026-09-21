@@ -14,6 +14,8 @@ On first use, Dari signs you in if needed, creates and privately caches a Routin
 
 The launcher also offers to use your Claude Code personal subscription. Personal subscriptions require your organization's Pro plan: without it, the launcher uses Dari managed billing, and a connected subscription stays saved under **Credentials** until the organization starts Pro.
 
+When your subscription hits its usage limit, Dari records the reset time Anthropic reports and stops sending it requests until then. If the router has a **Subscription Fallback Model** set for Anthropic, that model serves in place of the router's Anthropic models on the router's own credential (configured under each Anthropic model on the router's **Models & Keys** tab with its own execution provider, credential, single thinking level, and Fast Mode; it runs on a different provider and does not have to be an enabled model); otherwise the router credential is used when that fallback is enabled, or the request is refused with the reset time. The **Credentials** page shows the hold, and **Mark Available** (or `dari credentials subscription mark-available claude-code`) clears it early.
+
 Every following argument is forwarded to Claude Code:
 
 ```bash

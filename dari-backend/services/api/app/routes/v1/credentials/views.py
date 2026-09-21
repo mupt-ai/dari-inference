@@ -479,3 +479,35 @@ def _provider_credential_material(
             separators=(",", ":"),
         ),
     )
+
+
+@router.post(
+    "/{name}/mark-available",
+    response_model=OrganizationCredentialResponseBody,
+)
+async def mark_credential_available(
+    name: str,
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    credential_service: OrganizationCredentialService = Depends(
+        get_organization_credential_service
+    ),
+) -> OrganizationCredentialResponseBody:
+    """Clear a usage-limit hold on the caller's own subscription credential."""
+    try:
+        credential = await credential_service.mark_credential_available(
+            session,
+            org.organization_id,
+            name,
+            user_id=org.user_id,
+        )
+    except OrganizationCredentialNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return OrganizationCredentialResponseBody.model_validate(
+        credential,
+        from_attributes=True,
+    )

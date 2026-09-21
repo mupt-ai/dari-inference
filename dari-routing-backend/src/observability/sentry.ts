@@ -35,7 +35,8 @@ export type OperationalErrorCode =
   | "routing_report_assembly_failed"
   | "routing_report_barrier_failed"
   | "server_force_stop_failed"
-  | "stream_report_finalization_failed";
+  | "stream_report_finalization_failed"
+  | "subscription_unavailable_ingest_failed";
 
 let activeSdk: SentryClientApi | null = null;
 

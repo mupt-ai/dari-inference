@@ -32,6 +32,7 @@ from agent_host.contracts import (
     RouterRequestsResponseBody,
     RouterResponseBody,
     RoutersResponseBody,
+    SubscriptionFallbackModel,
     UpdateRouterPayload,
 )
 from app.dependencies import (
@@ -42,6 +43,17 @@ from app.dependencies import (
 )
 
 router = APIRouter(prefix="/organizations/{organization_id}/routers", tags=["routing"])
+
+
+def _subscription_fallback_payload(
+    value: dict[str, SubscriptionFallbackModel | None] | None,
+) -> dict[str, dict[str, object] | None] | None:
+    if value is None:
+        return None
+    return {
+        provider: None if fallback is None else fallback.model_dump()
+        for provider, fallback in value.items()
+    }
 
 
 @router.get("", response_model=RoutersResponseBody)
@@ -107,6 +119,9 @@ async def create_router(
             ),
             personal_oauth_enabled=payload.personal_oauth_enabled,
             personal_oauth_fallback_enabled=payload.personal_oauth_fallback_enabled,
+            subscription_fallback_models=_subscription_fallback_payload(
+                payload.subscription_fallback_models
+            ),
             eval_score_imputation=payload.eval_score_imputation,
             image_capability_filtering=payload.image_capability_filtering,
             allow_long_context=payload.allow_long_context,
@@ -434,6 +449,9 @@ async def update_router(
             ),
             personal_oauth_enabled=payload.personal_oauth_enabled,
             personal_oauth_fallback_enabled=payload.personal_oauth_fallback_enabled,
+            subscription_fallback_models=_subscription_fallback_payload(
+                payload.subscription_fallback_models
+            ),
             eval_score_imputation=payload.eval_score_imputation,
             image_capability_filtering=payload.image_capability_filtering,
             allow_long_context=payload.allow_long_context,
@@ -535,6 +553,10 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             ),
             "personal_oauth_enabled": item.personal_oauth_enabled,
             "personal_oauth_fallback_enabled": item.personal_oauth_fallback_enabled,
+            "subscription_fallback_models": {
+                provider: fallback.to_json()
+                for provider, fallback in item.subscription_fallback_models.items()
+            },
             "eval_score_imputation": item.eval_score_imputation,
             "image_capability_filtering": item.image_capability_filtering,
             "allow_long_context": item.allow_long_context,

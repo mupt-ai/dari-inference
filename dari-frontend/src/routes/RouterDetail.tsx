@@ -32,6 +32,7 @@ import {
   type Router as ModelRouter,
   type RouterRequest,
   type RoutingStrategy,
+  type SubscriptionFallbackModel,
 } from "@/lib/auth";
 import type { ReasoningEffort } from "@/lib/reasoning";
 import {
@@ -86,6 +87,8 @@ export default function RouterDetail() {
   const [personalOAuthEnabled, setPersonalOAuthEnabled] = useState(true);
   const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
     useState(true);
+  const [subscriptionFallbackModels, setSubscriptionFallbackModels] =
+    useState<Record<string, SubscriptionFallbackModel>>({});
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
   const [imageCapabilityFiltering, setImageCapabilityFiltering] =
     useState(true);
@@ -138,6 +141,7 @@ export default function RouterDetail() {
         setPersonalOAuthFallbackEnabled(
           item.personal_oauth_fallback_enabled
         );
+        setSubscriptionFallbackModels(item.subscription_fallback_models ?? {});
         setEvalScoreImputation(item.eval_score_imputation);
         setImageCapabilityFiltering(item.image_capability_filtering);
         setAllowLongContext(item.allow_long_context ?? false);
@@ -199,6 +203,7 @@ export default function RouterDetail() {
     models,
     modelGroups,
     modelProviders,
+    subscriptionFallbackModels,
     router,
   });
   const missingUserProviderKeys =
@@ -245,6 +250,10 @@ export default function RouterDetail() {
       personalOAuthEnabled !== router.personal_oauth_enabled ||
       personalOAuthFallbackEnabled !==
         router.personal_oauth_fallback_enabled ||
+      !sameFallbacks(
+        subscriptionFallbackModels,
+        router.subscription_fallback_models ?? {},
+      ) ||
       evalScoreImputation !== router.eval_score_imputation ||
       imageCapabilityFiltering !== router.image_capability_filtering ||
       allowLongContext !== (router.allow_long_context ?? false) ||
@@ -330,6 +339,14 @@ export default function RouterDetail() {
         speculative_routing: speculativeRouting,
         personal_oauth_enabled: personalOAuthEnabled,
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
+        subscription_fallback_models: {
+          ...subscriptionFallbackModels,
+          ...Object.fromEntries(
+            Object.keys(router.subscription_fallback_models ?? {})
+              .filter((provider) => !(provider in subscriptionFallbackModels))
+              .map((provider) => [provider, null]),
+          ),
+        },
         eval_score_imputation: evalScoreImputation,
         image_capability_filtering: imageCapabilityFiltering,
         allow_long_context: allowLongContext,
@@ -352,6 +369,7 @@ export default function RouterDetail() {
       setPersonalOAuthFallbackEnabled(
         updated.personal_oauth_fallback_enabled
       );
+      setSubscriptionFallbackModels(updated.subscription_fallback_models ?? {});
       setEvalIds(updated.evals.map((evalCard) => evalCard.id));
       setStrategy(updated.routing_strategy);
       setCustom(customFormStateFromConfig(updated.custom_config));
@@ -605,6 +623,10 @@ export default function RouterDetail() {
           onProviderKeyModeChange={handleProviderKeyModeChange}
           missingUserKeyProviders={missingUserKeyProviders}
           missingKeysAction="save this router"
+          subscriptionFallbackModels={
+            personalOAuthEnabled ? subscriptionFallbackModels : null
+          }
+          onSubscriptionFallbackModelsChange={setSubscriptionFallbackModels}
           disabled={saving}
         />
       ) : null}
@@ -895,4 +917,23 @@ function sameIdSet(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
   const expected = new Set(b);
   return a.every((item) => expected.has(item));
+}
+
+function sameFallbacks(
+  a: Record<string, SubscriptionFallbackModel>,
+  b: Record<string, SubscriptionFallbackModel>,
+): boolean {
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((key) => {
+    const left = a[key];
+    const right = b[key];
+    return (
+      right !== undefined &&
+      left.model === right.model &&
+      left.provider === right.provider &&
+      left.thinking_level === right.thinking_level &&
+      left.fast_mode === right.fast_mode
+    );
+  });
 }

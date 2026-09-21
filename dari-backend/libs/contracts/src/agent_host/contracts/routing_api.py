@@ -17,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 
+from .credentials import SubscriptionOAuthProvider
 from .reasoning_api import ReasoningEffort
 from .routing_billing_api import (
     ResolvedProviderKeySource,
@@ -250,6 +251,23 @@ class ProviderCredentialSelectionMixin(BaseModel):
         return self
 
 
+class SubscriptionFallbackModel(BaseModel):
+    """The model served while a provider's personal subscription is exhausted.
+
+    It runs on a different provider than the subscription with exactly one
+    thinking level, and need not be one of the router's enabled models.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    model: str = Field(min_length=1)
+    # Execution provider; the model's default provider when omitted.
+    provider: str | None = None
+    # The model's default thinking level when omitted.
+    thinking_level: ReasoningEffort | None = None
+    fast_mode: bool = False
+
+
 class CreateRouterPayload(ProviderCredentialSelectionMixin):
     """Create one model router."""
 
@@ -286,6 +304,9 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     fallback_requires_different_provider: bool = True
     personal_oauth_enabled: bool = True
     personal_oauth_fallback_enabled: bool = True
+    # Model provider -> fallback served while that provider's personal
+    # subscription is exhausted. A null value clears that provider's entry.
+    subscription_fallback_models: dict[str, SubscriptionFallbackModel | None] | None = None
     eval_score_imputation: bool = True
     image_capability_filtering: bool = True
     allow_long_context: bool = False
@@ -329,6 +350,7 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     fallback_requires_different_provider: bool | None = None
     personal_oauth_enabled: bool | None = None
     personal_oauth_fallback_enabled: bool | None = None
+    subscription_fallback_models: dict[str, SubscriptionFallbackModel | None] | None = None
     eval_score_imputation: bool | None = None
     image_capability_filtering: bool | None = None
     allow_long_context: bool | None = None
@@ -489,6 +511,9 @@ class RouterResponseBody(BaseModel):
     fallback_requires_different_provider: bool
     personal_oauth_enabled: bool
     personal_oauth_fallback_enabled: bool
+    subscription_fallback_models: dict[str, SubscriptionFallbackModel] = Field(
+        default_factory=dict
+    )
     eval_score_imputation: bool
     image_capability_filtering: bool
     allow_long_context: bool = False
@@ -1124,6 +1149,23 @@ class RoutingPendingLeaseIngestResponseBody(BaseModel):
     """Acknowledgement with the number of prefix rows updated."""
 
     updated_rows: int
+
+
+class RoutingSubscriptionUnavailablePayload(BaseModel):
+    """A user's personal subscription refused a request for lack of quota."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str
+    oauth_provider: SubscriptionOAuthProvider
+    unavailable_until: datetime
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class RoutingSubscriptionUnavailableResponseBody(BaseModel):
+    """Whether a matching subscription credential was marked unavailable."""
+
+    updated: bool
 
 
 class RecordRoutingUsagePayload(BaseModel):

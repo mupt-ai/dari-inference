@@ -14,6 +14,7 @@ import { BEDROCK_API } from "./model_capabilities";
 import { buildContext } from "./pi_context";
 import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
+import type { ProviderFetch } from "./response_capture";
 import {
   eventsWithSubscriptionCacheWrites,
   messageWithSubscriptionCacheWrites,
@@ -66,6 +67,7 @@ export async function completeInteractionModel(args: {
   selectedReasoningEffort?: ReasoningEffort;
   timeoutMs?: number;
   signal?: AbortSignal;
+  fetch?: ProviderFetch;
 }): Promise<ProviderCompletion> {
   const pi = await piAi();
   const model = buildModel(pi, args.model, args.pricing, args.config);
@@ -81,6 +83,7 @@ export async function completeInteractionModel(args: {
     args.selectedReasoningEffort,
     args.timeoutMs,
     args.signal,
+    args.fetch,
   );
   const usageContext = subscriptionUsageContext(args.model, model, source);
   if (options.emitProviderEvents === true) {
@@ -163,6 +166,7 @@ export async function streamInteractionModel(args: {
   sessionId?: string;
   selectedReasoningEffort?: ReasoningEffort;
   signal?: AbortSignal;
+  fetch?: ProviderFetch;
 }): Promise<ProviderEventStream> {
   const pi = await piAi();
   const model = buildModel(pi, args.model, args.pricing, args.config);
@@ -182,6 +186,7 @@ export async function streamInteractionModel(args: {
           args.selectedReasoningEffort,
           undefined,
           args.signal,
+          args.fetch,
         )
       ),
       subscriptionUsageContext(args.model, model, source)

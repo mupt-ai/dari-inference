@@ -1,7 +1,7 @@
 import { anthropicMessagesResponse } from "../protocol/output/anthropic_messages";
 import { anthropicMessagesSseStream } from "../protocol/output/anthropic_messages_stream";
 import { anthropicToken } from "../http/auth";
-import { HttpError } from "../http/errors";
+import { HttpError, errorResponseHeaders } from "../http/errors";
 import { captureRequestError } from "../observability/sentry";
 import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
@@ -86,6 +86,12 @@ function isClaudeCodeRequest(headers: Headers): boolean {
   );
 }
 
+// Dari-specific codes clients act on; every other code stays internal.
+const CLIENT_VISIBLE_ERROR_CODES = new Set([
+  "personal_subscription_unavailable",
+  "subscription_usage_limit",
+]);
+
 export function anthropicErrorResponse(error: unknown): Response {
   const status = error instanceof HttpError ? error.status : 500;
   const message =
@@ -96,13 +102,12 @@ export function anthropicErrorResponse(error: unknown): Response {
       error: {
         type: anthropicErrorType(status),
         message,
-        ...(error instanceof HttpError
-          && error.code === "personal_subscription_unavailable"
+        ...(error instanceof HttpError && CLIENT_VISIBLE_ERROR_CODES.has(error.code)
           ? { code: error.code }
           : {}),
       },
     },
-    { status },
+    { status, headers: errorResponseHeaders(error) },
   );
 }
 

@@ -20,3 +20,4 @@ await import("./server_speculative.cases");
 await import("./server_auto_router.cases");
 await import("./server_continuation_errors.cases");
 await import("./server_resolution_errors.cases");
+await import("./server_subscription_limits.cases");

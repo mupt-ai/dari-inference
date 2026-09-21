@@ -1590,3 +1590,107 @@ def test_router_resolves_saved_azure_credential() -> None:
         if item["id"] == credential_id
     )
     assert listed_credential["last_used_at"] is not None
+
+
+def test_router_subscription_fallback_models_round_trip() -> None:
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.fallback.user",
+            subject="sup_fallback_user",
+            email="fallback@example.test",
+        )
+        base = {
+            "name": "Fallback router",
+            "enabled_models": ["anthropic/claude-opus-5", "openai/gpt-5.6-sol"],
+            "provider_keys": {"anthropic": "sk-ant", "openai": "sk-openai"},
+        }
+        rejected_same_provider = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                **base,
+                "subscription_fallback_models": {
+                    "anthropic": {"model": "anthropic/claude-haiku-4-5"}
+                },
+            },
+        )
+        rejected_provider = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                **base,
+                "subscription_fallback_models": {
+                    "xai": {"model": "openai/gpt-5.6-sol"}
+                },
+            },
+        )
+        created = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                **base,
+                "subscription_fallback_models": {
+                    "anthropic": {"model": "openai/gpt-5.6-terra"}
+                },
+            },
+        )
+        updated = client.put(
+            f"/v1/organizations/{organization_id}/routers/{created.json()['id']}",
+            headers=_auth_headers(token),
+            json={
+                "name": base["name"],
+                "enabled_models": base["enabled_models"],
+                # The OpenRouter-served fallback needs its own router key.
+                "provider_keys": {"openrouter": "sk-or"},
+                "subscription_fallback_models": {
+                    "anthropic": {
+                        "model": "openai/gpt-5.6-terra",
+                        "provider": "openrouter",
+                        "thinking_level": "high",
+                        "fast_mode": False,
+                    },
+                    "openai": {"model": "anthropic/claude-sonnet-5"},
+                },
+            },
+        )
+        cleared = client.put(
+            f"/v1/organizations/{organization_id}/routers/{created.json()['id']}",
+            headers=_auth_headers(token),
+            json={
+                "name": base["name"],
+                "enabled_models": base["enabled_models"],
+                "provider_keys": {},
+                "subscription_fallback_models": {"anthropic": None},
+            },
+        )
+
+    assert rejected_same_provider.status_code == 400
+    assert "different provider" in rejected_same_provider.json()["detail"]
+    assert rejected_provider.status_code == 400
+    assert created.status_code == 201
+    assert created.json()["subscription_fallback_models"] == {
+        "anthropic": {
+            "model": "openai/gpt-5.6-terra",
+            "provider": "openai",
+            "thinking_level": "medium",
+            "fast_mode": False,
+        }
+    }
+    assert updated.status_code == 200
+    assert updated.json()["subscription_fallback_models"]["anthropic"] == {
+        "model": "openai/gpt-5.6-terra",
+        "provider": "openrouter",
+        "thinking_level": "high",
+        "fast_mode": False,
+    }
+    assert updated.json()["subscription_fallback_models"]["openai"]["model"] == (
+        "anthropic/claude-sonnet-5"
+    )
+    assert updated.json()["subscription_fallback_models"]["openai"]["provider"] == (
+        "anthropic"
+    )
+    assert cleared.status_code == 200
+    assert cleared.json()["subscription_fallback_models"] == {
+        "openai": updated.json()["subscription_fallback_models"]["openai"]
+    }

@@ -8,6 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type {
   OrganizationCredential,
   RouterModelGroup,
+  SubscriptionFallbackModel,
 } from "../src/lib/auth";
 
 mock.module("@/components/ui/button", () => ({
@@ -169,6 +170,137 @@ test("renders an empty model box without a duplicate add action", async () => {
   expect(markup).toContain("Add models that this router can choose from.");
 });
 
+const anthropicGroup: RouterModelGroup = {
+  provider: "anthropic",
+  provider_label: "Anthropic",
+  models: [{
+    id: "anthropic/claude-opus-5",
+    provider: "anthropic",
+    display_name: "Claude Opus 5",
+    supported_thinking_levels: ["medium", "high"],
+    default_thinking_level: "medium",
+    supports_fast_mode: false,
+    supports_managed_key: true,
+    cost: { input: 5, cached_input: 0.5, output: 25 },
+  }],
+};
+
+const bedrockClaudeGroup: RouterModelGroup = {
+  provider: "amazon-bedrock",
+  provider_label: "Amazon Bedrock",
+  models: [{
+    id: "anthropic/claude-opus-5",
+    provider: "amazon-bedrock",
+    display_name: "Claude Opus 5",
+    supported_thinking_levels: ["medium", "high"],
+    default_thinking_level: "medium",
+    supports_fast_mode: false,
+    supports_managed_key: false,
+    cost: { input: 5, cached_input: 0.5, output: 25 },
+  }],
+};
+
+test("nests a collapsible subscription fallback under matching model cards only", async () => {
+  const { RouterModelChecklist } = await import("../src/components/RouterModelChecklist");
+  const groupsWithAnthropic = [...groups, anthropicGroup];
+  const value = {
+    "openai/gpt-5.6-terra": ["high"] as const,
+    "anthropic/claude-opus-5": ["high"] as const,
+  };
+  const withNodes = renderToStaticMarkup(
+    <RouterModelChecklist
+      groups={groupsWithAnthropic}
+      value={{ ...value }}
+      onChange={() => undefined}
+      subscriptionFallbackModels={{}}
+      onSubscriptionFallbackModelsChange={() => undefined}
+    />,
+  );
+  const withoutNodes = renderToStaticMarkup(
+    <RouterModelChecklist
+      groups={groupsWithAnthropic}
+      value={{ ...value }}
+      onChange={() => undefined}
+    />,
+  );
+
+  expect(withNodes).toContain("<details");
+  expect(withNodes).toContain("When OpenAI Is Exhausted");
+  expect(withNodes).toContain("When Anthropic Is Exhausted");
+  expect(withNodes).toContain("OpenAI Subscription Fallback Model");
+  expect(withNodes).toContain("Anthropic Subscription Fallback Model");
+  expect(withNodes.match(/No Fallback Model/g)?.length).toBe(2);
+  expect(withoutNodes).not.toContain("When OpenAI Is Exhausted");
+  expect(withoutNodes).not.toContain("When Anthropic Is Exhausted");
+});
+
+test("fallback model picker lists model names without execution providers", async () => {
+  const { RouterModelChecklist } = await import("../src/components/RouterModelChecklist");
+  const markup = renderToStaticMarkup(
+    <RouterModelChecklist
+      groups={[...groups, anthropicGroup, bedrockClaudeGroup]}
+      value={{
+        "openai/gpt-5.6-terra": ["high"],
+        "anthropic/claude-opus-5": ["high"],
+      }}
+      onChange={() => undefined}
+      subscriptionFallbackModels={{}}
+      onSubscriptionFallbackModelsChange={() => undefined}
+    />,
+  );
+
+  const picker = markup.slice(
+    markup.indexOf("Anthropic Subscription Fallback Model"),
+  );
+  expect(picker).toContain("GPT-5.6 Terra");
+  expect(picker).toContain("Claude Opus 5");
+  expect(picker).not.toContain("· Amazon Bedrock");
+  expect(picker).not.toContain("· OpenAI");
+  expect(picker).not.toContain("· OpenRouter");
+});
+
+test("a configured fallback exposes one thinking level, Fast Mode, and its own credential source", async () => {
+  const { RouterModelChecklist } = await import("../src/components/RouterModelChecklist");
+  const render = (fallbacks: Record<string, SubscriptionFallbackModel>) => renderToStaticMarkup(
+    <RouterModelChecklist
+      groups={[...groups, anthropicGroup]}
+      value={{ "anthropic/claude-opus-5": ["high"] }}
+      onChange={() => undefined}
+      modelProviders={{ "anthropic/claude-opus-5": "anthropic" }}
+      onModelProvidersChange={() => undefined}
+      credentials={[]}
+      providerCredentialIds={{}}
+      providerKeyModes={{ anthropic: "managed", openai: "managed" }}
+      onProviderCredentialChange={() => undefined}
+      onProviderKeyModeChange={() => undefined}
+      subscriptionFallbackModels={fallbacks}
+      onSubscriptionFallbackModelsChange={() => undefined}
+    />,
+  );
+
+  const configured = render({
+    anthropic: {
+      model: "openai/gpt-5.6-terra",
+      provider: "openai",
+      thinking_level: "high",
+      fast_mode: true,
+    },
+  });
+  // The summary line reads the chosen model and its single level.
+  expect(configured).toContain("GPT-5.6 Terra");
+  expect(configured).toContain("High");
+  expect(configured).toContain(" · Fast");
+  expect(configured).toContain('aria-label="Thinking Level for GPT-5.6 Terra Fallback"');
+  expect(configured).toContain('aria-label="Disable Fast Mode for GPT-5.6 Terra Fallback"');
+  // OpenAI has no enabled model, so the fallback carries its own credential.
+  expect(configured).toContain("Fallback Credential Source");
+  expect(configured).toContain('aria-label="Clear Anthropic Subscription Fallback Model"');
+
+  const empty = render({});
+  expect(empty).not.toContain("Fallback Credential Source");
+  expect(empty).not.toContain("Thinking Level for");
+});
+
 test("surfaces an unavailable saved provider binding with repair controls", async () => {
   const { RouterModelChecklist } = await import("../src/components/RouterModelChecklist");
   const markup = renderToStaticMarkup(
@@ -253,6 +385,25 @@ test("an unavailable binding with one offering exposes a repair action", async (
 
   expect(markup).toContain('aria-label="Provider for GPT-5.6 Terra"');
   expect(markup).toContain("OpenAI");
+});
+
+test("saving disables enabled-model card controls", async () => {
+  const { RouterModelChecklist } = await import("../src/components/RouterModelChecklist");
+  const props = {
+    groups,
+    value: { "openai/gpt-5.6-terra": ["high"] as const },
+    onChange: () => undefined,
+    fastModels: ["openai/gpt-5.6-terra"],
+    onFastModelsChange: () => undefined,
+  };
+  const enabled = renderToStaticMarkup(<RouterModelChecklist {...props} />);
+  const saving = renderToStaticMarkup(<RouterModelChecklist {...props} disabled />);
+
+  expect(saving).toMatch(/aria-label="Remove GPT-5.6 Terra"[^>]* disabled=""/);
+  expect(saving).toMatch(/aria-label="Thinking Levels for GPT-5.6 Terra"[\s\S]*?disabled=""/);
+  expect(saving).toContain('disabled="" aria-label="Disable Fast Mode for GPT-5.6 Terra"');
+  expect(enabled).not.toMatch(/aria-label="Remove GPT-5.6 Terra"[^>]* disabled=""/);
+  expect(enabled).not.toContain('disabled="" aria-label="Disable Fast Mode for GPT-5.6 Terra"');
 });
 
 test("pricing and remove controls have model-specific accessible names", async () => {

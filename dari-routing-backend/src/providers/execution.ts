@@ -20,6 +20,7 @@ import {
 } from "../runtime/runtime_reporter";
 import type { RoutedProtocol } from "../runtime/routed_protocol";
 import { trackBackgroundTelemetry } from "../telemetry/background";
+import { reportSubscriptionUnavailable } from "../telemetry/subscriptions";
 import { reportRoutingUsage } from "../telemetry/usage";
 import {
   prepareProviderExecution,
@@ -43,7 +44,15 @@ import {
   NO_DELIVERED_OUTPUT,
   observeDeliveredOutput,
 } from "./cancel_estimate";
+import { providerResponseCaptureFromError, type ProviderResponseCapture } from "./response_capture";
 import { createStreamFinalizer } from "./stream_finalization";
+import {
+  detectSubscriptionUsageLimit,
+  failureWithSubscriptionUsageLimit,
+  retryAfterSeconds,
+  subscriptionUsageLimitFromFailure,
+  subscriptionUsageLimitMessage,
+} from "./subscription_limits";
 
 export type ProviderChoice = {
   decision: RoutingDecision;
@@ -266,6 +275,8 @@ async function runCompletionAttempt(args: {
       return providerFailedAttempt(
         completion.message,
         completion.providerLatencyMs,
+        args.choice.execution,
+        started.responseCapture,
       );
     }
     if (args.choice.execution.usageContext && hasUsage(completion.message)) {
@@ -296,6 +307,8 @@ async function runCompletionAttempt(args: {
         args.choice.execution.auth,
       ),
       latencyMs,
+      args.choice.execution,
+      started.responseCapture,
     );
   }
 }
@@ -408,6 +421,16 @@ async function throwProviderFailure(args: {
     routerId: result.choice.execution.usageContext?.routerId,
     reportBarrier: args.reportBarrier,
   });
+  const limit = subscriptionUsageLimitFromFailure(result.failure);
+  if (limit !== null) {
+    throw new HttpError(
+      429,
+      subscriptionUsageLimitMessage(limit),
+      "subscription_usage_limit",
+      undefined,
+      { "retry-after": String(retryAfterSeconds(limit)) },
+    );
+  }
   throw new HttpError(
     502,
     providerFailureMessage(result.failure),
@@ -508,6 +531,8 @@ async function runStreamSetupAttempt(args: {
       return providerFailedAttempt(
         scrubProviderMessage(primed.failure, args.choice.execution.auth),
         Date.now() - startedAt,
+        args.choice.execution,
+        started.responseCapture,
       );
     }
     return {
@@ -539,6 +564,8 @@ async function runStreamSetupAttempt(args: {
         args.choice.execution.auth,
       ),
       Date.now() - startedAt,
+      args.choice.execution,
+      started?.responseCapture ?? providerResponseCaptureFromError(error),
     );
   }
 }
@@ -648,15 +675,37 @@ function recordSettledFailure(
   );
 }
 
-function providerFailedAttempt(
+async function providerFailedAttempt(
   message: Record<string, unknown>,
   latencyMs: number,
-): ProviderAttemptFailure {
+  execution: ProviderExecution,
+  responseCapture: ProviderResponseCapture | undefined,
+): Promise<ProviderAttemptFailure> {
+  const limit = detectSubscriptionUsageLimit({
+    provider: execution.provider,
+    keySource: execution.providerKeySource,
+    captured: responseCapture?.last,
+    failure: message,
+  });
+  if (limit === null) {
+    return {
+      kind: "provider_failed",
+      message,
+      latencyMs,
+      retryable: !isPromptPolicyRejection(message),
+    };
+  }
+  // Retrying an exhausted plan cannot succeed; go straight to the fallback.
+  // The control plane learns about it before this request returns so the next
+  // resolve already serves the router's subscription fallback model.
+  if (execution.subscriptionUserId !== undefined) {
+    await reportSubscriptionUnavailable({ userId: execution.subscriptionUserId, limit });
+  }
   return {
     kind: "provider_failed",
-    message,
+    message: failureWithSubscriptionUsageLimit(message, limit),
     latencyMs,
-    retryable: !isPromptPolicyRejection(message),
+    retryable: false,
   };
 }
 

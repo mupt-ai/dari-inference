@@ -1,6 +1,7 @@
 import { Fragment, useState, type FormEvent } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import {
+  CircleCheck,
   ExternalLink,
   Link2,
   Loader2,
@@ -17,6 +18,7 @@ import {
 import { Input } from "@/components/ui/input";
 import {
   completeSubscriptionOAuth,
+  markCredentialAvailable,
   startSubscriptionOAuth,
   type OrganizationCredential,
   type SubscriptionOAuthProvider,
@@ -59,6 +61,7 @@ export function SubscriptionCredentialCard({
   const [authorizationResponse, setAuthorizationResponse] = useState("");
   const [starting, setStarting] = useState(false);
   const [completing, setCompleting] = useState(false);
+  const [markingAvailable, setMarkingAvailable] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   function beginConnection() {
@@ -121,20 +124,41 @@ export function SubscriptionCredentialCard({
     setError(null);
   }
 
+  async function markAvailable() {
+    if (!credential) return;
+    setMarkingAvailable(true);
+    try {
+      onSaved(await markCredentialAvailable(organizationId, credential.name));
+      onInfo(`${config.title} marked available.`);
+    } catch (markError) {
+      onInfo(errorMessage(markError));
+    } finally {
+      setMarkingAvailable(false);
+    }
+  }
+
   const authorizing = dialogOpen;
-  const busy = starting || completing;
+  const busy = starting || completing || markingAvailable;
+  const unavailableUntil = activeUnavailableUntil(credential);
   const statusLabel = authorizing
     ? "Awaiting Authorization"
-    : credential
-      ? "Connected"
-      : "Not Connected";
-  const statusTextClass =
-    authorizing || credential ? "text-brand" : "text-muted-foreground";
+    : unavailableUntil
+      ? "Usage Limit Reached"
+      : credential
+        ? "Connected"
+        : "Not Connected";
+  const statusTextClass = authorizing || (credential && !unavailableUntil)
+    ? "text-brand"
+    : unavailableUntil
+      ? "text-destructive"
+      : "text-muted-foreground";
   const statusMarkerClass = authorizing
     ? "border border-brand"
-    : credential
-      ? "bg-brand"
-      : "border border-muted-foreground/50";
+    : unavailableUntil
+      ? "bg-destructive"
+      : credential
+        ? "bg-brand"
+        : "border border-muted-foreground/50";
 
   return (
     <Fragment>
@@ -155,6 +179,14 @@ export function SubscriptionCredentialCard({
             />
             {statusLabel}
           </span>
+          {unavailableUntil ? (
+            <p
+              className="mt-0.5 text-[11px] text-muted-foreground"
+              title={credential?.unavailable_reason ?? undefined}
+            >
+              Resets {formatDateTime(unavailableUntil)}
+            </p>
+          ) : null}
         </td>
         <td className="px-3 py-2.5 text-xs text-muted-foreground">
           {credential?.last_used_at
@@ -170,6 +202,24 @@ export function SubscriptionCredentialCard({
           <div className="flex items-center justify-end gap-1">
             {credential ? (
               <>
+                {unavailableUntil ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    disabled={disabled || busy}
+                    onClick={markAvailable}
+                    className="size-7"
+                    aria-label={`Mark ${config.title} Available`}
+                    title="Mark Available"
+                  >
+                    {markingAvailable ? (
+                      <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <CircleCheck className="size-3.5" aria-hidden="true" />
+                    )}
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   variant="ghost"
@@ -368,4 +418,12 @@ function ConnectionError({ message }: { message: string }) {
       {message}
     </div>
   );
+}
+
+function activeUnavailableUntil(
+  credential: OrganizationCredential | undefined,
+): string | null {
+  const until = credential?.unavailable_until;
+  if (!until) return null;
+  return Date.parse(until) > Date.now() ? until : null;
 }

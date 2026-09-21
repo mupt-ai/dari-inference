@@ -44,6 +44,11 @@ export const testState: {
   providerSoftErrorOnceByModel: Set<string>;
   providerSoftErrorMessageOnceByModel: Record<string, string>;
   providerSoftErrorCountByModel: Record<string, number>;
+  // Serves this HTTP response through the attempt's fetch (as the provider SDK
+  // would) before failing the call with its body text, so response-capture
+  // classification runs the way it does against a real provider.
+  providerHttpErrorOnceByModel: Record<string, () => Response>;
+  subscriptionUnavailableCalls: Array<Record<string, unknown>>;
   providerUsageOverride: Record<string, unknown> | null;
   completionGate: Promise<void> | null;
   // Runs after the completion mock has built its message and before it returns.
@@ -80,6 +85,8 @@ export const testState: {
   providerSoftErrorOnceByModel: new Set(),
   providerSoftErrorMessageOnceByModel: {},
   providerSoftErrorCountByModel: {},
+  providerHttpErrorOnceByModel: {},
+  subscriptionUnavailableCalls: [],
   providerUsageOverride: null,
   completionGate: null,
   completionBeforeReturn: null,
@@ -107,7 +114,22 @@ type ProviderMockArgs = {
   sessionId?: string;
   selectedReasoningEffort?: string;
   signal?: AbortSignal;
+  fetch?: (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 };
+
+async function providerHttpErrorMessage(args: ProviderMockArgs): Promise<string | null> {
+  const respond = testState.providerHttpErrorOnceByModel[args.model];
+  if (respond === undefined) return null;
+  delete testState.providerHttpErrorOnceByModel[args.model];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => respond()) as unknown as typeof globalThis.fetch;
+  try {
+    const response = await (args.fetch ?? globalThis.fetch)("https://provider.test/v1");
+    return `${response.status} ${await response.text()}`;
+  } finally {
+    globalThis.fetch = original;
+  }
+}
 
 async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCompletion> {
   const request = args.request;
@@ -150,6 +172,13 @@ async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCom
     if (providerError) {
       delete testState.providerThrowOnceByModel[args.model];
       throw providerError;
+    }
+    const httpErrorMessage = await providerHttpErrorMessage(args);
+    if (httpErrorMessage !== null) {
+      return {
+        message: { stopReason: "error", errorMessage: httpErrorMessage, content: [] },
+        source: mockProviderSource(args.model),
+      };
     }
     if (testState.providerSoftErrorOnceByModel.delete(args.model)) {
       return {
@@ -222,6 +251,8 @@ async function streamProviderMock(args: ProviderMockArgs): Promise<ProviderEvent
     delete testState.providerThrowOnceByModel[args.model];
     throw providerError;
   }
+  const httpErrorMessage = await providerHttpErrorMessage(args);
+  if (httpErrorMessage !== null) throw new Error(httpErrorMessage);
   const events = testState.streamEvents ? testState.streamEvents(args.model) : defaultStreamEvents(args.model);
   return {
     events: abortableProviderEvents(events, args.signal),
@@ -425,6 +456,10 @@ export function routerFetchMock(args: {
       return Response.json({ applied: true }, { status: 202 });
     }
     if (url.endsWith("/internal/routing/prefix-entries/pending-lease")) {
+      return Response.json({ applied: true }, { status: 202 });
+    }
+    if (url.endsWith("/internal/routing/subscriptions/unavailable")) {
+      testState.subscriptionUnavailableCalls.push(JSON.parse(String(init?.body)));
       return Response.json({ applied: true }, { status: 202 });
     }
     const eligibilityMatch = url.match(
@@ -702,6 +737,8 @@ beforeEach(() => {
   testState.providerSoftErrorOnceByModel = new Set();
   testState.providerSoftErrorMessageOnceByModel = {};
   testState.providerSoftErrorCountByModel = {};
+  testState.providerHttpErrorOnceByModel = {};
+  testState.subscriptionUnavailableCalls = [];
   testState.providerUsageOverride = null;
   testState.completionGate = null;
   testState.completionBeforeReturn = null;

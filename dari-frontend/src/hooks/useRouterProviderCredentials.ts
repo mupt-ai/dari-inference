@@ -6,7 +6,10 @@ import {
   type ProviderKeySource,
   type Router,
   type RouterModelGroup,
+  type SubscriptionFallbackModel,
 } from "@/lib/auth";
+import { canonicalModelRows } from "@/lib/routerModelProviderSelection";
+import { subscriptionFallbackOffering } from "../lib/subscriptionFallback";
 import {
   initialProviderKeyMode,
   type ProviderKeyMode,
@@ -27,12 +30,16 @@ export function useRouterProviderCredentials({
   models,
   modelGroups,
   modelProviders,
+  subscriptionFallbackModels = {},
   router = null,
 }: {
   organizationId: string;
   models: string[];
   modelGroups: RouterModelGroup[] | null;
   modelProviders: Record<string, string>;
+  // A fallback's execution provider needs a router credential like any
+  // enabled model's provider.
+  subscriptionFallbackModels?: Record<string, SubscriptionFallbackModel>;
   router?: RouterCredentialSnapshot | null;
 }) {
   const [credentials, setCredentials] = useState<OrganizationCredential[] | null>(
@@ -85,19 +92,38 @@ export function useRouterProviderCredentials({
     setProviderKeyModes({});
   }, [organizationId, router?.id, router?.updated_at]);
 
+  const fallbackProviders = useMemo(() => {
+    const rowsById = new Map(
+      canonicalModelRows(modelGroups ?? []).map((row) => [row.id, row]),
+    );
+    return Object.fromEntries(
+      Object.values(subscriptionFallbackModels).flatMap((fallback) => {
+        const provider = subscriptionFallbackOffering(
+          rowsById.get(fallback.model),
+          fallback,
+        )?.model.provider;
+        return provider ? [[fallback.model, provider]] : [];
+      }),
+    ) as Record<string, string>;
+  }, [modelGroups, subscriptionFallbackModels]);
+  const credentialModels = useMemo(
+    () => [...new Set([...models, ...Object.keys(fallbackProviders)])],
+    [models, fallbackProviders],
+  );
   const providers = useMemo(
     () =>
       [
-        ...new Set(
-          models.flatMap((model) =>
+        ...new Set([
+          ...models.flatMap((model) =>
             modelProviders[model] ? [modelProviders[model]] : [],
           ),
-        ),
+          ...Object.values(fallbackProviders),
+        ]),
       ],
-    [models, modelProviders],
+    [models, modelProviders, fallbackProviders],
   );
   const routerKeyProviders = providers.filter((provider) =>
-    providerRequiresRouterKey(provider, modelGroups, models),
+    providerRequiresRouterKey(provider, modelGroups, credentialModels),
   );
   const resolvedProviderKeyModes = useMemo(
     () =>
@@ -105,10 +131,10 @@ export function useRouterProviderCredentials({
         providers.map((provider) => [
           provider,
           providerKeyModes[provider] ??
-            initialProviderKeyMode(provider, router, modelGroups, models),
+            initialProviderKeyMode(provider, router, modelGroups, credentialModels),
         ]),
       ) as Record<string, ProviderKeyMode>,
-    [providers, providerKeyModes, router, modelGroups, models],
+    [providers, providerKeyModes, router, modelGroups, credentialModels],
   );
   const providerKeySources = useMemo<Record<string, ProviderKeySource>>(
     () =>
@@ -140,7 +166,7 @@ export function useRouterProviderCredentials({
           provider,
           router,
           modelGroups,
-          models,
+          credentialModels,
         );
         const nextMode = resolvedProviderKeyModes[provider];
         return (

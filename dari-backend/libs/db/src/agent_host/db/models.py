@@ -574,6 +574,12 @@ class ModelRouter(Base):
         default=True,
         server_default=text("true"),
     )
+    # {"anthropic": model_id, "openai": model_id}: served in place of that
+    # provider's models while the attributed user's subscription is exhausted.
+    subscription_fallback_models: Mapped[dict[str, str] | None] = mapped_column(
+        JSON_TYPE,
+        nullable=True,
+    )
     eval_score_imputation: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -1195,6 +1201,13 @@ class OrganizationCredential(Base):
         DateTime(timezone=True),
         nullable=True,
     )
+    # A subscription credential's provider refused it (usage limit) until this
+    # time; routers skip it and serve their fallback meanwhile.
+    unavailable_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    unavailable_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,

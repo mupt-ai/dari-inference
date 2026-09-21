@@ -7,6 +7,7 @@ import { offRequiresWireNone } from "../models/runtime_overrides";
 import { effectiveReasoningForModel } from "./reasoning";
 import { isBedrockApi, isOpenAIResponsesApi } from "./model_capabilities";
 import type { ResolvedProviderAuth } from "../types";
+import type { ProviderFetch } from "./response_capture";
 
 type PiOptionsSupport = {
   getSupportedThinkingLevels?: (model: Record<string, unknown>) => string[];
@@ -25,6 +26,7 @@ export function buildOptions(
   selectedReasoningEffort?: ReasoningEffort,
   timeoutMs = 1800_000,
   signal?: AbortSignal,
+  fetch?: ProviderFetch,
 ): Record<string, unknown> {
   const providerAuth = typeof auth === "string" ? { type: "bearer" as const, apiKey: auth } : auth;
   const authentication = isBedrockApi(model.api)
@@ -36,6 +38,7 @@ export function buildOptions(
     maxRetries: 0,
     timeoutMs,
     ...(signal === undefined ? {} : { signal }),
+    ...(fetch === undefined ? {} : { fetch }),
     metadata: {
       ...(request.metadata ?? {}),
       ...(request.user ? { user: request.user } : {}),

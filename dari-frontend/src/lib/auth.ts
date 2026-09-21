@@ -159,6 +159,10 @@ export type OrganizationCredential = {
   created_at: string;
   updated_at: string;
   last_used_at: string | null;
+  // Set while the provider refuses this subscription (usage limit); routers
+  // serve their subscription fallback model meanwhile.
+  unavailable_until: string | null;
+  unavailable_reason: string | null;
   deleted_at: string | null;
 };
 
@@ -322,6 +326,16 @@ export type RouterCustomConfig = {
   default_thinking_level: ReasoningEffort | null;
 };
 
+// Served in place of a provider's models while that provider's personal
+// subscription is exhausted: one model, one execution provider, one thinking
+// level. It need not be an enabled model.
+export type SubscriptionFallbackModel = {
+  model: string;
+  provider: string | null;
+  thinking_level: ReasoningEffort | null;
+  fast_mode: boolean;
+};
+
 export type Router = {
   id: string;
   name: string;
@@ -340,6 +354,7 @@ export type Router = {
   fallback_requires_different_provider: boolean;
   personal_oauth_enabled: boolean;
   personal_oauth_fallback_enabled: boolean;
+  subscription_fallback_models: Record<string, SubscriptionFallbackModel>;
   eval_score_imputation: boolean;
   image_capability_filtering: boolean;
   allow_long_context?: boolean;
@@ -581,6 +596,16 @@ export async function deleteCredential(
   );
 }
 
+export async function markCredentialAvailable(
+  organizationId: string,
+  name: string
+): Promise<OrganizationCredential> {
+  return apiFetch<OrganizationCredential>(
+    `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}/mark-available`,
+    { method: "POST" }
+  );
+}
+
 export async function startSubscriptionOAuth(
   organizationId: string,
   provider: SubscriptionOAuthProvider
@@ -787,6 +812,7 @@ export type CreateRouterInput = {
   allow_long_context?: boolean;
   personal_oauth_enabled?: boolean;
   personal_oauth_fallback_enabled?: boolean;
+  subscription_fallback_models?: Record<string, SubscriptionFallbackModel | null>;
 };
 
 export async function createRouter(
@@ -825,6 +851,7 @@ export async function updateRouter(
     fallback_requires_different_provider?: boolean;
     personal_oauth_enabled?: boolean;
     personal_oauth_fallback_enabled?: boolean;
+    subscription_fallback_models?: Record<string, SubscriptionFallbackModel | null>;
     eval_score_imputation?: boolean;
     image_capability_filtering?: boolean;
     allow_long_context?: boolean;

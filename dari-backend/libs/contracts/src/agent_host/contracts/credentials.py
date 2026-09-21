@@ -42,6 +42,8 @@ class OrganizationCredentialSummary:
     created_at: datetime
     updated_at: datetime
     last_used_at: datetime | None = None
+    unavailable_until: datetime | None = None
+    unavailable_reason: str | None = None
     deleted_at: datetime | None = None
 
 
@@ -57,6 +59,7 @@ class ResolvedOrganizationCredential:
     credential_scope: CredentialScope = "organization"
     owner_user_id: str | None = None
     oauth_provider: SubscriptionOAuthProvider | None = None
+    unavailable_until: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)

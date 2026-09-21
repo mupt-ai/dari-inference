@@ -36,9 +36,10 @@ mock.module("@/lib/routerEvalPresets", () => routerEvalPresets);
 mock.module("@/lib/routerModelSuggestions", () => routerModelSuggestions);
 mock.module("@/routes/routerModels", () => routerModels);
 
-const { RouterAdvancedSettings, RouterWorkloadPresetPicker } = await import(
-  "../src/components/RouterFormSections"
-);
+const {
+  RouterAdvancedSettings,
+  RouterWorkloadPresetPicker,
+} = await import("../src/components/RouterFormSections");
 
 test("advanced settings collapse runtime options and exclude personal subscriptions", () => {
   const markup = renderToStaticMarkup(

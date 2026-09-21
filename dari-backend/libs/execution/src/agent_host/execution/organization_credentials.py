@@ -183,6 +183,21 @@ class OrganizationCredentialResolver:
                 raise OrganizationCredentialNotFoundError(
                     f"No connected {provider.value} subscription credential is available for this user."
                 )
+            unavailable_until = _active_unavailable_until(record)
+            if unavailable_until is not None:
+                # An exhausted plan is not worth a token refresh or a
+                # last-used stamp; the caller routes around it.
+                return ResolvedOrganizationCredential(
+                    name=record.name,
+                    value="",
+                    provider=record.provider,
+                    auth_scheme=record.auth_scheme,
+                    credential_kind="oauth",
+                    credential_scope="user",
+                    owner_user_id=user_id,
+                    oauth_provider=provider,
+                    unavailable_until=unavailable_until,
+                )
             plaintext = await self._cipher.decrypt(
                 record.ciphertext,
                 key_name=record.kms_key_name,
@@ -272,3 +287,12 @@ class OrganizationCredentialResolver:
                 "Stored subscription credential provider does not match its metadata."
             )
         return credential
+
+
+def _active_unavailable_until(record: OrganizationCredential) -> datetime | None:
+    until = record.unavailable_until
+    if until is None:
+        return None
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=UTC)
+    return until if until > datetime.now(tz=UTC) else None
