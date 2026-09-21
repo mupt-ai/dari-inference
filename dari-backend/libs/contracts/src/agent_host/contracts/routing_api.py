@@ -252,7 +252,7 @@ class ProviderCredentialSelectionMixin(BaseModel):
 
 
 class SubscriptionFallbackModel(BaseModel):
-    """The model served while a provider's personal subscription is exhausted.
+    """The replacement for one model while its personal subscription is exhausted.
 
     It runs on a different provider than the subscription with exactly one
     thinking level, and need not be one of the router's enabled models.
@@ -304,9 +304,12 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     fallback_requires_different_provider: bool = True
     personal_oauth_enabled: bool = True
     personal_oauth_fallback_enabled: bool = True
-    # Model provider -> fallback served while that provider's personal
-    # subscription is exhausted. A null value clears that provider's entry.
-    subscription_fallback_models: dict[str, SubscriptionFallbackModel | None] | None = None
+    # Source model ID -> replacement served while its personal subscription is
+    # exhausted. A null value clears that model's entry. Legacy provider keys
+    # are accepted and expanded onto matching enabled models.
+    subscription_fallback_models: dict[str, SubscriptionFallbackModel | None] | None = (
+        None
+    )
     eval_score_imputation: bool = True
     image_capability_filtering: bool = True
     allow_long_context: bool = False
@@ -350,7 +353,9 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     fallback_requires_different_provider: bool | None = None
     personal_oauth_enabled: bool | None = None
     personal_oauth_fallback_enabled: bool | None = None
-    subscription_fallback_models: dict[str, SubscriptionFallbackModel | None] | None = None
+    subscription_fallback_models: dict[str, SubscriptionFallbackModel | None] | None = (
+        None
+    )
     eval_score_imputation: bool | None = None
     image_capability_filtering: bool | None = None
     allow_long_context: bool | None = None

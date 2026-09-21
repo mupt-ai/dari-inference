@@ -1604,6 +1604,7 @@ def test_router_subscription_fallback_models_round_trip() -> None:
             "name": "Fallback router",
             "enabled_models": ["anthropic/claude-opus-5", "openai/gpt-5.6-sol"],
             "provider_keys": {"anthropic": "sk-ant", "openai": "sk-openai"},
+            "personal_oauth_fallback_enabled": False,
         }
         rejected_same_provider = client.post(
             f"/v1/organizations/{organization_id}/routers",
@@ -1659,9 +1660,13 @@ def test_router_subscription_fallback_models_round_trip() -> None:
             headers=_auth_headers(token),
             json={
                 "name": base["name"],
-                "enabled_models": base["enabled_models"],
+                "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_keys": {},
-                "subscription_fallback_models": {"anthropic": None},
+                # Removing a model and clearing its fallback in the same update
+                # must not reject the now-disabled source model.
+                "subscription_fallback_models": {
+                    "anthropic/claude-opus-5": None
+                },
             },
         )
 
@@ -1670,7 +1675,7 @@ def test_router_subscription_fallback_models_round_trip() -> None:
     assert rejected_provider.status_code == 400
     assert created.status_code == 201
     assert created.json()["subscription_fallback_models"] == {
-        "anthropic": {
+        "anthropic/claude-opus-5": {
             "model": "openai/gpt-5.6-terra",
             "provider": "openai",
             "thinking_level": "medium",
@@ -1678,19 +1683,18 @@ def test_router_subscription_fallback_models_round_trip() -> None:
         }
     }
     assert updated.status_code == 200
-    assert updated.json()["subscription_fallback_models"]["anthropic"] == {
+    assert updated.json()["subscription_fallback_models"]["anthropic/claude-opus-5"] == {
         "model": "openai/gpt-5.6-terra",
         "provider": "openrouter",
         "thinking_level": "high",
         "fast_mode": False,
     }
-    assert updated.json()["subscription_fallback_models"]["openai"]["model"] == (
-        "anthropic/claude-sonnet-5"
-    )
-    assert updated.json()["subscription_fallback_models"]["openai"]["provider"] == (
-        "anthropic"
-    )
+    openai_fallback = updated.json()["subscription_fallback_models"][
+        "openai/gpt-5.6-sol"
+    ]
+    assert openai_fallback["model"] == "anthropic/claude-sonnet-5"
+    assert openai_fallback["provider"] == "anthropic"
     assert cleared.status_code == 200
     assert cleared.json()["subscription_fallback_models"] == {
-        "openai": updated.json()["subscription_fallback_models"]["openai"]
+        "openai/gpt-5.6-sol": openai_fallback
     }

@@ -81,8 +81,8 @@ export function RouterModelChecklist({
   providerKeyModes?: Record<string, ProviderKeyMode>;
   onProviderCredentialChange?: (provider: string, credentialId: string) => void;
   onProviderKeyModeChange?: (provider: string, mode: ProviderKeyMode) => void;
-  // Non-null nests a collapsible "When <provider> Is Exhausted" fallback
-  // under every matching model card.
+  // Non-null nests an independent "When <provider> Is Exhausted" fallback
+  // under each model served by a supported personal subscription.
   subscriptionFallbackModels?: Record<string, SubscriptionFallbackModel> | null;
   onSubscriptionFallbackModelsChange?: (
     next: Record<string, SubscriptionFallbackModel>,
@@ -135,6 +135,20 @@ export function RouterModelChecklist({
     onChange?.(next.modelThinkingLevels);
     onModelProvidersChange?.(next.modelProviders);
     onFastModelsChange?.(next.fastModels);
+    if (subscriptionFallbackModels && onSubscriptionFallbackModelsChange) {
+      const activeFallbacks = Object.fromEntries(
+        Object.entries(subscriptionFallbackModels).filter(([model]) => {
+          if (!(model in next.modelThinkingLevels)) return false;
+          const row = rowsById.get(model);
+          const provider = row
+            ? selectedOffering(row, next.modelProviders[model])?.model.provider
+            : undefined;
+          return provider === undefined ||
+            subscriptionFallbackRowProviders.has(provider);
+        }),
+      );
+      onSubscriptionFallbackModelsChange(activeFallbacks);
+    }
   };
 
   const openAddModels = () => {
@@ -180,8 +194,8 @@ export function RouterModelChecklist({
           <div className="flex flex-col gap-3">
             {selectedRows.map((row) => {
               const requestedProvider = modelProviders?.[row.id];
-              const rowProvider = row.id.split("/", 1)[0];
               const offering = selectedOffering(row, requestedProvider);
+              const rowProvider = offering?.model.provider;
               const unavailable = row.offerings.length === 0 || (requestedProvider !== undefined && !offering);
               const displayOffering = offering ?? row.offerings[0];
               const fastEnabled = (fastModels ?? []).includes(row.id);
@@ -243,15 +257,16 @@ export function RouterModelChecklist({
                 >
                   {subscriptionFallbackModels != null &&
                   onSubscriptionFallbackModelsChange &&
+                  rowProvider !== undefined &&
                   subscriptionFallbackRowProviders.has(rowProvider) ? (
                     <SubscriptionFallbackNode
                       subscriptionProvider={rowProvider}
-                      fallback={subscriptionFallbackModels[rowProvider]}
+                      fallback={subscriptionFallbackModels[row.id]}
                       onChange={(next) => {
-                        const { [rowProvider]: _removed, ...rest } =
+                        const { [row.id]: _removed, ...rest } =
                           subscriptionFallbackModels;
                         onSubscriptionFallbackModelsChange(
-                          next ? { ...rest, [rowProvider]: next } : rest,
+                          next ? { ...rest, [row.id]: next } : rest,
                         );
                       }}
                       rows={rows}
@@ -568,8 +583,8 @@ function ModelCard({
   );
 }
 
-// A collapsible tree node under a model card: the model served while this
-// card's provider subscription is exhausted, rendered as a full model card
+// A collapsible tree node under a model card: the replacement served for this
+// model while its provider subscription is exhausted, rendered as a full model card
 // with its own provider, credential, one thinking level, and Fast Mode.
 function SubscriptionFallbackNode({
   subscriptionProvider,
@@ -656,11 +671,11 @@ function SubscriptionFallbackNode({
               </span>
             </TooltipTrigger>
             <TooltipContent side="top" className="max-w-xs rounded-none shadow-none">
-              Served on the router&apos;s credential while the{" "}
+              Replaces this model on the router&apos;s credential while the{" "}
               {providerName} subscription waits out its usage-limit reset.
-              Must run on a different provider; it need not be an enabled
-              model. Leave empty to use the router credential (if enabled) or
-              reject the request.
+              It must run on a different provider and need not already be
+              enabled. Leave empty to drop this model while the subscription
+              is exhausted.
             </TooltipContent>
           </Tooltip>
         </span>

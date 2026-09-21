@@ -141,7 +141,7 @@ class ModelRouterEvalSummary:
 
 @dataclass(frozen=True, slots=True)
 class SubscriptionFallback:
-    """Served in place of a provider's models while its subscription is exhausted."""
+    """Served in place of one enabled model while its subscription is exhausted."""
 
     model: str
     provider: str
@@ -205,6 +205,7 @@ SUBSCRIPTION_FALLBACK_PROVIDERS = ("anthropic", "openai")
 @dataclass(frozen=True, slots=True)
 class _AttributedUserOAuthResolution:
     credential: routing_credentials.StoredProviderCredential | None = None
+    unavailable: bool = False
     # Set when the user's subscription exists but is held out by a usage limit.
     unavailable_until: datetime | None = None
 
@@ -754,11 +755,18 @@ class ModelRouterService:
             subscription_fallback_models,
             organization_id=organization_id,
             catalog_model_ids=catalog_model_ids,
+            enabled_model_providers=normalized_model_providers,
+        )
+        active_fallback_model_configs = (
+            fallback_model_configs
+            if personal_oauth_enabled is not False
+            and personal_oauth_fallback_enabled is False
+            else {}
         )
         credential_providers = _credential_providers(
-            normalized_model_providers, fallback_model_configs
+            normalized_model_providers, active_fallback_model_configs
         )
-        credential_model_configs = {**model_configs, **fallback_model_configs}
+        credential_model_configs = {**model_configs, **active_fallback_model_configs}
         strategy, custom_config = _resolve_routing_strategy_config(
             routing_strategy=routing_strategy,
             custom_config=custom_config,
@@ -767,9 +775,7 @@ class ModelRouterService:
             model_thinking_levels=normalized_model_thinking_levels,
         )
         custom_key_providers = set(
-            routing_credentials.custom_provider_credential_ids(
-                credential_model_configs
-            )
+            routing_credentials.custom_provider_credential_ids(credential_model_configs)
         )
         (
             direct_provider_keys,
@@ -829,8 +835,8 @@ class ModelRouterService:
             ),
             subscription_fallback_models=(
                 {
-                    provider: fallback.to_json()
-                    for provider, fallback in normalized_subscription_fallback_models.items()
+                    model: fallback.to_json()
+                    for model, fallback in normalized_subscription_fallback_models.items()
                 }
                 or None
             ),
@@ -1032,12 +1038,28 @@ class ModelRouterService:
             subscription_fallback_models,
             organization_id=organization_id,
             catalog_model_ids=catalog_model_ids,
+            enabled_model_providers=normalized_model_providers,
             current=record.subscription_fallback_models,
         )
-        credential_providers = _credential_providers(
-            normalized_model_providers, fallback_model_configs
+        personal_subscriptions_enabled = (
+            record.personal_oauth_enabled
+            if personal_oauth_enabled is None
+            else personal_oauth_enabled
         )
-        credential_model_configs = {**model_configs, **fallback_model_configs}
+        router_credential_fallback_enabled = (
+            record.personal_oauth_fallback_enabled
+            if personal_oauth_fallback_enabled is None
+            else personal_oauth_fallback_enabled
+        )
+        active_fallback_model_configs = (
+            fallback_model_configs
+            if personal_subscriptions_enabled and not router_credential_fallback_enabled
+            else {}
+        )
+        credential_providers = _credential_providers(
+            normalized_model_providers, active_fallback_model_configs
+        )
+        credential_model_configs = {**model_configs, **active_fallback_model_configs}
         strategy, custom_config = _resolve_routing_strategy_config(
             routing_strategy=routing_strategy,
             custom_config=custom_config,
@@ -1049,9 +1071,7 @@ class ModelRouterService:
             model_thinking_levels=normalized_model_thinking_levels,
         )
         custom_key_providers = set(
-            routing_credentials.custom_provider_credential_ids(
-                credential_model_configs
-            )
+            routing_credentials.custom_provider_credential_ids(credential_model_configs)
         )
         (
             direct_provider_keys,
@@ -1127,8 +1147,8 @@ class ModelRouterService:
         if personal_oauth_fallback_enabled is not None:
             record.personal_oauth_fallback_enabled = personal_oauth_fallback_enabled
         record.subscription_fallback_models = {
-            provider: fallback.to_json()
-            for provider, fallback in normalized_subscription_fallback_models.items()
+            model: fallback.to_json()
+            for model, fallback in normalized_subscription_fallback_models.items()
         } or None
         now = datetime.now(tz=UTC)
         record.updated_at = now
@@ -1287,8 +1307,11 @@ class ModelRouterService:
                 oauth_providers["anthropic"] = (
                     SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
                 )
-            fallback_models = _stored_subscription_fallback_models(
-                router.subscription_fallback_models
+            fallback_models = _expanded_subscription_fallback_models(
+                _stored_subscription_fallback_models(
+                    router.subscription_fallback_models
+                ),
+                model_providers,
             )
             exhausted_providers: list[str] = []
             for model_provider, oauth_provider in oauth_providers.items():
@@ -1299,24 +1322,18 @@ class ModelRouterService:
                     },
                     model_provider=model_provider,
                     oauth_provider=oauth_provider,
-                    # A configured fallback model rescues an exhausted
-                    # subscription even when the router credential may not.
-                    fallback_enabled=(
-                        router.personal_oauth_fallback_enabled
-                        or model_provider in fallback_models
-                    ),
+                    fallback_enabled=router.personal_oauth_fallback_enabled,
                 )
                 if resolution.credential is not None:
                     credentials[model_provider] = resolution.credential
                 elif (
-                    resolution.unavailable_until is not None
-                    and model_provider in fallback_models
+                    resolution.unavailable
+                    and not router.personal_oauth_fallback_enabled
                 ):
                     exhausted_providers.append(model_provider)
             if exhausted_providers:
-                # Serve the fallback in place of every model the exhausted
-                # subscription would have served; the router's own credential
-                # for the fallback's provider carries the request meanwhile.
+                # Each exhausted model is replaced by its own fallback; the
+                # router's credential for that fallback's provider carries it.
                 (
                     routable_models,
                     model_configs,
@@ -1329,6 +1346,13 @@ class ModelRouterService:
                     exhausted_providers=exhausted_providers,
                     fallback_models=fallback_models,
                 )
+                if not routable_models:
+                    raise PersonalSubscriptionUnavailableError(
+                        "Your personal subscription is unavailable, and no fallback "
+                        "model remains on this router. Reconnect it at "
+                        "https://app.dari.dev/credentials, or configure a subscription "
+                        "fallback model on the router."
+                    )
         custom_credentials = await self._custom_provider_credentials(
             organization_id=router.organization_id,
             model_configs=model_configs,
@@ -1355,8 +1379,15 @@ class ModelRouterService:
             models=routable_models,
             model_configs=model_configs,
             current={
-                **(stored_thinking_levels if isinstance(stored_thinking_levels, dict) else {}),
-                **{fallback.model: [fallback.thinking_level] for fallback in swapped_fallbacks},
+                **(
+                    stored_thinking_levels
+                    if isinstance(stored_thinking_levels, dict)
+                    else {}
+                ),
+                **{
+                    fallback.model: [fallback.thinking_level]
+                    for fallback in swapped_fallbacks
+                },
             },
         )
         runtime_model_configs = routing_credentials.model_configs_for_credentials(
@@ -1369,7 +1400,11 @@ class ModelRouterService:
             model_configs=runtime_model_configs,
             current=(
                 *stored_fast_models,
-                *(fallback.model for fallback in swapped_fallbacks if fallback.fast_mode),
+                *(
+                    fallback.model
+                    for fallback in swapped_fallbacks
+                    if fallback.fast_mode
+                ),
             ),
         )
         fast_model_set = set(fast_models)
@@ -1630,18 +1665,27 @@ class ModelRouterService:
         )
         fallback_model_configs = await router_model_execution_configs(
             session,
-            tuple(dict.fromkeys(fallback.model for fallback in fallback_models.values())),
+            tuple(
+                dict.fromkeys(fallback.model for fallback in fallback_models.values())
+            ),
             organization_id=record.organization_id,
             model_providers={
-                fallback.model: fallback.provider for fallback in fallback_models.values()
+                fallback.model: fallback.provider
+                for fallback in fallback_models.values()
             },
         )
         # Summaries render stored state even when credentials have drifted from
         # enabled models; only resolve enforces that every provider has a key.
+        active_fallback_model_configs = (
+            fallback_model_configs
+            if record.personal_oauth_enabled
+            and not record.personal_oauth_fallback_enabled
+            else {}
+        )
         active_credentials = {
             provider: all_credentials[provider]
             for provider in sorted(
-                _credential_providers(model_providers, fallback_model_configs)
+                _credential_providers(model_providers, active_fallback_model_configs)
             )
             if provider in all_credentials
         }
@@ -1702,8 +1746,11 @@ class ModelRouterService:
             ),
             personal_oauth_enabled=record.personal_oauth_enabled,
             personal_oauth_fallback_enabled=record.personal_oauth_fallback_enabled,
-            subscription_fallback_models=_stored_subscription_fallback_models(
-                record.subscription_fallback_models
+            subscription_fallback_models=_expanded_subscription_fallback_models(
+                _stored_subscription_fallback_models(
+                    record.subscription_fallback_models
+                ),
+                model_providers,
             ),
             eval_score_imputation=record.eval_score_imputation,
             image_capability_filtering=record.image_capability_filtering,
@@ -2282,25 +2329,15 @@ class ModelRouterService:
                 raise ValueError(
                     f"The user's {provider_name} subscription credential is invalid."
                 )
-        except (OrganizationCredentialNotFoundError, RuntimeError, ValueError) as exc:
+        except (OrganizationCredentialNotFoundError, RuntimeError, ValueError):
             if fallback_enabled:
                 return _AttributedUserOAuthResolution()
-            raise PersonalSubscriptionUnavailableError(
-                f"Your {provider_name} subscription is unavailable, and this router's "
-                "credential fallback is disabled. Reconnect it at "
-                "https://app.dari.dev/credentials, or enable the router credential fallback."
-            ) from exc
+            return _AttributedUserOAuthResolution(unavailable=True)
 
         if stored.unavailable_until is not None:
-            if fallback_enabled:
-                return _AttributedUserOAuthResolution(
-                    unavailable_until=stored.unavailable_until
-                )
-            raise PersonalSubscriptionUnavailableError(
-                f"Your {provider_name} subscription usage limit is reached. "
-                f"It resets at {stored.unavailable_until.isoformat()}. Mark it "
-                "available early at https://app.dari.dev/credentials, or "
-                "configure a subscription fallback model on the router."
+            return _AttributedUserOAuthResolution(
+                unavailable=True,
+                unavailable_until=stored.unavailable_until,
             )
         return _AttributedUserOAuthResolution(
             credential=routing_credentials.StoredProviderCredential(
@@ -3009,35 +3046,61 @@ def _credential_providers(
     )
 
 
+def _parse_stored_subscription_fallback(raw: object) -> SubscriptionFallback | None:
+    if not isinstance(raw, dict):
+        return None
+    model = raw.get("model")
+    execution_provider = raw.get("provider")
+    thinking_level = raw.get("thinking_level")
+    if not (
+        isinstance(model, str)
+        and model.strip()
+        and isinstance(execution_provider, str)
+        and execution_provider.strip()
+        and isinstance(thinking_level, str)
+        and thinking_level in REASONING_EFFORT_VALUES
+    ):
+        return None
+    return SubscriptionFallback(
+        model=model.strip(),
+        provider=execution_provider.strip(),
+        thinking_level=thinking_level,
+        fast_mode=raw.get("fast_mode") is True,
+    )
+
+
 def _stored_subscription_fallback_models(
     value: object,
 ) -> dict[str, SubscriptionFallback]:
-    """Stored state replays leniently: malformed entries drop, never fail."""
+    """Stored state replays leniently: malformed entries drop, never fail.
+
+    Keys are source model IDs, or legacy subscription provider names.
+    """
     if not isinstance(value, dict):
         return {}
     stored: dict[str, SubscriptionFallback] = {}
-    for provider, raw in value.items():
-        if provider not in SUBSCRIPTION_FALLBACK_PROVIDERS or not isinstance(raw, dict):
+    for key, raw in value.items():
+        if not isinstance(key, str) or not key.strip():
             continue
-        model = raw.get("model")
-        execution_provider = raw.get("provider")
-        thinking_level = raw.get("thinking_level")
-        if not (
-            isinstance(model, str)
-            and model.strip()
-            and isinstance(execution_provider, str)
-            and execution_provider.strip()
-            and isinstance(thinking_level, str)
-            and thinking_level in REASONING_EFFORT_VALUES
-        ):
+        fallback = _parse_stored_subscription_fallback(raw)
+        if fallback is None:
             continue
-        stored[provider] = SubscriptionFallback(
-            model=model.strip(),
-            provider=execution_provider.strip(),
-            thinking_level=thinking_level,
-            fast_mode=raw.get("fast_mode") is True,
-        )
+        stored[key.strip()] = fallback
     return stored
+
+
+def _expanded_subscription_fallback_models(
+    stored: Mapping[str, SubscriptionFallback],
+    enabled_model_providers: Mapping[str, str],
+) -> dict[str, SubscriptionFallback]:
+    """Copy legacy provider-wide entries onto enabled models; model IDs win."""
+    expanded: dict[str, SubscriptionFallback] = {}
+    for model, provider in enabled_model_providers.items():
+        if model in stored:
+            expanded[model] = stored[model]
+        elif provider in stored:
+            expanded[model] = stored[provider]
+    return expanded
 
 
 def _fallback_provider_bindings(
@@ -3055,21 +3118,124 @@ def _fallback_provider_bindings(
     return bindings
 
 
+def _raw_subscription_fallback_entry(
+    raw: object,
+    *,
+    catalog_model_ids: frozenset[str],
+    label: str,
+) -> dict[str, object]:
+    if not isinstance(raw, dict):
+        raise ValueError(f"Subscription fallback for {label} must be an object.")
+    model = raw.get("model")
+    if not isinstance(model, str) or not model.strip():
+        raise ValueError(f"Subscription fallback for {label} must name a model.")
+    if model.strip() not in catalog_model_ids:
+        raise ValueError(f"Unsupported routing model {model.strip()!r}.")
+    return {**raw, "model": model.strip()}
+
+
+def _collect_subscription_fallback_requests(
+    value: dict[object, object],
+    *,
+    catalog_model_ids: frozenset[str],
+    enabled_model_providers: Mapping[str, str],
+    current: object,
+) -> dict[str, dict[str, object]]:
+    requested: dict[str, dict[str, object]] = {
+        model: fallback.to_json()
+        for model, fallback in _expanded_subscription_fallback_models(
+            _stored_subscription_fallback_models(current),
+            enabled_model_providers,
+        ).items()
+    }
+    legacy_updates: dict[str, dict[str, object] | None] = {}
+    model_updates: dict[str, dict[str, object] | None] = {}
+    supported = ", ".join(SUBSCRIPTION_FALLBACK_PROVIDERS)
+    for raw_key, raw in value.items():
+        if not isinstance(raw_key, str) or not raw_key.strip():
+            raise ValueError("Subscription fallback model keys must be model IDs.")
+        key = raw_key.strip()
+        if "/" not in key:
+            provider = normalize_provider_name(key)
+            if provider not in SUBSCRIPTION_FALLBACK_PROVIDERS:
+                raise ValueError(
+                    f"Subscription fallback models are supported for {supported}; "
+                    f"{raw_key!r} is not."
+                )
+            if raw is None:
+                legacy_updates[provider] = None
+                continue
+            legacy_updates[provider] = _raw_subscription_fallback_entry(
+                raw,
+                catalog_model_ids=catalog_model_ids,
+                label=provider_label(provider),
+            )
+            continue
+        if key not in catalog_model_ids:
+            raise ValueError(f"Unsupported routing model {key!r}.")
+        # A model can be removed or moved off a subscription provider in the
+        # same update that clears its previous fallback.
+        if raw is None:
+            model_updates[key] = None
+            continue
+        if key not in enabled_model_providers:
+            raise ValueError(f"Subscription fallback {key!r} must be an enabled model.")
+        source_provider = enabled_model_providers[key]
+        if source_provider not in SUBSCRIPTION_FALLBACK_PROVIDERS:
+            raise ValueError(
+                f"Subscription fallbacks are supported for {supported}; "
+                f"{key!r} is not served by one."
+            )
+        model_updates[key] = _raw_subscription_fallback_entry(
+            raw,
+            catalog_model_ids=catalog_model_ids,
+            label=key,
+        )
+    for provider, entry in legacy_updates.items():
+        matching = [
+            model
+            for model, model_provider in enabled_model_providers.items()
+            if model_provider == provider
+        ]
+        if entry is None:
+            for model in matching:
+                requested.pop(model, None)
+            continue
+        for model in matching:
+            requested[model] = entry
+    for source_model, entry in model_updates.items():
+        if entry is None:
+            requested.pop(source_model, None)
+            continue
+        requested[source_model] = entry
+    return {
+        model: entry
+        for model, entry in requested.items()
+        if model in enabled_model_providers
+    }
+
+
 async def _normalize_subscription_fallback_models(
     session: AsyncSession,
     value: object,
     *,
     organization_id: str,
     catalog_model_ids: frozenset[str],
+    enabled_model_providers: Mapping[str, str],
     current: object = None,
 ) -> tuple[dict[str, SubscriptionFallback], dict[str, RouterModelExecutionConfig]]:
     """Validate fallbacks and return them with their execution configs.
 
-    A fallback need not be an enabled model; its execution provider joins the
-    router's credentialed providers so the router holds a key for it.
+    Keys are source model IDs. Legacy provider keys expand onto every enabled
+    model served by that subscription. A fallback need not be an enabled model;
+    its execution provider joins the router's credentialed providers so the
+    router holds a key for it.
     """
     if value is None:
-        stored = _stored_subscription_fallback_models(current)
+        stored = _expanded_subscription_fallback_models(
+            _stored_subscription_fallback_models(current),
+            enabled_model_providers,
+        )
         if not stored:
             return {}, {}
         configs = await router_model_execution_configs(
@@ -3081,37 +3247,14 @@ async def _normalize_subscription_fallback_models(
         return stored, configs
     if not isinstance(value, dict):
         raise ValueError(
-            "Subscription fallback models must be an object keyed by provider."
+            "Subscription fallback models must be an object keyed by model ID."
         )
-    requested: dict[str, dict[str, object]] = {
-        provider: fallback.to_json()
-        for provider, fallback in _stored_subscription_fallback_models(current).items()
-    }
-    for raw_provider, raw in value.items():
-        if not isinstance(raw_provider, str):
-            raise ValueError("Subscription fallback model keys must be provider names.")
-        provider = normalize_provider_name(raw_provider)
-        if provider not in SUBSCRIPTION_FALLBACK_PROVIDERS:
-            supported = ", ".join(SUBSCRIPTION_FALLBACK_PROVIDERS)
-            raise ValueError(
-                f"Subscription fallback models are supported for {supported}; "
-                f"{raw_provider!r} is not."
-            )
-        if raw is None:
-            requested.pop(provider, None)
-            continue
-        if not isinstance(raw, dict):
-            raise ValueError(
-                f"Subscription fallback for {provider_label(provider)} must be an object."
-            )
-        model = raw.get("model")
-        if not isinstance(model, str) or not model.strip():
-            raise ValueError(
-                f"Subscription fallback for {provider_label(provider)} must name a model."
-            )
-        if model.strip() not in catalog_model_ids:
-            raise ValueError(f"Unsupported routing model {model.strip()!r}.")
-        requested[provider] = {**raw, "model": model.strip()}
+    requested = _collect_subscription_fallback_requests(
+        value,
+        catalog_model_ids=catalog_model_ids,
+        enabled_model_providers=enabled_model_providers,
+        current=current,
+    )
     if not requested:
         return {}, {}
 
@@ -3151,14 +3294,15 @@ async def _normalize_subscription_fallback_models(
         model_providers=bindings,
     )
     normalized: dict[str, SubscriptionFallback] = {}
-    for provider, entry in requested.items():
+    for source_model, entry in requested.items():
         model = str(entry["model"])
         config = configs.get(model)
         if config is None:
             raise ValueError(f"Unsupported routing model {model!r}.")
-        if config.provider == provider:
+        source_provider = enabled_model_providers[source_model]
+        if config.provider == source_provider:
             raise ValueError(
-                f"Subscription fallback model for {provider_label(provider)} "
+                f"Subscription fallback model for {provider_label(source_provider)} "
                 f"must be served by a different provider than the subscription; "
                 f"{model!r} is not."
             )
@@ -3188,7 +3332,7 @@ async def _normalize_subscription_fallback_models(
             )
         if fast_mode and not (config.supports_fast_mode and config.fast_mode_cost):
             raise ValueError(f"Router model {model!r} does not support Fast Mode.")
-        normalized[provider] = SubscriptionFallback(
+        normalized[source_model] = SubscriptionFallback(
             model=model,
             provider=config.provider,
             thinking_level=thinking_level,
@@ -3210,25 +3354,21 @@ async def _swap_subscription_fallbacks(
     dict[str, RouterModelExecutionConfig],
     tuple[SubscriptionFallback, ...],
 ]:
-    """Replace every model an exhausted subscription served with its fallback.
-
-    Returns the swapped model list, its configs, and the fallbacks that were
-    added (an already-enabled fallback keeps its own settings).
-    """
+    """Replace each exhausted model with its configured fallback, or drop it."""
     exhausted = set(exhausted_providers)
     kept = tuple(
         model
         for model in routable_models
         if model_configs[model].provider not in exhausted
     )
-    added = tuple(
-        {
-            fallback.model: fallback
-            for provider in exhausted_providers
-            for fallback in [fallback_models[provider]]
-            if fallback.model not in kept
-        }.values()
-    )
+    added_by_model: dict[str, SubscriptionFallback] = {}
+    for source_model in routable_models:
+        if model_configs[source_model].provider not in exhausted:
+            continue
+        fallback = fallback_models.get(source_model)
+        if fallback is not None and fallback.model not in kept:
+            added_by_model[fallback.model] = fallback
+    added = tuple(added_by_model.values())
     fallback_configs = await router_model_execution_configs(
         session,
         tuple(fallback.model for fallback in added),
@@ -3239,7 +3379,10 @@ async def _swap_subscription_fallbacks(
     swapped = kept + tuple(fallback.model for fallback in added)
     return (
         swapped,
-        {model: model_configs.get(model) or fallback_configs[model] for model in swapped},
+        {
+            model: model_configs.get(model) or fallback_configs[model]
+            for model in swapped
+        },
         added,
     )
 

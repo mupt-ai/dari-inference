@@ -574,8 +574,8 @@ class ModelRouter(Base):
         default=True,
         server_default=text("true"),
     )
-    # {"anthropic": model_id, "openai": model_id}: served in place of that
-    # provider's models while the attributed user's subscription is exhausted.
+    # Source model ID -> replacement model configuration while the attributed
+    # user's subscription is unavailable. Legacy provider keys are accepted.
     subscription_fallback_models: Mapped[dict[str, str] | None] = mapped_column(
         JSON_TYPE,
         nullable=True,

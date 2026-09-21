@@ -203,7 +203,10 @@ export default function RouterDetail() {
     models,
     modelGroups,
     modelProviders,
-    subscriptionFallbackModels,
+    subscriptionFallbackModels:
+      !personalOAuthEnabled || personalOAuthFallbackEnabled
+        ? {}
+        : subscriptionFallbackModels,
     router,
   });
   const missingUserProviderKeys =
@@ -339,14 +342,17 @@ export default function RouterDetail() {
         speculative_routing: speculativeRouting,
         personal_oauth_enabled: personalOAuthEnabled,
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
-        subscription_fallback_models: {
-          ...subscriptionFallbackModels,
-          ...Object.fromEntries(
-            Object.keys(router.subscription_fallback_models ?? {})
-              .filter((provider) => !(provider in subscriptionFallbackModels))
-              .map((provider) => [provider, null]),
-          ),
-        },
+        subscription_fallback_models:
+          !personalOAuthEnabled || personalOAuthFallbackEnabled
+          ? undefined
+          : {
+              ...subscriptionFallbackModels,
+              ...Object.fromEntries(
+                Object.keys(router.subscription_fallback_models ?? {})
+                  .filter((model) => !(model in subscriptionFallbackModels))
+                  .map((model) => [model, null]),
+              ),
+            },
         eval_score_imputation: evalScoreImputation,
         image_capability_filtering: imageCapabilityFiltering,
         allow_long_context: allowLongContext,
@@ -624,7 +630,9 @@ export default function RouterDetail() {
           missingUserKeyProviders={missingUserKeyProviders}
           missingKeysAction="save this router"
           subscriptionFallbackModels={
-            personalOAuthEnabled ? subscriptionFallbackModels : null
+            personalOAuthEnabled && !personalOAuthFallbackEnabled
+              ? subscriptionFallbackModels
+              : null
           }
           onSubscriptionFallbackModelsChange={setSubscriptionFallbackModels}
           disabled={saving}

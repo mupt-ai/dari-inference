@@ -51,8 +51,8 @@ def _subscription_fallback_payload(
     if value is None:
         return None
     return {
-        provider: None if fallback is None else fallback.model_dump()
-        for provider, fallback in value.items()
+        model: None if fallback is None else fallback.model_dump()
+        for model, fallback in value.items()
     }
 
 
@@ -554,8 +554,8 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             "personal_oauth_enabled": item.personal_oauth_enabled,
             "personal_oauth_fallback_enabled": item.personal_oauth_fallback_enabled,
             "subscription_fallback_models": {
-                provider: fallback.to_json()
-                for provider, fallback in item.subscription_fallback_models.items()
+                model: fallback.to_json()
+                for model, fallback in item.subscription_fallback_models.items()
             },
             "eval_score_imputation": item.eval_score_imputation,
             "image_capability_filtering": item.image_capability_filtering,

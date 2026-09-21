@@ -119,7 +119,10 @@ export default function RouterNew() {
     models,
     modelGroups,
     modelProviders,
-    subscriptionFallbackModels,
+    subscriptionFallbackModels:
+      !personalOAuthEnabled || personalOAuthFallbackEnabled
+        ? {}
+        : subscriptionFallbackModels,
   });
 
   useEffect(() => {
@@ -261,7 +264,10 @@ export default function RouterNew() {
         speculative_routing: speculativeRouting,
         personal_oauth_enabled: personalOAuthEnabled,
         personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
-        subscription_fallback_models: subscriptionFallbackModels,
+        subscription_fallback_models:
+          !personalOAuthEnabled || personalOAuthFallbackEnabled
+            ? undefined
+            : subscriptionFallbackModels,
         eval_score_imputation: evalScoreImputation,
         image_capability_filtering: imageCapabilityFiltering,
         allow_long_context: allowLongContext,
@@ -467,7 +473,9 @@ export default function RouterNew() {
             missingUserKeyProviders={missingUserKeyProviders}
             missingKeysAction="continue"
             subscriptionFallbackModels={
-              personalOAuthEnabled ? subscriptionFallbackModels : null
+              personalOAuthEnabled && !personalOAuthFallbackEnabled
+                ? subscriptionFallbackModels
+                : null
             }
             onSubscriptionFallbackModelsChange={setSubscriptionFallbackModels}
             disabled={creating}

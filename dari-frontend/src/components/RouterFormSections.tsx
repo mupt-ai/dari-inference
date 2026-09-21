@@ -364,9 +364,9 @@ export function RouterPersonalOAuthFallbackField({
       helpLabel="Personal Subscriptions Fallback Help"
       helpContent={
         <>
-          When a user&apos;s supported provider subscription is unavailable, use the
-          router&apos;s configured provider credential. Disable this to reject the
-          request instead.
+          When a user&apos;s supported provider subscription is unavailable, keep the
+          original models and use the router&apos;s configured provider credentials.
+          Disable this to configure a separate replacement for each model.
         </>
       }
     />

@@ -244,6 +244,7 @@ test("fallback model picker lists model names without execution providers", asyn
         "anthropic/claude-opus-5": ["high"],
       }}
       onChange={() => undefined}
+      modelProviders={{ "anthropic/claude-opus-5": "anthropic" }}
       subscriptionFallbackModels={{}}
       onSubscriptionFallbackModelsChange={() => undefined}
     />,
@@ -279,7 +280,7 @@ test("a configured fallback exposes one thinking level, Fast Mode, and its own c
   );
 
   const configured = render({
-    anthropic: {
+    "anthropic/claude-opus-5": {
       model: "openai/gpt-5.6-terra",
       provider: "openai",
       thinking_level: "high",

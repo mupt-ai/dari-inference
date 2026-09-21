@@ -326,9 +326,9 @@ export type RouterCustomConfig = {
   default_thinking_level: ReasoningEffort | null;
 };
 
-// Served in place of a provider's models while that provider's personal
-// subscription is exhausted: one model, one execution provider, one thinking
-// level. It need not be an enabled model.
+// Served in place of one enabled model while its personal subscription is
+// exhausted: one replacement, one execution provider, one thinking level.
+// It need not itself be an enabled model.
 export type SubscriptionFallbackModel = {
   model: string;
   provider: string | null;
