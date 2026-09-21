@@ -185,6 +185,66 @@ test("an exhausted ChatGPT subscription is reported with the Codex reset time", 
   }]);
 });
 
+test("the production Codex usage-limit stream error holds the subscription without retrying", async () => {
+  testState.streamEvents = (model) => ({
+    async *[Symbol.asyncIterator]() {
+      if (model === "openai/gpt-4.1-mini") {
+        yield {
+          type: "error",
+          error: {
+            stopReason: "error",
+            errorMessage: "Codex error: The usage limit has been reached",
+            content: [],
+          },
+        };
+        return;
+      }
+      yield { type: "text_delta", contentIndex: 0, delta: "unexpected fallback" };
+      yield { type: "done", message: { stopReason: "stop" } };
+    },
+  });
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      provider_keys: { openai: "chatgpt-oauth", "openai-codex": "chatgpt-oauth" },
+      provider_key_sources: { openai: "subscription", "openai-codex": "subscription" },
+      model_configs: {
+        "openai/gpt-4.1-mini": {
+          provider: "openai-codex",
+          native_model_id: "gpt-4.1-mini",
+          api: "openai-codex-responses",
+          base_url: "https://chatgpt.com/backend-api",
+          cost: { input: 1, output: 2 },
+        },
+      },
+      primary_retries: 2,
+      model_fallback_enabled: false,
+    },
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    stream: true,
+  });
+
+  expect(response.status).toBe(429);
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    "openai/gpt-5.6-luna",
+    "openai/gpt-4.1-mini",
+  ]);
+  expect(testState.subscriptionUnavailableCalls).toEqual([{
+    user_id: "usr_attributed",
+    oauth_provider: "openai_codex",
+    unavailable_until: expect.any(String),
+    reason: "ChatGPT usage limit reached.",
+  }]);
+  expect(testState.ingestPayloads[0]).toMatchObject({
+    status: "provider_error",
+    error_code: "subscription_usage_limit",
+  });
+});
+
 test("a subscription 429 without a rejected unified window stays a retryable provider error", async () => {
   testState.providerHttpErrorOnceByModel["anthropic/claude-sonnet-4-6"] = () =>
     Response.json(

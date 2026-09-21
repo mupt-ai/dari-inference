@@ -131,6 +131,25 @@ describe("detectSubscriptionUsageLimit", () => {
       reason: "ChatGPT usage limit reached.",
     });
   });
+
+  test("recognizes the production Codex 502 message after stream normalization", () => {
+    const limit = detectSubscriptionUsageLimit({
+      provider: "openai-codex",
+      keySource: "subscription",
+      captured: captured(502, {}, "Bad Gateway"),
+      failure: {
+        stopReason: "error",
+        errorMessage: "Codex error: The usage limit has been reached",
+        content: [],
+      },
+      now: NOW,
+    });
+    expect(limit).toEqual({
+      oauthProvider: "openai_codex",
+      resetsAt: new Date(NOW.getTime() + DEFAULT_USAGE_LIMIT_WINDOW_MS),
+      reason: "ChatGPT usage limit reached.",
+    });
+  });
 });
 
 test("the failure marker round-trips through the provider message", () => {

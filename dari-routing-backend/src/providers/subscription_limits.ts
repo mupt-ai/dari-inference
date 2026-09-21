@@ -78,7 +78,7 @@ function anthropicUsageLimit(
 }
 
 const CODEX_LIMIT_CODES = new Set(["usage_limit_reached", "usage_not_included"]);
-const CODEX_LIMIT_MESSAGE = /usage_limit_reached|usage_not_included|hit your ChatGPT usage limit/i;
+const CODEX_LIMIT_MESSAGE = /usage_limit_reached|usage_not_included|hit your ChatGPT usage limit|the usage limit has been reached/i;
 
 function codexUsageLimit(
   captured: CapturedProviderResponse | undefined,
