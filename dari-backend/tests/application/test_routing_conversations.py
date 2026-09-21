@@ -1309,6 +1309,48 @@ async def test_conversation_detail_and_payloads_are_lazy_and_policy_gated(
 
 
 @pytest.mark.asyncio
+async def test_conversation_detail_identifies_single_candidate_policy_bypasses(
+    conversation_env: ConversationEnv,
+) -> None:
+    await _seed_conversations(conversation_env)
+    record = await conversation_env.session.get(RoutingRequest, "rreq_primary-first")
+    assert record is not None
+    record.decision_details = {
+        **(record.decision_details or {}),
+        "selector_policy_bypass": "single_candidate",
+    }
+    await conversation_env.session.commit()
+
+    detail = await conversation_env.service.get_conversation(
+        conversation_env.session,
+        conversation_env.organization_id,
+        "rreq_primary-first",
+        user_id=conversation_env.user_id,
+    )
+    assert detail.steps[0].selector_policy_bypassed is True
+    assert detail.steps[0].selector_output_available is False
+
+    # Existing rows are recognized from the selector's stable legacy reason.
+    record.decision_details = {
+        key: value
+        for key, value in (record.decision_details or {}).items()
+        if key != "selector_policy_bypass"
+    }
+    record.selector_reason = (
+        "The router has only one compatible model/thinking-level pair."
+    )
+    await conversation_env.session.commit()
+    legacy_detail = await conversation_env.service.get_conversation(
+        conversation_env.session,
+        conversation_env.organization_id,
+        "rreq_primary-first",
+        user_id=conversation_env.user_id,
+    )
+    assert legacy_detail.steps[0].selector_policy_bypassed is True
+    assert legacy_detail.steps[0].selector_output_available is False
+
+
+@pytest.mark.asyncio
 async def test_conversation_detail_includes_normalized_skill_activity(
     conversation_env: ConversationEnv,
 ) -> None:

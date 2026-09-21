@@ -90,6 +90,7 @@ export type RoutingConversationStep = {
   zdr: boolean;
   decision_source: string | null;
   selector_reason: string | null;
+  selector_policy_bypassed: boolean;
   selector_selected_model: string | null;
   selector_selected_reasoning_effort: ReasoningEffort | null;
   selector_lease_turns: number | null;

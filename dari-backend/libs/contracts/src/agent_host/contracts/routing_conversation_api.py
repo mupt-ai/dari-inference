@@ -115,6 +115,7 @@ class RoutingConversationStepResponseBody(BaseModel):
     zdr: bool
     decision_source: str | None
     selector_reason: str | None
+    selector_policy_bypassed: bool
     selector_selected_model: str | None
     selector_selected_reasoning_effort: ReasoningEffort | None
     selector_lease_turns: int | None

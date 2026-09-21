@@ -152,6 +152,7 @@ def _step() -> RoutingConversationStep:
         zdr=False,
         decision_source="selector",
         selector_reason="Policy leased openai/gpt-5.6-sol/medium for 5 turns.",
+        selector_policy_bypassed=False,
         selector_selected_model="openai/gpt-5.6-sol",
         selector_selected_reasoning_effort="medium",
         selector_lease_turns=5,
@@ -290,6 +291,7 @@ async def test_conversation_detail_maps_lazy_content_urls() -> None:
     assert response.steps[0].client_request_url.endswith("/client-request")
     assert response.steps[0].selector_output_url.endswith("/selector-output")
     assert response.steps[0].decision_source == "selector"
+    assert response.steps[0].selector_policy_bypassed is False
     assert response.steps[0].selected_reasoning_effort == "medium"
     assert response.steps[0].selector_selected_model == "openai/gpt-5.6-sol"
     assert response.steps[0].selector_selected_reasoning_effort == "medium"

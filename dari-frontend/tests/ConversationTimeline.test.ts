@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 
 import type { RoutingConversationStep } from "../src/lib/routingConversations";
+import {
+  decisionSourceChipDetails,
+  selectorThinkingAvailable,
+} from "../src/routes/observability/selectorDecisionPresentation";
 import { conversationStepRouteMetadata } from "../src/routes/observability/conversationStepMetadata";
 import { groupConversationTimelineSteps } from "../src/routes/observability/conversationTimelineGrouping";
 
@@ -25,6 +29,32 @@ test("omits unavailable thinking levels without leaving an extra separator", () 
 
   expect(formatted).toStartWith("openai/gpt-5.6-luna · openai-codex ·");
   expect(formatted).not.toContain("openai/gpt-5.6-luna  ·");
+});
+
+test("labels a single-candidate bypass as auto-selected without selector thinking", () => {
+  const step = {
+    decision_source: "speculative_selector",
+    selector_policy_bypassed: true,
+    selector_output_url: "/selector-output",
+  };
+
+  expect(decisionSourceChipDetails(step)).toEqual({
+    label: "Auto-Selected",
+    title:
+      "Only one compatible model and thinking level was available; the policy was not run.",
+  });
+  expect(selectorThinkingAvailable(step)).toBe(false);
+});
+
+test("keeps the decision label and thinking control for a policy run", () => {
+  const step = {
+    decision_source: "speculative_selector",
+    selector_policy_bypassed: false,
+    selector_output_url: "/selector-output",
+  };
+
+  expect(decisionSourceChipDetails(step)?.label).toBe("Decided");
+  expect(selectorThinkingAvailable(step)).toBe(true);
 });
 
 test("preserves global step indexes for a partial conversation page", () => {

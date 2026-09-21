@@ -32,6 +32,10 @@ import {
 import { conversationStepRouteMetadata } from "@/routes/observability/conversationStepMetadata";
 import { groupConversationTimelineSteps } from "@/routes/observability/conversationTimelineGrouping";
 import {
+  decisionSourceChipDetails,
+  selectorThinkingAvailable,
+} from "@/routes/observability/selectorDecisionPresentation";
+import {
   ConversationToolCalls,
   ConversationToolResults,
 } from "@/routes/observability/ConversationToolExchanges";
@@ -335,7 +339,7 @@ function ConversationStepRow({
                 Model Switched
               </span>
             ) : null}
-            {decisionSourceChip(step.decision_source)}
+            {decisionSourceChip(step)}
             {step.zdr ? (
               <span className="text-[10px] text-muted-foreground">
                 Zero Data Retention
@@ -558,29 +562,8 @@ function useMomentaryHighlight(focused: boolean): boolean {
   return highlighted;
 }
 
-const DECISION_SOURCE_CHIPS: Record<string, { label: string; title: string }> = {
-  selector: {
-    label: "Decided",
-    title: "The policy chose on this turn, on the critical path.",
-  },
-  speculative_selector: {
-    label: "Decided",
-    title:
-      "The policy chose off the critical path while the predicted model already executed.",
-  },
-  lease_hold: {
-    label: "Leased",
-    title: "Served the committed lease pair; the policy was not consulted.",
-  },
-  prefetched_lease: {
-    label: "Decided",
-    title:
-      "The policy chose two turns earlier, off the critical path; the stored decision applied here.",
-  },
-};
-
-function decisionSourceChip(source: string | null) {
-  const chip = source === null ? undefined : DECISION_SOURCE_CHIPS[source];
+function decisionSourceChip(step: RoutingConversationStep) {
+  const chip = decisionSourceChipDetails(step);
   if (!chip) return null;
   return (
     <span
@@ -628,7 +611,12 @@ function SelectorDecision({ step }: { step: RoutingConversationStep }) {
           {selectorDecisionSummary(step)}
         </p>
       ) : null}
-      {step.selector_output_url ? (
+      {step.selector_policy_bypassed && step.selector_reason ? (
+        <p className="text-[11px] text-muted-foreground">
+          {step.selector_reason} The policy was not run.
+        </p>
+      ) : null}
+      {selectorThinkingAvailable(step) ? (
         <div>
           <button
             type="button"

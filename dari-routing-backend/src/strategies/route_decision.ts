@@ -81,10 +81,16 @@ export async function routeDecision(
     leaseHistory: args.leaseHistory,
     leaseContextEnabled: credentials.lease_context_enabled !== false,
   });
+  const details = {
+    ...(custom ? { custom_rules: custom.audit } : {}),
+    ...(run.usage?.policy_bypassed === "single_candidate"
+      ? { selector_policy_bypass: "single_candidate" }
+      : {}),
+  };
   return {
     decision: run.decision,
     fallbackDecision: run.fallbackDecision,
     run,
-    ...(custom ? { details: { custom_rules: custom.audit } } : {}),
+    ...(Object.keys(details).length > 0 ? { details } : {}),
   };
 }

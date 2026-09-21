@@ -186,6 +186,7 @@ def conversation_step(
     skill_events: tuple[RoutingConversationSkillEvent, ...] = (),
 ) -> RoutingConversationStep:
     source_protocol = activity_source_protocol(record.source_protocol)
+    selector_policy_bypassed = _selector_policy_bypassed(record)
     return RoutingConversationStep(
         id=record.id,
         conversation_id=record.conversation_id or None,
@@ -218,6 +219,7 @@ def conversation_step(
             else None
         ),
         selector_reason=record.selector_reason,
+        selector_policy_bypassed=selector_policy_bypassed,
         selector_selected_model=_selector_selected_model(record),
         selector_selected_reasoning_effort=_selector_selected_reasoning_effort(record),
         selector_lease_turns=_selector_lease_turns(record),
@@ -229,13 +231,28 @@ def conversation_step(
             record,
             kind="client_response",
         ),
-        selector_output_available=payload_available(
-            record,
-            kind="selector_output",
+        selector_output_available=(
+            not selector_policy_bypassed
+            and payload_available(record, kind="selector_output")
         ),
         client_request_format=routing_request_blob_format(record),
         client_response_format=source_protocol,
         skill_events=skill_events,
+    )
+
+
+def _selector_policy_bypassed(record: RoutingRequest) -> bool:
+    details = record.decision_details
+    if (
+        isinstance(details, dict)
+        and details.get("selector_policy_bypass") == "single_candidate"
+    ):
+        return True
+    # Older rows predate the explicit marker. The selector backends use this
+    # exact reason only for their deterministic single-candidate fast path.
+    return (
+        record.selector_reason
+        == "The router has only one compatible model/thinking-level pair."
     )
 
 
