@@ -193,7 +193,7 @@ export function ProviderCredentials({
                 <th className="w-[18%] px-3 py-2 font-normal">Method</th>
                 <th className="w-[14%] px-3 py-2 font-normal">Last Used</th>
                 <th className="w-[15%] px-3 py-2 font-normal">Updated</th>
-                <th className="w-[8%] px-3 py-2 font-normal">
+                <th className="w-32 px-3 py-2 font-normal">
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>
