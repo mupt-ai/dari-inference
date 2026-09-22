@@ -39,6 +39,22 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
         "xhigh": "gpt-6-astra-xhigh",
         "max": "gpt-6-astra",
     }
+    assert index.source_wide["artificial_analysis"]["openai/gpt-6-sol"] == {
+        "off": "gpt-6-sol-non-reasoning",
+        "low": "gpt-6-sol-low",
+        "medium": "gpt-6-sol-medium",
+        "high": "gpt-6-sol-high",
+        "xhigh": "gpt-6-sol-xhigh",
+        "max": "gpt-6-sol",
+    }
+    assert index.source_wide["artificial_analysis"]["openai/gpt-6-luna"] == {
+        "off": "gpt-6-luna-non-reasoning",
+        "low": "gpt-6-luna-low",
+        "medium": "gpt-6-luna-medium",
+        "high": "gpt-6-luna-high",
+        "xhigh": "gpt-6-luna-xhigh",
+        "max": "gpt-6-luna",
+    }
     assert index.source_wide["artificial_analysis"]["openai/gpt-5.6-sol"] == {
         "off": "gpt-5-6-sol-non-reasoning",
         "low": "gpt-5-6-sol-low",

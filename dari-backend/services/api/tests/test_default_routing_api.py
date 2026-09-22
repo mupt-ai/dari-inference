@@ -145,13 +145,13 @@ def test_default_router_resolves_and_can_be_switched() -> None:
 
     expected_models = [
         "openai/gpt-6-astra",
-        "openai/gpt-5.6-luna",
-        "openai/gpt-5.6-sol",
+        "openai/gpt-6-luna",
+        "openai/gpt-6-sol",
     ]
     expected_levels = {
         "openai/gpt-6-astra": ["medium"],
-        "openai/gpt-5.6-luna": ["high"],
-        "openai/gpt-5.6-sol": ["high"],
+        "openai/gpt-6-luna": ["high"],
+        "openai/gpt-6-sol": ["high"],
     }
     assert resolved_a.status_code == resolved_b.status_code == 200
     assert resolved_a.json()["organization_id"] == organization_a

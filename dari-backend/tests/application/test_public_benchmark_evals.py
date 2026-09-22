@@ -2009,6 +2009,76 @@ def test_artificial_analysis_maps_kimi_k3_efforts() -> None:
     assert kimi_scores == {"low": 48.25, "max": 59.7}
 
 
+def test_artificial_analysis_maps_every_gpt_6_sol_and_luna_effort() -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="artificial_analysis",
+        eval_id=AA_GDPVAL_EVAL_ID,
+    )
+    source_text = _aa_source_text(
+        [
+            _aa_model_segment(
+                alias=alias,
+                name=f"{model_name} ({level})",
+                fields={"gdpval": score},
+            )
+            for model_name, prefix, scores in (
+                (
+                    "GPT-6 Sol",
+                    "gpt-6-sol",
+                    (1200.0, 1210.0, 1220.0, 1230.0, 1240.0, 1250.0),
+                ),
+                (
+                    "GPT-6 Luna",
+                    "gpt-6-luna",
+                    (1100.0, 1110.0, 1120.0, 1130.0, 1140.0, 1150.0),
+                ),
+            )
+            for level, alias, score in zip(
+                ("off", "low", "medium", "high", "xhigh", "max"),
+                (
+                    f"{prefix}-non-reasoning",
+                    f"{prefix}-low",
+                    f"{prefix}-medium",
+                    f"{prefix}-high",
+                    f"{prefix}-xhigh",
+                    prefix,
+                ),
+                scores,
+            )
+        ]
+    )
+
+    extraction = extract_gdpval_results(source_text, aliases)
+
+    scores_by_model = {
+        model_id: {
+            result.thinking_level: result.score
+            for result in extraction.results
+            if result.model_id == model_id
+        }
+        for model_id in ("openai/gpt-6-sol", "openai/gpt-6-luna")
+    }
+    assert scores_by_model == {
+        "openai/gpt-6-sol": {
+            "off": 1200.0,
+            "low": 1210.0,
+            "medium": 1220.0,
+            "high": 1230.0,
+            "xhigh": 1240.0,
+            "max": 1250.0,
+        },
+        "openai/gpt-6-luna": {
+            "off": 1100.0,
+            "low": 1110.0,
+            "medium": 1120.0,
+            "high": 1130.0,
+            "xhigh": 1140.0,
+            "max": 1150.0,
+        },
+    }
+
+
 def test_artificial_analysis_maps_every_claude_sonnet_5_effort() -> None:
     aliases = resolve_model_mapping(
         load_model_mapping_index(),

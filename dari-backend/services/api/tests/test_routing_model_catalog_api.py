@@ -297,6 +297,9 @@ def test_org_router_model_catalog_hides_deprecated_by_default() -> None:
         model["id"] for group in catalog.json()["groups"] for model in group["models"]
     }
     assert "anthropic/claude-fable-5" not in model_ids
+    assert "anthropic/claude-opus-5" not in model_ids
+    assert "openai/gpt-5.6-sol" not in model_ids
+    assert "openai/gpt-5.6-luna" not in model_ids
     assert "anthropic/claude-haiku-4-5" not in model_ids
     assert "zai-org/GLM-5.2" not in model_ids
     assert "deepseek-ai/DeepSeek-V4-Flash-0731" not in model_ids
@@ -312,6 +315,9 @@ def test_org_router_model_catalog_hides_deprecated_by_default() -> None:
         for model in group["models"]
     }
     assert "anthropic/claude-fable-5" in model_ids_with_deprecated
+    assert "anthropic/claude-opus-5" in model_ids_with_deprecated
+    assert "openai/gpt-5.6-sol" in model_ids_with_deprecated
+    assert "openai/gpt-5.6-luna" in model_ids_with_deprecated
     assert "anthropic/claude-haiku-4-5" in model_ids_with_deprecated
     assert "zai-org/GLM-5.2" in model_ids_with_deprecated
     assert "deepseek-ai/DeepSeek-V4-Flash-0731" in model_ids_with_deprecated
@@ -337,30 +343,30 @@ def test_org_router_model_suggestions_are_shared_and_hide_deprecated() -> None:
     assert set(by_id) == {"default", "codex", "claude"}
     assert by_id["default"]["model_ids"] == [
         "openai/gpt-6-astra",
-        "openai/gpt-5.6-luna",
-        "openai/gpt-5.6-sol",
+        "openai/gpt-6-luna",
+        "openai/gpt-6-sol",
     ]
     assert list(by_id["default"]["models"]) == [
         "openai/gpt-6-astra",
-        "openai/gpt-5.6-luna",
-        "openai/gpt-5.6-sol",
+        "openai/gpt-6-luna",
+        "openai/gpt-6-sol",
     ]
     assert list(by_id["codex"]["models"]) == [
         "openai/gpt-6-astra",
-        "openai/gpt-5.6-luna",
-        "openai/gpt-5.6-sol",
+        "openai/gpt-6-luna",
+        "openai/gpt-6-sol",
     ]
     assert list(by_id["claude"]["models"]) == [
         "anthropic/claude-fable-5-1",
         "zai-org/GLM-5.3-Flash",
         "xai/grok-4.7",
-        "openai/gpt-5.6-sol",
+        "openai/gpt-6-sol",
     ]
     assert by_id["claude"]["model_ids"] == [
         "anthropic/claude-fable-5-1",
         "zai-org/GLM-5.3-Flash",
         "xai/grok-4.7",
-        "openai/gpt-5.6-sol",
+        "openai/gpt-6-sol",
     ]
     assert by_id["claude"]["models"]["anthropic/claude-fable-5-1"] == ["high"]
     assert by_id["default"]["eval_ids"] == []

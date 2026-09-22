@@ -96,6 +96,10 @@ Caveats:
 - GPT-6 Astra has distinct reviewed slugs for every supported reasoning effort
   from `low` through `max`; the dateless `gpt-6-astra` row is the `max`
   variant. Benchmarks with null Astra score fields remain unmapped on sync.
+- GPT-6 Sol and Luna have distinct reviewed slugs for non-reasoning and every
+  supported effort from `low` through `max`; the dateless `gpt-6-sol` and
+  `gpt-6-luna` rows are their respective `max` variants. Rows without a
+  benchmark score remain unmapped on sync.
 - GLM 5.3 maps through the exact `glm-5-3` row, which Artificial Analysis
   labels `GLM-5.3 (max)`.
 - Grok 4.6 maps through the exact `grok-4-6` row, which Artificial Analysis

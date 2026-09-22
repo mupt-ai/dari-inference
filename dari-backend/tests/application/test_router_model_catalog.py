@@ -120,6 +120,18 @@ def test_default_router_model_catalog_has_context_windows() -> None:
         entry for entry in entries if entry.id == "anthropic/claude-fable-5"
     )
     assert legacy_fable.deprecated is True
+    legacy_opus = next(
+        entry for entry in entries if entry.id == "anthropic/claude-opus-5"
+    )
+    assert legacy_opus.deprecated is True
+    legacy_gpt56_sol = next(
+        entry for entry in entries if entry.id == "openai/gpt-5.6-sol"
+    )
+    assert legacy_gpt56_sol.deprecated is True
+    legacy_gpt56_luna = next(
+        entry for entry in entries if entry.id == "openai/gpt-5.6-luna"
+    )
+    assert legacy_gpt56_luna.deprecated is True
     legacy_haiku = next(
         entry for entry in entries if entry.id == "anthropic/claude-haiku-4-5"
     )
@@ -278,13 +290,13 @@ def test_initial_router_configuration_uses_the_slm_policy_candidate_family() -> 
     )
     assert config.enabled_models == (
         "openai/gpt-6-astra",
-        "openai/gpt-5.6-luna",
-        "openai/gpt-5.6-sol",
+        "openai/gpt-6-luna",
+        "openai/gpt-6-sol",
     )
     assert config.model_thinking_levels == {
         "openai/gpt-6-astra": ("medium",),
-        "openai/gpt-5.6-luna": ("high",),
-        "openai/gpt-5.6-sol": ("high",),
+        "openai/gpt-6-luna": ("high",),
+        "openai/gpt-6-sol": ("high",),
     }
     assert config.speculative_routing is True
     assert config.primary_retries == 3
