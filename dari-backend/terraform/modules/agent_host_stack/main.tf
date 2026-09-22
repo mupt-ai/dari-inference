@@ -977,8 +977,8 @@ resource "google_cloud_run_v2_job" "public_eval_sync" {
   template {
     template {
       service_account = google_service_account.worker.email
-      timeout         = "600s"
-      max_retries     = 0
+      timeout         = "1800s"
+      max_retries     = 2
 
       vpc_access {
         connector = google_vpc_access_connector.main.id
@@ -1049,8 +1049,8 @@ resource "google_cloud_run_v2_job" "public_eval_sync_scheduled" {
   template {
     template {
       service_account = google_service_account.worker.email
-      timeout         = "600s"
-      max_retries     = 0
+      timeout         = "1800s"
+      max_retries     = 2
 
       vpc_access {
         connector = google_vpc_access_connector.main.id

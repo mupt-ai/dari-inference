@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -33,6 +34,12 @@ from .types import (
 # Internal sort/dedup key only; an absent legacy level must not collide with
 # the explicit "medium" rows produced by the level-aware extractors.
 _UNSPECIFIED_THINKING_LEVEL_KEY = ""
+_FETCH_MAX_ATTEMPTS = 3
+_FETCH_RETRY_DELAY_SECONDS = (0.5, 1.0)
+# Public benchmark hosts can briefly return a CDN/route 404 while publishing a
+# new leaderboard page. Retrying these alongside the usual transient failures
+# keeps one upstream rollout from failing the production sync.
+_RETRYABLE_HTTP_STATUS_CODES = frozenset({404, 408, 425, 429, 500, 502, 503, 504})
 
 
 class BenchmarkFetchError(Exception):
@@ -92,26 +99,38 @@ class HttpxBenchmarkFetchClient:
             request.body if request is not None and request.body is not None else None
         )
         request_url = request.url if request is not None and request.url else url
-        chunks: list[bytes] = []
-        total = 0
-        try:
-            async with httpx.AsyncClient(
-                follow_redirects=True, timeout=timeout_seconds
-            ) as client:
-                async with client.stream(
-                    method, request_url, headers=headers, content=content
-                ) as response:
-                    response.raise_for_status()
-                    async for chunk in response.aiter_bytes():
-                        total += len(chunk)
-                        if total > max_bytes:
-                            raise BenchmarkSourceTooLargeError(
-                                "Public benchmark source exceeded size limit."
-                            )
-                        chunks.append(chunk)
-            return b"".join(chunks).decode("utf-8")
-        except (httpx.HTTPError, UnicodeDecodeError) as exc:
-            raise BenchmarkFetchError(str(exc)) from exc
+        for attempt in range(_FETCH_MAX_ATTEMPTS):
+            chunks: list[bytes] = []
+            total = 0
+            try:
+                async with httpx.AsyncClient(
+                    follow_redirects=True, timeout=timeout_seconds
+                ) as client:
+                    async with client.stream(
+                        method, request_url, headers=headers, content=content
+                    ) as response:
+                        response.raise_for_status()
+                        async for chunk in response.aiter_bytes():
+                            total += len(chunk)
+                            if total > max_bytes:
+                                raise BenchmarkSourceTooLargeError(
+                                    "Public benchmark source exceeded size limit."
+                                )
+                            chunks.append(chunk)
+                return b"".join(chunks).decode("utf-8")
+            except httpx.HTTPStatusError as exc:
+                retryable = exc.response.status_code in _RETRYABLE_HTTP_STATUS_CODES
+                if not retryable or attempt == _FETCH_MAX_ATTEMPTS - 1:
+                    raise BenchmarkFetchError(str(exc)) from exc
+            except httpx.HTTPError as exc:
+                if attempt == _FETCH_MAX_ATTEMPTS - 1:
+                    raise BenchmarkFetchError(str(exc)) from exc
+            except UnicodeDecodeError as exc:
+                raise BenchmarkFetchError(str(exc)) from exc
+
+            await asyncio.sleep(_FETCH_RETRY_DELAY_SECONDS[attempt])
+
+        raise AssertionError("Benchmark fetch retry loop ended unexpectedly.")
 
 
 class PublicBenchmarkEvalService:

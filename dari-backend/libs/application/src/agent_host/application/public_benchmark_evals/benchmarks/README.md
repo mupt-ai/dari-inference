@@ -40,6 +40,11 @@ selection. Each sync result also reports upstream labels that no alias claimed
 (`unmapped_labels`) — use these to find the exact upstream label when mapping a
 newly released model, instead of reading page source.
 
+Production deploys run the strict sync job automatically when benchmark code
+changes. To rerun the deployed production job without publishing another
+release, use the `Sync Prod Public Evals` GitHub Actions workflow. The job
+retries transient upstream failures before returning an error.
+
 Benchmark availability is controlled by the code config:
 
 - Present with `enabled=True`: upsert the global eval, clear `deleted_at`, fetch

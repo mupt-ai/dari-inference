@@ -4,6 +4,7 @@ from dataclasses import replace
 import html
 import json
 
+import httpx
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -892,6 +893,64 @@ async def test_httpx_benchmark_fetch_client_streams_and_enforces_limits(
             max_bytes=10,
             timeout_seconds=1,
         )
+
+
+@pytest.mark.asyncio
+async def test_httpx_benchmark_fetch_client_retries_transient_upstream_status(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempts = 0
+
+    class _RetryResponse:
+        def __init__(self, status_code: int) -> None:
+            self.status_code = status_code
+            self.request = httpx.Request("GET", "https://benchmark.example/source")
+
+        async def __aenter__(self) -> _RetryResponse:
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        def raise_for_status(self) -> None:
+            if self.status_code >= 400:
+                raise httpx.HTTPStatusError(
+                    "upstream failure",
+                    request=self.request,
+                    response=httpx.Response(self.status_code, request=self.request),
+                )
+
+        async def aiter_bytes(self):
+            yield b"ok"
+
+    class _RetryClient:
+        def __init__(self, **kwargs: object) -> None:
+            pass
+
+        async def __aenter__(self) -> _RetryClient:
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        def stream(self, *args: object, **kwargs: object) -> _RetryResponse:
+            nonlocal attempts
+            attempts += 1
+            return _RetryResponse(404 if attempts < 3 else 200)
+
+    async def _no_sleep(delay: float) -> None:
+        return None
+
+    monkeypatch.setattr(benchmark_service.httpx, "AsyncClient", _RetryClient)
+    monkeypatch.setattr(benchmark_service.asyncio, "sleep", _no_sleep)
+
+    assert (
+        await HttpxBenchmarkFetchClient().fetch_text(
+            "https://benchmark.example/source", max_bytes=10, timeout_seconds=1
+        )
+        == "ok"
+    )
+    assert attempts == 3
 
 
 @pytest.mark.asyncio

@@ -4,6 +4,8 @@ on:
   release:
     types:
       - published
+  workflow_dispatch:
+
 
 permissions:
   actions: read
@@ -11,10 +13,13 @@ permissions:
   id-token: write
   packages: read
 
+env:
+  GCLOUD_VERSION: "561.0.0"
+
 jobs:
   verify-tag-source:
     name: verify-tag-source
-    if: ${{ !github.event.release.prerelease && !github.event.release.draft }}
+    if: ${{ github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
 
     steps:
@@ -38,7 +43,7 @@ jobs:
 
   deploy:
     needs: verify-tag-source
-    if: ${{ !github.event.release.prerelease && !github.event.release.draft }}
+    if: ${{ github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft }}
     uses: ./.github/workflows/deploy-reusable.yml
     secrets: inherit
     with:
@@ -49,7 +54,7 @@ jobs:
   release-dari-cli:
     name: release-dari-cli
     needs: verify-tag-source
-    if: ${{ !github.event.release.prerelease && !github.event.release.draft }}
+    if: ${{ github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
 
     steps:
@@ -84,10 +89,42 @@ jobs:
             "https://x-access-token:${APP_TOKEN}@github.com/mupt-ai/dari-cli.git" \
             "${SPLIT_SHA}:refs/tags/${RELEASE_TAG}"
 
+  sync-public-evals:
+    name: sync-public-evals
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    environment: prod
+    env:
+      GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+      GCP_PROJECT_NUMBER: ${{ vars.GCP_PROJECT_NUMBER }}
+      GCP_REGION: ${{ vars.GCP_REGION }}
+      PUBLIC_EVAL_SYNC_JOB_NAME: agent-host-public-eval-sync
+
+    steps:
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: projects/${{ env.GCP_PROJECT_NUMBER }}/locations/global/workloadIdentityPools/github-actions/providers/github-actions
+          service_account: terraform-deployer@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v3
+        with:
+          version: ${{ env.GCLOUD_VERSION }}
+          project_id: ${{ env.GCP_PROJECT_ID }}
+          cache: true
+
+      - name: Execute public eval sync job
+        run: |
+          gcloud run jobs execute "${PUBLIC_EVAL_SYNC_JOB_NAME}" \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --wait
+
   publish-docs:
     name: publish-docs
     needs: deploy
-    if: ${{ !github.event.release.prerelease && !github.event.release.draft }}
+    if: ${{ github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
       contents: write
