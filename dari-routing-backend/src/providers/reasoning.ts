@@ -23,15 +23,26 @@ export function effectiveReasoningForModel(args: {
     implicitReasoningEffort(args.supportedLevels);
   if (effective === undefined) return undefined;
 
-  if (!args.supportedLevels.includes(effective)) {
-    throw new HttpError(
-      400,
-      `reasoning_effort '${effective}' is not supported by ${args.selectedModel}. Supported values: ${args.supportedLevels.join(", ")}.`,
-      "unsupported_reasoning_effort",
-      "reasoning_effort"
-    );
-  }
+  validateReasoningEffortForModel(
+    effective,
+    args.selectedModel,
+    args.supportedLevels,
+  );
   return effective;
+}
+
+export function validateReasoningEffortForModel(
+  effort: ReasoningEffort,
+  selectedModel: string,
+  supportedLevels: string[],
+): void {
+  if (supportedLevels.includes(effort)) return;
+  throw new HttpError(
+    400,
+    `reasoning_effort '${effort}' is not supported by ${selectedModel}. Supported values: ${supportedLevels.join(", ")}.`,
+    "unsupported_reasoning_effort",
+    "reasoning_effort"
+  );
 }
 
 // Routed serving always supplies the selected pair's effort. For direct

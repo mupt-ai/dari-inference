@@ -560,6 +560,47 @@ test("Responses ingress rejects unadvertised reasoning summary and verbosity con
   })).toThrow("text.verbosity is not supported by this router MVP");
 });
 
+test("Responses ingress applies the latest reasoning configuration update without changing the provider base effort", () => {
+  const request = openAIResponsesToInteraction({
+    model: "dari/routing",
+    reasoning: { effort: "low" },
+    input: [
+      { type: "message", role: "user", content: "first" },
+      { type: "message", role: "assistant", content: "first response" },
+      { type: "configuration_update", reasoning: { effort: "high" } },
+      { type: "message", role: "user", content: "second" },
+    ],
+  });
+
+  expect(request.reasoning).toEqual({
+    effort: "high",
+    baseEffort: "low",
+    hasConfigurationUpdate: true,
+  });
+  expect(request.items[2]).toEqual({ type: "reasoning_configuration", effort: "high" });
+});
+
+test("Responses ingress validates reasoning configuration updates", () => {
+  expect(() => openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: [{ type: "configuration_update", reasoning: { effort: "high" } }],
+  })).toThrow("reasoning.effort is required when input contains configuration_update");
+
+  expect(() => openAIResponsesToInteraction({
+    model: "dari/routing",
+    reasoning: { effort: "low" },
+    input: [
+      { type: "configuration_update", reasoning: { effort: "low" } },
+      { type: "configuration_update", reasoning: { effort: "high" } },
+    ],
+  })).toThrow("Adjacent configuration_update items are not supported");
+
+  expect(() => openAIResponsesToInteraction({
+    model: "dari/routing",
+    input: [{ type: "configuration_update", reasoning: { effort: "high", summary: "auto" } }],
+  })).toThrow("configuration_update supports only reasoning.effort");
+});
+
 test("Responses ingress rejects malformed function arguments", () => {
   for (const argumentsValue of ["not json", "[]"]) {
     expect(() => openAIResponsesToInteraction({

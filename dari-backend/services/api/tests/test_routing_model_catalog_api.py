@@ -74,6 +74,8 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
     model_ids = set(catalog_models)
     assert {
         "openai/gpt-6-astra",
+        "openai/gpt-6-sol",
+        "openai/gpt-6-luna",
         "openai/gpt-5.6-sol",
         "openai/gpt-5.6-terra",
         "openai/gpt-5.6-luna",
@@ -96,6 +98,26 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
     }.isdisjoint(model_ids)
     assert all(model["context_window"] is not None for model in catalog_models.values())
     assert catalog_models["openai/gpt-5.6-sol"]["default_thinking_level"] == "medium"
+    for model_id, native_model_id in (
+        ("openai/gpt-6-sol", "gpt-6-sol"),
+        ("openai/gpt-6-luna", "gpt-6-luna"),
+    ):
+        model = catalog_models[model_id]
+        assert model["native_model_id"] == native_model_id
+        assert model["context_window"] == 1_050_000
+        assert model["standard_context_limit"] == 272_000
+        assert model["max_output_tokens"] == 128_000
+        assert model["supported_thinking_levels"] == [
+            "off",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+        ]
+        assert model["default_thinking_level"] == "medium"
+        assert model["supports_managed_key"] is True
+        assert model["supports_fast_mode"] is True
     assert catalog_models["openai/gpt-6-astra"]["supported_thinking_levels"] == [
         "low",
         "medium",

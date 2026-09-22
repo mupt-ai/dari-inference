@@ -19,6 +19,8 @@ def test_default_router_model_catalog_has_context_windows() -> None:
     assert all(entry.context_window is not None for entry in entries)
     assert {
         "openai/gpt-6-astra": 1_050_000,
+        "openai/gpt-6-sol": 1_050_000,
+        "openai/gpt-6-luna": 1_050_000,
         "openai/gpt-5.6-sol": 1_050_000,
         "openai/gpt-5.6-terra": 1_050_000,
         "openai/gpt-5.6-luna": 1_050_000,
@@ -59,6 +61,33 @@ def test_default_router_model_catalog_has_context_windows() -> None:
     assert astra.fast_mode_cost is not None
     assert astra.fast_mode_cost.input == 20.0
     assert astra.fast_mode_cost.output == 100.0
+
+    entries_by_id = {entry.id: entry for entry in entries}
+    gpt6_sol = entries_by_id["openai/gpt-6-sol"]
+    gpt6_luna = entries_by_id["openai/gpt-6-luna"]
+    for model, native_id in ((gpt6_sol, "gpt-6-sol"), (gpt6_luna, "gpt-6-luna")):
+        assert model.provider == "openai"
+        assert model.native_model_id == native_id
+        assert model.context_window == 1_050_000
+        assert model.standard_context_limit == 272_000
+        assert model.max_output_tokens == 128_000
+        assert model.supported_thinking_levels == (
+            "off",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+        )
+        assert model.default_thinking_level == "medium"
+        assert model.supports_managed_key is True
+        assert model.supports_fast_mode is True
+    assert gpt6_sol.cost is not None
+    assert gpt6_sol.cost.input == 4.0
+    assert gpt6_sol.cost.output == 20.0
+    assert gpt6_luna.cost is not None
+    assert gpt6_luna.cost.input == 0.2
+    assert gpt6_luna.cost.output == 1.2
 
     fable = next(entry for entry in entries if entry.id == "anthropic/claude-fable-5-1")
     assert fable.provider == "anthropic"

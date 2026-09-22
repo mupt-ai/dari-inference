@@ -138,6 +138,70 @@ test("builds GPT-6 Astra from resolved catalog metadata without Pi registry supp
   });
 });
 
+test("builds GPT-6 Sol and Luna with cache-safe Responses metadata before Pi registry support", () => {
+  const models = [
+    { id: "openai/gpt-6-sol", nativeId: "gpt-6-sol", input: 4, output: 20 },
+    { id: "openai/gpt-6-luna", nativeId: "gpt-6-luna", input: 0.2, output: 1.2 },
+  ] as const;
+
+  for (const expected of models) {
+    const config: ResolvedRouterModelConfig = {
+      provider: "openai",
+      native_model_id: expected.nativeId,
+      api: "openai-responses",
+      base_url: "https://api.openai.com/v1",
+      context_window: 272_000,
+      max_output_tokens: 128_000,
+      supported_thinking_levels: ["off", "low", "medium", "high", "xhigh", "max"],
+      default_thinking_level: "medium",
+      supports_managed_key: true,
+      cost: { input: expected.input, output: expected.output, cached_input: expected.input / 10, cache_write: expected.input * 1.25 },
+    };
+
+    const model = buildModel(piFixture, expected.id, null, config);
+
+    expect(model).toMatchObject({
+      id: expected.nativeId,
+      provider: "openai",
+      api: "openai-responses",
+      reasoning: true,
+      input: ["text", "image"],
+      contextWindow: 272_000,
+      maxTokens: 128_000,
+      defaultThinkingLevel: "medium",
+      supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh", "max"],
+      thinkingLevelMap: { minimal: null, xhigh: "xhigh", max: "max" },
+    });
+    expect(model.compat).toMatchObject({
+      supportsStrictMode: true,
+      supportsOpenAIGrammarTools: true,
+      supportsAdditionalTools: true,
+      supportsToolSearch: true,
+      supportsExplicitPromptCacheMode: true,
+      supportsReasoningConfigurationUpdate: true,
+    });
+
+    const low = buildOptions(
+      chatCompletionsToInteraction(requestWithReasoning({ reasoning_effort: "low" })),
+      "openai-key",
+      expected.id,
+      model,
+      piFixture,
+      "stable-conversation",
+    );
+    const high = buildOptions(
+      chatCompletionsToInteraction(requestWithReasoning({ reasoning_effort: "high" })),
+      "openai-key",
+      expected.id,
+      model,
+      piFixture,
+      "stable-conversation",
+    );
+    expect(low).toMatchObject({ sessionId: "stable-conversation", reasoning: "low" });
+    expect(high).toMatchObject({ sessionId: "stable-conversation", reasoning: "high" });
+  }
+});
+
 test("keeps image input for GPT-5.6 Bedrock inference profiles missing from the Pi registry", () => {
   const config: ResolvedRouterModelConfig = {
     provider: "amazon-bedrock",

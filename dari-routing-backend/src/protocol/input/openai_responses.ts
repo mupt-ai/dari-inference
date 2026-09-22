@@ -66,7 +66,24 @@ export function openAIResponsesToInteraction(payload: Record<string, unknown>): 
   const items = responseItems(payload.input);
   const tools = responseTools(payload.tools);
   toolsByWireName(tools);
-  const reasoning = reasoningControls(payload.reasoning);
+  const requestReasoning = reasoningControls(payload.reasoning);
+  const updatedEffort = latestReasoningConfiguration(items);
+  const baseEffort = requestReasoning?.effort;
+  if (updatedEffort !== undefined && baseEffort === undefined) {
+    throw new HttpError(
+      400,
+      "reasoning.effort is required when input contains configuration_update.",
+      "invalid_request_error",
+      "reasoning.effort"
+    );
+  }
+  const reasoning = updatedEffort === undefined
+    ? requestReasoning
+    : {
+        effort: updatedEffort,
+        baseEffort,
+        hasConfigurationUpdate: true,
+      };
   const responseFormat = responseFormatFromText(payload.text);
   validateTextControls(payload.text);
   const instructions = optionalString(payload.instructions, "instructions");
@@ -214,6 +231,7 @@ function responseItem(value: unknown, itemIndex: number, hostedReplayId?: string
     throw new HttpError(400, `Responses input item type '${type}' is not supported by this router MVP.`, "unsupported_response_item", "input");
   }
   if (type === "reasoning") return reasoningItem(value);
+  if (type === "configuration_update") return reasoningConfigurationItem(value);
   if (type === "web_search_call") return hostedWebSearchCallItem(value, itemIndex, hostedReplayId);
   if (type === "function_call" || type === "custom_tool_call") return toolCallItem(value, type === "function_call" ? "function" : "custom");
   if (type === "function_call_output" || type === "custom_tool_call_output") {
@@ -221,6 +239,64 @@ function responseItem(value: unknown, itemIndex: number, hostedReplayId?: string
   }
   if (type === "message" || typeof value.role === "string") return messageItem(value);
   throw new HttpError(400, `Responses input item type '${type || "unknown"}' is not supported by this router MVP.`, "unsupported_response_item", "input");
+}
+
+function reasoningConfigurationItem(
+  value: Record<string, unknown>
+): InteractionItem {
+  if (!isRecord(value.reasoning)) {
+    throw new HttpError(
+      400,
+      "input.configuration_update.reasoning must be an object.",
+      "invalid_request_error",
+      "input.configuration_update.reasoning"
+    );
+  }
+  const effort = normalizedReasoningEffort(
+    value.reasoning.effort,
+    "input.configuration_update.reasoning.effort"
+  );
+  if (effort === undefined) {
+    throw new HttpError(
+      400,
+      "input.configuration_update.reasoning.effort is required.",
+      "invalid_request_error",
+      "input.configuration_update.reasoning.effort"
+    );
+  }
+  const extraUpdateKeys = Object.keys(value).filter((key) => key !== "type" && key !== "reasoning");
+  const extraReasoningKeys = Object.keys(value.reasoning).filter((key) => key !== "effort");
+  if (extraUpdateKeys.length > 0 || extraReasoningKeys.length > 0) {
+    throw new HttpError(
+      400,
+      "configuration_update supports only reasoning.effort.",
+      "invalid_request_error",
+      "input.configuration_update"
+    );
+  }
+  return { type: "reasoning_configuration", effort };
+}
+
+function latestReasoningConfiguration(items: InteractionItem[]): ReasoningEffort | undefined {
+  let latest: ReasoningEffort | undefined;
+  let previousWasUpdate = false;
+  for (const item of items) {
+    if (item.type === "reasoning_configuration") {
+      if (previousWasUpdate) {
+        throw new HttpError(
+          400,
+          "Adjacent configuration_update items are not supported.",
+          "invalid_request_error",
+          "input"
+        );
+      }
+      latest = item.effort;
+      previousWasUpdate = true;
+    } else {
+      previousWasUpdate = false;
+    }
+  }
+  return latest;
 }
 
 function hostedWebSearchCallItem(
@@ -494,18 +570,7 @@ function responseAnnotations(value: unknown, param: string): Array<Record<string
 function reasoningControls(value: unknown): InteractionRequest["reasoning"] {
   if (value === undefined || value === null) return undefined;
   if (!isRecord(value)) throw new HttpError(400, "reasoning must be an object.", "invalid_request_error", "reasoning");
-  const effort = value.effort;
-  let normalizedEffort: ReasoningEffort | undefined;
-  if (effort !== undefined) {
-    if (typeof effort !== "string" || effort === "off") {
-      throw new HttpError(400, "reasoning.effort is not supported.", "unsupported_reasoning_effort", "reasoning.effort");
-    }
-    const candidate = effort === "none" ? "off" : effort;
-    if (!isReasoningEffort(candidate)) {
-      throw new HttpError(400, "reasoning.effort is not supported.", "unsupported_reasoning_effort", "reasoning.effort");
-    }
-    normalizedEffort = candidate;
-  }
+  const normalizedEffort = normalizedReasoningEffort(value.effort, "reasoning.effort");
   const summary = value.summary;
   if (summary !== undefined) {
     throw new HttpError(
@@ -516,6 +581,21 @@ function reasoningControls(value: unknown): InteractionRequest["reasoning"] {
     );
   }
   return normalizedEffort === undefined ? undefined : { effort: normalizedEffort };
+}
+
+function normalizedReasoningEffort(
+  value: unknown,
+  param: string
+): ReasoningEffort | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || value === "off") {
+    throw new HttpError(400, `${param} is not supported.`, "unsupported_reasoning_effort", param);
+  }
+  const candidate = value === "none" ? "off" : value;
+  if (!isReasoningEffort(candidate)) {
+    throw new HttpError(400, `${param} is not supported.`, "unsupported_reasoning_effort", param);
+  }
+  return candidate;
 }
 
 function validateTextControls(value: unknown): void {

@@ -4,7 +4,7 @@ import type { InteractionRequest, InteractionResponseFormat, InteractionToolChoi
 import { requiredCapabilitiesFor } from "../interaction/capabilities";
 import { toolWireName, toolsByWireName } from "../interaction/tool_identity";
 import { offRequiresWireNone } from "../models/runtime_overrides";
-import { effectiveReasoningForModel } from "./reasoning";
+import { effectiveReasoningForModel, validateReasoningEffortForModel } from "./reasoning";
 import { isBedrockApi, isOpenAIResponsesApi } from "./model_capabilities";
 import type { ResolvedProviderAuth } from "../types";
 import type { ProviderFetch } from "./response_capture";
@@ -161,19 +161,31 @@ export function buildOptions(
     }
   }
 
+  const supportedLevels = supportedThinkingLevels(model, pi);
+  const defaultReasoningEffort = isReasoningEffort(model.defaultThinkingLevel)
+    ? model.defaultThinkingLevel
+    : undefined;
   const effectiveReasoning = effectiveReasoningForModel({
     request,
     selectedModel,
-    supportedLevels: supportedThinkingLevels(model, pi),
+    supportedLevels,
     selectedReasoningEffort,
-    defaultReasoningEffort: isReasoningEffort(model.defaultThinkingLevel)
-      ? model.defaultThinkingLevel
-      : undefined,
+    defaultReasoningEffort,
   });
-  if (effectiveReasoning !== undefined && effectiveReasoning !== "off") {
-    options.reasoning = effectiveReasoning;
+  const providerReasoning = request.reasoning?.hasConfigurationUpdate
+    ? request.reasoning.baseEffort ?? defaultReasoningEffort
+    : effectiveReasoning;
+  if (request.reasoning?.baseEffort !== undefined) {
+    validateReasoningEffortForModel(
+      request.reasoning.baseEffort,
+      selectedModel,
+      supportedLevels,
+    );
+  }
+  if (providerReasoning !== undefined && providerReasoning !== "off") {
+    options.reasoning = providerReasoning;
   } else if (
-    effectiveReasoning === "off" &&
+    providerReasoning === "off" &&
     offRequiresWireNone(selectedModel) &&
     model.api === "openai-completions"
   ) {

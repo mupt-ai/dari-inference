@@ -82,6 +82,10 @@ export function selectorMessagesForInteraction(
       continue;
     }
 
+    if (item.type === "reasoning_configuration") {
+      continue;
+    }
+
     if (item.type === "tool_result") {
       messages.push({
         role: "tool",

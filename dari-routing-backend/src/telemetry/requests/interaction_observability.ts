@@ -128,6 +128,9 @@ function interactionObservabilityMetadata(
       addContentModalities(itemContentModalityCounts, item.output);
       continue;
     }
+    if (item.type === "reasoning_configuration") {
+      continue;
+    }
     if (item.providerType === "tool_search_result") {
       itemCounts.hosted_tool_result += 1;
     } else {

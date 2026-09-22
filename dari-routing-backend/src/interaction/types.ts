@@ -91,6 +91,11 @@ export type InteractionToolResult = {
   loadedTools?: string[];
 };
 
+export type InteractionReasoningConfiguration = {
+  type: "reasoning_configuration";
+  effort: ReasoningEffort;
+};
+
 export type InteractionHostedToolCall = {
   type: "hosted_tool_call";
   id: string;
@@ -110,6 +115,7 @@ export type InteractionItem =
   | InteractionReasoning
   | InteractionToolCall
   | InteractionToolResult
+  | InteractionReasoningConfiguration
   | InteractionHostedToolCall;
 
 export type InteractionOutputItem =
@@ -191,7 +197,13 @@ export type GenerationControls = {
 };
 
 export type ReasoningControls = {
+  // Effective effort after applying any Responses configuration_update items.
   effort?: ReasoningEffort;
+  // The unchanged request-level effort sent to the provider. GPT-6 uses
+  // positional configuration updates to change effort without rewriting the
+  // hidden prompt prefix derived from this value.
+  baseEffort?: ReasoningEffort;
+  hasConfigurationUpdate?: boolean;
   enabled?: boolean;
   budgetTokens?: number;
 };

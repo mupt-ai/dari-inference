@@ -6,6 +6,9 @@ export function requiredCapabilitiesFor(
 ): HardCapability[] {
   const capabilities = new Set<HardCapability>();
   if (request.items.some(itemHasImage)) capabilities.add("image_input");
+  if (request.items.some((item) => item.type === "reasoning_configuration")) {
+    capabilities.add("reasoning_configuration_update");
+  }
   if (request.responseFormat !== undefined && request.responseFormat.type !== "text") capabilities.add("structured_output");
   if (
     request.tools.some((tool) => tool.kind === "hosted")

@@ -71,6 +71,10 @@ export function interactionLeaseFenceDepth(
       continue;
     }
 
+    if (item.type === "reasoning_configuration") {
+      continue;
+    }
+
     if (item.type === "tool_result") {
       addOther(1);
       continue;

@@ -118,6 +118,104 @@
       }
     },
     {
+      "model_id": "openai/gpt-6-sol",
+      "provider": "openai",
+      "native_model_id": "gpt-6-sol",
+      "context_window": 1050000,
+      "standard_context_limit": 272000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "medium",
+      "supports_managed_key": true,
+      "supports_fast_mode": true,
+      "cost": {
+        "input": 4,
+        "output": 20,
+        "cached_input": 0.4,
+        "cache_write": 5,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 8,
+            "output": 30,
+            "cached_input": 0.8,
+            "cache_write": 10
+          }
+        ]
+      },
+      "fast_mode_cost": {
+        "input": 8,
+        "output": 40,
+        "cached_input": 0.8,
+        "cache_write": 10,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 16,
+            "output": 60,
+            "cached_input": 1.6,
+            "cache_write": 20
+          }
+        ]
+      }
+    },
+    {
+      "model_id": "openai/gpt-6-luna",
+      "provider": "openai",
+      "native_model_id": "gpt-6-luna",
+      "context_window": 1050000,
+      "standard_context_limit": 272000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "medium",
+      "supports_managed_key": true,
+      "supports_fast_mode": true,
+      "cost": {
+        "input": 0.2,
+        "output": 1.2,
+        "cached_input": 0.02,
+        "cache_write": 0.25,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 0.4,
+            "output": 1.8,
+            "cached_input": 0.04,
+            "cache_write": 0.5
+          }
+        ]
+      },
+      "fast_mode_cost": {
+        "input": 0.4,
+        "output": 2.4,
+        "cached_input": 0.04,
+        "cache_write": 0.5,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 0.8,
+            "output": 3.6,
+            "cached_input": 0.08,
+            "cache_write": 1
+          }
+        ]
+      }
+    },
+    {
       "model_id": "openai/gpt-5.6-sol",
       "provider": "openai",
       "native_model_id": "gpt-5.6-sol",

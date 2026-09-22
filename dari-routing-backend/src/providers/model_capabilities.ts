@@ -1,3 +1,5 @@
+import { isRecord } from "@mupt-ai/dari-router/policy-engine";
+
 type ModelCapabilityMetadata = {
   model: Record<string, unknown>;
 };
@@ -27,6 +29,13 @@ export function isOpenAIResponsesApi(api: unknown): boolean {
     || api === "openai-codex-responses"
     || api === "azure-openai-responses"
   );
+}
+
+export function modelSupportsReasoningConfigurationUpdate(
+  metadata: ModelCapabilityMetadata
+): boolean {
+  return isRecord(metadata.model.compat)
+    && metadata.model.compat.supportsReasoningConfigurationUpdate === true;
 }
 
 export function modelSupportsHostedWebSearch(metadata: ModelCapabilityMetadata): boolean {

@@ -651,6 +651,32 @@ test("image detail participates directly in IR-native prefix hashes", () => {
   expect(highChain).not.toEqual(interactionPrefixChain("rtr_1", withDetail("low"), OPENAI));
 });
 
+test("reasoning configuration updates do not rewrite conversation prefix identity", () => {
+  const transcript = [
+    { type: "message", role: "user", content: "first" },
+    { type: "message", role: "assistant", content: "first response" },
+    { type: "message", role: "user", content: "second" },
+  ];
+  const unchanged = openAIResponsesToInteraction({
+    model: "dari/routing",
+    reasoning: { effort: "low" },
+    input: transcript,
+  });
+  const updated = openAIResponsesToInteraction({
+    model: "dari/routing",
+    reasoning: { effort: "low" },
+    input: [
+      ...transcript.slice(0, 2),
+      { type: "configuration_update", reasoning: { effort: "high" } },
+      transcript[2],
+    ],
+  });
+
+  expect(interactionPrefixChain("rtr_1", updated, OPENAI)).toEqual(
+    interactionPrefixChain("rtr_1", unchanged, OPENAI),
+  );
+});
+
 test("replayed Responses text preserves the provider output prefix", () => {
   const initial = openAIResponsesToInteraction({
     model: "dari/routing",

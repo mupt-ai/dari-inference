@@ -44,6 +44,25 @@ const MODEL_COMPAT_OVERRIDES: Record<string, Record<string, unknown>> = {
   "openai/gpt-6-astra": {
     supportsTemperature: false,
   },
+  // GPT-6 Sol and Luna are newer than the installed Pi registry. They retain
+  // the GPT-5.6 Responses feature set, including explicit prompt caching and
+  // deferred tool loading. Keep this local until Pi ships their metadata.
+  "openai/gpt-6-sol": {
+    supportsStrictMode: true,
+    supportsOpenAIGrammarTools: true,
+    supportsAdditionalTools: true,
+    supportsToolSearch: true,
+    supportsExplicitPromptCacheMode: true,
+    supportsReasoningConfigurationUpdate: true,
+  },
+  "openai/gpt-6-luna": {
+    supportsStrictMode: true,
+    supportsOpenAIGrammarTools: true,
+    supportsAdditionalTools: true,
+    supportsToolSearch: true,
+    supportsExplicitPromptCacheMode: true,
+    supportsReasoningConfigurationUpdate: true,
+  },
   // Kimi K3 is not in the installed Pi registry under the Fireworks provider.
   // Fireworks returns preserved thinking in reasoning_content and accepts the
   // model's documented low/high/max reasoning_effort values.
@@ -89,6 +108,8 @@ const PROVIDER_MODEL_COMPAT_OVERRIDES: Record<string, Record<string, Record<stri
 // "openai.gpt-5.6-*" ids; Dari executes the "us." inference profiles, which
 // miss the registry and would otherwise be pruned as text-only.
 const MODEL_INPUT_OVERRIDES: Record<string, string[]> = {
+  "openai/gpt-6-sol": ["text", "image"],
+  "openai/gpt-6-luna": ["text", "image"],
   "openai/gpt-5.6-luna": ["text", "image"],
   "openai/gpt-5.6-sol": ["text", "image"],
   "openai/gpt-5.6-terra": ["text", "image"],

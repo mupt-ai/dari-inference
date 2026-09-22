@@ -120,6 +120,27 @@ export function buildContext(
       });
       continue;
     }
+    if (item.type === "reasoning_configuration") {
+      if (!isOpenAIResponsesApi(target.api)) {
+        throw new HttpError(
+          400,
+          "Reasoning configuration updates require a GPT-6 Responses model.",
+          "unsupported_reasoning_configuration",
+          "input"
+        );
+      }
+      const assistant = assistantFor(target);
+      assistant.content.push({
+        type: "providerItem",
+        item: {
+          type: "configuration_update",
+          reasoning: { effort: item.effort === "off" ? "none" : item.effort },
+        },
+        name: "providerItem",
+        arguments: {},
+      });
+      continue;
+    }
     if (item.type === "reasoning") {
       const continuation = compatibleProviderContinuation(item.continuation, target);
       if (continuation) {

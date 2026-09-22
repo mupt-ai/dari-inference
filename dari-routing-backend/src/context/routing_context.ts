@@ -25,6 +25,7 @@ import { modelMetadataLookup } from "../providers/pi";
 import {
   modelSupportsImageInput,
   modelSupportsHostedWebSearch,
+  modelSupportsReasoningConfigurationUpdate,
   providerApiCanSerializeResponseFormat,
 } from "../providers/model_capabilities";
 import {
@@ -130,6 +131,7 @@ export async function buildRoutingContext(args: {
       api: typeof metadata.model.api === "string" ? metadata.model.api : "",
       supportsImageInput: modelSupportsImageInput(metadata),
       supportsHostedWebSearch: modelSupportsHostedWebSearch(metadata),
+      supportsReasoningConfigurationUpdate: modelSupportsReasoningConfigurationUpdate(metadata),
       supportsStructuredOutput: providerApiCanSerializeResponseFormat(metadata),
       supportedThinkingLevels: metadata.supportedThinkingLevels,
     };

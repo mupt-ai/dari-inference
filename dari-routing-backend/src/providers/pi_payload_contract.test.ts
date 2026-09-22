@@ -334,6 +334,46 @@ test("every built-in thinking level serializes to the intended provider payload"
   }
 }, 20_000);
 
+test("GPT-6 forwards configuration updates while keeping request-level reasoning stable", async () => {
+  for (const model of ["openai/gpt-6-sol", "openai/gpt-6-luna"] as const) {
+    const request = openAIResponsesToInteraction({
+      model: "dari/routing",
+      reasoning: { effort: "low" },
+      input: [
+        { type: "message", role: "user", content: "first" },
+        { type: "message", role: "assistant", content: "first response" },
+        { type: "configuration_update", reasoning: { effort: "high" } },
+        { type: "message", role: "user", content: "second" },
+      ],
+    });
+    const payload = await captureInteractionPayload(
+      request,
+      model,
+      modelConfig(
+        "openai",
+        model.slice("openai/".length),
+        "openai-responses",
+        1_050_000,
+        [...openAILevels],
+        "medium",
+      ),
+    );
+
+    expect(payload.reasoning).toMatchObject({ effort: "low" });
+    const input = payload.input as Array<Record<string, unknown>>;
+    expect(input.find((item) => item.type === "configuration_update")).toEqual({
+      type: "configuration_update",
+      reasoning: { effort: "high" },
+    });
+    expect(input.map((item) => item.type ?? item.role)).toEqual([
+      "user",
+      "message",
+      "configuration_update",
+      "user",
+    ]);
+  }
+});
+
 test("every built-in model uses its cataloged provider default", async () => {
   for (const payloadCase of defaultCases) {
     const payload = await capturePayload(payloadCase);

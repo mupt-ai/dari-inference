@@ -327,6 +327,12 @@ function fingerprintChatInputSteps(
       pendingReasoningItemIndex = -1;
       continue;
     }
+    if (item.type === "reasoning_configuration") {
+      // Configuration updates change execution effort without becoming part
+      // of the conversational identity, just like request-level effort.
+      flushReasoning();
+      continue;
+    }
     if (item.type === "tool_result") {
       flushReasoning();
       steps.push({
@@ -402,6 +408,9 @@ function fingerprintSteps(
         resultCallId: null,
         reasoning: [itemFingerprint],
       });
+      continue;
+    }
+    if (item.type === "reasoning_configuration") {
       continue;
     }
     if (item.type === "tool_result") {
