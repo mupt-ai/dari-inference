@@ -219,14 +219,17 @@ test("saves and selects Bedrock credentials", async ({ page, request }) => {
   await expect(page.getByText("us-west-2", { exact: true })).toBeVisible();
 
   await page.goto("/routers/new");
-  // The Default preset already includes the Bedrock-capable GPT-5.6 Sol.
+  await page.getByRole("button", { name: "Add Models" }).first().click();
+  await page.getByRole("searchbox", { name: "Search Models" }).fill("Claude Sonnet 5");
+  await page.getByRole("checkbox", { name: "Select Claude Sonnet 5" }).check();
+  await page.getByRole("button", { name: "Add Selected Models" }).click();
 
   const credentialSource = page.getByRole("group", {
-    name: "GPT-5.6 Sol Credential Source",
+    name: "Claude Sonnet 5 Credential Source",
   });
   await credentialSource.getByRole("button", { name: "Saved" }).click();
   await page
-    .getByRole("button", { name: "GPT-5.6 Sol Saved Credential" })
+    .getByRole("button", { name: "Claude Sonnet 5 Saved Credential" })
     .click();
   await page
     .getByRole("menuitemradio", {
@@ -234,7 +237,7 @@ test("saves and selects Bedrock credentials", async ({ page, request }) => {
     })
     .click();
   await expect(
-    page.getByRole("button", { name: "GPT-5.6 Sol Saved Credential" }),
+    page.getByRole("button", { name: "Claude Sonnet 5 Saved Credential" }),
   ).toHaveText(/Bedrock Smoke IAM/);
 });
 

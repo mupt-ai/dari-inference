@@ -140,8 +140,8 @@ test("builds GPT-6 Astra from resolved catalog metadata without Pi registry supp
 
 test("builds GPT-6 Sol and Luna with cache-safe Responses metadata before Pi registry support", () => {
   const models = [
-    { id: "openai/gpt-6-sol", nativeId: "gpt-6-sol", input: 4, output: 20 },
-    { id: "openai/gpt-6-luna", nativeId: "gpt-6-luna", input: 0.2, output: 1.2 },
+    { id: "openai/gpt-6-sol", nativeId: "gpt-6-sol", input: 2, output: 10 },
+    { id: "openai/gpt-6-luna", nativeId: "gpt-6-luna", input: 0.1, output: 0.5 },
   ] as const;
 
   for (const expected of models) {

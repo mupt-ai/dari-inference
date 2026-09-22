@@ -82,12 +82,37 @@ def test_default_router_model_catalog_has_context_windows() -> None:
         assert model.default_thinking_level == "medium"
         assert model.supports_managed_key is True
         assert model.supports_fast_mode is True
-    assert gpt6_sol.cost is not None
-    assert gpt6_sol.cost.input == 4.0
-    assert gpt6_sol.cost.output == 20.0
-    assert gpt6_luna.cost is not None
-    assert gpt6_luna.cost.input == 0.2
-    assert gpt6_luna.cost.output == 1.2
+    # OpenAI model and pricing pages: https://platform.openai.com/docs/pricing
+    # https://platform.openai.com/docs/models/gpt-6-sol
+    # https://platform.openai.com/docs/models/gpt-6-luna
+    # USD per million tokens: input, output, cached input, cache write.
+    for model, standard, long_context, fast, fast_long_context in (
+        (
+            gpt6_sol,
+            (2, 10, 0.2, 2.5),
+            (4, 15, 0.4, 5),
+            (4, 20, 0.4, 5),
+            (8, 30, 0.8, 10),
+        ),
+        (
+            gpt6_luna,
+            (0.1, 0.5, 0.01, 0.125),
+            (0.2, 0.75, 0.02, 0.25),
+            (0.2, 1, 0.02, 0.25),
+            (0.4, 1.5, 0.04, 0.5),
+        ),
+    ):
+        assert model.cost is not None
+        assert model.fast_mode_cost is not None
+        for cost, expected, tier_expected in (
+            (model.cost, standard, long_context),
+            (model.fast_mode_cost, fast, fast_long_context),
+        ):
+            assert (cost.input, cost.output, cost.cached_input, cost.cache_write) == expected
+            assert len(cost.tiers) == 1
+            tier = cost.tiers[0]
+            assert tier.input_tokens_above == 272_000
+            assert (tier.input, tier.output, tier.cached_input, tier.cache_write) == tier_expected
 
     fable = next(entry for entry in entries if entry.id == "anthropic/claude-fable-5-1")
     assert fable.provider == "anthropic"
