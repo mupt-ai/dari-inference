@@ -103,7 +103,7 @@ describe("SWE-bench GRPO run state", () => {
     const options = resolveOptions(flags);
     const experiment: ProductionRoutingExperiment = {
       publicEvalCatalog: Array.from({ length: 12 }, (_, index) => catalogCard(index)),
-      sourceRoutingStrategy: "slm",
+      sourceRoutingStrategy: "dari",
       speculativeRouting: false,
       buildRoutingState: async () => {
         throw new Error("not used by run-state creation");
@@ -193,7 +193,7 @@ describe("SWE-bench GRPO run state", () => {
     const options = resolveOptions(flags);
     const experiment: ProductionRoutingExperiment = {
       publicEvalCatalog: Array.from({ length: 12 }, (_, index) => catalogCard(index)),
-      sourceRoutingStrategy: "slm",
+      sourceRoutingStrategy: "dari",
       speculativeRouting: false,
       buildRoutingState: async () => {
         throw new Error("not used by run-state creation");
@@ -253,7 +253,7 @@ describe("SWE-bench GRPO run state", () => {
         runId: "run-1",
         routerId: "router-1",
         sourceRoutingStrategy: null,
-        experimentRoutingStrategy: "slm",
+        experimentRoutingStrategy: "dari",
         identityKind: "organization_id",
         policyEndpoint: "https://policy.example.test",
         taskCount: 1,
@@ -372,7 +372,7 @@ describe("SWE-bench GRPO run state", () => {
     const rawFlags = parseCli(argv).flags;
     const experiment: ProductionRoutingExperiment = {
       publicEvalCatalog: Array.from({ length: 12 }, (_, index) => catalogCard(index)),
-      sourceRoutingStrategy: "slm",
+      sourceRoutingStrategy: "dari",
       speculativeRouting: false,
       buildRoutingState: async () => {
         throw new Error("not used by run-state creation");

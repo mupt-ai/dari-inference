@@ -90,7 +90,7 @@ export default function RouterNew() {
     useState<RouterWorkloadPresetId | null>("coding");
   const [modelSuggestion, setModelSuggestion] =
     useState<RouterModelSuggestionId | null>("default");
-  const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
+  const [strategy, setStrategy] = useState<RoutingStrategy>("dari");
   const [custom, setCustom] = useState(defaultCustomFormState());
   const [outputTokenOverrides, setOutputTokenOverrides] =
     useState<OutputTokenOverrides>({});
@@ -144,7 +144,7 @@ export default function RouterNew() {
     setEvalIds([]);
     setWorkloadPreset("coding");
     setModelSuggestion("default");
-    setStrategy("slm");
+    setStrategy("dari");
     setCustom(defaultCustomFormState());
     setOutputTokenOverrides({});
   }, [ctx.currentOrg.id]);
@@ -208,7 +208,7 @@ export default function RouterNew() {
       missingUserKeyProviders.length === 0,
     evals: true,
     routing:
-      strategy === "slm" ||
+      strategy === "dari" ||
       validateCustomForm(custom, modelThinkingLevels) === null,
   };
   const canCreate =

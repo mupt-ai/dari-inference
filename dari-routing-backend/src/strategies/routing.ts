@@ -180,6 +180,9 @@ export type SelectorBackend = {
   // absent means per-turn decisions (the runtime then applies its stateless
   // hold). Async because the menu is discovered from the policy endpoint.
   negotiatedLeaseTurns?: () => Promise<readonly number[]>;
+  // Whether the runtime may serve the incumbent while this backend selects.
+  // Defaults to true; unavailable/configuration-error backends must disable it.
+  supportsSpeculativeRouting?: boolean;
   // How many request images the deployed policy accepts per decision; 0 or
   // absent means the backend routes on text alone.
   maxImages?: () => Promise<number>;
@@ -187,7 +190,8 @@ export type SelectorBackend = {
 
 export type SelectorBackends = {
   llm: SelectorBackend;
-  grpoPolicy: SelectorBackend;
+  dari: SelectorBackend;
+  jev: SelectorBackend;
 };
 
 export function createLlmSelectorBackend(config: {

@@ -14,7 +14,7 @@ enabled_models:
 provider_key_sources:
   openai: managed
   anthropic: managed
-routing_strategy: slm
+routing_strategy: dari
 ```
 
 ```bash
@@ -23,7 +23,7 @@ dari router create ./router.yml
 dari router get <router-id>
 ```
 
-The managed router supports automatic SLM selection, natural-language `custom_config` rules, BYOK provider keys through `provider_key_envs`, model reasoning-level constraints, Fast Mode, and imported eval scorecards. Public examples live in [`dari-router/examples/managed`](../dari-router/examples/managed/).
+The managed router supports automatic Dari selection, natural-language `custom_config` rules, BYOK provider keys through `provider_key_envs`, model reasoning-level constraints, Fast Mode, and imported eval scorecards. Public examples live in [`dari-router/examples/managed`](../dari-router/examples/managed/).
 
 ## Local development
 

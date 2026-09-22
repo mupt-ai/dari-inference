@@ -24,7 +24,7 @@ export type SerializableRoutingContext = {
   previousDecision: PreviousDecision | null;
   pruning: CandidatePruningAudit | null;
   reportingCostEstimates: CandidateCostEstimate[];
-  strategy: "slm";
+  strategy: "dari";
   zdr: boolean;
 };
 
@@ -64,7 +64,7 @@ export async function loadProductionRoutingExperiment(
   // in-process strategy used to construct selector state.
   const experimentCredentials: ResolvedRouter = {
     ...credentials,
-    routing_strategy: "slm",
+    routing_strategy: "dari",
     custom_config: null,
   };
   return {
@@ -98,9 +98,9 @@ export async function buildProductionRoutingState(args: {
     previousDecision: args.previousDecision,
   });
   const resolution = context.candidateResolution;
-  if (resolution.strategy !== "slm") {
+  if (resolution.strategy !== "dari") {
     throw new Error(
-      `GRPO production routing state requires the slm strategy, got ${resolution.strategy}`,
+      `GRPO production routing state requires the dari strategy, got ${resolution.strategy}`,
     );
   }
   const safeSelectorMessages = selectorSafeMessages(context.selectorMessages);
@@ -119,7 +119,7 @@ export async function buildProductionRoutingState(args: {
       previousDecision: context.previousDecision ?? null,
       pruning: resolution.pruning,
       reportingCostEstimates: context.reportingCostEstimates,
-      strategy: "slm",
+      strategy: "dari",
       zdr: context.zdr,
     },
     selectorInput: buildSelectorInput({

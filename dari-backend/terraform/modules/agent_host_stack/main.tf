@@ -87,6 +87,9 @@ locals {
   routing_selector_uses_openai_secret  = contains(var.secret_names, "OPENAI_API_KEY")
   routing_grpo_policy_uses_token       = contains(var.secret_names, "DARI_ROUTING_GRPO_POLICY_TOKEN")
   routing_grpo_policy_token_configured = var.routing_grpo_policy_token != null && var.routing_grpo_policy_token != ""
+  routing_jev_uses_api_key             = contains(var.secret_names, "DARI_ROUTING_JEV_API_KEY")
+  routing_jev_api_key_configured       = var.routing_jev_api_key != null && var.routing_jev_api_key != ""
+  routing_jev_api_key_mounted          = local.routing_jev_uses_api_key && (local.routing_jev_api_key_configured || !var.manage_runtime_secret_versions)
   aws_assume_role_uses_secrets         = contains(var.secret_names, "DARI_AWS_ASSUME_ROLE_ACCESS_KEY_ID") && contains(var.secret_names, "DARI_AWS_ASSUME_ROLE_SECRET_ACCESS_KEY")
   aws_assume_role_keys_configured      = var.aws_assume_role_access_key_id != null && var.aws_assume_role_access_key_id != "" && var.aws_assume_role_secret_access_key != null && var.aws_assume_role_secret_access_key != ""
   aws_assume_role_principal_configured = var.aws_assume_role_principal_arn != null && var.aws_assume_role_principal_arn != ""
@@ -489,6 +492,13 @@ resource "google_secret_manager_secret_version" "routing_grpo_policy_token" {
 
   secret      = google_secret_manager_secret.runtime["DARI_ROUTING_GRPO_POLICY_TOKEN"].id
   secret_data = var.routing_grpo_policy_token
+}
+
+resource "google_secret_manager_secret_version" "routing_jev_api_key" {
+  count = var.manage_runtime_secret_versions && local.routing_jev_uses_api_key && local.routing_jev_api_key_configured ? 1 : 0
+
+  secret      = google_secret_manager_secret.runtime["DARI_ROUTING_JEV_API_KEY"].id
+  secret_data = var.routing_jev_api_key
 }
 
 resource "google_secret_manager_secret_version" "aws_assume_role_access_key_id" {

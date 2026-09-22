@@ -72,6 +72,13 @@ variable "routing_grpo_policy_token" {
   sensitive   = true
 }
 
+variable "routing_jev_api_key" {
+  description = "API key for the prod TypeSafe Jev selector."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
 variable "db_migration_image" {
   description = "Database migration image for prod."
   type        = string

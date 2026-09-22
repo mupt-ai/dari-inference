@@ -157,7 +157,8 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "selector_image_input_enabled": True,
         # A fresh org holds no credits and every key source is gated.
         "credit_exhausted": True,
-        "routing_strategy": "slm",
+        "routing_strategy": "dari",
+        "routing_selector": "dari",
         "custom_config": None,
         "model_thinking_levels": {"openai/gpt-5.6-sol": ["off"]},
         "fast_models": [],
@@ -725,7 +726,7 @@ def test_router_custom_strategy_round_trip() -> None:
                     "anthropic/claude-fable-5",
                 ],
                 "provider_keys": {},
-                "routing_strategy": "slm",
+                "routing_strategy": "dari",
             },
         )
 
@@ -740,7 +741,7 @@ def test_router_custom_strategy_round_trip() -> None:
     assert disabled_rule_model.status_code == 400
     assert "enabled models" in disabled_rule_model.json()["detail"]
     assert switched.status_code == 200
-    assert switched.json()["routing_strategy"] == "slm"
+    assert switched.json()["routing_strategy"] == "dari"
     assert switched.json()["custom_config"] is None
 
 
@@ -833,7 +834,8 @@ def test_router_can_use_managed_provider_keys() -> None:
         "lease_context_enabled": True,
         "selector_image_input_enabled": True,
         "credit_exhausted": True,
-        "routing_strategy": "slm",
+        "routing_strategy": "dari",
+        "routing_selector": "dari",
         "custom_config": None,
         "model_thinking_levels": {
             "openai/gpt-5.6-sol": ["off", "low", "medium", "high", "xhigh", "max"]

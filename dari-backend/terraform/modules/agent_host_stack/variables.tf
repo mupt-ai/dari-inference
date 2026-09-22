@@ -96,6 +96,13 @@ variable "routing_grpo_policy_token" {
   sensitive   = true
 }
 
+variable "routing_jev_api_key" {
+  description = "API key for the TypeSafe Jev selector. Stored in Secret Manager for the routing service."
+  type        = string
+  default     = null
+  sensitive   = true
+}
+
 variable "db_migration_image" {
   description = "Container image for the Cloud Run database migration job."
   type        = string

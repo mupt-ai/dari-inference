@@ -80,7 +80,7 @@ test("router outcome events contain only the explicit analytics schema", () => {
     error_code: null,
     stream: true,
     zdr: true,
-    strategy: "slm",
+    strategy: "dari",
     selected_model: "openai/gpt-5.4",
     selected_provider: "openai",
     selected_reasoning_effort: "high",

@@ -169,7 +169,7 @@ export async function buildRoutingContext(args: {
     thinkingEnabled: args.interaction.reasoning?.enabled === true,
     toolChoice: args.interaction.toolChoice,
     modelThinkingLevels: args.credentials.model_thinking_levels,
-    strategy: args.credentials.routing_strategy === "custom" ? "custom" : "slm",
+    strategy: args.credentials.routing_strategy === "custom" ? "custom" : "dari",
     customConfig: args.credentials.custom_config,
     modelPrices: args.credentials.model_prices ?? {},
     pricing,

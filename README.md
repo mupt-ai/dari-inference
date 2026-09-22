@@ -72,7 +72,7 @@ The managed path lets you define routers as YAML manifests and create them with 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-cli/main/install.sh | bash
 dari auth login
-dari router create dari-router/examples/managed/slm-router/router.yml
+dari router create dari-router/examples/managed/dari/router.yml
 dari router get <router-id>
 ```
 

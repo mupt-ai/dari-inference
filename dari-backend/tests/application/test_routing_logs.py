@@ -68,7 +68,7 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
 
     assert row.provider_stop_reason == "stop"
     assert row.decision_details == {
-        "type": "slm",
+        "type": "dari",
         "note": "test",
         "selected_reasoning_effort": "high",
     }

@@ -42,6 +42,7 @@ module "agent_host_stack" {
   routing_grpo_policy_model          = var.routing_grpo_policy_model
   routing_grpo_policy_timeout_ms     = var.routing_grpo_policy_timeout_ms
   routing_grpo_policy_token          = var.routing_grpo_policy_token
+  routing_jev_api_key                = var.routing_jev_api_key
   db_availability_type               = "ZONAL"
   db_backup_enabled                  = true
   db_deletion_protection             = false
@@ -60,7 +61,7 @@ module "agent_host_stack" {
   resend_api_key                     = var.resend_api_key
   supabase_url                       = var.supabase_url
   secret_names = concat(
-    ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "FIREWORKS_API_KEY", "META_AI_API_KEY", "XAI_API_KEY", "INTERNAL_API_TOKEN", "DARI_ROUTING_GRPO_POLICY_TOKEN"],
+    ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "FIREWORKS_API_KEY", "META_AI_API_KEY", "XAI_API_KEY", "INTERNAL_API_TOKEN", "DARI_ROUTING_GRPO_POLICY_TOKEN", "DARI_ROUTING_JEV_API_KEY"],
     ["DARI_AWS_ASSUME_ROLE_ACCESS_KEY_ID", "DARI_AWS_ASSUME_ROLE_SECRET_ACCESS_KEY"],
     ["E2B_API_KEY", "MODAL_TOKEN"],
     ["SENTRY_DSN_API"],

@@ -28,7 +28,7 @@ export function leasedRoutingDecision(args: {
   messages: ChatMessage[];
   previousDecision?: PreviousDecision;
 }): RoutingLeaseDecision | null {
-  if (args.strategy !== "slm" || !args.previousDecision) {
+  if (args.strategy !== "dari" || !args.previousDecision) {
     return null;
   }
   const completedTurns = args.messages.filter(

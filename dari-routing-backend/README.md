@@ -28,6 +28,10 @@ DARI_ROUTING_GRPO_POLICY_ENDPOINT=https://your-policy-service.example.com/v1
 DARI_ROUTING_GRPO_POLICY_TOKEN=...
 DARI_ROUTING_GRPO_POLICY_MODEL=router-grpo-fullctx150-nf4
 
+# Optional: let routers opt into TypeSafe Jev (routing_selector="jev" via the API).
+# Endpoint, model, and timeout are package constants.
+DARI_ROUTING_JEV_API_KEY=
+
 # Optional observability. Blank/unset values keep each integration disabled.
 SENTRY_DSN=
 SENTRY_RELEASE=
@@ -36,12 +40,15 @@ POSTHOG_HOST=https://us.i.posthog.com
 DARI_ENV=local
 ```
 
-Custom routers use the configured LLM selector. SLM routers, including the
-standard `/v1` default router, use the GRPO policy endpoint. Both backends are
-constructed at server startup and passed explicitly through the request path;
-missing configuration fails startup instead of silently changing routing
-behavior. The GRPO endpoint may be deployed on Modal, but Modal is deployment
-infrastructure rather than a routing mode.
+Custom routers use the configured LLM selector. Dari-strategy routers, including
+the standard `/v1` default router, use Dari's trained policy by default; a
+router opts into TypeSafe's Jev model via `createJevSelector` in
+`@mupt-ai/dari-router` by setting `routing_selector="jev"` through the router
+API (no UI yet). All backends are constructed at server startup and passed
+explicitly through the request path; a Jev router without
+`DARI_ROUTING_JEV_API_KEY` fails its request explicitly instead of silently
+changing routing behavior. The policy endpoint may be deployed on Modal, but
+Modal is deployment infrastructure rather than a routing mode.
 
 Sentry reports server-side failures through a scrubbed request context that
 never includes headers, query strings, bodies, prompts, messages, provider

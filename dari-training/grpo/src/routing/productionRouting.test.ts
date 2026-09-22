@@ -40,7 +40,7 @@ function interaction(): ProductionInteractionRequest {
   };
 }
 
-function credentials(strategy = "slm"): JsonObject {
+function credentials(strategy = "dari"): JsonObject {
   return {
     router_id: "rtr_test",
     organization_id: "org_test",

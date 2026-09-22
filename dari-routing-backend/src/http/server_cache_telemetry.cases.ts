@@ -882,7 +882,7 @@ test("warm incumbent prunes fake-cheap cold switches from the selector and audit
   // ...but the removal is fully audited in decision_details.
   expect(testState.ingestPayloads).toHaveLength(1);
   const details = testState.ingestPayloads[0].decision_details as Record<string, unknown>;
-  expect(details.strategy).toBe("slm");
+  expect(details.strategy).toBe("dari");
   const pruning = details.candidate_pruning as Record<string, unknown>;
   expect(pruning.min_switch_savings_ratio).toBe(0.1);
   expect(pruning.incumbent_model).toBe(incumbent);

@@ -18,7 +18,7 @@ enabled_models:
 provider_key_sources:
   openai: managed
   anthropic: managed
-routing_strategy: slm
+routing_strategy: dari
 ```
 
 Sign in and create the router:
@@ -28,7 +28,7 @@ dari auth login
 dari router create ./router.yml
 ```
 
-`slm` enables automatic routing. For BYOK providers, first [save an organization provider credential](/router/configure-provider-keys), then reference its stable ID with `provider_credential_ids`. The CLI uses the platform default and enables speculative routing.
+`dari` enables automatic routing. For BYOK providers, first [save an organization provider credential](/router/configure-provider-keys), then reference its stable ID with `provider_credential_ids`. The CLI uses the platform default and enables speculative routing.
 
 The command returns a router ID. Use it to retrieve the endpoint:
 

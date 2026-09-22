@@ -138,7 +138,7 @@ def _request_summary(
         client_request_id="caller-correlation-id",
         api_key_id="oak_123",
         attributed_user_id="usr_attributed",
-        routing_strategy="slm",
+        routing_strategy="dari",
         prefix_match_depth=None,
         prefix_warm_tokens=None,
         stream=False,
@@ -374,7 +374,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
     assert created.evals[0].id == "evl_123"
     assert "visibility" not in created.evals[0].model_dump()
     assert "source_kind" not in created.evals[0].model_dump()
-    assert created.routing_strategy == "slm"
+    assert created.routing_strategy == "dari"
     assert created.speculative_routing is True
     assert created.primary_retries == 3
     assert created.model_fallback_enabled is False
@@ -492,7 +492,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         model_fallback_enabled=False,
         fallback_requires_different_provider=False,
         eval_score_imputation=False,
-        routing_strategy="slm",
+        routing_strategy="dari",
         model_prices={"openai/gpt-5.6-sol": RouterModelCost(input=0.4, output=1.6)},
         model_configs={
             "openai/gpt-5.6-sol": RouterModelExecutionConfig(
@@ -649,7 +649,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     assert "source_kind" not in experiment_resolve.public_eval_catalog[0].model_dump()
     assert "synced" not in experiment_resolve.public_eval_catalog[0].model_dump()
     assert response.evals[0].scores[0].score == 87.0
-    assert response.routing_strategy == "slm"
+    assert response.routing_strategy == "dari"
     assert response.model_prices["openai/gpt-5.6-sol"].input == 0.4
     assert response.model_prices["openai/gpt-5.6-sol"].output == 1.6
     assert response.model_configs["openai/gpt-5.6-sol"].average_output_tokens == {

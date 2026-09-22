@@ -265,6 +265,7 @@ jobs:
       TF_VAR_routing_grpo_policy_model: ${{ vars.DARI_ROUTING_GRPO_POLICY_MODEL }}
       TF_VAR_routing_grpo_policy_timeout_ms: ${{ vars.DARI_ROUTING_GRPO_POLICY_TIMEOUT_MS }}
       TF_VAR_routing_grpo_policy_token: ${{ secrets.DARI_ROUTING_GRPO_POLICY_TOKEN }}
+      TF_VAR_routing_jev_api_key: ${{ secrets.DARI_ROUTING_JEV_API_KEY }}
       TF_VAR_resend_api_key: ${{ secrets.RESEND_API_KEY }}
       TF_VAR_aws_assume_role_principal_arn: ${{ vars.DARI_AWS_ASSUME_ROLE_PRINCIPAL_ARN }}
       TF_VAR_aws_assume_role_access_key_id: ${{ secrets.DARI_AWS_ASSUME_ROLE_ACCESS_KEY_ID }}
@@ -945,6 +946,7 @@ jobs:
       TF_VAR_routing_grpo_policy_model: ${{ vars.DARI_ROUTING_GRPO_POLICY_MODEL }}
       TF_VAR_routing_grpo_policy_timeout_ms: ${{ vars.DARI_ROUTING_GRPO_POLICY_TIMEOUT_MS }}
       TF_VAR_routing_grpo_policy_token: ${{ secrets.DARI_ROUTING_GRPO_POLICY_TOKEN }}
+      TF_VAR_routing_jev_api_key: ${{ secrets.DARI_ROUTING_JEV_API_KEY }}
       TF_VAR_resend_api_key: ${{ secrets.RESEND_API_KEY }}
       TF_VAR_aws_assume_role_principal_arn: ${{ vars.DARI_AWS_ASSUME_ROLE_PRINCIPAL_ARN }}
       TF_VAR_aws_assume_role_access_key_id: ${{ secrets.DARI_AWS_ASSUME_ROLE_ACCESS_KEY_ID }}

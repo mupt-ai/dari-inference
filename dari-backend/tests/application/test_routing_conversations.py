@@ -190,7 +190,7 @@ def _request(
         decision_details=(
             {
                 "decision_source": "selector",
-                "strategy": "slm",
+                "strategy": "dari",
                 "selected_reasoning_effort": "medium",
                 "selector_lease_turns": 5,
             }

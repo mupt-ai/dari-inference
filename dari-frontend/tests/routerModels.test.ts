@@ -9,7 +9,7 @@ import {
 } from "../src/routes/routerModels";
 
 test("uses one display label for each router strategy", () => {
-  expect(routerStrategyLabel("slm")).toBe("Finetuned SLM");
+  expect(routerStrategyLabel("dari")).toBe("Dari");
   expect(routerStrategyLabel("custom")).toBe("Custom");
 });
 

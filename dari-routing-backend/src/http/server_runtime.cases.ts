@@ -22,7 +22,7 @@ import {
   testState,
 } from "./server_test_fixture";
 
-test("production SLM requests reuse the leased decision without invoking the selector", async () => {
+test("production Dari requests reuse the leased decision without invoking the selector", async () => {
   const payload = {
     model: "dari/routing",
     messages: [
@@ -886,7 +886,7 @@ function twoModelCredentials(
 ): ResolvedRouter {
   return {
     ...routerBase,
-    routing_strategy: "slm",
+    routing_strategy: "dari",
     enabled_models: ["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"],
     provider_keys: {
       openai: "sk-managed-openai",

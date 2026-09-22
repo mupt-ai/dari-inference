@@ -25,6 +25,15 @@ resource "google_secret_manager_secret_iam_member" "routing_grpo_policy_token_ac
   member    = "serviceAccount:${google_service_account.routing.email}"
 }
 
+resource "google_secret_manager_secret_iam_member" "routing_jev_api_key_access" {
+  count = local.routing_jev_uses_api_key ? 1 : 0
+
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.runtime["DARI_ROUTING_JEV_API_KEY"].secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.routing.email}"
+}
+
 resource "google_secret_manager_secret_iam_member" "routing_aws_assume_role_secret_access" {
   for_each = local.aws_assume_role_uses_secrets ? toset(["DARI_AWS_ASSUME_ROLE_ACCESS_KEY_ID", "DARI_AWS_ASSUME_ROLE_SECRET_ACCESS_KEY"]) : toset([])
 
@@ -191,6 +200,21 @@ resource "google_cloud_run_v2_service" "routing" {
       }
 
       dynamic "env" {
+        for_each = local.routing_jev_api_key_mounted ? [var.manage_runtime_secret_versions && local.routing_jev_api_key_configured ? google_secret_manager_secret_version.routing_jev_api_key[0].version : "latest"] : []
+
+        content {
+          name = "DARI_ROUTING_JEV_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["DARI_ROUTING_JEV_API_KEY"].secret_id
+              version = env.value
+            }
+          }
+        }
+      }
+
+      dynamic "env" {
         for_each = local.aws_assume_role_secrets_mounted ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.aws_assume_role_access_key_id[0].version : "latest"] : []
 
         content {
@@ -228,6 +252,7 @@ resource "google_cloud_run_v2_service" "routing" {
     google_cloud_run_v2_service.api,
     google_secret_manager_secret_iam_member.routing_aws_assume_role_secret_access,
     google_secret_manager_secret_iam_member.routing_grpo_policy_token_access,
+    google_secret_manager_secret_iam_member.routing_jev_api_key_access,
     google_secret_manager_secret_iam_member.routing_openai_api_key_access,
     google_secret_manager_secret_iam_member.routing_posthog_api_key_access,
   ]

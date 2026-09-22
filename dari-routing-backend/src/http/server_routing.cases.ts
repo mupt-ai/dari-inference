@@ -131,7 +131,7 @@ test("retries the primary model before falling back to a different provider", as
 
 test("fallback inherits a selector-granted lease", async () => {
   testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
-  testState.grpoPolicyBackend = {
+  testState.dariBackend = {
     selectorModel: "lease-test-policy",
     contextWindowChars: async () => 32_000,
     negotiatedLeaseTurns: async () => [10],
@@ -1579,9 +1579,9 @@ test("image capability exclusions are audited even without a core pruning audit"
 });
 
 test(
-  "streaming survives slow SLM selector and silent stream gaps longer than Bun's default idle timeout",
+  "streaming survives slow Dari selector and silent stream gaps longer than Bun's default idle timeout",
   async () => {
-    // Regression: Bun.serve defaults idleTimeout to 10s. The SLM selector
+    // Regression: Bun.serve defaults idleTimeout to 10s. The Dari selector
     // blocks before the first response byte, and routed models can stay
     // silent mid-stream; both previously got the socket killed mid-request.
     // The two paths run concurrently, and the stream-gap path crosses both

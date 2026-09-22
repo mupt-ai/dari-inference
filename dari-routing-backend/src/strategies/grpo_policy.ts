@@ -6,11 +6,12 @@ import {
   buildAnonymousPolicyPrompt,
   compactRoutingHistory,
   parseAnonymousActionSelection,
+  sessionRng,
   type ChatCompletionRequest,
   type JsonObject,
   type RoutingDecision,
 } from "@mupt-ai/dari-router/policy-engine";
-import { createHash, randomInt } from "node:crypto";
+import { randomInt } from "node:crypto";
 
 import { HttpError } from "../http/errors";
 import {
@@ -174,7 +175,7 @@ async function callGrpoPolicy(
   const slots = assignStableAnonymousActions(
     args.allCandidates ?? args.candidates,
     args.candidates,
-    args.sessionId === undefined ? randomUnitInterval : stableSessionRng(args.sessionId),
+    args.sessionId === undefined ? randomUnitInterval : sessionRng(args.sessionId),
   );
   const anonymousInput = anonymizeSelectorInput(args.selectorInput as JsonObject, slots);
   const policyPrompt = buildAnonymousPolicyPrompt(anonymousInput, slots);
@@ -646,19 +647,3 @@ function randomUint32(): number {
   return randomInt(0, UINT32_RANGE);
 }
 
-function stableSessionRng(sessionId: string): () => number {
-  const digest = createHash("sha256")
-    .update("dari-anonymous-actions-v1\u0000")
-    .update(sessionId)
-    .digest();
-  let state = digest.readUInt32BE(0);
-  return () => {
-    // Mulberry32: deterministic within a conversation, while the hash keeps
-    // unrelated conversation identifiers from exposing adjacent seeds.
-    state = (state + 0x6d2b79f5) >>> 0;
-    let value = state;
-    value = Math.imul(value ^ (value >>> 15), value | 1);
-    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
-    return ((value ^ (value >>> 14)) >>> 0) / UINT32_RANGE;
-  };
-}

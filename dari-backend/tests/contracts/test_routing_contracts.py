@@ -289,7 +289,8 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
         personal_oauth_fallback_enabled=False,
     )
 
-    assert default_strategy.routing_strategy == "slm"
+    assert default_strategy.routing_strategy == "dari"
+    assert default_strategy.routing_selector == "dari"
     assert default_strategy.speculative_routing is True
     assert default_strategy.primary_retries == 1
     assert default_strategy.model_fallback_enabled is True
@@ -308,6 +309,7 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert described.custom_config is not None
     assert described.custom_config.rules[0].when == "planning and architecture"
     assert update_default.routing_strategy is None
+    assert update_default.routing_selector is None
     assert update_default.speculative_routing is None
     assert update_default.primary_retries is None
     assert update_default.model_fallback_enabled is None
@@ -341,7 +343,7 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
         )
 
 
-def test_resolve_router_response_defaults_to_slm_routing() -> None:
+def test_resolve_router_response_defaults_to_dari_routing() -> None:
     response = ResolveRouterResponseBody(
         router_id="rtr_1",
         organization_id="org_1",
@@ -353,7 +355,8 @@ def test_resolve_router_response_defaults_to_slm_routing() -> None:
         evals=[],
     )
 
-    assert response.routing_strategy == "slm"
+    assert response.routing_strategy == "dari"
+    assert response.routing_selector == "dari"
     assert response.api_key_id is None
     assert response.attributed_user_id is None
     assert response.speculative_routing is True

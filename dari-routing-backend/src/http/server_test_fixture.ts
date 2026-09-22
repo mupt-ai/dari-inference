@@ -64,7 +64,8 @@ export const testState: {
   prefixStatePayloads: Array<Record<string, unknown>>;
   // Delays the fast prefix-state write's mock response, for barrier tests.
   prefixStateDelayMs: number;
-  grpoPolicyBackend: SelectorBackend | null;
+  dariBackend: SelectorBackend | null;
+  jevBackend: SelectorBackend | null;
   titleUpdates: Array<{ requestId: string; title: string }>;
   titleEligibilityRequests: Array<{
     requestId: string;
@@ -97,7 +98,8 @@ export const testState: {
   ingestPayloads: [],
   prefixStatePayloads: [],
   prefixStateDelayMs: 0,
-  grpoPolicyBackend: null,
+  dariBackend: null,
+  jevBackend: null,
   titleUpdates: [],
   titleEligibilityRequests: [],
   titleEligibilityResponse: { generation: "initial" },
@@ -421,7 +423,8 @@ function selectorBackendsForTest(): SelectorBackends {
     : missingLlmSelectorBackend();
   return {
     llm,
-    grpoPolicy: testState.grpoPolicyBackend ?? llm,
+    dari: testState.dariBackend ?? llm,
+    jev: testState.jevBackend ?? missingJevSelectorBackend(),
   };
 }
 
@@ -433,6 +436,18 @@ function missingLlmSelectorBackend(): SelectorBackend {
     },
     select: async () => {
       throw new Error("LLM selector API key is not configured.");
+    },
+  };
+}
+
+function missingJevSelectorBackend(): SelectorBackend {
+  return {
+    selectorModel: "unconfigured-jev-selector",
+    contextWindowChars: async () => {
+      throw new Error("Jev selector API key is not configured.");
+    },
+    select: async () => {
+      throw new Error("Jev selector API key is not configured.");
     },
   };
 }
@@ -789,7 +804,8 @@ beforeEach(() => {
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
   delete process.env.DARI_ROUTING_SELECTOR_MODEL;
   process.env.DARI_CONVERSATION_TITLE_MODEL = "openai/gpt-5.6-luna";
-  testState.grpoPolicyBackend = null;
+  testState.dariBackend = null;
+  testState.jevBackend = null;
   globalThis.fetch = routerFetchMock({
     resolveBodyCheck: (body) => {
       expect(body.api_key).toBe("dak_router");

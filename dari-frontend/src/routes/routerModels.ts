@@ -15,7 +15,7 @@ const PROVIDER_LABELS: Record<string, string> = {
 };
 
 const ROUTER_STRATEGY_LABELS: Record<RoutingStrategy, string> = {
-  slm: "Finetuned SLM",
+  dari: "Dari",
   custom: "Custom",
 };
 

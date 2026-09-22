@@ -22,7 +22,7 @@ test("standard /v1 uses the org-scoped default GRPO policy router", async () => 
     "zai-org/GLM-5.2": ["high"],
     "fireworks/deepseek-ai/DeepSeek-V4-Flash": ["high"],
   } satisfies Record<string, ReasoningEffort[]>;
-  testState.grpoPolicyBackend = createGrpoPolicySelectorBackend({
+  testState.dariBackend = createGrpoPolicySelectorBackend({
     endpoint: "https://policy.example.test",
     bearerToken: "policy-secret",
     model: "router-grpo-fullctx150-nf4",
@@ -44,7 +44,7 @@ test("standard /v1 uses the org-scoped default GRPO policy router", async () => 
         fireworks: "managed",
         openai: "managed",
       },
-      routing_strategy: "slm",
+      routing_strategy: "dari",
       speculative_routing: true,
       model_fallback_enabled: false,
       model_thinking_levels: defaultThinkingLevels,

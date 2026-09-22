@@ -93,7 +93,7 @@ export default function RouterDetail() {
   const [imageCapabilityFiltering, setImageCapabilityFiltering] =
     useState(true);
   const [evalIds, setEvalIds] = useState<string[]>([]);
-  const [strategy, setStrategy] = useState<RoutingStrategy>("slm");
+  const [strategy, setStrategy] = useState<RoutingStrategy>("dari");
   const [custom, setCustom] = useState(customFormStateFromConfig(null));
   const [outputTokenOverrides, setOutputTokenOverrides] =
     useState<OutputTokenOverrides>({});
@@ -236,7 +236,7 @@ export default function RouterDetail() {
     strategy === "custom"
       ? buildCustomConfig(custom, modelThinkingLevels)
       : null;
-  const routingValid = strategy === "slm" || customError === null;
+  const routingValid = strategy === "dari" || customError === null;
   const hasChanges = router
     ? name.trim() !== router.name ||
       !thinkingLevelMapsEqual(

@@ -13,7 +13,7 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-test("routes SLM selection through an authenticated GRPO policy request", async () => {
+test("routes Dari selection through an authenticated GRPO policy request", async () => {
   const selectorBackend = createGrpoPolicySelectorBackend({
     endpoint: "https://policy.example.test/",
     bearerToken: "policy-secret",
@@ -259,7 +259,8 @@ test("constructs both selector backends at the environment boundary", () => {
   });
 
   expect(backends.llm.selectorModel).toBe("openai/gpt-5.6-luna");
-  expect(backends.grpoPolicy.selectorModel).toBe("grpo-policy");
+  expect(backends.dari.selectorModel).toBe("grpo-policy");
+  expect(backends.jev.selectorModel).toBe("unconfigured-jev-selector");
 });
 
 test("negotiates a lease when the policy advertises turn commitments", async () => {

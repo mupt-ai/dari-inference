@@ -514,6 +514,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert router.allow_long_context is False
     assert router.lease_context_enabled is True
     assert router.selector_image_input_enabled is True
+    assert router.routing_selector == "dari"
     assert router.model_thinking_levels == {
         "openai/gpt-5.6-sol": ["off"],
         "anthropic/claude-sonnet-5": ["medium", "high"],
@@ -1185,7 +1186,7 @@ async def test_delete_custom_router_model_prunes_org_router_links() -> None:
         assert missing_deleted is False
         assert summary.enabled_models == ()
         assert summary.providers == ()
-        assert summary.routing_strategy == "slm"
+        assert summary.routing_strategy == "dari"
         assert summary.custom_config is None
         assert mixed_summary.enabled_models == ("acme/qwen3-keep",)
         assert mixed_summary.routing_strategy == "custom"
@@ -3727,7 +3728,7 @@ async def test_model_router_service_custom_strategy_lifecycle() -> None:
                     enabled_models=["openai/gpt-5.6-sol"],
                     provider_keys={},
                 )
-            switched_to_slm = await router_service.update_router(
+            switched_to_dari = await router_service.update_router(
                 session,
                 organization_id,
                 custom_router.id,
@@ -3738,7 +3739,7 @@ async def test_model_router_service_custom_strategy_lifecycle() -> None:
                     "anthropic/claude-sonnet-5",
                 ],
                 provider_keys={},
-                routing_strategy="slm",
+                routing_strategy="dari",
             )
             with pytest.raises(ValueError, match="requires a custom_config"):
                 await router_service.update_router(
@@ -3801,11 +3802,108 @@ async def test_model_router_service_custom_strategy_lifecycle() -> None:
     assert renamed.routing_strategy == "custom"
     assert renamed.custom_config is not None
     assert renamed.custom_config.to_json() == custom_config
-    assert switched_to_slm.routing_strategy == "slm"
-    assert switched_to_slm.custom_config is None
+    assert switched_to_dari.routing_strategy == "dari"
+    assert switched_to_dari.custom_config is None
     assert switched_back.routing_strategy == "custom"
     assert switched_back.custom_config is not None
     assert switched_back.custom_config.to_json() == custom_config
+
+
+@pytest.mark.asyncio
+async def test_model_router_service_jev_routing_selector() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_jev",
+                    email="router-jev@example.test",
+                    display_name="Router Jev",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+
+            jev_router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Jev Router",
+                enabled_models=["openai/gpt-5.6-sol"],
+                provider_keys={"openai": "sk-openai"},
+                routing_selector="jev",
+            )
+            assert jev_router.routing_selector == "jev"
+            resolved = await router_service.resolve_router_for_organization(
+                session,
+                router_id=jev_router.id,
+                organization_id=organization_id,
+            )
+            assert resolved.routing_selector == "jev"
+
+            # A plain update that does not resend the selector keeps it.
+            renamed = await router_service.update_router(
+                session,
+                organization_id,
+                jev_router.id,
+                user_id=bootstrapped.user_id,
+                name="Jev Router Renamed",
+                enabled_models=["openai/gpt-5.6-sol"],
+                provider_keys={},
+            )
+            assert renamed.routing_selector == "jev"
+
+            # Custom strategy serves no Jev selector.
+            with pytest.raises(ValueError, match="routing_strategy is dari"):
+                await router_service.update_router(
+                    session,
+                    organization_id,
+                    jev_router.id,
+                    user_id=bootstrapped.user_id,
+                    name="Jev Router Renamed",
+                    enabled_models=["openai/gpt-5.6-sol"],
+                    provider_keys={},
+                    routing_strategy="custom",
+                    routing_selector="jev",
+                    custom_config={
+                        "rules": [
+                            {
+                                "when": "planning",
+                                "use": "openai/gpt-5.6-sol",
+                            }
+                        ],
+                        "default": "openai/gpt-5.6-sol",
+                    },
+                )
+
+            # Jev requires lease context.
+            with pytest.raises(ValueError, match="lease context"):
+                await router_service.update_router(
+                    session,
+                    organization_id,
+                    jev_router.id,
+                    user_id=bootstrapped.user_id,
+                    name="Jev Router Renamed",
+                    enabled_models=["openai/gpt-5.6-sol"],
+                    provider_keys={},
+                    lease_context_enabled=False,
+                    routing_selector="jev",
+                )
+
+            back_to_dari = await router_service.update_router(
+                session,
+                organization_id,
+                jev_router.id,
+                user_id=bootstrapped.user_id,
+                name="Jev Router Renamed",
+                enabled_models=["openai/gpt-5.6-sol"],
+                provider_keys={},
+                routing_selector="dari",
+            )
+            assert back_to_dari.routing_selector == "dari"
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.asyncio

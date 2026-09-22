@@ -165,7 +165,7 @@ def test_default_router_resolves_and_can_be_switched() -> None:
     assert resolved_b.json()["model_thinking_levels"] == expected_levels
     assert resolved_a.json()["provider_key_sources"] == {"openai": "managed"}
     assert resolved_b.json()["provider_key_sources"] == {"openai": "managed"}
-    assert resolved_a.json()["routing_strategy"] == "slm"
+    assert resolved_a.json()["routing_strategy"] == "dari"
     assert resolved_a.json()["speculative_routing"] is True
     assert resolved_management.status_code == 200
     assert resolved_management.json()["organization_id"] == organization_a

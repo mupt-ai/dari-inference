@@ -206,7 +206,7 @@ describe("GRPO candidate eval coverage", () => {
     const constrained = constrainProductionRoutingExperiment(
       {
         publicEvalCatalog: [],
-        sourceRoutingStrategy: "slm",
+        sourceRoutingStrategy: "dari",
         speculativeRouting: false,
         buildRoutingState,
         runRoutedInteraction,

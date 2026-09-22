@@ -34,7 +34,7 @@ async def create_initial_router(
         name=config.name,
         is_default=True,
         provider_names=sorted(set(config.model_providers.values())),
-        routing_strategy="slm",
+        routing_strategy="dari",
         custom_config_json=None,
         model_thinking_levels={
             model: list(thinking_levels)

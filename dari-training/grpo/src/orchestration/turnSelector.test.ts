@@ -57,7 +57,7 @@ function productionExperiment(
 ): ProductionRoutingExperiment {
   return {
     publicEvalCatalog: [],
-    sourceRoutingStrategy: "slm",
+    sourceRoutingStrategy: "dari",
     speculativeRouting: false,
     buildRoutingState: async () => productionState(),
     runRoutedInteraction: async (args) => {

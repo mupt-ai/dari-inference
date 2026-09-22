@@ -220,7 +220,7 @@ export function OrganizationDetail({
                     <div className="uppercase tracking-widest text-foreground">
                       {router.routing_strategy === "custom"
                         ? "Describe Your Router"
-                        : "Finetuned SLM Router"}
+                        : "Dari Router"}
                     </div>
                   </div>
                 ),

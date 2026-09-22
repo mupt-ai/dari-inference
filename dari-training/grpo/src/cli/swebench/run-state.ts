@@ -60,7 +60,7 @@ interface GrpoRunManifest {
   sourceRoutingStrategy: string | null;
   frozenResolveSha256?: string | null;
   groupPlanSha256?: string;
-  experimentRoutingStrategy: "slm";
+  experimentRoutingStrategy: "dari";
   identityKind: "organization_id";
   policyEndpoint: string;
   taskCount: number;
@@ -263,7 +263,7 @@ function createRunManifest(
     sourceRoutingStrategy: experiment.sourceRoutingStrategy,
     frozenResolveSha256: options.frozenResolveSha256 ?? null,
     ...(options.groupPlan === undefined ? {} : { groupPlanSha256: options.groupPlan.sha256 }),
-    experimentRoutingStrategy: "slm",
+    experimentRoutingStrategy: "dari",
     identityKind: "organization_id",
     policyEndpoint: options.policyEndpoint,
     taskCount: options.taskCount,

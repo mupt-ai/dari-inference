@@ -106,7 +106,7 @@ function selectorInputBody(selectorInput: Record<string, unknown>): ChatCompleti
 }
 
 test("auto-router select returns a routing decision for multiple candidates", async () => {
-  testState.grpoPolicyBackend = mockGrpoBackend((cands) =>
+  testState.dariBackend = mockGrpoBackend((cands) =>
     firstCandidateRun(cands, {
       outputText: "<think>reasoning trace here</think>{\"action\":\"A\"}",
       usage: { input: 100, output: 10 },
@@ -133,7 +133,7 @@ test("auto-router select returns a routing decision for multiple candidates", as
 
 test("auto-router select bills and returns a decision for a single candidate", async () => {
   let selectCalled = false;
-  testState.grpoPolicyBackend = mockGrpoBackend((cands) => {
+  testState.dariBackend = mockGrpoBackend((cands) => {
     selectCalled = true;
     return firstCandidateRun(cands, {
       decision: {
@@ -158,7 +158,7 @@ test("auto-router select bills and returns a decision for a single candidate", a
 });
 
 test("auto-router select returns its request id and bills the selection with it", async () => {
-  testState.grpoPolicyBackend = mockGrpoBackend((cands) => firstCandidateRun(cands));
+  testState.dariBackend = mockGrpoBackend((cands) => firstCandidateRun(cands));
   let resolveBody: Record<string, unknown> | undefined;
   globalThis.fetch = routerFetchMock({
     expectedRouterId: "default",
@@ -183,7 +183,7 @@ test("auto-router select returns its request id and bills the selection with it"
 
 test("auto-router select rejects credit-exhausted orgs before the policy runs", async () => {
   let selectCalled = false;
-  testState.grpoPolicyBackend = mockGrpoBackend((cands) => {
+  testState.dariBackend = mockGrpoBackend((cands) => {
     selectCalled = true;
     return firstCandidateRun(cands);
   });
@@ -200,7 +200,7 @@ test("auto-router select rejects credit-exhausted orgs before the policy runs", 
 
 test("auto-router select rejects credit-exhausted orgs even with BYOK provider keys", async () => {
   let selectCalled = false;
-  testState.grpoPolicyBackend = mockGrpoBackend((cands) => {
+  testState.dariBackend = mockGrpoBackend((cands) => {
     selectCalled = true;
     return firstCandidateRun(cands);
   });
@@ -342,7 +342,7 @@ test("auto-router select rejects custom routing rules", async () => {
 
 test("auto-router select applies the GRPO backend's prepareMessages to the selector input", async () => {
   let receivedMessages: unknown;
-  testState.grpoPolicyBackend = {
+  testState.dariBackend = {
     selectorModel: "dari-test-policy",
     contextWindowChars: async () => 32_000,
     prepareMessages: (messages) => [

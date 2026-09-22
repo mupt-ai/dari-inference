@@ -301,7 +301,7 @@ def routing_log_payload(
         tool_skill_events=tool_skill_events or [],
         tool_result_observations=tool_result_observations or [],
         decision_details={
-            "type": "slm",
+            "type": "dari",
             "note": "test",
             "selected_reasoning_effort": "high",
         },

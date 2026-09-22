@@ -75,7 +75,8 @@ RoutingRequestStatus = Literal[
     "selector_error",
     "aborted",
 ]
-RoutingStrategy = Literal["slm", "custom"]
+RoutingStrategy = Literal["dari", "custom"]
+RoutingSelector = Literal["dari", "jev"]
 ROUTER_CUSTOM_RULES_MAX_COUNT = 20
 ROUTER_CUSTOM_RULE_WHEN_MAX_LENGTH = 500
 
@@ -289,7 +290,8 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
         default_factory=list,
         max_length=ROUTER_EVAL_IMPORTS_MAX_COUNT,
     )
-    routing_strategy: RoutingStrategy = "slm"
+    routing_strategy: RoutingStrategy = "dari"
+    routing_selector: RoutingSelector = "dari"
     custom_config: RouterCustomConfigBody | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
     model_output_token_overrides: dict[str, dict[ReasoningEffort, int]] | None = None
@@ -339,6 +341,7 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
         max_length=ROUTER_EVAL_IMPORTS_MAX_COUNT,
     )
     routing_strategy: RoutingStrategy | None = None
+    routing_selector: RoutingSelector | None = None
     custom_config: RouterCustomConfigBody | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
     model_output_token_overrides: dict[str, dict[ReasoningEffort, int]] | None = None
@@ -526,6 +529,7 @@ class RouterResponseBody(BaseModel):
     selector_image_input_enabled: bool
     evals: list[RouterEvalSummaryResponseBody]
     routing_strategy: RoutingStrategy
+    routing_selector: RoutingSelector
     custom_config: RouterCustomConfigBody | None
     model_thinking_levels: dict[str, list[ReasoningEffort]]
     model_output_token_overrides: dict[str, dict[ReasoningEffort, int]] = Field(
@@ -798,7 +802,8 @@ class ResolveRouterResponseBody(BaseModel):
         exclude_if=lambda value: value is None,
     )
     prefix_hits: list[ResolveRouterPrefixHitBody] = Field(default_factory=list)
-    routing_strategy: RoutingStrategy = "slm"
+    routing_strategy: RoutingStrategy = "dari"
+    routing_selector: RoutingSelector = "dari"
     custom_config: RouterCustomConfigBody | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] = Field(
         default_factory=dict

@@ -128,7 +128,7 @@ async def _remove_deleted_custom_model_from_router_configs(
             next_config.to_json() if next_config is not None else None
         )
         if next_config is None and router.routing_strategy == "custom":
-            router.routing_strategy = "slm"
+            router.routing_strategy = "dari"
 
 
 async def lock_catalog_model_ids(

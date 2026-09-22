@@ -44,8 +44,8 @@ const STRATEGY_OPTIONS: {
   description: string;
 }[] = [
   {
-    value: "slm",
-    label: "Finetuned SLM Router",
+    value: "dari",
+    label: "Dari Router",
     description:
       "A selector model finetuned on coding environments chooses a model and thinking level for each request.",
   },
@@ -159,7 +159,7 @@ export function RouterSpeculativeRoutingField({
         <>
           Starts follow-up requests on the previous model while the router decides.
           Streaming requests finish on the model that started them; model changes
-          apply on the next turn. Available for Finetuned SLM and Describe Your
+          apply on the next turn. Available for Dari and Describe Your
           Router configurations.
         </>
       }

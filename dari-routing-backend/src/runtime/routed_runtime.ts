@@ -267,7 +267,7 @@ export async function loadProductionRoutedRuntimeExperiment(
   }
   const experimentCredentials: ResolvedRouter = {
     ...credentials,
-    routing_strategy: "slm",
+    routing_strategy: "dari",
     custom_config: null,
   };
   const buildCredentials = (stateArgs: {
@@ -434,7 +434,7 @@ async function prepareRuntimeExecution(args: {
     : leasedDecision(prepared);
   const speculative = leased
     ? null
-    : await startSpeculativeExecution(prepared, args.clientSignal);
+    : await startSpeculativeExecution(prepared, args.selectorBackend, args.clientSignal);
   if (!speculative) {
     const selected = leased
       ?? await selectDecision(prepared, null, args.selectorBackend);
@@ -531,13 +531,15 @@ function selectorBackendForPrepared(
   prepared: PreparedRoutedCompletion,
   backends: SelectorBackends,
 ): SelectorBackend {
-  return prepared.routing.candidateResolution.strategy === "custom"
-    ? backends.llm
-    : backends.grpoPolicy;
+  if (prepared.routing.candidateResolution.strategy === "custom") return backends.llm;
+  return prepared.credentials.routing_selector === "jev"
+    ? backends.jev
+    : backends.dari;
 }
 
 async function startSpeculativeExecution(
   prepared: PreparedRoutedCompletion,
+  selectorBackend: SelectorBackend,
   clientSignal?: AbortSignal,
 ): Promise<SpeculativeExecution | null> {
   // Speculation is a new dispatch. A client already gone during request
@@ -547,6 +549,7 @@ async function startSpeculativeExecution(
   const resolution = routing.candidateResolution;
   if (
     credentials.speculative_routing !== true ||
+    selectorBackend.supportsSpeculativeRouting === false ||
     credentials.credit_exhausted ||
     (resolution.strategy === "custom" && !resolution.custom) ||
     !routing.previousDecision

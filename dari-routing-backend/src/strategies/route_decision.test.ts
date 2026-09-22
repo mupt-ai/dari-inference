@@ -47,7 +47,7 @@ test("records when the selector policy is bypassed for one candidate", async () 
   const routed = await routeDecision({
     selectorMessages: [{ role: "user", content: "hello" }],
     resolution: resolveStrategyCandidates({
-      strategy: "slm",
+      strategy: "dari",
       candidates: [candidate],
       costEstimates: [],
       modelPrices: {},

@@ -127,7 +127,7 @@ async function loadWithExperiment(overrides: Record<string, unknown>) {
   return loadWithRuntime({
     loadProductionRoutedRuntimeExperiment: async () => ({
       publicEvalCatalog: [],
-      sourceRoutingStrategy: "slm",
+      sourceRoutingStrategy: "dari",
       speculativeRouting: false,
       buildRoutingState: async () => ({
         routing: {},
@@ -226,7 +226,7 @@ describe("frozen resolve provider keys", () => {
           const credentials = args.frozenCredentials as JsonObject;
           return {
             publicEvalCatalog: [],
-            sourceRoutingStrategy: "slm",
+            sourceRoutingStrategy: "dari",
             speculativeRouting: false,
             buildRoutingState: async () => ({ routing: {}, selectorInput: {} }),
             runRoutedInteraction: async () => {

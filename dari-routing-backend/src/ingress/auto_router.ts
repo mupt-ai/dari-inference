@@ -38,19 +38,19 @@ export async function handleAutoRouterSelect(
 
     // No server-side context-window sizing: imported_evals arrive
     // pre-formatted, so the input cannot be rebuilt through buildSizedSelectorRequest.
-    const grpoPolicy = selectorBackends.grpoPolicy;
+    const dari = selectorBackends.dari;
     const safeMessages = selectorSafeMessages(selectorInput.messages);
-    const preparedMessages = grpoPolicy.prepareMessages?.(safeMessages) ?? safeMessages;
+    const preparedMessages = dari.prepareMessages?.(safeMessages) ?? safeMessages;
     const preparedSelectorInput: SelectorInput = { ...selectorInput, messages: preparedMessages };
     assertAnonymizableSelectorInput(preparedSelectorInput, candidates);
 
     const startedAt = Date.now();
 
-    const run: SelectorRun = await grpoPolicy.select({
+    const run: SelectorRun = await dari.select({
       messages: preparedMessages,
       candidates,
       ...(previousDecision !== undefined ? { previousDecision } : {}),
-      selectorModel: grpoPolicy.selectorModel,
+      selectorModel: dari.selectorModel,
       selectorInput: preparedSelectorInput,
       selectorRequest: payload,
       startedAt,

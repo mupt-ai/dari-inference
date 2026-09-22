@@ -473,8 +473,12 @@ class ModelRouter(Base):
     __tablename__ = "model_routers"
     __table_args__ = (
         CheckConstraint(
-            "routing_strategy in ('slm', 'custom')",
+            "routing_strategy in ('dari', 'custom')",
             name="ck_model_routers_routing_strategy_values",
+        ),
+        CheckConstraint(
+            "routing_selector in ('dari', 'jev')",
+            name="ck_model_routers_routing_selector_values",
         ),
         CheckConstraint(
             "primary_retries between 0 and 5",
@@ -523,7 +527,10 @@ class ModelRouter(Base):
     )
     provider_names: Mapped[list[str]] = mapped_column(JSON_TYPE, nullable=False)
     routing_strategy: Mapped[str] = mapped_column(
-        Text, nullable=False, server_default="slm"
+        Text, nullable=False, server_default="dari"
+    )
+    routing_selector: Mapped[str] = mapped_column(
+        Text, nullable=False, default="dari", server_default="dari"
     )
     custom_config_json: Mapped[dict[str, Any] | None] = mapped_column(
         JSON_TYPE, nullable=True
