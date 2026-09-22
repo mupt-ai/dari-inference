@@ -80,10 +80,10 @@ Caveats:
 - Vals' direct Claude Sonnet 5 rows report `compute_effort: max`; they map
   source-wide through the source-reported alias. MedCode currently has no
   Sonnet 5 row.
-- Claude Opus 5 uses the source-reported effort, never a source-wide `high`
-  override. LiveCodeBench, LegalBench, MedCode, MedScribe, MMLU Pro, and
-  Finance Agent v2 now report `max`; Terminal-Bench 2.1 reports `high`.
-  Rows that still omit effort remain skipped.
+- Claude Opus 5 and 5.5 use the source-reported effort, never a source-wide
+  `high` override. Opus 5.5 currently reports `max` on Finance Agent v2,
+  MedCode, MedScribe, and Vibe Code Bench, and `high` on Terminal-Bench 2.1.
+  Rows that omit effort remain skipped.
 - Claude Fable 5.1 maps through its exact Vals model ID. Current direct rows
   report `compute_effort: max`, except Terminal-Bench 2.1, which reports
   `compute_effort: high`; the extractor preserves that per-benchmark difference.

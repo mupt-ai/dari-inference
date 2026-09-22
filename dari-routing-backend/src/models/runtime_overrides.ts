@@ -25,6 +25,11 @@ const MODEL_COMPAT_OVERRIDES: Record<string, Record<string, unknown>> = {
     forceAdaptiveThinking: true,
     supportsTemperature: false,
   },
+  "anthropic/claude-opus-5-5": {
+    forceAdaptiveThinking: true,
+    supportsTemperature: false,
+    supportsMidConvoEffort: true,
+  },
   "anthropic/claude-opus-5": {
     forceAdaptiveThinking: true,
     supportsTemperature: false,

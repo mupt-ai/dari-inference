@@ -55,6 +55,13 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
         "xhigh": "claude-sonnet-5-xhigh",
         "max": "claude-sonnet-5",
     }
+    assert index.source_wide["artificial_analysis"]["anthropic/claude-opus-5-5"] == {
+        "low": "claude-opus-5-5-low",
+        "medium": "claude-opus-5-5-medium",
+        "high": "claude-opus-5-5-high",
+        "xhigh": "claude-opus-5-5-xhigh",
+        "max": "claude-opus-5-5",
+    }
     assert index.source_wide["artificial_analysis"]["anthropic/claude-opus-5"] == {
         "low": "claude-opus-5-low",
         "medium": "claude-opus-5-medium",
@@ -87,6 +94,9 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
     )
     assert index.source_reported["vals_ai"]["anthropic/claude-fable-5-1"] == (
         "anthropic/claude-fable-5-1"
+    )
+    assert index.source_reported["vals_ai"]["anthropic/claude-opus-5-5"] == (
+        "anthropic/claude-opus-5-5"
     )
     assert index.source_reported["vals_ai"]["anthropic/claude-opus-5"] == (
         "anthropic/claude-opus-5"

@@ -195,6 +195,41 @@ test("builds Claude Fable 5.1 from resolved catalog metadata without Pi registry
   });
 });
 
+test("builds Claude Opus 5.5 from resolved catalog metadata without Pi registry support", () => {
+  const config: ResolvedRouterModelConfig = {
+    provider: "anthropic",
+    native_model_id: "claude-opus-5-5",
+    api: "anthropic-messages",
+    base_url: "https://api.anthropic.com",
+    context_window: 1_000_000,
+    max_output_tokens: 128_000,
+    supported_thinking_levels: ["off", "low", "medium", "high", "xhigh", "max"],
+    default_thinking_level: "high",
+    supports_managed_key: true,
+    fast_mode: true,
+    fast_mode_cost: { input: 10, output: 50, cached_input: 1, cache_write: 12.5 },
+    cost: { input: 5, output: 25, cached_input: 0.5, cache_write: 6.25 },
+  };
+
+  const model = buildModel(piFixture, "anthropic/claude-opus-5-5", null, config);
+
+  expect(model).toMatchObject({
+    id: "claude-opus-5-5",
+    name: "claude-opus-5-5",
+    provider: "anthropic",
+    api: "anthropic-messages",
+    baseUrl: "https://api.anthropic.com",
+    reasoning: true,
+    contextWindow: 1_000_000,
+    maxTokens: 128_000,
+    compat: { forceAdaptiveThinking: true, supportsTemperature: false },
+    defaultThinkingLevel: "high",
+    supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh", "max"],
+    cost: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
+    fastMode: true,
+  });
+});
+
 test("builds Claude Opus 5 from resolved catalog metadata without Pi registry support", () => {
   const config: ResolvedRouterModelConfig = {
     provider: "anthropic",

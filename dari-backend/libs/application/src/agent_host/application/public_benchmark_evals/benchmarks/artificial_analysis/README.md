@@ -88,9 +88,11 @@ Caveats:
 - Claude Sonnet 5 has distinct reviewed slugs for non-reasoning and every
   adaptive effort from `low` through `max`. The non-reasoning row maps to
   `off`; the dateless `claude-sonnet-5` row is the `max` variant.
-- Claude Opus 5 has distinct reviewed slugs for adaptive-thinking efforts from
-  `low` through `max`; Artificial Analysis currently publishes no
-  non-reasoning row. The dateless `claude-opus-5` row is the `max` variant.
+- Claude Opus 5 and 5.5 have distinct reviewed slugs for adaptive-thinking
+  efforts from `low` through `max`; Artificial Analysis currently publishes no
+  non-reasoning rows. The dateless `claude-opus-5` and `claude-opus-5-5` rows
+  are the respective `max` variants. Opus 5.5 rows are labeled "with fallback";
+  preserve that harness qualifier in extracted row names.
 - GPT-6 Astra has distinct reviewed slugs for every supported reasoning effort
   from `low` through `max`; the dateless `gpt-6-astra` row is the `max`
   variant. Benchmarks with null Astra score fields remain unmapped on sync.

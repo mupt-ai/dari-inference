@@ -38,12 +38,19 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
             headers=_auth_headers(admin_token),
             json={
                 "name": "GPT-5.6 Router",
-                "enabled_models": ["openai/gpt-5.6-terra"],
+                "enabled_models": [
+                    "openai/gpt-5.6-terra",
+                    "anthropic/claude-opus-5-5",
+                ],
                 "model_thinking_levels": {
-                    "openai/gpt-5.6-terra": ["medium", "high", "max"]
+                    "openai/gpt-5.6-terra": ["medium", "high", "max"],
+                    "anthropic/claude-opus-5-5": ["high"],
                 },
                 "fast_models": ["openai/gpt-5.6-terra"],
-                "provider_keys": {"openai": "sk-openai"},
+                "provider_keys": {
+                    "openai": "sk-openai",
+                    "anthropic": "sk-ant",
+                },
             },
         )
         api_key = client.post(
@@ -73,6 +80,7 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
         "anthropic/claude-fable-5-1",
         "anthropic/claude-fable-5",
         "anthropic/claude-sonnet-5",
+        "anthropic/claude-opus-5-5",
         "anthropic/claude-opus-5",
         "meta/muse-spark-1.3",
         "zai-org/GLM-5.3-Flash",
@@ -177,7 +185,8 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
     assert created.json()["fast_models"] == ["openai/gpt-5.6-terra"]
     assert resolved.status_code == 200
     assert resolved.json()["model_thinking_levels"] == {
-        "openai/gpt-5.6-terra": ["medium", "high", "max"]
+        "openai/gpt-5.6-terra": ["medium", "high", "max"],
+        "anthropic/claude-opus-5-5": ["high"],
     }
     assert resolved.json()["fast_models"] == ["openai/gpt-5.6-terra"]
     assert resolved.json()["model_prices"]["openai/gpt-5.6-terra"] == {
@@ -214,6 +223,33 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
         "cached_input": 0.4,
         "cache_write": 5.0,
         "tiers": [{"input_tokens_above": 272000, "input": 8.0, "output": 36.0, "cached_input": 0.8, "cache_write": 10.0}],
+    }
+    opus = resolved.json()["model_configs"]["anthropic/claude-opus-5-5"]
+    assert opus["provider"] == "anthropic"
+    assert opus["native_model_id"] == "claude-opus-5-5"
+    assert opus["api"] == "anthropic-messages"
+    assert opus["base_url"] == "https://api.anthropic.com"
+    assert opus["context_window"] == 1_000_000
+    assert opus["max_output_tokens"] == 128_000
+    assert opus["supported_thinking_levels"] == [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max",
+    ]
+    assert opus["default_thinking_level"] == "high"
+    assert opus["average_output_tokens"] == catalog_models["anthropic/claude-opus-5-5"][
+        "average_output_tokens"
+    ]
+    assert opus["fast_mode"] is False
+    assert catalog_models["anthropic/claude-opus-5-5"]["supports_fast_mode"] is True
+    assert resolved.json()["model_prices"]["anthropic/claude-opus-5-5"] == {
+        "input": 5.0,
+        "output": 25.0,
+        "cached_input": 0.5,
+        "cache_write": 6.25,
     }
 
 

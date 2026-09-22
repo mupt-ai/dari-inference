@@ -83,6 +83,13 @@
       "medium": "grok-4-7-medium",
       "high": "grok-4-7",
       "xhigh": "grok-4-7-xhigh"
+    },
+    "anthropic/claude-opus-5-5": {
+      "low": "claude-opus-5-5-low",
+      "medium": "claude-opus-5-5-medium",
+      "high": "claude-opus-5-5-high",
+      "xhigh": "claude-opus-5-5-xhigh",
+      "max": "claude-opus-5-5"
     }
   },
   "eval_scoped": {}

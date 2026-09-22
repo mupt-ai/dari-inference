@@ -118,6 +118,13 @@ const cases: PayloadCase[] = [
     "off",
   ),
   ...adaptiveAnthropicCases(
+    "anthropic/claude-opus-5-5",
+    ["off", "low", "medium", "high", "xhigh", "max"],
+    "high",
+    128_000,
+    true,
+  ),
+  ...adaptiveAnthropicCases(
     "anthropic/claude-opus-5",
     ["off", "low", "medium", "high", "xhigh", "max"],
     "high",
@@ -253,6 +260,12 @@ const defaultExpectations: Record<
   "anthropic/claude-sonnet-4-6": {
     expected: { thinking: { type: "disabled" } },
     absent: ["output_config"],
+  },
+  "anthropic/claude-opus-5-5": {
+    expected: {
+      thinking: { type: "adaptive", display: "summarized" },
+      output_config: { effort: "high" },
+    },
   },
   "anthropic/claude-opus-5": {
     expected: {
