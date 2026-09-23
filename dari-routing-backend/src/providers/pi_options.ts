@@ -14,7 +14,9 @@ type PiOptionsSupport = {
 };
 
 const ANTHROPIC_FAST_MODE_BETA = "fast-mode-2026-02-01";
-const CLAUDE_CODE_USER_AGENT = "claude-cli/2.1.251";
+// Anthropic rejects newer models from older Claude Code versions, so forward
+// the client's own user agent and keep this fallback current for other clients.
+const CLAUDE_CODE_USER_AGENT = "claude-cli/2.1.280";
 
 export function buildOptions(
   request: InteractionRequest,
@@ -34,7 +36,7 @@ export function buildOptions(
     : providerAuthenticationOptions(providerAuth);
   const options: Record<string, unknown> = {
     ...authentication,
-    ...(isClaudeCodeOAuth(providerAuth, model) ? { headers: { "user-agent": CLAUDE_CODE_USER_AGENT } } : {}),
+    ...(isClaudeCodeOAuth(providerAuth, model) ? { headers: { "user-agent": request.claudeCodeUserAgent ?? CLAUDE_CODE_USER_AGENT } } : {}),
     maxRetries: 0,
     timeoutMs,
     ...(signal === undefined ? {} : { signal }),

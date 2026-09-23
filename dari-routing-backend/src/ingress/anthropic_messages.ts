@@ -35,9 +35,13 @@ export async function handleAnthropicMessages(
     const requestPurpose = isClaudeCode
       ? claudeCodeRequestPurpose(rawPayload)
       : undefined;
-    const payload = requestPurpose === undefined
-      ? interaction
-      : { ...interaction, requestPurpose };
+    const payload = isClaudeCode
+      ? {
+          ...interaction,
+          ...(requestPurpose === undefined ? {} : { requestPurpose }),
+          claudeCodeUserAgent: request.headers.get("user-agent")!.trim(),
+        }
+      : interaction;
     return await handleRoutedCompletion({
       request,
       routerId,

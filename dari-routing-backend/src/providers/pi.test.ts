@@ -118,10 +118,19 @@ test("sends the current Claude Code identity for Anthropic OAuth", () => {
   const model = modelFixtures["anthropic/claude-fable-5"];
 
   const oauth = buildOptions(request, "sk-ant-oat-test", "anthropic/claude-fable-5", model, piFixture);
-  expect(oauth.headers).toEqual({ "user-agent": "claude-cli/2.1.251" });
+  expect(oauth.headers).toEqual({ "user-agent": "claude-cli/2.1.280" });
 
   const apiKey = buildOptions(request, "sk-ant-api-test", "anthropic/claude-fable-5", model, piFixture);
   expect(apiKey.headers).toBeUndefined();
+
+  const forwarded = buildOptions(
+    { ...request, claudeCodeUserAgent: "claude-cli/2.1.299 (external, cli)" },
+    "sk-ant-oat-test",
+    "anthropic/claude-fable-5",
+    model,
+    piFixture,
+  );
+  expect(forwarded.headers).toEqual({ "user-agent": "claude-cli/2.1.299 (external, cli)" });
 });
 
 test("allows a caller to shorten the Pi timeout", () => {

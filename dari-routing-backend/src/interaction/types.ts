@@ -211,6 +211,8 @@ export type ReasoningControls = {
 export type InteractionRequest = {
   sourceProtocol: SourceProtocol;
   requestPurpose?: InteractionRequestPurpose;
+  // Claude Code's own user agent; Anthropic gates subscription models on it.
+  claudeCodeUserAgent?: string;
   model?: string;
   instructions?: string;
   items: InteractionItem[];
