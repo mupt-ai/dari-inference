@@ -1,7 +1,7 @@
 import { anthropicMessagesResponse } from "../protocol/output/anthropic_messages";
 import { anthropicMessagesSseStream } from "../protocol/output/anthropic_messages_stream";
 import { anthropicToken } from "../http/auth";
-import { HttpError, errorResponseHeaders } from "../http/errors";
+import { errorResponseHeaders, normalizeError } from "../http/errors";
 import { captureRequestError } from "../observability/sentry";
 import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
@@ -122,18 +122,14 @@ const CLIENT_VISIBLE_ERROR_CODES = new Set([
 ]);
 
 export function anthropicErrorResponse(error: unknown): Response {
-  const status = error instanceof HttpError ? error.status : 500;
-  const message =
-    error instanceof Error ? error.message : "Internal server error";
+  const { status, message, code } = normalizeError(error);
   return Response.json(
     {
       type: "error",
       error: {
         type: anthropicErrorType(status),
         message,
-        ...(error instanceof HttpError && CLIENT_VISIBLE_ERROR_CODES.has(error.code)
-          ? { code: error.code }
-          : {}),
+        ...(CLIENT_VISIBLE_ERROR_CODES.has(code) ? { code } : {}),
       },
     },
     { status, headers: errorResponseHeaders(error) },
