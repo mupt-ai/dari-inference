@@ -79,6 +79,6 @@ console.log(response.choices[0].message.content);`;
 }
 
 export function buildAgentSnippet(tool: AgentTool): string {
-  const flag = tool === "claude-code" ? "claude" : tool;
-  return `${DARI_CLI_INSTALL_COMMAND}\ndari --${flag}`;
+  const command = tool === "claude-code" ? "claude" : tool;
+  return `${DARI_CLI_INSTALL_COMMAND}\ndari ${command}`;
 }

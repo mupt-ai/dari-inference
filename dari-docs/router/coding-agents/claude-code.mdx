@@ -7,7 +7,7 @@ icon: "terminal"
 Install the [Dari CLI](/install-cli), then launch Claude Code through your organization's default router:
 
 ```bash
-dari --claude
+dari claude
 ```
 
 On first use, Dari signs you in if needed, creates and privately caches a Routing key, and starts the installed `claude` executable with the Dari endpoint and `dari/routing` model. Your existing Claude Code configuration is left intact.
@@ -19,8 +19,8 @@ When your subscription hits its usage limit, Dari records the reset time Anthrop
 Every following argument is forwarded to Claude Code:
 
 ```bash
-dari --claude --print "Review this diff"
-dari --claude --dangerously-skip-permissions
+dari claude --print "Review this diff"
+dari claude --dangerously-skip-permissions
 ```
 
 Claude Code sends Anthropic Messages requests to `/v1/messages`. The launcher prevents a saved effort setting from overriding the router and pins subagents to `dari/routing`, so delegated work stays on the router. The default router chooses from its current managed model set, including a reasoning level for each request. Check **Activity** in the dashboard to see each selection.
