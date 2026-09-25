@@ -118,6 +118,7 @@ export function piMessageToInteractionOutput(
     usage: interactionUsage(message.usage, source),
     stopReason: stopReason(message.stopReason),
     ...(typeof message.errorMessage === "string" ? { errorMessage: message.errorMessage } : {}),
+    ...(Array.isArray(message.safeguardResults) ? { safeguardResults: message.safeguardResults } : {}),
   };
 }
 

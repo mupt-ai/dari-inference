@@ -16,6 +16,12 @@ import { providerIdentityFromModel } from "../interaction/provider_continuation_
 import { buildOptions, supportedThinkingLevels } from "./pi_options";
 import type { ProviderFetch } from "./response_capture";
 import {
+  eventsWithSafeguardResults,
+  forwardsAnthropicSafeguards,
+  messageWithSafeguardResults,
+  safeguardResultsTap,
+} from "./anthropic_safeguards";
+import {
   eventsWithSubscriptionCacheWrites,
   messageWithSubscriptionCacheWrites,
   modelPricingFromPiModel,
@@ -73,6 +79,9 @@ export async function completeInteractionModel(args: {
   const model = buildModel(pi, args.model, args.pricing, args.config);
   const source = providerIdentityFromModel(model);
   const context = buildContext(args.request, source);
+  const safeguards = forwardsAnthropicSafeguards(args.request, model)
+    ? safeguardResultsTap(args.fetch)
+    : undefined;
   const options = buildOptions(
     args.request,
     args.auth ?? args.apiKey,
@@ -83,21 +92,15 @@ export async function completeInteractionModel(args: {
     args.selectedReasoningEffort,
     args.timeoutMs,
     args.signal,
-    args.fetch,
+    safeguards?.fetch ?? args.fetch,
   );
   const usageContext = subscriptionUsageContext(args.model, model, source);
-  if (options.emitProviderEvents === true) {
-    return {
-      message: messageWithSubscriptionCacheWrites(
-        await completeProviderEventStream(pi.streamSimple(model, context, options)),
-        usageContext
-      ),
-      source,
-    };
-  }
+  const message = options.emitProviderEvents === true
+    ? await completeProviderEventStream(pi.streamSimple(model, context, options))
+    : await pi.completeSimple(model, context, options);
   return {
     message: messageWithSubscriptionCacheWrites(
-      await pi.completeSimple(model, context, options),
+      messageWithSafeguardResults(message, safeguards?.results()),
       usageContext
     ),
     source,
@@ -171,24 +174,28 @@ export async function streamInteractionModel(args: {
   const pi = await piAi();
   const model = buildModel(pi, args.model, args.pricing, args.config);
   const source = providerIdentityFromModel(model);
+  const safeguards = forwardsAnthropicSafeguards(args.request, model)
+    ? safeguardResultsTap(args.fetch)
+    : undefined;
+  const events = pi.streamSimple(
+    model,
+    buildContext(args.request, source),
+    buildOptions(
+      args.request,
+      args.auth ?? args.apiKey,
+      args.model,
+      model,
+      pi,
+      args.sessionId,
+      args.selectedReasoningEffort,
+      undefined,
+      args.signal,
+      safeguards?.fetch ?? args.fetch,
+    )
+  );
   return {
     events: eventsWithSubscriptionCacheWrites(
-      pi.streamSimple(
-        model,
-        buildContext(args.request, source),
-        buildOptions(
-          args.request,
-          args.auth ?? args.apiKey,
-          args.model,
-          model,
-          pi,
-          args.sessionId,
-          args.selectedReasoningEffort,
-          undefined,
-          args.signal,
-          args.fetch,
-        )
-      ),
+      safeguards ? eventsWithSafeguardResults(events, safeguards) : events,
       subscriptionUsageContext(args.model, model, source)
     ),
     source,

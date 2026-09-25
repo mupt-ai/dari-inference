@@ -208,11 +208,19 @@ export type ReasoningControls = {
   budgetTokens?: number;
 };
 
+// Anthropic's server-side safeguards (Claude Code auto mode's classifier) and
+// the client's betas that pair with them, forwarded verbatim.
+export type AnthropicSafeguards = {
+  safeguards: unknown[];
+  betas: string[];
+};
+
 export type InteractionRequest = {
   sourceProtocol: SourceProtocol;
   requestPurpose?: InteractionRequestPurpose;
   // Claude Code's own user agent; Anthropic gates subscription models on it.
   claudeCodeUserAgent?: string;
+  anthropicSafeguards?: AnthropicSafeguards;
   model?: string;
   instructions?: string;
   items: InteractionItem[];
@@ -251,4 +259,6 @@ export type InteractionOutput = {
   usage: InteractionUsage;
   stopReason: "stop" | "length" | "tool_use" | "error" | "aborted";
   errorMessage?: string;
+  // Anthropic's `safeguard_results`, returned to the client verbatim.
+  safeguardResults?: unknown[];
 };

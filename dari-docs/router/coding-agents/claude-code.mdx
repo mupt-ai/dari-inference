@@ -27,7 +27,9 @@ Claude Code sends Anthropic Messages requests to `/v1/messages`. The launcher pr
 
 The launcher also shows the routing state in Claude Code's status line after each response: the model that served the turn, its thinking level when one is enabled, and how many turns remain on the current routing lease. The values come from `dari_routing` on each Anthropic response (`selected_model`, `reasoning_effort`, and `lease_turns_remaining`), which Claude Code stores in the session transcript. If you pass `--settings` yourself, the launcher leaves your status line alone.
 
-Claude Code's background calls—auto mode's safety checks and conversation titles—skip selection entirely and run on the cheapest model your router has enabled. They are short classifications, so routing them would cost more than it saves.
+Auto mode's safety checks run server-side at no charge when a turn is served by an Anthropic model through the Anthropic API: Dari forwards Claude Code's `safeguards` request and returns Anthropic's `safeguard_results` unchanged. When the router serves a turn on another provider, Claude Code checks that turn's actions itself.
+
+Claude Code's own background calls—those client-side safety checks and conversation titles—skip selection entirely and run on the cheapest model your router has enabled. They are short classifications, so routing them would cost more than it saves.
 
 Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key.
 

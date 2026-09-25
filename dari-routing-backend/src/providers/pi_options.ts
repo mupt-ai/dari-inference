@@ -8,6 +8,7 @@ import { effectiveReasoningForModel, validateReasoningEffortForModel } from "./r
 import { isBedrockApi, isOpenAIResponsesApi } from "./model_capabilities";
 import type { ResolvedProviderAuth } from "../types";
 import type { ProviderFetch } from "./response_capture";
+import { forwardsAnthropicSafeguards, payloadWithSafeguards } from "./anthropic_safeguards";
 
 type PiOptionsSupport = {
   getSupportedThinkingLevels?: (model: Record<string, unknown>) => string[];
@@ -98,6 +99,10 @@ export function buildOptions(
         : payload.betas;
       return { ...payload, thinking: thinkingRest, betas };
     });
+  }
+  const safeguards = request.anthropicSafeguards;
+  if (safeguards !== undefined && forwardsAnthropicSafeguards(request, model)) {
+    payloadPatches.push((payload) => payloadWithSafeguards(payload, safeguards));
   }
   if (
     requiredCapabilitiesFor(request).includes("openai_hosted_web_search") &&

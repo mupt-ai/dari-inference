@@ -11,6 +11,7 @@ import {
   claudeCodeConversationIdentity,
 } from "../runtime/harness_identity";
 import { parseJsonRequest } from "./json";
+import type { AnthropicSafeguards } from "../interaction/types";
 
 type AnthropicErrorType =
   | "authentication_error"
@@ -21,6 +22,7 @@ type AnthropicErrorType =
   | "invalid_request_error";
 
 const LEGACY_CLAUDE_CODE_BETA = "claude-code-20250219";
+const SAFEGUARDS_BETA_PREFIX = "dangerous-tool-use-";
 
 export async function handleAnthropicMessages(
   request: Request,
@@ -35,13 +37,17 @@ export async function handleAnthropicMessages(
     const requestPurpose = isClaudeCode
       ? claudeCodeRequestPurpose(rawPayload)
       : undefined;
+    const anthropicSafeguards = safeguardsFrom(rawPayload, request.headers);
+    const forwarded = anthropicSafeguards === undefined
+      ? interaction
+      : { ...interaction, anthropicSafeguards };
     const payload = isClaudeCode
       ? {
-          ...interaction,
+          ...forwarded,
           ...(requestPurpose === undefined ? {} : { requestPurpose }),
           claudeCodeUserAgent: request.headers.get("user-agent")!.trim(),
         }
-      : interaction;
+      : forwarded;
     return await handleRoutedCompletion({
       request,
       routerId,
@@ -71,15 +77,34 @@ export async function handleAnthropicMessages(
   }
 }
 
-function isClaudeCodeRequest(headers: Headers): boolean {
-  const userAgent = headers.get("user-agent")?.trim().toLowerCase() ?? "";
-  const app = headers.get("x-app")?.trim().toLowerCase();
-  const betas = new Set(
+// A safeguards body field only works with its paired beta, so forward the two
+// together or not at all.
+function safeguardsFrom(
+  payload: Record<string, unknown>,
+  headers: Headers,
+): AnthropicSafeguards | undefined {
+  if (!Array.isArray(payload.safeguards) || payload.safeguards.length === 0) {
+    return undefined;
+  }
+  const betas = [...anthropicBetas(headers)].filter((beta) =>
+    beta.startsWith(SAFEGUARDS_BETA_PREFIX)
+  );
+  return betas.length === 0 ? undefined : { safeguards: payload.safeguards, betas };
+}
+
+function anthropicBetas(headers: Headers): Set<string> {
+  return new Set(
     (headers.get("anthropic-beta") ?? "")
       .split(",")
       .map((value) => value.trim().toLowerCase())
       .filter(Boolean),
   );
+}
+
+function isClaudeCodeRequest(headers: Headers): boolean {
+  const userAgent = headers.get("user-agent")?.trim().toLowerCase() ?? "";
+  const app = headers.get("x-app")?.trim().toLowerCase();
+  const betas = anthropicBetas(headers);
   return (
     userAgent.startsWith("claude-cli/") &&
     app === "cli" &&

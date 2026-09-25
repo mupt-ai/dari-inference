@@ -1145,3 +1145,93 @@ test("models discovery without any credential is rejected in the Anthropic error
   expect(body.type).toBe("error");
   expect(body.error.type).toBe("authentication_error");
 });
+
+const SAFEGUARDS = [{
+  type: "dangerous_tool_use",
+  classifier_context: { v: 1, permission_mode: "auto" },
+}];
+const SAFEGUARD_RESULTS = [{
+  type: "dangerous_tool_use",
+  status: {
+    type: "available",
+    tool_uses: { toolu_bash: { type: "evaluated", outcome: "not_flagged" } },
+  },
+}];
+const SAFEGUARDED_TOOL_CALL = {
+  responseId: "provider_message",
+  timestamp: 1_700_000_000_000,
+  stopReason: "toolUse",
+  usage: { input: 10, output: 4, totalTokens: 14 },
+  content: [{ type: "toolCall", id: "toolu_bash", name: "Bash", arguments: { command: "ls" } }],
+  safeguardResults: SAFEGUARD_RESULTS,
+};
+
+test("Claude Code auto-mode safeguards pass through to the provider and back", async () => {
+  routeToClaude();
+  testState.completionResponseOverride = SAFEGUARDED_TOOL_CALL;
+
+  const response = await postAnthropic({
+    model: "dari/routing",
+    max_tokens: 4096,
+    safeguards: SAFEGUARDS,
+    tools: [{ name: "Bash", input_schema: { type: "object" } }],
+    messages: [{ role: "user", content: "List the files." }],
+  }, {
+    ...CLAUDE_CODE_CLIENT_HEADERS,
+    "x-claude-code-session-id": "5d0ac8b3-6d0e-4b8e-9f25-1f3f7c3f6a41",
+    "anthropic-beta": "claude-code-20250219,dangerous-tool-use-2026-09-03",
+  });
+  const body = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(testState.providerCalls.at(-1)?.request?.anthropicSafeguards).toEqual({
+    safeguards: SAFEGUARDS,
+    betas: ["dangerous-tool-use-2026-09-03"],
+  });
+  expect(body.content).toEqual([{ type: "tool_use", id: "toolu_bash", name: "Bash", input: { command: "ls" } }]);
+  expect(body.safeguard_results).toEqual(SAFEGUARD_RESULTS);
+});
+
+test("safeguards without their paired beta are not forwarded", async () => {
+  routeToClaude();
+
+  const response = await postAnthropic({
+    model: "dari/routing",
+    max_tokens: 4096,
+    safeguards: SAFEGUARDS,
+    messages: [{ role: "user", content: "List the files." }],
+  });
+
+  expect(response.status).toBe(200);
+  expect(testState.providerCalls.at(-1)?.request?.anthropicSafeguards).toBeUndefined();
+  expect((await response.json()).safeguard_results).toBeUndefined();
+});
+
+test("streamed safeguard results arrive on the final message_delta", async () => {
+  routeToClaude();
+  testState.streamEvents = () => asyncEvents([
+    { type: "toolcall_start", contentIndex: 0, partial: SAFEGUARDED_TOOL_CALL },
+    { type: "toolcall_end", contentIndex: 0, toolCall: SAFEGUARDED_TOOL_CALL.content[0], partial: SAFEGUARDED_TOOL_CALL },
+    { type: "done", message: SAFEGUARDED_TOOL_CALL },
+  ]);
+
+  const response = await postAnthropic({
+    model: "dari/routing",
+    max_tokens: 4096,
+    stream: true,
+    safeguards: SAFEGUARDS,
+    tools: [{ name: "Bash", input_schema: { type: "object" } }],
+    messages: [{ role: "user", content: "List the files." }],
+  }, { "anthropic-beta": "dangerous-tool-use-2026-09-03" });
+  const events = sseEvents(await response.text());
+  const start = events.find((event) => event.event === "content_block_start");
+  const delta = events.find((event) => event.event === "message_delta");
+
+  expect(response.status).toBe(200);
+  expect((start?.data as Record<string, any>).content_block.id).toBe("toolu_bash");
+  expect((delta?.data as Record<string, any>).delta).toEqual({
+    stop_reason: "tool_use",
+    stop_sequence: null,
+    safeguard_results: SAFEGUARD_RESULTS,
+  });
+});

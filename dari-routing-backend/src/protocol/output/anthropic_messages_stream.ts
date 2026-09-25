@@ -216,7 +216,11 @@ export function anthropicMessagesSseStream(args: {
                 settle({ status: "completed", message: event.message, output });
                 send("message_delta", {
                   type: "message_delta",
-                  delta: { stop_reason: anthropicStopReason(output), stop_sequence: null },
+                  delta: {
+                    stop_reason: anthropicStopReason(output),
+                    stop_sequence: null,
+                    ...(output.safeguardResults ? { safeguard_results: output.safeguardResults } : {}),
+                  },
                   usage: { output_tokens: output.usage.output },
                 });
               }
