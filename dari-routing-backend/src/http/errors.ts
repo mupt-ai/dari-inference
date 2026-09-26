@@ -77,7 +77,7 @@ function openAiErrorType(status: number): string {
   return status >= 500 ? "server_error" : "invalid_request_error";
 }
 
-function normalizeError(error: unknown): {
+export function normalizeError(error: unknown): {
   status: number;
   message: string;
   code: string;

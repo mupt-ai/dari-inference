@@ -1057,6 +1057,49 @@ test("Anthropic Messages endpoint uses Anthropic error envelopes", async () => {
   });
 });
 
+test("Anthropic Messages endpoint returns router compatibility rejections as invalid requests", async () => {
+  // A ChatGPT subscription serves OpenAI models through a provider API that
+  // cannot carry output_config.format, so candidate compatibility rejects it.
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      enabled_models: ["openai/gpt-6-luna"],
+      provider_keys: { openai: "chatgpt-oauth", "openai-codex": "chatgpt-oauth" },
+      provider_key_sources: { openai: "subscription", "openai-codex": "subscription" },
+      model_configs: {
+        "openai/gpt-6-luna": testModelConfig(
+          "openai/gpt-6-luna",
+          { input: 0.1, output: 0.5 },
+          ["medium"],
+          { provider: "openai-codex", api: "openai-codex-responses" },
+        ),
+      },
+    },
+  });
+
+  const response = await postAnthropic({
+    model: "dari/routing",
+    max_tokens: 100,
+    messages: [{ role: "user", content: "hello" }],
+    output_config: {
+      format: {
+        type: "json_schema",
+        schema: { type: "object", properties: { title: { type: "string" } } },
+      },
+    },
+  });
+
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({
+    type: "error",
+    error: {
+      type: "invalid_request_error",
+      message: "Structured output is not supported by any enabled model for this router.",
+    },
+  });
+  expect(testState.providerCalls).toEqual([]);
+});
+
 async function* asyncEvents(events: Array<Record<string, unknown>>): AsyncIterable<Record<string, unknown>> {
   yield* events;
 }
