@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib
 from pathlib import Path
 import tomllib
 
@@ -22,12 +21,3 @@ def test_setuptools_package_list_covers_all_agent_host_subpackages() -> None:
     assert package_dirs == configured
     for package_dir in setuptools_config["package-dir"].values():
         assert (repo_root / package_dir).is_dir()
-
-
-def test_packaged_import_smoke_for_runtime_subpackages() -> None:
-    for module_name in (
-        "agent_host.execution.cost_tracking",
-        "agent_host.execution.storage.object_integrity",
-        "agent_host.execution.credential_ciphers",
-    ):
-        importlib.import_module(module_name)

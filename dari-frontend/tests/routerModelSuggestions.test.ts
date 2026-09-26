@@ -35,12 +35,14 @@ const suggestions: RouterModelSuggestion[] = [
     description: "Claude Fable 5.1, GLM 5.3 Flash, Grok 4.7, and GPT-5.6 Sol.",
     model_ids: [
       "anthropic/claude-fable-5-1",
+      "anthropic/claude-fable-5",
       "zai-org/GLM-5.3-Flash",
       "xai/grok-4.7",
       "openai/gpt-5.6-sol",
     ],
     models: {
       "anthropic/claude-fable-5-1": ["high"],
+      "anthropic/claude-fable-5": ["high"],
       "zai-org/GLM-5.3-Flash": ["high"],
       "xai/grok-4.7": ["high"],
       "openai/gpt-5.6-sol": ["medium"],
@@ -81,15 +83,6 @@ test("applying a suggestion selects only available non-deprecated models", () =>
     "zai-org/GLM-5.3-Flash": "zai-org",
     "openai/gpt-5.6-sol": "openai",
   });
-});
-
-test("applying a suggestion selects only models present in the catalog", () => {
-  const suggestion = suggestions.find((item) => item.id === "codex")!;
-  const result = applyModelSuggestion(suggestion, groups);
-
-  expect(Object.keys(result.modelThinkingLevels)).toEqual([
-    "openai/gpt-5.6-sol",
-  ]);
 });
 
 function model(

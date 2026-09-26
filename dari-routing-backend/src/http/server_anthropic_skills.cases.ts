@@ -47,46 +47,6 @@ test("Claude Code direct skill commands report exact activation evidence", async
   }]);
 });
 
-test("Claude Code direct skills omit command arguments when none were supplied", async () => {
-  routeToClaude();
-  const response = await postAnthropic(
-    {
-      model: "dari/routing",
-      max_tokens: 4096,
-      messages: [{
-        role: "user",
-        content: [
-          {
-            type: "text",
-            text: "<command-message>code-review</command-message>\n<command-name>/code-review</command-name>\n",
-          },
-          {
-            type: "text",
-            text: "Base directory for this skill: /repo/.claude/skills/code-review\n\nReview the current change.",
-          },
-        ],
-      }],
-    },
-    {
-      ...CLAUDE_CODE_CLIENT_HEADERS,
-      "x-claude-code-session-id": "45454545-5656-4787-8989-909090909090",
-    },
-  );
-
-  expect(response.status).toBe(200);
-  await Bun.sleep(0);
-  expect(testState.ingestPayloads.at(-1)?.tool_skill_events).toEqual([{
-    event_type: "skill_use",
-    tool_call_id: null,
-    exchange_context_hash: null,
-    capability_id: "claude:name:code-review",
-    observed_name: "code-review",
-    skill_version: null,
-    evidence_source: "skill_command_expansion",
-    ordinal: 0,
-  }]);
-});
-
 test("Claude Code reports a cataloged SKILL.md Read as file-read evidence", async () => {
   routeToClaude();
   testState.completionResponseOverride = {

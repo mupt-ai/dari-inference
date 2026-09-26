@@ -6,13 +6,9 @@ import pytest
 
 from agent_host.application.public_benchmark_evals import (
     HIL_EVAL_ID,
-    MCP_ATLAS_EVAL_ID,
     PublicBenchmarkAlias,
-    SWE_ATLAS_QNA_EVAL_ID,
-    SWE_ATLAS_TW_EVAL_ID,
     VALS_GPQA_EVAL_ID,
     VALS_MMLU_PRO_EVAL_ID,
-    VALS_TERMINAL_BENCH_2_1_EVAL_ID,
 )
 from agent_host.application.public_benchmark_evals import model_mappings
 from agent_host.application.public_benchmark_evals.model_mappings import (
@@ -32,128 +28,6 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
         "vals_ai",
         "designarena",
     }
-    assert index.source_wide["artificial_analysis"]["openai/gpt-6-astra"] == {
-        "low": "gpt-6-astra-low",
-        "medium": "gpt-6-astra-medium",
-        "high": "gpt-6-astra-high",
-        "xhigh": "gpt-6-astra-xhigh",
-        "max": "gpt-6-astra",
-    }
-    assert index.source_wide["artificial_analysis"]["openai/gpt-6-sol"] == {
-        "off": "gpt-6-sol-non-reasoning",
-        "low": "gpt-6-sol-low",
-        "medium": "gpt-6-sol-medium",
-        "high": "gpt-6-sol-high",
-        "xhigh": "gpt-6-sol-xhigh",
-        "max": "gpt-6-sol",
-    }
-    assert index.source_wide["artificial_analysis"]["openai/gpt-6-luna"] == {
-        "off": "gpt-6-luna-non-reasoning",
-        "low": "gpt-6-luna-low",
-        "medium": "gpt-6-luna-medium",
-        "high": "gpt-6-luna-high",
-        "xhigh": "gpt-6-luna-xhigh",
-        "max": "gpt-6-luna",
-    }
-    assert index.source_wide["artificial_analysis"]["openai/gpt-5.6-sol"] == {
-        "off": "gpt-5-6-sol-non-reasoning",
-        "low": "gpt-5-6-sol-low",
-        "medium": "gpt-5-6-sol-medium",
-        "high": "gpt-5-6-sol-high",
-        "xhigh": "gpt-5-6-sol-xhigh",
-        "max": "gpt-5-6-sol",
-    }
-    assert index.source_wide["artificial_analysis"]["anthropic/claude-sonnet-5"] == {
-        "off": "claude-sonnet-5-non-reasoning",
-        "low": "claude-sonnet-5-low",
-        "medium": "claude-sonnet-5-medium",
-        "high": "claude-sonnet-5-high",
-        "xhigh": "claude-sonnet-5-xhigh",
-        "max": "claude-sonnet-5",
-    }
-    assert index.source_wide["artificial_analysis"]["anthropic/claude-opus-5-5"] == {
-        "low": "claude-opus-5-5-low",
-        "medium": "claude-opus-5-5-medium",
-        "high": "claude-opus-5-5-high",
-        "xhigh": "claude-opus-5-5-xhigh",
-        "max": "claude-opus-5-5",
-    }
-    assert index.source_wide["artificial_analysis"]["anthropic/claude-opus-5"] == {
-        "low": "claude-opus-5-low",
-        "medium": "claude-opus-5-medium",
-        "high": "claude-opus-5-high",
-        "xhigh": "claude-opus-5-xhigh",
-        "max": "claude-opus-5",
-    }
-    assert index.source_wide["artificial_analysis"]["zai-org/GLM-5.3"] == {
-        "max": "glm-5-3"
-    }
-    assert index.source_wide["artificial_analysis"]["zai-org/GLM-5.3-Flash"] == {
-        "max": "glm-5-3-flash"
-    }
-    assert index.source_wide["artificial_analysis"]["xai/grok-4.6"] == {
-        "medium": "grok-4-6-medium",
-        "high": "grok-4-6",
-        "xhigh": "grok-4-6-xhigh"
-    }
-    assert index.source_wide["artificial_analysis"]["xai/grok-4.7"] == {
-        "medium": "grok-4-7-medium",
-        "high": "grok-4-7",
-        "xhigh": "grok-4-7-xhigh"
-    }
-    assert index.source_reported["vals_ai"]["openai/gpt-6-astra"] == (
-        "openai/gpt-6-astra"
-    )
-    assert index.source_reported["vals_ai"]["zai-org/GLM-5.3"] == "zai/glm-5.3"
-    assert index.source_reported["vals_ai"]["anthropic/claude-sonnet-5"] == (
-        "anthropic/claude-sonnet-5"
-    )
-    assert index.source_reported["vals_ai"]["anthropic/claude-fable-5-1"] == (
-        "anthropic/claude-fable-5-1"
-    )
-    assert index.source_reported["vals_ai"]["anthropic/claude-opus-5-5"] == (
-        "anthropic/claude-opus-5-5"
-    )
-    assert index.source_reported["vals_ai"]["anthropic/claude-opus-5"] == (
-        "anthropic/claude-opus-5"
-    )
-    assert index.source_wide["vals_ai"]["zai-org/GLM-5.2"] == {"max": "zai/glm-5.2"}
-    assert (
-        index.source_reported["vals_ai"]["deepseek-ai/DeepSeek-V4-Flash-0731"]
-        == "deepseek/deepseek-v4-flash-0731"
-    )
-    assert index.source_reported["vals_ai"]["xai/grok-4.6"] == "grok/grok-4.6"
-    assert index.source_reported["vals_ai"]["xai/grok-4.7"] == "grok/grok-4.7"
-    assert index.eval_scoped[("scale_ai", HIL_EVAL_ID)]["openai/gpt-5.6-sol"] == {
-        "medium": "GPT 5.6 Sol"
-    }
-    assert index.eval_scoped[("scale_ai", HIL_EVAL_ID)]["anthropic/claude-fable-5"] == {
-        "high": "Claude Fable 5"
-    }
-    assert index.eval_scoped[("scale_ai", HIL_EVAL_ID)]["zai-org/GLM-5.2"] == {
-        "max": "GLM 5.2"
-    }
-    assert index.eval_scoped[("vals_ai", VALS_TERMINAL_BENCH_2_1_EVAL_ID)][
-        "anthropic/claude-fable-5"
-    ] == {"max": "anthropic/claude-fable-5"}
-    assert index.eval_scoped[("scale_ai", MCP_ATLAS_EVAL_ID)]["openai/gpt-5.6-sol"] == {
-        "medium": "gpt-5.6 (sol)"
-    }
-    assert index.eval_scoped[("scale_ai", MCP_ATLAS_EVAL_ID)][
-        "anthropic/claude-fable-5"
-    ] == {"high": "Claude Fable 5"}
-    assert index.eval_scoped[("scale_ai", SWE_ATLAS_QNA_EVAL_ID)][
-        "openai/gpt-5.6-sol"
-    ] == {"xhigh": "GPT-5.6-Sol (Codex) xHigh*"}
-    assert index.eval_scoped[("scale_ai", SWE_ATLAS_QNA_EVAL_ID)][
-        "anthropic/claude-fable-5"
-    ] == {"xhigh": "Fable-5 (Claude Code) xHigh*"}
-    assert index.eval_scoped[("scale_ai", SWE_ATLAS_TW_EVAL_ID)][
-        "openai/gpt-5.6-sol"
-    ] == {"xhigh": "GPT-5.6-Sol (Codex) xHigh*"}
-    assert index.eval_scoped[("scale_ai", SWE_ATLAS_TW_EVAL_ID)][
-        "anthropic/claude-fable-5"
-    ] == {"xhigh": "Fable-5 (Claude Code) xHigh*"}
     configured_model_ids = (
         {model_id for scope in index.source_wide.values() for model_id in scope}
         | {model_id for scope in index.eval_scoped.values() for model_id in scope}

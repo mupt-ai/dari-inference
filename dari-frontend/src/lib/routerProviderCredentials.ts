@@ -6,14 +6,6 @@ import { providerSupportsManagedKey } from "../routes/routerModels";
 
 export type ProviderKeyMode = "managed" | "existing";
 
-export const PROVIDER_KEY_MODE_OPTIONS: {
-  value: ProviderKeyMode;
-  label: string;
-}[] = [
-  { value: "managed", label: "Managed" },
-  { value: "existing", label: "Saved Credential" },
-];
-
 type RouterCredentialSnapshot = {
   provider_key_sources: Record<string, ProviderKeySource>;
   provider_credential_ids: Record<string, string>;

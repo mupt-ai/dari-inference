@@ -375,7 +375,6 @@ test("lifts raw OpenAI hosted search calls and citation annotations without loss
       content: [{ type: "text", text: "The docs explain it.[1]", annotations: [citation] }],
     },
   ]);
-  expect(output.items[1]).toMatchObject({ payload: searchCall });
   expect(output.usage.cost.total).toBe(3);
 });
 

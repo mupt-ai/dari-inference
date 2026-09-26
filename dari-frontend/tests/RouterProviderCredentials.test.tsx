@@ -1,10 +1,7 @@
 import { expect, test } from "bun:test";
 
 import type { RouterModelGroup } from "../src/lib/auth";
-import {
-  initialProviderKeyMode,
-  PROVIDER_KEY_MODE_OPTIONS,
-} from "../src/lib/routerProviderCredentials";
+import { initialProviderKeyMode } from "../src/lib/routerProviderCredentials";
 
 const modelGroups: RouterModelGroup[] = [
   {
@@ -22,13 +19,6 @@ const modelGroups: RouterModelGroup[] = [
     ],
   },
 ];
-
-test("limits router credential sources to managed or saved credentials", () => {
-  expect(PROVIDER_KEY_MODE_OPTIONS).toEqual([
-    { value: "managed", label: "Managed" },
-    { value: "existing", label: "Saved Credential" },
-  ]);
-});
 
 test("initializes router credential mode without inline-secret states", () => {
   const referenced = {

@@ -1,16 +1,10 @@
 from __future__ import annotations
 
-from agent_host.application import OrganizationInvitationEmail, OrganizationService
-
-from tests.helpers import build_test_client, install_test_supabase_user
-
-
-class _AcceptingInvitationEmailSender:
-    async def send_organization_invitation(
-        self,
-        invitation: OrganizationInvitationEmail,
-    ) -> None:
-        pass
+from tests.helpers import (
+    build_test_client,
+    install_recording_invitation_email_sender,
+    install_test_supabase_user,
+)
 
 
 def _auth_headers(token: str) -> dict[str, str]:
@@ -19,9 +13,7 @@ def _auth_headers(token: str) -> dict[str, str]:
 
 def test_api_key_attribution_assigns_and_clears_a_teammate() -> None:
     with build_test_client() as client:
-        client.app.state.organization_service = OrganizationService(
-            invitation_email_sender=_AcceptingInvitationEmailSender(),
-        )
+        install_recording_invitation_email_sender(client.app)
         owner_token = install_test_supabase_user(
             client.app,
             token="header.attribution.owner",

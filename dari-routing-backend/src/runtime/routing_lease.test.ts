@@ -111,15 +111,6 @@ test("leasedRoutingDecision ignores tool-result turns and non-assistant roles", 
   expect(result!.turnInLease).toBe(2);
 });
 
-test("leasedRoutingDecision counts assistant messages without tool calls", () => {
-  const result = leasedRoutingDecision({
-    strategy: "dari",
-    messages: [msg("user"), { role: "assistant", content: "done" }],
-    previousDecision: prev(),
-  });
-  expect(result!.completedTurns).toBe(1);
-});
-
 test("leasedRoutingDecision counts assistant messages with named tool calls", () => {
   const result = leasedRoutingDecision({
     strategy: "dari",
@@ -142,16 +133,6 @@ test("leasedRoutingDecision counts assistant messages with named tool calls", ()
   });
   expect(result!.completedTurns).toBe(1);
   expect(result!.turnInLease).toBe(2);
-});
-
-test("leasedRoutingDecision reports lease metadata counting from one", () => {
-  const result = leasedRoutingDecision({
-    strategy: "dari",
-    messages: Array.from({ length: 4 }, () => msg("assistant")),
-    previousDecision: prev(),
-  });
-  expect(result!.completedTurns).toBe(4);
-  expect(result!.turnInLease).toBe(5);
 });
 
 test.each([

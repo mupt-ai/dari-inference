@@ -24,6 +24,7 @@ from agent_host.observability import reset_identity_cache
 
 from tests.helpers import (
     build_test_client,
+    install_recording_invitation_email_sender,
     install_test_supabase_user,
 )
 
@@ -44,33 +45,12 @@ class _RecordingPosthogClient:
         self.group_identifies.append(kwargs)
 
 
-@dataclass(slots=True)
-class _RecordingInvitationEmailSender:
-    sent: list[OrganizationInvitationEmail] = field(default_factory=list)
-
-    async def send_organization_invitation(
-        self,
-        invitation: OrganizationInvitationEmail,
-    ) -> None:
-        self.sent.append(invitation)
-
-
 class _FailingInvitationEmailSender:
     async def send_organization_invitation(
         self,
         invitation: OrganizationInvitationEmail,
     ) -> None:
         raise OrganizationInvitationEmailError("email provider is unavailable")
-
-
-def _install_recording_invitation_email_sender(
-    app: Any,
-) -> _RecordingInvitationEmailSender:
-    sender = _RecordingInvitationEmailSender()
-    app.state.organization_service = OrganizationService(
-        invitation_email_sender=sender,
-    )
-    return sender
 
 
 def _auth_headers(token: str) -> dict[str, str]:
@@ -521,7 +501,7 @@ def test_manual_and_managed_api_keys_follow_auth_split() -> None:
 
 def test_invitation_requires_explicit_accept() -> None:
     with build_test_client() as client:
-        _install_recording_invitation_email_sender(client.app)
+        install_recording_invitation_email_sender(client.app)
         owner_token = install_test_supabase_user(
             client.app,
             token="header.owner.payload",
@@ -600,7 +580,7 @@ def test_invitation_requires_explicit_accept() -> None:
 
 def test_invite_member_sends_invitation_email() -> None:
     with build_test_client() as client:
-        sender = _install_recording_invitation_email_sender(client.app)
+        sender = install_recording_invitation_email_sender(client.app)
         owner_token = install_test_supabase_user(
             client.app,
             token="header.owner.payload",
@@ -731,7 +711,7 @@ def test_owner_can_rename_organization_without_changing_slug() -> None:
 
 def test_rename_organization_forbidden_for_non_owner_admin() -> None:
     with build_test_client() as client:
-        _install_recording_invitation_email_sender(client.app)
+        install_recording_invitation_email_sender(client.app)
         owner_token = install_test_supabase_user(
             client.app,
             token="header.owner.rename.admin",
@@ -896,7 +876,7 @@ def test_delete_organization_blocks_org_key_after_delete() -> None:
 def test_delete_organization_forbidden_for_non_owner_admin() -> None:
     """Admin-but-not-owner on an extra org cannot delete it."""
     with build_test_client() as client:
-        _install_recording_invitation_email_sender(client.app)
+        install_recording_invitation_email_sender(client.app)
         owner_token = install_test_supabase_user(
             client.app,
             token="header.owner.nonowner",
@@ -960,7 +940,7 @@ def test_delete_personal_organization_is_forbidden() -> None:
 
 def test_reinviting_pending_member_updates_role() -> None:
     with build_test_client() as client:
-        _install_recording_invitation_email_sender(client.app)
+        install_recording_invitation_email_sender(client.app)
         owner_token = install_test_supabase_user(
             client.app,
             token="header.owner.payload",

@@ -1,32 +1,21 @@
-import type { ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
 import { expect, test } from "bun:test";
 import {
   clampThinkingLevel,
   getSupportedThinkingLevels as getPiSupportedThinkingLevels,
 } from "@mupt-ai/pi-ai";
 import {
-  completeSimple as completePiSimple,
   getModel,
   getSupportedThinkingLevels as getCompatSupportedThinkingLevels,
-  streamSimple as streamPiSimple,
 } from "@mupt-ai/pi-ai/compat";
 
 import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
-import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
-import { openAIResponsesToInteraction } from "../protocol/input/openai_responses";
-import { buildOptions, supportedThinkingLevels } from "./pi_options";
+import { buildOptions } from "./pi_options";
 import type { ResolvedRouterModelConfig } from "../types";
 import {
   buildModel,
-  buildModelOptions,
-  buildReasoningOptions,
-  buildTestContext,
-  completeProviderEventStream,
   modelContextWindow,
-  modelFixtures,
   modelMetadataLookup,
   piFixture,
-  providerEvents,
   requestWithReasoning,
 } from "./pi.fixtures";
 

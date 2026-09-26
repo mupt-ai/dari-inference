@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
-from io import BytesIO
 from pathlib import Path
 from dataclasses import dataclass
 from typing import Any, AsyncIterator, BinaryIO, Protocol
@@ -35,15 +34,6 @@ class ObjectStore(Protocol):
         object_key: str,
         content_type: str,
         payload: bytes,
-    ) -> None: ...
-
-    async def write_object_file(
-        self,
-        *,
-        bucket: str,
-        object_key: str,
-        content_type: str,
-        fileobj: BinaryIO,
     ) -> None: ...
 
     def read_object_chunks(
@@ -79,18 +69,6 @@ class InMemoryObjectStore:
     ) -> None:
         del content_type
         self._objects[(bucket, object_key)] = payload
-
-    async def write_object_file(
-        self,
-        *,
-        bucket: str,
-        object_key: str,
-        content_type: str,
-        fileobj: BinaryIO,
-    ) -> None:
-        del content_type
-        fileobj.seek(0)
-        self._objects[(bucket, object_key)] = fileobj.read()
 
     async def read_object_chunks(
         self, *, bucket: str, object_key: str, chunk_size: int = 65536
@@ -133,20 +111,6 @@ class FileSystemObjectStore:
         path = self._path(bucket=bucket, object_key=object_key)
         self._ensure_shared_directory(path.parent)
         await asyncio.to_thread(path.write_bytes, payload)
-
-    async def write_object_file(
-        self,
-        *,
-        bucket: str,
-        object_key: str,
-        content_type: str,
-        fileobj: BinaryIO,
-    ) -> None:
-        del content_type
-        path = self._path(bucket=bucket, object_key=object_key)
-        self._ensure_shared_directory(path.parent)
-        fileobj.seek(0)
-        await asyncio.to_thread(_copy_file, fileobj, path)
 
     async def read_object_chunks(
         self, *, bucket: str, object_key: str, chunk_size: int = 65536
@@ -215,22 +179,6 @@ class GcsObjectStore:
             payload,
         )
 
-    async def write_object_file(
-        self,
-        *,
-        bucket: str,
-        object_key: str,
-        content_type: str,
-        fileobj: BinaryIO,
-    ) -> None:
-        await asyncio.to_thread(
-            self._write_object_file_sync,
-            bucket,
-            object_key,
-            content_type,
-            fileobj,
-        )
-
     async def read_object_chunks(
         self, *, bucket: str, object_key: str, chunk_size: int = 65536
     ) -> AsyncIterator[bytes]:
@@ -243,7 +191,7 @@ class GcsObjectStore:
             while True:
                 try:
                     chunk = await asyncio.to_thread(fileobj.read, chunk_size)
-                except self._get_not_found_error() as exc:
+                except NotFound as exc:
                     raise FileNotFoundError(
                         f"No object stored at {bucket}/{object_key}."
                     ) from exc
@@ -265,8 +213,7 @@ class GcsObjectStore:
 
     def _delete_object_sync(self, bucket: str, object_key: str) -> None:
         blob = self._get_client().bucket(bucket).blob(object_key)
-        not_found = self._get_not_found_error()
-        with suppress(not_found):
+        with suppress(NotFound):
             blob.delete()
 
     def _write_object_sync(
@@ -279,49 +226,14 @@ class GcsObjectStore:
         blob = self._get_client().bucket(bucket).blob(object_key)
         blob.upload_from_string(payload, content_type=content_type)
 
-    def _write_object_file_sync(
-        self,
-        bucket: str,
-        object_key: str,
-        content_type: str,
-        fileobj: BinaryIO,
-    ) -> None:
-        fileobj.seek(0)
-        blob = self._get_client().bucket(bucket).blob(object_key)
-        blob.upload_from_file(fileobj, rewind=True, content_type=content_type)
-
-    def _download_bytes_sync(self, bucket: str, object_key: str) -> bytes:
+    def _open_blob_reader_sync(self, bucket: str, object_key: str) -> BinaryIO:
         blob = self._get_client().bucket(bucket).blob(object_key)
         try:
-            return blob.download_as_bytes()
-        except self._get_not_found_error() as exc:
+            return blob.open("rb")
+        except NotFound as exc:
             raise FileNotFoundError(
                 f"No object stored at {bucket}/{object_key}."
             ) from exc
 
-    def _open_blob_reader_sync(self, bucket: str, object_key: str) -> BinaryIO:
-        blob = self._get_client().bucket(bucket).blob(object_key)
-        if hasattr(blob, "open"):
-            try:
-                return blob.open("rb")
-            except self._get_not_found_error() as exc:
-                raise FileNotFoundError(
-                    f"No object stored at {bucket}/{object_key}."
-                ) from exc
-        return BytesIO(self._download_bytes_sync(bucket, object_key))
-
     def _get_client(self) -> Any:
         return self._client
-
-    @staticmethod
-    def _get_not_found_error() -> type[Exception]:
-        return NotFound
-
-
-def _copy_file(fileobj: BinaryIO, path: Path) -> int:
-    copied_size = 0
-    with path.open("wb") as output:
-        while chunk := fileobj.read(65536):
-            copied_size += len(chunk)
-            output.write(chunk)
-    return copied_size

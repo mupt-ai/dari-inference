@@ -8,10 +8,7 @@ import type {
   ProductionRoutedInteractionResult,
   ProductionRoutingExperiment,
 } from "./productionRouting.js";
-import {
-  createRoutedAgentStream,
-  modelRefFromRuntimeResult,
-} from "./routedAgentStream.js";
+import { createRoutedAgentStream } from "./routedAgentStream.js";
 
 const usage = {
   input: 10,
@@ -457,14 +454,6 @@ describe("routed agent stream", () => {
       thinkingLevel: "off",
     });
     expect(onResult).toHaveBeenCalledWith(result);
-  });
-
-  it("parses the routed runtime model ref with reasoning effort", () => {
-    expect(modelRefFromRuntimeResult(runtimeResult({ stopReason: "stop", items: [] }))).toEqual({
-      provider: "openai",
-      model: "gpt-4.1-mini",
-      thinkingLevel: "off",
-    });
   });
 });
 

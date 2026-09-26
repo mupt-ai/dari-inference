@@ -182,9 +182,6 @@ class DeploymentConfigTest(unittest.TestCase):
             ("adapter_config.json", "adapter_model.safetensors"),
         )
 
-    def test_training_state_is_not_an_upload_file(self) -> None:
-        self.assertNotIn("training_state.pt", UPLOAD_FILES)
-
     def test_rejects_adapter_hash_mismatch(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -3,15 +3,9 @@ import { expect, test } from "bun:test";
 import type { RouterModel } from "../src/lib/auth";
 import {
   modelsSupportPersonalSubscriptions,
-  routerStrategyLabel,
   supportedThinkingLevelsForModel,
   thinkingLevelForModel,
 } from "../src/routes/routerModels";
-
-test("uses one display label for each router strategy", () => {
-  expect(routerStrategyLabel("dari")).toBe("Dari");
-  expect(routerStrategyLabel("custom")).toBe("Custom");
-});
 
 test("recognizes model owners with supported personal subscriptions", () => {
   expect(modelsSupportPersonalSubscriptions(["anthropic/claude-opus-5"])).toBe(

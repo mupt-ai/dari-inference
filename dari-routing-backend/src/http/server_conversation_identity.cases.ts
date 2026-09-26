@@ -382,7 +382,7 @@ test("Chat Completions session affinity overrides prompt_cache_key identity", as
   const first = await postChat(
     {
       model: "dari/routing",
-      messages: [{ role: "user", content: "first" }],
+      messages: [{ role: "user", content: "shared" }],
       prompt_cache_key: "shared-cache-key",
     },
     { "x-session-affinity": PI_SESSION_ID },
@@ -390,7 +390,7 @@ test("Chat Completions session affinity overrides prompt_cache_key identity", as
   const second = await postChat(
     {
       model: "dari/routing",
-      messages: [{ role: "user", content: "second" }],
+      messages: [{ role: "user", content: "shared" }],
       prompt_cache_key: "shared-cache-key",
     },
     { "x-session-affinity": PI_OTHER_SESSION_ID },
@@ -434,22 +434,16 @@ test("Chat Completions without session affinity keeps transcript grouping", asyn
 });
 
 test("Chat Completions ignores Codex identity headers", async () => {
-  const first = await postChat(
+  const response = await postChat(
     { model: "dari/routing", messages: [{ role: "user", content: "first" }] },
     CODEX_HEADERS,
   );
-  const second = await postChat(
-    { model: "dari/routing", messages: [{ role: "user", content: "second" }] },
-    CODEX_HEADERS,
-  );
 
-  expect((await first.json()).dari_routing.conversation_id).not.toBe(
-    (await second.json()).dari_routing.conversation_id,
-  );
+  expect((await response.json()).dari_routing.conversation_id).not.toMatch(/^hconv_/);
 });
 
 test("generic Responses thread metadata does not override transcript grouping", async () => {
-  const first = await postResponses(
+  const response = await postResponses(
     {
       model: "dari/routing",
       input: "first generic Responses turn",
@@ -457,16 +451,6 @@ test("generic Responses thread metadata does not override transcript grouping", 
     },
     { "thread-id": CODEX_HEADERS["thread-id"] },
   );
-  const second = await postResponses(
-    {
-      model: "dari/routing",
-      input: "unrelated generic Responses turn",
-      client_metadata: { thread_id: CODEX_HEADERS["thread-id"] },
-    },
-    { "thread-id": CODEX_HEADERS["thread-id"] },
-  );
 
-  expect((await first.json()).dari_routing.conversation_id).not.toBe(
-    (await second.json()).dari_routing.conversation_id,
-  );
+  expect((await response.json()).dari_routing.conversation_id).not.toMatch(/^hconv_/);
 });

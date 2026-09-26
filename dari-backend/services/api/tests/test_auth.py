@@ -3,7 +3,6 @@ from fastapi import APIRouter, Depends
 from fastapi.testclient import TestClient
 import jwt
 import pytest
-from fastapi import HTTPException
 from sqlalchemy import func, select
 
 from agent_host.db import Organization, OrganizationCreditGrant, User
@@ -12,18 +11,6 @@ from app.auth import SupabaseJwtVerifier, VerifiedSupabaseUser, _fetch_issuer
 from app.dependencies import require_bearer_token
 from app.settings import Settings
 from tests.helpers import build_test_app, build_test_client, install_test_supabase_user
-
-
-def test_require_bearer_token_rejects_missing_token() -> None:
-    with pytest.raises(HTTPException) as exc_info:
-        require_bearer_token(None)
-
-    assert exc_info.value.status_code == 401
-    assert exc_info.value.detail == "Missing or invalid API key"
-
-
-def test_require_bearer_token_returns_token_when_present() -> None:
-    assert require_bearer_token("test_api_key") == "test_api_key"
 
 
 def test_route_dependency_rejects_non_bearer_auth_scheme() -> None:

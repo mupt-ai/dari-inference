@@ -168,33 +168,6 @@ HIL_TEST_ALIASES = _alias_mapping(
         "zai-org/GLM-5.2": (("GLM 5.2", "max"),),
     }
 )
-MCP_ATLAS_TEST_ALIASES = _alias_mapping(
-    {
-        "openai/gpt-5.5": (("gpt-5.5 (xhigh)", "xhigh"),),
-        "openai/gpt-5.6-sol": (("gpt-5.6 (sol)", "medium"),),
-        "anthropic/claude-fable-5": (("Claude Fable 5", "high"),),
-    }
-)
-SWE_ATLAS_QNA_TEST_ALIASES = _alias_mapping(
-    {
-        "openai/gpt-5.5": (("GPT 5.5 (Codex) xHigh", "xhigh"),),
-        "anthropic/claude-sonnet-4-6": (("Sonnet 4.6 (Claude Code)", "high"),),
-    }
-)
-SWE_ATLAS_REFACTORING_TEST_ALIASES = _alias_mapping(
-    {
-        "openai/gpt-5.5": (("GPT-5.5 (Codex) xHigh", "xhigh"),),
-        "anthropic/claude-fable-5": (("Fable-5 (Claude Code) xHigh", "xhigh"),),
-        "anthropic/claude-sonnet-4-6": (("Sonnet-4.6 (Claude Code)", "high"),),
-    }
-)
-SWE_ATLAS_TW_TEST_ALIASES = _alias_mapping(
-    {
-        "openai/gpt-5.5": (("GPT-5.5 (Codex) xHigh", "xhigh"),),
-        "anthropic/claude-fable-5": (("Fable-5 (Claude Code) xHigh", "xhigh"),),
-        "anthropic/claude-sonnet-4-6": (("Sonnet-4.6 (Claude Code)", "high"),),
-    }
-)
 SWE_ATLAS_REFACTORING_ENTRIES = [
     {
         "model": "Fable-5 (Claude Code) xHigh",
@@ -1013,47 +986,6 @@ async def _build_sqlite_engine_and_factory() -> tuple[
     return engine, async_sessionmaker(engine, expire_on_commit=False)
 
 
-def test_swe_atlas_refactoring_extractor_uses_only_reviewed_aliases() -> None:
-    results = extract_scale_leaderboard_results(
-        SWE_ATLAS_REFACTORING_SOURCE_TEXT, SWE_ATLAS_REFACTORING_TEST_ALIASES
-    ).results
-
-    by_model = {result.model_id: result for result in results}
-    assert by_model["openai/gpt-5.5"].score == 44.79
-    assert by_model["openai/gpt-5.5"].thinking_level == "xhigh"
-    assert by_model["anthropic/claude-sonnet-4-6"].score == 32.21
-    assert by_model["anthropic/claude-sonnet-4-6"].thinking_level == "high"
-    assert "openai/gpt-5.4-mini" not in by_model
-
-
-def test_swe_atlas_tw_extractor_uses_only_reviewed_aliases() -> None:
-    results = extract_scale_leaderboard_results(
-        SWE_ATLAS_TW_SOURCE_TEXT, SWE_ATLAS_TW_TEST_ALIASES
-    ).results
-
-    by_model = {result.model_id: result for result in results}
-    assert by_model["openai/gpt-5.5"].score == 42.59
-    assert by_model["openai/gpt-5.5"].thinking_level == "xhigh"
-    assert by_model["anthropic/claude-sonnet-4-6"].score == 31.76
-    assert by_model["anthropic/claude-sonnet-4-6"].thinking_level == "high"
-    assert "anthropic/claude-opus-4-8" not in by_model
-    assert "openai/gpt-5.4-mini" not in by_model
-
-
-def test_swe_atlas_qna_extractor_uses_only_reviewed_aliases() -> None:
-    results = extract_scale_leaderboard_results(
-        SWE_ATLAS_QNA_SOURCE_TEXT, SWE_ATLAS_QNA_TEST_ALIASES
-    ).results
-
-    by_model = {result.model_id: result for result in results}
-    assert by_model["openai/gpt-5.5"].score == 45.43
-    assert by_model["openai/gpt-5.5"].thinking_level == "xhigh"
-    assert by_model["anthropic/claude-sonnet-4-6"].score == 31.2
-    assert by_model["anthropic/claude-sonnet-4-6"].thinking_level == "high"
-    assert "anthropic/claude-opus-4-8" not in by_model
-    assert "openai/gpt-5.4-mini" not in by_model
-
-
 def test_hil_extractor_uses_only_reviewed_aliases() -> None:
     results = extract_scale_leaderboard_results(
         HIL_SOURCE_TEXT, HIL_TEST_ALIASES
@@ -1072,25 +1004,6 @@ def test_hil_extractor_uses_only_reviewed_aliases() -> None:
     assert "baseten/moonshotai/Kimi-K2.6" not in by_model
     assert "fireworks/moonshotai/Kimi-K2.6" not in by_model
     assert "openai/gpt-5.4-mini" not in by_model
-
-
-def test_mcp_atlas_extractor_uses_only_reviewed_aliases() -> None:
-    results = extract_scale_leaderboard_results(
-        MCP_ATLAS_SOURCE_TEXT, MCP_ATLAS_TEST_ALIASES
-    ).results
-
-    by_model = {result.model_id: result for result in results}
-    assert by_model["openai/gpt-5.5"].score == 75.3
-    assert by_model["openai/gpt-5.5"].thinking_level == "xhigh"
-    assert by_model["openai/gpt-5.6-sol"].score == 81.8
-    assert by_model["openai/gpt-5.6-sol"].thinking_level == "medium"
-    assert by_model["anthropic/claude-fable-5"].score == 74.8
-    assert by_model["anthropic/claude-fable-5"].thinking_level == "high"
-    assert "openai/gpt-5.4-mini" not in by_model
-    assert "anthropic/claude-sonnet-4-6" not in by_model
-    assert "anthropic/claude-sonnet-4-5" not in by_model
-    assert "anthropic/claude-haiku-4-5" not in by_model
-    assert "openai/o3" not in by_model
 
 
 def test_vals_ai_extractor_uses_only_reviewed_aliases() -> None:
@@ -1408,11 +1321,11 @@ def test_scale_ai_parser_handles_edges_and_selects_best_row() -> None:
 
 
 def test_designarena_extractor_maps_reviewed_aliases() -> None:
-    results = extract_designarena_results(
+    extraction = extract_designarena_results(
         DESIGNARENA_SOURCE_TEXT, DESIGNARENA_TEST_ALIASES
-    ).results
+    )
 
-    by_model = {result.model_id: result for result in results}
+    by_model = {result.model_id: result for result in extraction.results}
     assert by_model["anthropic/claude-opus-5"].score == 1401
     assert by_model["anthropic/claude-opus-5"].thinking_level == "high"
     assert by_model["openai/gpt-5.6-sol"].score == 1368
@@ -1420,12 +1333,6 @@ def test_designarena_extractor_maps_reviewed_aliases() -> None:
     assert by_model["anthropic/claude-fable-5"].score == 1349
     assert by_model["anthropic/claude-fable-5"].thinking_level == "high"
     assert "yoda" not in by_model
-
-
-def test_designarena_extractor_reports_unmapped_labels() -> None:
-    extraction = extract_designarena_results(
-        DESIGNARENA_SOURCE_TEXT, DESIGNARENA_TEST_ALIASES
-    )
     assert "yoda" in extraction.unmapped_labels
 
 

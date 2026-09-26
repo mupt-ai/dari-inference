@@ -224,17 +224,6 @@ function anthropicUserGroups(
   return groups;
 }
 
-export function conversationTitleContext(
-  interaction: InteractionRequest,
-  userTurnGrouping: UserTurnGrouping = "messages",
-  currentUserTurnId?: string,
-): ConversationTitleContext | null {
-  return conversationTitleContextFromTurns(
-    interaction,
-    analyzeUserTurns(interaction, userTurnGrouping, currentUserTurnId).turns,
-  );
-}
-
 function conversationTitleContextFromTurns(
   interaction: InteractionRequest,
   userTurns: UserTurn[],

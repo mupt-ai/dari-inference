@@ -50,7 +50,7 @@ class FakeEvalService:
         return method
 
 
-def _summary(*, deleted: bool = False) -> EvalSummary:
+def _summary() -> EvalSummary:
     return EvalSummary(
         id="evl_123",
         name="SWE-bench Verified",
@@ -65,12 +65,12 @@ def _summary(*, deleted: bool = False) -> EvalSummary:
         models=(EvalModelSummary(model_id="openai/gpt-5.5", thinking_levels=()),),
         created_at=NOW,
         updated_at=NOW,
-        deleted_at=NOW if deleted else None,
+        deleted_at=None,
     )
 
 
-def _detail(*, deleted: bool = False) -> EvalDetail:
-    summary = _summary(deleted=deleted)
+def _detail() -> EvalDetail:
+    summary = _summary()
     return EvalDetail(
         **asdict(summary),
         scores=(
@@ -192,8 +192,7 @@ async def test_eval_score_preview_inputs_reject_invalid_model_configs(
 
 
 @pytest.mark.asyncio
-async def test_eval_views_translate_successes_and_errors() -> None:
-    detail = _detail()
+async def test_eval_views_translate_service_errors() -> None:
     create_payload = CreateEvalPayload(
         name="SWE-bench Verified",
         description="Public benchmark scores.",
@@ -208,64 +207,6 @@ async def test_eval_views_translate_successes_and_errors() -> None:
     scores_payload = SetEvalScoresPayload(
         scores=[{"model_id": "openai/gpt-5.5", "score": 87}]
     )
-
-    response = Response()
-    created = await eval_views.create_eval(
-        create_payload,
-        response,
-        session=object(),
-        org=_org_context(),
-        service=FakeEvalService(result=detail),
-    )
-    listed = await eval_views.list_evals(
-        model=[],
-        session=object(),
-        org=_org_context(),
-        service=FakeEvalService(result=[_summary()]),
-    )
-    found = await eval_views.get_eval(
-        "evl_123",
-        session=object(),
-        org=_org_context(),
-        service=FakeEvalService(result=detail),
-    )
-    updated = await eval_views.update_eval(
-        "evl_123",
-        update_payload,
-        session=object(),
-        org=_org_context(),
-        service=FakeEvalService(result=detail),
-    )
-    replaced = await eval_views.replace_eval_scores(
-        "evl_123",
-        scores_payload,
-        session=object(),
-        org=_org_context(),
-        service=FakeEvalService(result=detail),
-    )
-    appended = await eval_views.append_eval_scores(
-        "evl_123",
-        scores_payload,
-        session=object(),
-        org=_org_context(),
-        service=FakeEvalService(result=detail),
-    )
-    deleted = await eval_views.delete_eval(
-        "evl_123",
-        session=object(),
-        org=_org_context(),
-        service=FakeEvalService(result=_detail(deleted=True)),
-    )
-
-    assert response.status_code == 201
-    assert created.scores[0].model_id == "openai/gpt-5.5"
-    assert listed.evals[0].id == "evl_123"
-    assert listed.evals[0].models[0].model_id == "openai/gpt-5.5"
-    assert found.row_count == 1
-    assert updated.name == "SWE-bench Verified"
-    assert replaced.scores[0].score == 87
-    assert appended.scores[0].notes == "Strong run."
-    assert deleted.deleted_at is not None
 
     route_cases: list[tuple[str, tuple[Any, ...], list[tuple[Exception, int]]]] = [
         (

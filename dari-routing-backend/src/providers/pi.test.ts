@@ -1,15 +1,9 @@
-import type { ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
 import { expect, test } from "bun:test";
 import {
   clampThinkingLevel,
   getSupportedThinkingLevels as getPiSupportedThinkingLevels,
 } from "@mupt-ai/pi-ai";
-import {
-  completeSimple as completePiSimple,
-  getModel,
-  getSupportedThinkingLevels as getCompatSupportedThinkingLevels,
-  streamSimple as streamPiSimple,
-} from "@mupt-ai/pi-ai/compat";
+import { getModel } from "@mupt-ai/pi-ai/compat";
 
 import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
@@ -19,23 +13,13 @@ import type { ResolvedRouterModelConfig } from "../types";
 import {
   buildModel,
   buildModelOptions,
-  buildReasoningOptions,
   buildTestContext,
   completeProviderEventStream,
-  modelContextWindow,
   modelFixtures,
-  modelMetadataLookup,
   piFixture,
   providerEvents,
   requestWithReasoning,
 } from "./pi.fixtures";
-
-test("Pi compatibility entrypoint exposes the runtime adapter surface", () => {
-  expect(typeof completePiSimple).toBe("function");
-  expect(typeof streamPiSimple).toBe("function");
-  expect(typeof getModel).toBe("function");
-  expect(typeof getCompatSupportedThinkingLevels).toBe("function");
-});
 
 test("builds request-scoped AWS environment values for Bedrock SigV4", () => {
   const options = buildOptions(
@@ -374,19 +358,19 @@ test("preserves empty Chat user and assistant messages at the Pi boundary", () =
 });
 
 test("maps reasoning_effort to Pi reasoning", async () => {
-  const highOptions = buildReasoningOptions(
+  const highOptions = buildModelOptions(
     "deepseek-ai/DeepSeek-V4-Pro-0813",
     requestWithReasoning({ reasoning_effort: "high" })
   );
   expect(highOptions.reasoning).toBe("high");
 
-  const maxOptions = buildReasoningOptions(
+  const maxOptions = buildModelOptions(
     "deepseek-ai/DeepSeek-V4-Pro-0813",
     requestWithReasoning({ reasoning_effort: "max" })
   );
   expect(maxOptions.reasoning).toBe("max");
 
-  const openAIMaxOptions = buildReasoningOptions(
+  const openAIMaxOptions = buildModelOptions(
     "openai/gpt-5.6-terra",
     requestWithReasoning({ reasoning_effort: "max" })
   );
@@ -394,13 +378,13 @@ test("maps reasoning_effort to Pi reasoning", async () => {
 });
 
 test("uses the cataloged provider default when reasoning is omitted", async () => {
-  const options = buildReasoningOptions(
+  const options = buildModelOptions(
     "deepseek-ai/DeepSeek-V4-Pro-0813",
     requestWithReasoning({})
   );
   expect(options.reasoning).toBe("high");
 
-  expect(buildReasoningOptions(
+  expect(buildModelOptions(
     "zai-org/GLM-5.2",
     requestWithReasoning({})
   ).reasoning).toBe("max");
@@ -420,14 +404,14 @@ test("uses the cataloged provider default when reasoning is omitted", async () =
   expect(defaultOff.reasoning).toBeUndefined();
 
   // Non-reasoning models (only "off" supported) keep omitting the field.
-  expect(buildReasoningOptions(
+  expect(buildModelOptions(
     "openai/gpt-4.1-mini",
     requestWithReasoning({})
   ).reasoning).toBeUndefined();
 });
 
 test("effective off injects wire none for models that keep thinking when the field is omitted", async () => {
-  const options = buildReasoningOptions(
+  const options = buildModelOptions(
     "deepseek-ai/DeepSeek-V4-Pro-0813",
     requestWithReasoning({ reasoning_effort: "off" })
   );
@@ -457,7 +441,7 @@ test("effective off injects wire none for models that keep thinking when the fie
   });
 
   // GLM's Pi registry maps off to wire "none", so no app-level patch is needed.
-  const glm = buildReasoningOptions(
+  const glm = buildModelOptions(
     "zai-org/GLM-5.2",
     requestWithReasoning({ reasoning_effort: "off" })
   );
@@ -466,7 +450,7 @@ test("effective off injects wire none for models that keep thinking when the fie
 
   // DeepSeek V4 Flash 0731 is not in the Pi registry, so its off must be
   // injected as provider reasoning_effort "none" just like Flash/Pro.
-  const flash0731 = buildReasoningOptions(
+  const flash0731 = buildModelOptions(
     "deepseek-ai/DeepSeek-V4-Flash-0731",
     requestWithReasoning({ reasoning_effort: "off" })
   );
@@ -480,7 +464,7 @@ test("effective off injects wire none for models that keep thinking when the fie
 });
 
 test("defaults Claude Fable 5 to reasoning because direct Anthropic requires it", async () => {
-  expect(buildReasoningOptions(
+  expect(buildModelOptions(
     "anthropic/claude-fable-5",
     requestWithReasoning({})
   ).reasoning).toBe("high");
@@ -513,27 +497,27 @@ test("preserves disabled Anthropic thinking alongside output effort", () => {
 });
 
 test("defaults OpenAI Responses models without an off mapping to medium", async () => {
-  expect(buildReasoningOptions(
+  expect(buildModelOptions(
     "openai/gpt-5.5-pro",
     requestWithReasoning({})
   ).reasoning).toBe("medium");
 });
 
 test("rejects unsupported reasoning before provider execution", async () => {
-  expect(buildReasoningOptions(
+  expect(buildModelOptions(
     "deepseek-ai/DeepSeek-V4-Pro-0813",
     requestWithReasoning({ reasoning_effort: "off" })
   ).reasoning).toBeUndefined();
 
   expect(() =>
-    buildReasoningOptions(
+    buildModelOptions(
       "fireworks/moonshotai/Kimi-K2.6",
       requestWithReasoning({ reasoning_effort: "xhigh" })
     )
   ).toThrow("Supported values: off");
 
   expect(() =>
-    buildReasoningOptions(
+    buildModelOptions(
       "openai/gpt-4.1-mini",
       requestWithReasoning({ reasoning_effort: "low" })
     )
@@ -541,7 +525,7 @@ test("rejects unsupported reasoning before provider execution", async () => {
 });
 
 test("explicit off is rejected when model metadata does not support off", async () => {
-  expect(() => buildReasoningOptions(
+  expect(() => buildModelOptions(
     "openai/gpt-5.5-pro",
     requestWithReasoning({ reasoning_effort: "off" })
   )).toThrow("Supported values: medium, high, xhigh");
@@ -817,7 +801,7 @@ test("Bedrock tool choice rides options.toolChoice instead of a payload patch", 
 
 test("passes Fireworks reasoning without provider-specific token budget guards", () => {
   expect(
-    buildReasoningOptions("zai-org/GLM-5.2", {
+    buildModelOptions("zai-org/GLM-5.2", {
       ...requestWithReasoning({ reasoning_effort: "high" }),
       max_completion_tokens: 128,
     }).reasoning

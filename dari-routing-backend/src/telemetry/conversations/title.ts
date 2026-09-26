@@ -5,7 +5,6 @@ import { internalBackendFetch } from "../../platform/internal_backend";
 import { completeInteractionModel } from "../../providers/pi";
 import type { HarnessConversationIdentity } from "../../runtime/harness_identity";
 import {
-  conversationTitleContext,
   conversationTitleEvidence,
   sanitizeConversationTitle,
   TITLE_MAX_GRAPHEMES,
@@ -48,16 +47,6 @@ const TITLE_SCHEMA = {
   required: ["title"],
   additionalProperties: false,
 } as const;
-
-export async function generateConversationTitle(
-  interaction: InteractionRequest,
-  completeModel = completeInteractionModel,
-): Promise<string | null> {
-  const context = conversationTitleContext(interaction);
-  return context === null
-    ? null
-    : generateConversationTitleFromContext(context, completeModel);
-}
 
 async function generateConversationTitleFromContext(
   context: ConversationTitleContext,

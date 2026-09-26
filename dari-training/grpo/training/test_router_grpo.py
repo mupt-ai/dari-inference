@@ -39,8 +39,11 @@ class RouterGrpoTest(unittest.TestCase):
     def test_action_completion_is_minimal_json(self) -> None:
         self.assertEqual(action_completion("A"), '{"action":"A"}')
         self.assertEqual(action_completion("AA"), '{"action":"AA"}')
+        self.assertEqual(action_completion("A", 10), '{"action":"A","turns":10}')
         with self.assertRaises(ValueError):
             action_completion("model-a")
+        with self.assertRaises(ValueError):
+            action_completion("A", 0)
 
     def test_constraint_advances_only_along_known_sequences(self) -> None:
         choices = ConstrainedChoices(
@@ -441,14 +444,6 @@ class LeaseChoicesTest(unittest.TestCase):
             max_prompt_tokens=64,
         )
         self.assertEqual(samples[0].completion, '{"action":"A"}')
-
-    def test_empty_menu_keeps_bare_actions(self) -> None:
-        from router_grpo import action_completion
-
-        self.assertEqual(action_completion("A"), '{"action":"A"}')
-        self.assertEqual(action_completion("A", 10), '{"action":"A","turns":10}')
-        with self.assertRaises(ValueError):
-            action_completion("A", 0)
 
 
 class SampleBatchedConstrainedActionTest(unittest.TestCase):

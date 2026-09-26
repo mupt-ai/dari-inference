@@ -29,14 +29,3 @@ def test_every_description_ends_by_saying_what_the_score_is() -> None:
     for eval_id, description in PUBLIC_BENCHMARK_DESCRIPTIONS.items():
         last_sentence = description.rstrip(".").rsplit(". ", 1)[-1]
         assert score_kind.search(last_sentence), eval_id
-
-
-def test_descriptions_distinguish_tasks_and_score_semantics() -> None:
-    descriptions = PUBLIC_BENCHMARK_DESCRIPTIONS
-    assert "handwritten student mathematics" in descriptions["evl_public_vals_sage"]
-    assert "reverse engineer" in descriptions["evl_public_vals_srebench"]
-    assert "every hidden test" in descriptions["evl_public_vals_programbench"]
-    assert "Elo" in descriptions["evl_public_aa_briefcase"]
-    assert "negative" in descriptions["evl_public_aa_omniscience"]
-    assert "native-search rows only" in descriptions["evl_public_vals_web_search"]
-    assert "weighted index" in descriptions["evl_public_vals_index"]

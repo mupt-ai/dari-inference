@@ -148,13 +148,6 @@ export const piFixture = {
 
 const OPENAI_TARGET = { provider: "openai", api: "openai-responses", model: "gpt-4.1-mini" };
 
-export function buildReasoningOptions(
-  selectedModel: string,
-  request: ChatCompletionRequest
-): Record<string, unknown> {
-  return buildModelOptions(selectedModel, request);
-}
-
 export function buildModelOptions(
   selectedModel: string,
   request: ChatCompletionRequest

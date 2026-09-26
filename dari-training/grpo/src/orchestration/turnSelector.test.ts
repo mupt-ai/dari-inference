@@ -281,7 +281,7 @@ describe("GRPO trajectory turn selector", () => {
       instructions: "You are a coding agent.",
     });
 
-    await expect(routedModelForTurn(selector, 0, state)).rejects.toThrow();
+    await expect(routedModelForTurn(selector, 0, state)).rejects.toThrow("unavailable action Z");
     expect(selector.decisions).toHaveLength(0);
     expect(() => selector.expectedPolicyVersion()).toThrow("has no policy decisions");
   });

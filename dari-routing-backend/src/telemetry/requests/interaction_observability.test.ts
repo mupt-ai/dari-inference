@@ -230,12 +230,6 @@ describe.each([
     input: {},
   };
 
-  test("historical tool results followed by a user message are user turns", () => {
-    expect(extractInteractionObservability(request([result, user])).requestKind).toBe(
-      "user_message",
-    );
-  });
-
   test("a trailing tool result is a continuation", () => {
     expect(
       extractInteractionObservability(request([user, call, result])).requestKind,

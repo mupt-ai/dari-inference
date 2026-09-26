@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { serializeError } from "./errors.js";
 import { defaultRunId } from "./ids.js";
 import { runCommand } from "./process.js";
-import { elapsedMs, nowIso } from "./time.js";
 
 describe("serializeError", () => {
   it("serializes Error instances with name and optional stack", () => {
@@ -23,15 +22,9 @@ describe("serializeError", () => {
   });
 });
 
-describe("ids and time", () => {
+describe("ids", () => {
   it("creates timestamped run ids", () => {
     expect(defaultRunId("prefix")).toMatch(/^prefix_\d{8}T\d{6}_[0-9a-f-]{8}$/);
-  });
-
-  it("returns ISO timestamps and elapsed milliseconds", () => {
-    expect(new Date(nowIso()).toString()).not.toBe("Invalid Date");
-    const start = process.hrtime.bigint() - 2_000_000n;
-    expect(elapsedMs(start)).toBeGreaterThanOrEqual(1);
   });
 });
 

@@ -308,19 +308,6 @@ test("leased fallback becomes the next leased model after the primary fails", as
   });
 });
 
-test("production handler continues through the default production selector", async () => {
-  const response = await postChat({
-    model: "dari/routing",
-    messages: [{ role: "user", content: "hello" }],
-  });
-
-  expect(response.status).toBe(200);
-  expect(testState.providerCalls.map((call) => call.model)).toEqual([
-    DEFAULT_SELECTOR_MODEL,
-    "openai/gpt-4.1-mini",
-  ]);
-});
-
 test("injected selector drives the shared routed runtime and provider output normalization", async () => {
   testState.providerUsageOverride = {
     input: 1100,

@@ -709,28 +709,6 @@ export function sseEvents(text: string): Array<{ event: string; data: Record<str
     });
 }
 
-export async function waitForProviderCall(apiKey: string) {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    const call = testState.providerCalls.find((candidate) =>
-      candidate.apiKey === apiKey
-    );
-    if (call) return call;
-    await Bun.sleep(0);
-  }
-  throw new Error(`Timed out waiting for provider call with key ${apiKey}.`);
-}
-
-export async function waitFor(
-  predicate: () => boolean,
-  description: string,
-): Promise<void> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (predicate()) return;
-    await Bun.sleep(0);
-  }
-  throw new Error(`Timed out waiting for ${description}.`);
-}
-
 beforeEach(() => {
   testState.providerCalls = [];
   testState.selectorRequests = [];
