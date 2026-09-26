@@ -9,7 +9,7 @@ import {
 import { rethrowFrameworkErrorAsHttp } from "../http/errors";
 
 export type { ProviderContinuationState, ProviderIdentity } from "@mupt-ai/dari-router/protocols";
-export { compatibleProviderContinuation, sameProviderIdentity } from "@mupt-ai/dari-router/protocols";
+export { compatibleProviderContinuation, isAnthropicEffort, sameProviderIdentity } from "@mupt-ai/dari-router/protocols";
 
 export function encodeProviderContinuationState(value: ProviderContinuationState): string {
   try {

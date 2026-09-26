@@ -30,6 +30,7 @@ type PiAssistant = {
   api: string;
   provider: string;
   model: string;
+  providerThinkingLevel?: string;
   usage: Record<string, unknown>;
   stopReason: "stop" | "toolUse";
   timestamp: number;
@@ -151,6 +152,13 @@ export function buildContext(
           0,
           thinkingContent(item, continuation)
         );
+        // Managed-effort Claude models bind each thinking block to the prefix
+        // it was generated under, which ended in an effort marker. Pi only
+        // re-inserts that marker before turns that carry their level; without
+        // it the API silently drops the replayed block.
+        if (continuation.kind !== "openai_reasoning" && continuation.effort !== undefined) {
+          assistant.providerThinkingLevel = continuation.effort;
+        }
       } else {
         const readable = [...item.summary, ...item.content].join("\n");
         if (readable) {

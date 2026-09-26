@@ -13,8 +13,10 @@ import { openAIResponsesToInteraction } from "../protocol/input/openai_responses
 import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
 import type { InteractionRequest } from "../interaction/types";
 import type { ResolvedRouterModelConfig } from "../types";
+import { anthropicContent } from "../protocol/output/anthropic_messages_output";
 import { buildContext } from "./pi_context";
 import { buildOptions } from "./pi_options";
+import { piMessageToInteractionOutput } from "./pi_output";
 
 const piModulePath = "./pi.ts?payload-contract";
 const { buildModel } = (await import(piModulePath)) as typeof import("./pi");
@@ -439,6 +441,59 @@ test("mid-conversation-effort Anthropic models do not opt into thinking block bi
   expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
   expect(payload.betas).not.toContain("thinking-binding-controls-2026-08-01");
   expect(payload.betas).toContain("mid-conversation-output-config-2026-07-01");
+});
+
+test("replayed managed-effort thinking keeps the prefix it was generated under", async () => {
+  const config = modelConfig(
+    "anthropic",
+    "claude-opus-5-5",
+    "anthropic-messages",
+    1_000_000,
+    ["low", "medium", "high", "xhigh", "max"],
+    "high",
+  );
+  const turn = (messages: unknown[]) => anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    output_config: { effort: "medium" },
+    tools: [{ name: "Read", input_schema: { type: "object", properties: {} } }],
+    messages,
+  });
+  const user = { role: "user", content: [{ type: "text", text: "Read the file." }] };
+  const first = turn([user]);
+  const generated = await captureInteractionPayload(first, "anthropic/claude-opus-5-5", config);
+
+  // Pi stamps the effort marker it sent on the assistant message it streams.
+  const response = piMessageToInteractionOutput({
+    role: "assistant",
+    api: "anthropic-messages",
+    provider: "anthropic",
+    model: "claude-opus-5-5",
+    providerThinkingLevel: "medium",
+    content: [
+      { type: "thinking", thinking: "Plan the read.", thinkingSignature: "sig-1" },
+      { type: "toolCall", id: "toolu_1", name: "Read", arguments: {} },
+    ],
+    stopReason: "toolUse",
+  }, { provider: "anthropic", api: "anthropic-messages", model: "claude-opus-5-5" }, first);
+  const replayed = await captureInteractionPayload(turn([
+    user,
+    { role: "assistant", content: anthropicContent(response) },
+    { role: "user", content: [{ type: "tool_result", tool_use_id: "toolu_1", content: "contents" }] },
+  ]), "anthropic/claude-opus-5-5", config);
+
+  // The API drops a replayed thinking block whose prefix changed, so every
+  // message the block was generated after, including the trailing effort
+  // marker, must reappear unchanged ahead of it (cache breakpoints move).
+  const messages = (payload: Record<string, unknown>) =>
+    JSON.parse(JSON.stringify(payload.messages, (key, value) => key === "cache_control" ? undefined : value)) as Array<Record<string, unknown>>;
+  const prefix = messages(generated);
+  expect(prefix.at(-1)).toEqual({ role: "system", content: [], output_config: { effort: "medium" } });
+  expect(messages(replayed).slice(0, prefix.length)).toEqual(prefix);
+  expect(messages(replayed)[prefix.length]).toMatchObject({
+    role: "assistant",
+    content: [{ type: "thinking", thinking: "Plan the read.", signature: "sig-1" }, { type: "tool_use" }],
+  });
 });
 
 test("published Pi payload preserves hosted search replay, annotations, and mixed tools", async () => {

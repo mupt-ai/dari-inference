@@ -2,6 +2,7 @@ import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 
 import { HttpError } from "../http/errors";
 import { providerToolCallIdentity, toolsByWireName } from "../interaction/tool_identity";
+import { isAnthropicEffort } from "../interaction/provider_continuation_state";
 import { isBedrockApi, isOpenAIResponsesApi } from "./model_capabilities";
 import type {
   InteractionItem,
@@ -45,7 +46,7 @@ export function piMessageToInteractionOutput(
       continue;
     }
     if (block.type === "thinking") {
-      items.push(reasoningItem(block, source));
+      items.push(reasoningItem(block, source, message.providerThinkingLevel));
       continue;
     }
     if (block.type === "toolCall") {
@@ -306,7 +307,8 @@ function openAIHostedStatus(
 
 function reasoningItem(
   block: Record<string, unknown>,
-  source: ProviderIdentity
+  source: ProviderIdentity,
+  providerThinkingLevel: unknown,
 ): Extract<InteractionItem, { type: "reasoning" }> {
   const thinking = typeof block.thinking === "string" ? block.thinking : "";
   const signature = optionalString(block.thinkingSignature);
@@ -331,9 +333,12 @@ function reasoningItem(
     };
   }
   if ((source.api === "anthropic-messages" || isBedrockApi(source.api)) && signature) {
+    // Pi stamps the effort marker it sent on managed-effort Claude turns; the
+    // envelope carries it so replay can put the marker back (see pi_context).
+    const effort = isAnthropicEffort(providerThinkingLevel) ? { effort: providerThinkingLevel } : {};
     const continuation: ProviderContinuationState = block.redacted === true
-      ? { kind: "anthropic_redacted_thinking", source, data: signature }
-      : { kind: "anthropic_thinking", source, thinking, signature };
+      ? { kind: "anthropic_redacted_thinking", source, data: signature, ...effort }
+      : { kind: "anthropic_thinking", source, thinking, signature, ...effort };
     return {
       type: "reasoning",
       summary: block.redacted === true || !thinking ? [] : [thinking],
