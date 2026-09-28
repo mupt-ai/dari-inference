@@ -4,13 +4,12 @@
 
 Added AA-AnalystAgent, AA-Briefcase, AutomationBench-AA, EnterpriseOps-Gym-AA,
 GDP.pdf, GPQA Diamond, Harvey LAB-AA, MLCR-AA, MMMU-Pro, tau3-Banking,
-Terminal-Bench v2.1, and Terminal-Bench v4.0 after inspecting live JSON-LD
-leaderboard rows. These boards use their exact JSON-LD metric keys, not token
-counts in adjacent datasets. Scores are fractions converted to percentages,
-except AA-Briefcase, which preserves its Elo midpoint. Higher is better.
-The registry records each metric key and multiplier explicitly. New boards
-currently use published JSON-LD rows only; globally present metadata without
-a published board score does not establish coverage.
+Terminal-Bench v2.1, and Terminal-Bench v4.0 after inspecting live leaderboard
+rows. These boards use their exact model-record score fields (listed under
+Extraction), not token counts or breakdowns. Scores are fractions converted to
+percentages, except AA-Briefcase, which preserves its overall Elo. Higher is
+better.
+The registry records each metric key and multiplier explicitly.
 
 Fable 5.1 now maps the five explicitly labeled low/medium/high/xhigh/max rows.
 The source labels these runs "with fallback"; preserve that harness qualifier
@@ -53,15 +52,27 @@ Sources:
 
 Extraction:
 
-1. Fetch the Artificial Analysis evaluation HTML.
-2. Isolate embedded model metadata objects by `model_url`.
+1. Fetch one Artificial Analysis model page,
+   `https://artificialanalysis.ai/models/gpt-4o`, for every eval. Since
+   September 28, 2026, leaderboard pages embed only their chart-default models
+   and move the full dataset into an encrypted manifest; model pages still
+   embed every model's scorecard in plaintext. A model page lists its own
+   model only as a reference, so gpt-4o must stay unmapped.
+2. Decode the Next.js flight chunks and read the embedded `"models"` array.
 3. Match Dari model slugs through the source-wide mappings in
    `model-mappings.json`.
-4. Read the benchmark-specific model-level scalar field.
-5. Fall back to the page's JSON-LD dataset rows when the metadata field is not
-   present for that benchmark.
-6. Skip models with no explicit alias, no matching upstream row, or no numeric
-   score field.
+4. Read each eval's reviewed score field. Every field was checked against the
+   leaderboard's own headline score on September 28, 2026:
+   `apexAgents`, `critpt`, `gdpval`, `hle`, `ifbench`, `intelligenceIndex`,
+   `itBenchSre`, `lcr`, `omniscience`, `scicode`, `tau2`, `terminalbenchHard`,
+   `analystAgent` (pass^5), `briefcaseBreakdown.overall.elo`,
+   `automationBenchPartialScore`, `enterpriseOpsGym`, `gdpPdfAllPass`, `gpqa`,
+   `harveyLab`, `mlcrOverall`, `mmmuPro`, `tauBanking`, `terminalBench21`, and
+   `terminalBench40`.
+5. Skip models with no explicit alias or no numeric score field, and skip
+   Intelligence Index values Artificial Analysis marks
+   `intelligenceIndexIsEstimated`: those are imputed, not measured.
+6. Report unclaimed scored slugs as unmapped only for non-deprecated models.
 
 Score semantics:
 
@@ -106,14 +117,12 @@ Caveats:
   labels `Grok 4.6 (high)` (xAI's documented default), plus the explicitly
   labeled `grok-4-6-medium` and `grok-4-6-xhigh` rows. `grok-4-6-low` exists as
   a model page but publishes no board score, so it is not mapped.
-- Grok 4.7 follows the same reviewed layout: the exact `grok-4-7` row (labeled
-  `Grok 4.7 (high)`, xAI's documented default), plus the explicitly labeled
-  `grok-4-7-medium` and `grok-4-7-xhigh` rows.
+- Grok 4.7 maps the explicitly labeled `grok-4-7-high` row to `high` and the
+  dateless `grok-4-7` row, which Artificial Analysis relabeled
+  `Grok 4.7 (xhigh)` on September 28, 2026, to `xhigh`. No medium row is
+  published.
 - `Claude 4.5 Haiku (Reasoning)` is intentionally unmapped because Artificial
   Analysis does not disclose an exact effort or manual thinking budget for it.
-- Artificial Analysis pages include both top-row JSON-LD and a larger embedded
-  model metadata payload. The JSON-LD block alone is not enough for the router
-  catalog coverage because it only lists the current leaderboard rows.
 - Some router models are present globally on Artificial Analysis but have a
   missing/null benchmark-specific field on a given eval page. Those are skipped
   rather than mapped to adjacent model variants.

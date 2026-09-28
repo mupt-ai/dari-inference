@@ -61,22 +61,11 @@ from agent_host.application.public_benchmark_evals import (
     VALS_VIBE_CODE_BENCH_EVAL_ID,
 )
 from agent_host.application.public_benchmark_evals.benchmarks.registry import (
+    AA_MODEL_DATA_URL,
     PUBLIC_BENCHMARK_EVALS,
 )
 from agent_host.application.public_benchmark_evals.benchmarks.artificial_analysis.extractor import (
-    APEX_AGENTS_SPEC,
     CRITPT_SPEC,
-    GDPVAL_SPEC,
-    HLE_SPEC,
-    IFBENCH_SPEC,
-    INTELLIGENCE_INDEX_SPEC,
-    LONG_CONTEXT_REASONING_SPEC,
-    OMNISCIENCE_SPEC,
-    SCICODE_SPEC,
-    TAU2_TELECOM_SPEC,
-    TERMINALBENCH_HARD_SPEC,
-    ArtificialAnalysisBenchmarkSpec,
-    extract_apex_agents_results,
     extract_critpt_results,
     extract_artificial_analysis_results,
     extract_gdpval_results,
@@ -468,42 +457,32 @@ def _vals_source_text(rows: dict[str, object], updated: str = "2026-06-09") -> s
     )
 
 
-def _aa_model_segment(
+def _aa_model(
     *,
     alias: str,
     name: str,
-    fields: dict[str, float | None],
-) -> str:
-    field_text = "".join(
-        f',\\"{field}\\":{json.dumps(value)}' for field, value in fields.items()
-    )
-    return (
-        '{\\"additional_cost_data\\":null,'
-        f'\\"model_url\\":\\"/models/{alias}\\",'
-        f'\\"hosts_url\\":\\"/models/{alias}/providers\\",'
-        f'\\"name_and_creator_label\\":\\"{name}, Test\\"'
-        f"{field_text}"
-        "}"
-    )
+    fields: dict[str, object],
+) -> dict[str, object]:
+    return {"id": f"id-{alias}", "slug": alias, "shortName": name, **fields}
 
 
-def _aa_source_text(
-    segments: list[str],
-    *,
-    json_ld_field: str = "ITBench-AA",
-    json_ld_rows: list[dict[str, object]] | None = None,
-) -> str:
-    json_ld = {
-        "@context": "https://schema.org",
-        "@type": "Dataset",
-        "name": f"{json_ld_field}: Score",
-        "data": [] if json_ld_rows is None else json_ld_rows,
-    }
-    return (
-        '<script type="application/ld+json">'
-        + json.dumps(json_ld)
-        + "</script>"
-        + ",".join(segments)
+def _aa_source_text(models: list[dict[str, object]]) -> str:
+    # Model pages reference their own model instead of repeating the record,
+    # and also embed a leaderboard projection whose rows carry no id.
+    projection = [{"slug": model["slug"], "critpt": 0.5} for model in models]
+    rows = ["$e:props:children:0:props:currentModel", *models]
+    payload = (
+        '39:["$","$L3a",null,{"models":'
+        + json.dumps(projection, separators=(",", ":"))
+        + '}]\n3a:["$","$L3b",null,{"models":'
+        + json.dumps(rows, separators=(",", ":"))
+        + "}]\n"
+    )
+    # Next.js splits one record across flight chunks.
+    middle = len(payload) // 2
+    return "".join(
+        f"<script>self.__next_f.push([1,{json.dumps(chunk)}])</script>"
+        for chunk in (payload[:middle], payload[middle:])
     )
 
 
@@ -531,98 +510,83 @@ VALS_SOURCE_TEXT = _vals_source_text(
 )
 AA_SOURCE_TEXT = _aa_source_text(
     [
-        _aa_model_segment(
+        _aa_model(
             alias="gpt-5-5-pro",
             name="GPT-5.5 Pro (xhigh)",
             fields={
-                "apex_agents": 0.22,
+                "apexAgents": 0.22,
                 "critpt": 0.305714285714286,
                 "hle": 0.48,
                 "ifbench": 0.72,
-                "intelligence_index": None,
+                "intelligenceIndex": None,
                 "lcr": 0.66,
                 "gdpval": 1810.5,
                 "omniscience": 30.5,
                 "scicode": 0.5,
                 "tau2": 0.42,
-                "terminalbench_hard": 0.51,
+                "terminalbenchHard": 0.51,
             },
         ),
-        _aa_model_segment(
+        _aa_model(
             alias="gpt-5-6-sol",
             name="GPT-5.6 Sol (max)",
             fields={
-                "apex_agents": 0.21,
+                "apexAgents": 0.21,
                 "critpt": 0.271428571428571,
                 "hle": 0.45,
                 "ifbench": 0.7,
-                "intelligence_index": 61.25,
+                "intelligenceIndex": 61.25,
                 "lcr": 0.64,
                 "gdpval": 1769.29,
                 "omniscience": 20.0666666666667,
                 "scicode": 0.49,
                 "tau2": 0.41,
-                "terminalbench_hard": 0.5,
+                "terminalbenchHard": 0.5,
             },
         ),
-        _aa_model_segment(
+        _aa_model(
             alias="gpt-4-1-mini",
             name="GPT-4.1 mini",
             fields={
-                "apex_agents": 0.1,
+                "apexAgents": 0.1,
                 "critpt": 0,
                 "hle": 0.15,
                 "ifbench": 0.3,
-                "intelligence_index": 35.0,
+                "intelligenceIndex": 35.0,
                 "lcr": 0.25,
                 "gdpval": 618.922,
                 "omniscience": -50.1333333333333,
                 "scicode": 0.2,
                 "tau2": 0.3,
-                "terminalbench_hard": 0.18,
+                "terminalbenchHard": 0.18,
             },
         ),
-        _aa_model_segment(
+        _aa_model(
             alias="o4-mini-high",
             name="o4-mini (high)",
             fields={
-                "apex_agents": 0.11,
+                "apexAgents": 0.11,
                 "critpt": None,
                 "hle": 0.2,
                 "ifbench": 0.4,
                 "lcr": 0.33,
                 "scicode": 0.24,
                 "tau2": 0.31,
-                "terminalbench_hard": 0.22,
+                "terminalbenchHard": 0.22,
             },
         ),
-        _aa_model_segment(
-            alias="o4-mini",
-            name="o4-mini",
-            fields={"critpt": 0.01, "lcr": 0.2},
+        _aa_model(alias="o4-mini", name="o4-mini", fields={"critpt": 0.01, "lcr": 0.2}),
+        _aa_model(
+            alias="claude-sonnet-4-6-adaptive",
+            name="Claude Sonnet 4.6 (max)",
+            fields={"itBenchSre": 0.466572504708098},
         ),
-    ],
-    json_ld_rows=[
-        {
-            "label": "Claude Sonnet 4.6 (max)",
-            "ITBench-AA": 0.466572504708098,
-            "detailsUrl": "/models/claude-sonnet-4-6-adaptive",
-        },
-        {
-            "label": "Claude Fable 5",
-            "ITBench-AA": 0.466572504708098,
-            "gdpvalAaElo": [
-                {"@type": "PropertyValue", "name": "mid", "value": 1932.47},
-                {"@type": "PropertyValue", "name": "lower", "value": 1900.0},
-            ],
-            "detailsUrl": "/models/claude-fable-5",
-        },
-        {
-            "label": "GPT-5.5 Pro (xhigh)",
-            "Artificial Analysis Intelligence Index": 70.0,
-            "detailsUrl": "/models/gpt-5-5-pro",
-        },
-    ],
+        _aa_model(
+            alias="claude-fable-5",
+            name="Claude Fable 5",
+            fields={"itBenchSre": 0.466572504708098, "gdpval": 1932.47},
+        ),
+    ]
 )
 DESIGNARENA_ENTRIES = [
     {
@@ -758,10 +722,8 @@ AA_EVAL_IDS = (
 )
 PUBLIC_SOURCE_BY_URL = {
     **SCALE_SOURCE_BY_URL,
-    **{
-        PUBLIC_BENCHMARK_EVALS[eval_id].source_url: AA_SOURCE_TEXT
-        for eval_id in AA_EVAL_IDS
-    },
+    # All Artificial Analysis evals read the same model data page.
+    AA_MODEL_DATA_URL: AA_SOURCE_TEXT,
     **{
         PUBLIC_BENCHMARK_EVALS[eval_id].source_url: VALS_SOURCE_TEXT
         for eval_id in VALS_EVAL_IDS
@@ -1437,15 +1399,11 @@ def test_artificial_analysis_fraction_extractor_scales_reviewed_aliases() -> Non
     assert "openai/gpt-5.4-mini" not in by_model
 
 
-def test_artificial_analysis_metadata_segment_does_not_bleed_neighbors() -> None:
+def test_artificial_analysis_skips_models_without_score() -> None:
     source_text = _aa_source_text(
         [
-            _aa_model_segment(alias="missing-score", name="Missing", fields={})
-            + _aa_model_segment(
-                alias="neighbor-score",
-                name="Neighbor",
-                fields={"critpt": 0.99},
-            )
+            _aa_model(alias="missing-score", name="Missing", fields={}),
+            _aa_model(alias="neighbor-score", name="Neighbor", fields={"critpt": 0.99}),
         ]
     )
 
@@ -1461,12 +1419,12 @@ def test_artificial_analysis_metadata_segment_does_not_bleed_neighbors() -> None
 def test_artificial_analysis_emits_one_score_per_reasoning_level() -> None:
     source_text = _aa_source_text(
         [
-            _aa_model_segment(
+            _aa_model(
                 alias="deepseek-v4-pro-high",
                 name="DeepSeek V4 Pro High",
                 fields={"critpt": 0.8},
             ),
-            _aa_model_segment(
+            _aa_model(
                 alias="deepseek-v4-pro-medium",
                 name="DeepSeek V4 Pro Medium",
                 fields={"critpt": 0.6},
@@ -1490,63 +1448,31 @@ def test_artificial_analysis_emits_one_score_per_reasoning_level() -> None:
     assert by_level["medium"].score == 60.0
 
 
-@pytest.mark.parametrize(
-    ("eval_id", "spec", "raw_score", "expected_score"),
-    (
-        (
-            AA_INTELLIGENCE_INDEX_EVAL_ID,
-            INTELLIGENCE_INDEX_SPEC,
-            59.5134408119521,
-            59.5134408119521,
-        ),
-        (AA_CRITPT_EVAL_ID, CRITPT_SPEC, 0.191428571428571, 19.1428571428571),
-        (AA_GDPVAL_EVAL_ID, GDPVAL_SPEC, 1758.29, 1758.29),
-        (AA_HLE_EVAL_ID, HLE_SPEC, 0.422613531047266, 42.2613531047266),
-        (
-            AA_LONG_CONTEXT_REASONING_EVAL_ID,
-            LONG_CONTEXT_REASONING_SPEC,
-            0.763333333333333,
-            76.3333333333333,
-        ),
-        (AA_OMNISCIENCE_EVAL_ID, OMNISCIENCE_SPEC, 0.3385, 0.3385),
-        (AA_SCICODE_EVAL_ID, SCICODE_SPEC, 0.564814814814815, 56.4814814814815),
-    ),
-)
-def test_artificial_analysis_extracts_exact_glm_5_3_scores(
-    eval_id: str,
-    spec: ArtificialAnalysisBenchmarkSpec,
-    raw_score: float,
-    expected_score: float,
-) -> None:
+def test_artificial_analysis_maps_exact_glm_5_3_rows() -> None:
     aliases = resolve_model_mapping(
         load_model_mapping_index(),
         source_id="artificial_analysis",
-        eval_id=eval_id,
+        eval_id=AA_CRITPT_EVAL_ID,
     )
-    upstream_score: object = raw_score
-    if spec is GDPVAL_SPEC:
-        upstream_score = [{"@type": "PropertyValue", "name": "mid", "value": raw_score}]
     source_text = _aa_source_text(
-        [],
-        json_ld_field=spec.json_ld_field,
-        json_ld_rows=[
-            {
-                "label": "GLM-5.3 (max)",
-                spec.json_ld_field: upstream_score,
-                "detailsUrl": "/models/glm-5-3",
-            }
-        ],
+        [
+            _aa_model(alias="glm-5-3", name="GLM-5.3 (max)", fields={"critpt": 0.19}),
+            _aa_model(
+                alias="glm-5-3-flash", name="GLM-5.3-Flash", fields={"critpt": 0.15}
+            ),
+        ]
     )
 
-    extraction = extract_artificial_analysis_results(source_text, spec, aliases)
-    glm_results = [
-        result for result in extraction.results if result.model_id == "zai-org/GLM-5.3"
-    ]
+    extraction = extract_artificial_analysis_results(source_text, CRITPT_SPEC, aliases)
 
-    assert len(glm_results) == 1
-    assert glm_results[0].score == pytest.approx(expected_score)
-    assert glm_results[0].thinking_level == "max"
-    assert glm_results[0].row_name == "GLM-5.3 (max)"
+    glm_results = {
+        result.model_id: (result.score, result.thinking_level, result.row_name)
+        for result in extraction.results
+    }
+    assert glm_results == {
+        "zai-org/GLM-5.3": (pytest.approx(19.0), "max", "GLM-5.3 (max)"),
+        "zai-org/GLM-5.3-Flash": (pytest.approx(15.0), "max", "GLM-5.3-Flash"),
+    }
 
 
 @pytest.mark.parametrize(
@@ -1641,164 +1567,61 @@ def test_vals_ai_extracts_exact_glm_5_3_scores(
 
 
 @pytest.mark.parametrize(
-    ("eval_id", "spec", "raw_score", "expected_score"),
+    ("eval_id", "fields", "expected_score"),
     (
+        (AA_APEX_AGENTS_EVAL_ID, {"apexAgents": 0.25}, 25.0),
+        (AA_CRITPT_EVAL_ID, {"critpt": 0.25}, 25.0),
+        (AA_GDPVAL_EVAL_ID, {"gdpval": 1758.29}, 1758.29),
+        (AA_HLE_EVAL_ID, {"hle": 0.25}, 25.0),
+        (AA_IFBENCH_EVAL_ID, {"ifbench": 0.25}, 25.0),
+        (AA_INTELLIGENCE_INDEX_EVAL_ID, {"intelligenceIndex": 57.5}, 57.5),
+        (AA_ITBENCH_EVAL_ID, {"itBenchSre": 0.25}, 25.0),
+        (AA_LONG_CONTEXT_REASONING_EVAL_ID, {"lcr": 0.25}, 25.0),
+        (AA_OMNISCIENCE_EVAL_ID, {"omniscience": -12.5}, -12.5),
+        (AA_SCICODE_EVAL_ID, {"scicode": 0.25}, 25.0),
+        (AA_TAU2_TELECOM_EVAL_ID, {"tau2": 0.25}, 25.0),
+        (AA_TERMINALBENCH_HARD_EVAL_ID, {"terminalbenchHard": 0.25}, 25.0),
+        ("evl_public_aa_analyst_agent", {"analystAgent": 0.25}, 25.0),
         (
-            AA_INTELLIGENCE_INDEX_EVAL_ID,
-            INTELLIGENCE_INDEX_SPEC,
-            57.4592004791323,
-            57.4592004791323,
+            "evl_public_aa_briefcase",
+            {"briefcaseBreakdown": {"overall": {"elo": 1821.85}}},
+            1821.85,
         ),
-        (AA_CRITPT_EVAL_ID, CRITPT_SPEC, 0.154285714285714, 15.4285714285714),
-        (AA_GDPVAL_EVAL_ID, GDPVAL_SPEC, 1763.83, 1763.83),
-        (AA_HLE_EVAL_ID, HLE_SPEC, 0.398517145505097, 39.8517145505097),
         (
-            AA_LONG_CONTEXT_REASONING_EVAL_ID,
-            LONG_CONTEXT_REASONING_SPEC,
-            0.78,
-            78.0,
+            "evl_public_aa_automationbench",
+            {"automationBenchPartialScore": 0.25},
+            25.0,
         ),
-        (AA_OMNISCIENCE_EVAL_ID, OMNISCIENCE_SPEC, 0.275, 0.275),
-        (AA_SCICODE_EVAL_ID, SCICODE_SPEC, 0.460648148148148, 46.0648148148148),
+        ("evl_public_aa_enterprise_ops_gym", {"enterpriseOpsGym": 0.25}, 25.0),
+        ("evl_public_aa_gdp_pdf", {"gdpPdfAllPass": 0.25}, 25.0),
+        ("evl_public_aa_gpqa_diamond", {"gpqa": 0.25}, 25.0),
+        ("evl_public_aa_harvey_lab", {"harveyLab": 0.25}, 25.0),
+        ("evl_public_aa_mlcr", {"mlcrOverall": 0.25}, 25.0),
+        ("evl_public_aa_mmmu_pro", {"mmmuPro": 0.25}, 25.0),
+        ("evl_public_aa_tau3_banking", {"tauBanking": 0.25}, 25.0),
+        ("evl_public_aa_terminalbench_2_1", {"terminalBench21": 0.25}, 25.0),
+        ("evl_public_aa_terminalbench_4_0", {"terminalBench40": 0.25}, 25.0),
     ),
 )
-def test_artificial_analysis_extracts_exact_glm_5_3_flash_scores(
-    eval_id: str,
-    spec: ArtificialAnalysisBenchmarkSpec,
-    raw_score: float,
-    expected_score: float,
+def test_artificial_analysis_evals_read_reviewed_score_fields(
+    eval_id: str, fields: dict[str, object], expected_score: float
 ) -> None:
-    aliases = resolve_model_mapping(
-        load_model_mapping_index(),
-        source_id="artificial_analysis",
-        eval_id=eval_id,
-    )
-    upstream_score: object = raw_score
-    if spec is GDPVAL_SPEC:
-        upstream_score = [{"@type": "PropertyValue", "name": "mid", "value": raw_score}]
+    config = PUBLIC_BENCHMARK_EVALS[eval_id]
     source_text = _aa_source_text(
-        [],
-        json_ld_field=spec.json_ld_field,
-        json_ld_rows=[
-            {
-                "label": "GLM-5.3-Flash",
-                spec.json_ld_field: upstream_score,
-                "detailsUrl": "/models/glm-5-3-flash",
-            }
-        ],
+        [_aa_model(alias="test-model", name="Test model", fields=fields)]
     )
 
-    extraction = extract_artificial_analysis_results(source_text, spec, aliases)
-    flash_results = [
-        result
-        for result in extraction.results
-        if result.model_id == "zai-org/GLM-5.3-Flash"
+    extraction = config.extractor(
+        source_text, _alias_mapping({"test/model": ("test-model",)})
+    )
+
+    assert config.fetch_request is not None
+    assert config.fetch_request.url == AA_MODEL_DATA_URL
+    assert [result.score for result in extraction.results] == [
+        pytest.approx(expected_score)
     ]
-
-    assert len(flash_results) == 1
-    assert flash_results[0].score == pytest.approx(expected_score)
-    assert flash_results[0].thinking_level == "max"
-    assert flash_results[0].row_name == "GLM-5.3-Flash"
-
-
-@pytest.mark.parametrize(
-    ("spec", "json_ld_field"),
-    (
-        (APEX_AGENTS_SPEC, "APEX-Agents-AA"),
-        (CRITPT_SPEC, "CritPt"),
-        (HLE_SPEC, "Humanity's Last Exam"),
-        (IFBENCH_SPEC, "IFBench"),
-        (LONG_CONTEXT_REASONING_SPEC, "AA-LCR v1.1"),
-        (SCICODE_SPEC, "SciCode"),
-        (TAU2_TELECOM_SPEC, "𝜏²-Bench Telecom"),
-        (TERMINALBENCH_HARD_SPEC, "Terminal-Bench Hard"),
-    ),
-)
-def test_artificial_analysis_uses_current_json_ld_score_keys(
-    spec: ArtificialAnalysisBenchmarkSpec, json_ld_field: str
-) -> None:
-    source_text = _aa_source_text(
-        [],
-        json_ld_field=json_ld_field,
-        json_ld_rows=[
-            {
-                "label": "Test model",
-                json_ld_field: 0.25,
-                "detailsUrl": "/models/test-model",
-            }
-        ],
-    )
-
-    extraction = extract_artificial_analysis_results(
-        source_text,
-        spec,
-        _alias_mapping({"test/model": ("test-model",)}),
-    )
-
-    assert extraction.results[0].score == 25.0
     assert extraction.results[0].row_name == "Test model"
     assert extraction.unmapped_labels == ()
-
-
-def test_artificial_analysis_apex_agents_uses_current_json_ld_score_shape() -> None:
-    aliases = resolve_model_mapping(
-        load_model_mapping_index(),
-        source_id="artificial_analysis",
-        eval_id=AA_APEX_AGENTS_EVAL_ID,
-    )
-    source_text = _aa_source_text(
-        [],
-        json_ld_field=APEX_AGENTS_SPEC.json_ld_field,
-        json_ld_rows=[
-            {
-                "label": "Kimi K3 (max)",
-                "APEX-Agents-AA": 0.412979351032448,
-                "detailsUrl": "/models/kimi-k3",
-            }
-        ],
-    )
-
-    extraction = extract_apex_agents_results(source_text, aliases)
-
-    kimi_results = [
-        result
-        for result in extraction.results
-        if result.model_id == "moonshotai/Kimi-K3"
-    ]
-    assert len(kimi_results) == 1
-    assert kimi_results[0].score == pytest.approx(41.2979351032448)
-    assert kimi_results[0].row_name == "Kimi K3 (max)"
-    assert kimi_results[0].thinking_level == "max"
-    assert extraction.unmapped_labels == ()
-
-
-def test_artificial_analysis_apex_agents_prefers_metadata_score() -> None:
-    source_text = _aa_source_text(
-        [
-            _aa_model_segment(
-                alias="kimi-k3",
-                name="Kimi K3 (max)",
-                fields={"apex_agents": 0.412979351032448},
-            )
-        ],
-        json_ld_field=APEX_AGENTS_SPEC.json_ld_field,
-        json_ld_rows=[
-            {
-                "label": "Kimi K3 (max)",
-                "APEX-Agents-AA": 0.1,
-                "detailsUrl": "/models/kimi-k3",
-            }
-        ],
-    )
-
-    extraction = extract_apex_agents_results(
-        source_text,
-        _alias_mapping({"moonshotai/Kimi-K3": (("kimi-k3", "max"),)}),
-    )
-
-    assert len(extraction.results) == 1
-    assert extraction.results[0].score == pytest.approx(41.2979351032448)
-    assert extraction.results[0].row_name == "Kimi K3 (max)"
 
 
 def test_artificial_analysis_maps_grok_4_6_reasoning_efforts() -> None:
@@ -1809,20 +1632,20 @@ def test_artificial_analysis_maps_grok_4_6_reasoning_efforts() -> None:
     )
     source_text = _aa_source_text(
         [
-            _aa_model_segment(
+            _aa_model(
                 alias="grok-4-6-medium",
                 name="Grok 4.6 (medium)",
-                fields={"intelligence_index": 55.1},
+                fields={"intelligenceIndex": 55.1},
             ),
-            _aa_model_segment(
+            _aa_model(
                 alias="grok-4-6",
                 name="Grok 4.6 (high)",
-                fields={"intelligence_index": 60.92297113115},
+                fields={"intelligenceIndex": 60.92297113115},
             ),
-            _aa_model_segment(
+            _aa_model(
                 alias="grok-4-6-xhigh",
                 name="Grok 4.6 (xhigh)",
-                fields={"intelligence_index": 62.4},
+                fields={"intelligenceIndex": 62.4},
             ),
         ]
     )
@@ -1851,20 +1674,15 @@ def test_artificial_analysis_maps_grok_4_7_reasoning_efforts() -> None:
     )
     source_text = _aa_source_text(
         [
-            _aa_model_segment(
-                alias="grok-4-7-medium",
-                name="Grok 4.7 (medium)",
-                fields={"intelligence_index": 56.3},
-            ),
-            _aa_model_segment(
-                alias="grok-4-7",
+            _aa_model(
+                alias="grok-4-7-high",
                 name="Grok 4.7 (high)",
-                fields={"intelligence_index": 62.02297113115},
+                fields={"intelligenceIndex": 46.3321770885625},
             ),
-            _aa_model_segment(
-                alias="grok-4-7-xhigh",
+            _aa_model(
+                alias="grok-4-7",
                 name="Grok 4.7 (xhigh)",
-                fields={"intelligence_index": 63.6},
+                fields={"intelligenceIndex": 46.4465506302286},
             ),
         ]
     )
@@ -1872,17 +1690,14 @@ def test_artificial_analysis_maps_grok_4_7_reasoning_efforts() -> None:
     extraction = extract_intelligence_index_results(source_text, aliases)
 
     grok_results = {
-        result.thinking_level: result
+        result.thinking_level: (result.score, result.row_name)
         for result in extraction.results
         if result.model_id == "xai/grok-4.7"
     }
-    assert set(grok_results) == {"medium", "high", "xhigh"}
-    assert grok_results["medium"].score == pytest.approx(56.3)
-    assert grok_results["medium"].row_name == "Grok 4.7 (medium)"
-    assert grok_results["high"].score == pytest.approx(62.02297113115)
-    assert grok_results["high"].row_name == "Grok 4.7 (high)"
-    assert grok_results["xhigh"].score == pytest.approx(63.6)
-    assert grok_results["xhigh"].row_name == "Grok 4.7 (xhigh)"
+    assert grok_results == {
+        "high": (pytest.approx(46.3321770885625), "Grok 4.7 (high)"),
+        "xhigh": (pytest.approx(46.4465506302286), "Grok 4.7 (xhigh)"),
+    }
 
 
 def test_artificial_analysis_maps_kimi_k3_efforts() -> None:
@@ -1893,15 +1708,15 @@ def test_artificial_analysis_maps_kimi_k3_efforts() -> None:
     )
     source_text = _aa_source_text(
         [
-            _aa_model_segment(
+            _aa_model(
                 alias="kimi-k3-low",
                 name="Kimi K3 (low)",
-                fields={"intelligence_index": 48.25},
+                fields={"intelligenceIndex": 48.25},
             ),
-            _aa_model_segment(
+            _aa_model(
                 alias="kimi-k3",
                 name="Kimi K3 (max)",
-                fields={"intelligence_index": 59.7},
+                fields={"intelligenceIndex": 59.7},
             ),
         ]
     )
@@ -1924,7 +1739,7 @@ def test_artificial_analysis_maps_every_gpt_6_sol_and_luna_effort() -> None:
     )
     source_text = _aa_source_text(
         [
-            _aa_model_segment(
+            _aa_model(
                 alias=alias,
                 name=f"{model_name} ({level})",
                 fields={"gdpval": score},
@@ -1994,7 +1809,7 @@ def test_artificial_analysis_maps_every_claude_sonnet_5_effort() -> None:
     )
     source_text = _aa_source_text(
         [
-            _aa_model_segment(
+            _aa_model(
                 alias=alias,
                 name=row_name,
                 fields={"gdpval": score},
@@ -2047,7 +1862,7 @@ def test_artificial_analysis_maps_every_claude_opus_5_effort() -> None:
     )
     source_text = _aa_source_text(
         [
-            _aa_model_segment(
+            _aa_model(
                 alias=alias,
                 name=row_name,
                 fields={"gdpval": score},
@@ -2137,38 +1952,28 @@ def test_vals_ai_skips_claude_opus_5_without_source_reported_effort() -> None:
     )
 
 
-def test_artificial_analysis_reports_unmapped_metadata_slugs() -> None:
+def test_artificial_analysis_reports_unmapped_scored_slugs() -> None:
     source_text = _aa_source_text(
         [
-            _aa_model_segment(
-                alias="claimed-meta", name="Claimed", fields={"critpt": 0.1}
+            _aa_model(alias="claimed", name="Claimed", fields={"critpt": 0.1}),
+            _aa_model(alias="unmapped", name="Unmapped", fields={"critpt": 0.2}),
+            _aa_model(alias="null-score", name="Null Score", fields={"critpt": None}),
+            _aa_model(alias="missing-score", name="Missing", fields={}),
+            _aa_model(alias="unmapped-2", name="Unmapped 2", fields={"critpt": 0.3}),
+            _aa_model(
+                alias="deprecated",
+                name="Deprecated",
+                fields={"critpt": 0.4, "deprecated": True},
             ),
-            _aa_model_segment(
-                alias="unmapped-meta", name="Unmapped", fields={"critpt": 0.2}
-            ),
-            _aa_model_segment(
-                alias="null-score", name="Null Score", fields={"critpt": None}
-            ),
-            _aa_model_segment(alias="missing-score", name="Missing", fields={}),
-        ],
-        json_ld_field=CRITPT_SPEC.json_ld_field,
-        json_ld_rows=[
-            {
-                "label": "Unmapped JSON-LD",
-                CRITPT_SPEC.json_ld_field: 0.3,
-                "detailsUrl": "/models/unmapped-jsonld",
-            }
-        ],
+        ]
     )
 
     extraction = extract_critpt_results(
         source_text,
-        _alias_mapping(
-            {"test/router-model": ("claimed-meta",)}, thinking_level="xhigh"
-        ),
+        _alias_mapping({"test/router-model": ("claimed",)}, thinking_level="xhigh"),
     )
 
-    assert extraction.unmapped_labels == ("unmapped-meta", "unmapped-jsonld")
+    assert extraction.unmapped_labels == ("unmapped", "unmapped-2")
     assert extraction.results[0].thinking_level == "xhigh"
 
 
@@ -2181,6 +1986,56 @@ def test_artificial_analysis_index_extractor_skips_null_scores() -> None:
     assert "openai/gpt-5.5-pro" not in by_model
     assert by_model["openai/gpt-5.6-sol"].score == 61.25
     assert by_model["openai/gpt-4.1-mini"].score == 35.0
+
+
+def test_artificial_analysis_index_extractor_skips_estimated_scores() -> None:
+    source_text = _aa_source_text(
+        [
+            _aa_model(
+                alias="measured",
+                name="Measured",
+                fields={
+                    "intelligenceIndex": 57.5,
+                    "intelligenceIndexIsEstimated": False,
+                },
+            ),
+            _aa_model(
+                alias="estimated",
+                name="Estimated",
+                fields={
+                    "intelligenceIndex": 28.3,
+                    "intelligenceIndexIsEstimated": True,
+                },
+            ),
+        ]
+    )
+
+    extraction = extract_intelligence_index_results(
+        source_text,
+        _alias_mapping(
+            {"test/measured": ("measured",), "test/estimated": ("estimated",)}
+        ),
+    )
+
+    assert [result.model_id for result in extraction.results] == ["test/measured"]
+    assert extraction.unmapped_labels == ()
+
+
+def test_artificial_analysis_data_page_model_stays_unmapped() -> None:
+    index = load_model_mapping_index()
+    data_page_slug = AA_MODEL_DATA_URL.rsplit("/", 1)[-1]
+
+    for config in PUBLIC_BENCHMARK_EVALS.values():
+        if config.source_id != "artificial_analysis":
+            continue
+        aliases = resolve_model_mapping(
+            index, source_id=config.source_id, eval_id=config.id
+        )
+        assert data_page_slug not in {
+            alias.upstream_label
+            for model_aliases in aliases.values()
+            for alias in model_aliases
+        }
 
 
 def test_artificial_analysis_gdpval_extractor_uses_elo_points() -> None:
@@ -2200,7 +2055,7 @@ def test_artificial_analysis_omniscience_extractor_preserves_index_scores() -> N
     assert by_model["openai/gpt-4.1-mini"].score == pytest.approx(-50.1333333333333)
 
 
-def test_artificial_analysis_json_ld_fallback_handles_sparse_scorecards() -> None:
+def test_artificial_analysis_itbench_extractor_handles_sparse_scorecards() -> None:
     results = extract_itbench_results(AA_SOURCE_TEXT, AA_TEST_ALIASES).results
 
     by_model = {result.model_id: result for result in results}
@@ -2221,6 +2076,7 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         eval_id: config
         for eval_id, config in PUBLIC_BENCHMARK_EVALS.items()
         if config.source_url in PUBLIC_SOURCE_BY_URL
+        or config.id in AA_EVAL_IDS
         or config.source_id == "designarena"
     }
     service = PublicBenchmarkEvalService(fetch_client, configs=fixture_configs)
