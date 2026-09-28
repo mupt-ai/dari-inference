@@ -16,7 +16,7 @@ export function rootSnapshotCachePath(outDir: string): string {
 export async function buildRootSnapshotCache(options: {
   cachePath: string;
   task: ResolvedTaskBundle["task"];
-  workingDir: string;
+  workingDir: string | undefined;
   message: string;
   modal: ModalSandboxConfig;
   setupCommands: string[];
@@ -33,7 +33,7 @@ export async function buildRootSnapshotCache(options: {
 
 async function rootSnapshotCacheKeyDetails(options: {
   task: ResolvedTaskBundle["task"];
-  workingDir: string;
+  workingDir: string | undefined;
   message: string;
   modal: ModalSandboxConfig;
   setupCommands: string[];
@@ -41,7 +41,7 @@ async function rootSnapshotCacheKeyDetails(options: {
   uploadExcludes: string[];
 }): Promise<JsonObject> {
   const taskMetadata = options.task.metadata ?? {};
-  const repoMetadata = await repoCacheMetadata(options.workingDir);
+  const repoMetadata = options.workingDir === undefined ? null : await repoCacheMetadata(options.workingDir);
   const snapshotTtlMs = options.modal.snapshotTtlMs ?? null;
   const setupMetadata = options.setupMetadata ?? null;
   const repo = jsonString(taskMetadata.repo) ?? jsonString(options.setupMetadata?.repo) ?? null;

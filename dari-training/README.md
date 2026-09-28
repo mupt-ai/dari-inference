@@ -13,9 +13,10 @@ config.json ─ environments ─> tasks ─> N trajectories per task (Modal)
 policy server (GPU or Tinker) <─ /sample per decision, /update per task group
 ```
 
-The reward is unchanged: `1 if tests pass else 0`, minus `0.05 × cost /
-(cost of the priciest passing rollout)` on passing rollouts only. Advantages are
-standardized within each task's group.
+The reward is the verifier's score (`1 if tests pass else 0` for pass/fail
+verifiers) times `1 − 0.05 × cost / (cost of the priciest scoring rollout)`:
+for pass/fail tasks, `passed − 0.05 × cost / max passing cost`, with failures
+unpriced. Advantages are standardized within each task's group.
 
 ## One run = one config file
 
@@ -33,6 +34,7 @@ resolve against the config file.
   "environments": [
     { "kind": "swebench", "instances": ["django__django-11099"] },
     { "kind": "harbor", "dataset": "dari-ai/nextjs-selfbench", "tasks": ["<task-id>"] },
+    { "kind": "harbor", "dataset": "FineEnvs/MiMo-V2.6-RL-harbor-terminal", "count": 16 },
     { "kind": "harbor", "path": "../environments/my-tasks" }
   ],
   "trajectories": 6,                    // rollouts per task group (≥ 2 to train)
@@ -52,14 +54,37 @@ Each environment expands to a list of tasks. Environments are interleaved
 round-robin in config order, and every task runs once per epoch.
 
 - `swebench`: SWE-bench Verified instance ids. Graded by the official harness.
-- `harbor` + `dataset`: named task directories from a Hugging Face Harbor
-  dataset, pinned to the revision the run started at.
-- `harbor` + `path`: a local directory of Harbor task directories (all of them,
-  or only `tasks`), copied into the run when it starts. Each task uses the
-  selfbench layout: `task.toml`, `instruction.md`,
-  `environment/Dockerfile`, `environment/repo.tar.gz`, `tests/test.sh`, and
-  `tests/test.patch`. The image must provide `/opt/selfbench/base.git`, and
-  `test.sh` writes `/logs/verifier/reward.json` with `{"reward": 0|1}`.
+- `harbor` + `dataset`: [Harbor](https://harborframework.com) tasks from a
+  Hugging Face dataset (every directory holding a `task.toml`), pinned to the
+  revision the run started at.
+- `harbor` + `path`: a local directory of Harbor task directories, copied into
+  the run when it starts.
+
+A Harbor environment runs the named `tasks`, `count` of them drawn with the run
+seed, or all of them. Tasks run the way Harbor runs them: the agent gets
+`instruction.md` in the `[environment]` image (`docker_image`, or
+`environment/Dockerfile`) at its `workdir`, after the healthcheck command as
+one-time setup. The verifier runs `[[verifier.collect]]`, then `tests/test.sh`
+as `verifier.user` with `[verifier.env]` (`${VAR:-default}` filled from the
+launching shell), in the agent's environment or, with `environment_mode =
+"separate"`, in one built from `tests/` that receives the task's `artifacts`.
+The score is `/logs/verifier/reward.txt` or `reward.json`'s `reward`, in
+[0, 1]; a verifier that writes neither leaves the rollout unscored. A task's
+`solution/` never enters the run.
+
+The agent (pi) acts as `[agent].user`, and each `[[environment.mcp_servers]]`
+(streamable HTTP) adds its tools to pi's. Its last message is written to
+`/logs/agent/pi.txt` as Harbor's OpenCode text event, for graders that judge
+the answer itself.
+
+Every turn and the verifier start from filesystem snapshots, which keep files
+but not processes. A task whose setup starts services needs `startCommand` to
+start them again in each restored sandbox. MiMo general's MCP backends:
+
+```jsonc
+{ "kind": "harbor", "dataset": "FineEnvs/MiMo-V2.6-RL-harbor-general", "count": 16,
+  "startCommand": "timeout 300 python3 /installed-agent/sidecar_entrypoint.py --start-and-detach" }
+```
 
 ### Evals
 

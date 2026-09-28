@@ -98,7 +98,11 @@ export async function loadOrCreateRunState(
 
   const policyAtLaunch = await policyClient.health();
   assertPolicyAtLaunch(options, policyAtLaunch);
-  const rows = await taskRowsForEnvironments(options.config.environments, options.outDir);
+  const rows = await taskRowsForEnvironments(
+    options.config.environments,
+    options.outDir,
+    options.config.seed,
+  );
   const groups = taskGroups(rows, evals, options.config);
   const groupsText = `${JSON.stringify(groups, null, 2)}\n`;
   const manifest = createManifest(options, policyAtLaunch, sha256(groupsText));

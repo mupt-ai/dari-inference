@@ -4,7 +4,8 @@ export const GRPO_COST_PENALTY_WEIGHT = 0.05;
 
 export interface GrpoTrajectoryOutcome {
   trajectoryId: string;
-  testsPassed: boolean;
+  // Verifier score in [0, 1]; pass/fail verifiers give 0 or 1.
+  score: number;
   costUsd: number;
   turnCount: number;
   modelCallCount: number;
@@ -14,7 +15,7 @@ export interface GrpoTrajectoryOutcome {
 
 export interface GrpoTrajectoryReward extends JsonObject {
   trajectoryId: string;
-  testsPassed: boolean;
+  score: number;
   costUsd: number;
   normalizedCost: number;
   costPenalty: number;
@@ -36,9 +37,10 @@ export interface GrpoRewardGroup extends JsonObject {
 }
 
 /**
- * reward = passed - 0.05 * cost / (most expensive passing rollout's cost)
+ * reward = score * (1 - 0.05 * cost / (most expensive scoring rollout's cost))
  *
- * Only passing rollouts are priced: penalizing cost on failures rewards failing
+ * For pass/fail verifiers that is passed - 0.05 * cost / max passing cost. Only
+ * scoring rollouts are priced: penalizing cost on failures rewards failing
  * cheaply, which trains the policy to abandon expensive attempts on hard tasks
  * (and makes every all-fail group crown its cheapest failure). Advantages are
  * the group-standardized rewards.
@@ -54,6 +56,9 @@ export function buildGrpoRewardGroup(outcomes: readonly GrpoTrajectoryOutcome[])
       throw new Error(`Duplicate GRPO trajectory id ${outcome.trajectoryId}`);
     }
     ids.add(outcome.trajectoryId);
+    if (!Number.isFinite(outcome.score) || outcome.score < 0 || outcome.score > 1) {
+      throw new Error(`GRPO trajectory ${outcome.trajectoryId} score must be in [0, 1]`);
+    }
     if (!Number.isFinite(outcome.costUsd) || outcome.costUsd < 0) {
       throw new Error(`GRPO trajectory ${outcome.trajectoryId} cost must be finite and non-negative`);
     }
@@ -61,17 +66,17 @@ export function buildGrpoRewardGroup(outcomes: readonly GrpoTrajectoryOutcome[])
 
   const maximumCost = Math.max(
     0,
-    ...outcomes.filter((outcome) => outcome.testsPassed).map((outcome) => outcome.costUsd),
+    ...outcomes.filter((outcome) => outcome.score > 0).map((outcome) => outcome.costUsd),
   );
   const rewarded = outcomes.map((outcome) => {
     const normalizedCost =
-      !outcome.testsPassed || maximumCost === 0 ? 0 : outcome.costUsd / maximumCost;
-    const costPenalty = GRPO_COST_PENALTY_WEIGHT * normalizedCost;
+      outcome.score === 0 || maximumCost === 0 ? 0 : outcome.costUsd / maximumCost;
+    const costPenalty = outcome.score * GRPO_COST_PENALTY_WEIGHT * normalizedCost;
     return {
       ...outcome,
       normalizedCost,
       costPenalty,
-      reward: (outcome.testsPassed ? 1 : 0) - costPenalty,
+      reward: outcome.score - costPenalty,
     };
   });
   const meanReward = mean(rewarded.map((outcome) => outcome.reward));

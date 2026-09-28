@@ -39,6 +39,8 @@ export interface SandboxHandle {
   filesystem: SandboxFilesystem;
   exec(command: string[], params?: SandboxExecParams): Promise<SandboxProcess>;
   terminate(): Promise<void>;
+  /** Public URLs of the sandbox's tunneled ports, when the backend has them. */
+  tunnels?(): Promise<Record<number, { url: string }>>;
 }
 
 export {
@@ -98,7 +100,7 @@ export interface BaseSnapshotProgressOptions {
 }
 
 export interface CreateBaseSnapshotOptions {
-  workingDir: string;
+  workingDir?: string | undefined;
   setupCommands?: string[] | undefined;
   uploadExcludes?: string[] | undefined;
   stateWriter?: (sandbox: SandboxHandle) => Promise<void>;

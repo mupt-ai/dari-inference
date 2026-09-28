@@ -71,11 +71,13 @@ export class E2BSandboxManager implements TrajectoryRunManager {
         wrap(await Sandbox.create(template, this.sandboxOptions()))
       );
       const live = sandbox;
-      await withTimeout(
-        uploadWorkingDirectory(live, options.workingDir, this.config.workdir, options.uploadExcludes),
-        timeoutMs,
-        "E2B working directory upload timed out",
-      );
+      if (options.workingDir !== undefined) {
+        await withTimeout(
+          uploadWorkingDirectory(live, options.workingDir, this.config.workdir, options.uploadExcludes),
+          timeoutMs,
+          "E2B working directory upload timed out",
+        );
+      }
       for (const command of options.setupCommands ?? []) {
         const process = await live.exec(["bash", "-lc", command], {
           workdir: this.config.workdir,

@@ -1,18 +1,21 @@
 import { createHash } from "node:crypto";
 import { clampThinkingLevel, streamSimple, type Message, type Model } from "@earendil-works/pi-ai";
-import { runAgentLoopContinue, type AgentContext, type AgentEvent, type AgentLoopConfig, type AgentMessage, type StreamFn } from "@earendil-works/pi-agent-core";
+import { runAgentLoopContinue, type AgentContext, type AgentTool, type AgentEvent, type AgentLoopConfig, type AgentMessage, type StreamFn } from "@earendil-works/pi-agent-core";
 import { FIREWORKS_PROVIDER, getModelApiKey } from "../models/modelRegistry.js";
 import type { ModelRef, TaskRef } from "../types.js";
 import { elapsedMs, nowIso } from "../utils/time.js";
 import { DEFAULT_SANDBOX_THINKING_LEVEL } from "./defaults.js";
 import type { SandboxHandle } from "../sandbox/runtime.js";
 import type { SandboxThinkingLevel } from "./thinking.js";
-import { createSandboxTools, getSandboxToolSpecs } from "../sandbox/tools.js";
+import { createSandboxTools, getSandboxToolSpecs, type SandboxToolSpec } from "../sandbox/tools.js";
+import { connectMcp, type McpServer } from "../sandbox/mcpTools.js";
 import type { PiAgentToolTrace, PiAgentTurnTrace, SandboxOneTurnResult, SandboxRoutingInput, SandboxTokenUsage } from "./types.js";
 
 export interface RunPiCoreSandboxTurnOptions {
   sandbox: SandboxHandle;
   workdir: string;
+  agentUser?: string | undefined;
+  mcpServers?: readonly McpServer[] | undefined;
   systemPrompt: string;
   messages: AgentMessage[];
   model: Model<any>;
@@ -36,10 +39,27 @@ export interface PromptCacheScope {
 export async function runPiCoreSandboxTurn(options: RunPiCoreSandboxTurnOptions): Promise<SandboxOneTurnResult> {
   const started = process.hrtime.bigint();
   const startedAt = nowIso();
+  const mcp = options.mcpServers === undefined || options.mcpServers.length === 0
+    ? undefined
+    : await connectMcp(options.sandbox, options.mcpServers);
+  try {
+    return await runTurn(options, started, startedAt, mcp?.tools ?? [], mcp?.specs ?? []);
+  } finally {
+    await mcp?.close();
+  }
+}
+
+async function runTurn(
+  options: RunPiCoreSandboxTurnOptions,
+  started: bigint,
+  startedAt: string,
+  mcpTools: AgentTool<any>[],
+  mcpSpecs: SandboxToolSpec[],
+): Promise<SandboxOneTurnResult> {
   const input: SandboxRoutingInput = {
     systemPrompt: options.systemPrompt,
     messages: structuredClone(options.messages) as AgentMessage[],
-    availableTools: getSandboxToolSpecs(),
+    availableTools: [...getSandboxToolSpecs(), ...mcpSpecs],
   };
   const messages = structuredClone(options.messages) as AgentMessage[];
   const events: AgentEvent[] = [];
@@ -50,12 +70,16 @@ export async function runPiCoreSandboxTurn(options: RunPiCoreSandboxTurnOptions)
   const context: AgentContext = {
     systemPrompt: input.systemPrompt,
     messages,
-    tools: createSandboxTools({
-      sandbox: options.sandbox,
-      workdir: options.workdir,
-      defaultTimeoutMs: options.toolTimeoutMs,
-      operationTimeoutMs: options.operationTimeoutMs,
-    }),
+    tools: [
+      ...createSandboxTools({
+        sandbox: options.sandbox,
+        workdir: options.workdir,
+        defaultTimeoutMs: options.toolTimeoutMs,
+        operationTimeoutMs: options.operationTimeoutMs,
+        user: options.agentUser,
+      }),
+      ...mcpTools,
+    ],
   };
   const streamFn = modelStreamFn(options.modelTimeoutMs, options.streamFn);
   const config: AgentLoopConfig = {

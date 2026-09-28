@@ -13,8 +13,18 @@ export const MIN_LEASE_TURNS = 5;
 
 export type EnvironmentConfig =
   | { kind: "swebench"; instances: string[] }
-  | { kind: "harbor"; dataset: string; tasks: string[] }
-  | { kind: "harbor"; path: string; tasks?: string[] };
+  // Harbor tasks from a Hugging Face dataset or a local directory: the named
+  // `tasks`, `count` of them drawn with the run seed, or all of them.
+  | ({ kind: "harbor" } & ({ dataset: string } | { path: string }) & HarborTaskChoice);
+
+export interface HarborTaskChoice {
+  tasks?: string[] | undefined;
+  count?: number | undefined;
+  // Run in every sandbox restored from a snapshot. Snapshots keep files, not
+  // processes, so tasks whose setup starts services (MCP backends) restart
+  // them here.
+  startCommand?: string | undefined;
+}
 
 export type RouterConfig =
   | { frozenResolve: string }
@@ -207,20 +217,22 @@ function environment(
     return { kind: "swebench", instances: stringList(entry["instances"], `${label}.instances`) };
   }
   if (entry["kind"] === "harbor") {
-    if (entry["path"] !== undefined) {
-      return {
-        kind: "harbor",
-        path: path(entry["path"], `${label}.path`),
-        ...(entry["tasks"] === undefined
-          ? {}
-          : { tasks: stringList(entry["tasks"], `${label}.tasks`) }),
-      };
+    if (entry["tasks"] !== undefined && entry["count"] !== undefined) {
+      throw new Error(`${label} takes tasks or count, not both`);
     }
-    return {
-      kind: "harbor",
-      dataset: string(entry["dataset"], `${label}.dataset`),
-      tasks: stringList(entry["tasks"], `${label}.tasks`),
+    const choice: HarborTaskChoice = {
+      ...(entry["tasks"] === undefined ? {} : { tasks: stringList(entry["tasks"], `${label}.tasks`) }),
+      ...(entry["count"] === undefined ? {} : { count: positiveInteger(entry["count"], `${label}.count`) }),
+      ...(entry["startCommand"] === undefined
+        ? {}
+        : { startCommand: string(entry["startCommand"], `${label}.startCommand`) }),
     };
+    if ((entry["path"] === undefined) === (entry["dataset"] === undefined)) {
+      throw new Error(`${label} takes exactly one of dataset or path`);
+    }
+    return entry["path"] !== undefined
+      ? { kind: "harbor", path: path(entry["path"], `${label}.path`), ...choice }
+      : { kind: "harbor", dataset: string(entry["dataset"], `${label}.dataset`), ...choice };
   }
   throw new Error(`${label}.kind must be "swebench" or "harbor"`);
 }

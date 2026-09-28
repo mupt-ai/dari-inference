@@ -42,6 +42,7 @@ describe("run config", () => {
         router: { routerId: "rtr_1", organizationId: "org_1" },
         environments: [
           { kind: "harbor", dataset: "dari-ai/nextjs-selfbench", tasks: ["task-1"] },
+          { kind: "harbor", dataset: "FineEnvs/MiMo-V2.6-RL-harbor-code", count: 50, startCommand: "start.sh" },
           { kind: "harbor", path: "envs/mine" },
         ],
       },
@@ -50,6 +51,7 @@ describe("run config", () => {
     expect(config.router).toEqual({ routerId: "rtr_1", organizationId: "org_1" });
     expect(config.environments).toEqual([
       { kind: "harbor", dataset: "dari-ai/nextjs-selfbench", tasks: ["task-1"] },
+      { kind: "harbor", dataset: "FineEnvs/MiMo-V2.6-RL-harbor-code", count: 50, startCommand: "start.sh" },
       { kind: "harbor", path: "/work/envs/mine" },
     ]);
   });
@@ -74,6 +76,12 @@ describe("run config", () => {
     expect(bad({ maxTurns: 20, lease: { maxTurns: 30 } })).toThrow("lease.maxTurns");
     expect(bad({ lease: { decisionLag: 5 } })).toThrow("decisionLag");
     expect(bad({ environments: [] })).toThrow("non-empty array");
+    expect(bad({ environments: [{ kind: "harbor", dataset: "d", tasks: ["a"], count: 1 }] })).toThrow(
+      "tasks or count, not both",
+    );
+    expect(bad({ environments: [{ kind: "harbor", dataset: "d", path: "p" }] })).toThrow(
+      "exactly one of dataset or path",
+    );
     expect(bad({ environments: [{ kind: "mystery" }] })).toThrow('"swebench" or "harbor"');
     expect(bad({ environments: [{ kind: "swebench", instances: ["a", "a"] }] })).toThrow(
       "must not repeat",

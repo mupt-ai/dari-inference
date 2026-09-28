@@ -31,12 +31,12 @@ HTTP /sample, /update, /health
 - `orchestration/turnSelector.ts` — per-turn routing: holds leases, asks the policy when one ends.
 - `orchestration/actionPermutation.ts` — anonymous action letters and the policy prompt.
 - `orchestration/leaseHistory.ts` — what earlier leases did, shown to the next decision.
-- `orchestration/reward.ts` — pass/fail minus the passing-cost penalty, group-standardized.
+- `orchestration/reward.ts` — verifier score minus the scoring-cost penalty, group-standardized.
 - `orchestration/groupArtifacts.ts`, `groupPolicyUpdate.ts` — resume artifacts and idempotent updates.
 - `orchestration/policyClient.ts`, `policyProtocol.ts` — the policy server HTTP contract.
 - `routing/` — the only boundary to production routing (`@dari/routing-backend/routed-runtime`).
 - `agent/`, `sandbox/`, `modal/` — the pi agent loop, sandbox tools, and Modal snapshots.
-- `adapters/swebench/`, `adapters/harbor/` — task preparation and official grading per environment kind.
+- `adapters/swebench/`, `adapters/harbor/` — task preparation and official grading per environment kind; Harbor reads any `task.toml` task.
 
 ## Policy (`training/`)
 

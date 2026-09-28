@@ -100,7 +100,7 @@ export async function runGrpoTaskGroup(
     taskId: context.run.task.taskId,
     groupSeed: options.groupSeed,
     trajectoryCount: options.trajectoryCount,
-    passedTrajectoryCount: outcomes.filter((outcome) => outcome.testsPassed).length,
+    passedTrajectoryCount: outcomes.filter((outcome) => outcome.score >= 1).length,
     policyVersions: [
       ...new Set(selectors.flatMap((selector) =>
         selector.decisions.map((decision) => decision.sample.policyVersion)
@@ -372,7 +372,7 @@ function trajectoryOutcomes(
     const decisions = selector.decisions;
     return {
       trajectoryId: result.record.trajectoryId,
-      testsPassed: result.record.testsPassed,
+      score: result.record.testScore ?? (result.record.testsPassed ? 1 : 0),
       costUsd: trajectoryCostUsd(result.steps.map((step) => step.turn)),
       turnCount: result.record.turns,
       modelCallCount: result.record.modelCalls,

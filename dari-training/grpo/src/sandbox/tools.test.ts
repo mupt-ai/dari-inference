@@ -217,6 +217,19 @@ describe("Sandbox tools", () => {
     expect(sandbox.executed[0]?.params).toMatchObject({ timeoutMs: 20_000 });
   });
 
+  it("acts as the agent user: commands run as it and written files become its own", async () => {
+    const sandbox = fakeSandbox();
+    const tools = createSandboxTools({ sandbox: sandbox as any, workdir: "/repo", user: "agent" });
+    await runTool(tools.find((tool) => tool.name === "bash")!, { command: "whoami" });
+    await runTool(tools.find((tool) => tool.name === "write")!, { path: "sub/new.txt", content: "x" });
+
+    expect(sandbox.executed[0]?.command).toEqual(["runuser", "-u", "agent", "--", "bash", "-lc", "whoami"]);
+    const chowns = sandbox.executed.slice(1).map((entry) => entry.command.slice(3));
+    // The file and the directory created for it, up to the workdir.
+    expect(chowns).toContainEqual(["chown", "/repo/sub/new.txt", "/repo", "agent"]);
+    expect(chowns).toContainEqual(["chown", "/repo/sub", "/repo", "agent"]);
+  });
+
   it("supports root workdirs but rejects escapes from non-root workdirs", async () => {
     const rootSandbox = fakeSandbox({ "/outside.txt": "ok" }, []);
     const rootRead = createSandboxTools({ sandbox: rootSandbox as any, workdir: "/" })[0]!;

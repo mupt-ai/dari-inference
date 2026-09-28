@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { buildGrpoRewardGroup, trajectoryCostUsd, type GrpoTrajectoryOutcome } from "./reward.js";
 
-function outcome(trajectoryId: string, testsPassed: boolean, costUsd: number): GrpoTrajectoryOutcome {
-  return { trajectoryId, testsPassed, costUsd, turnCount: 10, modelCallCount: 10, thinkingTokenCount: 0 };
+function outcome(trajectoryId: string, passed: boolean | number, costUsd: number): GrpoTrajectoryOutcome {
+  const score = typeof passed === "number" ? passed : passed ? 1 : 0;
+  return { trajectoryId, score, costUsd, turnCount: 10, modelCallCount: 10, thinkingTokenCount: 0 };
 }
 
 describe("GRPO trajectory rewards", () => {
@@ -39,6 +40,25 @@ describe("GRPO trajectory rewards", () => {
     expect(group.hasLearningSignal).toBe(true);
     expect(group.trajectories.reduce((total, trajectory) => total + trajectory.advantage, 0))
       .toBeCloseTo(0);
+  });
+
+  it("scales partial scores and their cost penalty together", () => {
+    const group = buildGrpoRewardGroup([
+      outcome("half", 0.5, 4),
+      outcome("full", 1, 2),
+      outcome("zero", 0, 100),
+    ]);
+    const rewards = new Map(
+      group.trajectories.map((trajectory) => [trajectory.trajectoryId, trajectory.reward]),
+    );
+
+    // The $4 half-credit rollout sets the scale and pays half the penalty.
+    expect(rewards.get("half")).toBeCloseTo(0.5 * (1 - 0.05));
+    expect(rewards.get("full")).toBeCloseTo(1 - 0.05 * 0.5);
+    expect(rewards.get("zero")).toBe(0);
+    expect(() => buildGrpoRewardGroup([outcome("one", 1.5, 1), outcome("two", 0, 1)])).toThrow(
+      "score must be in [0, 1]",
+    );
   });
 
   it("records a zero-advantage group rather than inventing signal", () => {

@@ -59,10 +59,14 @@ export async function prepareSwebenchTask(
     index: options.index,
   });
   return {
-    bundle,
+    task: bundle.task,
+    message: bundle.prompt,
+    workingDir: bundle.repoDir,
     modal: taskSetup.modal,
     setupCommands: taskSetup.setupCommands,
     rootSnapshotCache,
+    testCommand: bundle.testCommand,
+    testFiles: bundle.testFiles,
     gradeTest: officialSwebenchTestGrader(options.row),
   };
 }

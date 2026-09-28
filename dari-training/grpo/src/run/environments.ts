@@ -19,24 +19,31 @@ import {
 } from "../adapters/swebench/swebench_rows.js";
 import { OFFICIAL_SWEBENCH_INSTANCE_WORKDIR } from "../adapters/swebench/swebench_setup.js";
 import { prepareSwebenchTask } from "../adapters/swebench/swebench_task.js";
-import type { SandboxRootSnapshotCacheOptions, SandboxTestResult } from "../agent/types.js";
+import type { SandboxRunOptions } from "../agent/types.js";
 import type { EnvironmentConfig } from "../config.js";
 import { DEFAULT_MODAL_APP } from "../modal/defaults.js";
 import type { ModalSandboxConfig } from "../modal/types.js";
 import { DEFAULT_SANDBOX_SESSION_TIMEOUT_MS } from "../sandbox/defaults.js";
 import { rootSnapshotCachePath } from "../sandbox/rootSnapshotCacheKey.js";
-import type { ResolvedTaskBundle } from "../tasks/bundle.js";
 import type { ProgressLogger } from "../utils/progressLogger.js";
 
-export interface PreparedTask {
-  bundle: ResolvedTaskBundle;
-  modal: ModalSandboxConfig;
-  setupCommands: string[];
-  rootSnapshotCache?: SandboxRootSnapshotCacheOptions | undefined;
-  gradeTest: (result: SandboxTestResult) => Promise<boolean>;
-  // Task sources with slow official verifiers override the SWE-bench default.
-  testTimeoutMs?: number | undefined;
-}
+// The task-specific part of a sandbox run: what the agent sees, where it
+// runs, and how the result is graded.
+export type PreparedTask = Pick<
+  SandboxRunOptions,
+  | "task"
+  | "message"
+  | "workingDir"
+  | "setupCommands"
+  | "startCommands"
+  | "agentUser"
+  | "mcpServers"
+  | "rootSnapshotCache"
+  | "testCommand"
+  | "testFiles"
+  | "gradeTest"
+  | "verify"
+> & { modal: ModalSandboxConfig };
 
 /**
  * One row per task, environments interleaved round-robin in config order so
@@ -45,10 +52,11 @@ export interface PreparedTask {
 export async function taskRowsForEnvironments(
   environments: readonly EnvironmentConfig[],
   outDir: string,
+  seed: number,
 ): Promise<SwebenchTaskRow[]> {
   const perEnvironment: SwebenchTaskRow[][] = [];
   for (const environment of environments) {
-    perEnvironment.push(await environmentRows(environment, outDir));
+    perEnvironment.push(await environmentRows(environment, outDir, seed));
   }
   const rows: SwebenchTaskRow[] = [];
   const longest = Math.max(...perEnvironment.map((entries) => entries.length));
@@ -67,6 +75,7 @@ export async function taskRowsForEnvironments(
 async function environmentRows(
   environment: EnvironmentConfig,
   outDir: string,
+  seed: number,
 ): Promise<SwebenchTaskRow[]> {
   if (environment.kind === "swebench") {
     return await fetchTaskRowsByInstanceIdFromHf({
@@ -76,10 +85,14 @@ async function environmentRows(
       instanceIds: environment.instances,
     });
   }
-  if ("path" in environment) {
-    return await localHarborRows(environment.path, environment.tasks, outDir);
-  }
-  return await harborDatasetRows(environment.dataset, environment.tasks);
+  const selection = {
+    tasks: environment.tasks,
+    count: environment.count,
+    startCommand: environment.startCommand,
+    seed,
+  };
+  if ("path" in environment) return await localHarborRows(environment.path, selection, outDir);
+  return await harborDatasetRows(environment.dataset, selection);
 }
 
 export async function prepareTask(args: {

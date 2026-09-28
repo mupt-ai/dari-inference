@@ -355,6 +355,7 @@ function groupOptions(args: {
   uploadExcludes: string[];
 }): RunGrpoTaskGroupOptions {
   const { config } = args.options;
+  const { modal, ...preparedRun } = args.prepared;
   return {
     groupId: args.id,
     groupSeed: args.group.seed,
@@ -368,26 +369,19 @@ function groupOptions(args: {
     trajectoryConcurrency: config.trajectoryConcurrency,
     updatePolicy: args.options.mode === "train",
     run: {
-      task: args.prepared.bundle.task,
-      message: args.prepared.bundle.prompt,
-      workingDir: args.prepared.bundle.repoDir,
+      ...preparedRun,
       outDir: args.outDir,
-      sandbox: args.prepared.modal,
-      setupCommands: args.prepared.setupCommands,
+      sandbox: modal,
       uploadExcludes: args.uploadExcludes,
-      testCommand: args.prepared.bundle.testCommand,
-      testFiles: args.prepared.bundle.testFiles,
       maxTurns: config.maxTurns,
       modelTimeoutMs: DEFAULT_SWEBENCH_MODEL_TIMEOUT_MS,
       toolTimeoutMs: DEFAULT_SWEBENCH_TOOL_TIMEOUT_MS,
-      testTimeoutMs: args.prepared.testTimeoutMs ?? DEFAULT_SWEBENCH_TEST_TIMEOUT_MS,
+      testTimeoutMs: DEFAULT_SWEBENCH_TEST_TIMEOUT_MS,
       sandboxOperationTimeoutMs: DEFAULT_SANDBOX_OPERATION_TIMEOUT_MS,
       setupHeartbeatIntervalMs: DEFAULT_BASE_SNAPSHOT_HEARTBEAT_INTERVAL_MS,
       setupStaleWarningMs: DEFAULT_BASE_SNAPSHOT_STALE_WARNING_MS,
       runId: args.id,
-      rootSnapshotCache: args.prepared.rootSnapshotCache,
       resumeFromExisting: true,
-      gradeTest: args.prepared.gradeTest,
       onProgress: async (event) => {
         args.logger.update({
           phase: event.phase,

@@ -3,181 +3,214 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { SandboxTestResult } from "../../agent/types.js";
-import { runCommand } from "../../utils/process.js";
 import { harborRow, isHarborRow } from "./harbor_rows.js";
-import { harborTestGrader, prepareHarborTaskBundle } from "./harbor_prepare.js";
-import { HARBOR_TASK_FILES } from "./harbor_hub.js";
-import { localHarborRows } from "./harbor_tasks.js";
+import { readHarborTaskSpec, substituteEnv } from "./harbor_spec.js";
+import { localHarborRows, selectHarborTasks } from "./harbor_tasks.js";
+import { parseHarborReward } from "./harbor_verify.js";
 
-function testResult(stdout: string): SandboxTestResult {
-  return {
-    command: "/bin/bash /eval.sh",
-    exitCode: 0,
-    passed: true,
-    stdout,
-    stderr: "",
-    durationMs: 1,
-  } as SandboxTestResult;
+async function writeFiles(root: string, files: Record<string, string>): Promise<void> {
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(join(root, path)), { recursive: true });
+    await writeFile(join(root, path), content);
+  }
 }
 
+let dir: string;
+
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "harbor-"));
+});
+
+afterEach(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
 describe("harbor rows", () => {
-  it("carries the source discriminant and pinned revision", () => {
-    const row = harborRow("nextjs-1", "dari-ai/nextjs-selfbench", "abc123");
+  it("names the task after its directory and pins the revision", () => {
+    const row = harborRow("FineEnvs/terminal", "abc123", "tasks/candidate-0036");
     expect(isHarborRow(row)).toBe(true);
-    expect(row.instance_id).toBe("nextjs-1");
+    expect(row).toMatchObject({ instance_id: "candidate-0036", _harbor_task_dir: "tasks/candidate-0036" });
     expect(isHarborRow({ instance_id: "django__django-1" })).toBe(false);
+    expect(() => harborRow("d", "", "t")).toThrow();
+  });
+});
+
+describe("selectHarborTasks", () => {
+  const available = ["a", "b", "c", "d", "e"];
+
+  it("takes the named tasks, a seeded sample, or everything", () => {
+    expect(selectHarborTasks(available, { tasks: ["c", "a"], seed: 1 }, "src")).toEqual(["c", "a"]);
+    expect(selectHarborTasks(available, { seed: 1 }, "src")).toEqual(available);
+    const sample = selectHarborTasks(available, { count: 3, seed: 7 }, "src");
+    expect(sample).toHaveLength(3);
+    expect(new Set(sample).size).toBe(3);
+    // Same seed, same sample, whatever order the source listed them in.
+    expect(selectHarborTasks([...available].reverse(), { count: 3, seed: 7 }, "src")).toEqual(sample);
   });
 
-  it("rejects empty identifiers", () => {
-    expect(() => harborRow("", "d", "r")).toThrow();
+  it("rejects unknown tasks and oversized samples", () => {
+    expect(() => selectHarborTasks(available, { tasks: ["z"], seed: 1 }, "src")).toThrow("no tasks z");
+    expect(() => selectHarborTasks(available, { count: 6, seed: 1 }, "src")).toThrow("fewer than count 6");
+    expect(() => selectHarborTasks([], { seed: 1 }, "src")).toThrow("no Harbor task directories");
   });
 });
 
 describe("localHarborRows", () => {
-  let dir: string;
-  let outDir: string;
-
-  beforeEach(async () => {
-    dir = await mkdtemp(join(tmpdir(), "harbor-local-"));
-    outDir = await mkdtemp(join(tmpdir(), "harbor-run-"));
+  it("copies every file of the selected tasks into the run, except solutions", async () => {
+    const source = join(dir, "source");
+    const outDir = join(dir, "run");
     for (const task of ["task-b", "task-a"]) {
-      for (const file of HARBOR_TASK_FILES) {
-        await mkdir(dirname(join(dir, task, file)), { recursive: true });
-        await writeFile(join(dir, task, file), `${task}:${file}`);
-      }
-      await mkdir(join(dir, task, "solution"));
-      await writeFile(join(dir, task, "solution", "solve.sh"), "answer");
+      await writeFiles(join(source, task), {
+        "task.toml": "",
+        "instruction.md": `${task} instruction`,
+        "environment/Dockerfile": "FROM ubuntu",
+        "tests/test.sh": "exit 0",
+        "tests/fixtures/data.json": "{}",
+        "solution/solve.sh": "answer",
+      });
     }
-    await mkdir(join(dir, ".cache"));
-  });
+    await mkdir(join(source, ".cache"));
 
-  afterEach(async () => {
-    await rm(dir, { recursive: true, force: true });
-    await rm(outDir, { recursive: true, force: true });
-  });
-
-  it("copies every task, or the named ones, into the run without solutions", async () => {
-    expect((await localHarborRows(dir, undefined, outDir)).map((row) => row.instance_id)).toEqual([
-      "task-a",
-      "task-b",
-    ]);
-    expect(await localHarborRows(dir, ["task-b"], outDir)).toEqual([
+    expect((await localHarborRows(source, { seed: 1 }, outDir)).map((row) => row.instance_id))
+      .toEqual(["task-a", "task-b"]);
+    expect(await localHarborRows(source, { tasks: ["task-b"], seed: 1 }, outDir)).toEqual([
       { instance_id: "task-b", _task_source: "harbor", _harbor_local: true },
     ]);
-    const source = join(outDir, "harbor", "task-a", "source");
-    await expect(readFile(join(source, "instruction.md"), "utf8")).resolves.toBe(
-      "task-a:instruction.md",
-    );
-    await expect(readFile(join(source, "solution", "solve.sh"))).rejects.toThrow();
-    await expect(localHarborRows(dir, ["missing"], outDir)).rejects.toThrow(
-      "no task directories missing",
-    );
+    const copied = join(outDir, "harbor", "task-a", "source");
+    await expect(readFile(join(copied, "tests", "fixtures", "data.json"), "utf8")).resolves.toBe("{}");
+    await expect(readFile(join(copied, "solution", "solve.sh"))).rejects.toThrow();
   });
 });
 
-describe("harborTestGrader", () => {
-  const grade = harborTestGrader();
+describe("readHarborTaskSpec", () => {
+  it("reads a separate-verifier task built from Dockerfiles (selfbench)", async () => {
+    await writeFiles(dir, {
+      "task.toml": `
+schema_version = "1.4"
+artifacts = ["/opt/selfbench/agent.patch"]
 
-  it("trusts only the reward marker line", async () => {
-    await expect(
-      grade(testResult('noise\nHARBOR_REWARD_JSON {"reward": 1, "deterministic": 1}\n')),
-    ).resolves.toBe(true);
-    await expect(
-      grade(testResult('HARBOR_REWARD_JSON {"reward": 0, "fail_to_pass": 0}\n')),
-    ).resolves.toBe(false);
+[task]
+name = "dari-ai/nextjs-1"
+
+[agent]
+user = "agent"
+
+[verifier]
+timeout_sec = 3600.0
+user = "verifier"
+environment_mode = "separate"
+
+[verifier.env]
+CI = "1"
+JUDGE_MODEL = "\${JUDGE_MODEL:-small}"
+
+[[verifier.collect]]
+service = "main"
+user = "root"
+timeout_sec = 60.0
+command = "git diff > /opt/selfbench/agent.patch"
+`,
+      "instruction.md": "Fix the cookie bug.\n",
+      "environment/Dockerfile": "FROM node:22\nWORKDIR /app\nUSER agent\n",
+      "tests/Dockerfile": "FROM node:22\nWORKDIR /app\nCOPY test.sh /tests/\n",
+      "tests/test.sh": "exit 0",
+    });
+
+    const spec = await readHarborTaskSpec(dir, {});
+
+    expect(spec).toEqual({
+      name: "dari-ai/nextjs-1",
+      instruction: "Fix the cookie bug.\n",
+      agentUser: "agent",
+      mcpServers: [],
+      image: { kind: "dockerfile", contextDir: join(dir, "environment") },
+      workdir: undefined,
+      cpus: undefined,
+      memoryMb: undefined,
+      setupCommand: undefined,
+      verifier: {
+        timeoutMs: 3_600_000,
+        user: "verifier",
+        env: { CI: "1", JUDGE_MODEL: "small" },
+        separate: { image: { kind: "dockerfile", contextDir: join(dir, "tests") }, workdir: undefined },
+        collect: [{ user: "root", timeoutMs: 60_000, command: "git diff > /opt/selfbench/agent.patch" }],
+      },
+      artifacts: ["/opt/selfbench/agent.patch"],
+    });
   });
 
-  it("throws on missing or infrastructure-error markers", async () => {
-    await expect(grade(testResult("tests ran but no marker"))).rejects.toThrow(
-      "no reward marker",
-    );
-    await expect(
-      grade(testResult('HARBOR_REWARD_JSON {"error":"missing_base_git"}')),
-    ).rejects.toThrow("missing_base_git");
-    await expect(
-      grade(testResult('HARBOR_REWARD_JSON {"reward":"maybe"}')),
-    ).rejects.toThrow("no 0/1 reward field");
+  it("reads a shared-verifier task on a registry image (MiMo)", async () => {
+    await writeFiles(dir, {
+      "task.toml": `
+[verifier]
+timeout_sec = 240.0
+
+[verifier.env]
+GA_JUDGE_KEY = "\${HF_TOKEN}"
+
+[environment]
+docker_image = "docker.io/xiaomimimo/mimo@sha256:abc"
+workdir = "/work/workspace"
+cpus = 2
+memory_mb = 8192
+
+[environment.healthcheck]
+command = "bash /var/lib/mimo/setup.sh"
+
+[[environment.mcp_servers]]
+name = "dealcloud"
+transport = "streamable-http"
+url = "http://127.0.0.1:39101/mcp"
+`,
+      "instruction.md": "Answer the question.",
+      "environment/Dockerfile": "FROM docker.io/xiaomimimo/mimo@sha256:abc\n",
+    });
+
+    const spec = await readHarborTaskSpec(dir, { HF_TOKEN: "hf_x" });
+
+    expect(spec.name).toBe(dir);
+    expect(spec.image).toEqual({ kind: "registry", ref: "docker.io/xiaomimimo/mimo@sha256:abc" });
+    expect(spec.workdir).toBe("/work/workspace");
+    expect([spec.cpus, spec.memoryMb]).toEqual([2, 8192]);
+    expect(spec.setupCommand).toBe("bash /var/lib/mimo/setup.sh");
+    expect(spec.agentUser).toBeUndefined();
+    expect(spec.mcpServers).toEqual([{ name: "dealcloud", url: "http://127.0.0.1:39101/mcp" }]);
+    expect(spec.verifier).toEqual({
+      timeoutMs: 240_000,
+      user: "root",
+      env: { GA_JUDGE_KEY: "hf_x" },
+      separate: undefined,
+      collect: [],
+    });
+    await expect(readHarborTaskSpec(dir, {})).rejects.toThrow("needs HF_TOKEN");
+    const toml = join(dir, "task.toml");
+    await writeFile(toml, (await readFile(toml, "utf8")).replace('"streamable-http"', '"stdio"'));
+    await expect(readHarborTaskSpec(dir, { HF_TOKEN: "hf_x" })).rejects.toThrow("stdio is not supported");
   });
 });
 
-describe("prepareHarborTaskBundle", () => {
-  let workDir: string;
+describe("substituteEnv", () => {
+  it("fills references, falls back to defaults, and keeps literal text", () => {
+    expect(
+      substituteEnv({ A: "${X}/v1", B: "${Y:-fallback}", C: "plain" }, { X: "https://host" }),
+    ).toEqual({ A: "https://host/v1", B: "fallback", C: "plain" });
+    expect(() => substituteEnv({ A: "${MISSING}" }, {})).toThrow("needs MISSING");
+  });
+});
 
-  beforeEach(async () => {
-    workDir = await mkdtemp(join(tmpdir(), "harbor-test-"));
+describe("parseHarborReward", () => {
+  const test = { exitCode: 1, stdout: "", stderr: "boom" };
+
+  it("reads reward.txt or the reward field of reward.json", () => {
+    expect(parseHarborReward("txt\n1\n", test)).toBe(1);
+    expect(parseHarborReward("txt\n0.25", test)).toBe(0.25);
+    expect(parseHarborReward('json\n{"reward": 0, "fail_to_pass": 0}', test)).toBe(0);
   });
 
-  afterEach(async () => {
-    await rm(workDir, { recursive: true, force: true });
-  });
-
-  async function writeFixtureSource(): Promise<string> {
-    const sourceDir = join(workDir, "source");
-    await mkdir(join(sourceDir, "tests"), { recursive: true });
-    await mkdir(join(sourceDir, "environment"), { recursive: true });
-    await writeFile(join(sourceDir, "instruction.md"), "Fix the cookie bug.\n");
-    await writeFile(join(sourceDir, "tests", "test.sh"), "#!/bin/bash\necho official verifier\n");
-    await writeFile(join(sourceDir, "tests", "test.patch"), "diff --git a/x b/x\n");
-    const repoSeed = join(workDir, "repo-seed");
-    await mkdir(repoSeed, { recursive: true });
-    await writeFile(join(repoSeed, "package.json"), "{}\n");
-    await runCommand("tar", ["-czf", join(sourceDir, "environment", "repo.tar.gz"), "-C", repoSeed, "."]);
-    return sourceDir;
-  }
-
-  it("materializes a valid bundle with the verifier outside the repo", async () => {
-    const sourceDir = await writeFixtureSource();
-    const preparedDir = join(workDir, "prepared");
-    const bundle = await prepareHarborTaskBundle({
-      taskId: "nextjs-1",
-      sourceDir,
-      preparedDir,
-      imageId: "im-test123",
-    });
-
-    expect(bundle.id).toBe("nextjs-1");
-    expect(bundle.task).toEqual({ environment: "task_bundle", taskId: "nextjs-1" });
-    expect(bundle.runtime).toEqual({ image: "im-test123", workdir: "/app" });
-    expect(bundle.prompt).toContain("Fix the cookie bug.");
-    expect(bundle.prompt).toContain("do not commit");
-    expect(bundle.testCommand).toBe("/bin/bash /eval.sh");
-    const repoPackage = await readFile(join(preparedDir, "repo", "package.json"), "utf8");
-    expect(repoPackage).toBe("{}\n");
-    // The held-out verifier artifacts travel only inside the verify script.
-    expect(bundle.verifyScript).toContain(
-      Buffer.from("#!/bin/bash\necho official verifier\n").toString("base64"),
-    );
-    expect(bundle.verifyScript).toContain("HARBOR_REWARD_JSON");
-    expect(bundle.verifyScript).toContain("/opt/selfbench/base.git");
-    // Prep failures must grade as infrastructure errors, not reward 0.
-    expect(bundle.verifyScript).toContain("set -euo pipefail");
-    expect(bundle.verifyScript).toContain("verify_prep_failed");
-    expect(bundle.verifyScript).toContain("trap - ERR");
-  });
-
-  it("reuses an unchanged bundle and rebuilds when the image changes", async () => {
-    const sourceDir = await writeFixtureSource();
-    const preparedDir = join(workDir, "prepared");
-    const first = await prepareHarborTaskBundle({
-      taskId: "nextjs-1",
-      sourceDir,
-      preparedDir,
-      imageId: "im-test123",
-    });
-    const reused = await prepareHarborTaskBundle({
-      taskId: "nextjs-1",
-      sourceDir,
-      preparedDir,
-      imageId: "im-test123",
-    });
-    expect(reused.manifestPath).toBe(first.manifestPath);
-    const rebuilt = await prepareHarborTaskBundle({
-      taskId: "nextjs-1",
-      sourceDir,
-      preparedDir,
-      imageId: "im-other456",
-    });
-    expect(rebuilt.runtime.image).toBe("im-other456");
+  it("refuses to score a missing or out-of-range reward", () => {
+    expect(() => parseHarborReward("none\n", test)).toThrow("wrote no reward (test.sh exited 1): boom");
+    expect(() => parseHarborReward("txt\n", test)).toThrow("in [0, 1]");
+    expect(() => parseHarborReward("txt\n2", test)).toThrow("in [0, 1]");
+    expect(() => parseHarborReward('json\n{"score": 1}', test)).toThrow("in [0, 1]");
   });
 });

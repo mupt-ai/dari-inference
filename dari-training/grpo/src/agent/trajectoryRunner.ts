@@ -72,6 +72,7 @@ export async function runTrajectory(options: RunTrajectoryOptions): Promise<RunT
     artifactsRoot: options.artifactsRoot,
     canRunTests,
     testSkipReason,
+    finalMessage: finalAssistantText(steps),
   });
   if (finalization.status !== undefined) status = finalization.status;
 
@@ -89,6 +90,7 @@ export async function runTrajectory(options: RunTrajectoryOptions): Promise<RunT
       turns,
       modelCalls,
       testsPassed: finalization.test?.passed,
+      testScore: finalization.test?.score,
       testExitCode: finalization.test?.exitCode,
       testArtifactDir: finalization.testArtifactDir,
       durationMs: elapsedMs(started),
@@ -98,4 +100,14 @@ export async function runTrajectory(options: RunTrajectoryOptions): Promise<RunT
     turnCount: turns,
     firstTurnModelCallStatus,
   };
+}
+
+function finalAssistantText(steps: readonly TrajectoryStep[]): string | undefined {
+  const message = steps.at(-1)?.assistantMessage;
+  if (message?.role !== "assistant") return undefined;
+  const text = message.content
+    .flatMap((content) => content.type === "text" ? [content.text] : [])
+    .join("\n")
+    .trim();
+  return text === "" ? undefined : text;
 }
