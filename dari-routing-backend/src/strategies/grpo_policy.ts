@@ -1,5 +1,6 @@
 import {
   CHARS_PER_TOKEN,
+  ROUTER_HISTORY_CHAR_BUDGET,
   SELECTOR_LEASE_TURNS,
   anonymizeSelectorInput,
   assignStableAnonymousActions,
@@ -46,7 +47,6 @@ const DEFAULT_TIMEOUT_MS = 60_000;
 // gap between the runtime's pre-selection probe and select's own probe within
 // one request; short enough that recovery is picked up on the next request.
 const DISCOVERY_FAILURE_CACHE_MS = 1_000;
-const ROUTER_HISTORY_CHAR_BUDGET = 16_000;
 const UINT32_RANGE = 0x1_0000_0000;
 
 export type GrpoPolicyConfig = {

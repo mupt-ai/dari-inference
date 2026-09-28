@@ -757,6 +757,7 @@ test("runtime experiments preserve hidden calibration for custom source routers"
   const experiment = await loadProductionRoutedRuntimeExperiment({
     routerId: "rtr_managed",
     organizationId: "org_1",
+    evalScoreImputation: true,
     frozenCredentials: twoModelCredentials({
       routing_strategy: "custom",
       eval_score_imputation: true,
@@ -777,7 +778,6 @@ test("runtime experiments preserve hidden calibration for custom source routers"
     ],
   };
 
-  expect(experiment.sourceRoutingStrategy).toBe("custom");
   const state = await experiment.buildRoutingState(stateArgs);
   expectImputedSelectedEval(state.selectorInput.imported_evals);
 
@@ -804,6 +804,87 @@ test("runtime experiments preserve hidden calibration for custom source routers"
   });
   expect(result.routing.selectedModel).toBe("anthropic/claude-sonnet-4-6");
   expectImputedSelectedEval(runtimeEvals);
+});
+
+test("runtime experiments show evals raw when imputation is off", async () => {
+  const experiment = await loadProductionRoutedRuntimeExperiment({
+    routerId: "rtr_managed",
+    organizationId: "org_1",
+    evalScoreImputation: false,
+    frozenCredentials: twoModelCredentials({
+      routing_strategy: "custom",
+      eval_score_imputation: true,
+      public_eval_catalog: [imputationCalibrationCard()],
+    }),
+  });
+  const stateArgs = {
+    interaction: internalChatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [{ role: "user" as const, content: "debug this" }],
+    }),
+    evals: [selectedImputationEval()],
+    candidates: [
+      {
+        model: "anthropic/claude-sonnet-4-6",
+        reasoningEffort: "medium" as const,
+      },
+    ],
+  };
+
+  const state = await experiment.buildRoutingState(stateArgs);
+  const scores = state.selectorInput.imported_evals.flatMap(
+    (card) => (card["scores"] as Array<Record<string, unknown>> | undefined) ?? [],
+  );
+  expect(scores.some((score) => score["imputed"] === true)).toBe(false);
+  expect(scores.some((score) => score["score"] === 60)).toBe(false);
+});
+
+test("runtime experiments never fall back to a model the policy did not choose", async () => {
+  testState.providerSoftErrorCountByModel["anthropic/claude-sonnet-4-6"] = 1;
+  const experiment = await loadProductionRoutedRuntimeExperiment({
+    routerId: "rtr_managed",
+    organizationId: "org_1",
+    evalScoreImputation: false,
+    frozenCredentials: twoModelCredentials({
+      model_fallback_enabled: true,
+      fallback_requires_different_provider: true,
+      primary_retries: 0,
+    }),
+  });
+
+  await expect(experiment.runRoutedInteraction({
+    interaction: internalChatCompletionsToInteraction({
+      model: "dari/routing",
+      messages: [{ role: "user" as const, content: "debug this" }],
+    }),
+    evals: [],
+    selectorBackend: testSelectorBackend(async (args) => ({
+      decision: {
+        selectedModel: "anthropic/claude-sonnet-4-6",
+        reasoningEffort: "medium",
+        reason: "test injected selector",
+      },
+      selectorModel: "grpo-test-selector",
+      candidates: args.candidates,
+      selectorInput: args.selectorInput,
+      selectorRequest: args.selectorRequest,
+      outputText: '{"action":"A"}',
+      usage: null,
+      latencyMs: Date.now() - args.startedAt,
+    })),
+  })).rejects.toThrow();
+  expect(testState.providerCalls.map((call) => call.model)).toEqual([
+    "anthropic/claude-sonnet-4-6",
+  ]);
+});
+
+test("runtime experiments refuse imputation without a calibration catalog", async () => {
+  await expect(loadProductionRoutedRuntimeExperiment({
+    routerId: "rtr_managed",
+    organizationId: "org_1",
+    evalScoreImputation: true,
+    frozenCredentials: twoModelCredentials({ public_eval_catalog: [] }),
+  })).rejects.toThrow("needs the router resolution's public eval catalog");
 });
 
 function selectedImputationEval(): NonNullable<ResolvedRouter["evals"]>[number] {

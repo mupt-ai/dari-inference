@@ -1,13 +1,19 @@
-import type { ModalSandboxConfig } from "../../modal/types.js";
-import { DEFAULT_AGENT_INSTRUCTIONS } from "../../agent/defaults.js";
-import type { SandboxRootSnapshotCacheOptions } from "../../agent/types.js";
-import { resolveUploadExcludes } from "../../sandbox/uploadExcludes.js";
-import type { ResolvedTaskBundle } from "../../tasks/bundle.js";
-import type { JsonObject } from "../../types.js";
-import { hashDirectoryContents, hashJson } from "../../utils/hash.js";
-import { runCommand } from "../../utils/process.js";
+import { join } from "node:path";
 
-export async function buildSwebenchRootSnapshotCache(options: {
+import type { ModalSandboxConfig } from "../modal/types.js";
+import { DEFAULT_AGENT_INSTRUCTIONS } from "../agent/defaults.js";
+import type { SandboxRootSnapshotCacheOptions } from "../agent/types.js";
+import { resolveUploadExcludes } from "./uploadExcludes.js";
+import type { ResolvedTaskBundle } from "../tasks/bundle.js";
+import type { JsonObject } from "../types.js";
+import { hashDirectoryContents, hashJson } from "../utils/hash.js";
+import { runCommand } from "../utils/process.js";
+
+export function rootSnapshotCachePath(outDir: string): string {
+  return join(outDir, ".root-snapshot-cache.json");
+}
+
+export async function buildRootSnapshotCache(options: {
   cachePath: string;
   task: ResolvedTaskBundle["task"];
   workingDir: string;
@@ -17,7 +23,7 @@ export async function buildSwebenchRootSnapshotCache(options: {
   setupMetadata?: JsonObject | undefined;
   uploadExcludes: string[];
 }): Promise<SandboxRootSnapshotCacheOptions> {
-  const keyDetails = await buildSwebenchRootSnapshotCacheKeyDetails(options);
+  const keyDetails = await rootSnapshotCacheKeyDetails(options);
   return {
     cachePath: options.cachePath,
     key: hashJson(keyDetails),
@@ -25,7 +31,7 @@ export async function buildSwebenchRootSnapshotCache(options: {
   };
 }
 
-export async function buildSwebenchRootSnapshotCacheKeyDetails(options: {
+async function rootSnapshotCacheKeyDetails(options: {
   task: ResolvedTaskBundle["task"];
   workingDir: string;
   message: string;

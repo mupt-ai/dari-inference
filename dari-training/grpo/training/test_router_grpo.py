@@ -406,6 +406,31 @@ class LeaseChoicesTest(unittest.TestCase):
         self.assertIn('{"action":"A","turns":5}', choices.completions)
         self.assertIn('{"action":"B","turns":30}', choices.completions)
 
+    def test_free_form_lease_range_decodes_digit_by_digit(self) -> None:
+        from router_grpo import constrained_choices
+
+        class CharTok:
+            def encode(self, text, add_special_tokens=False):
+                return [ord(char) for char in text]
+
+        eos = 0
+        choices = constrained_choices(CharTok(), ["A", "B"], list(range(5, 201)))
+        self.assertEqual(len(choices.completions), 2 * 196)
+        prefix = [ord(char) for char in '{"action":"A","turns":1']
+        # After "1" the lease may continue as 10-19 or 100-199, never stop at 1.
+        self.assertEqual(
+            choices.allowed_tokens(prefix, eos),
+            sorted(ord(digit) for digit in "0123456789"),
+        )
+        prefix += [ord("7")]
+        self.assertEqual(
+            choices.allowed_tokens(prefix, eos),
+            sorted([ord("}")] + [ord(digit) for digit in "0123456789"]),
+        )
+        prefix += [ord("}")]
+        self.assertEqual(choices.allowed_tokens(prefix, eos), [eos])
+        self.assertEqual(choices.completion_for_tokens(prefix), '{"action":"A","turns":17}')
+
     def test_finished_rows_stay_inside_the_constraint_while_padding(self) -> None:
         """Rows that finish early keep being queried while longer rows decode;
         everything after the row's eos is padding, not choice prefix."""

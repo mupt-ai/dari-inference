@@ -2,17 +2,12 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { isRetryableGitPrepareFailure } from "../../adapters/swebench/swebench_clone.js";
-import {
-  fetchSwebenchRowsFromHf,
-  fetchTaskRowsByInstanceIdFromHf,
-  parseTaskRows,
-} from "../../adapters/swebench/swebench_rows.js";
+import { isRetryableGitPrepareFailure } from "./swebench_clone.js";
+import { fetchTaskRowsByInstanceIdFromHf } from "./swebench_rows.js";
 import {
   assertForceRemovableOutputDirectory,
   formatSwebenchPrompt,
-  validateSetupCommands,
-} from "./prepare-task.js";
+} from "./swebench_prepare.js";
 
 async function jsonResponse(payload: unknown): Promise<Response> {
   return new Response(JSON.stringify(payload), { status: 200 });
@@ -28,30 +23,16 @@ afterEach(() => {
 });
 
 describe("SWE-bench bundle prep helpers", () => {
-  it("parses local task JSON, arrays, and JSONL", () => {
-    expect(parseTaskRows('{"instance_id":"one"}')).toEqual([{ instance_id: "one" }]);
-    expect(parseTaskRows('[{"instance_id":"one"},{"instance_id":"two"}]')).toEqual([{ instance_id: "one" }, { instance_id: "two" }]);
-    expect(parseTaskRows('{"instance_id":"one"}\n{"instance_id":"two"}')).toEqual([{ instance_id: "one" }, { instance_id: "two" }]);
-  });
-
-  it("keeps setup out of task bundles", () => {
-    expect(validateSetupCommands([], false)).toEqual([]);
-    expect(validateSetupCommands([], true)).toEqual([]);
-    expect(() => validateSetupCommands(["python -m pip install -e ."], false)).toThrow("bake setup into the runtime image");
-  });
-
-  it("accepts current and legacy bundle markers for forced replacement", async () => {
-    for (const [markerFile, markerText] of [
-      [".dari-training-swebench-bundle", "dari-training swebench bundle\n"],
-      [".router-lab-swebench-bundle", "llm-router-lab swebench bundle\n"],
-    ] as const) {
-      const outDir = await mkdtemp(join(tmpdir(), "dari-training-bundle-"));
-      try {
-        await writeFile(join(outDir, markerFile), markerText, "utf8");
-        await expect(assertForceRemovableOutputDirectory(outDir)).resolves.toBeUndefined();
-      } finally {
-        await rm(outDir, { recursive: true, force: true });
-      }
+  it("replaces only directories carrying the bundle marker", async () => {
+    const outDir = await mkdtemp(join(tmpdir(), "dari-training-bundle-"));
+    try {
+      await expect(assertForceRemovableOutputDirectory(outDir)).rejects.toThrow("missing");
+      await writeFile(join(outDir, ".dari-training-swebench-bundle"), "other\n", "utf8");
+      await expect(assertForceRemovableOutputDirectory(outDir)).rejects.toThrow("invalid");
+      await writeFile(join(outDir, ".dari-training-swebench-bundle"), "dari-training swebench bundle\n", "utf8");
+      await expect(assertForceRemovableOutputDirectory(outDir)).resolves.toBeUndefined();
+    } finally {
+      await rm(outDir, { recursive: true, force: true });
     }
   });
 
@@ -87,23 +68,6 @@ describe("SWE-bench bundle prep helpers", () => {
 
     expect(offsets).toEqual([0]);
     expect(rows.map((row) => row.instance_id)).toEqual(["two", "one"]);
-  });
-
-  it("paginates Hugging Face rows by returned page length", async () => {
-    const offsets: number[] = [];
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: string | URL | Request) => {
-        const offset = await requestedOffset(input);
-        offsets.push(offset);
-        return jsonResponse({ rows: [{ row: { instance_id: `task-${offset}` } }], num_rows_total: 3 });
-      }),
-    );
-
-    const rows = await fetchSwebenchRowsFromHf({ dataset: "dataset", config: "default", split: "test", offset: 0, limit: 3 });
-
-    expect(offsets).toEqual([0, 1, 2]);
-    expect(rows.map((row) => row.instance_id)).toEqual(["task-0", "task-1", "task-2"]);
   });
 
   it("renders the agent-visible prompt without hidden test metadata", () => {

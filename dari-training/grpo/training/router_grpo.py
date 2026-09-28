@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Sequence
 
 import torch
@@ -53,7 +54,18 @@ def constrained_choices(
     Without leases each action is one completion; with a lease menu the
     choices are the full action-by-lease cross product, so the policy picks
     the model and its commitment length in a single exact categorical draw.
+    Free-form lease ranges make that a couple of thousand completions, and
+    every decision in a trajectory shares its menu, so tokenization is cached.
     """
+    return _constrained_choices(tokenizer, tuple(actions), tuple(lease_turns))
+
+
+@lru_cache(maxsize=256)
+def _constrained_choices(
+    tokenizer: Any,
+    actions: tuple[str, ...],
+    lease_turns: tuple[int, ...],
+) -> ConstrainedChoices:
     if len(actions) < 2:
         raise ValueError("GRPO sampling requires at least two actions")
     if len(set(actions)) != len(actions):

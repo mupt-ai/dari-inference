@@ -3,14 +3,11 @@
 from __future__ import annotations
 
 import argparse
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import json
 from pathlib import Path
-from typing import Any
 
 import torch
 
-from policy_requests import parse_sample_request, parse_update_request
+from policy_http import serve
 from policy_runtime import GrpoPolicyConfig, GrpoPolicyRuntime
 
 
@@ -71,71 +68,12 @@ def policy_config(args: argparse.Namespace) -> GrpoPolicyConfig:
     )
 
 
-class PolicyHandler(BaseHTTPRequestHandler):
-    runtime: GrpoPolicyRuntime
-    max_body_bytes = 256 * 1024 * 1024
-
-    def do_POST(self) -> None:
-        try:
-            body = self._read_json()
-            response = self._dispatch(body)
-            self._write_json(200, response)
-        except (ValueError, KeyError, TypeError) as error:
-            self._write_json(400, {"error": str(error)})
-        except Exception as error:
-            self._write_json(500, {"error": f"{type(error).__name__}: {error}"})
-
-    def _dispatch(self, body: dict[str, Any]) -> dict[str, Any]:
-        if self.path == "/health":
-            return self.runtime.health()
-        if self.path == "/sample":
-            return self.runtime.sample(parse_sample_request(body))
-        if self.path == "/update":
-            return self.runtime.update(parse_update_request(body))
-        raise ValueError(f"unknown policy endpoint: {self.path}")
-
-    def _read_json(self) -> dict[str, Any]:
-        length = int(self.headers.get("content-length", "0"))
-        if length < 0 or length > self.max_body_bytes:
-            raise ValueError("request body is too large")
-        parsed = json.loads(self.rfile.read(length)) if length else {}
-        if not isinstance(parsed, dict):
-            raise ValueError("request body must be a JSON object")
-        return parsed
-
-    def _write_json(self, status: int, value: dict[str, Any]) -> None:
-        encoded = json.dumps(value, separators=(",", ":")).encode("utf8")
-        self.send_response(status)
-        self.send_header("content-type", "application/json")
-        self.send_header("content-length", str(len(encoded)))
-        self.end_headers()
-        self.wfile.write(encoded)
-
-    def log_message(self, format: str, *args: Any) -> None:
-        print(f"policy-server {self.address_string()} {format % args}", flush=True)
-
-
 def main() -> None:
     args = parse_args()
     if not torch.cuda.is_available():
         raise SystemExit("GRPO policy serving requires CUDA")
-    runtime = GrpoPolicyRuntime(policy_config(args))
-    PolicyHandler.runtime = runtime
-    # Threaded so concurrent trajectories' `/sample` calls are in flight at the
-    # same time; the runtime coalesces whatever overlaps into one decode.
-    server = ThreadingHTTPServer((args.host, args.port), PolicyHandler)
-    print(
-        json.dumps(
-            {
-                "kind": "grpo_policy_server_started",
-                "host": args.host,
-                "port": args.port,
-                **runtime.health(),
-            }
-        ),
-        flush=True,
-    )
-    server.serve_forever()
+    # The runtime coalesces overlapping `/sample` calls into one decode.
+    serve(GrpoPolicyRuntime(policy_config(args)), args.host, args.port)
 
 
 if __name__ == "__main__":

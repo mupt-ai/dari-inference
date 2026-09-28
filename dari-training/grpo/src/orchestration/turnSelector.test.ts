@@ -13,6 +13,9 @@ import {
   type GrpoTurnDecision,
 } from "./turnSelector.js";
 
+// Unit tests route one turn per decision so each turn exercises the policy.
+const PER_TURN = { minTurns: 1, maxTurns: 1, decisionLag: 0 };
+
 const roots: string[] = [];
 
 afterEach(async () => {
@@ -56,9 +59,6 @@ function productionExperiment(
   overrides: Partial<ProductionRoutingExperiment> = {},
 ): ProductionRoutingExperiment {
   return {
-    publicEvalCatalog: [],
-    sourceRoutingStrategy: "dari",
-    speculativeRouting: false,
     buildRoutingState: async () => productionState(),
     runRoutedInteraction: async (args) => {
       const state = productionState();
@@ -103,7 +103,7 @@ describe("GRPO trajectory turn selector", () => {
     const sample = vi.fn(async () => ({
       schemaVersion: 1 as const,
       kind: "grpo_policy_sample" as const,
-      completion: '{"action":"A"}',
+      completion: '{"action":"A","turns":1}',
       completionTokenIds: [1, 2, 3],
       tokenLogprobs: [-0.1, -0.2, -0.3],
       thinkingTokenCount: 0,
@@ -124,6 +124,7 @@ describe("GRPO trajectory turn selector", () => {
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
+      lease: PER_TURN,
     });
     const second = new GrpoTrajectoryTurnSelector({
       experiment,
@@ -133,6 +134,7 @@ describe("GRPO trajectory turn selector", () => {
       groupSeed: 42,
       trajectoryId: "trajectory-2",
       artifactsRoot: root,
+      lease: PER_TURN,
     });
 
     const firstModel = await routedModelForTurn(first, 0, state);
@@ -142,7 +144,6 @@ describe("GRPO trajectory turn selector", () => {
     expect(secondModel).toBeDefined();
     expect(first.decisions[0]?.actionSeed).not.toBe(second.decisions[0]?.actionSeed);
     expect(first.decisions[0]?.sampleSeed).not.toBe(second.decisions[0]?.sampleSeed);
-    expect(first.expectedPolicyVersion()).toBe(0);
     expect(experiment.buildRoutingState).toHaveBeenCalledTimes(2);
     const artifact = JSON.parse(
       await readFile(
@@ -184,8 +185,7 @@ describe("GRPO trajectory turn selector", () => {
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
-      leaseTurns: [5, 10, 30],
-      decisionTurnLag: 2,
+      lease: { minTurns: 5, maxTurns: 30, decisionLag: 2 },
     });
 
     // Turn 0 samples once and commits to a five-turn lease.
@@ -193,7 +193,9 @@ describe("GRPO trajectory turn selector", () => {
     expect(sample).toHaveBeenCalledTimes(1);
     expect(selector.decisions).toHaveLength(1);
     expect(selector.decisions[0]).toMatchObject({ action: "A", leaseTurns: 5 });
-    expect(sample.mock.calls[0]?.[0]).toMatchObject({ leaseTurns: [5, 10, 30] });
+    expect(sample.mock.calls[0]?.[0]).toMatchObject({
+      leaseTurns: Array.from({ length: 26 }, (_, index) => 5 + index),
+    });
 
     // Turns 1-4 are covered by the lease: no sampling, no new decisions.
     for (let turn = 1; turn < 5; turn += 1) {
@@ -218,7 +220,7 @@ describe("GRPO trajectory turn selector", () => {
     expect(selector.decisions[1]).toMatchObject({ turnIndex: 5, leaseTurns: 5 });
   });
 
-  it("rejects a policy update in the middle of a trajectory", async () => {
+  it("records each decision's own policy version when an update lands mid-trajectory", async () => {
     const root = await mkdtemp(join(tmpdir(), "grpo-turn-selector-"));
     roots.push(root);
     let policyVersion = 0;
@@ -229,7 +231,7 @@ describe("GRPO trajectory turn selector", () => {
         sample: async () => ({
           schemaVersion: 1,
           kind: "grpo_policy_sample",
-          completion: '{"action":"A"}',
+          completion: '{"action":"A","turns":1}',
           completionTokenIds: [1],
           tokenLogprobs: [-0.1],
           thinkingTokenCount: 0,
@@ -241,6 +243,7 @@ describe("GRPO trajectory turn selector", () => {
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
+      lease: PER_TURN,
     });
     const state = createRootNodeState({
       task: { environment: "swebench_verified", taskId: "task-1" },
@@ -249,7 +252,8 @@ describe("GRPO trajectory turn selector", () => {
     });
 
     await routedModelForTurn(selector, 0, state);
-    await expect(routedModelForTurn(selector, 1, state)).rejects.toThrow("policy changed within trajectory");
+    await routedModelForTurn(selector, 1, state);
+    expect(selector.decisions.map((decision) => decision.sample.policyVersion)).toEqual([0, 1]);
   });
 
   it("does not lock a policy version until a decision is recorded", async () => {
@@ -262,7 +266,7 @@ describe("GRPO trajectory turn selector", () => {
         sample: async () => ({
           schemaVersion: 1,
           kind: "grpo_policy_sample",
-          completion: '{"action":"Z"}',
+          completion: '{"action":"Z","turns":1}',
           completionTokenIds: [1],
           tokenLogprobs: [-0.1],
           thinkingTokenCount: 0,
@@ -274,6 +278,7 @@ describe("GRPO trajectory turn selector", () => {
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
+      lease: PER_TURN,
     });
     const state = createRootNodeState({
       task: { environment: "swebench_verified", taskId: "task-1" },
@@ -283,7 +288,6 @@ describe("GRPO trajectory turn selector", () => {
 
     await expect(routedModelForTurn(selector, 0, state)).rejects.toThrow("unavailable action Z");
     expect(selector.decisions).toHaveLength(0);
-    expect(() => selector.expectedPolicyVersion()).toThrow("has no policy decisions");
   });
 
   it("passes the prior routed candidate into production state on later turns", async () => {
@@ -297,7 +301,7 @@ describe("GRPO trajectory turn selector", () => {
         sample: async () => ({
           schemaVersion: 1,
           kind: "grpo_policy_sample",
-          completion: '{"action":"A"}',
+          completion: '{"action":"A","turns":1}',
           completionTokenIds: [1],
           tokenLogprobs: [-0.1],
           thinkingTokenCount: 0,
@@ -309,6 +313,7 @@ describe("GRPO trajectory turn selector", () => {
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
+      lease: PER_TURN,
     });
     const state = createRootNodeState({
       task: { environment: "swebench_verified", taskId: "task-1" },
@@ -366,7 +371,7 @@ describe("GRPO trajectory turn selector", () => {
         sample: async () => ({
           schemaVersion: 1,
           kind: "grpo_policy_sample",
-          completion: '{"action":"A"}',
+          completion: '{"action":"A","turns":1}',
           completionTokenIds: [1],
           tokenLogprobs: [-0.1],
           thinkingTokenCount: 0,
@@ -378,6 +383,7 @@ describe("GRPO trajectory turn selector", () => {
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
+      lease: PER_TURN,
     });
     const state = createRootNodeState({
       task: { environment: "swebench_verified", taskId: "task-1" },
@@ -409,169 +415,6 @@ describe("GRPO trajectory turn selector", () => {
     ]);
   });
 
-  it("uses the first current candidate as placeholder when speculation drops the prior candidate", async () => {
-    const root = await mkdtemp(join(tmpdir(), "grpo-turn-selector-"));
-    roots.push(root);
-    const previous = { model: "fireworks/dropped", reasoningEffort: "high" };
-    const current = { model: "openai/gpt-5.5", reasoningEffort: "off" };
-    let runtimePreviousDecision: unknown;
-    const buildRoutingState = vi.fn(async () => ({
-      ...productionState(),
-      routing: { candidates: [current] },
-    }));
-    const runRoutedInteraction = vi.fn(async (args) => {
-      runtimePreviousDecision = args.previousDecision;
-      return productionRuntimeResult(current.model, current.reasoningEffort);
-    });
-    const selector = new GrpoTrajectoryTurnSelector({
-      experiment: productionExperiment({
-        speculativeRouting: true,
-        buildRoutingState,
-        runRoutedInteraction,
-      }),
-      evals: [],
-      policyClient: {} as GrpoPolicyClient,
-      groupId: "group-1",
-      groupSeed: 42,
-      trajectoryId: "trajectory-1",
-      artifactsRoot: root,
-      existingDecisions: [{
-        schemaVersion: 1,
-        kind: "grpo_turn_decision",
-        trajectoryId: "trajectory-1",
-        turnIndex: 0,
-        actionSeed: 1,
-        sampleSeed: 2,
-        action: "A",
-        candidate: previous,
-        anonymousState: {},
-        sample: { policyVersion: 0 },
-        artifactPath: join(root, "decision.json"),
-      } as unknown as GrpoTurnDecision],
-    });
-    const state = createRootNodeState({
-      task: { environment: "swebench_verified", taskId: "task-1" },
-      message: "Fix the test.",
-      instructions: "You are a coding agent.",
-    });
-
-    const selection = await selector.runtimeSelectionForTurn(1, state);
-    expect(selection.modelRef).toEqual({
-      provider: "openai",
-      model: "gpt-5.5",
-      thinkingLevel: "off",
-    });
-
-    const stream = await selection.streamFn!(
-      {} as never,
-      { systemPrompt: state.instructions, messages: [], tools: [] },
-      {},
-    );
-    await stream.result();
-
-    expect(buildRoutingState).toHaveBeenCalledWith(
-      expect.objectContaining({ previousDecision: expect.objectContaining(previous) }),
-    );
-    expect(runtimePreviousDecision).toMatchObject(previous);
-  });
-
-  it("records the served speculative candidate separately from the sampled policy action", async () => {
-    const root = await mkdtemp(join(tmpdir(), "grpo-turn-selector-"));
-    roots.push(root);
-    const state = createRootNodeState({
-      task: { environment: "swebench_verified", taskId: "task-1" },
-      message: "Fix the test.",
-      instructions: "You are a coding agent.",
-    });
-    const candidates = productionState().routing.candidates;
-    const served = candidates[0]!;
-    const sampled = candidates[1]!;
-    const buildRoutingState = vi.fn(async () => productionState());
-    const runtimePreviousDecisions: unknown[] = [];
-    const runRoutedInteraction = vi.fn(async (args) => {
-      runtimePreviousDecisions.push(args.previousDecision);
-      const selectorRun = await args.selectorBackend.select({
-        messages: [],
-        candidates,
-        evals: args.evals,
-        selectorModel: "production-selector",
-        selectorInput: productionState().selectorInput,
-        selectorRequest: { model: "production-selector", messages: [] },
-        startedAt: Date.now(),
-        modelFallbackEnabled: false,
-      });
-      expect(selectorRun.decision).toMatchObject({
-        selectedModel: sampled.model,
-        reasoningEffort: sampled.reasoningEffort,
-      });
-      return productionRuntimeResult(served.model, served.reasoningEffort);
-    });
-    const selector = new GrpoTrajectoryTurnSelector({
-      experiment: productionExperiment({
-        speculativeRouting: true,
-        buildRoutingState,
-        runRoutedInteraction,
-      }),
-      evals: [],
-      policyClient: {
-        sample: async () => ({
-          schemaVersion: 1,
-          kind: "grpo_policy_sample",
-          completion: '{"action":"A"}',
-          completionTokenIds: [1],
-          tokenLogprobs: [-0.1],
-          thinkingTokenCount: 0,
-          forcedThinkingSuffixTokenCount: 0,
-          policyVersion: 0,
-        }),
-      } as unknown as GrpoPolicyClient,
-      groupId: "group-1",
-      groupSeed: 42,
-      trajectoryId: "trajectory-1",
-      artifactsRoot: root,
-      existingDecisions: [{
-        schemaVersion: 1,
-        kind: "grpo_turn_decision",
-        trajectoryId: "trajectory-1",
-        turnIndex: 0,
-        actionSeed: 1,
-        sampleSeed: 2,
-        action: "B",
-        candidate: served,
-        servedCandidate: served,
-        anonymousState: {},
-        sample: { policyVersion: 0 },
-        artifactPath: join(root, "decision.json"),
-      } as unknown as GrpoTurnDecision],
-    });
-
-    const selection = await selector.runtimeSelectionForTurn(1, state);
-    const stream = await selection.streamFn!(
-      {} as never,
-      { systemPrompt: state.instructions, messages: [], tools: [] },
-      {},
-    );
-    await stream.result();
-
-    expect(selection.resolvedModelRef?.()).toEqual({
-      provider: "fireworks",
-      model: "deepseek-v4-flash",
-      thinkingLevel: "high",
-    });
-    expect(selector.decisions.at(-1)).toMatchObject({
-      candidate: sampled,
-      servedCandidate: served,
-    });
-    await selector.runtimeSelectionForTurn(2, state);
-    expect(buildRoutingState).toHaveBeenLastCalledWith(
-      expect.objectContaining({ previousDecision: expect.objectContaining(served) }),
-    );
-    expect(buildRoutingState).not.toHaveBeenLastCalledWith(
-      expect.objectContaining({ previousDecision: expect.objectContaining(sampled) }),
-    );
-    expect(runtimePreviousDecisions[0]).toMatchObject(served);
-  });
-
   it("retries decision recording after a failed artifact write", async () => {
     const root = await mkdtemp(join(tmpdir(), "grpo-turn-selector-"));
     roots.push(root);
@@ -580,7 +423,7 @@ describe("GRPO trajectory turn selector", () => {
     const sample = vi.fn(async () => ({
       schemaVersion: 1 as const,
       kind: "grpo_policy_sample" as const,
-      completion: '{"action":"A"}',
+      completion: '{"action":"A","turns":1}',
       completionTokenIds: [1],
       tokenLogprobs: [-0.1],
       thinkingTokenCount: 0,
@@ -608,6 +451,7 @@ describe("GRPO trajectory turn selector", () => {
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
+      lease: PER_TURN,
     });
     const state = createRootNodeState({
       task: { environment: "swebench_verified", taskId: "task-1" },
@@ -650,7 +494,7 @@ describe("GRPO trajectory turn selector", () => {
     const sample = vi.fn(async () => ({
       schemaVersion: 1 as const,
       kind: "grpo_policy_sample" as const,
-      completion: '{"action":"A"}',
+      completion: '{"action":"A","turns":1}',
       completionTokenIds: [1],
       tokenLogprobs: [-0.1],
       thinkingTokenCount: 0,
@@ -681,6 +525,7 @@ describe("GRPO trajectory turn selector", () => {
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
+      lease: PER_TURN,
     });
 
     const selection = await selector.runtimeSelectionForTurn(0, state);
@@ -717,7 +562,7 @@ describe("GRPO trajectory turn selector", () => {
           { type: "image_url", image_url: { url: "data:image/png;base64,visible-image" } },
         ],
       },
-      { role: "assistant", content: `old-${"a".repeat(900)}` },
+      { role: "assistant", content: `old-${"a".repeat(20_000)}` },
       {
         role: "tool",
         tool_call_id: "call-new",
@@ -757,7 +602,7 @@ describe("GRPO trajectory turn selector", () => {
           return {
             schemaVersion: 1,
             kind: "grpo_policy_sample",
-            completion: '{"action":"A"}',
+            completion: '{"action":"A","turns":1}',
             completionTokenIds: [1],
             tokenLogprobs: [-0.1],
             thinkingTokenCount: 0,
@@ -770,7 +615,7 @@ describe("GRPO trajectory turn selector", () => {
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
-      routerHistoryCharBudget: 700,
+      lease: PER_TURN,
     });
     const state = createRootNodeState({
       task: { environment: "swebench_verified", taskId: "task-1" },
@@ -788,7 +633,7 @@ describe("GRPO trajectory turn selector", () => {
       },
       {
         role: "assistant",
-        content: [{ type: "text", text: `old-${"a".repeat(900)}` }],
+        content: [{ type: "text", text: `old-${"a".repeat(20_000)}` }],
         timestamp: 2,
       },
       {
@@ -816,7 +661,7 @@ describe("GRPO trajectory turn selector", () => {
     const serializedInteraction = JSON.stringify(runInteractions[0]);
     expect(serializedInteraction).not.toContain("Router-only compaction");
     expect(serializedInteraction).not.toContain("[router history truncated]");
-    expect(serializedInteraction).toContain(`old-${"a".repeat(900)}`);
+    expect(serializedInteraction).toContain(`old-${"a".repeat(20_000)}`);
     expect(serializedInteraction).toContain("data:image/png;base64,visible-image");
     expect(serializedInteraction).toContain("latest result");
     expect(serializedInteraction).not.toContain("placeholder-cache-key");
@@ -824,7 +669,7 @@ describe("GRPO trajectory turn selector", () => {
     const serializedPolicyPrompt = JSON.stringify(sampledPrompts[0]);
     expect(serializedPolicyPrompt).toContain("Router-only compaction");
     expect(serializedPolicyPrompt).toContain("latest result");
-    expect(serializedPolicyPrompt).not.toContain(`old-${"a".repeat(900)}`);
+    expect(serializedPolicyPrompt).not.toContain(`old-${"a".repeat(20_000)}`);
   });
 
   it("returns only the trained primary action and leaves fallback ownership to production", async () => {
@@ -833,7 +678,7 @@ describe("GRPO trajectory turn selector", () => {
     const sample = vi.fn(async () => ({
       schemaVersion: 1 as const,
       kind: "grpo_policy_sample" as const,
-      completion: '{"action":"A"}',
+      completion: '{"action":"A","turns":1}',
       completionTokenIds: [1],
       tokenLogprobs: [-0.1],
       thinkingTokenCount: 0,
@@ -875,6 +720,7 @@ describe("GRPO trajectory turn selector", () => {
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
+      lease: PER_TURN,
     });
 
     await expect(routedModelForTurn(selector, 0, createRootNodeState({
@@ -893,7 +739,7 @@ describe("GRPO trajectory turn selector", () => {
       .mockResolvedValueOnce({
         schemaVersion: 1 as const,
         kind: "grpo_policy_sample" as const,
-        completion: '{"action":"A"}',
+        completion: '{"action":"A","turns":1}',
         completionTokenIds: [1],
         tokenLogprobs: [-0.1],
         thinkingTokenCount: 0,
@@ -923,6 +769,7 @@ describe("GRPO trajectory turn selector", () => {
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
+      lease: PER_TURN,
     });
 
     await expect(routedModelForTurn(selector, 0, createRootNodeState({
@@ -968,6 +815,7 @@ describe("GRPO trajectory turn selector", () => {
         groupSeed: 42,
         trajectoryId: `trajectory-${message.replaceAll(" ", "-")}`,
         artifactsRoot: root,
+        lease: PER_TURN,
       });
 
       await expect(selector.runtimeSelectionForTurn(0, state)).rejects.toThrow(message);
@@ -980,7 +828,7 @@ describe("GRPO trajectory turn selector", () => {
     const sample = vi.fn(async () => ({
       schemaVersion: 1 as const,
       kind: "grpo_policy_sample" as const,
-      completion: '{"action":"A"}',
+      completion: '{"action":"A","turns":1}',
       completionTokenIds: [1],
       tokenLogprobs: [-0.2],
       thinkingTokenCount: 0,
@@ -995,6 +843,7 @@ describe("GRPO trajectory turn selector", () => {
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
+      lease: PER_TURN,
     });
     const state = createRootNodeState({
       task: { environment: "swebench_verified", taskId: "task-1" },
@@ -1011,16 +860,16 @@ describe("GRPO trajectory turn selector", () => {
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: root,
+      lease: PER_TURN,
       existingDecisions: original.decisions,
     });
 
-    expect(resumed.expectedPolicyVersion()).toBe(3);
     await expect(routedModelForTurn(resumed, 1, state)).resolves.toBeDefined();
     expect(resumed.decisions).toHaveLength(2);
     expect(resumed.decisions[1]?.actionSeed).toBe(resumed.decisions[0]?.actionSeed);
   });
 
-  it("rejects corrupt resume decisions and missing policy history", () => {
+  it("rejects resume decisions from another trajectory", () => {
     const common = {
       experiment: productionExperiment(),
       evals: [],
@@ -1029,10 +878,8 @@ describe("GRPO trajectory turn selector", () => {
       groupSeed: 42,
       trajectoryId: "trajectory-1",
       artifactsRoot: "/tmp/grpo-selector-test",
+      lease: PER_TURN,
     };
-    const empty = new GrpoTrajectoryTurnSelector(common);
-    expect(() => empty.expectedPolicyVersion()).toThrow("has no policy decisions");
-
     const decision = {
       schemaVersion: 1,
       kind: "grpo_turn_decision",
@@ -1041,21 +888,12 @@ describe("GRPO trajectory turn selector", () => {
       actionSeed: 1,
       sampleSeed: 2,
       action: "A",
+      leaseTurns: 1,
       candidate: { model: "fireworks/model", reasoningEffort: "low" },
       anonymousState: {},
       sample: { policyVersion: 1 },
       artifactPath: "/tmp/decision",
     } as unknown as GrpoTurnDecision;
-    expect(
-      () =>
-        new GrpoTrajectoryTurnSelector({
-          ...common,
-          existingDecisions: [
-            decision,
-            { ...decision, sample: { ...decision.sample, policyVersion: 2 } },
-          ],
-        }),
-    ).toThrow("mixed recorded policy versions");
     expect(
       () =>
         new GrpoTrajectoryTurnSelector({

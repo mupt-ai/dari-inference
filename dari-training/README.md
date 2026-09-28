@@ -1,163 +1,268 @@
 # dari-training
 
-This checkout is focused on the online GRPO router experiment. The active
-implementation lives in [`grpo/`](grpo/).
-
-The current checkpoint recommendation is **v10**. Stage serving does not
-hard-code that choice: set `"defaultStageId": "v10"` in the stage manifest so
-the dashboard opens on v10 while still allowing comparisons with every saved
-phase.
-
-## What the GRPO run does
-
-The run trains a router policy directly against verified SWE-bench outcomes:
+GRPO training for the Dari router policy. A coding agent solves real tasks in
+Modal sandboxes. At every routing decision the policy picks a model and a lease
+(how many turns to keep that model), and the verified outcome of each
+trajectory becomes the reward.
 
 ```text
-production router config + public eval catalog
-  -> seeded eval and action permutations
-  -> GRPO policy chooses a model/reasoning slot for each agent turn
-  -> Modal runs grouped SWE-bench trajectories
-  -> official verifier produces pass/fail outcomes
-  -> group-relative reward updates the policy
-  -> one durable checkpoint per successful policy update
+config.json ─ environments ─> tasks ─> N trajectories per task (Modal)
+            ─ evals ────────> raw benchmark evidence in every policy prompt
+            ─ agent, lease ─> pi agent; every decision = {action, turns ≥ 5}
+            ─ router ───────> candidates, prices, pruning (production routing)
+policy server (GPU or Tinker) <─ /sample per decision, /update per task group
 ```
 
-The policy starts from `Qwen/Qwen3.6-35B-A3B` with a new LoRA adapter. It does
-not warm-start from the old SFT output. A new training run requires policy
-health to report `base_model`, policy version `0`, and zero applied updates;
-continuing a durable GRPO checkpoint requires the explicit
-`--continue-grpo-checkpoint` flag.
+The reward is unchanged: `1 if tests pass else 0`, minus `0.05 × cost /
+(cost of the priciest passing rollout)` on passing rollouts only. Advantages are
+standardized within each task's group.
 
-Production routing behavior remains owned by `../dari-routing-backend`. Dari
-Training loads that package's routing-state export so candidates, reasoning
-levels, prices, pruning, selector prompts, and the enabled public eval catalog
-match production. Production code must not import from this project.
+## One run = one config file
 
-## Layout
+Copy [`grpo/configs/example.json`](grpo/configs/example.json). Relative paths
+resolve against the config file.
 
-- `grpo/src/orchestration/` — action/eval permutations, policy HTTP client,
-  grouped rollout execution, rewards, and per-turn routing.
-- `grpo/src/cli/swebench/` — the supported SWE-bench GRPO entrypoint and task
-  preparation path.
-- `grpo/src/agent/`, `modal/`, and `sandbox/` — the trajectory runtime and
-  Modal snapshot lifecycle used by GRPO.
-- `grpo/src/routing/` — the narrow production-routing boundary.
-- `grpo/training/` — the GRPO objective, base policy, live policy server, Modal
-  deployment, tests, and multi-stage dashboard/server.
-- [`grpo/deploy/`](grpo/deploy/README.md) — configurable private Hugging Face
-  upload and inference-only OpenAI-compatible Modal deployment.
-- [`grpo/README.md`](grpo/README.md) — the active run and GPU-policy happy paths,
-  with ownership for each module.
-Generated runs, selected rows, traces, checkpoints, and stage manifests remain
-untracked. Keep large artifacts outside the checkout or under ignored `runs/`
-paths.
+```jsonc
+{
+  "agent": "pi",                        // the coding agent (pi is the only one today)
+  "sandbox": "modal",                   // or "e2b" (SWE-bench only; needs E2B_API_KEY)
+  "maxTurns": 200,                      // agent turns per trajectory
+  "lease": { "minTurns": 5, "maxTurns": 200, "decisionLag": 2 },
+  "router": { "frozenResolve": "resolves/set-a.json" },   // or { "routerId", "organizationId" }
+  "evals": { "path": "../evals/coding.json", "imputation": true, "noise": 0.01 },
+  "environments": [
+    { "kind": "swebench", "instances": ["django__django-11099"] },
+    { "kind": "harbor", "dataset": "dari-ai/nextjs-selfbench", "tasks": ["<task-id>"] },
+    { "kind": "harbor", "path": "../environments/my-tasks" }
+  ],
+  "trajectories": 6,                    // rollouts per task group (≥ 2 to train)
+  "groupsPerUpdate": 4,                 // finished task groups per policy update
+  "concurrentGroups": 8,                // task groups rolling out at once
+  "maxPolicyLag": 1,                    // drop decisions this many versions stale
+  "epochs": 1,                          // passes over the task list
+  "seed": 42,
+  "budgetUsd": 200,                     // provider spend guard
+  "policy": { "endpoint": "http://127.0.0.1:8765", "tokenEnv": "GRPO_POLICY_TOKEN" }
+}
+```
 
-## Install and validate
+### Environments
 
-You need Bun 1.3.13 or newer and Node.js 22.19 or newer.
+Each environment expands to a list of tasks. Environments are interleaved
+round-robin in config order, and every task runs once per epoch.
+
+- `swebench`: SWE-bench Verified instance ids. Graded by the official harness.
+- `harbor` + `dataset`: named task directories from a Hugging Face Harbor
+  dataset, pinned to the revision the run started at.
+- `harbor` + `path`: a local directory of Harbor task directories (all of them,
+  or only `tasks`), copied into the run when it starts. Each task uses the
+  selfbench layout: `task.toml`, `instruction.md`,
+  `environment/Dockerfile`, `environment/repo.tar.gz`, `tests/test.sh`, and
+  `tests/test.patch`. The image must provide `/opt/selfbench/base.git`, and
+  `test.sh` writes `/logs/verifier/reward.json` with `{"reward": 0|1}`.
+
+### Evals
+
+The policy sees raw scores on each eval's own scale, never normalized, and
+every eval appears in every decision with its description. Two knobs match the
+previous runs:
+
+- `imputation` (default on): a candidate scored on an eval only at another
+  reasoning effort gets production's imputed score for its own effort, using
+  effort ratios learned from the router resolve's public eval catalog. The
+  resolve must carry that catalog.
+- `noise` (default 0.01): each group shifts every score by seeded Gaussian
+  noise with a standard deviation of that fraction of the eval's range,
+  clamped to ±2.5σ and to the bounds. The noisy evals are frozen per group in
+  `groups.json`. Use 0 to show exact values.
+
+```json
+[
+  {
+    "name": "SWE-bench Verified",
+    "description": "Percent of real GitHub issues an agent resolves; higher is better.",
+    "min": 0,
+    "max": 100,
+    "scores": {
+      "anthropic/claude-sonnet-4-6": 72.4,
+      "openai/gpt-5:high": 70.1
+    }
+  }
+]
+```
+
+Score keys are `<provider>/<model>`, which covers every reasoning effort, or
+`<provider>/<model>:<effort>`, which covers only that effort. A candidate with
+no score (and no imputed one) on an eval is shown without one, and the prompt
+says so. To start
+from the public catalog in a frozen resolve:
 
 ```bash
+bun run export-evals -- --resolve resolve.json --out grpo/evals/coding.json \
+  --ids evl_public_vals_swe_bench_verified,evl_public_aa_terminalbench_hard
+```
+
+### Agent and leases
+
+Every routing decision is a lease `{"action": "B", "turns": N}`, and the policy
+may pick any whole `N` from `lease.minTurns` (at least 5) to `lease.maxTurns`.
+The lease ends early only if production prunes its model; the next decision
+then comes immediately. Training never falls back or serves speculatively:
+every turn runs on exactly the model the policy chose, and a model that fails
+fails the turn (after its retries) rather than silently handing the work, and
+the credit, to another model. `decisionLag` matches production's prefetch: the next
+decision is made from the state 2 turns before the lease ends.
+
+### Throughput: streaming groups and async updates
+
+Up to `concurrentGroups` task groups roll out
+at once, and a new one starts as soon as a slot frees up, so one slow task
+never holds the rest back. Every `groupsPerUpdate` finished groups (default 4)
+become one policy update, which trains while rollouts continue on the current
+weights. Updates take the earliest-started finished groups first, so groups
+sampled from the oldest policy are used before they fall too far behind. Advantages stay standardized within each task's own group, and each
+trajectory carries equal weight in its update.
+
+A trajectory can therefore span an update: each decision records the policy
+version that sampled it and its log-probabilities, and the clipped importance
+ratio corrects for the difference. Decisions more than `maxPolicyLag` versions
+(default 1) behind the policy being updated are dropped, and the scheduler
+never starts a group whose update would land more than `maxPolicyLag` updates
+ahead, so at most `(maxPolicyLag + 1) × groupsPerUpdate` groups are ever in
+flight (the default `concurrentGroups`). For more parallelism raise
+`groupsPerUpdate` (bigger, less frequent updates) or `maxPolicyLag` (more
+off-policy); `maxPolicyLag: 0` is fully on-policy.
+
+The budget guard stops starting groups once another could overrun
+`budgetUsd` (pricing each in-flight group at the priciest so far); groups that
+already finished still make their update.
+
+Overlap needs a policy server that samples while it trains. The Tinker server
+does; the directly attached GPU server serializes the two on its GPUs, so
+there rollouts that need a decision wait out each update.
+
+### Sandboxes: Modal or E2B
+
+`"sandbox": "modal"` (default) runs agents in Modal sandboxes. `"sandbox":
+"e2b"` runs them on E2B with `E2B_API_KEY`: each task's official SWE-bench
+image becomes an E2B template on first use (about a minute, then reused by
+name), every turn is an E2B snapshot that trajectories fork from, and a group's
+snapshots are deleted once its result is durable. Harbor environments build
+Modal images and still need `"modal"`. E2B limits concurrent sandboxes per team
+(Hobby 20, Pro 100 by default), so size `concurrentGroups × trajectories` to the
+plan. A sandbox's timeout is an hour from its last command (every command
+extends it), so an abandoned sandbox stops billing within the hour on any
+plan.
+
+## Run on a GPU
+
+Start the policy server on the GPU box. A bf16 Qwen3.6-35B-A3B needs two H100s.
+
+```bash
+cd dari-training/grpo/training
+uv venv && uv pip install -r requirements.txt
+uv run python serve_router_grpo.py --out ~/grpo/checkpoints/my-run --port 8765
+```
+
+`POST /health` must report `initialization: base_model`, policy version 0, and
+no applied updates before a new run starts. Pass `--resume-from-checkpoint
+<dir>` together with the runner's `--continue-checkpoint` to keep training a
+checkpoint. Each update writes `checkpoint-NNNN/` under `--out`.
+
+Then run the runner from any machine with Bun, Modal credentials, and the
+candidate models' provider keys. If that machine isn't the GPU box, tunnel to
+the server first: `ssh -N -L 8765:127.0.0.1:8765 gpu-box`.
+
+```bash
+cd dari-training
 bun install --frozen-lockfile
-bun run typecheck
-bun run test:coverage
-bun run build
+export MODAL_TOKEN_ID=... MODAL_TOKEN_SECRET=...
+export ANTHROPIC_API_KEY=... OPENAI_API_KEY=... FIREWORKS_API_KEY=...   # whatever the router uses
+export OPENAI_CODEX_AUTH_FILE=~/.codex/auth.json   # when OpenAI models are served through Codex
+export GRPO_POLICY_TOKEN=...   # only if the policy server was started with one
+
+bun run train -- --config grpo/configs/my-run.json --out-dir runs/my-run
 ```
 
-The Python policy code requires PyTorch, Transformers, PEFT, and bitsandbytes.
-The Modal image in `grpo/training/modal_serve_router_grpo.py` pins the deployed
-environment.
+To resume after any crash, re-run the same command with the same `--out-dir`.
+Finished groups, applied updates (including one the server applied just
+before a crash), finished trajectories, recorded decisions, and the policy
+version chain all resume. A changed config, evals file, or router resolve is
+refused; raising `budgetUsd` or moving the policy endpoint is allowed.
 
-## Start the policy server
-
-The Modal deployment uses one H100, a persistent checkpoint volume, a shared
-Hugging Face cache, and the `GRPO_POLICY_TOKEN` secret:
+To evaluate a fixed checkpoint without updating it (one trajectory per task is
+fine), run:
 
 ```bash
-modal deploy grpo/training/modal_serve_router_grpo.py
+bun run train -- --config grpo/configs/holdout.json --out-dir runs/holdout-v25 --evaluation
 ```
 
-The deployment resumes the newest durable `checkpoint-*` in its configured
-volume. For a genuinely new run, use a fresh app/checkpoint volume and verify
-`POST /health` reports the clean base-model state before spending on tasks.
+`runs/<run>/summary.json` holds the pass rate, spend, and one result per update
+and group. `status.jsonl` is the event log, `tasks/<task>/grpo/` has every
+trajectory and routing decision, and `updates/update-NNNN/` has each policy
+update's plan and result.
 
-For a directly attached GPU instead of Modal, run the same policy service from
-the training directory:
+The Modal deployment of the same server is
+`modal deploy grpo/training/modal_serve_router_grpo.py`: two H100s, a persistent
+checkpoint volume, and `GRPO_POLICY_TOKEN` from a Modal secret.
+
+## Run on Tinker
+
+To train without managing a GPU, run the policy on
+[Tinker](https://tinker-docs.thinkingmachines.ai/). The Tinker server speaks
+the same HTTP protocol, so the run config only needs `policy.endpoint` pointed
+at it. It needs `tinker>=0.30.4` (the first SDK we verified with
+`target_prompt_logprobs`), `torch`, and `transformers` (no CUDA, PEFT, or
+bitsandbytes) and a `TINKER_API_KEY`:
 
 ```bash
-cd grpo/training
-python serve_router_grpo.py \
-  --out /path/to/checkpoints \
-  --host 0.0.0.0 \
+export TINKER_API_KEY=...
+export GRPO_POLICY_TOKEN=...   # optional; when set, every request must carry it
+
+cd dari-training/grpo/training
+uv run --with 'tinker>=0.30.4' --with torch --with transformers \
+  python serve_router_grpo_tinker.py \
+  --out ~/grpo/tinker-state/my-run \
+  --model Qwen/Qwen3.6-35B-A3B \
+  --max-thinking-tokens 256 \
   --port 8765
 ```
 
-## Run SWE-bench GRPO
+Then run `bun run train` exactly as above. Every update saves a Tinker
+`save_state` checkpoint and records its `tinker://` path in
+`<out>/tinker_policy_state.json`; restart the server with `--resume` (and the
+runner with `--continue-checkpoint` for a new run) to continue from it. Only
+temperature 1.0 is supported. Defaults match the GPU server: LoRA rank 32
+(`--lora-r`), AdamW at `--lr 1e-5`, clip epsilon 0.2. An update (all
+decisions from `groupsPerUpdate` task groups) is sent as several
+`forward_backward` calls of at most `--update-chunk-tokens` tokens that
+accumulate into one optimizer step. All chunks are in flight at once, with
+the optimizer step queued behind them, so Tinker's workers stay busy for the
+whole update. Sampling keeps serving the current weights while an update
+trains, which is what lets rollouts overlap updates.
 
-The runner needs Modal credentials, credentials for the production candidate
-models, a Dari router identity, and the same bearer token as the policy server.
-Training accepts 8–40 tasks; fixed-policy evaluation accepts 1–12. Defaults are
-10 tasks, 6 trajectories per group, seed 42, and a $200 provider-cost budget.
-The policy prompt shows each action's raw leaderboard value on that
-benchmark's own scale, with the scale bounds and the benchmark description
-(which names the metric: accuracy, Elo, index, …) in the benchmarks glossary.
-Pass `--eval-score-format standing` to show each action's rank and z-score on
-the scored candidate group instead. The format is frozen in the run manifest;
-runs started before it existed resume only with `standing`.
+## Compare saved checkpoints
 
-```bash
-export DARI_ROUTER_API_KEY="..."
-export GRPO_POLICY_TOKEN="..."
-export MODAL_TOKEN_ID="..."
-export MODAL_TOKEN_SECRET="..."
-export FIREWORKS_API_KEY="..."
-
-bun run grpo:run-swebench -- \
-  --router-id "<production-router-id>" \
-  --policy-endpoint "https://<policy-host>" \
-  --tasks 10 \
-  --trajectories 6 \
-  --budget-usd 200 \
-  --seed 42 \
-  --out-dir runs/grpo-first
-```
-
-By default, each task group's permutation seed is `--seed` plus its zero-based
-index. Use `--group-seeds` with exactly one comma-separated seed per task to pin
-non-sequential groups; the resolved seeds are frozen in the run manifest.
-
-Use `--budget-usd 500` for the larger authorized burn. Re-running the exact
-command with the same output directory resumes frozen tasks, eval permutations,
-completed trajectories, policy decisions, and the policy-version chain. Do not
-change run-defining flags while resuming.
-
-To evaluate a fixed checkpoint without updating it:
-
-```bash
-bun run grpo:run-swebench -- \
-  --evaluation \
-  --router-id "<production-router-id>" \
-  --policy-endpoint "https://<policy-host>" \
-  --tasks 10 \
-  --trajectories 1 \
-  --budget-usd 100 \
-  --out-dir runs/grpo-v10-eval
-```
-
-## Compare saved stages and route arbitrary prompts
-
-`serve_router_grpo_stages.py` loads every adapter listed in a stage manifest
-onto one CUDA GPU. Its dashboard shows stored results, switches between phase
-models, runs saved probes, and accepts arbitrary coding requests through
-`POST /api/route`.
+`serve_router_grpo_stages.py` loads every adapter in a stage manifest onto one
+GPU and serves a dashboard for comparing them and routing arbitrary prompts:
 
 ```bash
 cd grpo/training
-python serve_router_grpo_stages.py \
-  --manifest /path/to/stages.json \
-  --host 0.0.0.0 \
-  --port 8767
+python serve_router_grpo_stages.py --manifest /path/to/stages.json --port 8767
 ```
 
-Set `defaultStageId` to `v10` in that manifest for the current preferred model.
-The manifest should reference copied, durable checkpoint directories rather
-than live training temp paths.
+Deploying a trained adapter for production inference lives in
+[`grpo/deploy/`](grpo/deploy/README.md). Production currently offers the policy
+the fixed lease menu `SELECTOR_LEASE_TURNS`, so serving a policy trained on
+free-form leases also needs that menu widened.
+
+## Validate
+
+```bash
+bun install --frozen-lockfile && bun run typecheck && bun run test:coverage && bun run build
+cd grpo/training && uv run --no-project --with pytest --with torch \
+  --with transformers==5.13.0 --with peft==0.18.1 python -m pytest -q
+```
+
+Tests never make paid provider or sandbox calls. Runs, resolves, and
+checkpoints stay untracked under `runs/`.

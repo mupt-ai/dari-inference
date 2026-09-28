@@ -2,24 +2,18 @@ import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { isAbsolute, join, parse as parsePath, relative, resolve, sep } from "node:path";
 import type { TaskBundleManifest } from "../../tasks/bundle.js";
-import { requiredRowString } from "../../adapters/swebench/swebench_rows.js";
-import { cloneSwebenchRepo } from "../../adapters/swebench/swebench_clone.js";
-import type { SwebenchTaskRow } from "../../adapters/swebench/swebench_rows.js";
-import { buildOfficialSwebenchTestSpec } from "../../adapters/swebench/swebench_harness.js";
-import { OFFICIAL_SWEBENCH_INSTANCE_WORKDIR } from "../../adapters/swebench/swebench_setup.js";
+import { requiredRowString } from "./swebench_rows.js";
+import { cloneSwebenchRepo } from "./swebench_clone.js";
+import type { SwebenchTaskRow } from "./swebench_rows.js";
+import { buildOfficialSwebenchTestSpec } from "./swebench_harness.js";
+import { OFFICIAL_SWEBENCH_INSTANCE_WORKDIR } from "./swebench_setup.js";
 
 const BUNDLE_MARKER_FILE = ".dari-training-swebench-bundle";
 const BUNDLE_MARKER_TEXT = "dari-training swebench bundle\n";
-const LEGACY_BUNDLE_MARKER_FILE = ".router-lab-swebench-bundle";
-const LEGACY_BUNDLE_MARKER_TEXT = "llm-router-lab swebench bundle\n";
 
 export interface PrepareOptions {
   row: SwebenchTaskRow;
   outDir: string;
-  force: boolean;
-  writeOracle: boolean;
-  setupCommands: string[];
-  noSetup: boolean;
   runtimeImage: string;
   workdirInSandbox: string;
 }
@@ -31,10 +25,9 @@ export interface PreparedBundleResult {
   promptPath: string;
   verifyPath: string;
   manifestPath: string;
-  oracleTaskPath?: string | undefined;
+  oracleTaskPath: string;
   testTargets: string[];
   testCommandSource: "official_swebench_harness";
-  setupCommands: string[];
 }
 
 export async function prepareSwebenchTaskBundle(options: PrepareOptions): Promise<PreparedBundleResult> {
@@ -46,7 +39,6 @@ export async function prepareSwebenchTaskBundle(options: PrepareOptions): Promis
   const verifyPath = join(outDir, "verify.sh");
   const manifestPath = join(outDir, "task-bundle.json");
   const oracleTaskPath = join(outDir, "oracle-task.json");
-  const setupCommands = validateSetupCommands(options.setupCommands, options.noSetup);
   if (options.workdirInSandbox !== OFFICIAL_SWEBENCH_INSTANCE_WORKDIR) {
     throw new Error(`Official SWE-bench verifier scripts expect runtime.workdir to be ${OFFICIAL_SWEBENCH_INSTANCE_WORKDIR}`);
   }
@@ -54,7 +46,6 @@ export async function prepareSwebenchTaskBundle(options: PrepareOptions): Promis
   assertSafeOutputDirectory(outDir);
 
   if (existsSync(outDir)) {
-    if (!options.force) throw new Error(`Refusing to overwrite existing output directory: ${outDir} (use --force)`);
     await assertForceRemovableOutputDirectory(outDir);
     await rm(outDir, { recursive: true, force: true });
   }
@@ -65,7 +56,7 @@ export async function prepareSwebenchTaskBundle(options: PrepareOptions): Promis
 
   await writeFile(promptPath, formatSwebenchPrompt(options.row.problem_statement), "utf8");
   await writeFile(verifyPath, testSpec.command, "utf8");
-  if (options.writeOracle) await writeFile(oracleTaskPath, `${JSON.stringify(options.row, null, 2)}\n`, "utf8");
+  await writeFile(oracleTaskPath, `${JSON.stringify(options.row, null, 2)}\n`, "utf8");
 
   const manifest = buildTaskBundleManifest({
     row: options.row,
@@ -84,10 +75,9 @@ export async function prepareSwebenchTaskBundle(options: PrepareOptions): Promis
     promptPath,
     verifyPath,
     manifestPath,
-    ...(options.writeOracle ? { oracleTaskPath } : {}),
+    oracleTaskPath,
     testTargets: testSpec.targets,
     testCommandSource: testSpec.source,
-    setupCommands,
   };
 }
 
@@ -115,21 +105,18 @@ function assertSafeOutputDirectory(outDir: string): void {
   }
 }
 
+// Only a directory this module created (it carries the marker) is replaced.
 export async function assertForceRemovableOutputDirectory(outDir: string): Promise<void> {
-  for (const [markerFile, markerText] of [
-    [BUNDLE_MARKER_FILE, BUNDLE_MARKER_TEXT],
-    [LEGACY_BUNDLE_MARKER_FILE, LEGACY_BUNDLE_MARKER_TEXT],
-  ] as const) {
-    try {
-      if ((await readFile(join(outDir, markerFile), "utf8")) === markerText) return;
-      throw new Error(`Refusing to --force remove ${outDir}: invalid ${markerFile} marker`);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
+  let marker: string;
+  try {
+    marker = await readFile(join(outDir, BUNDLE_MARKER_FILE), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    throw new Error(`Refusing to replace ${outDir}: missing ${BUNDLE_MARKER_FILE} marker`);
   }
-  throw new Error(
-    `Refusing to --force remove ${outDir}: missing ${BUNDLE_MARKER_FILE} or ${LEGACY_BUNDLE_MARKER_FILE} marker`,
-  );
+  if (marker !== BUNDLE_MARKER_TEXT) {
+    throw new Error(`Refusing to replace ${outDir}: invalid ${BUNDLE_MARKER_FILE} marker`);
+  }
 }
 
 export function formatSwebenchPrompt(problemStatement: unknown): string {
@@ -172,11 +159,4 @@ function buildTaskBundleManifest(options: {
       workdir: options.workdirInSandbox,
     },
   };
-}
-
-export function validateSetupCommands(setupCommands: string[], _noSetup: boolean): string[] {
-  if (setupCommands.length > 0) {
-    throw new Error("Task bundles do not include setup commands; bake setup into the runtime image instead");
-  }
-  return [];
 }

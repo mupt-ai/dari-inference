@@ -1,4 +1,5 @@
-import { join } from "node:path";
+import { copyFile, mkdir, readdir, rename } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 import type { SwebenchTaskRow } from "../swebench/swebench_rows.js";
 import type { ModalSandboxConfig } from "../../modal/types.js";
@@ -9,7 +10,6 @@ import {
 import { DEFAULT_SANDBOX_SESSION_TIMEOUT_MS } from "../../sandbox/defaults.js";
 import type { ProgressLogger } from "../../utils/progressLogger.js";
 import { mapWithConcurrency } from "../../utils/concurrency.js";
-import { createRng, sampleWithoutReplacement } from "../../utils/random.js";
 import {
   DEFAULT_HARBOR_IMAGE_BUILD_CONCURRENCY,
   DEFAULT_HARBOR_TEST_TIMEOUT_MS,
@@ -17,58 +17,89 @@ import {
 } from "./defaults.js";
 import {
   downloadHarborTaskFiles,
+  HARBOR_TASK_FILES,
   listHarborTaskIds,
   resolveHarborDatasetRevision,
 } from "./harbor_hub.js";
 import { ensureHarborImage } from "./harbor_image.js";
-import { harborRow, requiredHarborRow, type HarborTaskRow } from "./harbor_rows.js";
+import {
+  harborRow,
+  localHarborRow,
+  requiredHarborRow,
+  type HarborTaskRow,
+} from "./harbor_rows.js";
 import { harborTestGrader, prepareHarborTaskBundle } from "./harbor_prepare.js";
-import { buildSwebenchRootSnapshotCache } from "../../cli/swebench/snapshot-cache.js";
-import { swebenchSnapshotCachePath } from "../../cli/swebench/flags.js";
-import type { PreparedSwebenchTask } from "../../cli/swebench/task-runner.js";
+import {
+  buildRootSnapshotCache,
+  rootSnapshotCachePath,
+} from "../../sandbox/rootSnapshotCacheKey.js";
+import type { PreparedTask } from "../../run/environments.js";
+import { pathExists } from "../../storage/json.js";
 
 /**
- * Freezes a seeded sample of Harbor tasks at the dataset's current revision.
- * The revision is pinned into every row so resumes and reruns download the
- * exact bytes the run was selected against.
+ * Pins the named tasks at the dataset's current revision, so resumes and
+ * reruns download the exact bytes the run was created against.
  */
-export async function selectHarborTaskRows(options: {
-  dataset: string;
-  count: number;
-  seed: number;
-}): Promise<HarborTaskRow[]> {
-  const revision = await resolveHarborDatasetRevision(options.dataset);
-  const taskIds = await listHarborTaskIds(options.dataset, revision);
-  if (taskIds.length < options.count) {
-    throw new Error(
-      `Requested ${options.count} Harbor tasks but ${options.dataset} has only ${taskIds.length}`,
-    );
+export async function harborDatasetRows(dataset: string, tasks: string[]): Promise<HarborTaskRow[]> {
+  const revision = await resolveHarborDatasetRevision(dataset);
+  const available = new Set(await listHarborTaskIds(dataset, revision));
+  const missing = tasks.filter((task) => !available.has(task));
+  if (missing.length > 0) {
+    throw new Error(`Harbor dataset ${dataset}@${revision} has no tasks ${missing.join(", ")}`);
   }
-  const selected = sampleWithoutReplacement(taskIds, options.count, createRng(options.seed));
-  return selected.map((taskId) => harborRow(taskId, options.dataset, revision));
+  return tasks.map((task) => harborRow(task, dataset, revision));
 }
 
 /**
- * Deterministic proportional interleave so neither task source is bunched at
- * one end of the run: each list keeps its own order and lands at evenly
- * spaced fractional positions.
+ * Every task directory under a local Harbor path, or the named ones, copied
+ * into the run so later edits to the directory cannot change a run that
+ * already started and the run resumes without it. Only HARBOR_TASK_FILES are
+ * copied: a task's solution/ never enters the run.
  */
-export function interleaveTaskRows(
-  primary: SwebenchTaskRow[],
-  secondary: SwebenchTaskRow[],
-): SwebenchTaskRow[] {
-  const positioned = [
-    ...primary.map((row, index) => ({ row, at: (index + 0.5) / Math.max(primary.length, 1), tie: 0 })),
-    ...secondary.map((row, index) => ({ row, at: (index + 0.5) / Math.max(secondary.length, 1), tie: 1 })),
-  ];
-  return positioned
-    .sort((a, b) => a.at - b.at || a.tie - b.tie)
-    .map((entry) => entry.row);
+export async function localHarborRows(
+  path: string,
+  tasks: string[] | undefined,
+  outDir: string,
+): Promise<HarborTaskRow[]> {
+  const directories = (await readdir(path, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+    .map((entry) => entry.name)
+    .sort();
+  const selected = tasks ?? directories;
+  const missing = selected.filter((task) => !directories.includes(task));
+  if (missing.length > 0) throw new Error(`${path} has no task directories ${missing.join(", ")}`);
+  if (selected.length === 0) throw new Error(`${path} contains no Harbor task directories`);
+  const { rootDir } = harborResourceDirs(outDir);
+  for (const task of selected) {
+    for (const file of HARBOR_TASK_FILES) {
+      const destination = join(rootDir, task, "source", file);
+      await mkdir(dirname(destination), { recursive: true });
+      // Runs only while the run is created, so every file is copied fresh:
+      // leftovers from a failed earlier attempt are never pinned. Copy then
+      // rename, so the destination is never half-written.
+      await copyFile(join(path, task, file), `${destination}.copy`);
+      await rename(`${destination}.copy`, destination);
+    }
+  }
+  return selected.map(localHarborRow);
 }
 
 export function harborResourceDirs(outDir: string): { rootDir: string; imageCachePath: string } {
   const rootDir = join(outDir, "harbor");
   return { rootDir, imageCachePath: join(rootDir, "images.json") };
+}
+
+// Local tasks were copied in at run creation; dataset tasks download here.
+async function harborSourceDir(row: HarborTaskRow, rootDir: string): Promise<string> {
+  const sourceDir = join(rootDir, row.instance_id, "source");
+  if ("_harbor_local" in row) return sourceDir;
+  await downloadHarborTaskFiles({
+    dataset: row._harbor_dataset,
+    revision: row._harbor_revision,
+    taskId: row.instance_id,
+    destDir: sourceDir,
+  });
+  return sourceDir;
 }
 
 /**
@@ -83,8 +114,7 @@ export async function ensureHarborTaskResources(options: {
   appName?: string | undefined;
   concurrency?: number | undefined;
 }): Promise<void> {
-  // Multi-set runs repeat each task once per assigned candidate set; sources
-  // and images are set-independent, so prepare each task exactly once.
+  // Epochs repeat tasks; sources and images are prepared once per task.
   const harborRows = [
     ...new Map(
       options.rows
@@ -103,13 +133,7 @@ export async function ensureHarborTaskResources(options: {
     options.concurrency ?? DEFAULT_HARBOR_IMAGE_BUILD_CONCURRENCY,
     async (untypedRow) => {
       const row = requiredHarborRow(untypedRow);
-      const sourceDir = join(rootDir, row.instance_id, "source");
-      await downloadHarborTaskFiles({
-        dataset: row._harbor_dataset,
-        revision: row._harbor_revision,
-        taskId: row.instance_id,
-        destDir: sourceDir,
-      });
+      const sourceDir = await harborSourceDir(row, rootDir);
       const imageId = await ensureHarborImage({
         taskId: row.instance_id,
         sourceDir,
@@ -130,16 +154,10 @@ export async function prepareHarborTask(options: {
   uploadExcludes: string[];
   logger: ProgressLogger;
   appendStatus: (record: Record<string, unknown>) => Promise<void>;
-}): Promise<PreparedSwebenchTask> {
+}): Promise<PreparedTask> {
   const row = requiredHarborRow(options.row);
   const { rootDir, imageCachePath } = harborResourceDirs(options.outDir);
-  const sourceDir = join(rootDir, row.instance_id, "source");
-  await downloadHarborTaskFiles({
-    dataset: row._harbor_dataset,
-    revision: row._harbor_revision,
-    taskId: row.instance_id,
-    destDir: sourceDir,
-  });
+  const sourceDir = await harborSourceDir(row, rootDir);
   const imageId = await ensureHarborImage({
     taskId: row.instance_id,
     sourceDir,
@@ -172,7 +190,7 @@ export async function prepareHarborTask(options: {
 }
 
 async function buildSnapshotCacheOrWarn(
-  bundle: PreparedSwebenchTask["bundle"],
+  bundle: PreparedTask["bundle"],
   modal: ModalSandboxConfig,
   options: {
     outDir: string;
@@ -180,10 +198,10 @@ async function buildSnapshotCacheOrWarn(
     logger: ProgressLogger;
     appendStatus: (record: Record<string, unknown>) => Promise<void>;
   },
-): Promise<PreparedSwebenchTask["rootSnapshotCache"]> {
+): Promise<PreparedTask["rootSnapshotCache"]> {
   try {
-    return await buildSwebenchRootSnapshotCache({
-      cachePath: swebenchSnapshotCachePath(options.outDir),
+    return await buildRootSnapshotCache({
+      cachePath: rootSnapshotCachePath(options.outDir),
       task: bundle.task,
       workingDir: bundle.repoDir,
       message: bundle.prompt,

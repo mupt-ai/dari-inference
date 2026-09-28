@@ -1,4 +1,3 @@
-export const DEFAULT_HARBOR_DATASET = "dari-ai/nextjs-selfbench";
 export const HARBOR_WORKDIR = "/app";
 // The official verifier builds the playwright harness and runs the held-out
 // test twice (determinism check) with infrastructure retries, so it needs far

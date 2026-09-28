@@ -498,9 +498,6 @@ function experiment(
   runRoutedInteraction: ProductionRoutingExperiment["runRoutedInteraction"],
 ): ProductionRoutingExperiment {
   return {
-    publicEvalCatalog: [],
-    sourceRoutingStrategy: "dari",
-    speculativeRouting: false,
     buildRoutingState: async () => ({
       routing: {},
       selectorInput: {},

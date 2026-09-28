@@ -1,15 +1,14 @@
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { SandboxTestResult } from "../../agent/types.js";
 import { runCommand } from "../../utils/process.js";
-import { assertFrozenTaskSources } from "../../cli/swebench/run-state.js";
-import type { RunGrpoOptions } from "../../cli/swebench/run-options.js";
 import { harborRow, isHarborRow } from "./harbor_rows.js";
 import { harborTestGrader, prepareHarborTaskBundle } from "./harbor_prepare.js";
-import { interleaveTaskRows } from "./harbor_tasks.js";
+import { HARBOR_TASK_FILES } from "./harbor_hub.js";
+import { localHarborRows } from "./harbor_tasks.js";
 
 function testResult(stdout: string): SandboxTestResult {
   return {
@@ -35,20 +34,45 @@ describe("harbor rows", () => {
   });
 });
 
-describe("interleaveTaskRows", () => {
-  it("spreads both sources proportionally without reordering either", () => {
-    const swebench = ["s1", "s2", "s3"].map((id) => ({ instance_id: id }));
-    const harbor = ["h1", "h2"].map((id) => harborRow(id, "d", "r"));
-    const merged = interleaveTaskRows(swebench, harbor).map((row) => row["instance_id"]);
-    expect(merged).toEqual(["s1", "h1", "s2", "h2", "s3"]);
+describe("localHarborRows", () => {
+  let dir: string;
+  let outDir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "harbor-local-"));
+    outDir = await mkdtemp(join(tmpdir(), "harbor-run-"));
+    for (const task of ["task-b", "task-a"]) {
+      for (const file of HARBOR_TASK_FILES) {
+        await mkdir(dirname(join(dir, task, file)), { recursive: true });
+        await writeFile(join(dir, task, file), `${task}:${file}`);
+      }
+      await mkdir(join(dir, task, "solution"));
+      await writeFile(join(dir, task, "solution", "solve.sh"), "answer");
+    }
+    await mkdir(join(dir, ".cache"));
   });
 
-  it("keeps a single source unchanged", () => {
-    const swebench = [{ instance_id: "s1" }, { instance_id: "s2" }];
-    expect(interleaveTaskRows(swebench, []).map((row) => row["instance_id"])).toEqual([
-      "s1",
-      "s2",
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+    await rm(outDir, { recursive: true, force: true });
+  });
+
+  it("copies every task, or the named ones, into the run without solutions", async () => {
+    expect((await localHarborRows(dir, undefined, outDir)).map((row) => row.instance_id)).toEqual([
+      "task-a",
+      "task-b",
     ]);
+    expect(await localHarborRows(dir, ["task-b"], outDir)).toEqual([
+      { instance_id: "task-b", _task_source: "harbor", _harbor_local: true },
+    ]);
+    const source = join(outDir, "harbor", "task-a", "source");
+    await expect(readFile(join(source, "instruction.md"), "utf8")).resolves.toBe(
+      "task-a:instruction.md",
+    );
+    await expect(readFile(join(source, "solution", "solve.sh"))).rejects.toThrow();
+    await expect(localHarborRows(dir, ["missing"], outDir)).rejects.toThrow(
+      "no task directories missing",
+    );
   });
 });
 
@@ -74,37 +98,6 @@ describe("harborTestGrader", () => {
     await expect(
       grade(testResult('HARBOR_REWARD_JSON {"reward":"maybe"}')),
     ).rejects.toThrow("no 0/1 reward field");
-  });
-});
-
-describe("assertFrozenTaskSources", () => {
-  const options = {
-    taskCount: 1,
-    harborTaskCount: 1,
-    harborDataset: "dari-ai/nextjs-selfbench",
-    setsPerTask: 1,
-  } as RunGrpoOptions;
-  const swebench = { instance_id: "django__django-1" };
-  const harbor = harborRow("nextjs-1", "dari-ai/nextjs-selfbench", "rev-a");
-
-  it("accepts rows matching the frozen mix, dataset, and revision", () => {
-    expect(() => assertFrozenTaskSources([swebench, harbor], options, "rev-a")).not.toThrow();
-  });
-
-  it("rejects a rewritten mix, foreign dataset, or drifted revision", () => {
-    expect(() => assertFrozenTaskSources([swebench, swebench], options, "rev-a")).toThrow(
-      "contain 0 Harbor task groups",
-    );
-    expect(() =>
-      assertFrozenTaskSources(
-        [swebench, harborRow("nextjs-1", "other/dataset", "rev-a")],
-        options,
-        "rev-a",
-      ),
-    ).toThrow("comes from other/dataset");
-    expect(() => assertFrozenTaskSources([swebench, harbor], options, "rev-b")).toThrow(
-      "pinned rev-b",
-    );
   });
 });
 

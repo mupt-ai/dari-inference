@@ -5,6 +5,7 @@ import {
   JEV_SELECTOR_CONTEXT_WINDOW_CHARS,
   JevSelectorOutputError,
   resolveJevSelectorConfig,
+  ROUTER_HISTORY_CHAR_BUDGET,
   RouterCoreError,
   selectWithJev,
   sessionRng,
@@ -20,7 +21,6 @@ import {
   type SelectorRun,
 } from "./routing";
 
-const ROUTER_HISTORY_CHAR_BUDGET = 16_000;
 
 // TypeSafe Jev as the dari-strategy selector: the same anonymized selector
 // input the GRPO policy consumes, rendered by the package into typed Choice

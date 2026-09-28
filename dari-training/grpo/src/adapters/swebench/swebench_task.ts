@@ -1,14 +1,15 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { ModalSandboxConfig } from "../../modal/types.js";
+import type { PreparedTask } from "../../run/environments.js";
 import type { SandboxRootSnapshotCacheOptions, SandboxTestResult } from "../../agent/types.js";
 import { loadTaskBundle, type ResolvedTaskBundle } from "../../tasks/bundle.js";
 import { formatErrorForLog, type ProgressLogger } from "../../utils/progressLogger.js";
-import { buildDefaultSwebenchTestCommand, prepareSwebenchTaskBundle } from "./prepare-task.js";
-import { parseOfficialSwebenchEvalResult } from "../../adapters/swebench/swebench_harness.js";
-import { requiredRowString, type SwebenchTaskRow } from "../../adapters/swebench/swebench_rows.js";
-import { preparedBundleMatchesTaskSetup, resolveTaskSetup } from "./setup.js";
-import { buildSwebenchRootSnapshotCache } from "./snapshot-cache.js";
+import { buildDefaultSwebenchTestCommand, prepareSwebenchTaskBundle } from "./swebench_prepare.js";
+import { parseOfficialSwebenchEvalResult } from "./swebench_harness.js";
+import { requiredRowString, type SwebenchTaskRow } from "./swebench_rows.js";
+import { preparedBundleMatchesTaskSetup, resolveTaskSetup } from "./swebench_task_setup.js";
+import { buildRootSnapshotCache } from "../../sandbox/rootSnapshotCacheKey.js";
 
 export interface PrepareSwebenchTaskOptions {
   row: SwebenchTaskRow;
@@ -21,16 +22,6 @@ export interface PrepareSwebenchTaskOptions {
   appendStatus: (record: Record<string, unknown>) => Promise<void>;
 }
 
-export interface PreparedSwebenchTask {
-  bundle: ResolvedTaskBundle;
-  modal: ModalSandboxConfig;
-  setupCommands: string[];
-  rootSnapshotCache?: SandboxRootSnapshotCacheOptions | undefined;
-  gradeTest: (result: SandboxTestResult) => Promise<boolean>;
-  // Task sources with slow official verifiers override the SWE-bench default.
-  testTimeoutMs?: number | undefined;
-}
-
 interface SwebenchTaskPreparationContext {
   taskLabel: string;
   logger: ProgressLogger;
@@ -39,7 +30,7 @@ interface SwebenchTaskPreparationContext {
 
 export async function prepareSwebenchTask(
   options: PrepareSwebenchTaskOptions,
-): Promise<PreparedSwebenchTask> {
+): Promise<PreparedTask> {
   const instanceId = requiredRowString(options.row, "instance_id");
   const taskRoot = join(options.outDir, "tasks", instanceId);
   const preparedDir = join(taskRoot, "prepared");
@@ -150,10 +141,6 @@ async function prepareOrReuseBundle(options: {
   const prepared = await prepareSwebenchTaskBundle({
     row: options.row,
     outDir: preparedDir,
-    force: existsSync(preparedDir),
-    writeOracle: true,
-    setupCommands: options.taskSetup.setupCommands,
-    noSetup: true,
     runtimeImage: options.taskSetup.modal.baseImage,
     workdirInSandbox: options.taskSetup.modal.workdir,
   });
@@ -204,7 +191,7 @@ async function maybeBuildSnapshotCache(options: {
   index: number;
 }): Promise<SandboxRootSnapshotCacheOptions | undefined> {
   try {
-    return await buildSwebenchRootSnapshotCache({
+    return await buildRootSnapshotCache({
       cachePath: options.cachePath,
       task: options.bundle.task,
       workingDir: options.bundle.repoDir,

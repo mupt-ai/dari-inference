@@ -1,7 +1,7 @@
 import type { ModalSandboxConfig } from "../../modal/types.js";
 import type { ResolvedTaskBundle, TaskBundleRuntime } from "../../tasks/bundle.js";
-import type { SwebenchTaskRow } from "../../adapters/swebench/swebench_rows.js";
-import { resolveOfficialSwebenchDockerImage } from "../../adapters/swebench/swebench_setup.js";
+import type { SwebenchTaskRow } from "./swebench_rows.js";
+import { resolveOfficialSwebenchDockerImage } from "./swebench_setup.js";
 
 export interface ResolvedTaskSetup {
   setupCommands: string[];
@@ -9,8 +9,7 @@ export interface ResolvedTaskSetup {
 }
 
 export function preparedBundleMatchesTaskSetup(bundle: ResolvedTaskBundle, taskSetup: ResolvedTaskSetup): boolean {
-  return runtimeConfigsEqual(bundle.runtime, runtimeConfigFromTaskSetup(taskSetup)) &&
-    stringArraysEqual(taskSetup.setupCommands, []);
+  return runtimeConfigsEqual(bundle.runtime, runtimeConfigFromTaskSetup(taskSetup));
 }
 
 export function resolveTaskSetup(
@@ -34,8 +33,4 @@ function runtimeConfigFromTaskSetup(taskSetup: ResolvedTaskSetup): TaskBundleRun
 
 function runtimeConfigsEqual(left: TaskBundleRuntime, right: TaskBundleRuntime): boolean {
   return left.image === right.image && left.workdir === right.workdir;
-}
-
-function stringArraysEqual(left: string[], right: string[]): boolean {
-  return left.length === right.length && left.every((value, index) => value === right[index]);
 }

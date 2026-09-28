@@ -1,74 +1,48 @@
-# GRPO implementation
+# GRPO code map
 
-This is the only supported experiment surface in `dari-training`.
-
-The current code intentionally does not load pre-cleanup run or routing-decision
-artifacts. Trained LoRA adapters and `training_state.pt` checkpoints keep their
-existing format and remain loadable.
-
-## Happy paths
-
-A paid run is intentionally layered:
+See the [top-level README](../README.md) for how to run. The run path is:
 
 ```text
-run-grpo.ts
-  -> loadOrCreateRunState()
-  -> runTaskGroups()
-  -> runGrpoTaskGroup()
-  -> runTrajectories()
-  -> trajectoryOutcomes()
-  -> updateGroupPolicy()
+cli/train.ts
+  -> config.ts / evals.ts           parse the run config and the raw evals file
+  -> run/runState.ts                freeze config, evals, and task groups; resume checks
+  -> run/environments.ts            environments -> task rows -> prepared sandbox tasks
+  -> run/runLoop.ts + scheduler.ts  stream groups; update per groupsPerUpdate finished
+  -> orchestration/groupRunner.ts   one task group: N trajectories and their rewards
 ```
 
-The GPU policy has a separate, equally small path:
+The GPU policy path is:
 
 ```text
-HTTP or Modal request
-  -> policy_requests.py validates the boundary
-  -> GrpoPolicyRuntime.sample() or .update()
-  -> training_loop.py applies the optimizer step
-  -> router_grpo.py constrains actions and computes the clipped loss
-  -> policy_runtime.py saves the updated LoRA checkpoint
+HTTP /sample, /update, /health
+  -> training/policy_requests.py    request parsing
+  -> training/policy_runtime.py     sampling, versions, checkpoints
+  -> training/router_grpo.py        constrained {action, turns} decoding, clipped loss
+  -> training/training_loop.py      the optimizer step
 ```
 
-## Code map
+## Runner (`src/`)
 
-### Run orchestration
+- `cli/train.ts` — the entrypoint; `cli/export-evals.ts` starts an evals file from a resolve's public catalog.
+- `config.ts` — the run config: agent, lease range, router, evals, environments, GRPO knobs.
+- `evals.ts` — the raw evals file, converted 1:1 to the router's eval shape.
+- `run/` — frozen run state, environments, and the sequential group loop.
+- `orchestration/groupRunner.ts` — one GRPO group from prepared task to policy update.
+- `orchestration/turnSelector.ts` — per-turn routing: holds leases, asks the policy when one ends.
+- `orchestration/actionPermutation.ts` — anonymous action letters and the policy prompt.
+- `orchestration/leaseHistory.ts` — what earlier leases did, shown to the next decision.
+- `orchestration/reward.ts` — pass/fail minus the passing-cost penalty, group-standardized.
+- `orchestration/groupArtifacts.ts`, `groupPolicyUpdate.ts` — resume artifacts and idempotent updates.
+- `orchestration/policyClient.ts`, `policyProtocol.ts` — the policy server HTTP contract.
+- `routing/` — the only boundary to production routing (`@dari/routing-backend/routed-runtime`).
+- `agent/`, `sandbox/`, `modal/` — the pi agent loop, sandbox tools, and Modal snapshots.
+- `adapters/swebench/`, `adapters/harbor/` — task preparation and official grading per environment kind.
 
-- `src/cli/swebench/run-grpo.ts` — thin executable entrypoint and top-level failure handling.
-- `src/cli/swebench/run-options.ts` — CLI flags and validated run options.
-- `src/cli/swebench/run-state.ts` — frozen task/eval state and policy-version continuity.
-- `src/cli/swebench/run-task-groups.ts` — the sequential task loop, budget guard, and summaries.
+## Policy (`training/`)
 
-### One GRPO group
-
-- `src/orchestration/groupRunner.ts` — the linear group happy path.
-- `src/orchestration/groupArtifacts.ts` — manifests, trajectory resume state, and recorded decisions.
-- `src/orchestration/groupPolicyUpdate.ts` — rewards-to-decisions conversion and idempotent policy updates.
-- `src/orchestration/actionPermutation.ts` — anonymous action mapping and policy-prompt construction.
-- `src/orchestration/turnSelector.ts` — one policy sample mapped to one real model/reasoning pair.
-- `src/orchestration/reward.ts` — verifier/cost rewards and group-relative advantages.
-- `src/orchestration/policyClient.ts` — policy-server HTTP transport and update retry behavior.
-- `src/orchestration/policyProtocol.ts` — typed policy request/response contracts.
-
-The optional GRPO agent-step penalty uses `max(0, SandboxTrajectoryRecord.modelCalls - 1)`
-as its normalization basis. `modelCalls` includes retry attempts and is closest
-to paid executor/provider calls; each trajectory reward also records raw
-`turnCount` and `modelCallCount` for diagnosis.
-
-### GPU policy
-
-- `deploy/` — configurable private HF artifact upload and inference-only,
-  OpenAI-compatible Modal serving; see [`deploy/README.md`](deploy/README.md).
-- `training/router_model.py` — quantized Qwen loading and LoRA attachment.
-- `training/router_grpo.py` — constrained generation, action log-probabilities, and clipped GRPO loss.
-- `training/training_loop.py` — the isolated optimizer step: recompute probabilities, accumulate gradients, clip, and step.
-- `training/policy_requests.py` — typed HTTP request parsing.
-- `training/policy_runtime.py` — sampling, policy versions, and checkpoints.
-- `training/serve_router_grpo.py` — directly attached GPU HTTP server.
-- `training/modal_serve_router_grpo.py` — Modal H100 deployment.
-- `training/serve_router_grpo_stages.py` — saved-checkpoint comparison server and dashboard.
-
-`src/agent/`, `src/modal/`, and `src/sandbox/` are the execution substrate used to run and verify trajectories. `src/adapters/swebench/` owns SWE-bench task preparation and official grading. Production routing behavior remains behind `src/routing/productionRouting.ts`.
-
-Run commands from the `dari-training` root. See the root [`README.md`](../README.md) for deployment, training, evaluation, and stage-serving commands.
+- `serve_router_grpo.py` — directly attached GPU server; `modal_serve_router_grpo.py` — the same on Modal.
+- `serve_router_grpo_tinker.py` — the same protocol backed by Tinker: prefix-tree constrained action sampling, and the clipped loss through `forward_backward_custom`.
+- `policy_http.py` — the HTTP transport and bearer check shared by both servers.
+- `model_family.py`, `qwen.py`, `meta.py` — tokenizer and thinking protocol per model family.
+- `serve_router_grpo_stages.py` — checkpoint comparison dashboard.
+- `deploy/` — inference-only deployment of a trained adapter; see [`deploy/README.md`](deploy/README.md).

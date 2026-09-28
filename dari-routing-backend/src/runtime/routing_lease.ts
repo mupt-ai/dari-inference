@@ -1,5 +1,6 @@
 import {
   FIXED_TURN_COST_COMPARISON_TURNS,
+  LEASE_DECISION_TURN_LAG,
   type ChatMessage,
   type PreviousDecision,
   type RoutingDecision,
@@ -137,11 +138,6 @@ export async function selectorNegotiatesLeases(
   if (backend.negotiatedLeaseTurns === undefined) return false;
   return (await backend.negotiatedLeaseTurns()).length > 0;
 }
-
-// How many turns before lease expiry the next decision is prefetched.
-// Matches the training runs' --decision-turn-lag so the policy's information
-// set at decision time is the same one it trained on.
-const LEASE_DECISION_TURN_LAG = 2;
 
 // Upper bound on how long the adoption turn waits for its consume-clear.
 const PENDING_LEASE_CLEAR_WAIT_MS = 1500;

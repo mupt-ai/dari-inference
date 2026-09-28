@@ -140,6 +140,7 @@ async function withResolvedRouter<T>(
   process.env["DARI_ROUTING_INTERNAL_TOKEN"] = "internal-test-token";
   try {
     const experiment = await loadProductionRoutingExperiment({
+      evalScoreImputation: false,
       routerId: "rtr_test",
       organizationId: "org_test",
       apiKey: "dak_test",
@@ -203,49 +204,24 @@ describe("production routing state", () => {
     expect(serialized).not.toContain("must-not-leak");
   });
 
-  it("loads the full public eval catalog once and builds states from explicit permutations", async () => {
-    const publicCard = {
-      id: "evl_public_agent",
-      name: "Public Agent Coding",
-      description: "Public coding-agent reliability benchmark.",
+  it("builds states from the run's own evals, shown raw when imputation is off", async () => {
+    const evalCard = {
+      id: "eval_agent_coding",
+      name: "Agent Coding",
+      description: "Coding-agent reliability benchmark.",
       min_score: 0,
       max_score: 100,
-      source_id: "test",
-      source_name: "Test Source",
-      source_url: "https://example.test/benchmark",
-      harness: "Test harness",
-      updated_at: "2026-07-14T00:00:00Z",
       scores: [
-        {
-          model_id: CHEAP,
-          thinking_level: "off",
-          score: 45,
-          notes: "Cheap upstream row",
-          source_row_name: "Cheap",
-          source_date: null,
-          last_synced_at: "2026-07-14T00:00:00Z",
-          sample_count: null,
-        },
-        {
-          model_id: STRONG,
-          thinking_level: "off",
-          score: 92,
-          notes: "Strong upstream row",
-          source_row_name: "Strong",
-          source_date: null,
-          last_synced_at: "2026-07-14T00:00:00Z",
-          sample_count: null,
-        },
+        { model_id: CHEAP, thinking_level: "off", score: 45 },
+        { model_id: STRONG, thinking_level: "off", score: 92 },
       ],
     };
     const resolved = credentials("custom");
-    resolved["public_eval_catalog"] = [publicCard];
+    resolved["eval_score_imputation"] = true;
     await withResolvedRouter(resolved, async (experiment, received) => {
-      expect(experiment.publicEvalCatalog).toEqual([publicCard]);
-      expect(experiment.sourceRoutingStrategy).toBe("custom");
       const state = await experiment.buildRoutingState({
         interaction: interaction(),
-        evals: experiment.publicEvalCatalog,
+        evals: [evalCard],
         candidates: [{ model: STRONG, reasoningEffort: "off" }],
         previousDecision: { model: STRONG, reasoningEffort: "off", reason: "prior turn" },
       });
@@ -256,30 +232,24 @@ describe("production routing state", () => {
       });
       expect(state.selectorInput["imported_evals"]).toEqual([
         expect.objectContaining({
-          id: "evl_public_agent",
-          description: "Public coding-agent reliability benchmark.",
+          id: "eval_agent_coding",
+          description: "Coding-agent reliability benchmark.",
           scores: [
-            expect.objectContaining({
-              model_id: STRONG,
-              thinking_level: "off",
-              score: 92,
-            }),
+            expect.objectContaining({ model_id: STRONG, thinking_level: "off", score: 92 }),
           ],
         }),
       ]);
+      expect(JSON.stringify(state)).not.toContain('"imputed":true');
       await expect(
         experiment.buildRoutingState({
           interaction: interaction(),
-          evals: experiment.publicEvalCatalog,
+          evals: [evalCard],
           candidates: [{ model: CHEAP, reasoningEffort: "high" }],
         }),
       ).rejects.toThrow(`Candidate ${CHEAP}/high is not enabled on the router`);
       expect(received.path).toBe("/internal/routing/routers/rtr_test/resolve");
       expect(received.token).toBe("internal-test-token");
-      expect(received.body).toEqual({
-        api_key: "dak_test",
-        include_public_eval_catalog: true,
-      });
+      expect(received.body).toEqual({ api_key: "dak_test" });
       expect(JSON.stringify(experiment)).not.toContain("must-not-leak");
     });
   });
