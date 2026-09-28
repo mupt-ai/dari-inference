@@ -1300,6 +1300,16 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                         created_at=NOW,
                     ),
                     EvalScore(
+                        id="evr_public_claude_opus_prior",
+                        eval_id=public_eval.id,
+                        row_index=2,
+                        model_id="anthropic/claude-opus-5",
+                        score=71.0,
+                        notes="previous generation",
+                        metadata_json={"public_benchmark": True, "sync_status": "active"},
+                        created_at=NOW,
+                    ),
+                    EvalScore(
                         id="evr_public_openai_old",
                         eval_id=public_eval.id,
                         row_index=1,
@@ -1332,7 +1342,7 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                 organization_id,
                 user_id=bootstrapped.user_id,
                 name="Benchmarked Router",
-                enabled_models=["anthropic/claude-sonnet-5"],
+                enabled_models=["anthropic/claude-sonnet-5", "anthropic/claude-opus-5-5"],
                 provider_keys={},
                 provider_key_sources={"anthropic": "managed"},
                 eval_ids=[public_eval.id, second_public_eval.id],
@@ -1370,10 +1380,11 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
         await engine.dispose()
 
     assert router.evals[0].id == "evl_public_hil"
-    assert router.evals[0].row_count == 1
+    assert router.evals[0].row_count == 2
     assert resolved is not None
     assert [score.model_id for score in resolved.evals[0].scores] == [
-        "anthropic/claude-sonnet-5"
+        "anthropic/claude-sonnet-5",
+        "anthropic/claude-opus-5",
     ]
     assert [resolved_eval.id for resolved_eval in resolved.evals] == [
         public_eval.id,

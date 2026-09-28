@@ -102,8 +102,8 @@ export type ResolvedRouter = {
   model_fallback_enabled?: boolean;
   fallback_requires_different_provider?: boolean;
   evals?: RouterEval[];
-  // When true, the selector prompt fills missing per-level eval scores by
-  // linear interpolation between bracketing known levels.
+  // When true, fill missing eval scores using thinking-level ratios or an
+  // explicitly mapped predecessor model.
   eval_score_imputation?: boolean;
   // Absent means ON: image-bearing requests exclude candidates whose model
   // cannot accept image input before strategy resolution.

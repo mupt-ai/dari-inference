@@ -1474,6 +1474,7 @@ class ModelRouterService:
                     router_id=router.id,
                     enabled_models=routable_models,
                     model_configs=model_configs,
+                    include_reference_scores=router.eval_score_imputation,
                 )
             ),
             router_id=router.id,
@@ -1878,6 +1879,7 @@ class ModelRouterService:
         router_id: str,
         enabled_models: tuple[str, ...],
         model_configs: dict[str, RouterModelExecutionConfig],
+        include_reference_scores: bool = False,
     ) -> list[ResolvedRouterEval]:
         result = await session.execute(
             select(ModelRouterEvalImport, Eval)
@@ -1892,7 +1894,7 @@ class ModelRouterService:
         scores_by_eval = await visible_eval_scores_by_eval(
             session,
             [eval_record.id for _import_record, eval_record in imported_evals],
-            model_ids=enabled_models,
+            model_ids=None if include_reference_scores else enabled_models,
         )
         evals: list[ResolvedRouterEval] = []
         for _import_record, eval_record in imported_evals:
@@ -1908,6 +1910,7 @@ class ModelRouterService:
                             scores_by_eval[eval_record.id],
                             enabled_models,
                             model_configs,
+                            include_reference_scores=include_reference_scores,
                         )
                     ),
                 )
@@ -1919,6 +1922,8 @@ class ModelRouterService:
         scores: Sequence[EvalScore],
         enabled_models: tuple[str, ...],
         model_configs: dict[str, RouterModelExecutionConfig],
+        *,
+        include_reference_scores: bool = False,
     ) -> list[ResolvedRouterEvalScore]:
         resolved: dict[
             tuple[str, str | None],
@@ -1926,7 +1931,7 @@ class ModelRouterService:
         ] = {}
         enabled_model_set = set(enabled_models)
         for score in scores:
-            if score.model_id not in enabled_model_set:
+            if not include_reference_scores and score.model_id not in enabled_model_set:
                 continue
             source_level = _eval_score_thinking_level(score.metadata_json)
             thinking_level = normalize_router_model_thinking_level(
