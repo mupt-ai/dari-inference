@@ -203,10 +203,11 @@ class EvalService:
             .order_by(Eval.created_at.desc(), Eval.id.asc())
         )
         records = list(result.scalars())
+        # Preview needs predecessor rows even when only the current model is selected.
+        # Keep the same active-score visibility as managed router resolution.
         scores_by_eval = await visible_eval_scores_by_eval(
             session,
             [record.id for record in records],
-            model_ids=tuple(model_configs),
         )
         details: list[EvalDetail] = []
         for record in records:

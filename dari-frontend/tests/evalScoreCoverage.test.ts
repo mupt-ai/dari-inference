@@ -141,6 +141,22 @@ test("resolves exact and generic score values before imputation", () => {
   });
 });
 
+test("previews a predecessor score only when imputation is enabled", () => {
+  const rows = [
+    { modelId: "anthropic/claude-opus-5", thinkingLevel: null, score: 71 },
+  ];
+  expect(resolveEvalScore(rows, "anthropic/claude-opus-5-5", "high", {
+    impute: true,
+    minScore: 0,
+    maxScore: 100,
+  })).toEqual({ score: 71, imputed: true, sourceModelId: "anthropic/claude-opus-5" });
+  expect(resolveEvalScore(rows, "anthropic/claude-opus-5-5", "high", {
+    impute: false,
+    minScore: 0,
+    maxScore: 100,
+  })).toBeNull();
+});
+
 test("imputes using pairwise ratios on a negative score scale", () => {
   const rows = [
     { modelId: "openai/gpt-5.5", thinkingLevel: "low" as const, score: -20 },
