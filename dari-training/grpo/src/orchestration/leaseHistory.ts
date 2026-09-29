@@ -24,7 +24,7 @@ export function leaseHistoryForTurn(args: {
     .slice(-MAX_HISTORY_LEASES)
     .map((decision, historyIndex, visibleDecisions) => {
       const nextDecision = visibleDecisions[historyIndex + 1];
-      const requestedTurns = decision.leaseTurns ?? 1;
+      const requestedTurns = decision.leaseTurns;
       const endTurn = Math.min(
         args.turnIndex,
         decision.turnIndex + requestedTurns,

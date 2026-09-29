@@ -313,9 +313,9 @@ export function RouterEvalChecklist({
       <p className="text-[11px] text-muted-foreground">
         Evals and model columns are ordered by score coverage. {evalScoreImputation
           ? imputedScoreCount > 0
-            ? `${imputedScoreCount} interpolated score${imputedScoreCount === 1 ? "" : "s"} shown in amber with ≈.`
-            : "No scores can be interpolated for this model selection."
-          : "Turn on Impute Missing Scores to fill bracketed gaps."}
+            ? `${imputedScoreCount} estimated score${imputedScoreCount === 1 ? "" : "s"} shown in amber with ≈.`
+            : "No scores can be estimated for this model selection."
+          : "Turn on Impute Missing Scores to fill gaps."}
       </p>
     </div>
   );
@@ -478,6 +478,12 @@ function EvalScoreTable({
                             ? "text-foreground"
                             : "text-muted-foreground/40"
                       }`}
+                      title={score?.sourceModelId
+                        ? `Estimated from ${score.sourceModelId}`
+                        : undefined}
+                      aria-label={score?.sourceModelId
+                        ? `Estimated from ${score.sourceModelId}: ${formatScore(score.score)}`
+                        : undefined}
                     >
                       {score
                         ? `${score.imputed ? "≈" : ""}${formatScore(score.score)}`
@@ -581,8 +587,9 @@ function EvalScoreImputationToggle({
         <HelpTooltip label="Impute Missing Scores Help">
           When a model and thinking level has no score and no generic “Any”
           score, estimate it from the average relationship between thinking
-          levels across the imported eval scores. Models with no known level
-          stay empty.
+          levels across imported eval scores. If that is unavailable, use a
+          score from an explicitly mapped previous model version on the same
+          eval. Models without either source stay empty.
         </HelpTooltip>
       </label>
     </div>

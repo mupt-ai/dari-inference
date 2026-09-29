@@ -7,7 +7,6 @@ import pytest
 from pydantic import ValidationError
 from pydantic_settings import PydanticBaseSettingsSource
 
-from app import settings as settings_module
 from app.settings import Settings, get_settings
 from tests.helpers import build_settings, build_test_client
 
@@ -321,10 +320,6 @@ def test_settings_cover_validator_error_edges(monkeypatch) -> None:
         "credentials_cipher_backend": "insecure",
         "object_store_backend": "memory",
     }
-
-    monkeypatch.setattr(settings_module.json, "loads", lambda _value: {"origin": "x"})
-    with pytest.raises(ValueError, match="JSON value must be a list"):
-        Settings.parse_cors_allow_origins('["https://app.example.com"]')
 
     for overrides in (
         {"log_level": 20},

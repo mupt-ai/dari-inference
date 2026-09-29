@@ -1,32 +1,22 @@
-import type { ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
 import { expect, test } from "bun:test";
 import {
   clampThinkingLevel,
   getSupportedThinkingLevels as getPiSupportedThinkingLevels,
 } from "@mupt-ai/pi-ai";
 import {
-  completeSimple as completePiSimple,
   getModel,
   getSupportedThinkingLevels as getCompatSupportedThinkingLevels,
-  streamSimple as streamPiSimple,
 } from "@mupt-ai/pi-ai/compat";
 
 import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
-import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
-import { openAIResponsesToInteraction } from "../protocol/input/openai_responses";
-import { buildOptions, supportedThinkingLevels } from "./pi_options";
+import { modelSupportsImageInput } from "./model_capabilities";
+import { buildOptions } from "./pi_options";
 import type { ResolvedRouterModelConfig } from "../types";
 import {
   buildModel,
-  buildModelOptions,
-  buildReasoningOptions,
-  buildTestContext,
-  completeProviderEventStream,
   modelContextWindow,
-  modelFixtures,
   modelMetadataLookup,
   piFixture,
-  providerEvents,
   requestWithReasoning,
 } from "./pi.fixtures";
 
@@ -61,6 +51,41 @@ test("Claude Sonnet 5 is available in the Pi model registry", () => {
     "xhigh",
     "max",
   ]);
+});
+
+test("Claude Opus 5.5 is available in the Pi model registry with image input", async () => {
+  expect(getModel("anthropic", "claude-opus-5-5")?.input).toEqual(["text", "image"]);
+
+  // Image-bearing conversations prune text-only candidates, so this is what
+  // keeps Opus 5.5 routable once a conversation contains an image.
+  const metadata = await modelMetadataLookup();
+  expect(modelSupportsImageInput(metadata("anthropic/claude-opus-5-5"))).toBe(true);
+});
+
+test("Claude Opus 5.5 catalog pricing and limits override the Pi registry", async () => {
+  const config: ResolvedRouterModelConfig = {
+    provider: "anthropic",
+    native_model_id: "claude-opus-5-5",
+    api: "anthropic-messages",
+    base_url: "https://api.anthropic.com",
+    context_window: 1_000_000,
+    max_output_tokens: 128_000,
+    supported_thinking_levels: ["off", "low", "medium", "high", "xhigh", "max"],
+    default_thinking_level: "high",
+    supports_managed_key: true,
+    fast_mode: true,
+    fast_mode_cost: { input: 10, output: 50, cached_input: 1, cache_write: 12.5 },
+    cost: { input: 5, output: 25, cached_input: 0.5, cache_write: 6.25 },
+  };
+
+  const metadata = await modelMetadataLookup({ "anthropic/claude-opus-5-5": config });
+
+  expect(metadata("anthropic/claude-opus-5-5").model).toMatchObject({
+    id: "claude-opus-5-5",
+    maxTokens: 128_000,
+    cost: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
+    fastMode: true,
+  });
 });
 
 test("unknown Fireworks registry metadata is not invented", async () => {
@@ -256,41 +281,6 @@ test("builds Claude Fable 5.1 from resolved catalog metadata without Pi registry
     reasoning: true,
     defaultThinkingLevel: "high",
     cost: { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5 },
-  });
-});
-
-test("builds Claude Opus 5.5 from resolved catalog metadata without Pi registry support", () => {
-  const config: ResolvedRouterModelConfig = {
-    provider: "anthropic",
-    native_model_id: "claude-opus-5-5",
-    api: "anthropic-messages",
-    base_url: "https://api.anthropic.com",
-    context_window: 1_000_000,
-    max_output_tokens: 128_000,
-    supported_thinking_levels: ["off", "low", "medium", "high", "xhigh", "max"],
-    default_thinking_level: "high",
-    supports_managed_key: true,
-    fast_mode: true,
-    fast_mode_cost: { input: 10, output: 50, cached_input: 1, cache_write: 12.5 },
-    cost: { input: 5, output: 25, cached_input: 0.5, cache_write: 6.25 },
-  };
-
-  const model = buildModel(piFixture, "anthropic/claude-opus-5-5", null, config);
-
-  expect(model).toMatchObject({
-    id: "claude-opus-5-5",
-    name: "claude-opus-5-5",
-    provider: "anthropic",
-    api: "anthropic-messages",
-    baseUrl: "https://api.anthropic.com",
-    reasoning: true,
-    contextWindow: 1_000_000,
-    maxTokens: 128_000,
-    compat: { forceAdaptiveThinking: true, supportsTemperature: false },
-    defaultThinkingLevel: "high",
-    supportedThinkingLevels: ["off", "low", "medium", "high", "xhigh", "max"],
-    cost: { input: 10, output: 50, cacheRead: 1, cacheWrite: 12.5 },
-    fastMode: true,
   });
 });
 

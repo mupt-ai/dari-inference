@@ -711,7 +711,7 @@
       "model_id": "anthropic/claude-opus-5-5",
       "provider": "openrouter",
       "provider_label": "OpenRouter",
-      "native_model_id": "anthropic/claude-opus-5-5",
+      "native_model_id": "anthropic/claude-opus-5.5",
       "base_url": "https://openrouter.ai/api/v1",
       "api": "openai-completions",
       "context_window": 1000000,
@@ -1427,6 +1427,7 @@
       "base_url": "https://api.fireworks.ai/inference/v1",
       "api": "openai-completions",
       "context_window": 1048576,
+      "max_output_tokens": 384000,
       "supported_thinking_levels": [
         "off",
         "high",
@@ -1479,6 +1480,7 @@
       "base_url": "https://api.fireworks.ai/inference/v1",
       "api": "openai-completions",
       "context_window": 1048575,
+      "max_output_tokens": 131072,
       "supported_thinking_levels": [
         "off",
         "high",
@@ -1531,6 +1533,7 @@
       "base_url": "https://api.fireworks.ai/inference/v1",
       "api": "openai-completions",
       "context_window": 1000000,
+      "max_output_tokens": 384000,
       "supported_thinking_levels": [
         "off",
         "high",

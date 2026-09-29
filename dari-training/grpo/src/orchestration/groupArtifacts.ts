@@ -6,13 +6,12 @@ import type { SandboxRunOptions } from "../agent/types.js";
 import type { TrajectoryRunManager } from "../sandbox/runtime.js";
 import { pathExists, readJson } from "../storage/json.js";
 import type { JsonObject } from "../types.js";
-import type { GrpoCandidateCoverageAudit } from "./candidateCoverage.js";
-import type { GrpoEvalPermutation } from "./evalPermutation.js";
+import type { LeaseConfig } from "../config.js";
 import type { GrpoGroupResult, RunGrpoTaskGroupOptions } from "./groupTypes.js";
 import type { GrpoTurnDecision } from "./turnSelector.js";
 
 export interface GrpoGroupManifestSpec {
-  schemaVersion: 2;
+  schemaVersion: 3;
   kind: "grpo_group_manifest";
   groupId: string;
   task: SandboxRunOptions["task"];
@@ -20,12 +19,8 @@ export interface GrpoGroupManifestSpec {
   trajectoryCount: number;
   trajectoryConcurrency: number;
   updatePolicy: boolean;
-  preferenceBonusWeight: number;
-  preferredModels: string[];
-  routerHistoryCharBudget: number | null;
+  lease: LeaseConfig;
   initialCandidates: Array<{ model: string; reasoningEffort: string }>;
-  candidateEvalCoverage: GrpoCandidateCoverageAudit;
-  evalPermutation: GrpoEvalPermutation;
 }
 
 export interface GrpoGroupManifest extends GrpoGroupManifestSpec {
@@ -37,23 +32,18 @@ export function createGroupManifestSpec(
   options: RunGrpoTaskGroupOptions,
   task: SandboxRunOptions["task"],
   initialCandidates: Array<{ model: string; reasoningEffort: string }>,
-  candidateEvalCoverage: GrpoCandidateCoverageAudit,
 ): GrpoGroupManifestSpec {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     kind: "grpo_group_manifest",
     groupId: options.groupId,
     task,
-    groupSeed: options.evalPermutation.seed,
+    groupSeed: options.groupSeed,
     trajectoryCount: options.trajectoryCount,
     trajectoryConcurrency: options.trajectoryConcurrency,
-    updatePolicy: options.updatePolicy ?? true,
-    preferenceBonusWeight: options.preferenceBonusWeight ?? 0,
-    preferredModels: options.preferredModels ?? [],
-    routerHistoryCharBudget: options.routerHistoryCharBudget ?? null,
+    updatePolicy: options.updatePolicy,
+    lease: options.lease,
     initialCandidates,
-    candidateEvalCoverage,
-    evalPermutation: options.evalPermutation,
   };
 }
 
@@ -87,16 +77,6 @@ export async function readGroupManifest(
     throw new Error(`Existing GRPO group manifest does not match requested group: ${path}`);
   }
   return manifest;
-}
-
-export async function readReusableGrpoTrajectoryResult(
-  outDir: string,
-  trajectoryId: string,
-): Promise<RunTrajectoryResult | undefined> {
-  const result = await readStoredTrajectoryResult(outDir, trajectoryId);
-  return result?.record.testsPassed === true || result?.record.testsPassed === false
-    ? result
-    : undefined;
 }
 
 export async function readStoredTrajectoryResult(
@@ -213,7 +193,7 @@ export function assertContiguousDecisions(
           `does not continue the previous commitment (expected ${expectedTurnIndex})`,
       );
     }
-    expectedTurnIndex = decision.turnIndex + (decision.leaseTurns ?? 1);
+    expectedTurnIndex = decision.turnIndex + decision.leaseTurns;
   }
 }
 
@@ -295,8 +275,8 @@ export async function readPrefixHits(
 }
 
 // Turns covered by a decision list: each decision commits from its anchor
-// through its lease (one turn when the run routes per turn).
+// through its lease.
 export function recordedDecisionTurnCoverage(decisions: GrpoTurnDecision[]): number {
   const last = decisions[decisions.length - 1];
-  return last === undefined ? 0 : last.turnIndex + (last.leaseTurns ?? 1);
+  return last === undefined ? 0 : last.turnIndex + last.leaseTurns;
 }

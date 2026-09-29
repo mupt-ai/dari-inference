@@ -202,11 +202,7 @@ class Settings(BaseSettings):
         if isinstance(value, str):
             stripped = value.strip()
             if stripped.startswith("["):
-                decoded = json.loads(stripped)
-                if not isinstance(decoded, list):
-                    msg = "CORS_ALLOW_ORIGINS JSON value must be a list"
-                    raise ValueError(msg)
-                return decoded
+                return json.loads(stripped)
             return [item.strip() for item in value.split(",") if item.strip()]
         return value
 

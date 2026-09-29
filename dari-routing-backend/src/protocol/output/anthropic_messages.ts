@@ -26,6 +26,7 @@ export function anthropicMessagesResponse(args: {
     stop_reason: anthropicStopReason(args.output),
     stop_sequence: null,
     usage: anthropicUsage(args.output),
+    ...(args.output.safeguardResults ? { safeguard_results: args.output.safeguardResults } : {}),
     dari_routing: anthropicRouting(args.routing, args.conversationId),
   };
 }

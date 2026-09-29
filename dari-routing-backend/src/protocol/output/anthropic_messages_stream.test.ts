@@ -51,7 +51,12 @@ test("streams Anthropic thinking signatures, text, tools, and terminal usage", a
   expect(events.map((event) => event.event)).toContain("message_stop");
   expect(events.find((event) => event.data.type === "message_delta")?.data).toMatchObject({
     delta: { stop_reason: "tool_use" },
-    usage: { output_tokens: 4 },
+    usage: {
+      input_tokens: 10,
+      cache_creation_input_tokens: 1,
+      cache_read_input_tokens: 2,
+      output_tokens: 4,
+    },
   });
   const signatureEvent = events.find((event) => {
     const delta = event.data.delta;

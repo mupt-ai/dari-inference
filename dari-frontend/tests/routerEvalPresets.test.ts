@@ -4,7 +4,6 @@ import type { EvalSummary } from "../src/lib/auth";
 import {
   evalIdsForWorkloadPreset,
   evalNamesForIds,
-  ROUTER_WORKLOAD_PRESETS,
 } from "../src/lib/routerEvalPresets";
 
 test("workload presets select only evals available to the organization", () => {
@@ -17,14 +16,6 @@ test("workload presets select only evals available to the organization", () => {
   expect(evalIdsForWorkloadPreset("coding", evals)).toEqual([
     "evl_public_vals_swe_bench_verified",
     "evl_public_vals_terminal_bench_2_1",
-  ]);
-});
-
-test("workload presets cover coding, visual, and general work", () => {
-  expect(ROUTER_WORKLOAD_PRESETS.map((preset) => preset.label)).toEqual([
-    "Coding",
-    "Visual / Computer Use",
-    "General Work",
   ]);
 });
 

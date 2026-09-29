@@ -58,9 +58,9 @@ test("restored onboarding is compact and left aligned", async ({ page, request }
   await expect(dialog.getByRole("heading", { name: "How Will You Use Dari?" })).toHaveCSS("text-align", "left");
   await dialog.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(dialog.locator("code").first()).toContainText("install.sh | bash");
-  await expect(dialog.locator("code").last()).toHaveText("dari --claude");
+  await expect(dialog.locator("code").last()).toHaveText("dari claude");
   await dialog.getByRole("button", { name: "Codex", exact: true }).click();
-  await expect(dialog.locator("code").last()).toHaveText("dari --codex");
+  await expect(dialog.locator("code").last()).toHaveText("dari codex");
   await expect(dialog.getByRole("button", { name: "Copy Agent Setup" })).toHaveCSS("border-top-width", "0px");
   await page.screenshot({ path: "browser-test-results/restored-onboarding-desktop.png" });
   await page.setViewportSize({ width: 390, height: 844 });

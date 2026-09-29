@@ -9,10 +9,8 @@ import { StaticRouter } from "react-router-dom/server";
 
 import type { AppContext } from "../src/routes/AppLayout";
 
-mock.module("@/lib/organizationRoles", () => ({
-  canViewOrganizationActivity: (role: string) =>
-    role === "owner" || role === "admin",
-}));
+const organizationRoles = await import("../src/lib/organizationRoles");
+mock.module("@/lib/organizationRoles", () => organizationRoles);
 
 const { ActivityAccessBoundary } = await import(
   "../src/routes/observability/ActivityAccessBoundary"

@@ -12,7 +12,7 @@ const cacheCurveUrl = "https://dari.dev/cache-cost-curve/";
 const demoUrl = "https://calendly.com/avyay-dari/30min";
 const installCommand = "curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-cli/main/install.sh | bash";
 
-const commands = { "Claude Code": "dari --claude", Codex: "dari --codex", Pi: "dari --pi" } as const;
+const commands = { "Claude Code": "dari claude", Codex: "dari codex", Pi: "dari pi" } as const;
 type Agent = keyof typeof commands;
 const agents = Object.keys(commands) as Agent[];
 

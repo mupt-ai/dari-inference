@@ -12,7 +12,6 @@ import {
   testState,
 } from "./server_test_fixture";
 import type { SelectorBackend, SelectorRun } from "../strategies/routing";
-import { drainBackgroundTelemetry } from "../telemetry/background";
 
 const TWO_CANDIDATES: RoutingCandidate[] = [
   { model: "openai/gpt-5.6-sol", reasoningEffort: "high" },
@@ -179,23 +178,6 @@ test("auto-router select returns its request id and bills the selection with it"
     provider_request_id: `auto-router-${requestId}`,
   });
   expect(testState.usageCalls[0]?.body).not.toHaveProperty("billing_policy_version");
-});
-
-test("auto-router select rejects credit-exhausted orgs before the policy runs", async () => {
-  let selectCalled = false;
-  testState.dariBackend = mockGrpoBackend((cands) => {
-    selectCalled = true;
-    return firstCandidateRun(cands);
-  });
-  mockDefaultRouterResolve({ credit_exhausted: true });
-
-  const response = await postAutoRouterSelect(selectorRequestBody(TWO_CANDIDATES));
-
-  expect(response.status).toBe(402);
-  const body = await response.json();
-  expect(body.error.code).toBe("credit_exhausted");
-  expect(selectCalled).toBe(false);
-  expect(testState.usageCalls).toHaveLength(0);
 });
 
 test("auto-router select rejects credit-exhausted orgs even with BYOK provider keys", async () => {

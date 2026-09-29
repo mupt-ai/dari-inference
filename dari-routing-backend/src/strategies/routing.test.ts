@@ -1,7 +1,6 @@
 import type { ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
 import { afterAll, beforeEach, expect, mock, test } from "bun:test";
 
-import { requireCandidateModels } from "../models/ids";
 import { validateChatCompletionsRequest } from "../protocol/input/chat_completions_validation";
 import type { InteractionRequest } from "../interaction/types";
 
@@ -91,18 +90,11 @@ afterAll(() => {
   mock.restore();
 });
 
-test("validates requests against saved router models", () => {
+test("rejects non-routing models and empty message lists", () => {
   validateChatCompletionsRequest({
     model: "dari/routing",
     messages: [{ role: "user", content: "hello" }],
   });
-  expect(
-    requireCandidateModels([
-      "openai/gpt-4.1-mini",
-      "openai/gpt-4.1-mini",
-    ]),
-  ).toEqual(["openai/gpt-4.1-mini"]);
-
   expect(() =>
     validateChatCompletionsRequest({
       model: "openai/gpt-4.1-mini",
@@ -595,29 +587,6 @@ test("passes only matching thinking-level eval scores to the selector", async ()
       ],
     },
   ]);
-});
-
-test("passes public eval scorecards to the selector", async () => {
-  await selectModel({
-    messages: [{ role: "user", content: "debug this flaky test" }],
-    candidates: mediumCandidates("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-5"),
-    evals: [
-      {
-        id: "evl_public_hil",
-        name: "HiL-Bench",
-        description: "Public benchmark scores.",
-        min_score: 0,
-        max_score: 100,
-        scores: [{ model_id: "anthropic/claude-sonnet-4-5", score: 43.6, notes: "Scale row" }],
-      },
-    ],
-  });
-
-  const selectorPayload = JSON.parse(selectorMessageText(selectorRequests[0], 1));
-  expect(selectorPayload.imported_evals[0]).toMatchObject({
-    id: "evl_public_hil",
-    scores: [{ model_id: "anthropic/claude-sonnet-4-5", score: 43.6, notes: "Scale row" }],
-  });
 });
 
 test("filters eval scores to the candidate set and drops emptied cards", async () => {

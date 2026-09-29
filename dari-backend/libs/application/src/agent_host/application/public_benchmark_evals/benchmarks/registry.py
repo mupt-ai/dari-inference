@@ -76,6 +76,12 @@ def _designarena_fetch_request(
     )
 
 
+# Artificial Analysis leaderboard pages only embed their chart-default models;
+# every model page embeds the full scorecard for every model. A model page
+# lists its own model only as a reference, so the page's model must stay
+# unmapped; the model mapping tests enforce that.
+AA_MODEL_DATA_URL = "https://artificialanalysis.ai/models/gpt-4o"
+AA_FETCH_REQUEST = PublicBenchmarkFetchRequest(method="GET", url=AA_MODEL_DATA_URL)
 AA_APEX_AGENTS_EVAL_ID = "evl_public_aa_apex_agents"
 AA_APEX_AGENTS_SOURCE_URL = "https://artificialanalysis.ai/evaluations/apex-agents-aa"
 AA_CRITPT_EVAL_ID = "evl_public_aa_critpt"
@@ -159,6 +165,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_apex_agents_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        fetch_request=AA_FETCH_REQUEST,
         enabled=True,
     ),
     AA_CRITPT_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -174,6 +181,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_critpt_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        fetch_request=AA_FETCH_REQUEST,
         enabled=True,
     ),
     AA_GDPVAL_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -189,6 +197,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_gdpval_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        fetch_request=AA_FETCH_REQUEST,
         enabled=True,
     ),
     AA_HLE_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -204,6 +213,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_hle_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        fetch_request=AA_FETCH_REQUEST,
         enabled=True,
     ),
     AA_IFBENCH_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -219,6 +229,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_ifbench_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        fetch_request=AA_FETCH_REQUEST,
         enabled=True,
     ),
     AA_INTELLIGENCE_INDEX_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -234,6 +245,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_intelligence_index_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        fetch_request=AA_FETCH_REQUEST,
         enabled=True,
     ),
     AA_ITBENCH_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -249,6 +261,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_itbench_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        fetch_request=AA_FETCH_REQUEST,
         enabled=True,
     ),
     AA_LONG_CONTEXT_REASONING_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -264,6 +277,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_long_context_reasoning_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        fetch_request=AA_FETCH_REQUEST,
         enabled=True,
     ),
     AA_OMNISCIENCE_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -279,6 +293,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_omniscience_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        fetch_request=AA_FETCH_REQUEST,
         enabled=True,
     ),
     AA_SCICODE_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -294,6 +309,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_scicode_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        fetch_request=AA_FETCH_REQUEST,
         enabled=True,
     ),
     AA_TAU2_TELECOM_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -309,6 +325,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_tau2_telecom_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        fetch_request=AA_FETCH_REQUEST,
         enabled=True,
     ),
     AA_TERMINALBENCH_HARD_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -324,6 +341,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_terminalbench_hard_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        fetch_request=AA_FETCH_REQUEST,
         enabled=True,
     ),
     HIL_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -771,48 +789,48 @@ for eval_id, name, slug, score_field, maximum in (
         "evl_public_aa_analyst_agent",
         "AA-AnalystAgent",
         "aa-analyst-agent",
-        "AA-AnalystAgent",
+        "analystAgent",
         100,
     ),
-    ("evl_public_aa_briefcase", "AA-Briefcase", "aa-briefcase", "aaBriefcaseElo", 3000),
+    (
+        "evl_public_aa_briefcase",
+        "AA-Briefcase",
+        "aa-briefcase",
+        "briefcaseBreakdown.overall.elo",
+        3000,
+    ),
     (
         "evl_public_aa_automationbench",
         "AutomationBench-AA",
         "automationbench-aa",
-        "automationBenchScore",
+        "automationBenchPartialScore",
         100,
     ),
     (
         "evl_public_aa_enterprise_ops_gym",
         "EnterpriseOps-Gym-AA",
         "enterprise-ops-gym-aa",
-        "EnterpriseOps-Gym-AA",
+        "enterpriseOpsGym",
         100,
     ),
-    ("evl_public_aa_gdp_pdf", "GDP.pdf", "gdp-pdf", "GDP.pdf", 100),
-    ("evl_public_aa_gpqa_diamond", "GPQA Diamond", "gpqa-diamond", "GPQA Diamond", 100),
-    (
-        "evl_public_aa_harvey_lab",
-        "Harvey LAB-AA",
-        "harvey-lab-aa",
-        "Harvey LAB-AA",
-        100,
-    ),
-    ("evl_public_aa_mlcr", "MLCR-AA", "mlcr-aa", "MLCR-AA", 100),
-    ("evl_public_aa_mmmu_pro", "MMMU-Pro", "mmmu-pro", "MMMU-Pro", 100),
-    ("evl_public_aa_tau3_banking", "τ³-Banking", "tau3-banking", "𝜏³-Banking", 100),
+    ("evl_public_aa_gdp_pdf", "GDP.pdf", "gdp-pdf", "gdpPdfAllPass", 100),
+    ("evl_public_aa_gpqa_diamond", "GPQA Diamond", "gpqa-diamond", "gpqa", 100),
+    ("evl_public_aa_harvey_lab", "Harvey LAB-AA", "harvey-lab-aa", "harveyLab", 100),
+    ("evl_public_aa_mlcr", "MLCR-AA", "mlcr-aa", "mlcrOverall", 100),
+    ("evl_public_aa_mmmu_pro", "MMMU-Pro", "mmmu-pro", "mmmuPro", 100),
+    ("evl_public_aa_tau3_banking", "τ³-Banking", "tau3-banking", "tauBanking", 100),
     (
         "evl_public_aa_terminalbench_2_1",
         "Terminal-Bench 2.1",
         "terminalbench-2-1",
-        "Terminal-Bench 2.1",
+        "terminalBench21",
         100,
     ),
     (
         "evl_public_aa_terminalbench_4_0",
         "Terminal-Bench 4.0",
         "terminalbench-4-0",
-        "Terminal-Bench 4.0",
+        "terminalBench40",
         100,
     ),
 ):
@@ -829,13 +847,13 @@ for eval_id, name, slug, score_field, maximum in (
         extractor=partial(
             _extract_aa_published_score,
             ArtificialAnalysisBenchmarkSpec(
-                field=None,
-                json_ld_field=score_field,
+                field=score_field,
                 multiplier=1 if maximum == 3000 else 100,
             ),
         ),
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
+        fetch_request=AA_FETCH_REQUEST,
     )
 
 for eval_id, name, slug in (

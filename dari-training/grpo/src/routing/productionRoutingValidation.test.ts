@@ -1,7 +1,3 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { JsonObject } from "../types.js";
@@ -26,26 +22,15 @@ describe("production routing experiment validation", () => {
       loadProductionRoutedRuntimeExperiment: async () => [],
     })).rejects.toThrow("production routed runtime experiment must be an object");
     await expect(loadWithExperiment({
-      publicEvalCatalog: {},
-    })).rejects.toThrow("publicEvalCatalog must be an array");
-    await expect(loadWithExperiment({
-      sourceRoutingStrategy: 123,
-    })).rejects.toThrow("sourceRoutingStrategy must be a string or null");
-    await expect(loadWithExperiment({
       buildRoutingState: undefined,
     })).rejects.toThrow("does not expose buildRoutingState");
     await expect(loadWithExperiment({
       runRoutedInteraction: undefined,
     })).rejects.toThrow("does not expose runRoutedInteraction");
-    await expect(loadWithExperiment({
-      speculativeRouting: "false",
-    })).rejects.toThrow("speculativeRouting must be a boolean");
   });
 
   it("keeps the training surface JSON-shaped and rejects malformed state/results", async () => {
     const experiment = await loadWithExperiment({
-      sourceRoutingStrategy: undefined,
-      speculativeRouting: true,
       buildRoutingState: async () => ({
         routing: { candidates: [] },
         selectorInput: { candidate_pairs: [] },
@@ -61,8 +46,6 @@ describe("production routing experiment validation", () => {
       }),
     });
 
-    expect(experiment.sourceRoutingStrategy).toBeNull();
-    expect(experiment.speculativeRouting).toBe(true);
     await expect(experiment.buildRoutingState({
       interaction: interaction(),
       evals: [],
@@ -126,9 +109,6 @@ describe("production routing experiment validation", () => {
 async function loadWithExperiment(overrides: Record<string, unknown>) {
   return loadWithRuntime({
     loadProductionRoutedRuntimeExperiment: async () => ({
-      publicEvalCatalog: [],
-      sourceRoutingStrategy: "dari",
-      speculativeRouting: false,
       buildRoutingState: async () => ({
         routing: {},
         selectorInput: {},
@@ -217,60 +197,50 @@ describe("frozen resolve provider keys", () => {
         "openai/gpt-test": { provider: "openai", api: "openai-codex-responses" },
       },
     };
-    const directory = await mkdtemp(join(tmpdir(), "dari-frozen-codex-"));
-    const path = join(directory, "resolve.json");
-    await writeFile(path, JSON.stringify(frozenResolve));
-    try {
-      const experiment = await loadWithRuntime({
-        loadProductionRoutedRuntimeExperiment: async (args: Record<string, unknown>) => {
-          const credentials = args.frozenCredentials as JsonObject;
-          return {
-            publicEvalCatalog: [],
-            sourceRoutingStrategy: "dari",
-            speculativeRouting: false,
-            buildRoutingState: async () => ({ routing: {}, selectorInput: {} }),
-            runRoutedInteraction: async () => {
-              observedKeys.push(
-                String((credentials.provider_keys as Record<string, string>).openai),
-              );
-              return {
-                routing: {
-                  selectedModel: "openai/gpt-test",
-                  reasoningEffort: "low",
-                  reason: "test",
-                },
-                output: {},
-              };
-            },
-          };
-        },
-      }, { frozenResolvePath: path });
+    const experiment = await loadWithRuntime({
+      loadProductionRoutedRuntimeExperiment: async (args: Record<string, unknown>) => {
+        const credentials = args.frozenCredentials as JsonObject;
+        return {
+              buildRoutingState: async () => ({ routing: {}, selectorInput: {} }),
+          runRoutedInteraction: async () => {
+            observedKeys.push(
+              String((credentials.provider_keys as Record<string, string>).openai),
+            );
+            return {
+              routing: {
+                selectedModel: "openai/gpt-test",
+                reasoningEffort: "low",
+                reason: "test",
+              },
+              output: {},
+            };
+          },
+        };
+      },
+    }, { frozenResolve });
 
-      const args = {
-        interaction: {
-          sourceProtocol: "openai_chat" as const,
-          model: "dari/routing" as const,
-          items: [],
-          tools: [],
-          generation: {},
-          parallelToolCalls: false as const,
-          stream: false as const,
-        },
-        evals: [],
-        selectorBackend: {
-          selectorModel: "test",
-          contextWindowChars: async () => 1,
-          select: async () => { throw new Error("unused"); },
-        },
-      };
-      await experiment.runRoutedInteraction(args);
-      await experiment.runRoutedInteraction(args);
+    const args = {
+      interaction: {
+        sourceProtocol: "openai_chat" as const,
+        model: "dari/routing" as const,
+        items: [],
+        tools: [],
+        generation: {},
+        parallelToolCalls: false as const,
+        stream: false as const,
+      },
+      evals: [],
+      selectorBackend: {
+        selectorModel: "test",
+        contextWindowChars: async () => 1,
+        select: async () => { throw new Error("unused"); },
+      },
+    };
+    await experiment.runRoutedInteraction(args);
+    await experiment.runRoutedInteraction(args);
 
-      expect(getCodexAccessToken).toHaveBeenCalledTimes(3);
-      expect(observedKeys).toEqual(["codex-call-1", "codex-call-2"]);
-    } finally {
-      await rm(directory, { recursive: true });
-    }
+    expect(getCodexAccessToken).toHaveBeenCalledTimes(3);
+    expect(observedKeys).toEqual(["codex-call-1", "codex-call-2"]);
   });
 
   it("rejects a frozen provider shared by Codex and API-key OpenAI models", async () => {
@@ -288,7 +258,7 @@ describe("frozen resolve provider keys", () => {
 
 async function loadWithRuntime(
   runtime: Record<string, unknown>,
-  options: { frozenResolvePath?: string } = {},
+  options: { frozenResolve?: JsonObject } = {},
 ) {
   vi.resetModules();
   vi.doMock(RUNTIME_MODULE, () => runtime);
@@ -297,6 +267,7 @@ async function loadWithRuntime(
     routerId: "rtr_test",
     organizationId: "org_test",
     apiKey: "dak_test",
+    evalScoreImputation: false,
     ...options,
   });
 }

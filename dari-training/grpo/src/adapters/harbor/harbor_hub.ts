@@ -1,23 +1,10 @@
+// Harbor datasets on the Hugging Face Hub: every directory holding a
+// task.toml is a task, wherever it sits in the dataset.
 import { createWriteStream } from "node:fs";
-import { mkdir, stat } from "node:fs/promises";
+import { mkdir, rename, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-
-/**
- * Files a Harbor task needs for agent execution and official verification.
- * `solution/` (gold patch and solve script) is deliberately never listed and
- * must never be downloaded: nothing under the run directory may contain the
- * answer.
- */
-export const HARBOR_TASK_FILES = [
-  "task.toml",
-  "instruction.md",
-  "environment/Dockerfile",
-  "environment/repo.tar.gz",
-  "tests/test.sh",
-  "tests/test.patch",
-] as const;
 
 const HUB_BASE = "https://huggingface.co";
 
@@ -30,53 +17,59 @@ export async function resolveHarborDatasetRevision(dataset: string): Promise<str
   return parsed.sha;
 }
 
-export async function listHarborTaskIds(dataset: string, revision: string): Promise<string[]> {
-  const entries: Array<{ type?: unknown; path?: unknown }> = [];
-  let url: string | undefined =
-    `${HUB_BASE}/api/datasets/${dataset}/tree/${revision}?limit=1000`;
-  while (url !== undefined) {
-    const response = await hubFetch(url);
-    entries.push(...((await response.json()) as Array<{ type?: unknown; path?: unknown }>));
-    const link = response.headers.get("link");
-    const next = link?.match(/<([^>]+)>;\s*rel="next"/);
-    url = next?.[1];
-  }
-  const taskIds = entries
-    .filter((entry) => entry.type === "directory" && typeof entry.path === "string")
-    .map((entry) => entry.path as string)
-    .filter((path) => !path.startsWith("."));
-  if (taskIds.length === 0) {
-    throw new Error(`Hugging Face dataset ${dataset}@${revision} lists no task directories`);
-  }
-  return taskIds.sort();
+/** Task directories (paths within the dataset): those holding a task.toml. */
+export async function listHarborTaskDirs(dataset: string, revision: string): Promise<string[]> {
+  const dirs = (await listTree(dataset, revision, "", true))
+    .filter((entry) => entry.type === "file" && entry.path.endsWith("/task.toml"))
+    .map((entry) => entry.path.slice(0, -"/task.toml".length));
+  if (dirs.length === 0) throw new Error(`Hugging Face dataset ${dataset}@${revision} lists no task directories`);
+  return dirs.sort();
 }
 
 /**
- * Downloads one task's execution and verification files into
- * `<destDir>/<relative path>`. Existing files with a plausible size are kept,
- * so resumes and reruns do not refetch the multi-megabyte repo archives.
+ * Downloads one task directory into `destDir`, except solution/: nothing under
+ * the run directory may contain the answer. Files already present with content
+ * are kept, so resumes do not refetch large archives.
  */
-export async function downloadHarborTaskFiles(options: {
+export async function downloadHarborTask(options: {
   dataset: string;
   revision: string;
-  taskId: string;
+  taskDir: string;
   destDir: string;
 }): Promise<void> {
-  for (const file of HARBOR_TASK_FILES) {
+  const files = (await listTree(options.dataset, options.revision, options.taskDir, true))
+    .filter((entry) => entry.type === "file")
+    .map((entry) => entry.path.slice(options.taskDir.length + 1))
+    .filter((path) => path !== "" && !path.startsWith("solution/"));
+  for (const file of files) {
     const destPath = join(options.destDir, file);
     if (await fileHasContent(destPath)) continue;
     await mkdir(dirname(destPath), { recursive: true });
-    const url = `${HUB_BASE}/datasets/${options.dataset}/resolve/${options.revision}/${options.taskId}/${file}`;
+    const url = `${HUB_BASE}/datasets/${options.dataset}/resolve/${options.revision}/${options.taskDir}/${file}`;
     const response = await hubFetch(url);
     if (response.body === null) throw new Error(`Empty response body for ${url}`);
     const partPath = `${destPath}.download`;
     await pipeline(Readable.fromWeb(response.body), createWriteStream(partPath));
-    const { rename } = await import("node:fs/promises");
     await rename(partPath, destPath);
-    if (!(await fileHasContent(destPath))) {
-      throw new Error(`Downloaded ${url} but the file is empty`);
-    }
   }
+}
+
+async function listTree(
+  dataset: string,
+  revision: string,
+  path: string,
+  recursive = false,
+): Promise<Array<{ type: string; path: string }>> {
+  const entries: Array<{ type: string; path: string }> = [];
+  let url: string | undefined =
+    `${HUB_BASE}/api/datasets/${dataset}/tree/${revision}${path === "" ? "" : `/${path}`}` +
+    `?limit=1000${recursive ? "&recursive=true" : ""}`;
+  while (url !== undefined) {
+    const response = await hubFetch(url);
+    entries.push(...((await response.json()) as Array<{ type: string; path: string }>));
+    url = response.headers.get("link")?.match(/<([^>]+)>;\s*rel="next"/)?.[1];
+  }
+  return entries;
 }
 
 async function fileHasContent(path: string): Promise<boolean> {

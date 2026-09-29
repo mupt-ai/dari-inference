@@ -1,0 +1,27 @@
+{
+  "agent": "pi",
+  "maxTurns": 200,
+  "lease": { "minTurns": 5, "maxTurns": 200, "decisionLag": 2 },
+  "router": { "frozenResolve": "../../runs/resolves/set-a.json" },
+  "evals": { "path": "../evals/coding.json", "imputation": true, "noise": 0.01 },
+  "environments": [
+    {
+      "kind": "swebench",
+      "instances": [
+        "django__django-11099",
+        "django__django-11133",
+        "astropy__astropy-12907",
+        "sympy__sympy-20590"
+      ]
+    },
+    { "kind": "harbor", "path": "../environments/my-tasks" }
+  ],
+  "trajectories": 6,
+  "groupsPerUpdate": 4,
+  "concurrentGroups": 8,
+  "maxPolicyLag": 1,
+  "epochs": 1,
+  "seed": 42,
+  "budgetUsd": 200,
+  "policy": { "endpoint": "http://127.0.0.1:8765", "tokenEnv": "GRPO_POLICY_TOKEN" }
+}

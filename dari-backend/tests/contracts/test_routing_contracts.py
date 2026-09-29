@@ -15,7 +15,6 @@ from agent_host.contracts import (
     RoutingPrefixEntryIngest,
     RoutingRequestIngestPayload,
     RoutingToolResultObservationIngest,
-    RouterModelCatalogResponseBody,
     UpdateRouterPayload,
 )
 
@@ -56,38 +55,6 @@ def test_prefix_entry_rejects_retired_block_depth() -> None:
         )
 
 
-def test_router_model_catalog_response_accepts_provider_groups() -> None:
-    response = RouterModelCatalogResponseBody(
-        groups=[
-            {
-                "provider": "openai",
-                "provider_label": "OpenAI",
-                "models": [
-                    {
-                        "id": "openai/gpt-5.5",
-                        "provider": "openai",
-                        "display_name": "gpt-5.5",
-                        "cost": {"input": 5, "output": 30},
-                    }
-                ],
-            }
-        ]
-    )
-
-    assert response.groups[0].models[0].display_name == "gpt-5.5"
-
-
-def test_router_payload_accepts_imported_eval_ids() -> None:
-    payload = CreateRouterPayload(
-        name="Router",
-        enabled_models=["openai/gpt-5.5"],
-        provider_keys={"openai": "sk-openai"},
-        eval_ids=["evl_swe_bench"],
-    )
-
-    assert payload.eval_ids == ["evl_swe_bench"]
-
-
 def test_router_client_key_is_create_only_and_machine_readable() -> None:
     payload = CreateRouterPayload(
         name="Claude Code",
@@ -108,24 +75,6 @@ def test_router_client_key_is_create_only_and_machine_readable() -> None:
             client_key="dari-cli:claude-code",
             enabled_models=["openai/gpt-5.5"],
         )
-
-
-def test_router_payload_accepts_existing_provider_credentials() -> None:
-    create_payload = CreateRouterPayload(
-        name="Router",
-        enabled_models=["openai/gpt-5.5"],
-        provider_credential_ids={"openai": "cred_openai"},
-        provider_key_sources={"openai": "user"},
-    )
-    update_payload = UpdateRouterPayload(
-        name="Router",
-        enabled_models=["openai/gpt-5.5"],
-        provider_credential_ids={"openai": "cred_openai"},
-        provider_key_sources={"openai": "user"},
-    )
-
-    assert create_payload.provider_credential_ids == {"openai": "cred_openai"}
-    assert update_payload.provider_credential_ids == {"openai": "cred_openai"}
 
 
 def test_router_payload_accepts_bedrock_sigv4_authentication() -> None:

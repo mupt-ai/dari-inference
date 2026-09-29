@@ -30,6 +30,9 @@ export interface SandboxToolOptions {
   workdir: string;
   defaultTimeoutMs?: number | undefined;
   operationTimeoutMs?: number | undefined;
+  // The tools act as this user: commands run as it and files it writes are
+  // its own. Root when absent.
+  user?: string | undefined;
 }
 
 export function createSandboxTools(options: SandboxToolOptions): AgentTool<any>[] {
@@ -74,14 +77,18 @@ function createSandboxReadOperations(options: SandboxToolOptions, workdir: strin
 function createSandboxWriteOperations(options: SandboxToolOptions, workdir: string): WriteOperations {
   return {
     mkdir: async (absolutePath) => {
+      const remotePath = assertInsideWorkdir(workdir, absolutePath);
       await withToolTimeout(
         options,
-        options.sandbox.filesystem.makeDirectory(assertInsideWorkdir(workdir, absolutePath), { createParents: true }),
+        options.sandbox.filesystem.makeDirectory(remotePath, { createParents: true }),
         `directory creation timed out for ${absolutePath}`,
       );
+      await giveToUser(options, workdir, remotePath);
     },
     writeFile: async (absolutePath, content) => {
-      await withToolTimeout(options, options.sandbox.filesystem.writeText(content, assertInsideWorkdir(workdir, absolutePath)), `file write timed out for ${absolutePath}`);
+      const remotePath = assertInsideWorkdir(workdir, absolutePath);
+      await withToolTimeout(options, options.sandbox.filesystem.writeText(content, remotePath), `file write timed out for ${absolutePath}`);
+      await giveToUser(options, workdir, remotePath);
     },
   };
 }
@@ -97,7 +104,9 @@ function createSandboxEditOperations(options: SandboxToolOptions, workdir: strin
       return Buffer.from(bytes);
     },
     writeFile: async (absolutePath, content) => {
-      await withToolTimeout(options, options.sandbox.filesystem.writeText(content, assertInsideWorkdir(workdir, absolutePath)), `edit write timed out for ${absolutePath}`);
+      const remotePath = assertInsideWorkdir(workdir, absolutePath);
+      await withToolTimeout(options, options.sandbox.filesystem.writeText(content, remotePath), `edit write timed out for ${absolutePath}`);
+      await giveToUser(options, workdir, remotePath);
     },
   };
 }
@@ -124,7 +133,8 @@ function createSandboxBashOperations(options: SandboxToolOptions, workdir: strin
       const timeoutMs = timeout === undefined ? options.defaultTimeoutMs : timeout * 1000;
       return await withTimeout(
         (async () => {
-          const process = await options.sandbox.exec(["bash", "-lc", command], {
+          const asUser = options.user === undefined ? [] : ["runuser", "-u", options.user, "--"];
+          const process = await options.sandbox.exec([...asUser, "bash", "-lc", command], {
             mode: "text",
             workdir: assertInsideWorkdir(workdir, cwd),
             ...(timeoutMs === undefined ? {} : { timeoutMs }),
@@ -189,6 +199,21 @@ async function copyHostOutputToSandbox(options: SandboxToolOptions, workdir: str
     "bash output localization timed out",
   );
   return remotePath;
+}
+
+// Files the tools write as root become the agent user's, with any directories
+// created above them inside the workdir.
+async function giveToUser(options: SandboxToolOptions, workdir: string, path: string): Promise<void> {
+  if (options.user === undefined) return;
+  const script = 'p="$1"; while [ "$p" != "$2" ] && [ "$p" != / ]; do ' +
+    'if [ "$(stat -c %u "$p")" = 0 ]; then chown "$3": "$p" || exit 1; fi; p=$(dirname "$p"); done';
+  const process = await withToolTimeout(
+    options,
+    options.sandbox.exec(["bash", "-c", script, "chown", path, workdir, options.user], { mode: "text" }),
+    `ownership change timed out for ${path}`,
+  );
+  const [stderr, exitCode] = await Promise.all([process.stderr.readText(), process.wait()]);
+  if (exitCode !== 0) throw new Error(`Could not give ${path} to ${options.user}: ${stderr.trim()}`);
 }
 
 async function withToolTimeout<T>(options: SandboxToolOptions, operation: PromiseLike<T>, message: string): Promise<T> {

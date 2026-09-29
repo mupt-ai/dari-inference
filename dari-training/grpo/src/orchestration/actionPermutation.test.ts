@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   ANONYMOUS_ACTION_RAW_SCORE_SYSTEM_PROMPT,
-  ANONYMOUS_ACTION_SYSTEM_PROMPT,
 } from "@mupt-ai/dari-router/policy-engine";
 
 import type { ProductionRoutingState } from "../routing/productionRouting.js";
@@ -108,20 +107,26 @@ function loopCost(tenTurnCostUsd: number) {
   ];
 }
 
+const LEASES = [5, 6, 7, 8];
+
 describe("GRPO action permutation", () => {
   it("deterministically anonymizes every candidate-bearing selector field", () => {
-    const first = createGrpoAnonymousRoutingState({ state: productionState(), seed: 42 });
-    const replay = createGrpoAnonymousRoutingState({ state: productionState(), seed: 42 });
+    const first = createGrpoAnonymousRoutingState({ state: productionState(), seed: 42, leaseTurns: LEASES });
+    const replay = createGrpoAnonymousRoutingState({ state: productionState(), seed: 42, leaseTurns: LEASES });
 
     expect(replay).toEqual(first);
     expect(first.actionPermutation.slots.map((slot) => slot.action)).toEqual(["A", "B", "C"]);
 
     const [systemMessage, userMessage] = first.policyPrompt.messages;
-    expect(systemMessage).toEqual({ role: "system", content: ANONYMOUS_ACTION_RAW_SCORE_SYSTEM_PROMPT });
+    expect(systemMessage).toEqual({
+      role: "system",
+      content: `${ANONYMOUS_ACTION_RAW_SCORE_SYSTEM_PROMPT}\nAnswer with {"action": <letter>, "turns": <lease length>}, where turns is any whole number from 5 to 8. Costs are projected only at 5, 10, 30 turns; judge other lengths from those.`,
+    });
     expect(systemMessage.content).toContain(
       "A missing benchmark score means that action was not evaluated",
     );
     expect(first.policyPrompt.actions).toEqual(["A", "B", "C"]);
+    expect(first.policyPrompt.leaseTurns).toEqual(LEASES);
 
     const prompt = userMessage.content;
     expect(prompt).not.toContain(CHEAP);
@@ -143,34 +148,9 @@ describe("GRPO action permutation", () => {
     expect(prompt).toContain("<conversation>");
   });
 
-  it("shows candidate standing instead of raw scores when asked", () => {
-    const raw = createGrpoAnonymousRoutingState({ state: productionState(), seed: 42 });
-    const standing = createGrpoAnonymousRoutingState({
-      state: productionState(),
-      seed: 42,
-      evalScoreFormat: "standing",
-    });
-
-    // Same seed, same letters: the format changes only what the policy reads.
-    expect(standing.actionPermutation).toEqual(raw.actionPermutation);
-    expect(standing.policyPrompt.messages[0]).toEqual({
-      role: "system",
-      content: ANONYMOUS_ACTION_SYSTEM_PROMPT,
-    });
-    const prompt = standing.policyPrompt.messages[1].content;
-    expect(prompt).toContain("<benchmarks>\n- SWE-bench: Coding reliability\n</benchmarks>");
-    expect(prompt).toContain("- SWE-bench: Rank 1/3, Z +1.14");
-    expect(prompt).not.toContain("Score ");
-    expect(prompt).not.toContain("scale 0–100");
-    expect(prompt).not.toContain(CHEAP);
-    expect(prompt).not.toContain(STRONG);
-    expect(prompt).not.toContain(MEDIUM);
-    expect(raw.policyPrompt.messages[1].content).not.toContain("Rank ");
-  });
-
   it("changes the mapping across seeds while retaining the same candidates", () => {
-    const first = createGrpoAnonymousRoutingState({ state: productionState(), seed: 42 });
-    const second = createGrpoAnonymousRoutingState({ state: productionState(), seed: 43 });
+    const first = createGrpoAnonymousRoutingState({ state: productionState(), seed: 42, leaseTurns: LEASES });
+    const second = createGrpoAnonymousRoutingState({ state: productionState(), seed: 43, leaseTurns: LEASES });
 
     expect(second.actionPermutation.slots).not.toEqual(first.actionPermutation.slots);
     expect(
@@ -179,16 +159,26 @@ describe("GRPO action permutation", () => {
   });
 
   it("resolves the strict JSON action back to the real pair", () => {
-    const state = createGrpoAnonymousRoutingState({ state: productionState(), seed: 42 });
-    const selection = parseGrpoActionSelection('{"action":"B"}', state.actionPermutation);
+    const state = createGrpoAnonymousRoutingState({ state: productionState(), seed: 42, leaseTurns: LEASES });
+    const selection = parseGrpoActionSelection(
+      '{"action":"B","turns":7}',
+      state.actionPermutation,
+      LEASES,
+    );
 
-    expect(selection.action).toBe("B");
-    expect(selection.candidate).toEqual(state.actionPermutation.slots[1]?.candidate);
+    expect(selection).toEqual({
+      action: "B",
+      candidate: state.actionPermutation.slots[1]?.candidate,
+      leaseTurns: 7,
+    });
     expect(() =>
-      parseGrpoActionSelection('{"action":"B","reason":"extra"}', state.actionPermutation),
+      parseGrpoActionSelection('{"action":"B"}', state.actionPermutation, LEASES),
     ).toThrow("must contain exactly");
     expect(() =>
-      parseGrpoActionSelection('{"action":"Z"}', state.actionPermutation),
+      parseGrpoActionSelection('{"action":"B","turns":4}', state.actionPermutation, LEASES),
+    ).toThrow("turns must be one of");
+    expect(() =>
+      parseGrpoActionSelection('{"action":"Z","turns":5}', state.actionPermutation, LEASES),
     ).toThrow("unavailable action Z");
   });
 
@@ -197,7 +187,7 @@ describe("GRPO action permutation", () => {
     state.routing["candidates"] = [{ model: CHEAP, reasoningEffort: "low" }];
     state.selectorInput["candidate_pairs"] = [{ model: CHEAP, thinking_level: "low" }];
 
-    expect(() => createGrpoAnonymousRoutingState({ state, seed: 42 })).toThrow(
+    expect(() => createGrpoAnonymousRoutingState({ state, seed: 42, leaseTurns: LEASES })).toThrow(
       "at least two candidates",
     );
   });
@@ -220,14 +210,14 @@ describe("GRPO action permutation", () => {
       messages: [{ role: "user", content: "Fix the failing test." }],
     };
 
-    const anonymous = createGrpoAnonymousRoutingState({ state, seed: 42 });
+    const anonymous = createGrpoAnonymousRoutingState({ state, seed: 42, leaseTurns: LEASES });
     expect(anonymous.policyPrompt.actions).toContain("AA");
   });
 
   it("rejects malformed or identity-leaking production selector shapes", () => {
     const missingCandidates = productionState();
     delete missingCandidates.routing["candidates"];
-    expect(() => createGrpoAnonymousRoutingState({ state: missingCandidates, seed: 42 })).toThrow(
+    expect(() => createGrpoAnonymousRoutingState({ state: missingCandidates, seed: 42, leaseTurns: LEASES })).toThrow(
       "candidates must be an array",
     );
 
@@ -237,53 +227,53 @@ describe("GRPO action permutation", () => {
       duplicateCandidate as never,
       duplicateCandidate as never,
     ];
-    expect(() => createGrpoAnonymousRoutingState({ state: duplicate, seed: 42 })).toThrow(
+    expect(() => createGrpoAnonymousRoutingState({ state: duplicate, seed: 42, leaseTurns: LEASES })).toThrow(
       "Duplicate anonymous action candidate",
     );
 
     const badSelector = productionState();
     badSelector.selectorInput["candidate_pairs"] = null;
-    expect(() => createGrpoAnonymousRoutingState({ state: badSelector, seed: 42 })).toThrow(
+    expect(() => createGrpoAnonymousRoutingState({ state: badSelector, seed: 42, leaseTurns: LEASES })).toThrow(
       "candidate_pairs must be an array",
     );
 
     const mismatch = productionState();
     mismatch.selectorInput["candidate_pairs"] = [];
-    expect(() => createGrpoAnonymousRoutingState({ state: mismatch, seed: 42 })).toThrow(
+    expect(() => createGrpoAnonymousRoutingState({ state: mismatch, seed: 42, leaseTurns: LEASES })).toThrow(
       "Routing and selector candidates do not match",
     );
 
     const badEvals = productionState();
     badEvals.selectorInput["imported_evals"] = null;
-    expect(() => createGrpoAnonymousRoutingState({ state: badEvals, seed: 42 })).toThrow(
+    expect(() => createGrpoAnonymousRoutingState({ state: badEvals, seed: 42, leaseTurns: LEASES })).toThrow(
       "imported_evals must be an array",
     );
 
     const badScores = productionState();
     badScores.selectorInput["imported_evals"] = [{ id: "eval", scores: null }];
-    expect(() => createGrpoAnonymousRoutingState({ state: badScores, seed: 42 })).toThrow(
+    expect(() => createGrpoAnonymousRoutingState({ state: badScores, seed: 42, leaseTurns: LEASES })).toThrow(
       "scores must be an array",
     );
 
     const badCosts = productionState();
     badCosts.selectorInput["cost_estimates"] = {};
-    expect(() => createGrpoAnonymousRoutingState({ state: badCosts, seed: 42 })).toThrow(
+    expect(() => createGrpoAnonymousRoutingState({ state: badCosts, seed: 42, leaseTurns: LEASES })).toThrow(
       "cost_estimates must be an array or null",
     );
-    expect(() => createGrpoAnonymousRoutingState({ state: productionState(), seed: 1.5 })).toThrow(
+    expect(() => createGrpoAnonymousRoutingState({ state: productionState(), seed: 1.5, leaseTurns: LEASES })).toThrow(
       "seed must be a safe integer",
     );
   });
 
   it("rejects malformed action completions", () => {
-    const state = createGrpoAnonymousRoutingState({ state: productionState(), seed: 42 });
-    expect(() => parseGrpoActionSelection("not json", state.actionPermutation)).toThrow(
+    const state = createGrpoAnonymousRoutingState({ state: productionState(), seed: 42, leaseTurns: LEASES });
+    expect(() => parseGrpoActionSelection("not json", state.actionPermutation, LEASES)).toThrow(
       "not valid JSON",
     );
-    expect(() => parseGrpoActionSelection('{"action":1}', state.actionPermutation)).toThrow(
+    expect(() => parseGrpoActionSelection('{"action":1,"turns":5}', state.actionPermutation, LEASES)).toThrow(
       "action must be a string",
     );
-    expect(() => parseGrpoActionSelection("[]", state.actionPermutation)).toThrow(
+    expect(() => parseGrpoActionSelection("[]", state.actionPermutation, LEASES)).toThrow(
       "must be an object",
     );
   });

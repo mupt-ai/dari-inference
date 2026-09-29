@@ -19,6 +19,7 @@ export type EvalScoreValueRow = EvalScoreCoverageRow & {
 export type ResolvedEvalScore = {
   score: number;
   imputed: boolean;
+  sourceModelId?: string;
 };
 
 export type EvalScoreCoverageByEval = Record<

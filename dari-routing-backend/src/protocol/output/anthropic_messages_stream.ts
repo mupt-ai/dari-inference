@@ -13,6 +13,7 @@ import {
   anthropicReasoningBlock,
   anthropicRouting,
   anthropicStopReason,
+  anthropicUsage,
 } from "./anthropic_messages_output";
 
 export function anthropicMessagesSseStream(args: {
@@ -216,8 +217,15 @@ export function anthropicMessagesSseStream(args: {
                 settle({ status: "completed", message: event.message, output });
                 send("message_delta", {
                   type: "message_delta",
-                  delta: { stop_reason: anthropicStopReason(output), stop_sequence: null },
-                  usage: { output_tokens: output.usage.output },
+                  delta: {
+                    stop_reason: anthropicStopReason(output),
+                    stop_sequence: null,
+                    ...(output.safeguardResults ? { safeguard_results: output.safeguardResults } : {}),
+                  },
+                  // message_start goes out before the provider answers, so the
+                  // cumulative input and cache counts ride here, as on Anthropic.
+                  // Claude Code sizes its context window from them.
+                  usage: anthropicUsage(output),
                 });
               }
               break;

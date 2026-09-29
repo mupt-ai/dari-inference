@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 
 import { jsonRecord, requiredString } from "@mupt-ai/dari-router/policy-engine";
 
@@ -94,9 +92,6 @@ export interface ProductionRoutedInteractionResult {
 }
 
 export interface ProductionRoutingExperiment {
-  publicEvalCatalog: JsonObject[];
-  sourceRoutingStrategy: string | null;
-  speculativeRouting: boolean;
   buildRoutingState(args: {
     interaction: ProductionInteractionRequest;
     evals: JsonObject[];
@@ -123,32 +118,20 @@ export async function loadProductionRoutingExperiment(
     routerId: string;
     organizationId: string;
     apiKey?: string;
-    // Path to a router resolution captured earlier. Runs the experiment against
-    // a fixed router with no control-plane call, which is what makes an offline
+    // A router resolution captured earlier. Runs the experiment against a fixed
+    // router with no control-plane call, which is what makes an offline
     // training run reproducible: the candidate set, pricing, and eval catalog
     // cannot shift underneath it mid-run.
-    frozenResolvePath?: string;
-    // Digest the resolve was pinned at (run manifest); the loader hashes the
-    // bytes it actually parses so a swapped file fails here, not mid-run.
-    frozenResolveSha256?: string;
+    frozenResolve?: JsonObject;
+    // Impute missing eval scores as production does, calibrated against the
+    // resolve's public eval catalog.
+    evalScoreImputation: boolean;
   },
 ): Promise<ProductionRoutingExperiment> {
   const runtime = await routedRuntime();
   let frozenCredentials: JsonObject | undefined;
-  if (args.frozenResolvePath !== undefined) {
-    const bytes = await readFile(args.frozenResolvePath);
-    if (args.frozenResolveSha256 !== undefined) {
-      const digest = createHash("sha256").update(bytes).digest("hex");
-      if (digest !== args.frozenResolveSha256) {
-        throw new Error(
-          `Frozen resolve ${args.frozenResolvePath} does not match its pinned ` +
-            `sha256 (expected ${args.frozenResolveSha256}, got ${digest})`,
-        );
-      }
-    }
-    frozenCredentials = await withEnvironmentProviderKeys(
-      JSON.parse(bytes.toString("utf8")) as JsonObject,
-    );
+  if (args.frozenResolve !== undefined) {
+    frozenCredentials = await withEnvironmentProviderKeys(args.frozenResolve);
   }
   const loaded = record(
     await runtime.loadProductionRoutedRuntimeExperiment({
@@ -163,17 +146,10 @@ export async function loadProductionRoutingExperiment(
           }
         : {}),
       ...(frozenCredentials === undefined ? {} : { frozenCredentials }),
+      evalScoreImputation: args.evalScoreImputation,
     }),
     "production routed runtime experiment",
   );
-  const publicEvalCatalog = jsonRecordArray(
-    loaded["publicEvalCatalog"],
-    "production routing experiment publicEvalCatalog",
-  );
-  const sourceRoutingStrategy = loaded["sourceRoutingStrategy"];
-  if (sourceRoutingStrategy !== undefined && sourceRoutingStrategy !== null && typeof sourceRoutingStrategy !== "string") {
-    throw new Error("Production routing experiment sourceRoutingStrategy must be a string or null");
-  }
   const buildRoutingState = loaded["buildRoutingState"];
   if (typeof buildRoutingState !== "function") {
     throw new Error("Production routing experiment does not expose buildRoutingState");
@@ -182,14 +158,7 @@ export async function loadProductionRoutingExperiment(
   if (typeof runRoutedInteraction !== "function") {
     throw new Error("Production routing experiment does not expose runRoutedInteraction");
   }
-  const speculativeRouting = loaded["speculativeRouting"];
-  if (typeof speculativeRouting !== "boolean") {
-    throw new Error("Production routing experiment speculativeRouting must be a boolean");
-  }
   return {
-    publicEvalCatalog,
-    sourceRoutingStrategy: sourceRoutingStrategy ?? null,
-    speculativeRouting,
     buildRoutingState: async (stateArgs) =>
       productionRoutingState(await buildRoutingState(stateArgs)),
     runRoutedInteraction: async (runtimeArgs) => {
@@ -352,11 +321,6 @@ function requiredFunction<T>(module: Record<string, unknown>, name: string): T {
     throw new Error(`Production routing module does not export ${name}`);
   }
   return value as T;
-}
-
-function jsonRecordArray(value: unknown, label: string): JsonObject[] {
-  if (!Array.isArray(value)) throw new Error(`${label} must be an array`);
-  return value.map((entry, index) => jsonRecord(entry, `${label}[${index}]`));
 }
 
 function record(value: unknown, label: string): Record<string, unknown> {

@@ -10,11 +10,11 @@ import {
   anonymizeSelectorInput,
   assignStableAnonymousActions,
   buildAnonymousPolicyPrompt,
+  FIXED_TURN_COST_PROJECTED_TURNS,
   jsonRecord,
   parseAnonymousActionSelection,
   requiredString,
   type AnonymousActionSlot,
-  type AnonymousEvalScoreFormat,
 } from "@mupt-ai/dari-router/policy-engine";
 
 import type { JsonObject } from "../types.js";
@@ -44,8 +44,7 @@ export interface GrpoSelectorMessage extends JsonObject {
 export interface GrpoPolicyPrompt extends JsonObject {
   messages: [system: GrpoSelectorMessage, user: GrpoSelectorMessage];
   actions: string[];
-  // Turn commitments the policy chooses between alongside the action; empty
-  // means the run routes one turn at a time.
+  // Every lease length the policy may commit the action to.
   leaseTurns: number[];
 }
 
@@ -59,16 +58,13 @@ export interface GrpoAnonymousRoutingState extends JsonObject {
 export interface GrpoActionSelection extends JsonObject {
   action: string;
   candidate: ProductionRoutingCandidate;
-  leaseTurns?: number;
+  leaseTurns: number;
 }
 
 export function createGrpoAnonymousRoutingState(args: {
   state: ProductionRoutingState;
   seed: number;
-  leaseTurns?: readonly number[];
-  // How benchmark evidence is rendered for the policy; defaults to raw
-  // leaderboard values. "standing" is rank and z-score within the candidate group.
-  evalScoreFormat?: AnonymousEvalScoreFormat;
+  leaseTurns: readonly number[];
   // The trajectory's full candidate roster. Letters are assigned over it so a
   // candidate keeps one letter for the whole loop even when context-window
   // pruning shrinks the active menu; omitted, the active set is the roster.
@@ -82,7 +78,7 @@ export function createGrpoAnonymousRoutingState(args: {
     createRng(deriveSeed(args.seed, "actions")),
   );
   const selectorInput = anonymizeSelectorInput(args.state.selectorInput, slots);
-  const policyPrompt = buildAnonymousPolicyPrompt(selectorInput, slots, args.evalScoreFormat);
+  const policyPrompt = buildAnonymousPolicyPrompt(selectorInput, slots, "raw");
 
   return {
     schemaVersion: 1,
@@ -95,11 +91,14 @@ export function createGrpoAnonymousRoutingState(args: {
     },
     policyPrompt: {
       messages: [
-        { role: "system", content: policyPrompt.messages[0].content },
+        {
+          role: "system",
+          content: `${policyPrompt.messages[0].content}\n${leaseRangeInstruction(args.leaseTurns)}`,
+        },
         { role: "user", content: policyPrompt.messages[1].content },
       ],
       actions: [...policyPrompt.actions],
-      leaseTurns: [...(args.leaseTurns ?? [])],
+      leaseTurns: [...args.leaseTurns],
     },
   };
 }
@@ -107,21 +106,34 @@ export function createGrpoAnonymousRoutingState(args: {
 export function parseGrpoActionSelection(
   completion: string,
   permutation: GrpoActionPermutation,
-  leaseTurns?: readonly number[],
+  leaseTurns: readonly number[],
 ): GrpoActionSelection {
   const selection = parseAnonymousActionSelection(
     completion,
     permutation.slots.map(coreSlot),
-    leaseTurns !== undefined && leaseTurns.length > 0 ? leaseTurns : undefined,
+    leaseTurns,
   );
+  if (selection.turns === undefined) throw new Error("GRPO policy completion has no lease turns");
   return {
     action: selection.action,
     candidate: {
       model: selection.candidate.model,
       reasoningEffort: selection.candidate.reasoningEffort,
     },
-    ...(selection.turns === undefined ? {} : { leaseTurns: selection.turns }),
+    leaseTurns: selection.turns,
   };
+}
+
+// The shared router prompt prices leases at fixed horizons; training lets the
+// policy pick any length in a range, so it states the range explicitly.
+function leaseRangeInstruction(leaseTurns: readonly number[]): string {
+  if (leaseTurns.length === 0) throw new Error("GRPO policy prompt requires lease turn options");
+  const minimum = Math.min(...leaseTurns);
+  const maximum = Math.max(...leaseTurns);
+  return (
+    `Answer with {"action": <letter>, "turns": <lease length>}, where turns is any whole number from ${minimum} to ${maximum}. ` +
+    `Costs are projected only at ${FIXED_TURN_COST_PROJECTED_TURNS.join(", ")} turns; judge other lengths from those.`
+  );
 }
 
 function grpoSlot(slot: AnonymousActionSlot): GrpoActionSlot {

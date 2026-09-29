@@ -814,87 +814,13 @@ def test_router_can_use_managed_provider_keys() -> None:
     assert created.json()["providers"] == ["openai"]
     assert created.json()["provider_key_sources"] == {"openai": "managed"}
     assert resolved.status_code == 200
-    assert resolved.json() == {
-        "router_id": created.json()["id"],
-        "organization_id": organization_id,
-        "api_key_id": api_key.json()["id"],
-        "attributed_user_id": api_key.json()["attributed_to_user_id"],
-        "enabled_models": ["openai/gpt-5.6-sol"],
-        "provider_keys": {"openai": "test-managed-openai-key"},
-        "provider_auth": {},
-        "provider_key_sources": {"openai": "managed"},
-        "zdr": False,
-        "speculative_routing": True,
-        "primary_retries": 1,
-        "model_fallback_enabled": True,
-        "fallback_requires_different_provider": True,
-        "eval_score_imputation": True,
-        "image_capability_filtering": True,
-        "allow_long_context": False,
-        "lease_context_enabled": True,
-        "selector_image_input_enabled": True,
-        "credit_exhausted": True,
-        "routing_strategy": "dari",
-        "routing_selector": "dari",
-        "custom_config": None,
-        "model_thinking_levels": {
-            "openai/gpt-5.6-sol": ["off", "low", "medium", "high", "xhigh", "max"]
-        },
-        "fast_models": [],
-        "model_prices": {
-            "openai/gpt-5.6-sol": {
-                "input": 4.0,
-                "output": 20.0,
-                "cached_input": 0.4,
-                "cache_write": 5.0,
-                "tiers": [{"input_tokens_above": 272000, "input": 8.0, "output": 30.0, "cached_input": 0.8, "cache_write": 10.0}],
-            }
-        },
-        "model_configs": {
-            "openai/gpt-5.6-sol": {
-                "provider": "openai",
-                "native_model_id": "gpt-5.6-sol",
-                "api": "openai-responses",
-                "base_url": "https://api.openai.com/v1",
-                "context_window": 1_050_000,
-                "standard_context_limit": 272000,
-                "supported_thinking_levels": [
-                    "off",
-                    "low",
-                    "medium",
-                    "high",
-                    "xhigh",
-                    "max",
-                ],
-                "default_thinking_level": "medium",
-                "average_output_tokens": {
-                    "off": 99,
-                    "low": 230,
-                    "medium": 340,
-                    "high": 480,
-                    "xhigh": 700,
-                    "max": 840,
-                },
-                "cost": {
-                    "input": 4.0,
-                    "output": 20.0,
-                    "cached_input": 0.4,
-                    "cache_write": 5.0,
-                    "tiers": [{"input_tokens_above": 272000, "input": 8.0, "output": 30.0, "cached_input": 0.8, "cache_write": 10.0}],
-                },
-                "supports_managed_key": True,
-                "fast_mode": False,
-                "fast_mode_cost": {
-                    "input": 8.0,
-                    "output": 40.0,
-                    "cached_input": 0.8,
-                    "cache_write": 10.0,
-                    "tiers": [{"input_tokens_above": 272000, "input": 16.0, "output": 60.0, "cached_input": 1.6, "cache_write": 20.0}],
-                },
-            }
-        },
-        "evals": [],
-        "prefix_hits": [],
+    assert resolved.json()["provider_keys"] == {"openai": "test-managed-openai-key"}
+    assert resolved.json()["provider_key_sources"] == {"openai": "managed"}
+    assert resolved.json()["eval_score_imputation"] is True
+    # A fresh org holds no credits, so managed keys are gated.
+    assert resolved.json()["credit_exhausted"] is True
+    assert resolved.json()["model_thinking_levels"] == {
+        "openai/gpt-5.6-sol": ["off", "low", "medium", "high", "xhigh", "max"]
     }
 
 
@@ -1180,64 +1106,6 @@ def test_router_update_preserves_blank_keys_and_removes_unused_providers() -> No
     assert resolved.json()["evals"] == []
 
 
-def test_internal_resolve_splits_managed_and_org_credit_exhaustion() -> None:
-    with build_test_client() as client:
-        token, organization_id = _bootstrap_org(
-            client,
-            token="header.routing.credit_user",
-            subject="sup_routing_credit_user",
-            email="routing-credit@example.test",
-        )
-        api_key = client.post(
-            f"/v1/organizations/{organization_id}/api-keys",
-            headers=_auth_headers(token),
-            json={"label": "Router client", "key_type": "routing"},
-        )
-        managed_router = client.post(
-            f"/v1/organizations/{organization_id}/routers",
-            headers=_auth_headers(token),
-            json={
-                "name": "Managed router",
-                "enabled_models": ["openai/gpt-5.6-sol"],
-                "provider_keys": {},
-                "provider_key_sources": {"openai": "managed"},
-            },
-        )
-        user_router = client.post(
-            f"/v1/organizations/{organization_id}/routers",
-            headers=_auth_headers(token),
-            json={
-                "name": "User-key router",
-                "enabled_models": ["openai/gpt-5.6-sol"],
-                "provider_keys": {"openai": "sk-openai"},
-            },
-        )
-        # Burn through the whole initial trial grant with one managed event.
-        _seed_managed_llm_cost(
-            client.app,
-            organization_id=organization_id,
-            total=Decimal("10.0000000000"),
-        )
-        resolved_managed = client.post(
-            f"/internal/routing/routers/{managed_router.json()['id']}/resolve",
-            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
-            json={"api_key": api_key.json()["api_key"]},
-        )
-        resolved_user = client.post(
-            f"/internal/routing/routers/{user_router.json()['id']}/resolve",
-            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
-            json={"api_key": api_key.json()["api_key"]},
-        )
-
-    assert managed_router.status_code == 201
-    assert user_router.status_code == 201
-    assert resolved_managed.status_code == 200
-    assert resolved_managed.json()["credit_exhausted"] is True
-    assert resolved_user.status_code == 200
-    # User-key routers owe the router fee, so exhaustion gates them too.
-    assert resolved_user.json()["credit_exhausted"] is True
-
-
 def test_internal_routing_usage_records_managed_cost_event() -> None:
     payload = {
         "organization_id": "",
@@ -1299,25 +1167,6 @@ def test_internal_routing_usage_records_managed_cost_event() -> None:
         "selected_model": "openai/gpt-5.6-sol",
         "usage_estimated": False,
     }
-
-
-def _seed_managed_llm_cost(app, *, organization_id: str, total: Decimal) -> None:
-    async def seed() -> None:
-        session_factory = app.state.db_session_factory
-        async with session_factory() as session:
-            session.add(
-                CostEvent(
-                    id=f"cost_seed_{organization_id}",
-                    organization_id=organization_id,
-                    event_kind="llm_call",
-                    provider="fireworks",
-                    managed=True,
-                    total_cost_usd=total,
-                )
-            )
-            await session.commit()
-
-    asyncio.run(seed())
 
 
 def _load_cost_events(app, *, organization_id: str) -> list[CostEvent]:

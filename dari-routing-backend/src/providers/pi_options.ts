@@ -8,13 +8,16 @@ import { effectiveReasoningForModel, validateReasoningEffortForModel } from "./r
 import { isBedrockApi, isOpenAIResponsesApi } from "./model_capabilities";
 import type { ResolvedProviderAuth } from "../types";
 import type { ProviderFetch } from "./response_capture";
+import { forwardsAnthropicSafeguards, payloadWithSafeguards } from "./anthropic_safeguards";
 
 type PiOptionsSupport = {
   getSupportedThinkingLevels?: (model: Record<string, unknown>) => string[];
 };
 
 const ANTHROPIC_FAST_MODE_BETA = "fast-mode-2026-02-01";
-const CLAUDE_CODE_USER_AGENT = "claude-cli/2.1.251";
+// Anthropic rejects newer models from older Claude Code versions, so forward
+// the client's own user agent and keep this fallback current for other clients.
+const CLAUDE_CODE_USER_AGENT = "claude-cli/2.1.280";
 
 export function buildOptions(
   request: InteractionRequest,
@@ -34,7 +37,7 @@ export function buildOptions(
     : providerAuthenticationOptions(providerAuth);
   const options: Record<string, unknown> = {
     ...authentication,
-    ...(isClaudeCodeOAuth(providerAuth, model) ? { headers: { "user-agent": CLAUDE_CODE_USER_AGENT } } : {}),
+    ...(isClaudeCodeOAuth(providerAuth, model) ? { headers: { "user-agent": request.claudeCodeUserAgent ?? CLAUDE_CODE_USER_AGENT } } : {}),
     maxRetries: 0,
     timeoutMs,
     ...(signal === undefined ? {} : { signal }),
@@ -96,6 +99,10 @@ export function buildOptions(
         : payload.betas;
       return { ...payload, thinking: thinkingRest, betas };
     });
+  }
+  const safeguards = request.anthropicSafeguards;
+  if (safeguards !== undefined && forwardsAnthropicSafeguards(request, model)) {
+    payloadPatches.push((payload) => payloadWithSafeguards(payload, safeguards));
   }
   if (
     requiredCapabilitiesFor(request).includes("openai_hosted_web_search") &&

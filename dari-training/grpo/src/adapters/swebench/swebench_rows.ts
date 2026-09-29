@@ -1,5 +1,3 @@
-import { readFile } from "node:fs/promises";
-
 const HF_ROWS_URL = "https://datasets-server.huggingface.co/rows";
 const HF_PAGE_SIZE = 100;
 
@@ -16,53 +14,13 @@ export interface SwebenchTaskRow extends Record<string, unknown> {
   PASS_TO_PASS?: unknown;
 }
 
-export async function readTaskRowFromFile(path: string, instanceId: string | undefined): Promise<SwebenchTaskRow> {
-  const text = await readFile(path, "utf8");
-  const rows = parseTaskRows(text);
-  if (instanceId) {
-    const row = rows.find((candidate) => candidate.instance_id === instanceId);
-    if (!row) throw new Error(`Instance ${instanceId} was not found in ${path}`);
-    return row;
-  }
-  if (rows.length !== 1) throw new Error(`--instance-id is required when ${path} contains ${rows.length} rows`);
-  return rows[0]!;
-}
-
-export function parseTaskRows(text: string): SwebenchTaskRow[] {
-  const trimmed = text.trim();
-  if (!trimmed) throw new Error("Task JSON file is empty");
-
-  try {
-    return normalizeTaskRows(JSON.parse(trimmed));
-  } catch {
-    const jsonlRows = trimmed
-      .split(/\r?\n/)
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .map((line) => JSON.parse(line));
-    return normalizeTaskRows(jsonlRows);
-  }
-}
-
-export function normalizeTaskRows(parsed: unknown): SwebenchTaskRow[] {
-  const rows = Array.isArray(parsed) ? parsed : [parsed];
-  if (!rows.every(isRecord)) throw new Error("Task JSON must contain an object, JSON array of objects, or JSONL objects");
-  return rows as SwebenchTaskRow[];
-}
-
-export async function fetchTaskRowFromHf(options: { dataset: string; config: string; split: string; instanceId: string }): Promise<SwebenchTaskRow> {
-  const [row] = await fetchTaskRowsByInstanceIdFromHf({ ...options, instanceIds: [options.instanceId] });
-  if (row === undefined) throw new Error(`Instance ${options.instanceId} was not found in ${options.dataset}/${options.split}`);
-  return row;
-}
-
 export async function fetchTaskRowsByInstanceIdFromHf(options: {
   dataset: string;
   config: string;
   split: string;
   instanceIds: string[];
 }): Promise<SwebenchTaskRow[]> {
-  const orderedInstanceIds = uniqueStrings(options.instanceIds);
+  const orderedInstanceIds = [...new Set(options.instanceIds)];
   const remaining = new Set(orderedInstanceIds);
   const found = new Map<string, SwebenchTaskRow>();
   if (remaining.size === 0) return [];
@@ -89,38 +47,6 @@ export async function fetchTaskRowsByInstanceIdFromHf(options: {
 
   if (remaining.size > 0) throw new Error(`Instances ${[...remaining].join(", ")} were not found in ${options.dataset}/${options.split}`);
   return orderedInstanceIds.map((instanceId) => found.get(instanceId)!);
-}
-
-export async function fetchSwebenchRowsFromHf(options: { dataset: string; config: string; split: string; offset: number; limit: number }): Promise<SwebenchTaskRow[]> {
-  const rows: SwebenchTaskRow[] = [];
-  let offset = options.offset;
-  while (rows.length < options.limit) {
-    const pageLimit = Math.min(HF_PAGE_SIZE, options.limit - rows.length);
-    const payload = await fetchJsonWithRetry(hfRowsUrl(options, offset, pageLimit), hfTokenHeader());
-    if (!isRecord(payload) || !Array.isArray(payload.rows)) throw new Error("Unexpected Hugging Face rows response");
-    const pageLength = payload.rows.length;
-    for (const entry of payload.rows) {
-      if (!isRecord(entry) || !isRecord(entry.row)) continue;
-      rows.push(withDatasetMetadata(entry.row as SwebenchTaskRow, options));
-      if (rows.length >= options.limit) break;
-    }
-    if (pageLength === 0) break;
-    offset += pageLength;
-    if (typeof payload.num_rows_total === "number") {
-      if (offset >= payload.num_rows_total) break;
-    } else if (pageLength < pageLimit) {
-      break;
-    }
-  }
-  return rows;
-}
-
-export function uniqueStrings(values: string[]): string[] {
-  const unique: string[] = [];
-  for (const value of values) {
-    if (!unique.includes(value)) unique.push(value);
-  }
-  return unique;
 }
 
 export function requiredRowString(row: SwebenchTaskRow, name: keyof SwebenchTaskRow & string): string {

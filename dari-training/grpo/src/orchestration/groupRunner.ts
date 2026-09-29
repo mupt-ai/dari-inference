@@ -16,16 +16,10 @@ import { DEFAULT_UPLOAD_EXCLUDES } from "../sandbox/defaults.js";
 import { resolveUploadExcludes } from "../sandbox/uploadExcludes.js";
 import type {
   ProductionRoutingCandidate, ProductionRoutingState } from "../routing/productionRouting.js";
-import { pathExists, writeJson } from "../storage/json.js";
+import { pathExists, readJson, writeJson } from "../storage/json.js";
 import type { JsonObject } from "../types.js";
 import { mapWithConcurrency } from "../utils/concurrency.js";
 import { nowIso } from "../utils/time.js";
-import {
-  auditCandidateEvalCoverage,
-  constrainProductionRoutingExperiment,
-  requireEligibleCandidates,
-} from "./candidateCoverage.js";
-import { createEvalCatalogSnapshot } from "./evalPermutation.js";
 import {
   combineTrajectoryContinuation,
   createGroupManifestSpec,
@@ -40,22 +34,25 @@ import {
   resumableTrajectoryResult,
 } from "./groupArtifacts.js";
 import {
-  assertResumePolicyVersion,
-  updateGroupPolicy,
+  buildPolicyUpdateDecisions,
+  type VersionedUpdateDecision,
 } from "./groupPolicyUpdate.js";
 import type { GrpoGroupResult, RunGrpoTaskGroupOptions } from "./groupTypes.js";
-import { trajectoryCostUsd, type GrpoTrajectoryOutcome } from "./reward.js";
+import {
+  buildGrpoRewardGroup,
+  trajectoryCostUsd,
+  type GrpoTrajectoryOutcome,
+} from "./reward.js";
 import { interactionRequestForNodeState } from "../routing/interactionRequest.js";
-import { GrpoTrajectoryTurnSelector, type GrpoTurnDecision } from "./turnSelector.js";
+import { GrpoTrajectoryTurnSelector } from "./turnSelector.js";
 
 interface GroupContext {
   run: SandboxRunOptions;
   artifacts: TrajectoryArtifacts;
   rootSnapshotId: string;
-  experiment: RunGrpoTaskGroupOptions["experiment"];
-  // The group's full eligible roster; anonymous action letters are assigned
+  // The group's full candidate roster; anonymous action letters are assigned
   // over it so each candidate keeps one letter for a whole trajectory.
-  eligibleCandidates: ProductionRoutingCandidate[];
+  candidates: ProductionRoutingCandidate[];
 }
 
 interface TrajectoryProgress {
@@ -79,55 +76,60 @@ export async function runGrpoTaskGroup(
   );
   const selectors = await createTurnSelectors(
     options,
-    context.experiment,
-    context.eligibleCandidates,
+    context.candidates,
     context.artifacts,
     progress.existing,
   );
-  await assertResumePolicyVersion(options.policyClient, selectors, progress.existing);
 
   const trajectories = await runTrajectories(options, context, progress, selectors);
   await writeTrajectoryArtifacts(context.artifacts, trajectories);
-  const outcomes = trajectoryOutcomes(
-    trajectories,
-    selectors,
-    options.preferenceBonusWeight ?? 0,
-    new Set(options.preferredModels ?? []),
-  );
-  const policy = await updateGroupPolicy({
-    outDir: options.outDir,
-    groupId: options.groupId,
-    selectors,
-    outcomes,
-    policyClient: options.policyClient,
-    updatePolicy: options.updatePolicy ?? true,
-    ...(options.agentStepPenaltyWeight === undefined
-      ? {}
-      : { agentStepPenaltyWeight: options.agentStepPenaltyWeight }),
-    ...(options.thinkingTokenPenaltyWeight === undefined
-      ? {}
-      : { thinkingTokenPenaltyWeight: options.thinkingTokenPenaltyWeight }),
-    ...(options.preferenceBonusWeight === undefined
-      ? {}
-      : { preferenceBonusWeight: options.preferenceBonusWeight }),
-  });
+  const outcomes = trajectoryOutcomes(trajectories, selectors);
+  const rewardGroup = options.updatePolicy ? buildGrpoRewardGroup(outcomes) : null;
+  if (rewardGroup !== null) {
+    // A group without reward variance contributes nothing to the update.
+    await writeUpdateDecisions(
+      options.outDir,
+      rewardGroup.hasLearningSignal ? buildPolicyUpdateDecisions(selectors, rewardGroup) : [],
+    );
+  }
 
   const result: GrpoGroupResult = {
     schemaVersion: 1,
     kind: "grpo_group_result",
     groupId: options.groupId,
     taskId: context.run.task.taskId,
-    groupSeed: options.evalPermutation.seed,
+    groupSeed: options.groupSeed,
     trajectoryCount: options.trajectoryCount,
-    policyVersion: policy.policyVersion,
-    nextPolicyVersion: policy.policyUpdate?.policyVersion ?? policy.policyVersion,
+    passedTrajectoryCount: outcomes.filter((outcome) => outcome.score >= 1).length,
+    policyVersions: [
+      ...new Set(selectors.flatMap((selector) =>
+        selector.decisions.map((decision) => decision.sample.policyVersion)
+      )),
+    ].sort((left, right) => left - right),
     totalCostUsd: outcomes.reduce((total, outcome) => total + outcome.costUsd, 0),
-    rewardGroup: policy.rewardGroup,
-    policyUpdate: policy.policyUpdate,
+    rewardGroup,
     createdAt: nowIso(),
   };
   await writeJson(join(options.outDir, "group-result.json"), result);
   return result;
+}
+
+export async function readUpdateDecisions(outDir: string): Promise<VersionedUpdateDecision[]> {
+  const stored = await readJson<{ decisions: VersionedUpdateDecision[] }>(
+    join(outDir, "update-decisions.json"),
+  );
+  return stored.decisions;
+}
+
+async function writeUpdateDecisions(
+  outDir: string,
+  decisions: VersionedUpdateDecision[],
+): Promise<void> {
+  await writeJson(join(outDir, "update-decisions.json"), {
+    schemaVersion: 1,
+    kind: "grpo_update_decisions",
+    decisions,
+  });
 }
 
 async function prepareGroup(options: RunGrpoTaskGroupOptions): Promise<GroupContext> {
@@ -142,37 +144,12 @@ async function prepareGroup(options: RunGrpoTaskGroupOptions): Promise<GroupCont
     message: run.message,
     instructions: DEFAULT_AGENT_INSTRUCTIONS,
   });
-  const interaction = interactionRequestForNodeState(rootState);
-  const availableRoutingState = await options.experiment.buildRoutingState({
-    interaction,
-    evals: options.evalPermutation.evals,
+  const initialRoutingState = await options.experiment.buildRoutingState({
+    interaction: interactionRequestForNodeState(rootState),
+    evals: options.evals,
   });
-  const availableCandidates = routingCandidates(availableRoutingState.routing);
-  const candidateEvalCoverage = auditCandidateEvalCoverage({
-    cards: createEvalCatalogSnapshot({
-      routerId: "grpo_candidate_coverage",
-      capturedAt: nowIso(),
-      catalog: options.experiment.publicEvalCatalog,
-    }).cards,
-    candidates: availableCandidates,
-    imputeEvalScores: options.imputeEvalScores ?? false,
-  });
-  const eligibleCandidates = requireEligibleCandidates(candidateEvalCoverage);
-  const experiment = constrainProductionRoutingExperiment(
-    options.experiment,
-    eligibleCandidates,
-  );
-  const initialRoutingState = await experiment.buildRoutingState({
-    interaction,
-    evals: options.evalPermutation.evals,
-  });
-  const initialCandidates = routingCandidates(initialRoutingState.routing);
-  const manifestSpec = createGroupManifestSpec(
-    options,
-    run.task,
-    initialCandidates,
-    candidateEvalCoverage,
-  );
+  const candidates = routingCandidates(initialRoutingState.routing);
+  const manifestSpec = createGroupManifestSpec(options, run.task, candidates);
   const existingManifest = await pathExists(artifacts.runPath)
     ? await readGroupManifest(artifacts.runPath, manifestSpec)
     : undefined;
@@ -193,7 +170,7 @@ async function prepareGroup(options: RunGrpoTaskGroupOptions): Promise<GroupCont
     rootSnapshotId,
     createdAt: existingManifest?.createdAt ?? nowIso(),
   });
-  return { run, artifacts, rootSnapshotId, experiment, eligibleCandidates };
+  return { run, artifacts, rootSnapshotId, candidates };
 }
 
 async function loadTrajectoryProgress(
@@ -262,8 +239,7 @@ async function hasRecordedDecisionPrefix(
 
 async function createTurnSelectors(
   options: RunGrpoTaskGroupOptions,
-  experiment: RunGrpoTaskGroupOptions["experiment"],
-  eligibleCandidates: ProductionRoutingCandidate[],
+  candidates: ProductionRoutingCandidate[],
   artifacts: TrajectoryArtifacts,
   existingResults: Array<RunTrajectoryResult | undefined>,
 ): Promise<GrpoTrajectoryTurnSelector[]> {
@@ -285,7 +261,7 @@ async function createTurnSelectors(
       const nextDecisionTurn =
         lastDecision === undefined
           ? 0
-          : lastDecision.turnIndex + (lastDecision.leaseTurns ?? 1);
+          : lastDecision.turnIndex + lastDecision.leaseTurns;
       const restoredLeaseObservation = existingDecisions === undefined
         ? undefined
         : await readLeaseObservation(
@@ -298,18 +274,15 @@ async function createTurnSelectors(
         ? undefined
         : await readPrefixHits(artifacts.artifactsRoot, id);
       return new GrpoTrajectoryTurnSelector({
-        experiment,
-        allCandidates: eligibleCandidates,
-        evals: options.evalPermutation.evals,
+        experiment: options.experiment,
+        allCandidates: candidates,
+        evals: options.evals,
         policyClient: options.policyClient,
         groupId: options.groupId,
-        groupSeed: options.evalPermutation.seed,
+        groupSeed: options.groupSeed,
         trajectoryId: id,
         artifactsRoot: artifacts.artifactsRoot,
-        routerHistoryCharBudget: options.routerHistoryCharBudget,
-        leaseTurns: options.leaseTurns,
-        decisionTurnLag: options.decisionTurnLag,
-        evalScoreFormat: options.evalScoreFormat,
+        lease: options.lease,
         existingDecisions,
         ...(restoredLeaseObservation === undefined
           ? {}
@@ -384,8 +357,6 @@ async function runTrajectories(
 function trajectoryOutcomes(
   trajectories: RunTrajectoryResult[],
   selectors: GrpoTrajectoryTurnSelector[],
-  preferenceBonusWeight: number,
-  preferredModels: ReadonlySet<string>,
 ): GrpoTrajectoryOutcome[] {
   return trajectories.map((result, index) => {
     if (result.record.testsPassed === undefined) {
@@ -401,41 +372,16 @@ function trajectoryOutcomes(
     const decisions = selector.decisions;
     return {
       trajectoryId: result.record.trajectoryId,
-      testsPassed: result.record.testsPassed,
+      score: result.record.testScore ?? (result.record.testsPassed ? 1 : 0),
       costUsd: trajectoryCostUsd(result.steps.map((step) => step.turn)),
       turnCount: result.record.turns,
       modelCallCount: result.record.modelCalls,
-      ...(preferenceBonusWeight === 0
-        ? {}
-        : {
-            preferredActionShare: preferredActionShare(decisions, preferredModels),
-          }),
-      // Always recorded, penalty or not: how much the policy actually thought
-      // is the first thing to look at when a run's router latency moves.
-      // Averaged per decision rather than summed, so this measures how verbose
-      // each decision was and not how many turns the trajectory ran. Summing
-      // would make a concise long trajectory look worse than a rambling short
-      // one, and would double-count what the agent step penalty already grades.
       thinkingTokenCount: Math.round(
-        decisions.reduce(
-          (total, decision) => total + (decision.sample.thinkingTokenCount ?? 0),
-          0,
-        ) /
+        decisions.reduce((total, decision) => total + decision.sample.thinkingTokenCount, 0) /
           Math.max(decisions.length, 1),
       ),
     };
   });
-}
-
-export function preferredActionShare(
-  decisions: readonly GrpoTurnDecision[],
-  preferredModels: ReadonlySet<string>,
-): number {
-  if (decisions.length === 0) return 0;
-  return decisions.filter((decision) =>
-    preferredModels.has((decision.servedCandidate ?? decision.candidate).model)
-  ).length /
-    decisions.length;
 }
 
 function routingCandidates(
@@ -464,54 +410,11 @@ function trajectoryId(index: number): string {
 
 function validateOptions(options: RunGrpoTaskGroupOptions): void {
   if (options.groupId.length === 0) throw new Error("GRPO group id must not be empty");
-  const minimumTrajectoryCount = (options.updatePolicy ?? true) ? 2 : 1;
+  const minimumTrajectoryCount = options.updatePolicy ? 2 : 1;
   if (!Number.isInteger(options.trajectoryCount) || options.trajectoryCount < minimumTrajectoryCount) {
     throw new Error(
       `GRPO trajectory count must be an integer of at least ${minimumTrajectoryCount}`,
     );
-  }
-  const agentStepPenaltyWeight = options.agentStepPenaltyWeight ?? 0;
-  if (
-    !Number.isFinite(agentStepPenaltyWeight) ||
-    agentStepPenaltyWeight < 0 ||
-    agentStepPenaltyWeight >= 0.95
-  ) {
-    throw new Error("GRPO agent step penalty weight must be finite and in [0, 0.95)");
-  }
-  const preferenceBonusWeight = options.preferenceBonusWeight ?? 0;
-  if (
-    !Number.isFinite(preferenceBonusWeight) ||
-    preferenceBonusWeight < 0 ||
-    preferenceBonusWeight >= 0.95
-  ) {
-    throw new Error("GRPO preference bonus weight must be finite and in [0, 0.95)");
-  }
-  if (agentStepPenaltyWeight + preferenceBonusWeight >= 0.95) {
-    throw new Error("GRPO agent step penalty and preference bonus weights must sum to less than 0.95");
-  }
-  if (preferenceBonusWeight > 0 && (options.preferredModels?.length ?? 0) === 0) {
-    throw new Error("GRPO preference bonus requires at least one preferred model");
-  }
-  if (
-    options.routerHistoryCharBudget !== undefined &&
-    (!Number.isSafeInteger(options.routerHistoryCharBudget) ||
-      options.routerHistoryCharBudget < 512)
-  ) {
-    throw new Error("GRPO router history character budget must be an integer of at least 512");
-  }
-  const leaseTurns = options.leaseTurns ?? [];
-  if (leaseTurns.some((turns) => !Number.isSafeInteger(turns) || turns <= 0)) {
-    throw new Error("GRPO lease turns must be positive safe integers");
-  }
-  if (new Set(leaseTurns).size !== leaseTurns.length) {
-    throw new Error("GRPO lease turns must be unique");
-  }
-  const lag = options.decisionTurnLag ?? 0;
-  if (!Number.isSafeInteger(lag) || lag < 0) {
-    throw new Error("GRPO decision turn lag must be a non-negative safe integer");
-  }
-  if (leaseTurns.length > 0 && lag >= Math.min(...leaseTurns)) {
-    throw new Error("GRPO decision turn lag must be shorter than the shortest lease");
   }
   if (
     !Number.isInteger(options.trajectoryConcurrency) ||

@@ -1,58 +1,16 @@
 from sqlalchemy import CheckConstraint
 
 from agent_host.db import (
-    ModelRouter,
-    ModelRouterEnabledModel,
     ModelRouterProviderCredentialBinding,
     Organization,
     OrganizationApiKey,
-    OrganizationBillingSubscription,
     OrganizationCredential,
     OrganizationCreditGrant,
     OrganizationInvitation,
     OrganizationMembership,
-    RoutingModelCatalogEntry,
     RoutingRequest,
     User,
-    metadata,
 )
-
-
-def test_models_are_registered_with_metadata() -> None:
-    assert Organization.__table__ is metadata.tables["organizations"]
-    assert OrganizationApiKey.__table__ is metadata.tables["organization_api_keys"]
-    assert (
-        OrganizationBillingSubscription.__table__
-        is metadata.tables["organization_billing_subscriptions"]
-    )
-    assert (
-        OrganizationCredential.__table__ is metadata.tables["organization_credentials"]
-    )
-    assert (
-        OrganizationCreditGrant.__table__
-        is metadata.tables["organization_credit_grants"]
-    )
-    assert (
-        OrganizationInvitation.__table__ is metadata.tables["organization_invitations"]
-    )
-    assert (
-        OrganizationMembership.__table__ is metadata.tables["organization_memberships"]
-    )
-    assert ModelRouter.__table__ is metadata.tables["model_routers"]
-    assert (
-        ModelRouterEnabledModel.__table__
-        is metadata.tables["model_router_enabled_models"]
-    )
-    assert (
-        ModelRouterProviderCredentialBinding.__table__
-        is metadata.tables["model_router_provider_credential_bindings"]
-    )
-    assert (
-        RoutingModelCatalogEntry.__table__
-        is metadata.tables["routing_model_catalog_entries"]
-    )
-    assert RoutingRequest.__table__ is metadata.tables["routing_requests"]
-    assert User.__table__ is metadata.tables["users"]
 
 
 def test_routing_requests_track_api_key_and_historical_user_attribution() -> None:

@@ -7,7 +7,7 @@ icon: "terminal"
 Install the [Dari CLI](/install-cli), then launch Codex through your organization's default router:
 
 ```bash
-dari --codex
+dari codex
 ```
 
 On first use, Dari signs you in if needed, creates and privately caches a Routing key, and starts the installed `codex` executable with invocation-local Dari provider settings. Your existing Codex configuration is left intact.
@@ -19,8 +19,8 @@ When your ChatGPT subscription hits its usage limit, Dari records the reset time
 Every following argument is forwarded to Codex:
 
 ```bash
-dari --codex exec "Fix the failing tests"
-dari --codex --sandbox workspace-write
+dari codex exec "Fix the failing tests"
+dari codex --sandbox workspace-write
 ```
 
 Codex sends Responses requests through your organization's default router at `/v1`. The launcher selects `dari/routing` and disables unsupported reasoning summaries. Codex may still copy a global reasoning-effort preference into the request, but Dari treats that model-specific preference as automatic so the router can choose the reasoning level per request. Check **Activity** in the dashboard to see each selection.

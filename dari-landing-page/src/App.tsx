@@ -207,9 +207,9 @@ function Hero() {
 }
 
 const agentInstallations = {
-  "Claude Code": "dari --claude",
-  Codex: "dari --codex",
-  Pi: "dari --pi",
+  "Claude Code": "dari claude",
+  Codex: "dari codex",
+  Pi: "dari pi",
 } as const;
 
 type AgentName = keyof typeof agentInstallations;

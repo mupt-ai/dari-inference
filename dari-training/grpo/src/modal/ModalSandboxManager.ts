@@ -62,15 +62,18 @@ export class ModalSandboxManager implements TrajectoryRunManager {
           "Modal sandbox creation from base image timed out",
         );
       });
-      await progress.runPhase("uploading_working_directory", "uploading working directory to Modal sandbox", {}, async () => {
-        await uploadWorkingDirectory(
-          sandbox! as Sandbox,
-          options.workingDir,
-          this.config.workdir,
-          options.uploadExcludes,
-          options.operationTimeoutMs ?? this.operationTimeoutMs,
-        );
-      });
+      const workingDir = options.workingDir;
+      if (workingDir !== undefined) {
+        await progress.runPhase("uploading_working_directory", "uploading working directory to Modal sandbox", {}, async () => {
+          await uploadWorkingDirectory(
+            sandbox! as Sandbox,
+            workingDir,
+            this.config.workdir,
+            options.uploadExcludes,
+            options.operationTimeoutMs ?? this.operationTimeoutMs,
+          );
+        });
+      }
       const setupCommands = options.setupCommands ?? [];
       for (const [index, command] of setupCommands.entries()) {
         const commandFields = {
@@ -210,6 +213,9 @@ export class ModalSandboxManager implements TrajectoryRunManager {
   private sandboxParams(): SandboxCreateParams {
     return {
       workdir: this.config.workdir,
+      ...(this.config.cpu === undefined ? {} : { cpu: this.config.cpu }),
+      ...(this.config.memoryMiB === undefined ? {} : { memoryMiB: this.config.memoryMiB }),
+      ...(this.config.encryptedPorts === undefined ? {} : { encryptedPorts: this.config.encryptedPorts }),
       ...(this.config.timeoutMs === undefined ? {} : { timeoutMs: this.config.timeoutMs }),
       ...(this.config.idleTimeoutMs === undefined ? {} : { idleTimeoutMs: this.config.idleTimeoutMs }),
     };

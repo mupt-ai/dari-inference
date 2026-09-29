@@ -36,6 +36,7 @@ export async function finalizeTrajectory(options: {
   artifactsRoot: string;
   canRunTests: boolean;
   testSkipReason?: string | undefined;
+  finalMessage?: string | undefined;
 }): Promise<TrajectoryFinalizationResult> {
   const testArtifactDir = join(options.artifactsRoot, options.trajectoryId, "test");
   let test: SandboxTestResult | undefined;
@@ -52,17 +53,7 @@ export async function finalizeTrajectory(options: {
         testArtifactDir,
         testCommand: options.run.testCommand,
       });
-      test = await runTest(
-        options.manager,
-        options.snapshotId,
-        options.run.testCommand,
-        options.run.sandbox.workdir,
-        options.run.testFiles ?? [],
-        options.run.testTimeoutMs,
-        options.run.sandboxOperationTimeoutMs,
-        options.run.gradeTest,
-        retryEvents,
-      );
+      test = await runTest(options.manager, options.snapshotId, options.run, options.finalMessage, retryEvents);
       if (options.run.gradeTest !== undefined) {
         await writeJson(join(testArtifactDir, "grade.json"), {
           schemaVersion: 1,
@@ -100,28 +91,27 @@ export async function finalizeTrajectory(options: {
 async function runTest(
   manager: TrajectorySandboxManager,
   snapshotId: string,
-  command: string,
-  workdir: string,
-  testFiles: SandboxTestFile[],
-  timeoutMs: number | undefined,
-  operationTimeoutMs: number | undefined,
-  gradeTest: SandboxRunOptions["gradeTest"],
+  run: SandboxRunOptions,
+  finalMessage: string | undefined,
   retryEvents: SandboxInfrastructureRetryEvent[],
 ): Promise<SandboxTestResult> {
+  const operationTimeoutMs = run.sandboxOperationTimeoutMs;
   let lastError: unknown;
   for (let attempt = 1; attempt <= DEFAULT_SANDBOX_INFRASTRUCTURE_RETRY_ATTEMPTS; attempt += 1) {
     try {
+      if (run.verify !== undefined) return await run.verify({ manager, snapshotId, operationTimeoutMs, finalMessage });
+      if (run.testCommand === undefined) throw new Error("Sandbox run has neither a verifier nor a test command");
       const test = await runTestAttempt(
         manager,
         snapshotId,
-        command,
-        workdir,
-        testFiles,
-        timeoutMs,
+        run.testCommand,
+        run.sandbox.workdir,
+        run.testFiles ?? [],
+        run.testTimeoutMs,
         operationTimeoutMs,
       );
-      if (gradeTest === undefined) return test;
-      return { ...test, passed: await gradeTest(test) };
+      if (run.gradeTest === undefined) return test;
+      return { ...test, passed: await run.gradeTest(test) };
     } catch (error) {
       lastError = error;
       const retrying = attempt < DEFAULT_SANDBOX_INFRASTRUCTURE_RETRY_ATTEMPTS && isRetryableTestInfrastructureError(error);
@@ -307,6 +297,6 @@ function isRetryableTestInfrastructureError(error: unknown): boolean {
     return true;
   }
   if (!isRetryableSandboxInfrastructureError(error)) return false;
-  if (error instanceof TimeoutError && /Sandbox test command timed out/i.test(error.message)) return false;
+  if (error instanceof TimeoutError && /(Sandbox test|Harbor verifier) command timed out/i.test(error.message)) return false;
   return true;
 }

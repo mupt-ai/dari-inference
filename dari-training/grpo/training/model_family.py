@@ -11,7 +11,6 @@ import os
 from typing import Any, Protocol
 
 import torch
-from peft import LoraConfig, PeftModel, get_peft_model
 
 
 class ModelFamily(Protocol):
@@ -150,6 +149,9 @@ def _attach_adapter(
     lora_alpha: int,
     lora_target_modules: Any,
 ) -> Any:
+    # Imported here so tokenizer-only users (the Tinker server) need no PEFT.
+    from peft import LoraConfig, PeftModel, get_peft_model
+
     if adapter is not None:
         return PeftModel.from_pretrained(
             base_model,

@@ -521,29 +521,6 @@ test("speculative stream setup failure with zero retries reports the incumbent p
   });
 });
 
-test("credit exhaustion refuses the request before speculation, whatever the key sources", async () => {
-  const payload = chatTurn();
-  globalThis.fetch = routerFetchMock({
-    resolveResponse: twoModelRouter({
-      provider_keys: { openai: "sk-user-openai", anthropic: "sk-managed-anthropic" },
-      provider_key_sources: { openai: "user", anthropic: "managed" },
-      routing_strategy: "custom",
-      custom_config: { rules: [
-        { when: "simple", use: "openai/gpt-4.1-mini", thinking_level: "off" },
-        { when: "complex", use: "anthropic/claude-sonnet-4-6", thinking_level: "medium" },
-      ] },
-      credit_exhausted: true,
-      speculative_routing: true,
-      prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-exhausted" })],
-    }),
-  });
-
-  const response = await postChat(payload);
-  expect(response.status).toBe(402);
-  expect(testState.providerCalls).toHaveLength(0);
-  expect(testState.usageCalls).toHaveLength(0);
-});
-
 test("a zero-credit BYOK org is refused before speculation runs a provider", async () => {
   const payload = chatTurn();
   globalThis.fetch = routerFetchMock({

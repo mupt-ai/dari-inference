@@ -1,7 +1,7 @@
 import { anthropicMessagesResponse } from "../protocol/output/anthropic_messages";
 import { anthropicMessagesSseStream } from "../protocol/output/anthropic_messages_stream";
 import { anthropicToken } from "../http/auth";
-import { HttpError, errorResponseHeaders } from "../http/errors";
+import { errorResponseHeaders, normalizeError } from "../http/errors";
 import { captureRequestError } from "../observability/sentry";
 import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
@@ -11,6 +11,7 @@ import {
   claudeCodeConversationIdentity,
 } from "../runtime/harness_identity";
 import { parseJsonRequest } from "./json";
+import type { AnthropicSafeguards } from "../interaction/types";
 
 type AnthropicErrorType =
   | "authentication_error"
@@ -21,6 +22,7 @@ type AnthropicErrorType =
   | "invalid_request_error";
 
 const LEGACY_CLAUDE_CODE_BETA = "claude-code-20250219";
+const SAFEGUARDS_BETA_PREFIX = "dangerous-tool-use-";
 
 export async function handleAnthropicMessages(
   request: Request,
@@ -35,9 +37,17 @@ export async function handleAnthropicMessages(
     const requestPurpose = isClaudeCode
       ? claudeCodeRequestPurpose(rawPayload)
       : undefined;
-    const payload = requestPurpose === undefined
+    const anthropicSafeguards = safeguardsFrom(rawPayload, request.headers);
+    const forwarded = anthropicSafeguards === undefined
       ? interaction
-      : { ...interaction, requestPurpose };
+      : { ...interaction, anthropicSafeguards };
+    const payload = isClaudeCode
+      ? {
+          ...forwarded,
+          ...(requestPurpose === undefined ? {} : { requestPurpose }),
+          claudeCodeUserAgent: request.headers.get("user-agent")!.trim(),
+        }
+      : forwarded;
     return await handleRoutedCompletion({
       request,
       routerId,
@@ -67,15 +77,34 @@ export async function handleAnthropicMessages(
   }
 }
 
-function isClaudeCodeRequest(headers: Headers): boolean {
-  const userAgent = headers.get("user-agent")?.trim().toLowerCase() ?? "";
-  const app = headers.get("x-app")?.trim().toLowerCase();
-  const betas = new Set(
+// A safeguards body field only works with its paired beta, so forward the two
+// together or not at all.
+function safeguardsFrom(
+  payload: Record<string, unknown>,
+  headers: Headers,
+): AnthropicSafeguards | undefined {
+  if (!Array.isArray(payload.safeguards) || payload.safeguards.length === 0) {
+    return undefined;
+  }
+  const betas = [...anthropicBetas(headers)].filter((beta) =>
+    beta.startsWith(SAFEGUARDS_BETA_PREFIX)
+  );
+  return betas.length === 0 ? undefined : { safeguards: payload.safeguards, betas };
+}
+
+function anthropicBetas(headers: Headers): Set<string> {
+  return new Set(
     (headers.get("anthropic-beta") ?? "")
       .split(",")
       .map((value) => value.trim().toLowerCase())
       .filter(Boolean),
   );
+}
+
+function isClaudeCodeRequest(headers: Headers): boolean {
+  const userAgent = headers.get("user-agent")?.trim().toLowerCase() ?? "";
+  const app = headers.get("x-app")?.trim().toLowerCase();
+  const betas = anthropicBetas(headers);
   return (
     userAgent.startsWith("claude-cli/") &&
     app === "cli" &&
@@ -93,18 +122,14 @@ const CLIENT_VISIBLE_ERROR_CODES = new Set([
 ]);
 
 export function anthropicErrorResponse(error: unknown): Response {
-  const status = error instanceof HttpError ? error.status : 500;
-  const message =
-    error instanceof Error ? error.message : "Internal server error";
+  const { status, message, code } = normalizeError(error);
   return Response.json(
     {
       type: "error",
       error: {
         type: anthropicErrorType(status),
         message,
-        ...(error instanceof HttpError && CLIENT_VISIBLE_ERROR_CODES.has(error.code)
-          ? { code: error.code }
-          : {}),
+        ...(CLIENT_VISIBLE_ERROR_CODES.has(code) ? { code } : {}),
       },
     },
     { status, headers: errorResponseHeaders(error) },

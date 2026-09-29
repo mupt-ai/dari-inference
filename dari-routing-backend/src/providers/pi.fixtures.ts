@@ -10,7 +10,14 @@ import type { ResolvedRouterModelConfig } from "../types";
 // module mocks process-wide when test files share a worker, so load the real Pi
 // adapter through a cache-busted specifier before asserting registry behavior.
 const piModulePath = "./pi.ts?actual";
-export const { buildModel, completeProviderEventStream, modelContextWindow, modelMetadataLookup } =
+export const {
+  buildModel,
+  completeInteractionModel,
+  completeProviderEventStream,
+  modelContextWindow,
+  modelMetadataLookup,
+  streamInteractionModel,
+} =
   (await import(piModulePath)) as typeof import("./pi");
 
 export const modelFixtures: Record<string, Record<string, unknown>> = {
@@ -140,13 +147,6 @@ export const piFixture = {
 };
 
 const OPENAI_TARGET = { provider: "openai", api: "openai-responses", model: "gpt-4.1-mini" };
-
-export function buildReasoningOptions(
-  selectedModel: string,
-  request: ChatCompletionRequest
-): Record<string, unknown> {
-  return buildModelOptions(selectedModel, request);
-}
 
 export function buildModelOptions(
   selectedModel: string,

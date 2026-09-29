@@ -11,8 +11,7 @@ import {
   type SelectorInput,
 } from "@mupt-ai/dari-router/policy-engine";
 import type { InteractionRequest } from "../interaction/types";
-import { resolveRouter } from "../strategies/routing";
-import type { PublicEvalCatalogCard, ResolvedRouter } from "../types";
+import type { ResolvedRouter } from "../types";
 import { publicCatalogSelectorEvals } from "./eval_catalog";
 import { buildRoutingContext } from "./routing_context";
 
@@ -35,8 +34,6 @@ export type ProductionRoutingState = {
 };
 
 export type ProductionRoutingExperiment = {
-  publicEvalCatalog: PublicEvalCatalogCard[];
-  sourceRoutingStrategy: ResolvedRouter["routing_strategy"];
   buildRoutingState: (args: {
     interaction: InteractionRequest;
     evals: RouterEval[];
@@ -45,44 +42,6 @@ export type ProductionRoutingExperiment = {
     previousDecision?: PreviousDecision;
   }) => Promise<ProductionRoutingState>;
 };
-
-export async function loadProductionRoutingExperiment(
-  args: { routerId: string; apiKey: string },
-): Promise<ProductionRoutingExperiment> {
-  const credentials = await resolveRouter({
-    routerId: args.routerId,
-    apiKey: args.apiKey,
-    includePublicEvalCatalog: true,
-  });
-  const publicEvalCatalog = credentials.public_eval_catalog;
-  if (publicEvalCatalog === undefined || publicEvalCatalog === null) {
-    throw new Error("Router resolution did not return the public eval catalog");
-  }
-  // Experiments train the selector policy even when the source production
-  // router currently serves custom rules. Preserve every production-owned
-  // candidate, credential, price, and eval field while switching only the
-  // in-process strategy used to construct selector state.
-  const experimentCredentials: ResolvedRouter = {
-    ...credentials,
-    routing_strategy: "dari",
-    custom_config: null,
-  };
-  return {
-    publicEvalCatalog,
-    sourceRoutingStrategy: credentials.routing_strategy,
-    buildRoutingState: async (stateArgs) =>
-      await buildProductionRoutingState({
-        routerId: args.routerId,
-        interaction: stateArgs.interaction,
-        credentials: {
-          ...credentialsForCandidateSubset(experimentCredentials, stateArgs.candidates),
-          evals: stateArgs.evals,
-          prefix_hits: stateArgs.prefixHits ?? [],
-        },
-        previousDecision: stateArgs.previousDecision,
-      }),
-  };
-}
 
 export async function buildProductionRoutingState(args: {
   routerId: string;

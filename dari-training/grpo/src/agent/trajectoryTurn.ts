@@ -22,7 +22,7 @@ import {
   type ReadStateOptions,
 } from "./nodeState.js";
 import { emitProgress } from "./progress.js";
-import { terminateQuietly } from "../sandbox/sandboxOps.js";
+import { runStartCommands, terminateQuietly } from "../sandbox/sandboxOps.js";
 import { sandboxCleanupTimeoutMs } from "../sandbox/timeouts.js";
 import type { SandboxModelCallStatus, SandboxNodeState, SandboxOneTurnResult, SandboxPolicy, SandboxRunOptions } from "./types.js";
 import type { ModelTurnSelection, SnapshotRef, TrajectorySandboxManager, TrajectoryStep } from "./trajectoryTypes.js";
@@ -350,6 +350,7 @@ async function runModelTurnWithRetries(
           trajectoryId: options.trajectoryId,
           turnIndex: options.current.depth,
         });
+        await runStartCommands(sandbox, options.run.startCommands, options.run.sandbox.workdir, options.run.sandboxOperationTimeoutMs);
       }
       attemptPhase = "readState";
       setPhase(attemptPhase);
@@ -368,6 +369,8 @@ async function runModelTurnWithRetries(
       const oneTurn = await runPiCoreSandboxTurn({
         sandbox,
         workdir: options.run.sandbox.workdir,
+        agentUser: options.run.agentUser,
+        mcpServers: options.run.mcpServers,
         systemPrompt: state.instructions,
         messages: state.messages,
         model: resolveModel(model),

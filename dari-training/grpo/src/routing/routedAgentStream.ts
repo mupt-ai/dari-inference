@@ -87,7 +87,7 @@ function routedInteraction(
     : withInteractionControls(interaction, streamOptions);
 }
 
-export function modelRefFromRuntimeResult(
+function modelRefFromRuntimeResult(
   result: Pick<ProductionRoutedInteractionResult, "routing">,
 ): ModelRef {
   return parseModelSpec(`${result.routing.selectedModel}:${result.routing.reasoningEffort}`);

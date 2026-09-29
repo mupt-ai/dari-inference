@@ -17,8 +17,9 @@ const MODEL_CONTEXT_OVERRIDES: Record<string, number> = {
 // Models whose catalog metadata is not yet bundled in the installed Pi registry
 // but need explicit compat overrides to produce correct provider payloads.
 const MODEL_COMPAT_OVERRIDES: Record<string, Record<string, unknown>> = {
-  // Fable 5.1 and Opus 5 are not yet in the installed Pi registry, so their
-  // adaptive-thinking compatibility is declared here. Sonnet 5 is in the Pi
+  // The Pi registry does not carry Fable 5.1, Opus 5.5, and Opus 5's
+  // adaptive-thinking compatibility for every serving provider (OpenRouter,
+  // Bedrock), so it is declared here. Sonnet 5 is in the Pi
   // registry (with forceAdaptiveThinking), but it's missing supportsTemperature
   // (the Anthropic docs confirm non-default temperature returns 400).
   "anthropic/claude-fable-5-1": {

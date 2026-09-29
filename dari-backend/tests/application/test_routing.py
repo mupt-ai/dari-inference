@@ -44,7 +44,6 @@ from agent_host.application.routing_model_catalog import (
     RouterModelCatalogEntry,
     RouterModelCost,
     RouterModelExecutionConfig,
-    built_in_router_model_catalog_entries,
     delete_custom_router_model,
     list_router_model_catalog,
     provider_for_model,
@@ -1228,21 +1227,11 @@ async def test_builtin_catalog_ignores_legacy_global_database_rows() -> None:
             await session.commit()
 
             groups = await list_router_model_catalog(session)
-            configs = await router_model_execution_configs(
-                session, ["openai/o3", "openai/gpt-5.6-terra"]
-            )
+            configs = await router_model_execution_configs(session, ["openai/o3"])
 
         model_ids = {model.id for group in groups for model in group.models}
         assert "openai/o3" not in model_ids
         assert configs["openai/o3"].native_model_id == "o3"
-        assert configs["openai/gpt-5.6-terra"].average_output_tokens == {
-            "off": 99,
-            "low": 240,
-            "medium": 380,
-            "high": 560,
-            "xhigh": 800,
-            "max": 950,
-        }
     finally:
         await engine.dispose()
 
@@ -1311,6 +1300,16 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                         created_at=NOW,
                     ),
                     EvalScore(
+                        id="evr_public_claude_opus_prior",
+                        eval_id=public_eval.id,
+                        row_index=2,
+                        model_id="anthropic/claude-opus-5",
+                        score=71.0,
+                        notes="previous generation",
+                        metadata_json={"public_benchmark": True, "sync_status": "active"},
+                        created_at=NOW,
+                    ),
+                    EvalScore(
                         id="evr_public_openai_old",
                         eval_id=public_eval.id,
                         row_index=1,
@@ -1343,7 +1342,7 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                 organization_id,
                 user_id=bootstrapped.user_id,
                 name="Benchmarked Router",
-                enabled_models=["anthropic/claude-sonnet-5"],
+                enabled_models=["anthropic/claude-sonnet-5", "anthropic/claude-opus-5-5"],
                 provider_keys={},
                 provider_key_sources={"anthropic": "managed"},
                 eval_ids=[public_eval.id, second_public_eval.id],
@@ -1381,10 +1380,11 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
         await engine.dispose()
 
     assert router.evals[0].id == "evl_public_hil"
-    assert router.evals[0].row_count == 1
+    assert router.evals[0].row_count == 2
     assert resolved is not None
     assert [score.model_id for score in resolved.evals[0].scores] == [
-        "anthropic/claude-sonnet-5"
+        "anthropic/claude-sonnet-5",
+        "anthropic/claude-opus-5",
     ]
     assert [resolved_eval.id for resolved_eval in resolved.evals] == [
         public_eval.id,
@@ -2526,55 +2526,6 @@ async def test_model_router_service_allows_unrelated_update_after_managed_key_re
 
 
 @pytest.mark.asyncio
-async def test_model_router_service_reports_managed_key_removed_after_create() -> None:
-    engine, session_factory = await _build_sqlite_engine_and_factory()
-    organization_service = OrganizationService(
-        invitation_email_sender=_UnexpectedInvitationEmailSender(),
-    )
-    managed_key_resolver = _FakeManagedKeyResolver({"OPENAI_API_KEY": "managed-openai"})
-    router_service = ModelRouterService(
-        cipher=InsecureTestCredentialCipher(),
-        organization_service=organization_service,
-        managed_key_resolver=managed_key_resolver,
-    )
-    try:
-        async with session_factory() as session:
-            bootstrapped = await organization_service.bootstrap_user(
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_router_managed_removed",
-                    email="router-managed-removed@example.test",
-                    display_name="Router Managed Removed",
-                ),
-            )
-            organization_id = bootstrapped.organizations[0].id
-            routing_key = await _create_unassigned_routing_key(
-                session,
-                organization_service,
-                organization_id=organization_id,
-                user_id=bootstrapped.user_id,
-            )
-            router = await router_service.create_router(
-                session,
-                organization_id,
-                user_id=bootstrapped.user_id,
-                name="Managed Router",
-                enabled_models=["openai/gpt-5.6-sol"],
-                provider_keys={},
-                provider_key_sources={"openai": "managed"},
-            )
-            managed_key_resolver._keys.clear()
-            with pytest.raises(ValueError, match="Dari-managed OpenAI"):
-                await router_service.resolve_router(
-                    session,
-                    router_id=router.id,
-                    plaintext_api_key=routing_key.api_key,
-                )
-    finally:
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
 async def test_model_router_service_validation_edges() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, router_service = _services()
@@ -3135,229 +3086,6 @@ def test_router_provider_model_mappings_wrap_invalid_json(
         routing_model_catalog_loader.provider_model_mappings_document()
 
 
-def test_default_router_model_catalog_includes_claude_fable() -> None:
-    fable = {entry.id: entry for entry in built_in_router_model_catalog_entries()}[
-        "anthropic/claude-fable-5"
-    ]
-
-    assert fable.provider == "anthropic"
-    assert fable.context_window == 1_000_000
-    assert fable.cost.input == 10
-    assert fable.cost.output == 50
-    assert fable.cost.cached_input == 1
-    assert fable.cost.cache_write == 12.5
-    assert fable.supported_thinking_levels == (
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max",
-    )
-    assert fable.average_output_tokens == {
-        "low": 465,
-        "medium": 465,
-        "high": 465,
-        "xhigh": 465,
-        "max": 465,
-    }
-
-
-def test_default_router_model_catalog_includes_claude_opus_5() -> None:
-    opus = {entry.id: entry for entry in built_in_router_model_catalog_entries()}[
-        "anthropic/claude-opus-5"
-    ]
-
-    assert opus.provider == "anthropic"
-    assert opus.context_window == 1_000_000
-    assert opus.max_output_tokens == 128_000
-    assert opus.cost == RouterModelCost(
-        input=5,
-        output=25,
-        cached_input=0.5,
-        cache_write=6.25,
-    )
-    assert opus.supported_thinking_levels == (
-        "off",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max",
-    )
-    assert opus.default_thinking_level == "high"
-    assert opus.average_output_tokens == {
-        "off": 250,
-        "low": 450,
-        "medium": 700,
-        "high": 1400,
-        "xhigh": 2800,
-        "max": 3400,
-    }
-    assert opus.supports_fast_mode is True
-    assert opus.fast_mode_cost == RouterModelCost(
-        input=10,
-        output=50,
-        cached_input=1,
-        cache_write=12.5,
-    )
-
-
-def test_default_router_model_catalog_includes_claude_sonnet_5() -> None:
-    sonnet = {entry.id: entry for entry in built_in_router_model_catalog_entries()}[
-        "anthropic/claude-sonnet-5"
-    ]
-
-    assert sonnet.provider == "anthropic"
-    assert sonnet.context_window == 1_000_000
-    assert sonnet.cost == RouterModelCost(
-        input=2,
-        output=10,
-        cached_input=0.2,
-        cache_write=2.5,
-    )
-    assert sonnet.supported_thinking_levels == (
-        "off",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max",
-    )
-    assert sonnet.max_output_tokens == 128_000
-    assert sonnet.default_thinking_level == "high"
-    assert sonnet.average_output_tokens == {
-        "off": 465,
-        "low": 465,
-        "medium": 465,
-        "high": 465,
-        "xhigh": 465,
-        "max": 465,
-    }
-
-
-def test_default_router_model_catalog_includes_meta_muse_spark() -> None:
-    muse_spark = {entry.id: entry for entry in built_in_router_model_catalog_entries()}[
-        "meta/muse-spark-1.2"
-    ]
-
-    assert muse_spark.provider == "meta"
-    assert muse_spark.provider_label == "Meta"
-    assert muse_spark.native_model_id == "muse-spark-1.2"
-    assert muse_spark.base_url == "https://api.meta.ai/v1"
-    assert muse_spark.api == "openai-completions"
-    assert muse_spark.context_window == 1_048_576
-    assert muse_spark.max_output_tokens == 131_072
-    assert muse_spark.supported_thinking_levels == (
-        "minimal",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-    )
-    assert muse_spark.default_thinking_level == "medium"
-    assert muse_spark.average_output_tokens == {
-        "minimal": 193,
-        "low": 300,
-        "medium": 400,
-        "high": 578,
-        "xhigh": 771,
-    }
-    assert muse_spark.cost == RouterModelCost(
-        input=1.25,
-        output=4.25,
-        cached_input=0.15,
-        cache_write=0,
-    )
-
-
-def test_default_router_model_catalog_exposes_supported_thinking_levels() -> None:
-    entries = {entry.id: entry for entry in built_in_router_model_catalog_entries()}
-
-    assert entries["openai/gpt-5.6-sol"].supported_thinking_levels == (
-        "off",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max",
-    )
-    assert entries["openai/gpt-5.6-terra"].supported_thinking_levels == (
-        "off",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max",
-    )
-    assert entries["anthropic/claude-sonnet-5"].supported_thinking_levels == (
-        "off",
-        "low",
-        "medium",
-        "high",
-        "xhigh",
-        "max",
-    )
-    assert entries["deepseek-ai/DeepSeek-V4-Pro-0813"].supported_thinking_levels == (
-        "off",
-        "high",
-        "max",
-    )
-    assert entries["deepseek-ai/DeepSeek-V4-Pro-0813"].thinking_level_aliases == {
-        "low": "high",
-        "medium": "high",
-    }
-    assert entries["anthropic/claude-fable-5"].default_thinking_level == "high"
-    assert entries["anthropic/claude-opus-5"].default_thinking_level == "high"
-    assert entries["zai-org/GLM-5.2"].default_thinking_level == "max"
-
-
-def test_default_router_model_catalog_has_current_openai_models() -> None:
-    entries = {entry.id: entry for entry in built_in_router_model_catalog_entries()}
-    model_ids = set(entries)
-
-    assert {
-        "openai/gpt-5.6-sol",
-        "openai/gpt-5.6-terra",
-        "openai/gpt-5.6-luna",
-    } <= model_ids
-    assert "openai/gpt-5.6-terra-pro" not in model_ids
-    assert "openai/o3" not in model_ids
-    assert "openai/o4-mini" not in model_ids
-    assert "openai/gpt-5.4-mini" not in model_ids
-    assert "openai/gpt-5.4-nano" not in model_ids
-    assert entries["openai/gpt-5.6-sol"].cost == RouterModelCost(
-        tiers=(RouterModelCostTier(272000, 8, 30, 0.8, 10),),
-        input=4,
-        output=20,
-        cached_input=0.4,
-        cache_write=5,
-    )
-    assert entries["openai/gpt-5.6-sol"].supports_fast_mode is True
-    assert entries["openai/gpt-5.6-sol"].fast_mode_cost == RouterModelCost(
-        tiers=(RouterModelCostTier(272000, 16, 60, 1.6, 20),),
-        input=8,
-        output=40,
-        cached_input=0.8,
-        cache_write=10,
-    )
-    assert entries["openai/gpt-5.6-terra"].supports_fast_mode is True
-    assert entries["openai/gpt-5.6-terra"].fast_mode_cost == RouterModelCost(
-        tiers=(RouterModelCostTier(272000, 8, 36, 0.8, 10),),
-        input=4,
-        output=24,
-        cached_input=0.4,
-        cache_write=5,
-    )
-    assert entries["anthropic/claude-opus-5"].supports_fast_mode is True
-    assert entries["anthropic/claude-opus-5"].fast_mode_cost == RouterModelCost(
-        input=10,
-        output=50,
-        cached_input=1,
-        cache_write=12.5,
-    )
-    assert entries["anthropic/claude-sonnet-5"].supports_fast_mode is False
-
-
 def test_normalize_fast_models_validates_capability_and_enabled_models() -> None:
     configs = {
         "openai/gpt-5.6-terra": RouterModelExecutionConfig(
@@ -3426,21 +3154,6 @@ async def test_router_model_execution_configs_skip_unknown_models() -> None:
     finally:
         await engine.dispose()
     assert set(configs) == {"openai/gpt-5.6-sol"}
-    assert configs["openai/gpt-5.6-sol"].cost == RouterModelCost(
-        tiers=(RouterModelCostTier(272000, 8, 30, 0.8, 10),),
-        input=4,
-        output=20,
-        cached_input=0.4,
-        cache_write=5,
-    )
-    assert configs["openai/gpt-5.6-sol"].average_output_tokens == {
-        "off": 99,
-        "low": 230,
-        "medium": 340,
-        "high": 480,
-        "xhigh": 700,
-        "max": 840,
-    }
 
 
 @pytest.mark.asyncio

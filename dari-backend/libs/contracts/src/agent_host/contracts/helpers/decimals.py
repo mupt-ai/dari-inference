@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 
 def as_decimal(value: object | None, *, default: Decimal | None = None) -> Decimal:
@@ -14,13 +14,3 @@ def as_decimal(value: object | None, *, default: Decimal | None = None) -> Decim
     if isinstance(value, Decimal):
         return value
     return Decimal(str(value))
-
-
-def optional_decimal(value: object | None) -> Decimal | None:
-    """Coerce a numeric payload value into Decimal when possible."""
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        return as_decimal(value)
-    except (InvalidOperation, ValueError):
-        return None

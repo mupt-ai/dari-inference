@@ -1,5 +1,9 @@
 import type { AgentEvent, AgentMessage } from "@earendil-works/pi-agent-core";
-import type { BaseSnapshotProgressEventType, BaseSnapshotProgressPhase } from "../sandbox/runtime.js";
+import type {
+  BaseSnapshotProgressEventType,
+  BaseSnapshotProgressPhase,
+  SnapshotSandboxManager,
+} from "../sandbox/runtime.js";
 import type {
   SandboxConfig,
   SandboxRootSnapshotCacheOptions,
@@ -7,6 +11,7 @@ import type {
   SandboxTestFile,
 } from "../sandbox/types.js";
 import type { SandboxThinkingLevel } from "./thinking.js";
+import type { McpServer } from "../sandbox/mcpTools.js";
 import type { JsonObject, ModelRef, TaskRef } from "../types.js";
 
 export type {
@@ -20,14 +25,27 @@ export type {
 export interface SandboxRunOptions {
   task: TaskRef;
   message: string;
-  workingDir: string;
+  // Local files uploaded to the sandbox workdir; absent when the image
+  // already holds the task's files.
+  workingDir?: string | undefined;
   outDir: string;
   sandbox: SandboxConfig;
   setupCommands?: string[] | undefined;
   setupMetadata?: JsonObject | undefined;
   uploadExcludes?: string[] | undefined;
-  testCommand: string;
+  // Run in every sandbox restored from a snapshot, before the agent or the
+  // verifier uses it: snapshots keep files, not processes, so services the
+  // task needs are started again here.
+  startCommands?: string[] | undefined;
+  // The agent's tools act as this user; root when absent.
+  agentUser?: string | undefined;
+  // MCP servers inside the sandbox whose tools the agent also gets.
+  mcpServers?: McpServer[] | undefined;
+  // How the final snapshot is graded: a test command (with files written
+  // first), or a verifier that owns the whole flow.
+  testCommand?: string | undefined;
   testFiles?: SandboxTestFile[] | undefined;
+  verify?: SandboxVerifier | undefined;
   maxTurns: number;
   modelTimeoutMs?: number | undefined;
   toolTimeoutMs?: number | undefined;
@@ -47,6 +65,18 @@ export interface SandboxRunOptions {
   gradeTest?: ((result: SandboxTestResult) => Promise<boolean>) | undefined;
   onProgress?: ((event: SandboxRunProgressEvent) => void | Promise<void>) | undefined;
 }
+
+/**
+ * Grades a trajectory's final snapshot end to end. Throwing marks the path
+ * test_error, like a failed test command.
+ */
+export type SandboxVerifier = (args: {
+  manager: SnapshotSandboxManager;
+  snapshotId: string;
+  operationTimeoutMs: number | undefined;
+  // The agent's last message, for verifiers that grade the answer itself.
+  finalMessage: string | undefined;
+}) => Promise<SandboxTestResult>;
 
 export interface SandboxRunProgressEvent {
   phase:
@@ -171,6 +201,8 @@ export interface SandboxTrajectoryRecord {
   turns: number;
   modelCalls: number;
   testsPassed?: boolean | undefined;
+  // Graded score in [0, 1]; absent means testsPassed's 0 or 1.
+  testScore?: number | undefined;
   testExitCode?: number | null | undefined;
   testArtifactDir?: string | undefined;
   durationMs: number;
@@ -192,6 +224,9 @@ export interface SandboxOneTurnResult {
 
 export interface SandboxTestResult {
   passed: boolean;
+  // Graded score in [0, 1] from verifiers with partial credit; absent means
+  // passed's 0 or 1.
+  score?: number | undefined;
   exitCode: number | null;
   stdout: string;
   stderr: string;

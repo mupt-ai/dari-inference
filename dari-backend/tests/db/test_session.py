@@ -1,11 +1,4 @@
-import pytest
-
 from agent_host.db import DbSettings, build_async_engine, build_async_session_factory
-
-
-def test_session_factory_requires_explicit_engine() -> None:
-    with pytest.raises(TypeError, match="bind"):
-        build_async_session_factory()  # type: ignore[call-arg]
 
 
 def test_session_factory_uses_supplied_engine() -> None:

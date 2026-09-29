@@ -8,6 +8,6 @@ test("agent setup skips manual API setup", () => {
 
 test("copies installation and launcher without display prompts or blank lines", () => {
   expect(AGENT_TOOLS.map(({ value }) => buildAgentSnippet(value))).toEqual(
-    ["claude", "codex", "pi"].map((flag) => `${DARI_CLI_INSTALL_COMMAND}\ndari --${flag}`),
+    ["claude", "codex", "pi"].map((command) => `${DARI_CLI_INSTALL_COMMAND}\ndari ${command}`),
   );
 });

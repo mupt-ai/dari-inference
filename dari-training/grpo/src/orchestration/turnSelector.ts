@@ -3,11 +3,12 @@ import { join } from "node:path";
 
 import {
   compactRoutingHistory,
-  type AnonymousEvalScoreFormat,
+  ROUTER_HISTORY_CHAR_BUDGET,
 } from "@mupt-ai/dari-router/policy-engine";
 
 import type { ModelTurnSelection } from "../agent/trajectoryTypes.js";
 import type { SandboxNodeState } from "../agent/types.js";
+import { leaseTurnOptions, type LeaseConfig } from "../config.js";
 import { parseModelSpec } from "../models/modelRegistry.js";
 import {
   type ProductionInteractionRequest,
@@ -40,8 +41,8 @@ export interface GrpoTurnDecision extends JsonObject {
   actionSeed: number;
   sampleSeed: number;
   action: string;
-  // Turns this decision committed to; absent when the run routes per turn.
-  leaseTurns?: number;
+  // Turns this decision committed its candidate to.
+  leaseTurns: number;
   candidate: {
     model: string;
     reasoningEffort: string;
@@ -59,7 +60,6 @@ export class GrpoTrajectoryTurnSelector {
   readonly decisions: GrpoTurnDecision[];
   private readonly promptCacheKey: string;
   private readonly prefixHits: JsonObject[] = [];
-  private policyVersion: number | undefined;
   // Routing state captured decisionTurnLag turns before the active lease
   // expires; the next decision samples from it. Persisted alongside the turn
   // artifacts and restored on resume via restoredLeaseObservation.
@@ -82,16 +82,12 @@ export class GrpoTrajectoryTurnSelector {
       // when context-window pruning shrinks the per-decision menu.
       allCandidates?: ProductionRoutingCandidate[] | undefined;
       artifactsRoot: string;
-      routerHistoryCharBudget?: number | undefined;
-      // Turn commitments offered to the policy; empty routes one turn at a time.
-      leaseTurns?: number[] | undefined;
-      // How many turns before lease expiry the next decision's observation is
-      // captured. Mirrors a deployment that prefetches the routing decision so
-      // the switch adds no latency: training needs only the information set to
-      // match, so the capture is synchronous here.
-      decisionTurnLag?: number | undefined;
-      // Benchmark evidence format in the policy prompt; defaults to raw.
-      evalScoreFormat?: AnonymousEvalScoreFormat | undefined;
+      // Lease range offered to the policy. decisionLag is how many turns
+      // before lease expiry the next decision's observation is captured,
+      // mirroring production's prefetch so the switch adds no latency;
+      // training needs only the information set to match, so the capture is
+      // synchronous here.
+      lease: LeaseConfig;
       existingDecisions?: GrpoTurnDecision[] | undefined;
       // Lag-captured routing state restored from artifacts on resume, so the
       // post-lease decision keeps training's information set across restarts.
@@ -113,12 +109,6 @@ export class GrpoTrajectoryTurnSelector {
       options.groupId,
       options.trajectoryId,
     );
-    const versions = new Set(this.decisions.map((decision) => decision.sample.policyVersion));
-    if (versions.size > 1) {
-      throw new Error(
-        `GRPO trajectory ${options.trajectoryId} has mixed recorded policy versions: ${[...versions].join(", ")}`,
-      );
-    }
     for (const decision of this.decisions) {
       if (decision.trajectoryId !== options.trajectoryId) {
         throw new Error(
@@ -126,7 +116,6 @@ export class GrpoTrajectoryTurnSelector {
         );
       }
     }
-    this.policyVersion = [...versions][0];
   }
 
   async runtimeSelectionForTurn(
@@ -154,7 +143,7 @@ export class GrpoTrajectoryTurnSelector {
       lease = undefined;
     }
     if (lease !== undefined) {
-      const lag = this.options.decisionTurnLag ?? 0;
+      const lag = this.options.lease.decisionLag;
       const stashTurn = lease.endTurn - lag;
       if (lag > 0 && turnIndex === stashTurn && stashTurn > lease.decision.turnIndex) {
         this.pendingLeaseObservation = selectorState;
@@ -171,12 +160,18 @@ export class GrpoTrajectoryTurnSelector {
       }
       return this.leasedSelectionForTurn(lease.decision, candidates, interaction);
     }
-    const placeholderCandidate =
-      this.options.experiment.speculativeRouting &&
-      previousCandidate !== undefined &&
-      candidates.some((candidate) => sameCandidate(candidate, previousCandidate))
-        ? previousCandidate
-        : candidates[0]!;
+    // A lag-captured observation may offer a candidate pruned since it was
+    // taken; deciding from it could pick an action that can no longer serve,
+    // so the fresh decision falls back to this turn's live state.
+    if (
+      this.pendingLeaseObservation !== undefined &&
+      routingCandidates(this.pendingLeaseObservation).some(
+        (observed) => !candidates.some((live) => sameCandidate(live, observed)),
+      )
+    ) {
+      this.pendingLeaseObservation = undefined;
+    }
+    const placeholderCandidate = candidates[0]!;
     let selectorRunPromise: Promise<ProductionSelectorRun> | undefined;
     let sampledDecisionPromise: Promise<GrpoTurnDecision> | undefined;
     let recordDecisionPromise: Promise<void> | undefined;
@@ -251,15 +246,13 @@ export class GrpoTrajectoryTurnSelector {
   }
 
   private compactedSelectorState(state: ProductionRoutingState): ProductionRoutingState {
-    const budget = this.options.routerHistoryCharBudget;
-    if (budget === undefined) return state;
     const messages = state.selectorInput["messages"];
     if (!Array.isArray(messages)) return state;
     return {
       ...state,
       selectorInput: {
         ...state.selectorInput,
-        messages: compactRoutingHistory(messages as JsonObject[], budget),
+        messages: compactRoutingHistory(messages as JsonObject[], ROUTER_HISTORY_CHAR_BUDGET),
       },
     };
   }
@@ -315,7 +308,7 @@ export class GrpoTrajectoryTurnSelector {
     turnIndex: number,
   ): { decision: GrpoTurnDecision; endTurn: number } | undefined {
     const decision = this.decisions.at(-1);
-    if (decision?.leaseTurns === undefined) return undefined;
+    if (decision === undefined) return undefined;
     const endTurn = decision.turnIndex + decision.leaseTurns;
     return turnIndex < endTurn ? { decision, endTurn } : undefined;
   }
@@ -329,9 +322,8 @@ export class GrpoTrajectoryTurnSelector {
     interaction: ProductionInteractionRequest,
   ): ModelTurnSelection {
     // Holds serve the policy-committed pair, matching production where held
-    // turns follow next_model. What actually served (speculative or fallback)
-    // still reaches routing state via lastServedCandidate; the commitment
-    // itself stays on the credited action.
+    // turns follow next_model. Experiments disable fallback and speculation,
+    // so the served pair is always the credited action.
     const leasedCandidate = decision.candidate;
     if (!candidates.some((candidate) => sameCandidate(candidate, leasedCandidate))) {
       throw new Error("GRPO leased candidate left the production candidate set mid-lease");
@@ -373,7 +365,7 @@ export class GrpoTrajectoryTurnSelector {
     // made from the context captured decisionTurnLag turns before the lease
     // expired, matching a deployment that prefetches the reroute.
     const observed = this.pendingLeaseObservation ?? routingState;
-    const leaseMenu = this.options.leaseTurns ?? [];
+    const leaseMenu = leaseTurnOptions(this.options.lease);
     const actionSeed = deriveSeed(
       this.options.groupSeed,
       `action-trajectory-${this.options.trajectoryId}`,
@@ -382,9 +374,6 @@ export class GrpoTrajectoryTurnSelector {
       state: this.compactedSelectorState(observed),
       seed: actionSeed,
       leaseTurns: leaseMenu,
-      ...(this.options.evalScoreFormat === undefined
-        ? {}
-        : { evalScoreFormat: this.options.evalScoreFormat }),
       ...(this.options.allCandidates === undefined
         ? {}
         : { allCandidates: this.options.allCandidates }),
@@ -400,11 +389,6 @@ export class GrpoTrajectoryTurnSelector {
     // Consumed only now: a failed sample keeps the lag-captured observation so
     // a same-turn retry still decides from the state it trained on.
     this.pendingLeaseObservation = undefined;
-    if (this.policyVersion !== undefined && sample.policyVersion !== this.policyVersion) {
-      throw new Error(
-        `GRPO policy changed within trajectory ${this.options.trajectoryId}: ${this.policyVersion} -> ${sample.policyVersion}`,
-      );
-    }
     const selection = parseGrpoActionSelection(
       sample.completion,
       anonymousState.actionPermutation,
@@ -424,7 +408,7 @@ export class GrpoTrajectoryTurnSelector {
       actionSeed,
       sampleSeed,
       action: selection.action,
-      ...(selection.leaseTurns === undefined ? {} : { leaseTurns: selection.leaseTurns }),
+      leaseTurns: selection.leaseTurns,
       candidate: selection.candidate,
       anonymousState,
       sample,
@@ -472,14 +456,6 @@ export class GrpoTrajectoryTurnSelector {
     await this.persistPrefixHits();
     await writeJson(recorded.artifactPath, recorded);
     this.decisions.push(recorded);
-    this.policyVersion = recorded.sample.policyVersion;
-  }
-
-  expectedPolicyVersion(): number {
-    if (this.policyVersion === undefined) {
-      throw new Error(`GRPO trajectory ${this.options.trajectoryId} has no policy decisions`);
-    }
-    return this.policyVersion;
   }
 }
 

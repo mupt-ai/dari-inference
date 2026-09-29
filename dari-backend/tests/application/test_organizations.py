@@ -293,12 +293,6 @@ async def test_organization_error_helpers_and_slug_allocation() -> None:
     finally:
         await engine.dispose()
 
-    with pytest.raises(ValueError, match="Email must be non-empty"):
-        organization_module._normalize_email(" ")
-    assert organization_module._optional_string(None) is None
-    assert organization_module._optional_string("  ") is None
-    assert organization_module._email_domain("no-at-symbol") is None
-
 
 @pytest.mark.asyncio
 async def test_invitation_existing_member_and_acceptance_edges() -> None:

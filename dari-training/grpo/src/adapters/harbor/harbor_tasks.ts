@@ -1,69 +1,120 @@
-import { join } from "node:path";
+import { cp, readdir, rm } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
 
 import type { SwebenchTaskRow } from "../swebench/swebench_rows.js";
 import type { ModalSandboxConfig } from "../../modal/types.js";
 import { DEFAULT_MODAL_APP } from "../../modal/defaults.js";
-import {
-  DEFAULT_SWEBENCH_SNAPSHOT_TTL_MS,
-} from "../swebench/defaults.js";
+import { DEFAULT_SWEBENCH_SNAPSHOT_TTL_MS } from "../swebench/defaults.js";
 import { DEFAULT_SANDBOX_SESSION_TIMEOUT_MS } from "../../sandbox/defaults.js";
 import type { ProgressLogger } from "../../utils/progressLogger.js";
 import { mapWithConcurrency } from "../../utils/concurrency.js";
-import { createRng, sampleWithoutReplacement } from "../../utils/random.js";
+import { createRng } from "../../utils/random.js";
+import { DEFAULT_HARBOR_IMAGE_BUILD_CONCURRENCY } from "./defaults.js";
 import {
-  DEFAULT_HARBOR_IMAGE_BUILD_CONCURRENCY,
-  DEFAULT_HARBOR_TEST_TIMEOUT_MS,
-  HARBOR_WORKDIR,
-} from "./defaults.js";
-import {
-  downloadHarborTaskFiles,
-  listHarborTaskIds,
+  downloadHarborTask,
+  listHarborTaskDirs,
   resolveHarborDatasetRevision,
 } from "./harbor_hub.js";
-import { ensureHarborImage } from "./harbor_image.js";
-import { harborRow, requiredHarborRow, type HarborTaskRow } from "./harbor_rows.js";
-import { harborTestGrader, prepareHarborTaskBundle } from "./harbor_prepare.js";
-import { buildSwebenchRootSnapshotCache } from "../../cli/swebench/snapshot-cache.js";
-import { swebenchSnapshotCachePath } from "../../cli/swebench/flags.js";
-import type { PreparedSwebenchTask } from "../../cli/swebench/task-runner.js";
+import { ensureHarborImage, type HarborModalImage } from "./harbor_image.js";
+import {
+  harborRow,
+  localHarborRow,
+  requiredHarborRow,
+  type HarborTaskRow,
+} from "./harbor_rows.js";
+import { readHarborTaskSpec, type HarborTaskSpec } from "./harbor_spec.js";
+import { harborVerifier } from "./harbor_verify.js";
+import {
+  buildRootSnapshotCache,
+  rootSnapshotCachePath,
+} from "../../sandbox/rootSnapshotCacheKey.js";
+import type { PreparedTask } from "../../run/environments.js";
+import { mcpServerPorts } from "../../sandbox/mcpTools.js";
 
-/**
- * Freezes a seeded sample of Harbor tasks at the dataset's current revision.
- * The revision is pinned into every row so resumes and reruns download the
- * exact bytes the run was selected against.
- */
-export async function selectHarborTaskRows(options: {
-  dataset: string;
-  count: number;
+// Which tasks of a Harbor source to run: the named ones, `count` drawn with
+// the run seed, or all of them.
+export interface HarborTaskSelection {
+  tasks?: string[] | undefined;
+  count?: number | undefined;
   seed: number;
-}): Promise<HarborTaskRow[]> {
-  const revision = await resolveHarborDatasetRevision(options.dataset);
-  const taskIds = await listHarborTaskIds(options.dataset, revision);
-  if (taskIds.length < options.count) {
-    throw new Error(
-      `Requested ${options.count} Harbor tasks but ${options.dataset} has only ${taskIds.length}`,
-    );
-  }
-  const selected = sampleWithoutReplacement(taskIds, options.count, createRng(options.seed));
-  return selected.map((taskId) => harborRow(taskId, options.dataset, revision));
+  startCommand?: string | undefined;
 }
 
 /**
- * Deterministic proportional interleave so neither task source is bunched at
- * one end of the run: each list keeps its own order and lands at evenly
- * spaced fractional positions.
+ * Pins the selected tasks at the dataset's current revision, so resumes and
+ * reruns download the exact bytes the run was created against.
  */
-export function interleaveTaskRows(
-  primary: SwebenchTaskRow[],
-  secondary: SwebenchTaskRow[],
-): SwebenchTaskRow[] {
-  const positioned = [
-    ...primary.map((row, index) => ({ row, at: (index + 0.5) / Math.max(primary.length, 1), tie: 0 })),
-    ...secondary.map((row, index) => ({ row, at: (index + 0.5) / Math.max(secondary.length, 1), tie: 1 })),
-  ];
-  return positioned
-    .sort((a, b) => a.at - b.at || a.tie - b.tie)
-    .map((entry) => entry.row);
+export async function harborDatasetRows(
+  dataset: string,
+  selection: HarborTaskSelection,
+): Promise<HarborTaskRow[]> {
+  const revision = await resolveHarborDatasetRevision(dataset);
+  const taskDirs = await listHarborTaskDirs(dataset, revision);
+  const byId = new Map(taskDirs.map((taskDir) => [taskDir.split("/").at(-1)!, taskDir]));
+  if (byId.size !== taskDirs.length) {
+    throw new Error(`Harbor dataset ${dataset}@${revision} has two task directories with the same name`);
+  }
+  return selectHarborTasks([...byId.keys()], selection, `Harbor dataset ${dataset}@${revision}`)
+    .map((task) => withStartCommand(harborRow(dataset, revision, byId.get(task)!), selection));
+}
+
+/**
+ * The selected task directories under a local Harbor path, copied into the
+ * run so later edits to the directory cannot change a run that already
+ * started and the run resumes without it. A task's solution/ never enters the
+ * run.
+ */
+export async function localHarborRows(
+  path: string,
+  selection: HarborTaskSelection,
+  outDir: string,
+): Promise<HarborTaskRow[]> {
+  const directories = (await readdir(path, { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory() && !entry.name.startsWith("."))
+    .map((entry) => entry.name)
+    .sort();
+  const selected = selectHarborTasks(directories, selection, path);
+  const { rootDir } = harborResourceDirs(outDir);
+  for (const task of selected) {
+    // Runs only while the run is created, so every task is copied fresh:
+    // leftovers from a failed earlier attempt are never pinned.
+    const source = join(path, task);
+    const destination = join(rootDir, task, "source");
+    await rm(destination, { recursive: true, force: true });
+    await cp(source, destination, {
+      recursive: true,
+      filter: (file) => relative(source, file).split(sep)[0] !== "solution",
+    });
+  }
+  return selected.map((task) => withStartCommand(localHarborRow(task), selection));
+}
+
+function withStartCommand(row: HarborTaskRow, selection: HarborTaskSelection): HarborTaskRow {
+  return selection.startCommand === undefined ? row : { ...row, _harbor_start_command: selection.startCommand };
+}
+
+export function selectHarborTasks(
+  available: string[],
+  selection: HarborTaskSelection,
+  label: string,
+): string[] {
+  if (available.length === 0) throw new Error(`${label} contains no Harbor task directories`);
+  if (selection.tasks !== undefined) {
+    const missing = selection.tasks.filter((task) => !available.includes(task));
+    if (missing.length > 0) throw new Error(`${label} has no tasks ${missing.join(", ")}`);
+    return selection.tasks;
+  }
+  if (selection.count === undefined) return available;
+  if (selection.count > available.length) {
+    throw new Error(`${label} has ${available.length} tasks, fewer than count ${selection.count}`);
+  }
+  const shuffled = [...available].sort();
+  const rng = createRng(selection.seed);
+  for (let index = shuffled.length - 1; index > 0; index -= 1) {
+    const swap = Math.floor(rng() * (index + 1));
+    [shuffled[index], shuffled[swap]] = [shuffled[swap]!, shuffled[index]!];
+  }
+  return shuffled.slice(0, selection.count);
 }
 
 export function harborResourceDirs(outDir: string): { rootDir: string; imageCachePath: string } {
@@ -71,20 +122,62 @@ export function harborResourceDirs(outDir: string): { rootDir: string; imageCach
   return { rootDir, imageCachePath: join(rootDir, "images.json") };
 }
 
+// Local tasks were copied in at run creation; dataset tasks download here.
+async function harborSourceDir(row: HarborTaskRow, rootDir: string): Promise<string> {
+  const sourceDir = join(rootDir, row.instance_id, "source");
+  if ("_harbor_local" in row) return sourceDir;
+  await downloadHarborTask({
+    dataset: row._harbor_dataset,
+    revision: row._harbor_revision,
+    taskDir: row._harbor_task_dir,
+    destDir: sourceDir,
+  });
+  return sourceDir;
+}
+
+interface HarborTaskResources {
+  sourceDir: string;
+  spec: HarborTaskSpec;
+  // The agent's environment, and the separate verifier's when it has one,
+  // with the task's workdir over the image's.
+  agent: HarborModalImage;
+  verifier: HarborModalImage | undefined;
+}
+
+async function harborTaskResources(
+  row: HarborTaskRow,
+  outDir: string,
+  onLog: (line: string) => void,
+): Promise<HarborTaskResources> {
+  const { rootDir, imageCachePath } = harborResourceDirs(outDir);
+  const sourceDir = await harborSourceDir(row, rootDir);
+  const spec = await readHarborTaskSpec(sourceDir);
+  const image = { appName: DEFAULT_MODAL_APP, cachePath: imageCachePath, onLog };
+  const separate = spec.verifier.separate;
+  const [agent, verifier] = await Promise.all([
+    ensureHarborImage({ ...image, image: spec.image }),
+    separate === undefined ? undefined : ensureHarborImage({ ...image, image: separate.image }),
+  ]);
+  return {
+    sourceDir,
+    spec,
+    agent: { ...agent, workdir: spec.workdir ?? agent.workdir },
+    verifier: verifier === undefined ? undefined : { ...verifier, workdir: separate?.workdir ?? verifier.workdir },
+  };
+}
+
 /**
- * Downloads task sources and builds every Harbor task's Modal image before
- * the sequential task loop starts, so image builds overlap each other instead
- * of stalling the run one group at a time. Idempotent across resumes.
+ * Downloads task sources and builds every Harbor task's Modal images before
+ * the task loop starts, so image builds overlap each other instead of
+ * stalling the run one group at a time. Idempotent across resumes.
  */
 export async function ensureHarborTaskResources(options: {
   rows: SwebenchTaskRow[];
   outDir: string;
   logger: ProgressLogger;
-  appName?: string | undefined;
   concurrency?: number | undefined;
 }): Promise<void> {
-  // Multi-set runs repeat each task once per assigned candidate set; sources
-  // and images are set-independent, so prepare each task exactly once.
+  // Epochs repeat tasks; sources and images are prepared once per task.
   const harborRows = [
     ...new Map(
       options.rows
@@ -93,7 +186,6 @@ export async function ensureHarborTaskResources(options: {
     ).values(),
   ];
   if (harborRows.length === 0) return;
-  const { rootDir, imageCachePath } = harborResourceDirs(options.outDir);
   options.logger.update({
     phase: "preparing harbor tasks",
     lastEvent: `fetching ${harborRows.length} Harbor tasks and building images`,
@@ -103,105 +195,78 @@ export async function ensureHarborTaskResources(options: {
     options.concurrency ?? DEFAULT_HARBOR_IMAGE_BUILD_CONCURRENCY,
     async (untypedRow) => {
       const row = requiredHarborRow(untypedRow);
-      const sourceDir = join(rootDir, row.instance_id, "source");
-      await downloadHarborTaskFiles({
-        dataset: row._harbor_dataset,
-        revision: row._harbor_revision,
-        taskId: row.instance_id,
-        destDir: sourceDir,
-      });
-      const imageId = await ensureHarborImage({
-        taskId: row.instance_id,
-        sourceDir,
-        appName: options.appName ?? DEFAULT_MODAL_APP,
-        cachePath: imageCachePath,
-        onLog: (line) => options.logger.update({ lastEvent: line }),
-      });
-      options.logger.update({
-        lastEvent: `harbor task ${row.instance_id} ready (${imageId})`,
-      });
+      const { agent } = await harborTaskResources(row, options.outDir, (line) =>
+        options.logger.update({ lastEvent: line }),
+      );
+      options.logger.update({ lastEvent: `harbor task ${row.instance_id} ready (${agent.imageId})` });
     },
   );
 }
 
+/**
+ * The agent starts in the task image at its workdir with the task's
+ * instruction as the prompt, acting as [agent].user with the environment's MCP
+ * servers as extra tools. The healthcheck command is the one-time setup baked
+ * into the root snapshot. Nothing is uploaded: the image already holds the
+ * task's files.
+ */
 export async function prepareHarborTask(options: {
   row: SwebenchTaskRow;
   outDir: string;
   uploadExcludes: string[];
   logger: ProgressLogger;
   appendStatus: (record: Record<string, unknown>) => Promise<void>;
-}): Promise<PreparedSwebenchTask> {
+}): Promise<PreparedTask> {
   const row = requiredHarborRow(options.row);
-  const { rootDir, imageCachePath } = harborResourceDirs(options.outDir);
-  const sourceDir = join(rootDir, row.instance_id, "source");
-  await downloadHarborTaskFiles({
-    dataset: row._harbor_dataset,
-    revision: row._harbor_revision,
-    taskId: row.instance_id,
-    destDir: sourceDir,
-  });
-  const imageId = await ensureHarborImage({
-    taskId: row.instance_id,
-    sourceDir,
-    appName: DEFAULT_MODAL_APP,
-    cachePath: imageCachePath,
-    onLog: (line) => options.logger.update({ lastEvent: line }),
-  });
-  const bundle = await prepareHarborTaskBundle({
-    taskId: row.instance_id,
-    sourceDir,
-    preparedDir: join(options.outDir, "tasks", row.instance_id, "prepared"),
-    imageId,
-  });
+  const { sourceDir, spec, agent, verifier } = await harborTaskResources(
+    row,
+    options.outDir,
+    (line) => options.logger.update({ lastEvent: line }),
+  );
+  const task = { environment: "harbor", taskId: row.instance_id };
   const modal: ModalSandboxConfig = {
     appName: DEFAULT_MODAL_APP,
-    baseImage: imageId,
+    baseImage: agent.imageId,
     timeoutMs: DEFAULT_SANDBOX_SESSION_TIMEOUT_MS,
-    workdir: HARBOR_WORKDIR,
+    workdir: agent.workdir,
+    cpu: spec.cpus,
+    memoryMiB: spec.memoryMb,
+    ...(spec.mcpServers.length === 0 ? {} : { encryptedPorts: mcpServerPorts(spec.mcpServers) }),
     snapshotTtlMs: DEFAULT_SWEBENCH_SNAPSHOT_TTL_MS,
   };
-  const rootSnapshotCache = await buildSnapshotCacheOrWarn(bundle, modal, options);
-  return {
-    bundle,
-    modal,
-    setupCommands: [],
-    rootSnapshotCache,
-    gradeTest: harborTestGrader(),
-    testTimeoutMs: DEFAULT_HARBOR_TEST_TIMEOUT_MS,
-  };
-}
-
-async function buildSnapshotCacheOrWarn(
-  bundle: PreparedSwebenchTask["bundle"],
-  modal: ModalSandboxConfig,
-  options: {
-    outDir: string;
-    uploadExcludes: string[];
-    logger: ProgressLogger;
-    appendStatus: (record: Record<string, unknown>) => Promise<void>;
-  },
-): Promise<PreparedSwebenchTask["rootSnapshotCache"]> {
+  const setupCommands = spec.setupCommand === undefined ? [] : [spec.setupCommand];
+  const startCommands = row._harbor_start_command === undefined ? [] : [row._harbor_start_command];
+  let rootSnapshotCache: PreparedTask["rootSnapshotCache"];
   try {
-    return await buildSwebenchRootSnapshotCache({
-      cachePath: swebenchSnapshotCachePath(options.outDir),
-      task: bundle.task,
-      workingDir: bundle.repoDir,
-      message: bundle.prompt,
+    rootSnapshotCache = await buildRootSnapshotCache({
+      cachePath: rootSnapshotCachePath(options.outDir),
+      task,
+      workingDir: undefined,
+      message: spec.instruction,
       modal,
-      setupCommands: [],
-      setupMetadata: undefined,
+      setupCommands,
       uploadExcludes: options.uploadExcludes,
     });
   } catch (error) {
     options.logger.warn("Snapshot cache disabled for Harbor task", {
-      taskId: bundle.id,
+      taskId: row.instance_id,
       cause: error instanceof Error ? error.message : String(error),
     });
     await options.appendStatus({
       event: "snapshot_cache_disabled",
-      taskId: bundle.id,
+      taskId: row.instance_id,
       reason: "key_construction_failed",
     });
-    return undefined;
   }
+  return {
+    task,
+    message: spec.instruction,
+    modal,
+    setupCommands,
+    startCommands,
+    agentUser: spec.agentUser,
+    mcpServers: spec.mcpServers,
+    rootSnapshotCache,
+    verify: harborVerifier({ taskDir: sourceDir, spec, workdir: agent.workdir, verifier, startCommands }),
+  };
 }

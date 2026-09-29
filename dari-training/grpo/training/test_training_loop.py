@@ -1,4 +1,3 @@
-from pathlib import Path
 import unittest
 from unittest.mock import patch
 
@@ -19,15 +18,6 @@ def decision(tokens: int) -> TrainingDecision:
         thinking_token_count=0,
         forced_thinking_suffix_token_count=0,
     )
-
-
-class TrainingPackagingTest(unittest.TestCase):
-    def test_modal_image_includes_the_training_loop(self) -> None:
-        source = Path(__file__).with_name("modal_serve_router_grpo.py").read_text()
-        self.assertIn(
-            '.add_local_file(str(TRAINING_DIR / "training_loop.py"), "/root/training_loop.py")',
-            source,
-        )
 
 
 class TrainingStepTest(unittest.TestCase):
@@ -79,8 +69,6 @@ class TrainingBatchesTest(unittest.TestCase):
     def test_oversized_decision_still_runs_alone(self) -> None:
         chunks = _batches([decision(12000)], max_count=4, token_budget=9000)
         self.assertEqual([len(chunk) for chunk in chunks], [1])
-        total = sum(len(chunk) for chunk in chunks)
-        self.assertEqual(total, 1)
 
     def test_every_decision_is_packed_exactly_once(self) -> None:
         ordered = [decision(size) for size in (100, 200, 4000, 4500, 8100, 8100, 300)]

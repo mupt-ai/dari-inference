@@ -81,7 +81,7 @@ export async function writeRootSnapshotArtifact(
 }
 
 function publicPathRecord(record: SandboxTrajectoryRecord): Record<string, unknown> {
-  const test = testRecord(record.testsPassed, record.testExitCode);
+  const test = testRecord(record.testsPassed, record.testScore, record.testExitCode);
   return compactObject({
     pathId: record.trajectoryId,
     pathType: "grpo",
@@ -189,9 +189,13 @@ function rawContextArtifact(step: RunTrajectoryResult["steps"][number]): Record<
   };
 }
 
-function testRecord(passed: boolean | undefined, exitCode: number | null | undefined): { passed?: boolean; exitCode?: number | null } | undefined {
+function testRecord(
+  passed: boolean | undefined,
+  score: number | undefined,
+  exitCode: number | null | undefined,
+): { passed?: boolean; score?: number; exitCode?: number | null } | undefined {
   if (passed === undefined && exitCode === undefined) return undefined;
-  return compactObject({ passed, exitCode }) as { passed?: boolean; exitCode?: number | null };
+  return compactObject({ passed, score, exitCode }) as { passed?: boolean; score?: number; exitCode?: number | null };
 }
 
 function publicModelCallStatus(status: SandboxModelCallStatus | undefined): Record<string, unknown> | undefined {

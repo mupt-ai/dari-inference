@@ -7,7 +7,7 @@ icon: "terminal"
 Install the [Dari CLI](/install-cli), then launch Pi through your organization's default router:
 
 ```bash
-dari --pi
+dari pi
 ```
 
 On first use, Dari signs you in if needed, creates and privately caches a Routing key, and starts the installed `pi` executable with an invocation-local Dari provider extension. Your existing Pi configuration is left intact.
@@ -15,8 +15,8 @@ On first use, Dari signs you in if needed, creates and privately caches a Routin
 Every following argument is forwarded to Pi:
 
 ```bash
-dari --pi -p "Review this repository"
-dari --pi --tools read,grep,find,ls
+dari pi -p "Review this repository"
+dari pi --tools read,grep,find,ls
 ```
 
 Pi sends Chat Completions requests through your organization's default router at `/v1`. The launcher configures a one-million-token context window and session-affinity headers, which keep long sessions from compacting too early and group all requests from one session under the same conversation in **Activity**. Dari chooses the model and reasoning level per request.

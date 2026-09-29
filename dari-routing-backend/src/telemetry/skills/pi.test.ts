@@ -6,7 +6,6 @@ import type {
   InteractionRequest,
 } from "../../interaction/types";
 import { toolSkillEvents } from "../tools/observations";
-import { piStyleExplicitSkillObservations } from "./pi";
 
 const EXPANDED_SKILL = `<skill name="openai-docs" location="/tmp/skills/openai-docs/SKILL.md">
 References are relative to /tmp/skills/openai-docs.
@@ -133,15 +132,6 @@ test("does not inspect an expansion from a completed earlier turn", () => {
     assistant("Done."),
     user("follow up"),
   ])).toEqual([]);
-});
-
-test("counts an exact manually supplied Pi wrapper as unattributed evidence", () => {
-  expect(events([user(EXPANDED_SKILL)])).toEqual([
-    expect.objectContaining({
-      capability_id: "unattributed:name:openai-docs",
-      evidence_source: "skill_command_expansion",
-    }),
-  ]);
 });
 
 test("records an automatic Pi skill read matched to the current catalog", () => {

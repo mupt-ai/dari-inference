@@ -4,74 +4,17 @@ from decimal import Decimal
 
 import pytest
 
-from agent_host.contracts.helpers.decimals import as_decimal, optional_decimal
-from agent_host.contracts.helpers.event_payloads import _truncate_event_value
+from agent_host.contracts.helpers.decimals import as_decimal
 from agent_host.contracts.helpers.numbers import (
     normalize_nonnegative_float,
     normalize_optional_nonnegative_float,
     normalize_optional_positive_int,
-)
-from agent_host.contracts.helpers.payload_fields import (
-    optional_bool,
-    optional_dict,
-    optional_string,
-    require_dict,
-    require_int,
-    require_string,
 )
 from agent_host.contracts.helpers.strings import (
     clip_optional_display_string,
     normalize_optional_string,
     normalize_required_string,
 )
-
-
-def test_event_payload_truncation_leaves_scalar_values_unchanged() -> None:
-    assert _truncate_event_value(42) == 42
-
-
-def test_payload_field_helpers_accept_valid_values() -> None:
-    payload = {
-        "name": "agent",
-        "empty": "",
-        "count": 3,
-        "enabled": False,
-        "metadata": {"a": 1},
-    }
-
-    assert require_string(payload, "name") == "agent"
-    assert require_string(payload, "empty", allow_empty=True) == ""
-    assert optional_string(payload, "missing") is None
-    assert optional_string(payload, "empty") == ""
-    assert require_int(payload, "count") == 3
-    assert optional_bool(payload, "enabled") is False
-    assert optional_bool(payload, "missing", default=True) is True
-    assert require_dict(payload, "metadata") == {"a": 1}
-    assert optional_dict(None) is None
-    assert optional_dict({"ok": True}) == {"ok": True}
-
-
-@pytest.mark.parametrize(
-    ("func", "args", "match"),
-    [
-        (require_string, ({}, "name"), "non-empty string"),
-        (require_string, ({"name": ""}, "name"), "non-empty string"),
-        (optional_string, ({"name": 1}, "name"), "optional non-empty string"),
-        (optional_string, ({"name": ""}, "name"), "optional non-empty string"),
-        (require_int, ({"count": True}, "count"), "integer"),
-        (optional_bool, ({"enabled": "true"}, "enabled"), "optional boolean"),
-        (require_dict, ({"metadata": []}, "metadata"), "object"),
-        (optional_dict, ([],), "optional object"),
-    ],
-)
-def test_payload_field_helpers_reject_invalid_values(
-    func: object,
-    args: tuple[object, ...],
-    match: str,
-) -> None:
-    kwargs = {"allow_empty": False} if func is optional_string else {}
-    with pytest.raises(RuntimeError, match=match):
-        func(*args, **kwargs)
 
 
 def test_string_normalization_helpers_trim_and_validate_values() -> None:
@@ -128,16 +71,12 @@ def test_number_normalization_helpers_validate_values() -> None:
             normalize_optional_positive_int(value, label="Context window")
 
 
-def test_decimal_helpers_coerce_and_default_values() -> None:
+def test_as_decimal_coerces_and_defaults_values() -> None:
     default = Decimal("1.25")
 
     assert as_decimal(None, default=default) == default
     assert as_decimal(Decimal("2.5")) == Decimal("2.5")
     assert as_decimal("3.75") == Decimal("3.75")
-    assert optional_decimal(None) is None
-    assert optional_decimal(False) is None
-    assert optional_decimal("4.5") == Decimal("4.5")
-    assert optional_decimal("not-a-decimal") is None
 
     with pytest.raises(ValueError, match="without a default"):
         as_decimal(None)
