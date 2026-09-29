@@ -496,6 +496,72 @@ test("replayed managed-effort thinking keeps the prefix it was generated under",
   });
 });
 
+test("client-deferred tools stay deferred until a tool reference loads them", async () => {
+  const turn = (messages: unknown[]) => anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 4096,
+    tools: [
+      { name: "ToolSearch", input_schema: { type: "object", properties: {} } },
+      { name: "mcp__linear__get_issue", input_schema: { type: "object", properties: {} }, defer_loading: true },
+    ],
+    messages,
+  });
+  const user = { role: "user", content: "Find the issue." };
+  const loaded = turn([
+    user,
+    { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "ToolSearch", input: {} }] },
+    {
+      role: "user",
+      content: [{
+        type: "tool_result",
+        tool_use_id: "toolu_1",
+        content: [{ type: "tool_reference", tool_name: "mcp__linear__get_issue" }],
+      }],
+    },
+  ]);
+  const tools = (payload: Record<string, unknown>) =>
+    (payload.tools as Array<Record<string, unknown>>).map((tool) => [tool.name, tool.defer_loading === true]);
+  const toolResult = (payload: Record<string, unknown>) =>
+    (payload.messages as Array<{ content: unknown }>)
+      .flatMap((message) => Array.isArray(message.content) ? message.content as Array<Record<string, unknown>> : [])
+      .find((block) => block.type === "tool_result");
+  const opus = modelConfig(
+    "anthropic",
+    "claude-opus-5-5",
+    "anthropic-messages",
+    1_000_000,
+    ["low", "medium", "high", "xhigh", "max"],
+    "high",
+  );
+
+  const before = await captureInteractionPayload(turn([user]), "anthropic/claude-opus-5-5", opus);
+  expect(tools(before)).toEqual([["ToolSearch", false], ["mcp__linear__get_issue", true]]);
+
+  // The loaded tool stays deferred and loads through a tool_reference in its
+  // tool result, so the request-level tool list, the cached prefix, stays put.
+  for (const [model, config] of [
+    ["anthropic/claude-opus-5-5", opus],
+    [
+      "anthropic/claude-sonnet-4-6",
+      modelConfig(
+        "anthropic",
+        "claude-sonnet-4-6",
+        "anthropic-messages",
+        1_000_000,
+        ["off", "low", "medium", "high", "max"],
+        "off",
+      ),
+    ],
+  ] as const) {
+    const payload = await captureInteractionPayload(loaded, model, config);
+    expect(tools(payload)).toEqual(tools(before));
+    expect(payload.betas ?? []).not.toContain("mid-conversation-tool-changes-2026-07-01");
+    expect(toolResult(payload)).toMatchObject({
+      content: [{ type: "tool_reference", tool_name: "mcp__linear__get_issue" }],
+    });
+  }
+});
+
 test("published Pi payload preserves hosted search replay, annotations, and mixed tools", async () => {
   let captured: Record<string, unknown> | undefined;
   globalThis.fetch = (async (_input, init) => {
