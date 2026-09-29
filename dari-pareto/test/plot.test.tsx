@@ -89,3 +89,194 @@ describe("ParetoPlot", () => {
     ).toThrow("increasing values");
   });
 });
+
+describe("ParetoPlot options", () => {
+  const hovered = (extra: Partial<ParetoPlotProps> = {}) =>
+    renderToStaticMarkup(ParetoSvg({ ...props, showPointLabels: "all", hoveredId: "large", ...extra }));
+
+  test("draws nothing new unless asked", () => {
+    const markup = hovered();
+
+    expect(markup).not.toContain("pareto-tooltip");
+    expect(markup).not.toContain("dimmed");
+    expect(markup).not.toContain("--pareto-point-color");
+    expect(markup).not.toContain("pareto-group");
+    expect(markup).not.toContain("pareto-settings");
+    expect(markup).not.toContain("pareto-tick-mark");
+    expect(markup).toContain('font-weight="700"');
+    expect(markup).toContain("Selected");
+  });
+
+  test("marks each tick outside the plot's edge on the axes that ask for it", () => {
+    const markup = renderParetoPlot({
+      ...props,
+      xAxis: { ...props.xAxis, nice: true, ticks: 4, tickMarks: true },
+    });
+    const attribute = (tag: string, name: string) => Number(tag.match(new RegExp(` ${name}="([^"]+)"`))?.[1]);
+    const marks = [...markup.matchAll(/<line class="pareto-tick-mark"[^>]*>/g)].map((match) => match[0]);
+    const tickLabels = [...markup.matchAll(/<text[^>]*font-size="9" text-anchor="middle"[^>]*>/g)].map((match) => match[0]);
+
+    // One vertical mark per x tick label, at its x, hanging 5px below the plot; none on y.
+    expect(marks.length).toBeGreaterThan(1);
+    expect(marks.map((mark) => attribute(mark, "x1"))).toEqual(tickLabels.map((label) => attribute(label, "x")));
+    for (const mark of marks) {
+      expect(attribute(mark, "x2")).toBe(attribute(mark, "x1"));
+      expect(attribute(mark, "y2") - attribute(mark, "y1")).toBe(5);
+    }
+  });
+
+  test("colors points: Pareto-efficient ones filled, dominated ones ringed", () => {
+    const markup = renderParetoPlot({
+      ...props,
+      points: props.points.map((point) => ({ ...point, color: "#123456" })),
+    });
+
+    expect(markup).toContain("--pareto-point-color:#123456");
+    expect(markup).toContain('fill="#123456"');
+    expect(markup).toContain('fill="var(--pareto-background, #09100f)" r="3.5"');
+    expect(markup).toContain("Dominated");
+    expect(markup).not.toContain("Selected");
+  });
+
+  test("places crowded labels beside or below instead of on top of each other", () => {
+    const markup = renderParetoPlot({
+      ...props,
+      points: [
+        { id: "a", label: "Alpha", x: 0.5, y: 50 },
+        { id: "b", label: "Beta", x: 0.502, y: 50 },
+      ],
+      xAxis: { ...props.xAxis, domain: [0, 1] },
+      showPointLabels: "all",
+      labelPlacement: "auto",
+    });
+
+    expect(markup).toContain(">Alpha<");
+    expect(markup).toContain(">Beta<");
+    expect(markup).toMatch(/text-anchor="(start|end)"[^>]*>(Alpha|Beta)</);
+  });
+
+  test("shows a card in place of the hovered point's label", () => {
+    const markup = hovered({
+      showTooltip: true,
+      xAxis: { ...props.xAxis, format: (value) => `$${value.toFixed(2)}` },
+    });
+
+    expect(markup).toContain('class="pareto-tooltip"');
+    expect(markup).toContain(">$0.03<");
+    expect(markup.match(/>Large</g)).toHaveLength(1);
+    expect(markup).toContain("pareto-point-label visible dimmed");
+    expect(renderParetoPlot({ ...props, showTooltip: true })).not.toContain("pareto-tooltip");
+  });
+
+  test("can hide the title and scale text", () => {
+    const markup = renderParetoPlot({ ...props, showTitle: false, showLegend: false, textScale: 2 });
+
+    expect(markup).not.toContain('font-weight="700"');
+    expect(markup).toContain('font-size="22"');
+    expect(() => renderParetoPlot({ ...props, textScale: 0 })).toThrow("text scale");
+  });
+
+  test("with scaled text, fits the left margin so the y-axis title clears the tick labels", () => {
+    const wide = { ...props.yAxis, format: (value: number) => `${value} widgets` };
+    const titleX = (markup: string) => Number(markup.match(/rotate\(-90 ([\d.]+) /)?.[1]);
+    const plotLeft = (markup: string) => Number(markup.match(/<line [^>]*x1="([\d.]+)"/)?.[1]);
+
+    // Unscaled plots keep the fixed layout, however wide their labels.
+    const fixed = renderParetoPlot({ ...props, yAxis: wide });
+    expect(titleX(fixed)).toBe(16);
+    expect(plotLeft(fixed)).toBe(54);
+
+    const fitted = renderParetoPlot({ ...props, yAxis: wide, textScale: 1.25 });
+    const labelWidth = "100 widgets".length * 10 * 1.25 * 0.62;
+    const labelsStart = plotLeft(fitted) - 10 - labelWidth;
+    // The title's glyphs end about 0.2 em right of its rotated baseline.
+    expect(labelsStart - (titleX(fitted) + 11 * 1.25 * 0.2)).toBeGreaterThanOrEqual(10);
+  });
+});
+
+describe("ParetoPlot layering and settings", () => {
+  const grouped = props.points.map((point) => ({ ...point, group: point.id === "large" ? "Top" : "Rest" }));
+
+  test("paints the hover card over the group chips, which it can reach beside a top point", () => {
+    const markup = renderToStaticMarkup(
+      ParetoSvg({ ...props, points: grouped, showGroups: true, showTooltip: true, hoveredId: "large" }),
+    );
+    expect(markup.indexOf('class="pareto-tooltip"')).toBeGreaterThan(markup.indexOf('class="pareto-groups"'));
+  });
+
+  test("a press that closes the settings panel selects nothing and presses no chip", () => {
+    const closed: boolean[] = [];
+    const svg = ParetoSvg({
+      ...props,
+      hoverRadius: 30,
+      showSettings: true,
+      settingsOpen: true,
+      onSettingsOpenChange: (open) => closed.push(open),
+    }) as ReactElement<Record<string, unknown>>;
+    const element = { dataset: {} as Record<string, string> };
+    const press = (inPanel: boolean) => {
+      let stopped = false;
+      const event = {
+        target: { closest: (selector: string) => (inPanel && selector.includes("pareto-settings") ? {} : null) },
+        currentTarget: element,
+        pointerType: "mouse",
+        stopPropagation: () => {
+          stopped = true;
+        },
+      };
+      (svg.props.onPointerDown as (event: unknown) => void)(event);
+      (svg.props.onClickCapture as (event: unknown) => void)(event);
+      return stopped;
+    };
+
+    // Outside the panel: it closes, and the click that follows goes no further.
+    expect(press(false)).toBe(true);
+    expect(closed).toEqual([false]);
+    expect("dismissing" in element.dataset).toBe(false);
+    // Inside it: the panel's own controls get the click.
+    expect(press(true)).toBe(false);
+    expect(closed).toEqual([false]);
+  });
+});
+
+describe("ParetoPlot hover radius", () => {
+  test("inspects the nearest point within the radius, and nothing beyond it", () => {
+    let hovered = null as string | null;
+    const svg = ParetoSvg({
+      ...props,
+      width: 400,
+      height: 300,
+      hoverRadius: 30,
+      onHoveredIdChange: (id) => {
+        hovered = id;
+      },
+    }) as ReactElement<Record<string, unknown>>;
+    const box = { left: 0, top: 0, width: 400 };
+    const move = (x: number, y: number) =>
+      (svg.props.onPointerMove as (event: unknown) => void)({
+        pointerType: "mouse",
+        clientX: x,
+        clientY: y,
+        currentTarget: { getBoundingClientRect: () => box },
+      });
+    const circles = elementsWithRole(svg, "button").map((point) => {
+      const circle = Children.toArray(point.props.children as ReactNode)[0] as ReactElement<{
+        cx: number;
+        cy: number;
+      }>;
+      return { id: String(point.key), x: circle.props.cx, y: circle.props.cy };
+    });
+    const small = circles.find((point) => point.id === "small");
+    if (!small) throw new Error("missing point");
+    move(small.x + 12, small.y - 9);
+    expect(hovered).toBe("small");
+    move(small.x + 200, small.y + 200);
+    expect(hovered).toBeNull();
+  });
+
+  test("leaves the plot as it was when unset", () => {
+    const svg = ParetoSvg(props) as ReactElement<Record<string, unknown>>;
+    expect(svg.props.onPointerMove).toBeUndefined();
+    expect(elementsWithRole(svg, "button")[0]?.props.onMouseEnter).toBeDefined();
+  });
+});
