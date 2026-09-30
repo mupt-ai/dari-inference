@@ -23,7 +23,7 @@
  },
  "modal": {
   "appName": "router-grpo-v10-nf4",
-  "environment": "main",
+  "environment": "dari-dev",
   "apiSecretName": "router-grpo-v10-nf4",
   "modelCacheVolume": "router-grpo-huggingface-cache",
   "gpu": "H100",
@@ -36,7 +36,8 @@
   "gatewayMinContainers": 0,
   "gatewayMaxContainers": 2,
   "gatewayScaledownWindowSeconds": 30,
-  "gatewayTimeoutSeconds": 840
+  "gatewayTimeoutSeconds": 840,
+  "modelCacheEnvironment": "dari-prod"
  },
  "runtime": {
   "python": "3.10",

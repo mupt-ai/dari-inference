@@ -133,6 +133,9 @@ def main() -> int:
                 "environment": config.modal.environment,
                 "apiSecretName": config.modal.api_secret_name,
                 "modelCacheVolume": config.modal.model_cache_volume,
+                "modelCacheEnvironment": (
+                    config.modal.model_cache_environment or config.modal.environment
+                ),
                 "endpoint": f"{endpoint}/v1",
                 "servedModel": config.service.served_model,
                 "gpu": config.modal.gpu,
@@ -333,7 +336,12 @@ def require_modal_resources(config: DeploymentConfig) -> str:
         raise RuntimeError(
             f"Modal secret does not exist: {config.modal.api_secret_name}"
         )
-    volumes = modal_json(modal_binary, "volume", "list", config.modal.environment)
+    volumes = modal_json(
+        modal_binary,
+        "volume",
+        "list",
+        config.modal.model_cache_environment or config.modal.environment,
+    )
     if config.modal.model_cache_volume not in resource_names(volumes):
         raise RuntimeError(
             f"Modal volume does not exist: {config.modal.model_cache_volume}"

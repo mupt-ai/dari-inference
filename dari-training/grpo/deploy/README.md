@@ -32,11 +32,12 @@ uvx modal setup
 ```
 
 Create the Modal API secret and model-cache volume once if they do not already
-exist:
+exist. Create each API secret in its target environment; the model cache is
+shared from `dari-prod` by the `dari-dev` deployment (no second model copy):
 
 ```bash
-uvx modal secret create <secret-name> MODAL_OPENAI_API_KEY='<random-secret>'
-uvx modal volume create <model-cache-volume>
+uvx modal secret create -e dari-dev dari-router-1-0-dev MODAL_OPENAI_API_KEY='<separate-dev-secret>'
+uvx modal volume create -e dari-prod router-grpo-huggingface-cache
 ```
 
 The configured base-model revision must already be present in the cache volume.
@@ -64,6 +65,11 @@ longest edge before the vision encoder), and `/v1/models` advertises
 `image_input: {"max_images": N}` so the routing backend attaches images only
 for routers with `selector_image_input_enabled`. Without it the service keeps
 the text-only contract and advertises `image_input: false`.
+
+`modal.modelCacheEnvironment` optionally selects a cache volume from a different
+Modal environment. The `dari-dev` configs use the existing `dari-prod` cache;
+the app's secret remains isolated in `dari-dev`. Cross-environment volume access
+requires the deploying identity to have access to both environments.
 
 `gatewayTimeoutSeconds` must cover the configured GPU startup timeout plus one
 GPU request-timeout window per gateway container. Each gateway container accepts
@@ -136,6 +142,30 @@ python -m unittest discover -s grpo/deploy -p 'test_*.py'
 ```
 
 Tests do not contact Hugging Face, Modal, or any paid service.
+
+## Modal environment split
+
+Rename the existing Modal `main` environment to `dari-prod` **without changing
+its empty web suffix**. This keeps the deployed prod app, secret, cache, and
+existing production endpoint in place. This action requires Modal workspace
+manage permission:
+
+```bash
+modal environment update main --set-name dari-prod
+modal environment create dari-dev
+modal environment list
+```
+
+The prod app stays warm; `dari-router-1-0-dev.json` serves the same merged
+multimodal checkpoint and API contract, but both its gateway and GPU have
+`minContainers: 0`. After the rename, create its separate API secret in
+`dari-dev`, then dispatch `deploy-policy.yml` with `target=dev`,
+`policy=dari-router-1-0`, and the reviewed immutable adapter revision. Do not
+change the prod endpoint or token to the dev URL. The dev endpoint has the
+`dari-dev` URL suffix. First requests after idle cold-start; loading the 27B
+model can exceed the service's 45-second GPU wait, returning 503 while the GPU
+finishes booting. Retry after warmup, or expect the routing backend to use its
+fallback on that request.
 
 ## Production promotion
 

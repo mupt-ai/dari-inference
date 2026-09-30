@@ -28,7 +28,7 @@
  },
  "modal": {
   "appName": "dari-router-1-0-prod",
-  "environment": "main",
+  "environment": "dari-prod",
   "apiSecretName": "dari-router-1-0-prod",
   "modelCacheVolume": "router-grpo-huggingface-cache",
   "gpu": "H100,A100-80GB",

@@ -23,7 +23,7 @@
  },
  "modal": {
   "appName": "router-slm-v3-dev",
-  "environment": "main",
+  "environment": "dari-dev",
   "apiSecretName": "router-slm-v3-dev",
   "modelCacheVolume": "router-grpo-huggingface-cache",
   "gpu": "H100,A100-80GB",
@@ -36,7 +36,8 @@
   "gatewayMinContainers": 0,
   "gatewayMaxContainers": 2,
   "gatewayScaledownWindowSeconds": 30,
-  "gatewayTimeoutSeconds": 2400
+  "gatewayTimeoutSeconds": 2400,
+  "modelCacheEnvironment": "dari-prod"
  },
  "runtime": {
   "python": "3.10",

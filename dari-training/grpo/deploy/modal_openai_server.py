@@ -63,6 +63,7 @@ CHAT_COMPLETION_FIELDS = {
 
 model_cache_volume = modal.Volume.from_name(
     MODAL["model_cache_volume"],
+    environment_name=MODAL["model_cache_environment"],
     create_if_missing=False,
 )
 api_secret = modal.Secret.from_name(

@@ -28,14 +28,23 @@ class DeploymentConfigTest(unittest.TestCase):
         self.assertEqual(prod.hugging_face.repo_id, "dari-ai/dari-router-1.0")
         self.assertEqual(prod.service.served_model, "dari-router-1.0")
         self.assertEqual(prod.modal.app_name, "dari-router-1-0-prod")
+        self.assertEqual(prod.modal.environment, "dari-prod")
         self.assertEqual(prod.modal.gpu_min_containers, 1)
         self.assertEqual(prod.modal.gpu_max_containers, 2)
         self.assertFalse(prod.hugging_face.allow_overwrite)
         # Serving must render the same low-effort prompt the evals measured.
         self.assertEqual(prod.service.reasoning_strength, "low")
+        dev = configs["dari-router-1-0-dev"]
+        self.assertEqual(dev.service.reasoning_strength, "low")
+        self.assertEqual(dev.modal.environment, "dari-dev")
+        self.assertEqual(dev.modal.model_cache_environment, "dari-prod")
+        self.assertEqual(dev.modal.gpu_min_containers, 0)
+        self.assertEqual(dev.modal.gateway_min_containers, 0)
         self.assertEqual(
-            configs["dari-router-1-0-dev"].service.reasoning_strength, "low"
+            dev.artifact.expected_merged_sha256,
+            prod.artifact.expected_merged_sha256,
         )
+        self.assertEqual(dev.service.image_input, prod.service.image_input)
 
     def test_image_input_defaults_to_text_only(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

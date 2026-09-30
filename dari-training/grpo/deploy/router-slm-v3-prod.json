@@ -23,7 +23,7 @@
  },
  "modal": {
   "appName": "router-slm-v3-prod",
-  "environment": "main",
+  "environment": "dari-prod",
   "apiSecretName": "router-slm-v3-prod",
   "modelCacheVolume": "router-grpo-huggingface-cache",
   "gpu": "H100,A100-80GB",

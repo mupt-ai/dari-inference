@@ -75,6 +75,7 @@ class ModalConfig:
     environment: str
     api_secret_name: str
     model_cache_volume: str
+    model_cache_environment: str | None
     # Comma-separated fallback list, first entry preferred. A single pinned
     # type left prod unschedulable for 88 minutes during an A100 capacity
     # crunch (2026-08-03); every entry must fit the merged fp8 weights + KV.
@@ -237,6 +238,7 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
         "environment",
         "apiSecretName",
         "modelCacheVolume",
+        "modelCacheEnvironment",
         "gpu",
         "gpuMinContainers",
         "gpuMaxContainers",
@@ -249,7 +251,7 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
         "gatewayScaledownWindowSeconds",
         "gatewayTimeoutSeconds",
     }
-    _exact_keys(modal, modal_keys, "modal")
+    _exact_keys(modal, modal_keys, "modal", optional={"modelCacheEnvironment"})
     app_name = _resource_name(modal["appName"], "modal.appName")
     api_secret_name = _resource_name(modal["apiSecretName"], "modal.apiSecretName")
     model_cache_volume = _resource_name(
@@ -295,6 +297,11 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
         environment=_string(modal["environment"], "modal.environment"),
         api_secret_name=api_secret_name,
         model_cache_volume=model_cache_volume,
+        model_cache_environment=(
+            _resource_name(modal["modelCacheEnvironment"], "modal.modelCacheEnvironment")
+            if "modelCacheEnvironment" in modal
+            else None
+        ),
         gpu=_gpu_types(modal["gpu"], "modal.gpu"),
         gpu_min_containers=gpu_min,
         gpu_max_containers=gpu_max,
