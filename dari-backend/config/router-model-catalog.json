@@ -13,8 +13,22 @@
       }
     },
     {
+      "id": "openai/gpt-6.1-sol",
+      "display_name": "GPT-6.1 Sol",
+      "default_provider": "openai",
+      "average_output_tokens": {
+        "off": 99,
+        "low": 230,
+        "medium": 340,
+        "high": 480,
+        "xhigh": 700,
+        "max": 840
+      }
+    },
+    {
       "id": "openai/gpt-6-sol",
       "display_name": "GPT-6 Sol",
+      "deprecated": true,
       "default_provider": "openai",
       "average_output_tokens": {
         "off": 99,

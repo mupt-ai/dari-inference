@@ -82,12 +82,12 @@ def test_initial_router_configuration_uses_the_slm_policy_candidate_family() -> 
     assert config.enabled_models == (
         "openai/gpt-6-astra",
         "openai/gpt-6-luna",
-        "openai/gpt-6-sol",
+        "openai/gpt-6.1-sol",
     )
     assert config.model_thinking_levels == {
         "openai/gpt-6-astra": ("medium",),
         "openai/gpt-6-luna": ("high",),
-        "openai/gpt-6-sol": ("high",),
+        "openai/gpt-6.1-sol": ("high",),
     }
     assert config.speculative_routing is True
     assert config.primary_retries == 3

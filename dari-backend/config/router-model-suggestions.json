@@ -11,7 +11,7 @@
         "openai/gpt-6-luna": [
           "high"
         ],
-        "openai/gpt-6-sol": [
+        "openai/gpt-6.1-sol": [
           "high"
         ]
       },
@@ -28,7 +28,7 @@
         "openai/gpt-6-luna": [
           "high"
         ],
-        "openai/gpt-6-sol": [
+        "openai/gpt-6.1-sol": [
           "high"
         ]
       },
@@ -37,7 +37,7 @@
     {
       "id": "claude",
       "label": "Claude",
-      "description": "Claude Fable 5.1, GLM 5.3 Flash, Grok 4.7, and GPT-6 Sol.",
+      "description": "Claude Fable 5.1, GLM 5.3 Flash, Grok 4.7, and GPT-6.1 Sol.",
       "models": {
         "anthropic/claude-fable-5-1": [
           "high"
@@ -48,7 +48,7 @@
         "xai/grok-4.7": [
           "high"
         ],
-        "openai/gpt-6-sol": [
+        "openai/gpt-6.1-sol": [
           "medium"
         ]
       },
