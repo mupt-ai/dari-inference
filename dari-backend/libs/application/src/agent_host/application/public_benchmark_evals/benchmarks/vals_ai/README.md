@@ -45,7 +45,9 @@ Extraction:
    `reasoning_effort`, then `compute_effort`; treat `none` or
    `reasoning: false` as `off`. Static aliases carry the reviewed level from
    the mapping file.
-6. Use each matched row's `accuracy` field as the score.
+6. Use each matched row's `accuracy` field as the score. Store the published
+   `cost_per_test` (USD per task) when numeric and nonnegative; never infer it
+   from token pricing.
 7. Use `metadata.updated` as the source row date when present.
 8. Skip models with no explicit alias, no matching upstream row, no numeric
    `accuracy`, or no exact source-reported thinking level.

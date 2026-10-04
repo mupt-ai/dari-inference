@@ -92,6 +92,10 @@ from agent_host.application.public_benchmark_evals.model_mappings import (
     load_model_mapping_index,
     resolve_model_mapping,
 )
+from agent_host.application.public_benchmark_evals.types import (
+    PublicBenchmarkExtraction,
+    PublicBenchmarkResult,
+)
 from agent_host.application.public_benchmark_evals.service import (
     BenchmarkFetchError,
     BenchmarkSyncError,
@@ -493,7 +497,11 @@ HIL_SOURCE_TEXT = _scale_source_text(HIL_ENTRIES)
 MCP_ATLAS_SOURCE_TEXT = _scale_source_text(MCP_ATLAS_ENTRIES)
 VALS_SOURCE_TEXT = _vals_source_text(
     {
-        "openai/gpt-5.6-sol": {"accuracy": 91.1, "reasoning_effort": "xhigh"},
+        "openai/gpt-5.6-sol": {
+            "accuracy": 91.1,
+            "reasoning_effort": "xhigh",
+            "cost_per_test": 0.0123,
+        },
         "openai/gpt-5.5-pro": 99.0,
         "openai/gpt-4.1-mini-2025-04-14": {
             "accuracy": 42.0,
@@ -533,6 +541,10 @@ AA_SOURCE_TEXT = _aa_source_text(
             fields={
                 "apexAgents": 0.21,
                 "critpt": 0.271428571428571,
+                "intelligenceIndexEvaluations": [
+                    {"slug": "critpt", "costPerTask": 0.0456},
+                    {"slug": "scicode", "costPerTask": None},
+                ],
                 "hle": 0.45,
                 "ifbench": 0.7,
                 "intelligenceIndex": 61.25,
@@ -1184,6 +1196,29 @@ def test_vals_ai_extractor_handles_malformed_and_sparse_props() -> None:
     assert results[0].row_name == "Model A"
     assert results[0].date == "2026-06-09"
     assert results[0].thinking_level == "low"
+    assert results[0].cost_per_task is None
+
+
+def test_vals_ai_extracts_only_published_nonnegative_task_costs() -> None:
+    extraction = extract_vals_ai_results(
+        _vals_source_text(
+            {
+                "Model Zero": {"accuracy": 50, "cost_per_test": 0},
+                "Model Missing": {"accuracy": 60},
+                "Model Invalid": {"accuracy": 70, "cost_per_test": -1},
+            }
+        ),
+        _alias_mapping(
+            {
+                "router/zero": ("Model Zero",),
+                "router/missing": ("Model Missing",),
+                "router/invalid": ("Model Invalid",),
+            },
+            thinking_level="low",
+        ),
+    )
+    costs = {result.model_id: result.cost_per_task for result in extraction.results}
+    assert costs == {"router/zero": 0, "router/missing": None, "router/invalid": None}
 
 
 def test_vals_ai_extractor_requires_exact_level_for_source_reported_aliases() -> None:
@@ -2159,6 +2194,72 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         by_eval[VALS_LIVE_CODE_BENCH_EVAL_ID][0].metadata_json["thinking_level"]
         == "xhigh"
     )
+    assert (
+        by_eval[VALS_LIVE_CODE_BENCH_EVAL_ID][0].metadata_json["cost_per_task_usd"]
+        == 0.0123
+    )
+    assert by_eval[AA_CRITPT_EVAL_ID][0].metadata_json["cost_per_task_usd"] == 0.0456
+    assert "cost_per_task_usd" not in by_eval[HIL_EVAL_ID][0].metadata_json
+
+
+@pytest.mark.asyncio
+async def test_public_benchmark_sync_imputes_cost_from_same_source_overlap() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    base = PUBLIC_BENCHMARK_EVALS[AA_CRITPT_EVAL_ID]
+
+    def extraction(rows: tuple[PublicBenchmarkResult, ...]):
+        return lambda _source, _aliases: PublicBenchmarkExtraction(results=rows)
+
+    def row(model: str, cost: float | None) -> PublicBenchmarkResult:
+        return PublicBenchmarkResult(model, 50, model, None, "high", cost)
+
+    target = replace(
+        base,
+        id="evl_public_cost_target",
+        source_url="https://example.test/target",
+        extractor=extraction(
+            (row("model/a", 2), row("model/b", 4), row("model/c", None))
+        ),
+    )
+    reference = replace(
+        base,
+        id="evl_public_cost_reference",
+        source_url="https://example.test/reference",
+        extractor=extraction((row("model/a", 1), row("model/b", 2), row("model/c", 3))),
+    )
+    sparse = replace(
+        base,
+        id="evl_public_cost_sparse",
+        source_url="https://example.test/sparse",
+        extractor=extraction((row("model/a", 1), row("model/c", None))),
+    )
+    unrelated = replace(
+        base,
+        id="evl_public_cost_unrelated",
+        source_id="other",
+        source_url="https://example.test/unrelated",
+        extractor=extraction((row("model/a", None),)),
+    )
+    service = PublicBenchmarkEvalService(
+        FakeFetchClient("unused"),
+        configs={
+            config.id: config for config in (target, reference, sparse, unrelated)
+        },
+    )
+    try:
+        async with session_factory() as session:
+            await service.sync_all(session, strict=True)
+            scores = (await session.execute(select(EvalScore))).scalars().all()
+            by_key = {
+                (score.eval_id, score.model_id): score.metadata_json for score in scores
+            }
+            assert by_key[(target.id, "model/c")]["cost_per_task_usd"] == 6
+            assert by_key[(target.id, "model/c")]["cost_per_task_estimated"] is True
+            assert by_key[(target.id, "model/a")]["cost_per_task_estimated"] is False
+            assert "cost_per_task_usd" not in by_key[(sparse.id, "model/c")]
+            assert "cost_per_task_usd" not in by_key[(unrelated.id, "model/a")]
+    finally:
+        await engine.dispose()
 
 
 @pytest.mark.asyncio

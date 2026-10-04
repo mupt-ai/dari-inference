@@ -23,6 +23,8 @@ class PublicBenchmarkResult:
     row_name: str
     date: str | None
     thinking_level: str | None = None
+    cost_per_task: float | None = None
+    cost_per_task_estimated: bool = False
 
 
 @dataclass(frozen=True, slots=True)

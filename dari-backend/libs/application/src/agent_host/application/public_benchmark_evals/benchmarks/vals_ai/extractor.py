@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 import html
 import json
+import math
 import re
 
 from agent_host.application.routing_model_catalog import (
@@ -67,6 +68,7 @@ def extract_vals_ai_results(
                     row_name=row_name,
                     date=_date(updated_at),
                     thinking_level=thinking_level,
+                    cost_per_task=_cost_per_task(row),
                 )
             )
     unmapped_labels = tuple(
@@ -172,6 +174,15 @@ def _accuracy(row: object) -> float | None:
     if isinstance(value, int | float):
         return float(value)
     return None
+
+
+def _cost_per_task(row: object) -> float | None:
+    if not isinstance(row, dict):
+        return None
+    value = row.get("cost_per_test")
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value) if math.isfinite(value) and value >= 0 else None
 
 
 def _thinking_level(row: object) -> str | None:

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from statistics import median
 from typing import Protocol
 
 import httpx
@@ -219,7 +220,7 @@ class PublicBenchmarkEvalService:
                     skipped=True,
                 )
             )
-        for plan in plans:
+        for plan in _impute_task_costs(plans):
             results.append(await _apply_sync_plan(session, plan))
         if config_state_changed or removed_eval_ids or plans:
             await session.commit()
@@ -264,6 +265,63 @@ class PublicBenchmarkEvalService:
             unmapped_labels=extraction.unmapped_labels,
             dropped_labels=extraction.dropped_labels,
         )
+
+
+def _impute_task_costs(
+    plans: Sequence[_BenchmarkSyncPlan],
+) -> tuple[_BenchmarkSyncPlan, ...]:
+    """Scale a model's published cost on a peer board using shared model rows.
+
+    Only published, positive costs are anchors. Require two shared model/effort
+    rows on the target and reference boards; never chain inferred estimates.
+    A board without anchors stays unpriced.
+    """
+    completed: list[_BenchmarkSyncPlan] = []
+    for plan in plans:
+        target_costs = {
+            _public_score_key(score): score.cost_per_task
+            for score in plan.scores
+            if score.cost_per_task is not None and score.cost_per_task > 0
+        }
+        scores: list[PublicBenchmarkResult] = []
+        for score in plan.scores:
+            if score.cost_per_task is not None:
+                scores.append(score)
+                continue
+            estimates: list[float] = []
+            for reference in plans:
+                if (
+                    reference.config.id == plan.config.id
+                    or reference.config.source_id != plan.config.source_id
+                ):
+                    continue
+                reference_costs = {
+                    _public_score_key(row): row.cost_per_task
+                    for row in reference.scores
+                    if row.cost_per_task is not None and row.cost_per_task > 0
+                }
+                model_cost = reference_costs.get(_public_score_key(score))
+                if model_cost is None:
+                    continue
+                ratios = [
+                    target_cost / reference_costs[key]
+                    for key, target_cost in target_costs.items()
+                    if key in reference_costs
+                ]
+                if len(ratios) >= 2:
+                    estimates.append(model_cost * median(ratios))
+            if estimates:
+                scores.append(
+                    replace(
+                        score,
+                        cost_per_task=median(estimates),
+                        cost_per_task_estimated=True,
+                    )
+                )
+            else:
+                scores.append(score)
+        completed.append(replace(plan, scores=tuple(scores)))
+    return tuple(completed)
 
 
 def _validate_config(config: PublicBenchmarkEvalConfig) -> None:
@@ -421,6 +479,9 @@ async def _upsert_scores(
         }
         if score.thinking_level is not None:
             metadata["thinking_level"] = score.thinking_level
+        if score.cost_per_task is not None:
+            metadata["cost_per_task_usd"] = score.cost_per_task
+            metadata["cost_per_task_estimated"] = score.cost_per_task_estimated
         existing_score = existing.get(_public_score_key(score))
         if existing_score is None:
             session.add(

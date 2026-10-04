@@ -849,6 +849,7 @@ for eval_id, name, slug, score_field, maximum in (
             ArtificialAnalysisBenchmarkSpec(
                 field=score_field,
                 multiplier=1 if maximum == 3000 else 100,
+                cost_eval_slug=slug,
             ),
         ),
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,

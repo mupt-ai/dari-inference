@@ -72,7 +72,10 @@ Extraction:
 5. Skip models with no explicit alias or no numeric score field, and skip
    Intelligence Index values Artificial Analysis marks
    `intelligenceIndexIsEstimated`: those are imputed, not measured.
-6. Report unclaimed scored slugs as unmapped only for non-deprecated models.
+6. Where the scorecard's `intelligenceIndexEvaluations` entry matches the
+   benchmark slug, store its published `costPerTask` as USD per task. Leave
+   missing costs absent rather than estimating from token pricing.
+7. Report unclaimed scored slugs as unmapped only for non-deprecated models.
 
 Score semantics:
 

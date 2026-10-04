@@ -34,7 +34,19 @@ Run the sync from `dari-backend` after migrations, or trigger it via
 uv run python scripts/sync_public_benchmark_evals.py --strict
 ```
 
-The sync is idempotent. Scores that are no longer found upstream are marked
+The sync is idempotent. Published per-task costs (USD) are stored in each
+score's `metadata_json.cost_per_task_usd` with `cost_per_task_estimated=false`.
+For a missing cost, the sync estimates only when the same source has another
+benchmark with a published cost for that exact model and thinking level, and
+both benchmarks publish positive costs for at least two other shared
+model/level rows. The median shared-cost ratio scales the model's reference
+cost; the median of eligible references is stored with
+`cost_per_task_estimated=true`. Estimates never serve as anchors. Benchmarks
+without that evidence (including Scale and DesignArena today) remain unpriced;
+we do not substitute token pricing or costs from different harnesses/sources.
+A subsequent sync replaces stale estimates when the upstream values change.
+
+Scores that are no longer found upstream are marked
 inactive in `metadata_json` and are excluded from normal eval detail and router
 selection. Each sync result also reports upstream labels that no alias claimed
 (`unmapped_labels`) — use these to find the exact upstream label when mapping a

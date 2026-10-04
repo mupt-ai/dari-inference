@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 import json
+import math
 import re
 
 from agent_host.application.public_benchmark_evals.types import (
@@ -28,25 +29,38 @@ class ArtificialAnalysisBenchmarkSpec:
     multiplier: float
     # Record flag marking the score as Artificial Analysis's own imputation.
     estimated_flag: str | None = None
+    cost_eval_slug: str | None = None
 
 
-CRITPT_SPEC = ArtificialAnalysisBenchmarkSpec(field="critpt", multiplier=100)
+CRITPT_SPEC = ArtificialAnalysisBenchmarkSpec(
+    field="critpt", multiplier=100, cost_eval_slug="critpt"
+)
 INTELLIGENCE_INDEX_SPEC = ArtificialAnalysisBenchmarkSpec(
     field="intelligenceIndex",
     multiplier=1,
     estimated_flag="intelligenceIndexIsEstimated",
 )
 LONG_CONTEXT_REASONING_SPEC = ArtificialAnalysisBenchmarkSpec(
-    field="lcr", multiplier=100
+    field="lcr",
+    multiplier=100,
+    cost_eval_slug="artificial-analysis-long-context-reasoning",
 )
-SCICODE_SPEC = ArtificialAnalysisBenchmarkSpec(field="scicode", multiplier=100)
+SCICODE_SPEC = ArtificialAnalysisBenchmarkSpec(
+    field="scicode", multiplier=100, cost_eval_slug="scicode"
+)
 TERMINALBENCH_HARD_SPEC = ArtificialAnalysisBenchmarkSpec(
     field="terminalbenchHard", multiplier=100
 )
-HLE_SPEC = ArtificialAnalysisBenchmarkSpec(field="hle", multiplier=100)
+HLE_SPEC = ArtificialAnalysisBenchmarkSpec(
+    field="hle", multiplier=100, cost_eval_slug="humanitys-last-exam"
+)
 IFBENCH_SPEC = ArtificialAnalysisBenchmarkSpec(field="ifbench", multiplier=100)
-GDPVAL_SPEC = ArtificialAnalysisBenchmarkSpec(field="gdpval", multiplier=1)
-OMNISCIENCE_SPEC = ArtificialAnalysisBenchmarkSpec(field="omniscience", multiplier=1)
+GDPVAL_SPEC = ArtificialAnalysisBenchmarkSpec(
+    field="gdpval", multiplier=1, cost_eval_slug="gdpval-aa"
+)
+OMNISCIENCE_SPEC = ArtificialAnalysisBenchmarkSpec(
+    field="omniscience", multiplier=1, cost_eval_slug="omniscience"
+)
 TAU2_TELECOM_SPEC = ArtificialAnalysisBenchmarkSpec(field="tau2", multiplier=100)
 ITBENCH_SPEC = ArtificialAnalysisBenchmarkSpec(field="itBenchSre", multiplier=100)
 APEX_AGENTS_SPEC = ArtificialAnalysisBenchmarkSpec(field="apexAgents", multiplier=100)
@@ -161,6 +175,9 @@ def extract_artificial_analysis_results(
                     row_name=row_name,
                     date=None,
                     thinking_level=alias.thinking_level,
+                    cost_per_task=_cost_per_task(
+                        rows[alias.upstream_label], spec.cost_eval_slug
+                    ),
                 )
             )
     claimed_labels = {
@@ -220,6 +237,22 @@ def _score(
     if spec.estimated_flag is not None and row.get(spec.estimated_flag) is True:
         return None
     return float(value) * spec.multiplier
+
+
+def _cost_per_task(row: Mapping[str, object], eval_slug: str | None) -> float | None:
+    if eval_slug is None:
+        return None
+    evaluations = row.get("intelligenceIndexEvaluations")
+    if not isinstance(evaluations, list):
+        return None
+    for evaluation in evaluations:
+        if not isinstance(evaluation, dict) or evaluation.get("slug") != eval_slug:
+            continue
+        value = evaluation.get("costPerTask")
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            return None
+        return float(value) if math.isfinite(value) and value >= 0 else None
+    return None
 
 
 def _row_name(row: Mapping[str, object], slug: str) -> str:
