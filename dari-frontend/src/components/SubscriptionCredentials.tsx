@@ -41,7 +41,6 @@ const PROVIDERS: Record<SubscriptionOAuthProvider, SubscriptionProviderConfig> =
         "Used only when an attributed request comes from the Claude Code harness.",
       approvalLabel: "Continue To Anthropic",
       connectedMessage: "Connected Claude Code Subscription.",
-      callbackUrl: "http://localhost:53692/callback",
     },
   };
 

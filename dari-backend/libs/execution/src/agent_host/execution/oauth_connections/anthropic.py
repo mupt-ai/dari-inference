@@ -16,6 +16,7 @@ from ..subscription_oauth import SubscriptionOAuthProviderError
 from .authorization import (
     generate_pkce_pair,
     parse_authorization_response,
+    random_url_safe,
 )
 from .http import post_json
 from .tokens import positive_int, required_string
@@ -24,7 +25,8 @@ from .tokens import positive_int, required_string
 CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 AUTHORIZE_URL = "https://claude.com/cai/oauth/authorize"
 TOKEN_URL = "https://platform.claude.com/v1/oauth/token"
-REDIRECT_URI = "http://localhost:53692/callback"
+# Anthropic shows `code#state` on its own callback page for the user to paste back.
+REDIRECT_URI = "https://platform.claude.com/oauth/code/callback"
 CLAUDE_CODE_SCOPES = (
     "user:profile user:inference user:sessions:claude_code "
     "user:mcp_servers user:file_upload"
@@ -39,8 +41,8 @@ class AnthropicClaudeCodeOAuthConnection:
 
     async def start(self) -> SubscriptionOAuthAuthorization:
         verifier, challenge = generate_pkce_pair()
-        # Claude Code's first-party flow binds OAuth state to its PKCE verifier.
-        state = verifier
+        # The pasted `code#state` is shown to the user, so state must not be the verifier.
+        state = random_url_safe(32)
         query = urlencode(
             {
                 "code": "true",
@@ -68,9 +70,7 @@ class AnthropicClaudeCodeOAuthConnection:
         verifier = required_string(flow_payload, "code_verifier")
         expected_state = required_string(flow_payload, "state")
         if not authorization_response.strip():
-            raise ValueError(
-                "Anthropic authorization code or redirect URL is required."
-            )
+            raise ValueError("Anthropic authorization code is required.")
         code, returned_state = parse_authorization_response(authorization_response)
         if returned_state is not None and returned_state != expected_state:
             raise ValueError(

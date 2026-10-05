@@ -32,7 +32,6 @@ export type SubscriptionProviderConfig = {
   description: string;
   approvalLabel: string;
   connectedMessage: string;
-  callbackUrl?: string;
 };
 
 type SubscriptionCredentialCardProps = {
@@ -283,7 +282,7 @@ export function SubscriptionCredentialCard({
                   {activeFlow
                     ? activeFlow.user_code
                       ? "Enter this code at OpenAI, approve access, then return here to connect."
-                      : "Paste the full localhost URL from your browser's address bar. The error page is expected."
+                      : "Approve access, then paste the authorization code Anthropic shows."
                     : starting
                       ? "Opening the authorization page…"
                       : error
@@ -332,7 +331,7 @@ export function SubscriptionCredentialCard({
                       className="block space-y-1.5"
                     >
                       <span className="text-[11px] uppercase tracking-widest text-muted-foreground">
-                        Localhost URL
+                        Authorization Code
                       </span>
                       <Input
                         id={`subscription-authorization-response-${config.provider}`}
@@ -340,7 +339,7 @@ export function SubscriptionCredentialCard({
                         onChange={(event) =>
                           setAuthorizationResponse(event.target.value)
                         }
-                        placeholder={config.callbackUrl}
+                        placeholder="Paste code"
                         autoCapitalize="off"
                         spellCheck={false}
                         className="font-mono"
@@ -391,7 +390,7 @@ export function SubscriptionCredentialCard({
                   <p className="text-xs leading-5 text-muted-foreground">
                     {config.provider === "openai_codex"
                       ? "Get a one-time code to enter at OpenAI. Enable device code login in your ChatGPT security settings if needed, approve access, then return here to connect."
-                      : "After approval, your browser will redirect to a localhost page that may fail to load. This is expected. Copy the full URL from the address bar, return here, and paste it to finish."}
+                      : "Approve access at Anthropic, then copy the authorization code it shows and paste it here."}
                   </p>
                 </div>
                 <div className="flex justify-end border-t border-border px-4 py-3">

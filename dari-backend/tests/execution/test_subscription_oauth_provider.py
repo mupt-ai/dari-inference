@@ -53,7 +53,7 @@ def anthropic_client() -> SubscriptionOAuthClientProtocol:
 
 
 @pytest.mark.asyncio
-async def test_anthropic_pkce_flow_accepts_redirect(monkeypatch) -> None:
+async def test_anthropic_pkce_flow_accepts_pasted_code(monkeypatch) -> None:
     posted: list[dict[str, object]] = []
 
     async def fake_post_json(url, payload, *, operation):  # noqa: ANN001, ANN202
@@ -75,16 +75,15 @@ async def test_anthropic_pkce_flow_accepts_redirect(monkeypatch) -> None:
     completed = await client.complete(
         SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
         flow_payload=started.flow_payload,
-        authorization_response=(
-            f"http://localhost:53692/callback?code=anthropic-code&state={state}"
-        ),
+        authorization_response=f"anthropic-code#{state}",
     )
 
     assert started.authorization_url.startswith(anthropic.AUTHORIZE_URL)
     assert query["client_id"] == [anthropic.CLIENT_ID]
     assert query["redirect_uri"] == [anthropic.REDIRECT_URI]
     assert query["scope"] == [anthropic.CLAUDE_CODE_SCOPES]
-    assert query["state"] == [started.flow_payload["code_verifier"]]
+    assert query["state"] == [state]
+    assert state != started.flow_payload["code_verifier"]
     assert query["code_challenge_method"] == ["S256"]
     assert completed.provider is SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
     assert completed.access_token == "sk-ant-oat-access"
