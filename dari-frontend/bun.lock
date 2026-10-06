@@ -6,7 +6,7 @@
       "name": "@dari/web",
       "dependencies": {
         "@mupt-ai/dari-pareto": "^0.7.0",
-        "@mupt-ai/dari-router": "^0.2.2",
+        "@mupt-ai/dari-router": "^0.2.3",
         "@radix-ui/react-dialog": "^1.1.15",
         "@radix-ui/react-dropdown-menu": "^2.1.16",
         "@radix-ui/react-separator": "^1.1.8",
@@ -144,7 +144,7 @@
 
     "@mupt-ai/dari-pareto": ["@mupt-ai/dari-pareto@0.7.0", "", { "peerDependencies": { "react": ">=18 <20", "react-dom": ">=18 <20" }, "optionalPeers": ["react-dom"] }, "sha512-5N38vHzXqQjRKWTkWK0EyBQZ7yEf+FHSDilp2A8/6A13nR13m7E77k2uYt5g+U8U18nPnycBTEQQJjg7aoU23A=="],
 
-    "@mupt-ai/dari-router": ["@mupt-ai/dari-router@0.2.2", "", { "peerDependencies": { "@mupt-ai/pi-ai": ">=0.80.6-mupt.6 <0.81.0" }, "optionalPeers": ["@mupt-ai/pi-ai"] }, "sha512-f27Accso+0Cz9wS8xyj0CwnCmV35diXtzLH91hmWcbV5JoDLJN1dYOKqcPwvMmH1Amaaf5zcws/Uj7UC3I4p/Q=="],
+    "@mupt-ai/dari-router": ["@mupt-ai/dari-router@0.2.3", "", { "peerDependencies": { "@mupt-ai/pi-ai": ">=0.80.6-mupt.6 <0.81.0" }, "optionalPeers": ["@mupt-ai/pi-ai"] }, "sha512-TTD+I0p12n/iJTpGDFogFCw5dx+kS3awji8yMmF8Us7c3PASXVl1sdZWxEWv6gIC7e1zoAdetDV42IMNn2tLgw=="],
 
     "@nodelib/fs.scandir": ["@nodelib/fs.scandir@2.1.5", "", { "dependencies": { "@nodelib/fs.stat": "2.0.5", "run-parallel": "^1.1.9" } }, "sha512-vq24Bq3ym5HEQm2NKCr3yXDwjc7vTsEThRDnkp2DK9p1uqLR+DHurm/NOTo0KG7HYHU7eppKZj3MyqYuMBf62g=="],
 

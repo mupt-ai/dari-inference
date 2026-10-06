@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@mupt-ai/dari-pareto": "^0.7.0",
-    "@mupt-ai/dari-router": "^0.2.2",
+    "@mupt-ai/dari-router": "^0.2.3",
     "@radix-ui/react-dialog": "^1.1.15",
     "@radix-ui/react-dropdown-menu": "^2.1.16",
     "@radix-ui/react-separator": "^1.1.8",

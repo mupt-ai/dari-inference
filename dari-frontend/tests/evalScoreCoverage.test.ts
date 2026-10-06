@@ -157,6 +157,17 @@ test("previews a predecessor score only when imputation is enabled", () => {
   })).toBeNull();
 });
 
+test("previews GPT-6 Sol scores for GPT-6.1 Sol", () => {
+  const rows = [
+    { modelId: "openai/gpt-6-sol", thinkingLevel: "high" as const, score: 87 },
+  ];
+  expect(resolveEvalScore(rows, "openai/gpt-6.1-sol", "high", {
+    impute: true,
+    minScore: 0,
+    maxScore: 100,
+  })).toEqual({ score: 87, imputed: true, sourceModelId: "openai/gpt-6-sol" });
+});
+
 test("imputes using pairwise ratios on a negative score scale", () => {
   const rows = [
     { modelId: "openai/gpt-5.5", thinkingLevel: "low" as const, score: -20 },
