@@ -43,6 +43,9 @@ class PublicBenchmarkExtraction:
 
 PublicBenchmarkExtractor = Callable[[str, AliasMapping], PublicBenchmarkExtraction]
 
+PublicBenchmarkDataUrlResolver = Callable[[str, str], str | None]
+"""(source page text, source page URL) -> URL of the data the extractor reads."""
+
 
 @dataclass(frozen=True, slots=True)
 class PublicBenchmarkFetchRequest:
@@ -79,6 +82,9 @@ class PublicBenchmarkEvalConfig:
     enabled: bool = True
     allow_empty_scores: bool = False
     fetch_request: PublicBenchmarkFetchRequest | None = None
+    # Set when the source page only links to its leaderboard data: the service
+    # fetches the page, resolves the data URL from it, and extracts the data.
+    resolve_data_url: PublicBenchmarkDataUrlResolver | None = None
 
 
 @dataclass(frozen=True, slots=True)

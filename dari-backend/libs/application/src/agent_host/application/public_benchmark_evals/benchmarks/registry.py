@@ -30,7 +30,10 @@ from .artificial_analysis.extractor import (
 from .descriptions import PUBLIC_BENCHMARK_DESCRIPTIONS
 from .designarena.extractor import extract_designarena_results
 from .scale_ai.extractor import extract_scale_leaderboard_results
-from .vals_ai.extractor import extract_vals_ai_results
+from .vals_ai.extractor import (
+    extract_vals_ai_results,
+    vals_ai_benchmark_view_url,
+)
 
 SCALE_MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 SCALE_TIMEOUT_SECONDS = 10.0
@@ -116,8 +119,6 @@ SWE_ATLAS_REFACTORING_SOURCE_URL = (
 )
 SWE_ATLAS_TW_EVAL_ID = "evl_public_swe_atlas_tw"
 SWE_ATLAS_TW_SOURCE_URL = "https://labs.scale.com/leaderboard/sweatlas-tw"
-SWE_ATLAS_QNA_EVAL_ID = "evl_public_swe_atlas_qna"
-SWE_ATLAS_QNA_SOURCE_URL = "https://labs.scale.com/leaderboard/sweatlas-qna"
 HIL_EVAL_ID = "evl_public_hil"
 HIL_SOURCE_URL = "https://labs.scale.com/leaderboard/hil"
 MCP_ATLAS_EVAL_ID = "evl_public_mcp_atlas"
@@ -374,21 +375,6 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         timeout_seconds=SCALE_TIMEOUT_SECONDS,
         enabled=True,
     ),
-    SWE_ATLAS_QNA_EVAL_ID: PublicBenchmarkEvalConfig(
-        id=SWE_ATLAS_QNA_EVAL_ID,
-        name="SWE Atlas - Codebase QnA",
-        description=PUBLIC_BENCHMARK_DESCRIPTIONS[SWE_ATLAS_QNA_EVAL_ID],
-        min_score=0,
-        max_score=100,
-        source_id="scale_ai",
-        source_name="Scale AI",
-        source_url=SWE_ATLAS_QNA_SOURCE_URL,
-        harness="Scale SWE Atlas Codebase QnA leaderboard",
-        extractor=extract_scale_leaderboard_results,
-        max_response_bytes=SCALE_MAX_RESPONSE_BYTES,
-        timeout_seconds=SCALE_TIMEOUT_SECONDS,
-        enabled=True,
-    ),
     SWE_ATLAS_REFACTORING_EVAL_ID: PublicBenchmarkEvalConfig(
         id=SWE_ATLAS_REFACTORING_EVAL_ID,
         name="SWE Atlas - Refactoring",
@@ -430,6 +416,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         source_url=VALS_CORP_FIN_V2_SOURCE_URL,
         harness="Vals AI CorpFin v2 leaderboard",
         extractor=extract_vals_ai_results,
+        resolve_data_url=vals_ai_benchmark_view_url,
         max_response_bytes=VALS_AI_MAX_RESPONSE_BYTES,
         timeout_seconds=VALS_AI_TIMEOUT_SECONDS,
         enabled=True,
@@ -445,6 +432,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         source_url=VALS_FINANCE_AGENT_V2_SOURCE_URL,
         harness="Vals AI Finance Agent v2 leaderboard",
         extractor=extract_vals_ai_results,
+        resolve_data_url=vals_ai_benchmark_view_url,
         max_response_bytes=VALS_AI_MAX_RESPONSE_BYTES,
         timeout_seconds=VALS_AI_TIMEOUT_SECONDS,
         enabled=True,
@@ -460,6 +448,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         source_url=VALS_GPQA_SOURCE_URL,
         harness="Vals AI GPQA Diamond leaderboard",
         extractor=extract_vals_ai_results,
+        resolve_data_url=vals_ai_benchmark_view_url,
         max_response_bytes=VALS_AI_MAX_RESPONSE_BYTES,
         timeout_seconds=VALS_AI_TIMEOUT_SECONDS,
         enabled=True,
@@ -475,6 +464,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         source_url=VALS_LEGAL_BENCH_SOURCE_URL,
         harness="Vals AI LegalBench leaderboard",
         extractor=extract_vals_ai_results,
+        resolve_data_url=vals_ai_benchmark_view_url,
         max_response_bytes=VALS_AI_MAX_RESPONSE_BYTES,
         timeout_seconds=VALS_AI_TIMEOUT_SECONDS,
         enabled=True,
@@ -490,6 +480,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         source_url=VALS_LIVE_CODE_BENCH_SOURCE_URL,
         harness="Vals AI LiveCodeBench leaderboard",
         extractor=extract_vals_ai_results,
+        resolve_data_url=vals_ai_benchmark_view_url,
         max_response_bytes=VALS_AI_MAX_RESPONSE_BYTES,
         timeout_seconds=VALS_AI_TIMEOUT_SECONDS,
         enabled=True,
@@ -505,6 +496,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         source_url=VALS_MEDCODE_SOURCE_URL,
         harness="Vals AI MedCode leaderboard",
         extractor=extract_vals_ai_results,
+        resolve_data_url=vals_ai_benchmark_view_url,
         max_response_bytes=VALS_AI_MAX_RESPONSE_BYTES,
         timeout_seconds=VALS_AI_TIMEOUT_SECONDS,
         enabled=True,
@@ -520,6 +512,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         source_url=VALS_MEDSCRIBE_SOURCE_URL,
         harness="Vals AI MedScribe leaderboard",
         extractor=extract_vals_ai_results,
+        resolve_data_url=vals_ai_benchmark_view_url,
         max_response_bytes=VALS_AI_MAX_RESPONSE_BYTES,
         timeout_seconds=VALS_AI_TIMEOUT_SECONDS,
         enabled=True,
@@ -535,6 +528,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         source_url=VALS_MMLU_PRO_SOURCE_URL,
         harness="Vals AI MMLU Pro leaderboard",
         extractor=extract_vals_ai_results,
+        resolve_data_url=vals_ai_benchmark_view_url,
         max_response_bytes=VALS_AI_MAX_RESPONSE_BYTES,
         timeout_seconds=VALS_AI_TIMEOUT_SECONDS,
         enabled=True,
@@ -550,6 +544,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         source_url=VALS_MMMU_PRO_SOURCE_URL,
         harness="Vals AI MMMU Pro leaderboard",
         extractor=extract_vals_ai_results,
+        resolve_data_url=vals_ai_benchmark_view_url,
         max_response_bytes=VALS_AI_MAX_RESPONSE_BYTES,
         timeout_seconds=VALS_AI_TIMEOUT_SECONDS,
         enabled=True,
@@ -565,6 +560,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         source_url=VALS_MORTGAGE_TAX_SOURCE_URL,
         harness="Vals AI MortgageTax leaderboard",
         extractor=extract_vals_ai_results,
+        resolve_data_url=vals_ai_benchmark_view_url,
         max_response_bytes=VALS_AI_MAX_RESPONSE_BYTES,
         timeout_seconds=VALS_AI_TIMEOUT_SECONDS,
         enabled=True,
@@ -580,6 +576,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         source_url=VALS_SWE_BENCH_VERIFIED_SOURCE_URL,
         harness="Vals AI SWE-bench Verified leaderboard",
         extractor=extract_vals_ai_results,
+        resolve_data_url=vals_ai_benchmark_view_url,
         max_response_bytes=VALS_AI_MAX_RESPONSE_BYTES,
         timeout_seconds=VALS_AI_TIMEOUT_SECONDS,
         enabled=True,
@@ -595,6 +592,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         source_url=VALS_TAX_EVAL_V2_SOURCE_URL,
         harness="Vals AI TaxEval v2 leaderboard",
         extractor=extract_vals_ai_results,
+        resolve_data_url=vals_ai_benchmark_view_url,
         max_response_bytes=VALS_AI_MAX_RESPONSE_BYTES,
         timeout_seconds=VALS_AI_TIMEOUT_SECONDS,
         enabled=True,
@@ -610,6 +608,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         source_url=VALS_TERMINAL_BENCH_2_1_SOURCE_URL,
         harness="Vals AI Terminal-Bench 2.1 leaderboard",
         extractor=extract_vals_ai_results,
+        resolve_data_url=vals_ai_benchmark_view_url,
         max_response_bytes=VALS_AI_MAX_RESPONSE_BYTES,
         timeout_seconds=VALS_AI_TIMEOUT_SECONDS,
         enabled=True,
@@ -625,6 +624,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         source_url=VALS_VIBE_CODE_BENCH_SOURCE_URL,
         harness="Vals AI Vibe Code Bench v1.1 leaderboard",
         extractor=extract_vals_ai_results,
+        resolve_data_url=vals_ai_benchmark_view_url,
         max_response_bytes=VALS_AI_MAX_RESPONSE_BYTES,
         timeout_seconds=VALS_AI_TIMEOUT_SECONDS,
         enabled=True,
@@ -895,6 +895,7 @@ for eval_id, name, slug in (
         source_url=f"https://www.vals.ai/benchmarks/{slug}",
         harness=f"Vals AI {name} leaderboard",
         extractor=extract_vals_ai_results,
+        resolve_data_url=vals_ai_benchmark_view_url,
         max_response_bytes=VALS_AI_MAX_RESPONSE_BYTES,
         timeout_seconds=VALS_AI_TIMEOUT_SECONDS,
     )
@@ -905,11 +906,6 @@ for eval_id, name, slug in (
     ("evl_public_scale_prbench_finance", "PRBench Finance", "prbench-finance"),
     ("evl_public_scale_prbench_legal", "PRBench Legal", "prbench-legal"),
     ("evl_public_scale_hle", "Humanity's Last Exam (Scale)", "humanitys_last_exam"),
-    (
-        "evl_public_scale_hle_text",
-        "Humanity's Last Exam Text Only (Scale)",
-        "humanitys_last_exam_text_only",
-    ),
 ):
     PUBLIC_BENCHMARK_EVALS[eval_id] = PublicBenchmarkEvalConfig(
         id=eval_id,

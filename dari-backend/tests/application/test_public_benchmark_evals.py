@@ -42,7 +42,6 @@ from agent_host.application.public_benchmark_evals import (
     PublicBenchmarkAlias,
     PublicBenchmarkEvalService,
     PublicBenchmarkFetchRequest,
-    SWE_ATLAS_QNA_EVAL_ID,
     SWE_ATLAS_REFACTORING_EVAL_ID,
     SWE_ATLAS_TW_EVAL_ID,
     VALS_CORP_FIN_V2_EVAL_ID,
@@ -87,6 +86,7 @@ from agent_host.application.public_benchmark_evals.benchmarks.vals_ai import (
 )
 from agent_host.application.public_benchmark_evals.benchmarks.vals_ai.extractor import (
     extract_vals_ai_results,
+    vals_ai_benchmark_view_url,
 )
 from agent_host.application.public_benchmark_evals.model_mappings import (
     load_model_mapping_index,
@@ -240,43 +240,6 @@ SWE_ATLAS_TW_ENTRIES = [
         "score": 29.84,
         "company": "google",
         "createdAt": "2026-03-26T18:24:57.000Z",
-    },
-]
-SWE_ATLAS_QNA_ENTRIES = [
-    {
-        "model": "GPT-5.6-Sol (Codex) xHigh*",
-        "rank": 1,
-        "score": 52.1,
-        "company": "openai",
-        "createdAt": "2026-07-15T19:04:43.000Z",
-    },
-    {
-        "model": "Opus 4.8 (Claude Code)",
-        "rank": 1,
-        "score": 48.79,
-        "company": "anthropic",
-        "createdAt": "2026-06-08T20:50:16.000Z",
-    },
-    {
-        "model": "GPT 5.5 (Codex) xHigh",
-        "rank": 1,
-        "score": 45.43,
-        "company": "openai",
-        "createdAt": "2026-05-07T15:50:31.000Z",
-    },
-    {
-        "model": "Sonnet 4.6 (Claude Code)",
-        "rank": 3,
-        "score": 31.2,
-        "company": "anthropic",
-        "createdAt": "2026-02-25T16:03:18.000Z",
-    },
-    {
-        "model": "Gemini 3.1 Pro (Mini-SWE-Agent)",
-        "rank": 11,
-        "score": 13.5,
-        "company": "google",
-        "createdAt": "2026-02-25T16:03:18.000Z",
     },
 ]
 HIL_ENTRIES = [
@@ -436,27 +399,23 @@ def _vals_source_text(rows: dict[str, object], updated: str = "2026-06-09") -> s
     overall_rows: dict[str, object] = {}
     for model, value in rows.items():
         row = value if isinstance(value, dict) else {"accuracy": value}
-        encoded_row = {field: [0, child] for field, child in row.items()}
-        encoded_row.setdefault("provider", [0, "test"])
-        overall_rows[model] = [0, encoded_row]
+        overall_rows[model] = {"provider": "test", **row}
+    return json.dumps(
+        {"metadata": {"updated": updated}, "tasks": {"overall": overall_rows}}
+    )
+
+
+def _vals_page_text(benchmark_view_url: str) -> str:
     props = {
-        "benchmarkView": [
-            0,
-            {
-                "default": [
-                    0,
-                    {
-                        "metadata": [0, {"updated": [0, updated]}],
-                        "tasks": [0, {"overall": [0, overall_rows]}],
-                    },
-                ],
-            },
-        ],
+        "benchmarkViewUrl": [0, benchmark_view_url],
+        "benchmarkName": [0, "Test"],
     }
-    escaped_props = html.escape(json.dumps(props), quote=True)
     return (
-        '<astro-island component-url="/_astro/BenchmarkView.js" props="'
-        + escaped_props
+        '<astro-island component-url="/_astro/ScatterGraph.js" props="'
+        + html.escape(json.dumps({"benchmarkView": [0, {}]}), quote=True)
+        + '"></astro-island><astro-island'
+        ' component-url="/_astro/BenchmarkViewLoader.js" props="'
+        + html.escape(json.dumps(props), quote=True)
         + '"></astro-island>'
     )
 
@@ -492,7 +451,6 @@ def _aa_source_text(models: list[dict[str, object]]) -> str:
 
 SWE_ATLAS_REFACTORING_SOURCE_TEXT = _scale_source_text(SWE_ATLAS_REFACTORING_ENTRIES)
 SWE_ATLAS_TW_SOURCE_TEXT = _scale_source_text(SWE_ATLAS_TW_ENTRIES)
-SWE_ATLAS_QNA_SOURCE_TEXT = _scale_source_text(SWE_ATLAS_QNA_ENTRIES)
 HIL_SOURCE_TEXT = _scale_source_text(HIL_ENTRIES)
 MCP_ATLAS_SOURCE_TEXT = _scale_source_text(MCP_ATLAS_ENTRIES)
 VALS_SOURCE_TEXT = _vals_source_text(
@@ -694,9 +652,6 @@ REQUIRED_PUBLIC_ONLY_CONFIGS = {HIL_EVAL_ID: PUBLIC_BENCHMARK_EVALS[HIL_EVAL_ID]
 SCALE_SOURCE_BY_URL = {
     PUBLIC_BENCHMARK_EVALS[HIL_EVAL_ID].source_url: HIL_SOURCE_TEXT,
     PUBLIC_BENCHMARK_EVALS[MCP_ATLAS_EVAL_ID].source_url: MCP_ATLAS_SOURCE_TEXT,
-    PUBLIC_BENCHMARK_EVALS[SWE_ATLAS_QNA_EVAL_ID].source_url: (
-        SWE_ATLAS_QNA_SOURCE_TEXT
-    ),
     PUBLIC_BENCHMARK_EVALS[SWE_ATLAS_REFACTORING_EVAL_ID].source_url: (
         SWE_ATLAS_REFACTORING_SOURCE_TEXT
     ),
@@ -732,14 +687,19 @@ AA_EVAL_IDS = (
     AA_TAU2_TELECOM_EVAL_ID,
     AA_TERMINALBENCH_HARD_EVAL_ID,
 )
+VALS_BENCHMARK_VIEW_URL = "https://www.vals.ai/_astro/benchmark_view_test.json"
 PUBLIC_SOURCE_BY_URL = {
     **SCALE_SOURCE_BY_URL,
     # All Artificial Analysis evals read the same model data page.
     AA_MODEL_DATA_URL: AA_SOURCE_TEXT,
     **{
-        PUBLIC_BENCHMARK_EVALS[eval_id].source_url: VALS_SOURCE_TEXT
+        PUBLIC_BENCHMARK_EVALS[eval_id].source_url: _vals_page_text(
+            "/_astro/benchmark_view_test.json"
+        )
         for eval_id in VALS_EVAL_IDS
     },
+    # Every Vals page in the fixture loads the same leaderboard JSON.
+    VALS_BENCHMARK_VIEW_URL: VALS_SOURCE_TEXT,
     # All DesignArena evals POST to the same API endpoint, so the fake fetch
     # client resolves source text by the request URL rather than source_url.
     "https://www.designarena.ai/api/leaderboard": DESIGNARENA_SOURCE_TEXT,
@@ -994,44 +954,44 @@ def test_vals_ai_extractor_uses_only_reviewed_aliases() -> None:
     assert "openai/gpt-5.4-mini" not in by_model
 
 
-def test_vals_ai_extractor_skips_compact_header_island() -> None:
-    # Live Vals AI pages render a compact chart-header BenchmarkView island
-    # before the full leaderboard. It also carries `benchmarkView`, but without
-    # the `default` view and without per-row reasoning fields; extraction must
-    # read the full island behind it.
-    compact_props = {
-        "benchmarkView": [
-            0,
-            {
-                "metadata": [0, {"updated": [0, "2026-08-12"]}],
-                "tasks": [
-                    0,
-                    {
-                        "overall": [
-                            0,
-                            {"openai/gpt-5.5": [0, {"accuracy": [0, 12.3]}]},
-                        ]
-                    },
-                ],
-            },
-        ],
-        "chart": [0, "pareto"],
-        "compactHeader": [0, True],
-    }
-    compact_island = (
-        '<astro-island component-url="/_astro/BenchmarkView.js" props="'
-        + html.escape(json.dumps(compact_props), quote=True)
-        + '"></astro-island>'
+def test_vals_ai_benchmark_view_url_resolves_loader_asset() -> None:
+    # Live Vals AI pages inline only a compact chart projection without effort
+    # fields; the full leaderboard is a JSON asset named by the loader island.
+    page_url = "https://www.vals.ai/benchmarks/corp_fin_v2"
+
+    assert (
+        vals_ai_benchmark_view_url(
+            _vals_page_text("/_astro/benchmark_view_corp_fin_v2.CectKwl1.json"),
+            page_url,
+        )
+        == "https://www.vals.ai/_astro/benchmark_view_corp_fin_v2.CectKwl1.json"
+    )
+    assert vals_ai_benchmark_view_url("no astro props", page_url) is None
+    assert (
+        vals_ai_benchmark_view_url(
+            _vals_page_text("//169.254.169.254/latest/meta-data"), page_url
+        )
+        is None
+    )
+    assert (
+        vals_ai_benchmark_view_url('<astro-island props="not-json">', page_url) is None
     )
 
-    extraction = extract_vals_ai_results(
-        compact_island + VALS_SOURCE_TEXT, VALS_TEST_ALIASES
-    )
 
-    by_model = {result.model_id: result for result in extraction.results}
-    assert by_model["openai/gpt-5.6-sol"].score == 91.1
-    assert by_model["openai/gpt-5.6-sol"].thinking_level == "xhigh"
-    assert by_model["openai/gpt-5.6-sol"].date == "2026-06-09"
+@pytest.mark.asyncio
+async def test_public_benchmark_sync_fails_when_vals_page_has_no_data_url() -> None:
+    config = PUBLIC_BENCHMARK_EVALS[VALS_CORP_FIN_V2_EVAL_ID]
+    service = PublicBenchmarkEvalService(
+        FakeFetchClient({config.source_url: "<html></html>"}),
+        configs={config.id: config},
+    )
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    try:
+        async with session_factory() as session:
+            with pytest.raises(BenchmarkSyncError, match="no leaderboard data URL"):
+                await service.sync_all(session, strict=True)
+    finally:
+        await engine.dispose()
 
 
 def test_vals_ai_reviewed_mappings_restore_harness_rows_and_exclude_haiku() -> None:
@@ -1140,30 +1100,18 @@ def test_vals_ai_reviewed_mappings_restore_harness_rows_and_exclude_haiku() -> N
 def test_vals_ai_extractor_handles_malformed_and_sparse_props() -> None:
     assert (
         vals_ai_extractor.extract_vals_ai_results(
-            "no astro props",
+            "not json",
             _alias_mapping({"router/model": ("model a",)}),
         ).results
         == ()
     )
-    assert (
-        vals_ai_extractor.extract_vals_ai_results(
-            '<astro-island props="not-json">',
-            _alias_mapping({"router/model": ("model a",)}),
-        ).results
-        == ()
-    )
-    assert vals_ai_extractor._overall_results(
-        '<astro-island props="{&quot;benchmarkView&quot;:{}}">'
-    ) == (None, None)
-    assert vals_ai_extractor._decode_astro_value([1, ["child"]]) == ["child"]
-    assert vals_ai_extractor._decode_astro_value([4, [["key", [1, ["value"]]]]]) == {
-        "key": ["value"]
-    }
-    assert vals_ai_extractor._decode_astro_value([9, ["fallback"]]) == ["fallback"]
+    assert vals_ai_extractor._overall_results('{"tasks": {}}') == (None, None)
     assert vals_ai_extractor._mapping_value("bad", "field") is None
     assert vals_ai_extractor._string_value("bad", "field") is None
     assert vals_ai_extractor._accuracy("bad") is None
     assert vals_ai_extractor._accuracy({"accuracy": "n/a"}) is None
+    assert vals_ai_extractor._accuracy({"accuracy": True}) is None
+    assert vals_ai_extractor._accuracy({"accuracy": float("nan")}) is None
     assert vals_ai_extractor._thinking_level({"reasoning_effort": "none"}) == "off"
     assert vals_ai_extractor._thinking_level({"compute_effort": "max"}) == "max"
     assert vals_ai_extractor._thinking_level({"reasoning": False}) == "off"
@@ -2120,7 +2068,6 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
             results = await service.sync_all(session, strict=True)
             hil_eval = await session.get(Eval, HIL_EVAL_ID)
             mcp_eval = await session.get(Eval, MCP_ATLAS_EVAL_ID)
-            qna_eval = await session.get(Eval, SWE_ATLAS_QNA_EVAL_ID)
             refactoring_eval = await session.get(Eval, SWE_ATLAS_REFACTORING_EVAL_ID)
             tw_eval = await session.get(Eval, SWE_ATLAS_TW_EVAL_ID)
             aa_eval = await session.get(Eval, AA_CRITPT_EVAL_ID)
@@ -2140,7 +2087,6 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
     by_result = {result.eval_id: result for result in results}
     assert by_result[HIL_EVAL_ID].score_count == 3
     assert by_result[MCP_ATLAS_EVAL_ID].score_count == 2
-    assert by_result[SWE_ATLAS_QNA_EVAL_ID].score_count == 1
     assert by_result[SWE_ATLAS_REFACTORING_EVAL_ID].score_count == 1
     assert by_result[SWE_ATLAS_TW_EVAL_ID].score_count == 1
     assert by_result[AA_CRITPT_EVAL_ID].score_count == 1
@@ -2152,11 +2098,11 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         assert by_result[eval_id].score_count == 1
     for eval_id in DESIGNARENA_EVAL_IDS:
         assert by_result[eval_id].score_count == 3
-    assert fetch_client.calls == len(fixture_configs)
+    # Vals AI pages need a second fetch for their leaderboard JSON.
+    assert fetch_client.calls == len(fixture_configs) + len(VALS_EVAL_IDS)
     eval_records = [
         hil_eval,
         mcp_eval,
-        qna_eval,
         refactoring_eval,
         tw_eval,
         aa_eval,
@@ -2172,7 +2118,6 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
             HIL_EVAL_ID,
             MCP_ATLAS_EVAL_ID,
             VALS_LIVE_CODE_BENCH_EVAL_ID,
-            SWE_ATLAS_QNA_EVAL_ID,
             SWE_ATLAS_REFACTORING_EVAL_ID,
             SWE_ATLAS_TW_EVAL_ID,
         )

@@ -251,6 +251,17 @@ class PublicBenchmarkEvalService:
             timeout_seconds=config.timeout_seconds,
             request=config.fetch_request,
         )
+        if config.resolve_data_url is not None:
+            data_url = config.resolve_data_url(source_text, config.source_url)
+            if data_url is None:
+                raise BenchmarkSyncError(
+                    f"Public benchmark {config.id!r} page has no leaderboard data URL."
+                )
+            source_text = await self._fetch_client.fetch_text(
+                data_url,
+                max_bytes=config.max_response_bytes,
+                timeout_seconds=config.timeout_seconds,
+            )
         extraction = config.extractor(source_text, aliases)
         if not extraction.results and not config.allow_empty_scores:
             message = f"Public benchmark {config.id!r} produced no mapped score rows."

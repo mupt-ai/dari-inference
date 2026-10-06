@@ -7,6 +7,7 @@ import html
 import json
 import math
 import re
+from urllib.parse import urljoin, urlsplit
 
 from agent_host.application.routing_model_catalog import (
     built_in_router_model_catalog_entries,
@@ -83,56 +84,39 @@ def extract_vals_ai_results(
     )
 
 
+def vals_ai_benchmark_view_url(page_text: str, page_url: str) -> str | None:
+    """Resolve the full leaderboard JSON a Vals AI benchmark page loads.
+
+    Inline chart islands only carry a compact projection without the per-row
+    effort fields; the `BenchmarkViewLoader` island names a content-hashed
+    `benchmark_view_*.json` asset holding the full leaderboard.
+    """
+    for match in PROPS_PATTERN.finditer(page_text):
+        try:
+            props = json.loads(html.unescape(match.group("props")))
+        except json.JSONDecodeError:
+            continue
+        if not isinstance(props, dict):
+            continue
+        # Astro serializes each prop as a [type, value] pair.
+        prop = props.get("benchmarkViewUrl")
+        if not (isinstance(prop, list) and len(prop) == 2 and isinstance(prop[1], str)):
+            continue
+        url = urljoin(page_url, prop[1])
+        # Only follow assets on the page's own host.
+        return url if urlsplit(url).netloc == urlsplit(page_url).netloc else None
+    return None
+
+
 def _overall_results(
     source_text: str,
 ) -> tuple[Mapping[str, object] | None, str | None]:
-    # Vals AI pages render more than one island with a `benchmarkView` prop:
-    # a compact chart-header variant without the `default` view precedes the
-    # full leaderboard, and only the full island's rows carry the reasoning
-    # fields. Skip islands until one holds `benchmarkView.default.tasks.overall`.
-    for match in PROPS_PATTERN.finditer(source_text):
-        props = _decode_serialized_props(match.group("props"))
-        if props is None:
-            continue
-        benchmark_view = _mapping_value(props, "benchmarkView")
-        default_view = _mapping_value(benchmark_view, "default")
-        tasks = _mapping_value(default_view, "tasks")
-        overall = _mapping_value(tasks, "overall")
-        if overall is None:
-            continue
-        metadata = _mapping_value(default_view, "metadata")
-        return overall, _string_value(metadata, "updated")
-    return None, None
-
-
-def _decode_serialized_props(raw_props: str) -> Mapping[str, object] | None:
     try:
-        parsed = json.loads(html.unescape(raw_props))
+        view = json.loads(source_text)
     except json.JSONDecodeError:
-        return None
-    decoded = _decode_astro_value(parsed)
-    return decoded if isinstance(decoded, dict) else None
-
-
-def _decode_astro_value(value: object) -> object:
-    if isinstance(value, dict):
-        return {key: _decode_astro_value(item) for key, item in value.items()}
-    if not isinstance(value, list):
-        return value
-    if len(value) == 2 and isinstance(value[0], int):
-        tag, item = value
-        if tag == 1 and isinstance(item, list):
-            return [_decode_astro_value(child) for child in item]
-        if tag == 4 and isinstance(item, list):
-            decoded_map: dict[object, object] = {}
-            for pair in item:
-                if isinstance(pair, list) and len(pair) == 2:
-                    decoded_map[_decode_astro_value(pair[0])] = _decode_astro_value(
-                        pair[1]
-                    )
-            return decoded_map
-        return _decode_astro_value(item)
-    return [_decode_astro_value(item) for item in value]
+        return None, None
+    overall = _mapping_value(_mapping_value(view, "tasks"), "overall")
+    return overall, _string_value(_mapping_value(view, "metadata"), "updated")
 
 
 def _matching_row(
@@ -171,9 +155,9 @@ def _accuracy(row: object) -> float | None:
     if not isinstance(row, dict):
         return None
     value = row.get("accuracy")
-    if isinstance(value, int | float):
-        return float(value)
-    return None
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value) if math.isfinite(value) else None
 
 
 def _cost_per_task(row: object) -> float | None:

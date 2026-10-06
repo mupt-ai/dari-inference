@@ -57,10 +57,6 @@ PUBLIC_BENCHMARK_DESCRIPTIONS = {
         "Tests agents on multi-step workflows using tools exposed through Model Context Protocol servers. "
         "Measures selecting appropriate tools, supplying arguments, handling results, and combining information into a completed answer. The score reflects task success."
     ),
-    "evl_public_swe_atlas_qna": (
-        "Asks coding agents detailed questions about real repositories that require understanding behavior across multiple files. "
-        "Measures codebase exploration and explaining how a system works, rather than generating a patch. The score reflects correctness of repository-specific answers."
-    ),
     "evl_public_swe_atlas_refactoring": (
         "Asks coding agents to restructure real codebases while retaining required behavior. "
         "Measures repository understanding and coordinated edits under refactoring constraints. The score reflects successful completion of the assigned refactors."
@@ -291,10 +287,6 @@ PUBLIC_BENCHMARK_DESCRIPTIONS = {
     ),
     "evl_public_scale_hle": (
         "Tests expert-level questions across science, mathematics, and the humanities in Scale's Humanity's Last Exam leaderboard. "
-        "Measures advanced reasoning and specialist knowledge. The score is answer correctness on the full board, kept separate from its text-only subset and other providers' runs."
-    ),
-    "evl_public_scale_hle_text": (
-        "Tests the text-only subset of Humanity's Last Exam, excluding questions that require image input. "
-        "Measures expert knowledge and reasoning without a visual-understanding requirement. The score is answer correctness on Scale's text-only board, not the full multimodal set."
+        "Measures advanced reasoning and specialist knowledge. The score is answer correctness on the full board, kept separate from other providers' runs."
     ),
 }

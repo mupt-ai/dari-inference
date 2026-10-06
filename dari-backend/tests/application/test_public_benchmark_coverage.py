@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import html
 import json
 
 import pytest
@@ -24,24 +23,17 @@ def _extract(eval_id: str, source: str):
 
 @pytest.mark.parametrize("effort", ["max", "high", None])
 def test_vals_opus_preserves_source_effort(effort) -> None:
-    props = {
-        "benchmarkView": {
-            "default": {
-                "tasks": {
-                    "overall": {
-                        "anthropic/claude-opus-5": {
-                            "accuracy": 89.033,
-                            "compute_effort": effort,
-                        }
+    source = json.dumps(
+        {
+            "tasks": {
+                "overall": {
+                    "anthropic/claude-opus-5": {
+                        "accuracy": 89.033,
+                        "compute_effort": effort,
                     }
                 }
             }
         }
-    }
-    source = (
-        '<astro-island props="'
-        + html.escape(json.dumps(props), quote=True)
-        + '"></astro-island>'
     )
     extraction = _extract("evl_public_vals_live_code_bench", source)
     if effort is None:
@@ -75,29 +67,22 @@ def test_vals_opus_preserves_source_effort(effort) -> None:
     ],
 )
 def test_new_vals_boards_preserve_zero_and_require_effort(suffix) -> None:
-    props = {
-        "benchmarkView": {
-            "default": {
-                "tasks": {
-                    "overall": {
-                        "openai/gpt-6-astra": {
-                            "accuracy": 0,
-                            "reasoning_effort": "max",
-                        },
-                        "anthropic/claude-opus-5": {"accuracy": 10},
-                        "zai/glm-5.3-flash": {
-                            "accuracy": 20,
-                            "reasoning_effort": "max",
-                        },
-                    }
+    source = json.dumps(
+        {
+            "tasks": {
+                "overall": {
+                    "openai/gpt-6-astra": {
+                        "accuracy": 0,
+                        "reasoning_effort": "max",
+                    },
+                    "anthropic/claude-opus-5": {"accuracy": 10},
+                    "zai/glm-5.3-flash": {
+                        "accuracy": 20,
+                        "reasoning_effort": "max",
+                    },
                 }
             }
         }
-    }
-    source = (
-        '<astro-island props="'
-        + html.escape(json.dumps(props), quote=True)
-        + '"></astro-island>'
     )
     extraction = _extract(f"evl_public_vals_{suffix}", source)
     assert {
@@ -117,7 +102,6 @@ def test_new_vals_boards_preserve_zero_and_require_effort(suffix) -> None:
         ("prbench_finance", "gpt-5.6-sol (max)", "max", 50.45),
         ("prbench_legal", "Fable 5.1 (xHigh)", "xhigh", 51.6),
         ("hle", "Fable 5.1 (xhigh)", "xhigh", 46.5),
-        ("hle_text", "Fable 5.1 (xhigh)", "xhigh", 46.8),
     ],
 )
 def test_new_scale_boards_preserve_explicit_settings(

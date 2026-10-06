@@ -4,7 +4,6 @@ Current public benchmark IDs:
 
 - `evl_public_hil`
 - `evl_public_mcp_atlas`
-- `evl_public_swe_atlas_qna`
 - `evl_public_swe_atlas_refactoring`
 - `evl_public_swe_atlas_tw`
 
@@ -12,7 +11,6 @@ Sources:
 
 - HiL-Bench: `https://labs.scale.com/leaderboard/hil`
 - MCP Atlas: `https://labs.scale.com/leaderboard/mcp_atlas`
-- SWE Atlas - Codebase QnA: `https://labs.scale.com/leaderboard/sweatlas-qna`
 - SWE Atlas - Refactoring: `https://labs.scale.com/leaderboard/sweatlas-refactoring`
 - SWE Atlas - Test Writing: `https://labs.scale.com/leaderboard/sweatlas-tw`
 
@@ -89,13 +87,18 @@ Caveats:
 
 ## Additional Reviewed Boards
 
-DrugDiscoveryBench, EnigmaEval, PRBench Finance, PRBench Legal, Humanity's Last
-Exam, and Humanity's Last Exam Text Only now have registered evals with explicit
-setting-bearing aliases. These preserve the published `score` percentage,
-higher is better. Source URLs and IDs are in `../registry.py`.
+DrugDiscoveryBench, EnigmaEval, PRBench Finance, PRBench Legal, and Humanity's
+Last Exam now have registered evals with explicit setting-bearing aliases. These
+preserve the published `score` percentage, higher is better. Source URLs and IDs are in `../registry.py`.
 
 DrugDiscoveryBench uses Sonnet 5's mini-SWE-agent max row, not its distinct
 Claude Code max row; two harnesses cannot claim the same model/effort pair.
 Bare HiL and MCP Fable 5.1 rows, safety/risk benchmarks with different score
 directions, and boards without verified catalog-model settings remain excluded
 from these additions. No Astra entry was found in the inspected Scale entries.
+
+## October 5, 2026 Removals
+
+SWE Atlas - Codebase QnA (`sweatlas-qna` returns 404) and Humanity's Last Exam
+Text Only (the page no longer publishes leaderboard entries) were removed. The
+sync soft-deletes their evals.

@@ -37,8 +37,10 @@ Sources:
 Extraction:
 
 1. Fetch the Vals AI benchmark HTML.
-2. Decode the embedded Astro island `props` payload containing `benchmarkView`.
-3. Read `benchmarkView.default.tasks.overall`.
+2. Read `benchmarkViewUrl` from the `BenchmarkViewLoader` Astro island and
+   fetch that content-hashed `benchmark_view_*.json` asset. The inline chart
+   islands carry only a compact projection without the effort fields.
+3. Read `tasks.overall` from the JSON.
 4. Match Dari model slugs through the source-reported and reviewed static
    aliases in `model-mappings.json`.
 5. For source-reported aliases, read the exact thinking level from the row's
@@ -115,7 +117,7 @@ not just existing aliases. Additional registered boards: BioMysteryBench, Code
 Migration, CyberBench, Excel Modeling Benchmark, Harvey's Legal Agent Benchmark,
 IOI, Legal Research, ProgramBench, ProofBench v1.1, Public Benefits Bench,
 SAGE, SkillsBench, SREBench, Tax Agent Bench, Vals Index, Vals Multimodal Index,
-and Web Search. All use `default.tasks.overall`'s `accuracy` scalar as published
+and Web Search. All use `tasks.overall`'s `accuracy` scalar as published
 on a 0–100 scale, higher is better. Composite indices retain their published
 score, not an assertion that they measure literal task accuracy. ProgramBench
 uses overall resolved, not the partial/raw-pass-rate view. Web Search retains

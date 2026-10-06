@@ -21,9 +21,6 @@
     "evl_public_scale_hle": {
       "anthropic/claude-fable-5-1": {"xhigh": "Fable 5.1 (xhigh)"}
     },
-    "evl_public_scale_hle_text": {
-      "anthropic/claude-fable-5-1": {"xhigh": "Fable 5.1 (xhigh)"}
-    },
     "evl_public_hil": {
       "openai/gpt-5.6-sol": {
         "medium": "GPT 5.6 Sol"
@@ -47,23 +44,6 @@
       },
       "moonshotai/Kimi-K3": {
         "max": "Kimi K3 (max)"
-      }
-    },
-    "evl_public_swe_atlas_qna": {
-      "anthropic/claude-opus-5": {
-        "xhigh": "Opus 5 (Claude Code) xHigh"
-      },
-      "anthropic/claude-fable-5-1": {
-        "xhigh": "Fable-5.1 (Claude Code) xHigh*"
-      },
-      "openai/gpt-5.6-sol": {
-        "xhigh": "GPT-5.6-Sol (Codex) xHigh*"
-      },
-      "anthropic/claude-fable-5": {
-        "xhigh": "Fable-5 (Claude Code) xHigh*"
-      },
-      "zai-org/GLM-5.2": {
-        "high": "GLM 5.2 (Mini-SWE-Agent)"
       }
     },
     "evl_public_swe_atlas_refactoring": {
