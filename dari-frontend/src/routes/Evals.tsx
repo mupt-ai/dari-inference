@@ -1,17 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useOutletContext, useSearchParams } from "react-router-dom";
-import { ChevronRight, ExternalLink, Plus, X } from "lucide-react";
+import { ExternalLink, Plus, X } from "lucide-react";
 
 import { EvalModelFilterDialog } from "@/components/EvalModelFilterDialog";
+import { ListSearchControl } from "@/components/ListSearchSortControls";
 import { TabButton } from "@/components/TabButton";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { useEvals } from "@/hooks/useEvals";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
 import type { EvalSummary } from "@/lib/auth";
@@ -23,21 +17,30 @@ import {
   type EvalModelFilter,
 } from "@/lib/evalModelFilter";
 import {
+  formatCost,
+  formatResultScore,
+  modelVendor,
+  pickLabel,
+} from "@/lib/evalResults";
+import {
+  evalMatchesSearch,
   groupPublicEvalsBySource,
   type EvalSourceGroup,
 } from "@/lib/evalSourceGroups";
-import { formatScoreRange } from "@/lib/evalScoreRange";
 import { thinkingLevelLabel } from "@/lib/reasoning";
 import { formatDate } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
+type ModelLabel = (modelId: string) => string;
+
 export default function Evals() {
   const ctx = useOutletContext<AppContext>();
   const { evals, error } = useEvals(ctx.currentOrg.id);
-  // The catalog only marks which scored models are the org's own; the filter
-  // still works, without a Your Models group, if it fails to load.
+  // The catalog names scored models and marks which are the org's own; cards fall back to
+  // model IDs, and the filter to no Your Models group, if it fails to load.
   const { models: catalogModels } = useRouterModelCatalog(ctx.currentOrg.id);
   const [activeTab, setActiveTab] = useState<"your" | "public">("your");
+  const [search, setSearch] = useState("");
   const [searchParams, setSearchParams] = useSearchParams();
   const modelFilter = useMemo(
     () => parseEvalModelFilter(searchParams),
@@ -55,17 +58,22 @@ export default function Evals() {
       ),
     [evals, catalogModels],
   );
+  const modelLabel = useMemo(() => {
+    const names = new Map(
+      catalogModels.map((model) => [model.id, model.display_name]),
+    );
+    return (modelId: string) => names.get(modelId) ?? modelId;
+  }, [catalogModels]);
   const filtering = Object.keys(modelFilter).length > 0;
+  const searching = search.trim() !== "";
 
   const publicEvals = evals?.filter((item) => item.organization_id === null) ?? [];
   const organizationEvals =
     evals?.filter((item) => item.organization_id !== null) ?? [];
-  const visiblePublicEvals = publicEvals.filter((item) =>
-    evalMatchesModelFilter(item, modelFilter),
-  );
-  const visibleOrganizationEvals = organizationEvals.filter((item) =>
-    evalMatchesModelFilter(item, modelFilter),
-  );
+  const visible = (item: EvalSummary) =>
+    evalMatchesModelFilter(item, modelFilter) && evalMatchesSearch(item, search);
+  const visiblePublicEvals = publicEvals.filter(visible);
+  const visibleOrganizationEvals = organizationEvals.filter(visible);
   const publicSourceGroups = groupPublicEvalsBySource(visiblePublicEvals);
 
   useEffect(() => {
@@ -81,7 +89,8 @@ export default function Evals() {
         <div>
           <h1 className="text-xl font-medium">Evals</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Model benchmark scorecards for {ctx.currentOrg.name}.
+            How models score, and what they cost, on public benchmarks and{" "}
+            {ctx.currentOrg.name}'s own scorecards.
           </p>
         </div>
         {evals && evals.length > 0 ? (
@@ -111,51 +120,62 @@ export default function Evals() {
       ) : evals && evals.length === 0 ? (
         <EmptyState />
       ) : (
-        <div className="space-y-4">
-          <div className="flex items-end gap-6 border-b border-border">
-            <EvalModelFilterDialog
-              value={modelFilter}
-              onChange={setModelFilter}
-              groups={filterModelGroups}
-              evals={evals ?? []}
-              className="mb-1"
-            />
-            <TabButton
-              active={activeTab === "your"}
-              onClick={() => setActiveTab("your")}
-            >
-              Your Evals
-            </TabButton>
-            <TabButton
-              active={activeTab === "public"}
-              onClick={() => setActiveTab("public")}
-            >
-              Public Evals
-            </TabButton>
+        <div className="space-y-6">
+          <div className="flex flex-col gap-3 border-b border-border sm:flex-row sm:items-end sm:justify-between">
+            <div className="flex items-end gap-6">
+              <TabButton
+                active={activeTab === "your"}
+                onClick={() => setActiveTab("your")}
+              >
+                Your Evals
+              </TabButton>
+              <TabButton
+                active={activeTab === "public"}
+                onClick={() => setActiveTab("public")}
+              >
+                Public Evals
+              </TabButton>
+            </div>
+            <div className="mb-2 flex items-center gap-2 sm:flex-1 sm:justify-end">
+              <ListSearchControl
+                searchValue={search}
+                onSearchChange={setSearch}
+                searchPlaceholder="Search Evals"
+                searchAriaLabel="Search Evals"
+              />
+              <EvalModelFilterDialog
+                value={modelFilter}
+                onChange={setModelFilter}
+                groups={filterModelGroups}
+                evals={evals ?? []}
+              />
+            </div>
           </div>
           {filtering ? (
             <ActiveModelFilter value={modelFilter} onChange={setModelFilter} />
           ) : null}
           {activeTab === "your" ? (
             visibleOrganizationEvals.length > 0 ? (
-              <EvalGrid evals={visibleOrganizationEvals} />
+              <EvalGrid evals={visibleOrganizationEvals} modelLabel={modelLabel} />
             ) : organizationEvals.length > 0 ? (
-              <NoFilterMatches label="Your Evals" />
+              <NoMatches label="Your Evals" filtering={filtering} searching={searching} />
             ) : (
               <EmptyState />
             )
           ) : publicSourceGroups.length > 0 ? (
-            <div className="space-y-4">
+            <div className="space-y-8">
               {publicSourceGroups.map((group) => (
-                <PublicEvalSourceSection key={group.key} group={group} />
+                <PublicEvalSourceSection
+                  key={group.key}
+                  group={group}
+                  modelLabel={modelLabel}
+                />
               ))}
             </div>
-          ) : publicEvals.length > 0 ? (
-            <NoFilterMatches label="Public Evals" />
+          ) : publicEvals.length > 0 && (filtering || searching) ? (
+            <NoMatches label="Public Evals" filtering={filtering} searching={searching} />
           ) : (
-            <div className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
-              No Public Evals are available yet.
-            </div>
+            <Notice>No Public Evals are available yet.</Notice>
           )}
         </div>
       )}
@@ -209,121 +229,140 @@ function ActiveModelFilter({
   );
 }
 
-function NoFilterMatches({ label }: { label: string }) {
+function NoMatches({
+  label,
+  filtering,
+  searching,
+}: {
+  label: string;
+  filtering: boolean;
+  searching: boolean;
+}) {
+  const conditions = [
+    searching ? "match the search" : null,
+    filtering ? "score every selected model at the selected thinking levels" : null,
+  ].filter(Boolean);
+  return <Notice>{`No ${label} ${conditions.join(" and ")}.`}</Notice>;
+}
+
+function Notice({ children }: { children: string }) {
   return (
     <div className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
-      No {label} score every selected model at the selected thinking levels.
+      {children}
     </div>
   );
 }
 
-function PublicEvalSourceSection({ group }: { group: EvalSourceGroup }) {
-  const [open, setOpen] = useState(true);
+function PublicEvalSourceSection({
+  group,
+  modelLabel,
+}: {
+  group: EvalSourceGroup;
+  modelLabel: ModelLabel;
+}) {
   return (
-    <section aria-label={group.label} className="border border-border">
-      <div className="flex items-stretch bg-muted/20">
-        <button
-          type="button"
-          onClick={() => setOpen((prev) => !prev)}
-          aria-expanded={open}
-          className="flex min-w-0 flex-1 items-center gap-2.5 px-4 py-3 text-left transition-colors hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
-        >
-          <ChevronRight
-            className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${
-              open ? "rotate-90" : ""
-            }`}
-          />
-          <span className="truncate text-sm font-medium">{group.label}</span>
-          <span className="shrink-0 text-xs uppercase tracking-widest text-muted-foreground">
-            {group.items.length} {group.items.length === 1 ? "Eval" : "Evals"}
-          </span>
-        </button>
+    <section aria-label={group.label} className="space-y-3">
+      <div className="flex items-baseline gap-3">
+        <h2 className="text-sm font-medium">{group.label}</h2>
+        <span className="text-xs uppercase tracking-widest text-muted-foreground">
+          {group.items.length} {group.items.length === 1 ? "Eval" : "Evals"}
+        </span>
         {group.homepageUrl && group.homepageHost ? (
           <a
             href={group.homepageUrl}
             target="_blank"
             rel="noreferrer"
-            aria-label={`Open the ${group.label} website`}
-            className="flex shrink-0 items-center gap-1.5 border-l border-border px-4 text-xs text-muted-foreground transition-colors hover:bg-muted/30 hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+            aria-label={`Open the ${group.label} Website`}
+            className="ml-auto inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-brand"
           >
             {group.homepageHost}
             <ExternalLink className="h-3 w-3" />
           </a>
         ) : null}
       </div>
-      {open ? (
-        <div className="border-t border-border p-4">
-          <EvalGrid evals={group.items} showSource />
-        </div>
-      ) : null}
+      <EvalGrid evals={group.items} modelLabel={modelLabel} />
     </section>
   );
 }
 
 function EvalGrid({
   evals,
-  showSource,
+  modelLabel,
 }: {
   evals: EvalSummary[];
-  showSource?: boolean;
+  modelLabel: ModelLabel;
 }) {
   return (
-    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 2xl:grid-cols-3">
       {evals.map((item) => (
-        <EvalCard key={item.id} item={item} showSource={showSource} />
+        <EvalCard key={item.id} item={item} modelLabel={modelLabel} />
       ))}
     </div>
   );
 }
 
+/**
+ * One scorecard: its name, then its cheapest and best-scoring models, so the grid
+ * compares evals at a glance. Every card has the same shape.
+ */
 function EvalCard({
   item,
-  showSource,
+  modelLabel,
 }: {
   item: EvalSummary;
-  showSource?: boolean;
+  modelLabel: ModelLabel;
 }) {
   return (
-    <Card className="group relative transition-colors hover:border-brand-dark hover:[&_[data-card-title]]:text-brand-dark">
-      <Link
-        to={`/evals/${item.id}`}
-        aria-label={`Open ${item.name}`}
-        className="absolute inset-0 z-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-      />
-      <CardHeader className="pointer-events-none relative z-10 block space-y-0 p-4 pb-3">
-        <div className="flex items-start justify-between gap-2">
-          <CardTitle data-card-title className="min-w-0 break-words leading-snug">
-            {item.name}
-          </CardTitle>
-          {showSource && item.source_url ? (
-            <a
-              href={item.source_url}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={`Open the source leaderboard for ${item.name}`}
-              className="pointer-events-auto -m-1 shrink-0 p-1 text-muted-foreground transition-colors hover:text-brand"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-          ) : null}
-        </div>
-        <CardDescription className="min-w-0 break-words text-xs leading-snug">
-          {item.description || "No Description"}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="pointer-events-none relative z-10 flex flex-col gap-1 p-4 pt-0 text-xs text-muted-foreground">
-        <div>
-          <span className="uppercase tracking-widest">Range</span>{" "}
-          <span className="text-foreground">
-            {formatScoreRange(item.min_score, item.max_score)}
-          </span>
-        </div>
-        <div>
-          <span className="uppercase tracking-widest">Updated</span>{" "}
-          <span className="text-foreground">{formatDate(item.updated_at)}</span>
-        </div>
-      </CardContent>
-    </Card>
+    <Link
+      to={`/evals/${item.id}`}
+      aria-label={`Open ${item.name}`}
+      className="group flex flex-col gap-3 border border-border bg-card px-4 pb-2.5 pt-4 transition-colors hover:border-brand-dark focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+    >
+      <h3 className="truncate text-sm font-medium transition-colors group-hover:text-brand">
+        {item.name}
+      </h3>
+      <ul className="flex min-h-[2.75rem] flex-col justify-end gap-1.5 text-xs">
+        {item.picks.length === 0 ? (
+          <li className="text-muted-foreground">No Scores Yet</li>
+        ) : (
+          item.picks.map((pick) => (
+            <li key={pick.roles.join()} className="flex items-baseline gap-2">
+              <span className="w-28 shrink-0 text-[10px] uppercase tracking-widest text-muted-foreground">
+                {pickLabel(pick)}
+              </span>
+              <span
+                aria-hidden="true"
+                className="size-1.5 shrink-0 self-center"
+                style={{ background: modelVendor(pick.model_id).color }}
+              />
+              <span className="min-w-0 flex-1 truncate">
+                {modelLabel(pick.model_id)}
+                {pick.thinking_level ? (
+                  <span className="text-muted-foreground">
+                    {" "}
+                    {thinkingLevelLabel(pick.thinking_level)}
+                  </span>
+                ) : null}
+              </span>
+              <span className="shrink-0 tabular-nums">
+                {formatResultScore(pick.score)}
+              </span>
+              <span className="w-14 shrink-0 text-right tabular-nums text-muted-foreground">
+                {pick.cost_per_task_usd === null
+                  ? "—"
+                  : formatCost(pick.cost_per_task_usd)}
+              </span>
+            </li>
+          ))
+        )}
+      </ul>
+      <div className="-mx-4 mt-auto flex items-center justify-between gap-3 border-t border-border px-4 pt-2.5 text-[10px] uppercase tracking-widest text-muted-foreground">
+        <span>
+          {item.models.length} {item.models.length === 1 ? "Model" : "Models"}
+        </span>
+        <span>Updated {formatDate(item.updated_at)}</span>
+      </div>
+    </Link>
   );
 }
 

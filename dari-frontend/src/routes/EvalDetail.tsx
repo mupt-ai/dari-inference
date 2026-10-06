@@ -13,7 +13,10 @@ import { EvalCsvMissingRouterModelsWarning } from "@/components/EvalCsvMissingRo
 import {
   EvalScoreRangeLabel,
   EvalSectionHeader,
+  HelpTooltip,
 } from "@/components/EvalFormSections";
+import { EvalResultsChart } from "@/components/EvalResultsChart";
+import { EvalResultsTable } from "@/components/EvalResultsTable";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
@@ -32,8 +35,10 @@ import {
   missingRouterModelsForScores,
   readEvalScoreCsvFile,
 } from "@/lib/evalCsv";
-import { formatScore as formatEvalScore, parseEvalScoreRange } from "@/lib/evalScoreRange";
-import { errorMessage } from "@/lib/utils";
+import { evalResultRows } from "@/lib/evalResults";
+import { sourceHost } from "@/lib/evalSourceGroups";
+import { formatScoreRange, parseEvalScoreRange } from "@/lib/evalScoreRange";
+import { errorMessage, formatDate } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 
 export default function EvalDetail() {
@@ -58,6 +63,11 @@ export default function EvalDetail() {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  // The chart point under the pointer, the table row under the pointer, and the rows of the
+  // vendor chip the chart highlights: each marks the same setting in the other view.
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [rowId, setRowId] = useState<string | null>(null);
+  const [highlighted, setHighlighted] = useState<ReadonlySet<string> | null>(null);
 
   useEffect(() => {
     if (!evalId) return;
@@ -94,24 +104,41 @@ export default function EvalDetail() {
       (description.trim() || null) !== (evalCard.description ?? null) ||
       scoreRangeChanged
     : false;
-  const catalogModelIds = useMemo(
+  // Deprecated models keep their scores but are not shown, as on the Models page.
+  const currentModels = useMemo(
+    () => routerModels.filter((model) => !model.deprecated),
+    [routerModels],
+  );
+  const modelsById = useMemo(
     () =>
       modelGroups === null
         ? null
-        : new Set(routerModels.map((model) => model.id)),
-    [modelGroups, routerModels],
+        : new Map(currentModels.map((model) => [model.id, model])),
+    [modelGroups, currentModels],
   );
-  const sortedScores =
-    evalCard && catalogModelIds !== null
-      ? evalCard.scores
-          .filter((score) => catalogModelIds.has(score.model_id))
-          .sort((left, right) => right.score - left.score)
-      : [];
-  const shouldCheckMissingRouterModels = Boolean(evalCard && evalCard.scores.length > 0);
-  const modelCatalogLoading = shouldCheckMissingRouterModels && modelGroups === null;
+  const rows = useMemo(
+    () =>
+      evalCard && modelsById !== null
+        ? evalResultRows(
+            evalCard.scores.filter((score) => modelsById.has(score.model_id)),
+            (modelId) => modelsById.get(modelId)?.display_name ?? modelId,
+          )
+        : [],
+    [evalCard, modelsById],
+  );
+  const pricedCount = rows.filter((row) => row.cost !== null).length;
+  // New rows mean new score IDs: drop marks that point at the old ones.
+  const rowsKey = rows.map((row) => row.id).join();
+  useEffect(() => {
+    setActiveId(null);
+    setRowId(null);
+    setHighlighted(null);
+  }, [rowsKey]);
+  const modelCatalogLoading = Boolean(evalCard) && modelGroups === null;
+  // Only the org's own scorecards can be filled in, so only they report missing models.
   const missingRouterModels =
-    shouldCheckMissingRouterModels && evalCard && modelGroups !== null
-      ? missingRouterModelsForScores(evalCard.scores, routerModels)
+    editable && evalCard.scores.length > 0 && modelGroups !== null
+      ? missingRouterModelsForScores(evalCard.scores, currentModels)
       : [];
 
   async function handleSave(event: FormEvent<HTMLFormElement>) {
@@ -140,7 +167,7 @@ export default function EvalDetail() {
 
   async function handleScoresFile(
     event: ChangeEvent<HTMLInputElement>,
-    mode: "replace" | "append"
+    mode: "replace" | "append",
   ) {
     const input = event.currentTarget;
     const file = input.files?.[0];
@@ -154,7 +181,7 @@ export default function EvalDetail() {
         mode === "append" && evalCard.row_count + scores.length > EVAL_SCORE_MAX_ROWS;
       if (appendWouldExceedLimit) {
         throw new Error(
-          `Appending ${scores.length} rows would exceed the ${EVAL_SCORE_MAX_ROWS.toLocaleString()} row limit. Replace the CSV or remove rows before appending.`
+          `Appending ${scores.length} rows would exceed the ${EVAL_SCORE_MAX_ROWS.toLocaleString()} row limit. Replace the CSV or remove rows before appending.`,
         );
       }
       const updated =
@@ -163,7 +190,7 @@ export default function EvalDetail() {
           : await appendEvalScores(ctx.currentOrg.id, evalCard.id, scores);
       setEvalCard(updated);
       setImportMessage(
-        `${mode === "replace" ? "Replaced" : "Appended"} ${scores.length} score rows from ${file.name}.`
+        `${mode === "replace" ? "Replaced" : "Appended"} ${scores.length} score rows from ${file.name}.`,
       );
     } catch (e) {
       setSaveError(errorMessage(e));
@@ -189,191 +216,224 @@ export default function EvalDetail() {
   if (error) return <div className="px-6 py-6 text-sm text-muted-foreground">{error}</div>;
   if (!evalCard) return <div className="px-6 py-6 text-sm text-muted-foreground">Loading…</div>;
 
+  const host = evalCard.source_url ? sourceHost(evalCard.source_url) : null;
+
   return (
-    <div className="px-6 py-6">
-      <Link
-        to="/evals"
-        className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        Evals
-      </Link>
-
-      <form id="eval-form" onSubmit={handleSave} className="contents" />
-
-      <div className="sticky top-0 z-20 -mx-6 mb-6 flex items-start justify-between gap-4 border-b border-border bg-background/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <h1 className="truncate text-xl font-medium">{evalCard.name}</h1>
-            {evalCard.source_url ? (
-              <a
-                href={evalCard.source_url}
-                target="_blank"
-                rel="noreferrer"
-                aria-label={`Open ${evalCard.name} source benchmark`}
-                className="inline-flex h-5 w-5 items-center justify-center text-muted-foreground hover:text-foreground"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-              </a>
-            ) : null}
-          </div>
-          <p className="mt-1 font-mono text-xs text-muted-foreground">{evalCard.id}</p>
+    <div className="space-y-8 px-6 py-6">
+      <div>
+        <Link
+          to="/evals"
+          className="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Evals
+        </Link>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 className="min-w-0 break-words text-xl font-medium">{evalCard.name}</h1>
+          {evalCard.source_url ? (
+            <a
+              href={evalCard.source_url}
+              target="_blank"
+              rel="noreferrer"
+              aria-label={`Open ${evalCard.name} Source`}
+              className="inline-flex items-center gap-1.5 text-xs text-muted-foreground hover:text-brand"
+            >
+              {host ?? evalCard.source_name ?? "Source"}
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          ) : null}
         </div>
-        {editable && hasChanges ? (
-          <Button
-            type="submit"
-            form="eval-form"
-            size="sm"
-            disabled={saving || !name.trim() || !scoreRange}
-            className="shrink-0"
-          >
-            {saving ? "Saving…" : <><Save className="mr-1 h-4 w-4" />Save</>}
-          </Button>
+        {evalCard.description ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            {evalCard.description}
+          </p>
         ) : null}
+        <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted-foreground">
+          <Meta label="Source">{evalCard.source_name ?? "Your Eval"}</Meta>
+          <Meta label="Models">{evalCard.models.length}</Meta>
+          <Meta label="Range">
+            {formatScoreRange(evalCard.min_score, evalCard.max_score)}
+          </Meta>
+          <Meta label="Updated">{formatDate(evalCard.updated_at)}</Meta>
+        </dl>
       </div>
 
-      <div>
-        <EvalSectionHeader title="Scorecard" />
-        {!editable && (
-          <div className="mb-4 border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
-            Shared benchmarks are read-only. Create a new eval to upload or edit
-            your own scores.
-          </div>
-        )}
-        <div className="space-y-4">
-          <Field label="Name">
-            <Input
-              form="eval-form"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              disabled={!editable || saving}
-            />
-          </Field>
-          <div className="grid gap-4 md:grid-cols-2">
-            <Field label={<EvalScoreRangeLabel>Minimum Score</EvalScoreRangeLabel>}>
-              <Input
-                form="eval-form"
-                type="number"
-                value={minScore}
-                onChange={(event) => setMinScore(event.target.value)}
-                disabled={!editable || saving}
-              />
-            </Field>
-            <Field label={<EvalScoreRangeLabel>Maximum Score</EvalScoreRangeLabel>}>
-              <Input
-                form="eval-form"
-                type="number"
-                value={maxScore}
-                onChange={(event) => setMaxScore(event.target.value)}
-                disabled={!editable || saving}
-              />
-            </Field>
-          </div>
-          <Field label="Description">
-            <textarea
-              form="eval-form"
-              value={description}
-              onChange={(event) => setDescription(event.target.value)}
-              disabled={!editable || saving}
-              rows={3}
-              className="min-h-20 w-full resize-y border border-input bg-background px-3 py-2 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-            />
-          </Field>
-        </div>
+      {modelCatalogError ? (
+        <Notice>Scores Unavailable: {modelCatalogError}</Notice>
+      ) : modelCatalogLoading ? (
+        <Notice>Loading Catalog Models…</Notice>
+      ) : (
+        <>
+          {pricedCount >= 2 ? (
+            <section className="space-y-3">
+              <h2 className="text-sm font-medium">Score vs Cost per Task</h2>
+              <div className="border border-border bg-card p-2">
+                <EvalResultsChart
+                  key={rowsKey}
+                  rows={rows}
+                  minScore={evalCard.min_score}
+                  maxScore={evalCard.max_score}
+                  selectedId={rowId}
+                  onActiveChange={setActiveId}
+                  onHighlightChange={setHighlighted}
+                />
+              </div>
+              {pricedCount < rows.length ? (
+                <p className="text-xs text-muted-foreground">
+                  {rows.length - pricedCount} of {rows.length} scores have no
+                  published cost per task and appear only in the table.
+                </p>
+              ) : null}
+            </section>
+          ) : null}
 
-        <Separator className="my-6" />
-
-        <EvalSectionHeader
-          title="Scores"
-          compact
-          help={
-            <>
-              CSV header must start with <code>model_id,score</code>. Optional
-              columns: <code>thinking_level</code> and <code>notes</code>.
-            </>
-          }
-        />
-        {editable && (
-          <div className="mb-4 flex flex-wrap items-center gap-3">
-            <ScoreUploadButton
-              id="replace-scores-csv"
-              label="Replace CSV"
-              disabled={importing || scoreRangeChanged || !scoreRange}
-              onChange={(event) => handleScoresFile(event, "replace")}
-            />
-            <ScoreUploadButton
-              id="append-scores-csv"
-              label="Append CSV"
-              disabled={importing || scoreRangeChanged || !scoreRange}
-              onChange={(event) => handleScoresFile(event, "append")}
-            />
-            {scoreRangeChanged ? (
-              <span className="text-xs text-muted-foreground">
-                Save the score range before uploading scores.
-              </span>
+          <section className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="inline-flex items-center gap-1.5 text-sm font-medium">
+                All Models
+                {editable ? (
+                  <HelpTooltip label="Score CSV Help">
+                    CSV header must start with <code>model_id,score</code>. Optional
+                    columns: <code>thinking_level</code> and <code>notes</code>.
+                  </HelpTooltip>
+                ) : null}
+              </h2>
+              {editable ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  {scoreRangeChanged ? (
+                    <span className="text-xs text-muted-foreground">
+                      Save the score range before uploading scores.
+                    </span>
+                  ) : null}
+                  <ScoreUploadButton
+                    id="replace-scores-csv"
+                    label="Replace CSV"
+                    disabled={importing || scoreRangeChanged || !scoreRange}
+                    onChange={(event) => handleScoresFile(event, "replace")}
+                  />
+                  <ScoreUploadButton
+                    id="append-scores-csv"
+                    label="Append CSV"
+                    disabled={importing || scoreRangeChanged || !scoreRange}
+                    onChange={(event) => handleScoresFile(event, "append")}
+                  />
+                </div>
+              ) : null}
+            </div>
+            {importMessage ? (
+              <div className="border border-brand/40 bg-brand/10 p-3 text-sm">
+                {importMessage}
+              </div>
             ) : null}
-          </div>
-        )}
-        {importMessage && (
-          <div className="mb-4 border border-brand/40 bg-brand/10 p-3 text-sm">
-            {importMessage}
-          </div>
-        )}
-        {modelCatalogLoading && !modelCatalogError ? (
-          <div className="mb-4 border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
-            Loading Catalog Models…
-          </div>
-        ) : null}
-        {modelCatalogError ? (
-          <div className="mb-4 border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
-            Scores Unavailable: {modelCatalogError}
-          </div>
-        ) : null}
-        {!modelCatalogLoading && !modelCatalogError ? (
-          <>
             <EvalCsvMissingRouterModelsWarning
               missingModels={missingRouterModels}
-              className="mb-4"
               collapsible
               defaultExpanded={false}
             />
-            <ScoresTable
-              scores={sortedScores}
-              rowCount={sortedScores.length}
-              emptyMessage={
-                evalCard.scores.length > 0
+            {rows.length > 0 ? (
+              <EvalResultsTable
+                rows={rows}
+                minScore={evalCard.min_score}
+                maxScore={evalCard.max_score}
+                activeId={activeId ?? rowId}
+                highlighted={highlighted}
+                onRowHover={setRowId}
+              />
+            ) : (
+              <Notice>
+                {evalCard.scores.length > 0
                   ? "No score rows match the current model catalog."
-                  : "No Score Rows Yet."
-              }
-            />
-          </>
-        ) : null}
+                  : "No Score Rows Yet."}
+              </Notice>
+            )}
+          </section>
+        </>
+      )}
 
-        {saveError && (
-          <div className="mt-4 border border-destructive/50 bg-destructive/10 p-3 text-sm">
-            {saveError}
-          </div>
-        )}
+      {saveError ? (
+        <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
+          {saveError}
+        </div>
+      ) : null}
 
-        {editable && (
-          <>
-            <Separator className="my-6" />
-            <EvalSectionHeader
-              title="Danger Zone"
-              description="Deletes this eval scorecard for your organization."
-            />
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              onClick={() => setDeleteOpen(true)}
-            >
-              <Trash2 className="mr-2 h-3.5 w-3.5" />
-              Delete Eval
-            </Button>
-          </>
-        )}
-      </div>
+      {editable ? (
+        <section>
+          <Separator className="mb-6" />
+          <form onSubmit={handleSave} className="max-w-3xl space-y-4">
+            <div className="flex items-start justify-between gap-4">
+              <EvalSectionHeader
+                title="Settings"
+                description="Rename this eval or change its score range."
+              />
+              {hasChanges ? (
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={saving || !name.trim() || !scoreRange}
+                  className="shrink-0"
+                >
+                  {saving ? (
+                    "Saving…"
+                  ) : (
+                    <>
+                      <Save className="mr-1 h-4 w-4" />
+                      Save
+                    </>
+                  )}
+                </Button>
+              ) : null}
+            </div>
+            <Field label="Name">
+              <Input
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                disabled={saving}
+              />
+            </Field>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field label={<EvalScoreRangeLabel>Minimum Score</EvalScoreRangeLabel>}>
+                <Input
+                  type="number"
+                  value={minScore}
+                  onChange={(event) => setMinScore(event.target.value)}
+                  disabled={saving}
+                />
+              </Field>
+              <Field label={<EvalScoreRangeLabel>Maximum Score</EvalScoreRangeLabel>}>
+                <Input
+                  type="number"
+                  value={maxScore}
+                  onChange={(event) => setMaxScore(event.target.value)}
+                  disabled={saving}
+                />
+              </Field>
+            </div>
+            <Field label="Description">
+              <textarea
+                value={description}
+                onChange={(event) => setDescription(event.target.value)}
+                disabled={saving}
+                rows={3}
+                className="min-h-20 w-full resize-y border border-input bg-background px-3 py-2 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+              />
+            </Field>
+          </form>
+          <Separator className="my-6" />
+          <EvalSectionHeader
+            title="Danger Zone"
+            description="Deletes this eval scorecard for your organization."
+          />
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            onClick={() => setDeleteOpen(true)}
+          >
+            <Trash2 className="mr-2 h-3.5 w-3.5" />
+            Delete Eval
+          </Button>
+        </section>
+      ) : null}
 
       <ConfirmDialog
         open={deleteOpen}
@@ -392,6 +452,23 @@ export default function EvalDetail() {
         onConfirm={handleDelete}
         error={deleteError}
       />
+    </div>
+  );
+}
+
+function Meta({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-baseline gap-1.5">
+      <dt className="uppercase tracking-widest">{label}</dt>
+      <dd className="text-foreground">{children}</dd>
+    </div>
+  );
+}
+
+function Notice({ children }: { children: ReactNode }) {
+  return (
+    <div className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
+      {children}
     </div>
   );
 }
@@ -429,70 +506,15 @@ function ScoreUploadButton({
       <label
         htmlFor={id}
         aria-disabled={disabled}
-        className={`inline-flex h-9 items-center border border-input bg-background px-3 text-sm text-foreground ${
+        className={`inline-flex h-8 items-center border border-input bg-background px-3 text-xs text-foreground ${
           disabled
             ? "cursor-not-allowed opacity-50"
             : "cursor-pointer hover:bg-accent hover:text-accent-foreground"
         }`}
       >
-        <Upload className="mr-2 h-4 w-4" />
+        <Upload className="mr-2 h-3.5 w-3.5" />
         {label}
       </label>
     </>
-  );
-}
-
-function ScoresTable({
-  scores,
-  rowCount,
-  emptyMessage,
-}: {
-  scores: Eval["scores"];
-  rowCount: number;
-  emptyMessage: string;
-}) {
-  if (scores.length === 0) {
-    return (
-      <div className="border border-border bg-muted/20 p-4 text-sm text-muted-foreground">
-        {emptyMessage}
-      </div>
-    );
-  }
-  return (
-    <div className="overflow-hidden border border-border">
-      <table className="w-full text-left text-sm">
-        <thead className="bg-muted/40 text-xs uppercase tracking-widest text-muted-foreground">
-          <tr>
-            <th className="w-16 px-3 py-2 font-medium">Rank</th>
-            <th className="px-3 py-2 font-medium">Model</th>
-            <th className="px-3 py-2 font-medium">Score</th>
-            <th className="px-3 py-2 font-medium">Cost / Task</th>
-            <th className="px-3 py-2 font-medium">Thinking</th>
-            <th className="px-3 py-2 font-medium">Notes</th>
-          </tr>
-        </thead>
-        <tbody>
-          {scores.map((score, index) => (
-            <tr key={score.id} className="border-t border-border">
-              <td className="px-3 py-2 text-muted-foreground">#{index + 1}</td>
-              <td className="px-3 py-2 font-mono text-xs">{score.model_id}</td>
-              <td className="px-3 py-2">{formatEvalScore(score.score)}</td>
-              <td className="px-3 py-2 text-muted-foreground">
-                {typeof score.metadata_json.cost_per_task_usd === "number"
-                  ? `${score.metadata_json.cost_per_task_estimated === true ? "≈" : ""}$${score.metadata_json.cost_per_task_usd.toFixed(4)}${score.metadata_json.cost_per_task_estimated === true ? " (Est.)" : ""}`
-                  : "—"}
-              </td>
-              <td className="px-3 py-2 text-muted-foreground">
-                {score.thinking_level ?? "Any"}
-              </td>
-              <td className="px-3 py-2 text-muted-foreground">{score.notes || "—"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <div className="border-t border-border px-3 py-2 text-xs text-muted-foreground">
-        {rowCount} Score Rows
-      </div>
-    </div>
   );
 }

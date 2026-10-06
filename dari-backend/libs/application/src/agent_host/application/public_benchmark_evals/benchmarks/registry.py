@@ -27,9 +27,10 @@ from .artificial_analysis.extractor import (
     extract_tau2_telecom_results,
     extract_terminalbench_hard_results,
 )
-from .descriptions import PUBLIC_BENCHMARK_DESCRIPTIONS
+from .descriptions import PUBLIC_BENCHMARK_DESCRIPTIONS, SELFBENCH_REPOSITORIES
 from .designarena.extractor import extract_designarena_results
 from .scale_ai.extractor import extract_scale_leaderboard_results
+from .selfbench.extractor import extract_selfbench_results
 from .vals_ai.extractor import (
     extract_vals_ai_results,
     vals_ai_benchmark_view_url,
@@ -42,6 +43,10 @@ ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS = 10.0
 VALS_AI_MAX_RESPONSE_BYTES = 6 * 1024 * 1024
 VALS_AI_TIMEOUT_SECONDS = 10.0
 DESIGNARENA_MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+SELFBENCH_MAX_RESPONSE_BYTES = 1024 * 1024
+SELFBENCH_TIMEOUT_SECONDS = 10.0
+# Only releases Dari's own organization published on selfbench.dev are synced.
+SELFBENCH_PUBLISHER = "mupt-ai"
 DESIGNARENA_TIMEOUT_SECONDS = 15.0
 DESIGNARENA_LEADERBOARD_API_URL = "https://www.designarena.ai/api/leaderboard"
 DESIGNARENA_UI_COMPONENTS_EVAL_ID = "evl_public_designarena_ui_components"
@@ -920,4 +925,24 @@ for eval_id, name, slug in (
         extractor=extract_scale_leaderboard_results,
         max_response_bytes=SCALE_MAX_RESPONSE_BYTES,
         timeout_seconds=SCALE_TIMEOUT_SECONDS,
+    )
+
+for eval_id, (repository, _summary) in SELFBENCH_REPOSITORIES.items():
+    PUBLIC_BENCHMARK_EVALS[eval_id] = PublicBenchmarkEvalConfig(
+        id=eval_id,
+        name=repository,
+        description=PUBLIC_BENCHMARK_DESCRIPTIONS[eval_id],
+        min_score=0,
+        max_score=100,
+        source_id="selfbench",
+        source_name="SelfBench",
+        source_url=f"https://selfbench.dev/{repository}",
+        harness=f"SelfBench {repository} release; each row names its agent harness",
+        extractor=partial(extract_selfbench_results, publisher=SELFBENCH_PUBLISHER),
+        max_response_bytes=SELFBENCH_MAX_RESPONSE_BYTES,
+        timeout_seconds=SELFBENCH_TIMEOUT_SECONDS,
+        fetch_request=PublicBenchmarkFetchRequest(
+            method="GET",
+            url=f"https://selfbench.dev/api/public/results/{repository}",
+        ),
     )

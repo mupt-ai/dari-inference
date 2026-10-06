@@ -38,7 +38,7 @@ import {
   activityFilterScopeKey,
   useScopedActivityResource,
 } from "@/routes/observability/activityDataState";
-import { SortableTableHeader } from "@/routes/observability/SortableTableHeader";
+import { SortableTableHeader } from "@/components/SortableTableHeader";
 import {
   formatNumber,
   formatShortDate,

@@ -5,7 +5,7 @@ import type {
 import type {
   TableSort,
   TableSortDirection,
-} from "@/routes/observability/SortableTableHeader";
+} from "@/components/SortableTableHeader";
 
 export type ModelSortColumn =
   | "model"

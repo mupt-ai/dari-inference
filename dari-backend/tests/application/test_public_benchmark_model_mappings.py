@@ -27,6 +27,7 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
         "scale_ai",
         "vals_ai",
         "designarena",
+        "selfbench",
     }
     configured_model_ids = (
         {model_id for scope in index.source_wide.values() for model_id in scope}

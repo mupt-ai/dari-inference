@@ -81,6 +81,9 @@ from agent_host.application.public_benchmark_evals.benchmarks.scale_ai.extractor
 from agent_host.application.public_benchmark_evals.benchmarks.designarena.extractor import (
     extract_designarena_results,
 )
+from agent_host.application.public_benchmark_evals.benchmarks.selfbench.extractor import (
+    extract_selfbench_results,
+)
 from agent_host.application.public_benchmark_evals.benchmarks.vals_ai import (
     extractor as vals_ai_extractor,
 )
@@ -2467,3 +2470,134 @@ async def test_public_benchmark_strict_sync_does_not_partially_apply_config() ->
 
     assert eval_record is not None
     assert eval_record.deleted_at is None
+
+
+def _selfbench_setting(
+    setting_id: str, label: str, accuracy: object, cost: object
+) -> dict[str, object]:
+    _, harness, level = setting_id.split("|")
+    return {
+        "id": setting_id,
+        "model": {"label": label},
+        "harness": harness,
+        "reasoningLevel": level,
+        "accuracy": accuracy,
+        "costPerTaskUsd": cost,
+    }
+
+
+SELFBENCH_SOURCE_TEXT = json.dumps(
+    {
+        "lines": [
+            {
+                "release": {
+                    "publisher": {"login": "someone-else"},
+                    "releasedAt": "2026-10-01T00:00:00.000Z",
+                    "settings": [
+                        _selfbench_setting(
+                            "gpt-6-luna|codex|high", "GPT-6 Luna", 99.0, 0.01
+                        )
+                    ],
+                }
+            },
+            {
+                "release": {
+                    "publisher": {"login": "mupt-ai"},
+                    "releasedAt": "2026-10-04T18:11:34.223Z",
+                    "settings": [
+                        _selfbench_setting(
+                            "gpt-6-luna|codex|high", "GPT-6 Luna", 51.2, 0.0242
+                        ),
+                        _selfbench_setting(
+                            "claude-opus-5-5|claude-code|low",
+                            "Claude Opus 5.5",
+                            76.4,
+                            0.58,
+                        ),
+                        _selfbench_setting("glm-5.3|codex|high", "GLM 5.3", 60.0, 1.3),
+                        _selfbench_setting(
+                            "kimi-k3|pi|high", "Kimi K3", None, 1.2
+                        ),
+                    ],
+                }
+            },
+        ]
+    }
+)
+
+
+def test_selfbench_extractor_reads_the_configured_publishers_release() -> None:
+    aliases = _alias_mapping(
+        {
+            "openai/gpt-6-luna": (("gpt-6-luna|codex|high", "high"),),
+            "anthropic/claude-opus-5-5": (("claude-opus-5-5|claude-code|low", "low"),),
+            "moonshotai/Kimi-K3": (("kimi-k3|pi|high", "high"),),
+        }
+    )
+
+    extraction = extract_selfbench_results(
+        SELFBENCH_SOURCE_TEXT, aliases, publisher="mupt-ai"
+    )
+
+    assert extraction.results == (
+        PublicBenchmarkResult(
+            model_id="openai/gpt-6-luna",
+            score=51.2,
+            row_name="GPT-6 Luna (codex, high)",
+            date="2026-10-04",
+            thinking_level="high",
+            cost_per_task=0.0242,
+        ),
+        PublicBenchmarkResult(
+            model_id="anthropic/claude-opus-5-5",
+            score=76.4,
+            row_name="Claude Opus 5.5 (claude-code, low)",
+            date="2026-10-04",
+            thinking_level="low",
+            cost_per_task=0.58,
+        ),
+    )
+    assert extraction.unmapped_labels == ("glm-5.3|codex|high",)
+    assert extraction.dropped_labels == ("kimi-k3|pi|high",)
+    assert (
+        extract_selfbench_results(SELFBENCH_SOURCE_TEXT, aliases, publisher="nobody")
+        == PublicBenchmarkExtraction(results=())
+    )
+
+
+@pytest.mark.asyncio
+async def test_selfbench_sync_reads_the_public_results_api() -> None:
+    config = PUBLIC_BENCHMARK_EVALS["evl_public_selfbench_getsentry_sentry"]
+    fetch_client = FakeFetchClient(
+        {
+            "https://selfbench.dev/api/public/results/getsentry/sentry": (
+                SELFBENCH_SOURCE_TEXT
+            )
+        }
+    )
+    service = PublicBenchmarkEvalService(fetch_client)
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    try:
+        async with session_factory() as session:
+            result = await service.sync_one(session, config)
+            eval_record = await session.get(Eval, config.id)
+            scores = list(
+                (
+                    await session.execute(
+                        select(EvalScore).where(EvalScore.eval_id == config.id)
+                    )
+                ).scalars()
+            )
+    finally:
+        await engine.dispose()
+
+    assert eval_record is not None
+    assert eval_record.name == "getsentry/sentry"
+    assert config.source_url == "https://selfbench.dev/getsentry/sentry"
+    assert result.score_count == 2
+    by_model = {score.model_id: score for score in scores}
+    assert by_model["openai/gpt-6-luna"].score == 51.2
+    assert by_model["openai/gpt-6-luna"].metadata_json["thinking_level"] == "high"
+    assert by_model["openai/gpt-6-luna"].metadata_json["cost_per_task_usd"] == 0.0242
+    assert by_model["openai/gpt-6-luna"].metadata_json["cost_per_task_estimated"] is False
+    assert by_model["anthropic/claude-opus-5-5"].metadata_json["thinking_level"] == "low"

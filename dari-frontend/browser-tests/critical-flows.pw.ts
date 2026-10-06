@@ -317,14 +317,14 @@ test("filters evals by model and thinking level", async ({ page, request }) => {
   const session = await createSession(request, "eval-filter");
   const user = await bootstrapUser(request, session.access_token);
   const organizationId = user.organizations[0].id;
-  const fable = "anthropic/claude-fable-5";
+  const opus = "anthropic/claude-opus-5-5";
   for (const [name, scores] of Object.entries({
-    "Fable Medium Eval": [
-      { model_id: fable, score: 70, thinking_level: "medium" },
-      { model_id: "openai/gpt-5.6-sol", score: 60, thinking_level: "high" },
+    "Opus Medium Eval": [
+      { model_id: opus, score: 70, thinking_level: "medium" },
+      { model_id: "openai/gpt-6.1-sol", score: 60, thinking_level: "high" },
     ],
-    "Fable Max Eval": [{ model_id: fable, score: 80, thinking_level: "max" }],
-    "Sol Only Eval": [{ model_id: "openai/gpt-5.6-sol", score: 65 }],
+    "Opus Max Eval": [{ model_id: opus, score: 80, thinking_level: "max" }],
+    "Sol Only Eval": [{ model_id: "openai/gpt-6.1-sol", score: 65 }],
   })) {
     const response = await request.post(
       `${apiURL}/v1/organizations/${organizationId}/evals`,
@@ -338,14 +338,14 @@ test("filters evals by model and thinking level", async ({ page, request }) => {
   await page.getByRole("button", { name: "Filter Evals by Model" }).click();
   const dialog = page.getByRole("dialog", { name: "Filter Evals by Model" });
   await expect(dialog.getByRole("group", { name: "Anthropic" })).toBeVisible();
-  await dialog.getByRole("searchbox", { name: "Search Models" }).fill("fable");
+  await dialog.getByRole("searchbox", { name: "Search Models" }).fill("opus");
   await dialog.getByRole("searchbox", { name: "Search Models" }).press("Enter");
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("group", { name: "OpenAI" })).toHaveCount(0);
-  await dialog.getByRole("checkbox", { name: /^claude-fable-5 \d/ }).check();
+  await dialog.getByRole("checkbox", { name: /^claude-opus-5-5 \d/ }).check();
   await expect(dialog.getByText("Matches 2 of")).toBeVisible();
   const levels = dialog.getByRole("group", {
-    name: `Thinking Levels for ${fable}`,
+    name: `Thinking Levels for ${opus}`,
   });
   await levels.getByRole("button", { name: "Medium" }).click();
   await expect(levels.getByRole("button", { name: "Medium" })).toHaveAttribute("aria-pressed", "true");
@@ -354,14 +354,71 @@ test("filters evals by model and thinking level", async ({ page, request }) => {
   await page.screenshot({ path: "browser-test-results/eval-model-filter.png" });
   await dialog.getByRole("button", { name: "Apply" }).click();
 
-  await expect(page).toHaveURL(/model=anthropic%2Fclaude-fable-5%3Amedium/);
-  await expect(page.getByRole("link", { name: "Open Fable Medium Eval" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Open Fable Max Eval" })).toHaveCount(0);
+  await expect(page).toHaveURL(/model=anthropic%2Fclaude-opus-5-5%3Amedium/);
+  await expect(page.getByRole("link", { name: "Open Opus Medium Eval" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open Opus Max Eval" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Open Sol Only Eval" })).toHaveCount(0);
   await page.screenshot({ path: "browser-test-results/eval-model-filter-applied.png" });
 
   await page.getByRole("button", { name: "Clear Filter" }).click();
   await expect(page.getByRole("link", { name: "Open Sol Only Eval" })).toBeVisible();
+});
+
+test("charts eval scores against cost per task", async ({ page, request }) => {
+  const session = await createSession(request, "eval-results");
+  const user = await bootstrapUser(request, session.access_token);
+  const organizationId = user.organizations[0].id;
+  const response = await request.post(
+    `${apiURL}/v1/organizations/${organizationId}/evals`,
+    {
+      headers: authHeaders(session.access_token),
+      data: {
+        name: "Repo Tasks Eval",
+        description: "Coding tasks rebuilt from merged pull requests.",
+        scores: [
+          {
+            model_id: "anthropic/claude-opus-5-5",
+            score: 82,
+            thinking_level: "high",
+            metadata_json: { cost_per_task_usd: 1.4 },
+          },
+          {
+            model_id: "openai/gpt-6.1-sol",
+            score: 74,
+            thinking_level: "high",
+            metadata_json: { cost_per_task_usd: 0.31 },
+          },
+          {
+            model_id: "anthropic/claude-sonnet-5",
+            score: 70,
+            thinking_level: "high",
+            metadata_json: { cost_per_task_usd: 0.9 },
+          },
+          { model_id: "openai/gpt-6-luna", score: 79, thinking_level: "high" },
+        ],
+      },
+    },
+  );
+  expect(response.status()).toBe(201);
+  await signIn(page, session);
+
+  await page.goto("/evals");
+  const card = page.getByRole("link", { name: "Open Repo Tasks Eval" });
+  await expect(card).toContainText("Cheapest");
+  await expect(card).toContainText("Best Score");
+  await page.screenshot({ path: "browser-test-results/eval-cards.png" });
+
+  await card.click();
+  await expect(page.getByRole("heading", { name: "Score vs Cost per Task" })).toBeVisible();
+  await expect(page.getByText("1 of 4 scores have no published cost")).toBeVisible();
+  const table = page.getByRole("table");
+  await expect(table.getByRole("row")).toHaveCount(5);
+  await table.getByRole("button", { name: "Sort by Cost / Task, ascending" }).click();
+  await expect(table.getByRole("row").nth(1)).toContainText("$0.31");
+  await page.screenshot({
+    path: "browser-test-results/eval-results-chart.png",
+    fullPage: true,
+  });
 });
 
 test("filters conversations and opens conversation detail", async ({

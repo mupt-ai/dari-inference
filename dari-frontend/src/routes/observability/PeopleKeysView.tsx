@@ -32,7 +32,7 @@ import {
   type IdentitySort,
   type IdentitySortColumn,
 } from "@/routes/observability/peopleKeysRows";
-import { SortableTableHeader } from "@/routes/observability/SortableTableHeader";
+import { SortableTableHeader } from "@/components/SortableTableHeader";
 import type { MultiSelectOption } from "@/routes/observability/SearchableMultiSelect";
 import {
   activityFilterSearchParams,

@@ -64,19 +64,24 @@ async def visible_eval_score_count(session: AsyncSession, eval_id: str) -> int:
 
 async def visible_eval_score_metadata_by_eval(
     session: AsyncSession, eval_ids: Sequence[str]
-) -> dict[str, list[tuple[str, dict[str, object]]]]:
-    """Each visible score's (model_id, metadata_json), without loading full rows.
+) -> dict[str, list[tuple[str, float, dict[str, object]]]]:
+    """Each visible score's (model_id, score, metadata_json), without full rows.
 
     Listing reads every score of every visible eval, so it must not pull the
-    score, notes, and timestamps of large org-owned scorecards.
+    notes and timestamps of large org-owned scorecards.
     """
-    scores_by_eval: dict[str, list[tuple[str, dict[str, object]]]] = {
+    scores_by_eval: dict[str, list[tuple[str, float, dict[str, object]]]] = {
         eval_id: [] for eval_id in eval_ids
     }
     if not eval_ids:
         return scores_by_eval
     result = await session.execute(
-        select(EvalScore.eval_id, EvalScore.model_id, EvalScore.metadata_json)
+        select(
+            EvalScore.eval_id,
+            EvalScore.model_id,
+            EvalScore.score,
+            EvalScore.metadata_json,
+        )
         .where(EvalScore.eval_id.in_(eval_ids))
         .order_by(
             EvalScore.eval_id.asc(),
@@ -84,7 +89,7 @@ async def visible_eval_score_metadata_by_eval(
             EvalScore.id.asc(),
         )
     )
-    for eval_id, model_id, metadata_json in result:
+    for eval_id, model_id, score, metadata_json in result:
         if is_active_public_benchmark_score(metadata_json):
-            scores_by_eval[eval_id].append((model_id, metadata_json))
+            scores_by_eval[eval_id].append((model_id, score, metadata_json))
     return scores_by_eval

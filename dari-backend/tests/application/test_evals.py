@@ -17,6 +17,7 @@ from agent_host.application import (
     EvalModelFilter,
     EvalModelSummary,
     EvalNotFoundError,
+    EvalPick,
     EvalService,
     OrganizationService,
 )
@@ -291,15 +292,113 @@ async def test_eval_service_batches_score_counts_when_listing() -> None:
     selected_columns = score_selects[0].split(" FROM ")[0]
     assert "eval_scores.model_id" in selected_columns
     assert "eval_scores.notes" not in selected_columns
-    assert "eval_scores.score" not in selected_columns
+    assert "eval_scores.created_at" not in selected_columns
+
+
+@pytest.mark.asyncio
+async def test_eval_service_lists_cheapest_and_best_score_picks() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, eval_service = _services()
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_eval_picks",
+                    email="eval-picks@example.test",
+                    display_name="Eval Picks",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            mixed = await eval_service.create_eval(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Mixed",
+                description=None,
+                scores=[
+                    {
+                        "model_id": "openai/gpt-5.5",
+                        "score": 90,
+                        "thinking_level": "high",
+                        "metadata_json": {"cost_per_task_usd": 1.0},
+                    },
+                    {
+                        "model_id": "openai/gpt-4.1-mini",
+                        "score": 80,
+                        "metadata_json": {"cost_per_task_usd": 0.1},
+                    },
+                    {"model_id": "openai/o3", "score": 70},
+                    # Deprecated models are never picked, however they score.
+                    {
+                        "model_id": "openai/gpt-6-sol",
+                        "score": 99,
+                        "metadata_json": {"cost_per_task_usd": 0.01},
+                    },
+                ],
+            )
+            single = await eval_service.create_eval(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Single",
+                description=None,
+                scores=[
+                    {
+                        "model_id": "openai/o3",
+                        "score": 60,
+                        "metadata_json": {"cost_per_task_usd": 0.5},
+                    }
+                ],
+            )
+            listed = {
+                item.id: item.picks
+                for item in await eval_service.list_evals(
+                    session, organization_id, user_id=bootstrapped.user_id
+                )
+            }
+            detail = await eval_service.get_eval(
+                session, organization_id, mixed.id, user_id=bootstrapped.user_id
+            )
+    finally:
+        await engine.dispose()
+
+    assert listed[mixed.id] == (
+        EvalPick(
+            model_id="openai/gpt-4.1-mini",
+            thinking_level=None,
+            score=80,
+            cost_per_task_usd=0.1,
+            roles=("lowest_cost",),
+        ),
+        EvalPick(
+            model_id="openai/gpt-5.5",
+            thinking_level="high",
+            score=90,
+            cost_per_task_usd=1.0,
+            roles=("best_score",),
+        ),
+    )
+    assert detail.picks == listed[mixed.id]
+    assert "openai/gpt-6-sol" not in {model.model_id for model in detail.models}
+    assert detail.row_count == 4
+    assert listed[single.id] == (
+        EvalPick(
+            model_id="openai/o3",
+            thinking_level=None,
+            score=60,
+            cost_per_task_usd=0.5,
+            roles=("lowest_cost", "best_score"),
+        ),
+    )
 
 
 @pytest.mark.asyncio
 async def test_eval_service_lists_models_and_filters_by_model_and_level() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, eval_service = _services()
-    fable = "anthropic/claude-fable-5"
-    sol = "openai/gpt-5.6-sol"
+    opus = "anthropic/claude-opus-5-5"
+    sol = "openai/gpt-6.1-sol"
     try:
         async with session_factory() as session:
             bootstrapped = await organization_service.bootstrap_user(
@@ -311,25 +410,25 @@ async def test_eval_service_lists_models_and_filters_by_model_and_level() -> Non
                 ),
             )
             organization_id = bootstrapped.organizations[0].id
-            fable_medium = await eval_service.create_eval(
+            opus_medium = await eval_service.create_eval(
                 session,
                 organization_id,
                 user_id=bootstrapped.user_id,
-                name="Fable Medium",
+                name="Opus Medium",
                 description=None,
                 scores=[
-                    {"model_id": fable, "score": 70, "thinking_level": "xhigh"},
-                    {"model_id": fable, "score": 60, "thinking_level": "medium"},
+                    {"model_id": opus, "score": 70, "thinking_level": "xhigh"},
+                    {"model_id": opus, "score": 60, "thinking_level": "medium"},
                     {"model_id": sol, "score": 50},
                 ],
             )
-            fable_unleveled = await eval_service.create_eval(
+            opus_unleveled = await eval_service.create_eval(
                 session,
                 organization_id,
                 user_id=bootstrapped.user_id,
-                name="Fable Unleveled",
+                name="Opus Unleveled",
                 description=None,
-                scores=[{"model_id": fable, "score": 65}],
+                scores=[{"model_id": opus, "score": 65}],
             )
 
             async def listed_ids(*model_filters: EvalModelFilter) -> set[str]:
@@ -344,24 +443,24 @@ async def test_eval_service_lists_models_and_filters_by_model_and_level() -> Non
             unfiltered = await eval_service.list_evals(
                 session, organization_id, user_id=bootstrapped.user_id
             )
-            any_level = await listed_ids(EvalModelFilter(fable))
-            either_level = await listed_ids(EvalModelFilter(fable, ("medium", "high")))
-            missing_level = await listed_ids(EvalModelFilter(fable, ("high",)))
-            both_models = await listed_ids(EvalModelFilter(fable), EvalModelFilter(sol))
+            any_level = await listed_ids(EvalModelFilter(opus))
+            either_level = await listed_ids(EvalModelFilter(opus, ("medium", "high")))
+            missing_level = await listed_ids(EvalModelFilter(opus, ("high",)))
+            both_models = await listed_ids(EvalModelFilter(opus), EvalModelFilter(sol))
             unknown_model = await listed_ids(EvalModelFilter("openai/unknown"))
     finally:
         await engine.dispose()
 
     models_by_eval = {item.id: item.models for item in unfiltered}
-    assert models_by_eval[fable_medium.id] == (
-        EvalModelSummary(model_id=fable, thinking_levels=("medium", "xhigh")),
+    assert models_by_eval[opus_medium.id] == (
+        EvalModelSummary(model_id=opus, thinking_levels=("medium", "xhigh")),
         EvalModelSummary(model_id=sol, thinking_levels=()),
     )
-    assert fable_medium.models == models_by_eval[fable_medium.id]
-    assert any_level == {fable_medium.id, fable_unleveled.id}
-    assert either_level == {fable_medium.id}
+    assert opus_medium.models == models_by_eval[opus_medium.id]
+    assert any_level == {opus_medium.id, opus_unleveled.id}
+    assert either_level == {opus_medium.id}
     assert missing_level == set()
-    assert both_models == {fable_medium.id}
+    assert both_models == {opus_medium.id}
     assert unknown_model == set()
 
 

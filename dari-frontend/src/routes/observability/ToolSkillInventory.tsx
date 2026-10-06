@@ -14,7 +14,7 @@ import {
   formatSkillActivityCounts,
   formatShortDate,
 } from "@/routes/observability/activityMetrics";
-import { SortableTableHeader } from "@/routes/observability/SortableTableHeader";
+import { SortableTableHeader } from "@/components/SortableTableHeader";
 
 export type InventorySortColumn = "name" | "uses" | "file_reads" | "latest";
 

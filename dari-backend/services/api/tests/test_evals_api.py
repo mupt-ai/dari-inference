@@ -47,7 +47,7 @@ def test_eval_lifecycle_with_score_imports() -> None:
                         "score": 87,
                         "notes": "Strong public run.",
                     },
-                    {"model_id": "anthropic/claude-fable-5", "score": 81},
+                    {"model_id": "anthropic/claude-opus-5-5", "score": 81},
                 ],
             },
         )
@@ -59,7 +59,7 @@ def test_eval_lifecycle_with_score_imports() -> None:
         listed_by_model = client.get(
             f"/v1/organizations/{organization_id}/evals",
             headers=_auth_headers(token),
-            params={"model": ["openai/gpt-5.5", "anthropic/claude-fable-5"]},
+            params={"model": ["openai/gpt-5.5", "anthropic/claude-opus-5-5"]},
         )
         listed_by_missing_level = client.get(
             f"/v1/organizations/{organization_id}/evals",
@@ -114,7 +114,7 @@ def test_eval_lifecycle_with_score_imports() -> None:
     assert created.json()["max_score"] == 100
     assert [row["model_id"] for row in created.json()["scores"]] == [
         "openai/gpt-5.5",
-        "anthropic/claude-fable-5",
+        "anthropic/claude-opus-5-5",
     ]
     assert listed.status_code == 200
     assert listed.json()["evals"][0]["id"] == eval_id
@@ -122,7 +122,7 @@ def test_eval_lifecycle_with_score_imports() -> None:
     assert "scores" not in listed.json()["evals"][0]
     assert listed.json()["evals"][0]["models"] == [
         {"model_id": "openai/gpt-5.5", "thinking_levels": []},
-        {"model_id": "anthropic/claude-fable-5", "thinking_levels": []},
+        {"model_id": "anthropic/claude-opus-5-5", "thinking_levels": []},
     ]
     assert [item["id"] for item in listed_by_model.json()["evals"]] == [eval_id]
     assert listed_by_missing_level.json()["evals"] == []

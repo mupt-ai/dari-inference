@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -124,6 +124,16 @@ class EvalModelSummaryResponseBody(BaseModel):
     thinking_levels: list[ReasoningEffort]
 
 
+class EvalPickResponseBody(BaseModel):
+    """A standout score: the best score, the lowest cost per task, or both."""
+
+    model_id: str
+    thinking_level: ReasoningEffort | None = None
+    score: float
+    cost_per_task_usd: float | None
+    roles: list[Literal["lowest_cost", "best_score"]]
+
+
 class EvalSummaryResponseBody(BaseModel):
     """List item for one eval scorecard."""
 
@@ -138,6 +148,7 @@ class EvalSummaryResponseBody(BaseModel):
     created_by_user_id: str | None
     row_count: int
     models: list[EvalModelSummaryResponseBody]
+    picks: list[EvalPickResponseBody]
     created_at: datetime
     updated_at: datetime
     deleted_at: datetime | None

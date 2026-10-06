@@ -483,6 +483,14 @@ export type EvalScoreInput = {
   metadata_json?: Record<string, unknown>;
 };
 
+export type EvalPick = {
+  model_id: string;
+  thinking_level: ReasoningEffort | null;
+  score: number;
+  cost_per_task_usd: number | null;
+  roles: Array<"lowest_cost" | "best_score">;
+};
+
 export type EvalSummary = {
   id: string;
   name: string;
@@ -495,6 +503,7 @@ export type EvalSummary = {
   created_by_user_id: string | null;
   row_count: number;
   models: Array<{ model_id: string; thinking_levels: ReasoningEffort[] }>;
+  picks: EvalPick[];
   created_at: string;
   updated_at: string;
   deleted_at: string | null;

@@ -24,6 +24,7 @@ function evalSummary(id: string, models: EvalSummary["models"]): EvalSummary {
     created_by_user_id: null,
     row_count: models.length,
     models,
+    picks: [],
     created_at: "2026-06-01T00:00:00Z",
     updated_at: "2026-06-01T00:00:00Z",
     deleted_at: null,

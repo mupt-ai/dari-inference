@@ -26,6 +26,10 @@ dari eval create \
 
 Use `--file -` to read CSV data from standard input. The command validates the CSV before creating the scorecard and prints the created eval as JSON.
 
+Put a `cost_per_task_usd` number in a row's `metadata_json` to record what the model cost per task. When two or more rows have one, the eval page plots score against cost per task and marks the Pareto frontier: the models no other model beats on both. `dari eval list` returns each eval's `picks`, its cheapest and best-scoring rows.
+
+**Public Evals** are synced by Dari from public leaderboards. They include [SelfBench](https://selfbench.dev) releases: coding tasks rebuilt from real repositories' merged pull requests, each scored with accuracy and cost per task.
+
 Filter scorecards by model from the filter button on **Evals**, or with the CLI. A scorecard matches when it scores every listed model. Add thinking levels after a colon to require a score at any of those levels for that model:
 
 ```bash

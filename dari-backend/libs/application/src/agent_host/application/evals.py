@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields
 from datetime import UTC, datetime
+from functools import lru_cache
 import math
 
 from sqlalchemy import delete, func, or_, select
@@ -42,6 +43,7 @@ from .public_benchmark_evals.metadata import (
 )
 from .routing_model_catalog import (
     RouterModelExecutionConfig,
+    built_in_router_model_catalog_entries,
     normalize_router_model_thinking_level,
     router_model_thinking_level_alias_rank,
 )
@@ -66,6 +68,25 @@ class EvalModelSummary:
 
 
 @dataclass(frozen=True, slots=True)
+class EvalPick:
+    """A standout score: the best score, the lowest cost per task, or both."""
+
+    model_id: str
+    thinking_level: str | None
+    score: float
+    cost_per_task_usd: float | None
+    roles: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _ScorePoint:
+    model_id: str
+    thinking_level: str | None
+    score: float
+    cost_per_task_usd: float | None
+
+
+@dataclass(frozen=True, slots=True)
 class EvalModelFilter:
     """One selected model; empty thinking_levels matches any level."""
 
@@ -86,6 +107,7 @@ class EvalSummary:
     created_by_user_id: str | None
     row_count: int
     models: tuple[EvalModelSummary, ...]
+    picks: tuple[EvalPick, ...]
     created_at: datetime
     updated_at: datetime
     deleted_at: datetime | None
@@ -153,9 +175,14 @@ class EvalService:
         summaries = [
             self._summary(
                 record,
-                score_keys=[
-                    (model_id, _metadata_thinking_level(metadata_json))
-                    for model_id, metadata_json in scores_by_eval[record.id]
+                points=[
+                    _ScorePoint(
+                        model_id=model_id,
+                        thinking_level=_metadata_thinking_level(metadata_json),
+                        score=score,
+                        cost_per_task_usd=_metadata_cost_per_task(metadata_json),
+                    )
+                    for model_id, score, metadata_json in scores_by_eval[record.id]
                 ],
             )
             for record in records
@@ -217,7 +244,7 @@ class EvalService:
             )
             details.append(
                 _eval_detail(
-                    self._summary(record, score_keys=_score_keys(scores)), scores
+                    self._summary(record, points=_score_points(scores)), scores
                 )
             )
         return details
@@ -505,10 +532,13 @@ class EvalService:
             raise EvalNotFoundError(f"Unknown eval {eval_id!r}.")
         return record
 
-    def _summary(
-        self, record: Eval, *, score_keys: Sequence[tuple[str, str | None]]
-    ) -> EvalSummary:
+    def _summary(self, record: Eval, *, points: Sequence[_ScorePoint]) -> EvalSummary:
         source_name, source_url = _public_benchmark_source(record.id)
+        # Deprecated models keep their scores but, as in the model catalog, are
+        # not listed as scored models or picked.
+        current = [
+            point for point in points if point.model_id not in _deprecated_model_ids()
+        ]
         return EvalSummary(
             id=record.id,
             name=record.name,
@@ -519,8 +549,9 @@ class EvalService:
             source_url=source_url,
             organization_id=record.organization_id,
             created_by_user_id=record.created_by_user_id,
-            row_count=len(score_keys),
-            models=_eval_model_summaries(score_keys),
+            row_count=len(points),
+            models=_eval_model_summaries(current),
+            picks=_eval_picks(current),
             created_at=record.created_at,
             updated_at=record.updated_at,
             deleted_at=record.deleted_at,
@@ -528,9 +559,7 @@ class EvalService:
 
     async def _detail(self, session: AsyncSession, record: Eval) -> EvalDetail:
         scores = tuple(await self._scores(session, record.id))
-        return _eval_detail(
-            self._summary(record, score_keys=_score_keys(scores)), scores
-        )
+        return _eval_detail(self._summary(record, points=_score_points(scores)), scores)
 
     async def _score_count(self, session: AsyncSession, eval_id: str) -> int:
         return await visible_eval_score_count(session, eval_id)
@@ -621,20 +650,26 @@ def _eval_detail(
     )
 
 
-def _score_keys(
-    scores: Sequence[EvalScoreSummary],
-) -> list[tuple[str, str | None]]:
-    return [(score.model_id, score.thinking_level) for score in scores]
+def _score_points(scores: Sequence[EvalScoreSummary]) -> list[_ScorePoint]:
+    return [
+        _ScorePoint(
+            model_id=score.model_id,
+            thinking_level=score.thinking_level,
+            score=score.score,
+            cost_per_task_usd=_metadata_cost_per_task(score.metadata_json),
+        )
+        for score in scores
+    ]
 
 
 def _eval_model_summaries(
-    score_keys: Sequence[tuple[str, str | None]],
+    points: Sequence[_ScorePoint],
 ) -> tuple[EvalModelSummary, ...]:
     levels_by_model: dict[str, set[str]] = {}
-    for model_id, thinking_level in score_keys:
-        levels = levels_by_model.setdefault(model_id, set())
-        if thinking_level is not None:
-            levels.add(thinking_level)
+    for point in points:
+        levels = levels_by_model.setdefault(point.model_id, set())
+        if point.thinking_level is not None:
+            levels.add(point.thinking_level)
     return tuple(
         EvalModelSummary(
             model_id=model_id,
@@ -643,6 +678,56 @@ def _eval_model_summaries(
             ),
         )
         for model_id, levels in levels_by_model.items()
+    )
+
+
+@lru_cache(maxsize=1)
+def _deprecated_model_ids() -> frozenset[str]:
+    return frozenset(
+        entry.id
+        for entry in built_in_router_model_catalog_entries()
+        if entry.deprecated
+    )
+
+
+def _eval_picks(points: Sequence[_ScorePoint]) -> tuple[EvalPick, ...]:
+    """The cheapest priced score and the best score; one pick when they match.
+
+    Ties on score go to the cheaper row, and ties on cost to the better score.
+    """
+    if not points:
+        return ()
+    best = max(
+        points,
+        key=lambda point: (
+            point.score,
+            -(
+                point.cost_per_task_usd
+                if point.cost_per_task_usd is not None
+                else math.inf
+            ),
+        ),
+    )
+    priced = [point for point in points if point.cost_per_task_usd is not None]
+    cheapest = (
+        min(priced, key=lambda point: (point.cost_per_task_usd, -point.score))
+        if priced
+        else None
+    )
+    if cheapest is None:
+        return (_eval_pick(best, ("best_score",)),)
+    if cheapest is best:
+        return (_eval_pick(best, ("lowest_cost", "best_score")),)
+    return (_eval_pick(cheapest, ("lowest_cost",)), _eval_pick(best, ("best_score",)))
+
+
+def _eval_pick(point: _ScorePoint, roles: tuple[str, ...]) -> EvalPick:
+    return EvalPick(
+        model_id=point.model_id,
+        thinking_level=point.thinking_level,
+        score=point.score,
+        cost_per_task_usd=point.cost_per_task_usd,
+        roles=roles,
     )
 
 
@@ -761,6 +846,15 @@ def _metadata_string(metadata_json: object, key: str) -> str | None:
         return None
     value = metadata_json.get(key)
     return value if isinstance(value, str) else None
+
+
+def _metadata_cost_per_task(metadata_json: object) -> float | None:
+    if not isinstance(metadata_json, dict):
+        return None
+    value = metadata_json.get("cost_per_task_usd")
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value) if math.isfinite(value) and value >= 0 else None
 
 
 def _metadata_positive_int(metadata_json: object, key: str) -> int | None:

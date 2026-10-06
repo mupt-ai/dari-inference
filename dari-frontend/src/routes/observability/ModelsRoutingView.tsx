@@ -39,7 +39,7 @@ import {
 import {
   SortableTableHeader,
   type TableSort,
-} from "@/routes/observability/SortableTableHeader";
+} from "@/components/SortableTableHeader";
 
 const INITIAL_TRANSITION_ROWS = 10;
 const ALL_PROVIDERS = "all";

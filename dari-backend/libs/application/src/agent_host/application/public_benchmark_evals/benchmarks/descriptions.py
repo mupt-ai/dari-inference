@@ -290,3 +290,49 @@ PUBLIC_BENCHMARK_DESCRIPTIONS = {
         "Measures advanced reasoning and specialist knowledge. The score is answer correctness on the full board, kept separate from other providers' runs."
     ),
 }
+
+SELFBENCH_REPOSITORIES = {
+    "evl_public_selfbench_earendil_works_pi": (
+        "earendil-works/pi",
+        "a TypeScript AI agent toolkit with a unified LLM API, agent loop, TUI, and coding-agent CLI",
+    ),
+    "evl_public_selfbench_getsentry_sentry": (
+        "getsentry/sentry",
+        "a Python and Django error-tracking and performance-monitoring platform with a React frontend",
+    ),
+    "evl_public_selfbench_mupt_ai_self_bench": (
+        "mupt-ai/self-bench",
+        "a TypeScript and Bun service that builds private coding-agent benchmarks from merged pull requests",
+    ),
+    "evl_public_selfbench_pingdotgg_t3code": (
+        "pingdotgg/t3code",
+        "a TypeScript desktop and web interface for running coding agents",
+    ),
+    "evl_public_selfbench_posthog_posthog": (
+        "PostHog/posthog",
+        "a Python and Django product-analytics platform with a TypeScript frontend",
+    ),
+    "evl_public_selfbench_supabase_supabase": (
+        "supabase/supabase",
+        "the TypeScript monorepo behind the Supabase Postgres platform's dashboard, docs, and client tooling",
+    ),
+    "evl_public_selfbench_vercel_eve": (
+        "vercel/eve",
+        "an open TypeScript framework for building agents",
+    ),
+    "evl_public_selfbench_vercel_next_js": (
+        "vercel/next.js",
+        "the React framework, written in JavaScript, TypeScript, and Rust",
+    ),
+    "evl_public_selfbench_vercel_vercel": (
+        "vercel/vercel",
+        "Vercel's TypeScript monorepo for its CLI, build runtimes, and framework integrations",
+    ),
+}
+
+for _eval_id, (_repository, _summary) in SELFBENCH_REPOSITORIES.items():
+    PUBLIC_BENCHMARK_DESCRIPTIONS[_eval_id] = (
+        f"Tests coding agents on merged pull requests from {_repository}, {_summary}. "
+        "Each task starts at the commit before the change, gives the agent the pull request's own request, "
+        "and grades the result with hidden tests. The score is the percentage of tasks whose hidden tests pass."
+    )

@@ -14,6 +14,17 @@ export type EvalSourceGroup = {
 
 const UNATTRIBUTED_KEY = "__unattributed__";
 const UNATTRIBUTED_LABEL = "Other Public Evals";
+// Benchmarks built from real repositories' pull requests lead the page.
+const FEATURED_SOURCE = "SelfBench";
+
+/** Case-insensitive match on an eval's name, description, or source. */
+export function evalMatchesSearch(item: EvalSummary, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  return [item.name, item.description, item.source_name].some((value) =>
+    value?.toLowerCase().includes(needle),
+  );
+}
 
 export function groupPublicEvalsBySource(
   publicEvals: EvalSummary[]
@@ -55,6 +66,9 @@ function buildGroup(key: string, items: EvalSummary[]): EvalSourceGroup {
 }
 
 function compareGroups(left: EvalSourceGroup, right: EvalSourceGroup): number {
+  if ((left.name === FEATURED_SOURCE) !== (right.name === FEATURED_SOURCE)) {
+    return left.name === FEATURED_SOURCE ? -1 : 1;
+  }
   if ((left.name === null) !== (right.name === null)) {
     return left.name === null ? 1 : -1;
   }

@@ -28,7 +28,7 @@ export default function Models() {
     [models],
   );
   const publicModels = useMemo(
-    () => models.filter((model) => !model.custom),
+    () => models.filter((model) => !model.custom && !model.deprecated),
     [models],
   );
 

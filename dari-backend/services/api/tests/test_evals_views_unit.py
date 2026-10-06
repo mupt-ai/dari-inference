@@ -63,6 +63,7 @@ def _summary() -> EvalSummary:
         created_by_user_id="user_123",
         row_count=1,
         models=(EvalModelSummary(model_id="openai/gpt-5.5", thinking_levels=()),),
+        picks=(),
         created_at=NOW,
         updated_at=NOW,
         deleted_at=None,

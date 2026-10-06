@@ -5,7 +5,7 @@ rules, and caveats. Keep fixed benchmark IDs and eval metadata in
 `registry.py`.
 
 Model slug mappings are deploy-versioned in one `model-mappings.json` file per
-source directory. `model_mappings.py` loads and validates the three files. A
+source directory. `model_mappings.py` loads and validates every file. A
 `source_wide` mapping applies to every benchmark of its source (the Artificial
 Analysis pattern); an `eval_scoped` mapping applies only to one fixed benchmark
 ID (the Scale pattern — the same model is labeled differently per Scale

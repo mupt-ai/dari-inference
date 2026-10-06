@@ -22,7 +22,7 @@ import { peopleActivityApiKeyHref } from "./peopleKeysLinks";
 import {
   SortableTableHeader,
   type TableSort,
-} from "@/routes/observability/SortableTableHeader";
+} from "@/components/SortableTableHeader";
 import type {
   DashboardFilters,
   TimeRange,
