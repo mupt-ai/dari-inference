@@ -54,8 +54,11 @@ newly released model, instead of reading page source.
 
 Production deploys run the strict sync job automatically when benchmark code
 changes. To rerun the deployed production job without publishing another
-release, use the `Sync Prod Public Evals` GitHub Actions workflow. The job
-retries transient upstream failures before returning an error.
+release, use the `Sync Prod Public Evals` GitHub Actions workflow. Strict mode
+fails when a fetched source cannot be extracted or mapped. A source that stays
+unreachable after retries (for example, an upstream 403) is skipped with
+`fetch_failed` and keeps its last synced scores, so one unavailable site does
+not block every other benchmark.
 
 Benchmark availability is controlled by the code config:
 

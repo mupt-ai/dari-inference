@@ -2293,6 +2293,35 @@ async def test_public_benchmark_service_skips_unavailable_sources() -> None:
 
 
 @pytest.mark.asyncio
+async def test_public_benchmark_strict_sync_skips_unreachable_sources() -> None:
+    reachable = PUBLIC_BENCHMARK_EVALS[HIL_EVAL_ID]
+    unreachable = replace(
+        reachable,
+        id="evl_public_unreachable_benchmark",
+        source_url="https://example.test/forbidden",
+    )
+    service = PublicBenchmarkEvalService(
+        FakeFetchClient({reachable.source_url: HIL_SOURCE_TEXT}),
+        configs={reachable.id: reachable, unreachable.id: unreachable},
+    )
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    try:
+        async with session_factory() as session:
+            results = await service.sync_all(session, strict=True)
+            synced_ids = set(
+                (await session.execute(select(EvalScore.eval_id))).scalars()
+            )
+    finally:
+        await engine.dispose()
+
+    by_id = {result.eval_id: result for result in results}
+    assert by_id[unreachable.id].skipped is True
+    assert by_id[unreachable.id].error == "fetch_failed"
+    assert by_id[reachable.id].skipped is False
+    assert synced_ids == {reachable.id}
+
+
+@pytest.mark.asyncio
 async def test_public_benchmark_service_sanitizes_size_limit_errors() -> None:
     class OversizedFetchClient:
         async def fetch_text(
@@ -2452,13 +2481,13 @@ async def test_public_benchmark_strict_sync_does_not_partially_apply_config() ->
             ).sync_all(session, strict=True)
             disabled_config = replace(PUBLIC_ONLY_CONFIGS[HIL_EVAL_ID], enabled=False)
             failing_config = replace(
-                PUBLIC_ONLY_CONFIGS[HIL_EVAL_ID],
+                REQUIRED_PUBLIC_ONLY_CONFIGS[HIL_EVAL_ID],
                 id="evl_public_failing_benchmark",
                 enabled=True,
             )
-            with pytest.raises(BenchmarkFetchError):
+            with pytest.raises(BenchmarkSyncError):
                 await PublicBenchmarkEvalService(
-                    FakeFetchClient(),
+                    FakeFetchClient("not a leaderboard"),
                     configs={
                         HIL_EVAL_ID: disabled_config,
                         failing_config.id: failing_config,

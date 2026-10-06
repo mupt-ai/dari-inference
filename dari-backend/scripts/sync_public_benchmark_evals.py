@@ -45,7 +45,10 @@ def main() -> None:
     parser.add_argument(
         "--strict",
         action="store_true",
-        help="Fail when a configured public benchmark source cannot be fetched.",
+        help=(
+            "Fail when a fetched public benchmark source cannot be extracted or "
+            "mapped. Unreachable sources are always skipped."
+        ),
     )
     args = parser.parse_args()
     asyncio.run(_run(strict=args.strict))

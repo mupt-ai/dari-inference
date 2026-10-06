@@ -167,8 +167,8 @@ class PublicBenchmarkEvalService:
             try:
                 plans.append(await self._build_sync_plan(config, aliases))
             except BenchmarkFetchError as exc:
-                if strict:
-                    raise
+                # An unreachable source keeps its last synced scores. Strict
+                # mode fails only on sources we fetched but could not read.
                 results.append(
                     PublicBenchmarkSyncResult(
                         eval_id=config.id,
