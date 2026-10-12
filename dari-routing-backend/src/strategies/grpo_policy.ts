@@ -6,6 +6,7 @@ import {
   assignStableAnonymousActions,
   buildAnonymousPolicyPrompt,
   compactRoutingHistory,
+  leaseAnswerInstruction,
   parseAnonymousActionSelection,
   reasoningCacheScope,
   sessionRng,
@@ -90,9 +91,10 @@ export function createGrpoPolicySelectorBackend(
       "GRPO policy timeout",
     ),
   };
-  // The menu itself is the code constant SELECTOR_LEASE_TURNS; the endpoint
-  // only advertises whether the deployed policy speaks the lease protocol
-  // (/v1/models lease_protocol) and how many images it accepts. A success is
+  // The endpoint advertises whether the deployed policy speaks the lease
+  // protocol (/v1/models lease_protocol), the lease menu it was trained on
+  // (lease_turns; SELECTOR_LEASE_TURNS when absent), and how many images it
+  // accepts. A success is
   // cached for the process lifetime. A failure stays cached briefly so the
   // same request's second probe (the runtime probes before selection, and
   // select probes again for the menu) shares the rejection instead of waiting
@@ -115,11 +117,9 @@ export function createGrpoPolicySelectorBackend(
     return advertised;
   };
   const negotiatedLeaseTurns = (): Promise<readonly number[]> =>
-    advertisement().then((entry) => (entry.leaseProtocol ? SELECTOR_LEASE_TURNS : []));
+    advertisement().then(leaseMenu);
   const maxImages = (): Promise<number> =>
     advertisement().then((entry) => entry.maxImages);
-  const cacheGroupedActions = (): Promise<boolean> =>
-    advertisement().then((entry) => entry.cacheGroupedActions);
   return {
     selectorModel: "grpo-policy",
     negotiatedLeaseTurns,
@@ -131,8 +131,7 @@ export function createGrpoPolicySelectorBackend(
       ),
     prepareMessages: (messages) =>
       compactRoutingHistory(messages, ROUTER_HISTORY_CHAR_BUDGET),
-    select: (args) =>
-      callGrpoPolicy(args, config, negotiatedLeaseTurns, maxImages, cacheGroupedActions),
+    select: (args) => callGrpoPolicy(args, config, advertisement),
   };
 }
 
@@ -142,14 +141,20 @@ type PolicyAdvertisement = {
   // The policy was trained on cache-grouped action labels ("A:high", "A:low"
   // for thinking levels that share one prompt cache) and expects them.
   cacheGroupedActions: boolean;
+  // The lease menu the policy was trained on and is told in its prompt; null
+  // for deployments that predate it (they get SELECTOR_LEASE_TURNS, unstated).
+  leaseTurns: number[] | null;
 };
+
+function leaseMenu(entry: PolicyAdvertisement): readonly number[] {
+  if (!entry.leaseProtocol) return [];
+  return entry.leaseTurns ?? SELECTOR_LEASE_TURNS;
+}
 
 async function callGrpoPolicy(
   args: SelectorAdapterArgs,
   config: Required<GrpoPolicyConfig>,
-  negotiatedLeaseTurns: () => Promise<readonly number[]>,
-  maxImages: () => Promise<number>,
-  cacheGroupedActions: () => Promise<boolean>,
+  advertisement: () => Promise<PolicyAdvertisement>,
 ): Promise<SelectorRun> {
   // The trained policy's protocol is built around lease-history context;
   // running it without that context would silently degrade routing quality. Refuse loudly so the misconfiguration is visible instead.
@@ -177,21 +182,27 @@ async function callGrpoPolicy(
     };
   }
 
-  const menu = await negotiatedLeaseTurns();
+  const policy = await advertisement();
+  const menu = leaseMenu(policy);
   const leaseTurns = menu.length > 0 ? [...menu] : undefined;
   const slots = assignStableAnonymousActions(
     args.allCandidates ?? args.candidates,
     args.candidates,
     args.sessionId === undefined ? randomUnitInterval : sessionRng(args.sessionId),
-    (await cacheGroupedActions())
+    policy.cacheGroupedActions
       ? (model) => reasoningCacheScope(model, args.executionProviderForModel?.(model))
       : undefined,
   );
   const anonymousInput = anonymizeSelectorInput(args.selectorInput as JsonObject, slots);
   const policyPrompt = buildAnonymousPolicyPrompt(anonymousInput, slots);
+  const [system, user] = policyPrompt.messages;
+  // A policy that advertises its menu learned it from this closing line.
+  const messages = policy.leaseTurns === null
+    ? policyPrompt.messages
+    : [{ ...system, content: `${system.content}\n${leaseAnswerInstruction(policy.leaseTurns)}` }, user];
   const textRequest = policySelectorRequest(
     config.model,
-    policyPrompt.messages,
+    messages,
     policyPrompt.actions,
     leaseTurns,
   );
@@ -200,7 +211,7 @@ async function callGrpoPolicy(
   const { selectorRequest, policyRequest } = args.images === undefined
     || args.images.length === 0
     ? { selectorRequest: textRequest, policyRequest: textRequest }
-    : withPolicyImages(textRequest, args.images, await maxImages());
+    : withPolicyImages(textRequest, args.images, policy.maxImages);
 
   const rejectedOutputTexts: string[] = [];
   const usages: Array<Record<string, unknown> | null> = [];
@@ -597,6 +608,7 @@ async function fetchPolicyAdvertisement(
       lease_protocol?: unknown;
       image_input?: unknown;
       cache_grouped_actions?: unknown;
+      lease_turns?: unknown;
     }>;
   } | null;
   const entry = body?.data?.find((model) => model.id === config.model);
@@ -618,7 +630,23 @@ async function fetchPolicyAdvertisement(
     leaseProtocol,
     maxImages: advertisedMaxImages(entry.image_input),
     cacheGroupedActions,
+    leaseTurns: advertisedLeaseTurns(entry.lease_turns),
   };
+}
+
+// Absent means the deployment predates advertised menus. Present, it is the
+// distinct positive lease lengths the policy may choose.
+function advertisedLeaseTurns(value: unknown): number[] | null {
+  if (value === undefined) return null;
+  if (
+    !Array.isArray(value)
+    || value.length === 0
+    || value.some((turns) => !Number.isSafeInteger(turns) || turns <= 0)
+    || new Set(value).size !== value.length
+  ) {
+    throw invalidPolicyResponse();
+  }
+  return value as number[];
 }
 
 // Absent or false means a text-only deployment. A deployment that accepts

@@ -71,6 +71,10 @@ class ServiceConfig:
     # "A:low" for thinking levels sharing one prompt cache). Advertised on
     # /v1/models; the routing backend then sends those labels.
     cache_grouped_actions: bool = False
+    # The lease lengths the adapter was trained to choose from, advertised on
+    # /v1/models so the routing backend offers exactly these and states them
+    # in the prompt. None keeps the backend's own menu.
+    lease_turns: tuple[int, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -211,9 +215,16 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
             "reasoningStrength",
             "imageInput",
             "cacheGroupedActions",
+            "leaseTurns",
         },
         "service",
-        optional={"leaseProtocol", "reasoningStrength", "imageInput", "cacheGroupedActions"},
+        optional={
+            "leaseProtocol",
+            "reasoningStrength",
+            "imageInput",
+            "cacheGroupedActions",
+            "leaseTurns",
+        },
     )
     max_thinking_tokens = service["maxThinkingTokens"]
     # 0 answers with the action directly.
@@ -238,7 +249,10 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
         cache_grouped_actions=_optional_bool(
             service.get("cacheGroupedActions"), "service.cacheGroupedActions"
         ),
+        lease_turns=_lease_turns(service.get("leaseTurns")),
     )
+    if service_config.lease_turns is not None and not service_config.lease_protocol:
+        raise ValueError("service.leaseTurns requires service.leaseProtocol")
 
     modal = _object(raw["modal"], "modal")
     modal_keys = {
@@ -448,6 +462,16 @@ def _exact_keys(
 
 def _lease_protocol(value: Any) -> bool:
     return _optional_bool(value, "service.leaseProtocol")
+
+
+def _lease_turns(value: Any) -> tuple[int, ...] | None:
+    if value is None:
+        return None
+    lease_turns = _object(value, "service.leaseTurns")
+    _exact_keys(lease_turns, {"min", "max"}, "service.leaseTurns")
+    minimum = _bounded_integer(lease_turns["min"], "service.leaseTurns.min", 1, 1000)
+    maximum = _bounded_integer(lease_turns["max"], "service.leaseTurns.max", minimum, 1000)
+    return tuple(range(minimum, maximum + 1))
 
 
 def _optional_bool(value: Any, label: str) -> bool:

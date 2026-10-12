@@ -72,6 +72,24 @@ class DeploymentConfigTest(unittest.TestCase):
             payload["service"]["image_input"], {"max_images": 8, "max_image_edge": 1024}
         )
 
+    def test_parses_the_trained_lease_menu(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config_path, raw = write_fixture(root)
+            self.assertIsNone(load_deployment_config(config_path).service.lease_turns)
+
+            raw["service"]["leaseProtocol"] = True
+            raw["service"]["leaseTurns"] = {"min": 5, "max": 8}
+            config_path.write_text(json.dumps(raw))
+            config = load_deployment_config(config_path)
+            self.assertEqual(config.service.lease_turns, (5, 6, 7, 8))
+            self.assertEqual(config.runtime_payload(root, "rev")["service"]["lease_turns"], (5, 6, 7, 8))
+
+            raw["service"]["leaseProtocol"] = False
+            config_path.write_text(json.dumps(raw))
+            with self.assertRaisesRegex(ValueError, "requires service.leaseProtocol"):
+                load_deployment_config(config_path)
+
     def test_rejects_malformed_image_input(self) -> None:
         for image_input in (
             {"maxImages": 8},

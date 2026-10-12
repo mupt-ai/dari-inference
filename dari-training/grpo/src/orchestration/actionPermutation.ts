@@ -10,6 +10,7 @@ import {
   anonymizeSelectorInput,
   assignStableAnonymousActions,
   buildAnonymousPolicyPrompt,
+  leaseAnswerInstruction,
   jsonRecord,
   parseAnonymousActionSelection,
   reasoningCacheScope,
@@ -94,7 +95,7 @@ export function createGrpoAnonymousRoutingState(args: {
       messages: [
         {
           role: "system",
-          content: `${policyPrompt.messages[0].content}\n${leaseRangeInstruction(args.leaseTurns)}`,
+          content: `${policyPrompt.messages[0].content}\n${leaseAnswerInstruction(args.leaseTurns)}`,
         },
         { role: "user", content: policyPrompt.messages[1].content },
       ],
@@ -123,15 +124,6 @@ export function parseGrpoActionSelection(
     },
     leaseTurns: selection.turns,
   };
-}
-
-// Training lets the policy pick any lease length in a range, so it states the
-// range explicitly.
-function leaseRangeInstruction(leaseTurns: readonly number[]): string {
-  if (leaseTurns.length === 0) throw new Error("GRPO policy prompt requires lease turn options");
-  const minimum = Math.min(...leaseTurns);
-  const maximum = Math.max(...leaseTurns);
-  return `Answer with {"action": <action>, "turns": <lease length>}, where action is written exactly as in its "## Action" heading and turns is any whole number from ${minimum} to ${maximum}.`;
 }
 
 function grpoSlot(slot: AnonymousActionSlot): GrpoActionSlot {

@@ -10,8 +10,9 @@ CPU-only container (no GPU billing), writes the merged model to the shared
 model cache volume, and prints the artifact path plus a sha256 manifest for
 the deployment config to pin.
 
-Usage:
-  uv run merge_adapter.py --adapter-repo dari-ai/router-slm-v3 --adapter-revision v40 \
+Usage (run in the Modal environment that owns the model cache):
+  uv run --with modal==1.5.2 modal run -e dari-prod merge_adapter.py \
+      --adapter-repo dari-ai/router-slm-v3 --adapter-revision v40 \
       --base Qwen/Qwen3.6-35B-A3B --base-revision <sha> --out router-slm-v3-v40-merged
 
 Add ``--multimodal`` to keep the base's vision tower so the served policy can
@@ -193,7 +194,9 @@ def apply_adapter(model: Any, adapter_dir: Path) -> Any:
     from safetensors.torch import load_file
 
     peft_model = get_peft_model(model, LoraConfig.from_pretrained(str(adapter_dir)))
-    expected = set(get_peft_model_state_dict(peft_model).keys())
+    # An adapter on lm_head would otherwise expect the base lm_head weight
+    # among its tensors; only the LoRA factors belong to the adapter.
+    expected = set(get_peft_model_state_dict(peft_model, save_embedding_layers=False).keys())
     adapter_weights = load_file(str(adapter_dir / "adapter_model.safetensors"))
     remapped = {remap_adapter_key(key, expected): value for key, value in adapter_weights.items()}
     missing = expected - set(remapped)

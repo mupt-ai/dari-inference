@@ -42,11 +42,11 @@ ADAPTER_ROOT = Path(RESOLVED["adapter_dir"])
 OPENAI_CONTRACT_PATH = Path(__file__).with_name("openai_contract.py")
 IMAGE_INPUT_PATH = Path(__file__).with_name("image_input.py")
 UPLOAD_FILES = ("adapter_config.json", "adapter_model.safetensors")
-# Cold boots and container losses take minutes, far past the routing
-# backend's 60s abort, so waiting longer than this only produces completions
-# nobody receives. Under this bound the caller gets a clean 503 and its LLM
+# Long enough for a full 4096-token thinking segment under load (~40 tok/s),
+# and below the routing backend's policy timeout. Cold boots and container
+# losses take minutes, so past this the caller gets a clean 503 and its LLM
 # selector fallback takes over; Modal cancels the queued GPU input.
-POLICY_WAIT_SECONDS = 45
+POLICY_WAIT_SECONDS = 120
 CHAT_COMPLETION_FIELDS = {
     "logprobs",
     "max_completion_tokens",
@@ -675,6 +675,12 @@ def web():
                     # action labels ("A:high"), which this adapter was trained on.
                     "cache_grouped_actions": bool(
                         SERVICE.get("cache_grouped_actions", False)
+                    ),
+                    # The trained lease menu; absent leaves the backend's own.
+                    **(
+                        {"lease_turns": list(SERVICE["lease_turns"])}
+                        if SERVICE.get("lease_turns")
+                        else {}
                     ),
                     # False keeps routers on placeholders; a limit lets the
                     # routing backend attach that many request images.

@@ -21,6 +21,7 @@ on:
         options:
           - router-slm-v3
           - dari-router-1-0
+          - dari-router-1-1
           # Multimodal merge of dari-router-1.0 (service.imageInput); dev only
           # until the real-image variant is evaluated against descriptions.
           - dari-router-1-0-mm

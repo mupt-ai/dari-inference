@@ -341,6 +341,42 @@ test("sends cache-grouped action labels only when the policy advertises them", a
   expect(await actionsFor(false)).toEqual(["A", "B", "C"]);
 });
 
+test("offers and states the lease menu the policy advertises", async () => {
+  const menu = Array.from({ length: 196 }, (_, index) => index + 5);
+  const bodyFor = async (leaseTurns: number[] | undefined) => {
+    const selectorBackend = createGrpoPolicySelectorBackend({
+      endpoint: "https://policy.example.test",
+      bearerToken: "policy-secret",
+      model: policyModel,
+    });
+    let body: Record<string, unknown> | undefined;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/models")) {
+        return Response.json(modelsAdvertisement(true, false, undefined, leaseTurns));
+      }
+      body = JSON.parse(String(init?.body));
+      return Response.json(policyResponse(JSON.stringify({ action: policyActions(body)[0], turns: 5 }), 6));
+    }) as typeof fetch;
+    await selectModel({
+      messages: [{ role: "user", content: "fix this deadlock" }],
+      candidates: mediumCandidates("openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-6"),
+      selectorBackend,
+    });
+    const schema = (body?.response_format as {
+      json_schema: { schema: { properties: { turns: { enum: number[] } } } };
+    }).json_schema.schema;
+    const system = (body?.messages as Array<{ content: string }>)[0]!.content;
+    return { turns: schema.properties.turns.enum, system };
+  };
+
+  const advertised = await bodyFor(menu);
+  expect(advertised.turns).toEqual(menu);
+  expect(advertised.system).toEndWith("turns is any whole number from 5 to 200.");
+  const legacy = await bodyFor(undefined);
+  expect(legacy.turns).toEqual([5, 10, 30]);
+  expect(legacy.system).not.toContain("Answer with");
+});
+
 test("rejects a malformed lease-protocol advertisement", async () => {
   const selectorBackend = createGrpoPolicySelectorBackend({
     endpoint: "https://policy.example.test",
@@ -786,6 +822,7 @@ function modelsAdvertisement(
   leaseProtocol = false,
   imageInput: { max_images: number } | false = false,
   cacheGroupedActions?: boolean,
+  leaseTurns?: number[],
 ) {
   return {
     object: "list",
@@ -798,6 +835,7 @@ function modelsAdvertisement(
         lease_protocol: leaseProtocol,
         image_input: imageInput,
         ...(cacheGroupedActions === undefined ? {} : { cache_grouped_actions: cacheGroupedActions }),
+        ...(leaseTurns === undefined ? {} : { lease_turns: leaseTurns }),
       },
     ],
   };
