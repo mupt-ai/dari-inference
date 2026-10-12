@@ -100,6 +100,7 @@ export async function main(argv: string[]): Promise<void> {
     await ensureHarborTaskResources({
       rows: state.groups.map((group) => group.row),
       outDir,
+      sandbox: config.sandbox,
       logger,
     });
     const summary = await runGroups({

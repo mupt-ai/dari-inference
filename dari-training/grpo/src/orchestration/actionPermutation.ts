@@ -10,9 +10,9 @@ import {
   anonymizeSelectorInput,
   assignStableAnonymousActions,
   buildAnonymousPolicyPrompt,
-  FIXED_TURN_COST_PROJECTED_TURNS,
   jsonRecord,
   parseAnonymousActionSelection,
+  reasoningCacheScope,
   requiredString,
   type AnonymousActionSlot,
 } from "@mupt-ai/dari-router/policy-engine";
@@ -76,9 +76,10 @@ export function createGrpoAnonymousRoutingState(args: {
     args.allCandidates ?? candidates,
     candidates,
     createRng(deriveSeed(args.seed, "actions")),
+    (model) => reasoningCacheScope(model),
   );
   const selectorInput = anonymizeSelectorInput(args.state.selectorInput, slots);
-  const policyPrompt = buildAnonymousPolicyPrompt(selectorInput, slots, "raw");
+  const policyPrompt = buildAnonymousPolicyPrompt(selectorInput, slots);
 
   return {
     schemaVersion: 1,
@@ -124,16 +125,13 @@ export function parseGrpoActionSelection(
   };
 }
 
-// The shared router prompt prices leases at fixed horizons; training lets the
-// policy pick any length in a range, so it states the range explicitly.
+// Training lets the policy pick any lease length in a range, so it states the
+// range explicitly.
 function leaseRangeInstruction(leaseTurns: readonly number[]): string {
   if (leaseTurns.length === 0) throw new Error("GRPO policy prompt requires lease turn options");
   const minimum = Math.min(...leaseTurns);
   const maximum = Math.max(...leaseTurns);
-  return (
-    `Answer with {"action": <letter>, "turns": <lease length>}, where turns is any whole number from ${minimum} to ${maximum}. ` +
-    `Costs are projected only at ${FIXED_TURN_COST_PROJECTED_TURNS.join(", ")} turns; judge other lengths from those.`
-  );
+  return `Answer with {"action": <action>, "turns": <lease length>}, where action is written exactly as in its "## Action" heading and turns is any whole number from ${minimum} to ${maximum}.`;
 }
 
 function grpoSlot(slot: AnonymousActionSlot): GrpoActionSlot {

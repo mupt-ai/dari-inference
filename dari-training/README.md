@@ -26,7 +26,7 @@ resolve against the config file.
 ```jsonc
 {
   "agent": "pi",                        // the coding agent (pi is the only one today)
-  "sandbox": "modal",                   // or "e2b" (SWE-bench only; needs E2B_API_KEY)
+  "sandbox": "modal",                   // or "e2b" (needs E2B_API_KEY)
   "maxTurns": 200,                      // agent turns per trajectory
   "lease": { "minTurns": 5, "maxTurns": 200, "decisionLag": 2 },
   "router": { "frozenResolve": "resolves/set-a.json" },   // or { "routerId", "organizationId" }
@@ -170,10 +170,15 @@ there rollouts that need a decision wait out each update.
 
 `"sandbox": "modal"` (default) runs agents in Modal sandboxes. `"sandbox":
 "e2b"` runs them on E2B with `E2B_API_KEY`: each task's official SWE-bench
-image becomes an E2B template on first use (about a minute, then reused by
-name), every turn is an E2B snapshot that trajectories fork from, and a group's
-snapshots are deleted once its result is durable. Harbor environments build
-Modal images and still need `"modal"`. E2B limits concurrent sandboxes per team
+image, or each Harbor environment's Dockerfile or registry image, becomes an
+E2B template on first use (reused by name; a Harbor template fixes the task's
+`cpus` and `memory_mb`), every turn is an E2B snapshot that trajectories fork
+from, and a group's snapshots are deleted once its result is durable. Harbor
+tasks with MCP servers still need `"modal"`. A separate verifier's
+`tests/docker-compose.yaml` sidecars (Postgres, Redis, and the like) need
+`"e2b"`: its template installs Docker and pre-pulls their images, and before
+the tests they run the way Harbor's DinD environments run them, on the host
+network with every service name resolving to `127.0.0.1`. E2B limits concurrent sandboxes per team
 (Hobby 20, Pro 100 by default), so size `concurrentGroups × trajectories` to the
 plan. A sandbox's timeout is an hour from its last command (every command
 extends it), so an abandoned sandbox stops billing within the hour on any

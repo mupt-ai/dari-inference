@@ -32,7 +32,7 @@ def request_with_actions(
 
 class OfferedActionsTest(unittest.TestCase):
     def test_accepts_multi_letter_actions(self) -> None:
-        actions = ["A", "Z", "AA", "AB"]
+        actions = ["A", "Z", "AA", "AB", "C:low", "C:high"]
 
         self.assertEqual(
             offered_actions(request_with_actions(actions), max_actions=700),
@@ -68,7 +68,7 @@ class OfferedActionsTest(unittest.TestCase):
             offered_actions(request, max_actions=700)
 
     def test_rejects_invalid_or_duplicate_actions(self) -> None:
-        for actions in (["A", "a"], ["A", "A"], ["A", "A1"]):
+        for actions in (["A", "a"], ["A", "A"], ["A", "A1"], ["A", "B:"], ["A", "B:HIGH"]):
             with self.subTest(actions=actions):
                 with self.assertRaisesRegex(ValueError, "invalid action enum"):
                     offered_actions(request_with_actions(actions), max_actions=700)

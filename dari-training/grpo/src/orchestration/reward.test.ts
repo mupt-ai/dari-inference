@@ -18,8 +18,8 @@ describe("GRPO trajectory rewards", () => {
 
     // A $100 failure must not set the scale: the priciest PASS normalizes to
     // 1, keeping the full penalty spread between the successes.
-    expect(byId.get("pricey-success")?.reward).toBeCloseTo(0.95);
-    expect(byId.get("cheap-success")?.reward).toBeCloseTo(0.975);
+    expect(byId.get("pricey-success")?.reward).toBeCloseTo(0.75);
+    expect(byId.get("cheap-success")?.reward).toBeCloseTo(0.875);
     expect(byId.get("huge-failure")?.reward).toBe(0);
   });
 
@@ -53,12 +53,30 @@ describe("GRPO trajectory rewards", () => {
     );
 
     // The $4 half-credit rollout sets the scale and pays half the penalty.
-    expect(rewards.get("half")).toBeCloseTo(0.5 * (1 - 0.05));
-    expect(rewards.get("full")).toBeCloseTo(1 - 0.05 * 0.5);
+    expect(rewards.get("half")).toBeCloseTo(0.5 * (1 - 0.25));
+    expect(rewards.get("full")).toBeCloseTo(1 - 0.25 * 0.5);
     expect(rewards.get("zero")).toBe(0);
     expect(() => buildGrpoRewardGroup([outcome("one", 1.5, 1), outcome("two", 0, 1)])).toThrow(
       "score must be in [0, 1]",
     );
+  });
+
+  it("keeps cost-only differences small next to pass/fail differences", () => {
+    const allPass = buildGrpoRewardGroup([
+      outcome("cheap-pass", true, 1),
+      outcome("pricey-pass", true, 10),
+    ]);
+    const mixed = buildGrpoRewardGroup([
+      outcome("pass", true, 1),
+      outcome("fail", false, 1),
+    ]);
+    const spread = (group: ReturnType<typeof buildGrpoRewardGroup>) =>
+      Math.max(...group.trajectories.map((t) => t.advantage)) -
+      Math.min(...group.trajectories.map((t) => t.advantage));
+
+    expect(spread(allPass)).toBeCloseTo(0.25 * 0.9);
+    // The only pass is also the priciest one, so it keeps 0.75 of its point.
+    expect(spread(mixed)).toBeCloseTo(0.75);
   });
 
   it("records a zero-advantage group rather than inventing signal", () => {

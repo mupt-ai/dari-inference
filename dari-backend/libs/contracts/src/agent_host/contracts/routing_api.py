@@ -689,6 +689,7 @@ class ResolvePublicEvalCatalogScoreBody(BaseModel):
     source_date: str | None = None
     last_synced_at: str | None = None
     sample_count: int | None = None
+    cost_per_task_usd: float | None = None
 
 
 class ResolvePublicEvalCatalogCardBody(BaseModel):

@@ -916,7 +916,7 @@ test("disabled lease context keeps the selector input byte-identical to the pre-
   );
 });
 
-test("lease context defaults to enabled with task fallback and empty lease history", async () => {
+test("lease context defaults to enabled with empty lease history", async () => {
   const messages = [
     { role: "user", content: "original task" },
     { role: "assistant", content: "a reply" },
@@ -933,14 +933,13 @@ test("lease context defaults to enabled with task fallback and empty lease histo
       imported_evals: [],
       previous_decision: null,
       cost_estimates: null,
-      task: { role: "user", content: "original task" },
       lease_history: [],
       messages,
     }),
   );
 });
 
-test("enabled lease context forwards provided task and lease history entries", async () => {
+test("enabled lease context forwards provided lease history entries", async () => {
   const leaseHistory = [
     {
       candidate: { model: "openai/gpt-4.1-mini", thinking_level: "medium" as const },
@@ -957,13 +956,12 @@ test("enabled lease context forwards provided task and lease history entries", a
   ];
   const run = await selectModel({
     messages: [{ role: "user", content: "follow-up question" }],
-    task: { role: "user", content: "original task" },
     leaseHistory,
     candidates: mediumCandidates("openai/gpt-4.1-mini"),
   });
 
   const input = run.selectorInput as Record<string, unknown>;
-  expect(input.task).toEqual({ role: "user", content: "original task" });
+  expect("task" in input).toBe(false);
   expect(input.lease_history).toEqual(leaseHistory);
 });
 
@@ -975,7 +973,6 @@ test("oversized selector input trims oldest messages before the selector call", 
       { role: "assistant", content: "old reply" },
       { role: "user", content: "the question that matters" },
     ],
-    task: { role: "user", content: "original task" },
     candidates: mediumCandidates("openai/gpt-4.1-mini"),
   });
 
@@ -1002,7 +999,6 @@ test("selector sizing accounts for many model and thinking-level pairs", async (
       { role: "user", content: "x".repeat(30_000) },
       { role: "user", content: "route this final request" },
     ],
-    task: { role: "user", content: "original task" },
     candidates,
   });
 

@@ -14,29 +14,32 @@ import { sandboxCleanupTimeoutMs } from "../../sandbox/timeouts.js";
 import { withTimeout } from "../../utils/concurrency.js";
 import { runCommand } from "../../utils/process.js";
 import { elapsedMs } from "../../utils/time.js";
-import type { HarborModalImage } from "./harbor_image.js";
+import { START_DOCKERD, type HarborSandboxImage } from "./harbor_image.js";
 import type { HarborTaskSpec } from "./harbor_spec.js";
 
 const TRANSFER_PATH = "/tmp/dari-harbor-transfer.b64";
 const OUTPUT_DIR = "/tmp/dari-harbor-verifier";
 // Room for sandbox round trips around the task's own time limits.
 const EXEC_GRACE_MS = 60_000;
+// Long enough for slow sidecars (Snuba bootstraps ClickHouse) to turn healthy.
+const SIDECAR_START_TIMEOUT_MS = 10 * 60_000;
+const SIDECAR_COMPOSE_PATH = "/harbor/sidecars.json";
 
 export function harborVerifier(options: {
   taskDir: string;
   spec: HarborTaskSpec;
   workdir: string;
   // The separate verifier environment, when the task has one.
-  verifier: HarborModalImage | undefined;
+  verifier: HarborSandboxImage | undefined;
   startCommands: string[];
 }): SandboxVerifier {
   const { spec } = options;
   return async ({ manager, snapshotId, operationTimeoutMs, finalMessage }) => {
     const started = process.hrtime.bigint();
     const sandboxes: SandboxHandle[] = [];
-    const create = async (imageId: string): Promise<SandboxHandle> => {
+    const create = async (imageId: string, env?: Record<string, string>): Promise<SandboxHandle> => {
       const sandbox = await withTimeout(
-        manager.createSandboxFromSnapshot(imageId),
+        manager.createSandboxFromSnapshot(imageId, { env }),
         operationTimeoutMs,
         `Harbor verifier sandbox creation timed out for ${imageId}`,
       );
@@ -57,9 +60,10 @@ export function harborVerifier(options: {
       let workdir = options.workdir;
       if (options.verifier !== undefined) {
         const artifacts = spec.artifacts.length === 0 ? undefined : await readArtifacts(agent, spec.artifacts);
-        verifier = await create(options.verifier.imageId);
+        verifier = await create(options.verifier.imageId, options.verifier.env);
         workdir = options.verifier.workdir;
         if (artifacts !== undefined) await extractArchive(verifier, artifacts, "/");
+        await startSidecars(verifier, spec.verifier.separate?.sidecars ?? {});
       } else {
         await extractArchive(verifier, await localArchive(join(options.taskDir, "tests")), "/tests");
       }
@@ -69,6 +73,9 @@ export function harborVerifier(options: {
         workdir,
         timeoutMs: spec.verifier.timeoutMs,
         env: spec.verifier.env,
+        // In compose, main has its own PID namespace: test.sh's pkill of its
+        // user's processes must not reach sidecars that share that uid.
+        ownPidNamespace: Object.keys(spec.verifier.separate?.sidecars ?? {}).length > 0 && verifier !== agent,
       });
       const reward = await runChecked(
         verifier,
@@ -133,10 +140,19 @@ export function parseHarborReward(
 async function runAs(
   sandbox: SandboxHandle,
   command: string,
-  options: { user: string; workdir: string; timeoutMs: number; env?: Record<string, string> | undefined },
+  options: {
+    user: string;
+    workdir: string;
+    timeoutMs: number;
+    env?: Record<string, string> | undefined;
+    ownPidNamespace?: boolean | undefined;
+  },
 ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   const env = Object.entries(options.env ?? {}).map(([key, value]) => `${key}=${shellQuote(value)}`);
-  const asUser = options.user === "root" ? [] : ["runuser", "-u", shellQuote(options.user), "--"];
+  const asUser = [
+    ...(options.ownPidNamespace ? ["unshare", "--pid", "--fork", "--mount-proc"] : []),
+    ...(options.user === "root" ? [] : ["runuser", "-u", shellQuote(options.user), "--"]),
+  ];
   const seconds = Math.max(1, Math.ceil(options.timeoutMs / 1000));
   const script = [
     `mkdir -p ${OUTPUT_DIR} && chmod 777 ${OUTPUT_DIR}`,
@@ -147,7 +163,9 @@ async function runAs(
   ].join("\n");
   const wait = options.timeoutMs + EXEC_GRACE_MS;
   const process = await sandbox.exec(["bash", "-c", script], { mode: "text", timeoutMs: wait });
-  await withTimeout(process.wait(), wait, `Harbor verifier command timed out: ${command}`);
+  // The command is bounded by `timeout` inside the sandbox, so outliving it
+  // means the sandbox stopped responding: infrastructure, retried by the caller.
+  await withTimeout(process.wait(), wait, `Harbor verifier sandbox stopped responding: ${command}`);
   const [stdout, stderr, exit] = await Promise.all([
     sandbox.filesystem.readText(`${OUTPUT_DIR}/stdout`),
     sandbox.filesystem.readText(`${OUTPUT_DIR}/stderr`),
@@ -158,12 +176,52 @@ async function runAs(
   return { exitCode, stdout, stderr };
 }
 
-async function runChecked(sandbox: SandboxHandle, command: string): Promise<{ stdout: string }> {
-  const process = await sandbox.exec(["bash", "-c", command], { mode: "text", timeoutMs: EXEC_GRACE_MS });
+/**
+ * Runs the compose sidecars the way Harbor's DinD environments do: every
+ * service on the host network, with each other service's name resolving to
+ * 127.0.0.1, healthy before the tests start. The verifier sandbox is `main`
+ * itself, so it only needs the names in /etc/hosts.
+ */
+async function startSidecars(
+  verifier: SandboxHandle,
+  sidecars: Record<string, Record<string, unknown>>,
+): Promise<void> {
+  const names = Object.keys(sidecars);
+  if (names.length === 0) return;
+  const services = Object.fromEntries(
+    Object.entries(sidecars).map(([name, config]) => {
+      const { depends_on: _dependsOn, ...service } = config;
+      return [name, {
+        ...service,
+        network_mode: "host",
+        extra_hosts: ["main", ...names].filter((other) => other !== name).map((other) => `${other}:127.0.0.1`),
+      }];
+    }),
+  );
+  await runChecked(verifier, `mkdir -p /harbor`);
+  await verifier.filesystem.writeText(JSON.stringify({ services }), SIDECAR_COMPOSE_PATH);
+  // The names go into /etc/hosts before startup: host-networked containers
+  // start from the host's hosts file, and some Docker versions ignore
+  // extra_hosts with host networking, so healthchecks that reach another
+  // sidecar by name need them already there.
+  await runChecked(
+    verifier,
+    `echo '127.0.0.1 ${["main", ...names].join(" ")}' >> /etc/hosts && ${START_DOCKERD} && ` +
+      `docker compose -p harbor -f ${SIDECAR_COMPOSE_PATH} up -d --wait`,
+    SIDECAR_START_TIMEOUT_MS,
+  );
+}
+
+async function runChecked(
+  sandbox: SandboxHandle,
+  command: string,
+  timeoutMs = EXEC_GRACE_MS,
+): Promise<{ stdout: string }> {
+  const process = await sandbox.exec(["bash", "-c", command], { mode: "text", timeoutMs });
   const [stdout, stderr, exitCode] = await withTimeout(
     Promise.all([process.stdout.readText(), process.stderr.readText(), process.wait()]),
-    EXEC_GRACE_MS,
-    `Harbor verifier command timed out: ${command}`,
+    timeoutMs,
+    `Harbor verifier sandbox stopped responding: ${command}`,
   );
   if (exitCode !== 0) throw new Error(`Harbor verifier command exited ${exitCode}: ${command}: ${tail(stderr)}`);
   return { stdout };

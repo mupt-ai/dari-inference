@@ -297,6 +297,6 @@ function isRetryableTestInfrastructureError(error: unknown): boolean {
     return true;
   }
   if (!isRetryableSandboxInfrastructureError(error)) return false;
-  if (error instanceof TimeoutError && /(Sandbox test|Harbor verifier) command timed out/i.test(error.message)) return false;
+  if (error instanceof TimeoutError && /Sandbox test command timed out/i.test(error.message)) return false;
   return true;
 }

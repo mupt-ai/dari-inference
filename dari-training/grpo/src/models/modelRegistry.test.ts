@@ -29,6 +29,7 @@ import {
   OPENAI_PROVIDER,
   parseModelSpec,
   parseModelSpecs,
+  routedModelRef,
   resolveModel,
 } from "./modelRegistry.js";
 
@@ -72,6 +73,16 @@ describe("model spec parsing", () => {
       provider: FIREWORKS_PROVIDER,
       model: "accounts/fireworks/models/deepseek-v4-pro",
     });
+  });
+
+  it("names routed models from any provider namespace", () => {
+    expect(routedModelRef("moonshotai/Kimi-K3", "high")).toEqual({
+      provider: "moonshotai",
+      model: "Kimi-K3",
+      thinkingLevel: "high",
+    });
+    expect(() => routedModelRef("Kimi-K3", "high")).toThrow("provider/<model>");
+    expect(() => routedModelRef("moonshotai/Kimi-K3", "turbo")).toThrow("unknown reasoning effort");
   });
 
   it("parses provider:model specs", () => {

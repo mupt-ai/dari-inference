@@ -20,7 +20,7 @@ import {
 import { OFFICIAL_SWEBENCH_INSTANCE_WORKDIR } from "../adapters/swebench/swebench_setup.js";
 import { prepareSwebenchTask } from "../adapters/swebench/swebench_task.js";
 import type { SandboxRunOptions } from "../agent/types.js";
-import type { EnvironmentConfig } from "../config.js";
+import type { EnvironmentConfig, SandboxProvider } from "../config.js";
 import { DEFAULT_MODAL_APP } from "../modal/defaults.js";
 import type { ModalSandboxConfig } from "../modal/types.js";
 import { DEFAULT_SANDBOX_SESSION_TIMEOUT_MS } from "../sandbox/defaults.js";
@@ -33,6 +33,7 @@ export type PreparedTask = Pick<
   SandboxRunOptions,
   | "task"
   | "message"
+  | "instructions"
   | "workingDir"
   | "setupCommands"
   | "startCommands"
@@ -99,6 +100,7 @@ export async function prepareTask(args: {
   row: SwebenchTaskRow;
   index: number;
   outDir: string;
+  sandbox: SandboxProvider;
   uploadExcludes: string[];
   logger: ProgressLogger;
   appendStatus: (record: Record<string, unknown>) => Promise<void>;

@@ -149,12 +149,11 @@ export type SelectModelArgs = {
   executionProviderForModel?: (model: string) => string;
   imputeEvalScores?: boolean;
   imputationReferenceEvals?: RouterEval[];
-  task?: ChatMessage | null;
   leaseHistory?: SelectorLeaseHistoryEntry[];
   // Absent means ENABLED — deliberate: training and experiment callers
   // predate the flag and must keep lease-context behavior. When false, the
-  // selector input carries no task or lease_history keys (byte-identical to
-  // the pre-lease-context shape) and no task is derived from messages.
+  // selector input carries no lease_history key (byte-identical to the
+  // pre-lease-context shape).
   leaseContextEnabled?: boolean;
   // Images behind the `<image N>` placeholders in `messages`. Only a backend
   // that advertises image input attaches them; every other selector ignores
@@ -236,9 +235,6 @@ export async function selectModel(
   const contextWindowChars = await selectorBackend.contextWindowChars();
   const safeMessages = selectorSafeMessages(args.messages);
   const leaseContextEnabled = args.leaseContextEnabled !== false;
-  const task = leaseContextEnabled
-    ? args.task ?? safeMessages.find((message) => message.role === "user") ?? null
-    : undefined;
   const { selectorInput, selectorRequest } = buildSizedSelectorRequest({
     candidates: args.candidates,
     evals: args.evals,
@@ -249,9 +245,7 @@ export async function selectModel(
     selectorModel,
     contextWindowChars,
     messages: selectorBackend.prepareMessages?.(safeMessages) ?? safeMessages,
-    ...(leaseContextEnabled
-      ? { task, leaseHistory: args.leaseHistory ?? [] }
-      : {}),
+    ...(leaseContextEnabled ? { leaseHistory: args.leaseHistory ?? [] } : {}),
     modelFallbackEnabled: args.modelFallbackEnabled,
     fallbackRequiresDifferentProvider: args.fallbackRequiresDifferentProvider,
     imputeEvalScores: args.imputeEvalScores,

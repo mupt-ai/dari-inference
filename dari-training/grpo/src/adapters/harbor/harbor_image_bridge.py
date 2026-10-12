@@ -1,10 +1,11 @@
 """Build a Modal image for a Harbor environment: a registry image or a Dockerfile.
 
 The TypeScript sandbox client can only consume images that already exist, so
-this bridge hydrates the image through the Python SDK (a one-command sandbox
-forces the build) and prints its id and working directory on a marker line.
-Every image ends as root: setup, collection, and verification switch users
-themselves. Build logs stream to stdout; the marker line is last.
+this bridge hydrates the image through the Python SDK (a short-lived sandbox
+forces the build) and prints its id, working directory, and project context
+files on a marker line. Every image ends as root: setup, collection, and
+verification switch users themselves. Build logs stream to stdout; the marker
+line is last.
 """
 
 from __future__ import annotations
@@ -15,6 +16,14 @@ import json
 import modal
 
 
+def run(sandbox: modal.Sandbox, workdir: str | None, *command: str) -> str:
+    process = sandbox.exec(*command, workdir=workdir)
+    process.wait()
+    if process.returncode != 0:
+        raise SystemExit(f"{command!r} failed in the image (exit {process.returncode}): {process.stderr.read()}")
+    return process.stdout.read()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app-name", required=True)
@@ -22,6 +31,10 @@ def main() -> None:
     source.add_argument("--registry", help="image reference")
     source.add_argument("--context", help="directory holding a Dockerfile")
     parser.add_argument("--environment", default=None)
+    parser.add_argument("--workdir", default=None, help="the task's workdir over the image's WORKDIR")
+    parser.add_argument(
+        "--find-context-files", required=True, help="shell script printing pi's project context files"
+    )
     args = parser.parse_args()
 
     lookup_kwargs = {"create_if_missing": True}
@@ -35,21 +48,24 @@ def main() -> None:
         image = modal.Image.from_dockerfile(f"{context}/Dockerfile", context_dir=context)
     image = image.dockerfile_commands(["USER root"])
     with modal.enable_output():
-        sandbox = modal.Sandbox.create("pwd", app=app, image=image, timeout=300)
-    sandbox.wait(raise_on_termination=False)
-    exit_code = sandbox.returncode
-    workdir = sandbox.stdout.read().strip()
-    sandbox.terminate()
-    if exit_code != 0 or not workdir.startswith("/"):
-        raise SystemExit(f"could not read the image's working directory (exit {exit_code}): {workdir!r}")
+        sandbox = modal.Sandbox.create("sleep", "300", app=app, image=image, workdir=args.workdir, timeout=300)
+    try:
+        workdir = run(sandbox, args.workdir, "pwd").strip()
+        if not workdir.startswith("/"):
+            raise SystemExit(f"could not read the image's working directory: {workdir!r}")
+        paths = run(sandbox, workdir, "sh", "-c", args.find_context_files).splitlines()
+        context_files = [{"path": path, "content": run(sandbox, workdir, "cat", path)} for path in paths]
+    finally:
+        sandbox.terminate()
     print(
         "HARBOR_IMAGE_JSON "
         + json.dumps(
             {
-                "schemaVersion": 1,
+                "schemaVersion": 2,
                 "kind": "harbor_modal_image",
                 "imageId": image.object_id,
                 "workdir": workdir,
+                "contextFiles": context_files,
             }
         ),
         flush=True,

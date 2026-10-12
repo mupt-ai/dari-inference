@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { parse as parseToml } from "smol-toml";
+import { parse as parseYaml } from "yaml";
 
 export type HarborImage =
   | { kind: "registry"; ref: string }
@@ -43,7 +44,13 @@ export interface HarborTaskSpec {
     env: Record<string, string>;
     // environment_mode = "separate": grading runs in its own environment,
     // built from tests/, after `collect` gathers `artifacts` from the agent's.
-    separate: { image: HarborImage; workdir: string | undefined } | undefined;
+    separate: {
+      image: HarborImage;
+      workdir: string | undefined;
+      // tests/docker-compose.yaml's services besides main, which Harbor runs
+      // beside the verifier on one host network.
+      sidecars: Record<string, Record<string, unknown>>;
+    } | undefined;
     collect: HarborCollectStep[];
   };
   artifacts: string[];
@@ -65,6 +72,9 @@ export async function readHarborTaskSpec(
   const separateImage = verifier["environment_mode"] === "separate"
     ? harborImage(verifierEnvironment, join(taskDir, "tests"))
     : undefined;
+  if (existsSync(join(taskDir, "environment", "docker-compose.yaml"))) {
+    throw new Error("environment/docker-compose.yaml is not supported; only a separate verifier's sidecars are");
+  }
   return {
     name: optionalString(task["name"]) ?? taskDir,
     instruction: await readFile(join(taskDir, "instruction.md"), "utf8"),
@@ -92,7 +102,11 @@ export async function readHarborTaskSpec(
       env: substituteEnv(table(verifier["env"]), env),
       separate: separateImage === undefined
         ? undefined
-        : { image: separateImage, workdir: optionalString(verifierEnvironment["workdir"]) },
+        : {
+          image: separateImage,
+          workdir: optionalString(verifierEnvironment["workdir"]),
+          sidecars: await composeSidecars(join(taskDir, "tests", "docker-compose.yaml")),
+        },
       collect: (Array.isArray(verifier["collect"]) ? verifier["collect"] : []).map((raw, index) => {
         const step = table(raw);
         const command = optionalString(step["command"]);
@@ -111,6 +125,30 @@ export async function readHarborTaskSpec(
       return path;
     }),
   };
+}
+
+/**
+ * The services a compose file runs beside `main`. `main` is the verifier
+ * itself, so it may only build the directory's Dockerfile and wait on the
+ * others; anything else it sets would be lost.
+ */
+async function composeSidecars(path: string): Promise<Record<string, Record<string, unknown>>> {
+  if (!existsSync(path)) return {};
+  const services = table(table(parseYaml(await readFile(path, "utf8")))["services"]);
+  const { main, ...sidecars } = services;
+  const extra = Object.keys(table(main)).filter((key) => key !== "build" && key !== "depends_on");
+  if (main === undefined || extra.length > 0) {
+    throw new Error(`${path}: main must exist and set only build and depends_on (found ${extra.join(", ")})`);
+  }
+  return Object.fromEntries(
+    Object.entries(sidecars).map(([name, service]) => {
+      const config = table(service);
+      if (typeof config["image"] !== "string" || "build" in config) {
+        throw new Error(`${path}: sidecar ${name} must run a registry image`);
+      }
+      return [name, config];
+    }),
+  );
 }
 
 // A pinned registry image runs as is; otherwise the directory's Dockerfile is built.

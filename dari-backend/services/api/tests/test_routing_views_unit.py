@@ -590,6 +590,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
                         source_date=None,
                         last_synced_at=None,
                         sample_count=None,
+                        cost_per_task_usd=0.42,
                     ),
                 ),
             ),
@@ -613,6 +614,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     assert experiment_resolve.public_eval_catalog[0].description == (
         "Routing benchmark description."
     )
+    assert experiment_resolve.public_eval_catalog[0].scores[0].cost_per_task_usd == 0.42
 
     catalog_service.model_ids = None
     imputation_resolve = await internal_routing_views.resolve_model_router(

@@ -9,7 +9,7 @@ import {
 import type { ModelTurnSelection } from "../agent/trajectoryTypes.js";
 import type { SandboxNodeState } from "../agent/types.js";
 import { leaseTurnOptions, type LeaseConfig } from "../config.js";
-import { parseModelSpec } from "../models/modelRegistry.js";
+import { routedModelRef } from "../models/modelRegistry.js";
 import {
   type ProductionInteractionRequest,
   type ProductionRoutingExperiment,
@@ -181,7 +181,6 @@ export class GrpoTrajectoryTurnSelector {
         routing: { candidates: selectorArgs.candidates },
         selectorInput: {
           ...selectorArgs.selectorInput,
-          task: selectorState.selectorInput["task"] ?? null,
           lease_history: selectorState.selectorInput["lease_history"] ?? [],
         },
       }).catch((error: unknown) => {
@@ -552,7 +551,7 @@ function productionCandidate(candidate: unknown, index: number): ProductionRouti
 }
 
 function candidateModelRef(candidate: ProductionRoutingCandidate): ModelRef {
-  return parseModelSpec(`${candidate.model}:${candidate.reasoningEffort}`);
+  return routedModelRef(candidate.model, candidate.reasoningEffort);
 }
 
 function servedCandidateFromRuntimeResult(

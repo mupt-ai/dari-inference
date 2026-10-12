@@ -10,7 +10,7 @@ import {
   type Usage,
 } from "@earendil-works/pi-ai/base";
 
-import { parseModelSpec } from "../models/modelRegistry.js";
+import { routedModelRef } from "../models/modelRegistry.js";
 import type { JsonObject, ModelRef } from "../types.js";
 import type {
   ProductionInteractionRequest,
@@ -24,7 +24,10 @@ import {
   withInteractionControls,
 } from "./interactionRequest.js";
 
-const GRPO_POLICY_CONTEXT_WINDOW_CHARS = 65_536 * 4;
+// The selector sizes the whole policy prompt to this many characters. Policy
+// models have 64K-token contexts (Tinker's Qwen limit), and coding transcripts
+// run about 3 characters per Qwen token, so 4 overflowed long trajectories.
+const GRPO_POLICY_CONTEXT_WINDOW_CHARS = 65_536 * 2.5;
 
 export interface RoutedAgentStreamOptions {
   experiment: ProductionRoutingExperiment;
@@ -90,7 +93,7 @@ function routedInteraction(
 function modelRefFromRuntimeResult(
   result: Pick<ProductionRoutedInteractionResult, "routing">,
 ): ModelRef {
-  return parseModelSpec(`${result.routing.selectedModel}:${result.routing.reasoningEffort}`);
+  return routedModelRef(result.routing.selectedModel, result.routing.reasoningEffort);
 }
 
 function assistantMessageFromRuntime(

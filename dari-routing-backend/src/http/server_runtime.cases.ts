@@ -473,10 +473,7 @@ test("production routing state omits task and lease history when lease context i
     interaction,
     credentials: twoModelCredentials(),
   });
-  expect(enabled.selectorInput.task).toEqual({
-    role: "user",
-    content: [{ type: "text", text: "debug this" }],
-  });
+  expect("task" in enabled.selectorInput).toBe(false);
   expect(enabled.selectorInput.lease_history).toEqual([]);
 });
 

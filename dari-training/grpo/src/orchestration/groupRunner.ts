@@ -142,7 +142,7 @@ async function prepareGroup(options: RunGrpoTaskGroupOptions): Promise<GroupCont
   const rootState = createRootNodeState({
     task: run.task,
     message: run.message,
-    instructions: DEFAULT_AGENT_INSTRUCTIONS,
+    instructions: run.instructions ?? DEFAULT_AGENT_INSTRUCTIONS,
   });
   const initialRoutingState = await options.experiment.buildRoutingState({
     interaction: interactionRequestForNodeState(rootState),

@@ -18,6 +18,7 @@ export async function buildRootSnapshotCache(options: {
   task: ResolvedTaskBundle["task"];
   workingDir: string | undefined;
   message: string;
+  instructions?: string | undefined;
   modal: ModalSandboxConfig;
   setupCommands: string[];
   setupMetadata?: JsonObject | undefined;
@@ -35,6 +36,7 @@ async function rootSnapshotCacheKeyDetails(options: {
   task: ResolvedTaskBundle["task"];
   workingDir: string | undefined;
   message: string;
+  instructions?: string | undefined;
   modal: ModalSandboxConfig;
   setupCommands: string[];
   setupMetadata?: JsonObject | undefined;
@@ -85,7 +87,7 @@ async function rootSnapshotCacheKeyDetails(options: {
     rootState: {
       taskHash: hashJson(options.task),
       messageHash: hashJson(options.message),
-      instructionsHash: hashJson(DEFAULT_AGENT_INSTRUCTIONS),
+      instructionsHash: hashJson(options.instructions ?? DEFAULT_AGENT_INSTRUCTIONS),
     },
   };
 }

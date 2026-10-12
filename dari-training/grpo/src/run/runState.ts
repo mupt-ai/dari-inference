@@ -56,9 +56,10 @@ interface RunManifest {
   runId: string;
   mode: RunOptions["mode"];
   continueCheckpoint: boolean;
-  // budgetUsd and policy are left out: raising the budget or moving the
-  // policy endpoint does not change what the run is.
-  config: Omit<RunConfig, "budgetUsd" | "policy">;
+  // budgetUsd, policy, and concurrentGroups are left out: raising the
+  // budget, moving the policy endpoint, or running more groups at once does
+  // not change what the run is.
+  config: Omit<RunConfig, "budgetUsd" | "policy" | "concurrentGroups">;
   frozenResolveSha256: string | null;
   // Pins groups.json (tasks, seeds, per-group noisy evals) against edits.
   groupsSha256: string;
@@ -75,7 +76,13 @@ export async function loadOrCreateRunState(
   if (await pathExists(paths.manifest)) {
     const manifest = await readJson<RunManifest>(paths.manifest);
     const expected = createManifest(options, manifest.policyAtLaunch, manifest.groupsSha256);
-    if (!isDeepStrictEqual({ ...manifest, createdAt: "" }, { ...expected, createdAt: "" })) {
+    // Manifests written before concurrentGroups was left out still carry it.
+    const { concurrentGroups: _concurrentGroups, ...storedConfig } =
+      manifest.config as RunManifest["config"] & { concurrentGroups?: number };
+    if (!isDeepStrictEqual(
+      { ...manifest, config: storedConfig, createdAt: "" },
+      { ...expected, createdAt: "" },
+    )) {
       throw new Error(
         `${paths.manifest} was created with a different config, mode, or router; ` +
           "use a new --out-dir",
@@ -153,7 +160,12 @@ function createManifest(
   policyAtLaunch: GrpoPolicyHealth,
   groupsSha256: string,
 ): RunManifest {
-  const { budgetUsd: _budgetUsd, policy: _policy, ...config } = portableConfig(
+  const {
+    budgetUsd: _budgetUsd,
+    policy: _policy,
+    concurrentGroups: _concurrentGroups,
+    ...config
+  } = portableConfig(
     options.config,
     options.configDir,
   );

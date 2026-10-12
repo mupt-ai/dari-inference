@@ -5,6 +5,7 @@ import {
   E2BSandboxHandle,
   isMissingSnapshot,
   isRetryableE2BFailure,
+  isSandboxLimit,
   templateName,
 } from "./E2BSandboxManager.js";
 
@@ -76,8 +77,16 @@ describe("E2B helpers", () => {
     expect(isMissingSnapshot(new Error("E2B snapshot check timed out"))).toBe(false);
   });
 
+  it("recognizes the team's concurrent sandbox cap", () => {
+    expect(isSandboxLimit(new Error(
+      "Rate limit exceeded, please try again later - you have reached the maximum number of concurrent E2B sandboxes (20).",
+    ))).toBe(true);
+    expect(isSandboxLimit(new Error("503 Service Unavailable"))).toBe(false);
+  });
+
   it("retries only transient failures", () => {
     expect(isRetryableE2BFailure(new Error("503 Service Unavailable"))).toBe(true);
+    expect(isRetryableE2BFailure(new SyntaxError("Unexpected end of JSON input"))).toBe(true);
     expect(isRetryableE2BFailure(new Error("template not found"))).toBe(false);
     // A timed-out create may have succeeded server side; retrying would leak it.
     expect(isRetryableE2BFailure(new Error("503: request timeout"))).toBe(false);

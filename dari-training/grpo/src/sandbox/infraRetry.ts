@@ -20,7 +20,7 @@ export interface SandboxInfrastructureRetryEvent {
 export function isRetryableSandboxInfrastructureError(error: unknown): boolean {
   const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
   if (/command exited with code|assertion failed|permission denied|invalid argument|not found/i.test(message)) return false;
-  return /TimeoutError|timed out|timeout expired|deadline exceeded|temporarily unavailable|connection reset|ECONNRESET|socket hang up|fetch failed|rate limit|resource exhausted|too many requests|unavailable|\bCANCELLED\b|operation was canc(?:eled|elled)|operation was aborted|\b408\b|\b429\b|\b500\b|\b502\b|\b503\b|\b504\b/i.test(
+  return /TimeoutError|timed out|timeout expired|deadline exceeded|temporarily unavailable|connection reset|ECONNRESET|socket hang up|socket connection was closed unexpectedly|Unexpected end of JSON input|fetch failed|rate limit|resource exhausted|too many requests|unavailable|\bCANCELLED\b|operation was canc(?:eled|elled)|operation was aborted|\b408\b|\b429\b|\b500\b|\b502\b|\b503\b|\b504\b/i.test(
     message,
   );
 }

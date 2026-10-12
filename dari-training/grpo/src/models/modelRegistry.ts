@@ -108,6 +108,22 @@ export function parseModelSpec(spec: string): ModelRef {
   return { provider, model, ...(thinkingLevel === undefined ? {} : { thinkingLevel }) };
 }
 
+/**
+ * Names a model the production router chose. The routed runtime executes it,
+ * so any provider namespace is valid here, unlike a natively executed spec.
+ */
+export function routedModelRef(model: string, reasoningEffort: string): ModelRef {
+  const slash = model.indexOf("/");
+  if (slash <= 0 || slash === model.length - 1) {
+    throw new Error(`Routed model must look like provider/<model>, got ${model}`);
+  }
+  const effort = reasoningEffort.trim().toLowerCase();
+  if (!isSandboxThinkingLevel(effort)) {
+    throw new Error(`Routed model ${model} has an unknown reasoning effort ${reasoningEffort}`);
+  }
+  return { provider: model.slice(0, slash).toLowerCase(), model: model.slice(slash + 1), thinkingLevel: effort };
+}
+
 export function parseModelSpecs(specs: string): ModelRef[] {
   return specs
     .split(",")

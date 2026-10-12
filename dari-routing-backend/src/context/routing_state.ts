@@ -65,7 +65,7 @@ export async function buildProductionRoutingState(args: {
   const safeSelectorMessages = selectorSafeMessages(context.selectorMessages);
   // Absent means ON so training-side frozen resolves, which predate the key,
   // keep lease-context behavior. Disabled routers must produce selector
-  // inputs without the task and lease_history keys at all.
+  // inputs without the lease_history key at all.
   const leaseContextEnabled = args.credentials.lease_context_enabled !== false;
   return {
     routing: {
@@ -87,12 +87,7 @@ export async function buildProductionRoutingState(args: {
       previousDecision: context.previousDecision ?? null,
       costEstimates: resolution.costEstimates,
       messages: safeSelectorMessages,
-      ...(leaseContextEnabled
-        ? {
-            task: safeSelectorMessages.find((message) => message.role === "user") ?? null,
-            leaseHistory: context.leaseHistory ?? [],
-          }
-        : {}),
+      ...(leaseContextEnabled ? { leaseHistory: context.leaseHistory ?? [] } : {}),
       imputeEvalScores: args.credentials.eval_score_imputation ?? false,
       imputationReferenceEvals: args.credentials.eval_score_imputation === true
         ? publicCatalogSelectorEvals(args.credentials.public_eval_catalog)

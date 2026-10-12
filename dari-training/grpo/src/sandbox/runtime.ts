@@ -109,7 +109,12 @@ export interface CreateBaseSnapshotOptions {
 }
 
 export interface SnapshotSandboxManager {
-  createSandboxFromSnapshot(snapshotId: string): Promise<SandboxHandle>;
+  // env replaces the sandbox's environment where the provider does not carry
+  // the image's own (E2B); Modal images keep theirs and ignore it.
+  createSandboxFromSnapshot(
+    snapshotId: string,
+    options?: { env?: Record<string, string> | undefined },
+  ): Promise<SandboxHandle>;
   snapshot(sandbox: SandboxHandle): Promise<string>;
 }
 

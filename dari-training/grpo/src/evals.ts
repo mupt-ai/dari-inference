@@ -8,13 +8,15 @@ import { clampedNormal, createRng } from "./utils/random.js";
 
 // One eval as written in an evals file. Scores are keyed by
 // "<provider>/<model>" (applies at every reasoning effort) or
-// "<provider>/<model>:<reasoning effort>" (that effort only).
+// "<provider>/<model>:<reasoning effort>" (that effort only). Optional costs
+// use the same keys: model API USD for one task of the benchmark.
 export interface EvalFileEntry {
   name: string;
   description: string;
   min: number;
   max: number;
   scores: Record<string, number>;
+  costs?: Record<string, number>;
 }
 
 // The router's RouterEval shape, which production routing turns into the
@@ -25,7 +27,12 @@ export interface RouterEvalCard extends JsonObject {
   description: string;
   min_score: number;
   max_score: number;
-  scores: Array<{ model_id: string; score: number; thinking_level: ReasoningEffort | null }>;
+  scores: Array<{
+    model_id: string;
+    score: number;
+    thinking_level: ReasoningEffort | null;
+    cost_per_task_usd?: number;
+  }>;
 }
 
 export function parseEvalsFile(value: unknown): RouterEvalCard[] {
@@ -83,18 +90,33 @@ function evalCard(value: unknown, index: number): RouterEvalCard {
         throw new Error(`${label}.scores.${key} is outside ${min}–${max}`);
       }
       const [modelId, thinkingLevel] = scoreKey(key, `${label}.scores`);
-      return { model_id: modelId, score, thinking_level: thinkingLevel };
+      return { model_id: modelId, score, thinking_level: thinkingLevel, key };
     },
   );
   if (scores.length === 0) throw new Error(`${label}.scores must not be empty`);
+  const costs = entry["costs"] === undefined ? {} : record(entry["costs"], `${label}.costs`);
+  for (const [key, raw] of Object.entries(costs)) {
+    const cost = finiteNumber(raw, `${label}.costs.${key}`);
+    if (cost <= 0) throw new Error(`${label}.costs.${key} must be positive`);
+    if (!(key in record(entry["scores"], `${label}.scores`))) {
+      throw new Error(`${label}.costs.${key} has no score`);
+    }
+  }
   return {
-    id: `eval_${name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "")}`,
+    id: evalIdForName(name),
     name,
     description,
     min_score: min,
     max_score: max,
-    scores,
+    scores: scores.map(({ key, ...score }) =>
+      typeof costs[key] === "number" ? { ...score, cost_per_task_usd: costs[key] } : score,
+    ),
   };
+}
+
+/** An eval's id is its name's slug, so names that differ only in punctuation collide. */
+export function evalIdForName(name: string): string {
+  return `eval_${name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "")}`;
 }
 
 function scoreKey(key: string, label: string): [string, ReasoningEffort | null] {

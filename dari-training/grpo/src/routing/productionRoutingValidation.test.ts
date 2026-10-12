@@ -185,6 +185,19 @@ describe("frozen resolve provider keys", () => {
     expect(credentials.provider_keys).toEqual({ fireworks: "fw-env" });
   });
 
+  it("looks keys up by the provider serving each model", async () => {
+    process.env.AI_GATEWAY_API_KEY = "gw-env";
+    const { withEnvironmentProviderKeys } = await import("./productionRouting.js");
+
+    const credentials = await withEnvironmentProviderKeys({
+      enabled_models: ["zai-org/GLM-5.3"],
+      provider_keys: { "vercel-ai-gateway": "<redacted>" },
+      model_configs: { "zai-org/GLM-5.3": { provider: "vercel-ai-gateway" } },
+    });
+
+    expect(credentials.provider_keys).toEqual({ "vercel-ai-gateway": "gw-env" });
+  });
+
   it("hydrates and refreshes Codex OAuth for every routed call", async () => {
     const tokens = ["codex-initial", "codex-call-1", "codex-call-2"];
     const getCodexAccessToken = vi.fn(async () => tokens.shift() ?? "codex-extra");
@@ -192,9 +205,9 @@ describe("frozen resolve provider keys", () => {
     const observedKeys: string[] = [];
     const frozenResolve = {
       enabled_models: ["openai/gpt-test"],
-      provider_keys: { openai: "<redacted>" },
+      provider_keys: { "openai-codex": "<redacted>" },
       model_configs: {
-        "openai/gpt-test": { provider: "openai", api: "openai-codex-responses" },
+        "openai/gpt-test": { provider: "openai-codex", api: "openai-codex-responses" },
       },
     };
     const experiment = await loadWithRuntime({
@@ -204,7 +217,7 @@ describe("frozen resolve provider keys", () => {
               buildRoutingState: async () => ({ routing: {}, selectorInput: {} }),
           runRoutedInteraction: async () => {
             observedKeys.push(
-              String((credentials.provider_keys as Record<string, string>).openai),
+              String((credentials.provider_keys as Record<string, string>)["openai-codex"]),
             );
             return {
               routing: {

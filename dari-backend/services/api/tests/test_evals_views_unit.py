@@ -118,6 +118,7 @@ class FakePreviewEvalService:
                         source_date=None,
                         last_synced_at=None,
                         sample_count=None,
+                        cost_per_task_usd=None,
                     ),
                 ),
             ),

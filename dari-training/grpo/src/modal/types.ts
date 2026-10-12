@@ -11,4 +11,9 @@ export interface ModalSandboxConfig {
   // Sandbox ports Modal tunnels out over TLS.
   encryptedPorts?: number[] | undefined;
   snapshotTtlMs?: number | null | undefined;
+  // E2B: a template already built for the task, started as is instead of
+  // building one from baseImage.
+  template?: string | undefined;
+  // E2B: the image's runtime environment, which E2B templates do not keep.
+  env?: Record<string, string> | undefined;
 }

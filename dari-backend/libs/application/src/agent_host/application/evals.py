@@ -128,6 +128,7 @@ class PublicEvalCatalogScore:
     source_date: str | None
     last_synced_at: str | None
     sample_count: int | None
+    cost_per_task_usd: float | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -838,6 +839,7 @@ def _public_catalog_score(
         source_date=_metadata_string(metadata_json, "source_date"),
         last_synced_at=_metadata_string(metadata_json, "last_synced_at"),
         sample_count=_metadata_positive_int(metadata_json, "sample_count"),
+        cost_per_task_usd=_metadata_cost_per_task(metadata_json),
     )
 
 

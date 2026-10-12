@@ -230,6 +230,7 @@ async def resolve_model_router(
                             "source_date": score.source_date,
                             "last_synced_at": score.last_synced_at,
                             "sample_count": score.sample_count,
+                            "cost_per_task_usd": score.cost_per_task_usd,
                         }
                         for score in card.scores
                     ],

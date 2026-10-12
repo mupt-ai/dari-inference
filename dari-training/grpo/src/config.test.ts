@@ -69,9 +69,6 @@ describe("run config", () => {
       parseRunConfig({ ...minimal, ...overrides }, "/run.json");
     expect(bad({ agent: "codex" })).toThrow("config.agent must be one of pi");
     expect(bad({ sandbox: "docker" })).toThrow("config.sandbox must be one of modal, e2b");
-    expect(bad({ sandbox: "e2b", environments: [{ kind: "harbor", path: "envs" }] })).toThrow(
-      'Harbor environments need config.sandbox "modal"',
-    );
     expect(bad({ lease: { minTurns: 4 } })).toThrow("at least 5");
     expect(bad({ maxTurns: 20, lease: { maxTurns: 30 } })).toThrow("lease.maxTurns");
     expect(bad({ lease: { decisionLag: 5 } })).toThrow("decisionLag");

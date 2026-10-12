@@ -134,7 +134,7 @@ test("keeps anonymous action assignments stable within one conversation", async 
   expect(new Set(selected).size).toBe(1);
 });
 
-test("compacts an oversized retained task within the 65K policy limit", async () => {
+test("caps an oversized user message within the 65K policy limit", async () => {
   const selectorBackend = createGrpoPolicySelectorBackend({
     endpoint: "https://policy.example.test",
     bearerToken: "policy-secret",
@@ -166,9 +166,10 @@ test("compacts an oversized retained task within the 65K policy limit", async ()
 
   const promptChars = JSON.stringify(run.selectorRequest.messages).length;
   expect(promptChars).toBeLessThanOrEqual(65_536 * 4);
-  expect(String(run.selectorInput.task?.content)).toContain(
-    "...[original task truncated for routing]...",
-  );
+  const sent = JSON.stringify(run.selectorInput.messages);
+  expect(sent).toContain("large-original-task-");
+  expect(sent).toContain("router history truncated");
+  expect(sent).not.toContain("x".repeat(5_000));
   expect(run.selectorInput.messages.at(-1)?.content).toBe("fix this deadlock");
   expect(completions).toBe(1);
   expect(run.decision.selectedModel).toBeDefined();
@@ -210,7 +211,8 @@ test("compacts long policy history exactly like GRPO training", async () => {
 
   const serializedPrompt = JSON.stringify(policyBody?.messages);
   expect(serializedPrompt).toContain("coding-agent-instructions");
-  expect(serializedPrompt).toContain('<task>\\n{\\"role\\":\\"user\\",\\"content\\":\\"original-task\\"}');
+  expect(serializedPrompt).not.toContain("<task>");
+  expect(serializedPrompt).toContain("original-task");
   expect(serializedPrompt).toContain("Router-only compaction");
   expect(serializedPrompt).not.toContain("old-context-aaa");
   expect(serializedPrompt).not.toContain("middle-context-bbb");
@@ -299,6 +301,44 @@ test("negotiates a lease when the policy advertises turn commitments", async () 
   expect(run.decision.reason).toBe("Policy selected Action A.");
   expect(run.decision.reason).not.toContain(run.decision.selectedModel);
   expect(run.usage).toMatchObject({ selected_lease_turns: 10 });
+});
+
+test("sends cache-grouped action labels only when the policy advertises them", async () => {
+  const candidates = [
+    { model: "openai/gpt-6.1-sol", reasoningEffort: "low" as const },
+    { model: "openai/gpt-6.1-sol", reasoningEffort: "high" as const },
+    { model: "anthropic/claude-sonnet-4-6", reasoningEffort: "medium" as const },
+  ];
+  const actionsFor = async (cacheGroupedActions: boolean | undefined) => {
+    const selectorBackend = createGrpoPolicySelectorBackend({
+      endpoint: "https://policy.example.test",
+      bearerToken: "policy-secret",
+      model: policyModel,
+    });
+    let actions: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith("/models")) {
+        return Response.json(modelsAdvertisement(false, false, cacheGroupedActions));
+      }
+      actions = policyActions(JSON.parse(String(init?.body)));
+      return Response.json(policyResponse(JSON.stringify({ action: actions[0] })));
+    }) as typeof fetch;
+    await selectModel({
+      messages: [{ role: "user", content: "fix this deadlock" }],
+      candidates,
+      selectorBackend,
+      sessionId: "conversation-1",
+    });
+    return actions;
+  };
+
+  const grouped = await actionsFor(true);
+  const solLetter = grouped.find((action) => action.endsWith(":low"))!.split(":")[0];
+  expect(grouped).toContain(`${solLetter}:low`);
+  expect(grouped).toContain(`${solLetter}:high`);
+  expect(grouped.filter((action) => !action.includes(":"))).toHaveLength(1);
+  expect(await actionsFor(undefined)).toEqual(["A", "B", "C"]);
+  expect(await actionsFor(false)).toEqual(["A", "B", "C"]);
 });
 
 test("rejects a malformed lease-protocol advertisement", async () => {
@@ -745,6 +785,7 @@ function policyActions(body: Record<string, unknown> | undefined): string[] {
 function modelsAdvertisement(
   leaseProtocol = false,
   imageInput: { max_images: number } | false = false,
+  cacheGroupedActions?: boolean,
 ) {
   return {
     object: "list",
@@ -756,6 +797,7 @@ function modelsAdvertisement(
         owned_by: "private",
         lease_protocol: leaseProtocol,
         image_input: imageInput,
+        ...(cacheGroupedActions === undefined ? {} : { cache_grouped_actions: cacheGroupedActions }),
       },
     ],
   };

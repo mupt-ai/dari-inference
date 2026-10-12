@@ -70,6 +70,9 @@ class TinkerPolicyConfig:
     # Thinking tokens per routing decision, closer included; 0 samples the
     # action directly.
     max_thinking_tokens: int = 256
+    # Chat-template reasoning effort for families that take one (Qwen3.8+:
+    # low, medium, xhigh); None leaves the template default.
+    reasoning_strength: str | None = None
     max_grad_norm: float = 1.0
     # Token budget per forward_backward call. A batched update carries every
     # decision from groupsPerUpdate task groups, far more than one request
@@ -109,7 +112,7 @@ class TinkerPolicyRuntime:
         if config.max_thinking_tokens == 1:
             raise ValueError("a thinking budget must leave room for the closer (use 0 or >= 2)")
         self.config = config
-        self.family = model_family_for(config.model_name)
+        self.family = model_family_for(config.model_name, config.reasoning_strength)
         config.output_dir.mkdir(parents=True, exist_ok=True)
         state_path = config.output_dir / STATE_FILE
         if config.resume:
@@ -121,8 +124,9 @@ class TinkerPolicyRuntime:
                 ("loraR", config.lora_r),
                 ("temperature", TEMPERATURE),
                 ("maxThinkingTokens", config.max_thinking_tokens),
+                ("reasoningStrength", config.reasoning_strength),
             ):
-                if state[key] != current:
+                if state.get(key) != current:
                     raise ValueError(
                         f"checkpoint state was trained with {key}={state[key]!r},"
                         f" but this runtime is configured with {current!r}"
@@ -465,6 +469,7 @@ class TinkerPolicyRuntime:
             "loraR": self.config.lora_r,
             "temperature": TEMPERATURE,
             "maxThinkingTokens": self.config.max_thinking_tokens,
+            "reasoningStrength": self.config.reasoning_strength,
             "clipEpsilon": self.config.clip_epsilon,
             "learningRate": self.config.learning_rate,
             "policyVersion": policy_version,
@@ -559,6 +564,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-prompt-tokens", type=int, default=32768)
     parser.add_argument("--max-update-prompt-tokens", type=int, default=16384)
     parser.add_argument("--max-thinking-tokens", type=int, default=256)
+    parser.add_argument(
+        "--reasoning-effort",
+        choices=["low", "medium", "xhigh"],
+        help="chat-template reasoning effort for Qwen3.8+ policies",
+    )
     parser.add_argument("--max-grad-norm", type=float, default=1.0)
     parser.add_argument("--update-chunk-tokens", type=int, default=131_072)
     parser.add_argument("--seed", type=int, default=7)
@@ -598,6 +608,7 @@ def main() -> None:
         max_prompt_tokens=args.max_prompt_tokens,
         max_update_prompt_tokens=args.max_update_prompt_tokens,
         max_thinking_tokens=args.max_thinking_tokens,
+        reasoning_strength=args.reasoning_effort,
         max_grad_norm=args.max_grad_norm,
         update_chunk_tokens=args.update_chunk_tokens,
         seed=args.seed,

@@ -1,6 +1,10 @@
 """Validation for the OpenAI-compatible router request contract."""
 
+import re
 from typing import Any
+
+# A letter, optionally followed by the thinking level for cache-sharing levels.
+ACTION_PATTERN = re.compile(r"[A-Z]+(?::[a-z]+)?")
 
 
 def offered_actions(
@@ -55,10 +59,7 @@ def offered_actions(
         or len(set(actions)) != len(actions)
         or any(
             not isinstance(action, str)
-            or not action
-            or not action.isascii()
-            or not action.isalpha()
-            or not action.isupper()
+            or not ACTION_PATTERN.fullmatch(action)
             for action in actions
         )
     ):

@@ -67,6 +67,10 @@ class ServiceConfig:
     # the service then accepts image parts and advertises image_input on
     # /v1/models. None keeps the text-only contract.
     image_input: ImageInputConfig | None = None
+    # Whether the adapter was trained on cache-grouped action labels ("A:high",
+    # "A:low" for thinking levels sharing one prompt cache). Advertised on
+    # /v1/models; the routing backend then sends those labels.
+    cache_grouped_actions: bool = False
 
 
 @dataclass(frozen=True)
@@ -206,9 +210,10 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
             "leaseProtocol",
             "reasoningStrength",
             "imageInput",
+            "cacheGroupedActions",
         },
         "service",
-        optional={"leaseProtocol", "reasoningStrength", "imageInput"},
+        optional={"leaseProtocol", "reasoningStrength", "imageInput", "cacheGroupedActions"},
     )
     max_thinking_tokens = service["maxThinkingTokens"]
     # 0 answers with the action directly.
@@ -230,6 +235,9 @@ def load_deployment_config(path: Path) -> DeploymentConfig:
         lease_protocol=_lease_protocol(service.get("leaseProtocol")),
         reasoning_strength=_reasoning_strength(service.get("reasoningStrength")),
         image_input=_image_input(service.get("imageInput")),
+        cache_grouped_actions=_optional_bool(
+            service.get("cacheGroupedActions"), "service.cacheGroupedActions"
+        ),
     )
 
     modal = _object(raw["modal"], "modal")
@@ -439,10 +447,14 @@ def _exact_keys(
 
 
 def _lease_protocol(value: Any) -> bool:
+    return _optional_bool(value, "service.leaseProtocol")
+
+
+def _optional_bool(value: Any, label: str) -> bool:
     if value is None:
         return False
     if not isinstance(value, bool):
-        raise ValueError("service.leaseProtocol must be a boolean")
+        raise ValueError(f"{label} must be a boolean")
     return value
 
 

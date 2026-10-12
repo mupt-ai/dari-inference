@@ -169,9 +169,6 @@ export function parseRunConfig(value: unknown, configPath: string): RunConfig {
   }
 
   const policyRaw = record(config["policy"], "config.policy");
-  if (sandbox === "e2b" && environments.some((environment) => environment.kind === "harbor")) {
-    throw new Error('Harbor environments need config.sandbox "modal"; they build Modal images');
-  }
   return {
     agent: agent as CodingAgent,
     sandbox: sandbox as SandboxProvider,

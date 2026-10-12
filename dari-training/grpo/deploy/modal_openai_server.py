@@ -671,6 +671,11 @@ def web():
                     # protocol: true switches it to lease negotiation with
                     # its own constant menu.
                     "lease_protocol": bool(SERVICE.get("lease_protocol", False)),
+                    # True switches the routing backend to cache-grouped
+                    # action labels ("A:high"), which this adapter was trained on.
+                    "cache_grouped_actions": bool(
+                        SERVICE.get("cache_grouped_actions", False)
+                    ),
                     # False keeps routers on placeholders; a limit lets the
                     # routing backend attach that many request images.
                     "image_input": (

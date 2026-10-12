@@ -1,6 +1,8 @@
 import type { JsonObject } from "../types.js";
 
-export const GRPO_COST_PENALTY_WEIGHT = 0.05;
+// A pass that cost the most in its group scores 0.75: enough that a cheaper
+// pass clearly wins, never enough to rank below a failure.
+export const GRPO_COST_PENALTY_WEIGHT = 0.25;
 
 export interface GrpoTrajectoryOutcome {
   trajectoryId: string;
@@ -37,13 +39,16 @@ export interface GrpoRewardGroup extends JsonObject {
 }
 
 /**
- * reward = score * (1 - 0.05 * cost / (most expensive scoring rollout's cost))
+ * reward = score * (1 - 0.25 * cost / (most expensive scoring rollout's cost))
  *
- * For pass/fail verifiers that is passed - 0.05 * cost / max passing cost. Only
+ * For pass/fail verifiers that is passed - 0.25 * cost / max passing cost. Only
  * scoring rollouts are priced: penalizing cost on failures rewards failing
  * cheaply, which trains the policy to abandon expensive attempts on hard tasks
  * (and makes every all-fail group crown its cheapest failure). Advantages are
- * the group-standardized rewards.
+ * rewards minus the group mean, not divided by the group's spread: dividing
+ * blew a group where every rollout passed, differing only in cost, up to the
+ * same strength as a pass against a failure, which trained the policy to pick
+ * the cheapest action everywhere.
  */
 export function buildGrpoRewardGroup(outcomes: readonly GrpoTrajectoryOutcome[]): GrpoRewardGroup {
   if (outcomes.length < 2) {
@@ -92,10 +97,7 @@ export function buildGrpoRewardGroup(outcomes: readonly GrpoTrajectoryOutcome[])
     hasLearningSignal: rewardStandardDeviation > 0,
     trajectories: rewarded.map((outcome) => ({
       ...outcome,
-      advantage:
-        rewardStandardDeviation === 0
-          ? 0
-          : (outcome.reward - meanReward) / rewardStandardDeviation,
+      advantage: rewardStandardDeviation === 0 ? 0 : outcome.reward - meanReward,
     })),
   };
 }

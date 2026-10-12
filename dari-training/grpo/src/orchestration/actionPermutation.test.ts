@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  ANONYMOUS_ACTION_RAW_SCORE_SYSTEM_PROMPT,
+  ANONYMOUS_ACTION_SYSTEM_PROMPT,
 } from "@mupt-ai/dari-router/policy-engine";
 
 import type { ProductionRoutingState } from "../routing/productionRouting.js";
@@ -120,10 +120,10 @@ describe("GRPO action permutation", () => {
     const [systemMessage, userMessage] = first.policyPrompt.messages;
     expect(systemMessage).toEqual({
       role: "system",
-      content: `${ANONYMOUS_ACTION_RAW_SCORE_SYSTEM_PROMPT}\nAnswer with {"action": <letter>, "turns": <lease length>}, where turns is any whole number from 5 to 8. Costs are projected only at 5, 10, 30 turns; judge other lengths from those.`,
+      content: `${ANONYMOUS_ACTION_SYSTEM_PROMPT}\nAnswer with {"action": <action>, "turns": <lease length>}, where action is written exactly as in its "## Action" heading and turns is any whole number from 5 to 8.`,
     });
     expect(systemMessage.content).toContain(
-      "A missing benchmark score means that action was not evaluated",
+      "Missing scores mean unmeasured, NOT zero or failure.",
     );
     expect(first.policyPrompt.actions).toEqual(["A", "B", "C"]);
     expect(first.policyPrompt.leaseTurns).toEqual(LEASES);
@@ -143,7 +143,7 @@ describe("GRPO action permutation", () => {
     expect(prompt).toContain("## Action C");
     // Every action has loop projections here, so each block carries one cost
     // line covering the same three horizons.
-    expect(prompt.match(/^- Cost: 1 turn \$.+, 10 turns \$.+, 100 turns \$.+$/gm)).toHaveLength(3);
+    expect(prompt.match(/^- Cost: \$[0-9.]+\/turn$/gm)).toHaveLength(3);
     expect(prompt).toContain("<previous_action>");
     expect(prompt).toContain("<conversation>");
   });

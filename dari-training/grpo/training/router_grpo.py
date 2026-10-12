@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Sequence
@@ -12,8 +13,12 @@ import torch
 from model_family import ModelFamily
 
 
+# A letter, optionally followed by the thinking level for cache-sharing options.
+ACTION_PATTERN = re.compile(r"[A-Z]+(?::[a-z]+)?")
+
+
 def action_completion(action: str, lease_turns: int | None = None) -> str:
-    if not action or not action.isascii() or not action.isalpha() or not action.isupper():
+    if not ACTION_PATTERN.fullmatch(action):
         raise ValueError(f"invalid anonymous GRPO action {action!r}")
     if lease_turns is None:
         return json.dumps({"action": action}, separators=(",", ":"))

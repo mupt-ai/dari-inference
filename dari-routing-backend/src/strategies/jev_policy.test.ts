@@ -65,7 +65,8 @@ test("routes Dari selection through an anonymized Jev request and honors its lea
 
   expect(body?.model).toBe("jev-latest");
   const state = body?.state as Record<string, unknown>;
-  expect(state.task).toEqual({ role: "user", content: "fix this deadlock" });
+  expect(state).not.toHaveProperty("task");
+  expect(state.conversation).toEqual([{ role: "user", content: "fix this deadlock" }]);
   expect(state.lease_history).toEqual([]);
   // The letters are session-stable and the request carries no identity.
   expect(state.previous_action).toBeNull();

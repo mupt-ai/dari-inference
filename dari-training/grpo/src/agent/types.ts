@@ -25,6 +25,8 @@ export type {
 export interface SandboxRunOptions {
   task: TaskRef;
   message: string;
+  // The agent's system prompt; DEFAULT_AGENT_INSTRUCTIONS when absent.
+  instructions?: string | undefined;
   // Local files uploaded to the sandbox workdir; absent when the image
   // already holds the task's files.
   workingDir?: string | undefined;

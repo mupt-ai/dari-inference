@@ -7,7 +7,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { CommandExitError, Sandbox, Template } from "e2b";
+import { type BuildOptions, CommandExitError, Sandbox, Template, type TemplateClass } from "e2b";
 
 import type { ModalSandboxConfig } from "../modal/types.js";
 import {
@@ -29,10 +29,16 @@ import { resolveUploadExcludes } from "../sandbox/uploadExcludes.js";
 import { AsyncSemaphore, TimeoutError, withTimeout } from "../utils/concurrency.js";
 import { runCommand } from "../utils/process.js";
 
-// E2B allows 20 concurrent template builds on Hobby and Pro.
+// E2B allows 20 concurrent template builds on Hobby and Pro, counting builds
+// another process started.
 const MAX_CONCURRENT_TEMPLATE_BUILDS = 10;
-const TEMPLATE_CPU_COUNT = 2;
-const TEMPLATE_MEMORY_MB = 4096;
+const TEMPLATE_BUILD_LIMIT_RETRY_MS = 30_000;
+// The team's concurrent sandbox cap (Hobby 20) is shared by every run, so a
+// create that hits it waits for a slot instead of failing the trajectory.
+export const SANDBOX_LIMIT_RETRY_MS = 15_000;
+export const SANDBOX_LIMIT_MAX_WAIT_MS = 60 * 60 * 1000;
+export const E2B_TEMPLATE_CPU_COUNT = 2;
+export const E2B_TEMPLATE_MEMORY_MB = 4096;
 // E2B's Hobby plan caps a sandbox at 1 h (Pro allows 24 h), and a sandbox the
 // runner loses track of keeps billing until its timeout. So a sandbox's
 // timeout is an hour from its last use: every command pushes it out again once
@@ -45,6 +51,28 @@ const TEMPLATE_BUILD_TIMEOUT_MS = 30 * 60 * 1000;
 
 const templateBuilds = new Map<string, Promise<string>>();
 const buildSlots = new AsyncSemaphore(MAX_CONCURRENT_TEMPLATE_BUILDS);
+
+/**
+ * Builds a template in one of this process's build slots, waiting out E2B's
+ * team-wide concurrent build limit (other runs' builds count against it).
+ */
+export async function buildE2BTemplate(
+  template: TemplateClass,
+  name: string,
+  options: Omit<BuildOptions, "alias">,
+): Promise<void> {
+  await buildSlots.runExclusive(async () => {
+    for (;;) {
+      try {
+        await Template.build(template, name, options);
+        return;
+      } catch (error) {
+        if (!(error instanceof Error && /concurrent template builds/i.test(error.message))) throw error;
+        await new Promise((resolve) => setTimeout(resolve, TEMPLATE_BUILD_LIMIT_RETRY_MS));
+      }
+    }
+  });
+}
 
 export class E2BSandboxManager implements TrajectoryRunManager {
   // Every snapshot this process made, so cleanup also reaches ones that no
@@ -62,7 +90,7 @@ export class E2BSandboxManager implements TrajectoryRunManager {
     let sandbox: E2BSandboxHandle | undefined;
     const timeoutMs = options.operationTimeoutMs ?? this.options.operationTimeoutMs;
     try {
-      const template = await withTimeout(
+      const template = this.config.template ?? await withTimeout(
         ensureTemplate(this.config.baseImage, this.config.workdir),
         TEMPLATE_BUILD_TIMEOUT_MS,
         `E2B template build for ${this.config.baseImage} timed out`,
@@ -101,9 +129,12 @@ export class E2BSandboxManager implements TrajectoryRunManager {
     }
   }
 
-  async createSandboxFromSnapshot(snapshotId: string): Promise<SandboxHandle> {
+  async createSandboxFromSnapshot(
+    snapshotId: string,
+    options: { env?: Record<string, string> | undefined } = {},
+  ): Promise<SandboxHandle> {
     return await this.withRetries(`E2B sandbox creation from snapshot ${snapshotId}`, async () =>
-      wrap(await Sandbox.create(snapshotId, this.sandboxOptions()))
+      wrap(await Sandbox.create(snapshotId, this.sandboxOptions(options.env)))
     );
   }
 
@@ -139,17 +170,23 @@ export class E2BSandboxManager implements TrajectoryRunManager {
     await Promise.all(doomed.map(async (id) => await Sandbox.deleteSnapshot(id).catch(() => false)));
   }
 
-  private sandboxOptions() {
-    return { timeoutMs: SANDBOX_TIMEOUT_MS };
+  private sandboxOptions(env = this.config.env) {
+    return { timeoutMs: SANDBOX_TIMEOUT_MS, ...(env === undefined ? {} : { envs: env }) };
   }
 
   private async withRetries<T>(label: string, operation: () => Promise<T>): Promise<T> {
     let lastError: unknown;
+    const waitUntil = Date.now() + SANDBOX_LIMIT_MAX_WAIT_MS;
     for (let attempt = 1; attempt <= DEFAULT_SANDBOX_INFRASTRUCTURE_RETRY_ATTEMPTS; attempt += 1) {
       try {
         return await withTimeout(operation(), this.options.operationTimeoutMs, `${label} timed out`);
       } catch (error) {
         lastError = error;
+        if (isSandboxLimit(error) && Date.now() < waitUntil) {
+          attempt -= 1;
+          await new Promise((resolve) => setTimeout(resolve, SANDBOX_LIMIT_RETRY_MS));
+          continue;
+        }
         // A timed-out create may still finish on E2B's side; retrying would
         // start another sandbox on top of it, so a timeout is final (as on Modal).
         if (
@@ -181,14 +218,12 @@ async function ensureTemplate(baseImage: string, workdir: string): Promise<strin
   if (build === undefined) {
     build = (async () => {
       if (await Template.exists(name)) return name;
-      return await buildSlots.runExclusive(async () => {
-        const template = Template().fromImage(baseImage).setUser("root").setWorkdir(workdir);
-        await Template.build(template, name, {
-          cpuCount: TEMPLATE_CPU_COUNT,
-          memoryMB: TEMPLATE_MEMORY_MB,
-        });
-        return name;
+      const template = Template().fromImage(baseImage).setUser("root").setWorkdir(workdir);
+      await buildE2BTemplate(template, name, {
+        cpuCount: E2B_TEMPLATE_CPU_COUNT,
+        memoryMB: E2B_TEMPLATE_MEMORY_MB,
       });
+      return name;
     })();
     templateBuilds.set(name, build);
     build.catch(() => templateBuilds.delete(name));
@@ -320,13 +355,18 @@ export function isMissingSnapshot(error: unknown): boolean {
   return error instanceof Error && /\b404\b[^\n]*not found/i.test(error.message);
 }
 
+export function isSandboxLimit(error: unknown): boolean {
+  return error instanceof Error && /maximum number of concurrent E2B sandboxes/i.test(error.message);
+}
+
 export function isRetryableE2BFailure(error: unknown): boolean {
   const message = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
   // Timeouts are deliberately absent: a create that timed out on the client
   // may have succeeded on E2B's side, and retrying would start a second
   // sandbox while the first bills until its timeout.
   if (/time(?:d)? ?out/i.test(message)) return false;
-  return /RateLimit|ServiceBusy|temporarily unavailable|ECONNRESET|socket hang up|fetch failed|\b429\b|\b502\b|\b503\b|\b504\b/i.test(
+  // "Unexpected end of JSON input": E2B's API answered with an empty body.
+  return /RateLimit|ServiceBusy|temporarily unavailable|ECONNRESET|socket hang up|socket connection was closed unexpectedly|fetch failed|Unexpected end of JSON input|\b429\b|\b502\b|\b503\b|\b504\b/i.test(
     message,
   );
 }

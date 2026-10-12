@@ -7,6 +7,7 @@ import {
   buildAnonymousPolicyPrompt,
   compactRoutingHistory,
   parseAnonymousActionSelection,
+  reasoningCacheScope,
   sessionRng,
   type ChatCompletionRequest,
   type JsonObject,
@@ -117,6 +118,8 @@ export function createGrpoPolicySelectorBackend(
     advertisement().then((entry) => (entry.leaseProtocol ? SELECTOR_LEASE_TURNS : []));
   const maxImages = (): Promise<number> =>
     advertisement().then((entry) => entry.maxImages);
+  const cacheGroupedActions = (): Promise<boolean> =>
+    advertisement().then((entry) => entry.cacheGroupedActions);
   return {
     selectorModel: "grpo-policy",
     negotiatedLeaseTurns,
@@ -128,13 +131,17 @@ export function createGrpoPolicySelectorBackend(
       ),
     prepareMessages: (messages) =>
       compactRoutingHistory(messages, ROUTER_HISTORY_CHAR_BUDGET),
-    select: (args) => callGrpoPolicy(args, config, negotiatedLeaseTurns, maxImages),
+    select: (args) =>
+      callGrpoPolicy(args, config, negotiatedLeaseTurns, maxImages, cacheGroupedActions),
   };
 }
 
 type PolicyAdvertisement = {
   leaseProtocol: boolean;
   maxImages: number;
+  // The policy was trained on cache-grouped action labels ("A:high", "A:low"
+  // for thinking levels that share one prompt cache) and expects them.
+  cacheGroupedActions: boolean;
 };
 
 async function callGrpoPolicy(
@@ -142,10 +149,10 @@ async function callGrpoPolicy(
   config: Required<GrpoPolicyConfig>,
   negotiatedLeaseTurns: () => Promise<readonly number[]>,
   maxImages: () => Promise<number>,
+  cacheGroupedActions: () => Promise<boolean>,
 ): Promise<SelectorRun> {
-  // The trained policy's protocol is built around task and lease-history
-  // context; running it without that context would silently degrade routing
-  // quality. Refuse loudly so the misconfiguration is visible instead.
+  // The trained policy's protocol is built around lease-history context;
+  // running it without that context would silently degrade routing quality. Refuse loudly so the misconfiguration is visible instead.
   if (args.leaseContextEnabled === false) {
     throw configurationError(
       "The GRPO policy selector requires lease context. " +
@@ -176,6 +183,9 @@ async function callGrpoPolicy(
     args.allCandidates ?? args.candidates,
     args.candidates,
     args.sessionId === undefined ? randomUnitInterval : sessionRng(args.sessionId),
+    (await cacheGroupedActions())
+      ? (model) => reasoningCacheScope(model, args.executionProviderForModel?.(model))
+      : undefined,
   );
   const anonymousInput = anonymizeSelectorInput(args.selectorInput as JsonObject, slots);
   const policyPrompt = buildAnonymousPolicyPrompt(anonymousInput, slots);
@@ -582,7 +592,12 @@ async function fetchPolicyAdvertisement(
     );
   }
   const body = (await response.json().catch(() => null)) as {
-    data?: Array<{ id?: string; lease_protocol?: unknown; image_input?: unknown }>;
+    data?: Array<{
+      id?: string;
+      lease_protocol?: unknown;
+      image_input?: unknown;
+      cache_grouped_actions?: unknown;
+    }>;
   } | null;
   const entry = body?.data?.find((model) => model.id === config.model);
   if (entry === undefined) {
@@ -596,7 +611,14 @@ async function fetchPolicyAdvertisement(
   // malformed advertisement.
   const leaseProtocol = entry.lease_protocol ?? false;
   if (typeof leaseProtocol !== "boolean") throw invalidPolicyResponse();
-  return { leaseProtocol, maxImages: advertisedMaxImages(entry.image_input) };
+  // Absent means bare letters, which every deployment before cache grouping uses.
+  const cacheGroupedActions = entry.cache_grouped_actions ?? false;
+  if (typeof cacheGroupedActions !== "boolean") throw invalidPolicyResponse();
+  return {
+    leaseProtocol,
+    maxImages: advertisedMaxImages(entry.image_input),
+    cacheGroupedActions,
+  };
 }
 
 // Absent or false means a text-only deployment. A deployment that accepts

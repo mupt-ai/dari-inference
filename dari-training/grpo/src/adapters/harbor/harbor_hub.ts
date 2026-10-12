@@ -1,12 +1,13 @@
 // Harbor datasets on the Hugging Face Hub: every directory holding a
 // task.toml is a task, wherever it sits in the dataset.
 import { createWriteStream } from "node:fs";
-import { mkdir, rename, stat } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 const HUB_BASE = "https://huggingface.co";
+export const DOWNLOAD_COMPLETE_MARKER = ".harbor-download-complete";
 
 export async function resolveHarborDatasetRevision(dataset: string): Promise<string> {
   const response = await hubFetch(`${HUB_BASE}/api/datasets/${dataset}`);
@@ -37,6 +38,10 @@ export async function downloadHarborTask(options: {
   taskDir: string;
   destDir: string;
 }): Promise<void> {
+  // A finished download records its revision, so resumes skip the Hub
+  // entirely instead of re-listing hundreds of task trees.
+  const marker = join(options.destDir, DOWNLOAD_COMPLETE_MARKER);
+  if ((await readFile(marker, "utf8").catch(() => "")) === options.revision) return;
   const files = (await listTree(options.dataset, options.revision, options.taskDir, true))
     .filter((entry) => entry.type === "file")
     .map((entry) => entry.path.slice(options.taskDir.length + 1))
@@ -52,6 +57,7 @@ export async function downloadHarborTask(options: {
     await pipeline(Readable.fromWeb(response.body), createWriteStream(partPath));
     await rename(partPath, destPath);
   }
+  await writeFile(marker, options.revision);
 }
 
 async function listTree(
@@ -80,14 +86,36 @@ async function fileHasContent(path: string): Promise<boolean> {
   }
 }
 
+const HUB_FETCH_ATTEMPTS = 8;
+
+// Dropped connections, rate limits, and server errors are retried with
+// backoff: one flaky request must not fail a run fetching hundreds of tasks.
 async function hubFetch(url: string): Promise<Response> {
   const token = process.env["HF_TOKEN"] ?? process.env["HUGGING_FACE_HUB_TOKEN"];
-  const response = await fetch(url, {
-    headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
-    redirect: "follow",
-  });
-  if (!response.ok) {
-    throw new Error(`Hugging Face request failed (${response.status} ${response.statusText}): ${url}`);
+  for (let attempt = 1; ; attempt += 1) {
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        headers: token === undefined ? {} : { authorization: `Bearer ${token}` },
+        redirect: "follow",
+      });
+    } catch (error) {
+      if (attempt >= HUB_FETCH_ATTEMPTS) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 2_000 * attempt));
+      continue;
+    }
+    if (response.ok) return response;
+    const retryable = response.status === 429 || response.status >= 500;
+    if (!retryable || attempt >= HUB_FETCH_ATTEMPTS) {
+      throw new Error(`Hugging Face request failed (${response.status} ${response.statusText}): ${url}`);
+    }
+    // Hub rate limits reset over minutes; honor Retry-After when given.
+    const retryAfterSeconds = Number(response.headers.get("retry-after"));
+    await new Promise((resolve) => setTimeout(
+      resolve,
+      Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+        ? retryAfterSeconds * 1_000
+        : Math.min(10_000 * 2 ** (attempt - 1), 300_000),
+    ));
   }
-  return response;
 }

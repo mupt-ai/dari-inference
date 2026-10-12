@@ -27,6 +27,16 @@ describe("evals file", () => {
     ]);
   });
 
+  it("attaches each score's per-task cost", () => {
+    const [card] = parseEvalsFile([{ ...swebench, costs: { "openai/gpt-5:high": 0.42 } }]);
+    expect(card!.scores).toEqual([
+      { model_id: "anthropic/claude-sonnet-4-6", score: 72.4, thinking_level: null },
+      { model_id: "openai/gpt-5", score: 70.1, thinking_level: "high", cost_per_task_usd: 0.42 },
+    ]);
+    expect(() => parseEvalsFile([{ ...swebench, costs: { "openai/gpt-5:low": 0.1 } }])).toThrow("has no score");
+    expect(() => parseEvalsFile([{ ...swebench, costs: { "openai/gpt-5:high": 0 } }])).toThrow("positive");
+  });
+
   it("rejects evals the policy could misread", () => {
     expect(() => parseEvalsFile([])).toThrow("non-empty JSON array");
     expect(() => parseEvalsFile([{ ...swebench, description: "" }])).toThrow("description");

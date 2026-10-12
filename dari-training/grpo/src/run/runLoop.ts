@@ -191,6 +191,7 @@ async function runGroup(scheduler: Scheduler, ref: GroupRef): Promise<void> {
       row: ref.group.row,
       index: ref.index,
       outDir: args.options.outDir,
+      sandbox: args.options.config.sandbox,
       uploadExcludes: scheduler.uploadExcludes,
       logger: args.logger,
       appendStatus: async (record) => await appendJsonl(statusPath, record),

@@ -173,11 +173,14 @@ export async function loadProductionRoutingExperiment(
 // A frozen resolve is an artifact that gets copied around and committed by
 // accident, so archived copies omit or redact provider keys. The run supplies
 // them from the environment instead, and fails here rather than as a 401 from
-// the provider partway through a trajectory.
+// the provider partway through a trajectory. Keys are looked up by the
+// provider that serves each model (its model config's provider), as the
+// runtime does, not by the model id's owner namespace.
 const FROZEN_PROVIDER_KEY_ENV: Record<string, string> = {
   openai: "OPENAI_API_KEY",
   anthropic: "ANTHROPIC_API_KEY",
   fireworks: "FIREWORKS_API_KEY",
+  "vercel-ai-gateway": "AI_GATEWAY_API_KEY",
 };
 
 export async function withEnvironmentProviderKeys(credentials: JsonObject): Promise<JsonObject> {
@@ -187,26 +190,14 @@ export async function withEnvironmentProviderKeys(credentials: JsonObject): Prom
       "Frozen resolve has no enabled_models; refusing to run without validating provider keys",
     );
   }
-  const providers = new Set(
-    enabledModels.map((model) => {
-      const slash = model.indexOf("/");
-      if (slash <= 0) {
-        // The runtime itself rejects provider-less ids; failing here names the
-        // malformed resolve entry instead of surfacing a puzzling missing-key.
-        throw new Error(
-          `Frozen resolve enabled_models entry "${model}" has no provider prefix`,
-        );
-      }
-      return model.slice(0, slash);
-    }),
-  );
+  const providers = new Set(enabledModels.map((model) => servingProvider(credentials, model)));
   const keys: Record<string, string> = {
     ...((credentials["provider_keys"] as Record<string, string> | undefined) ?? {}),
   };
-  const codexOpenAI = codexOpenAIProvider(credentials, enabledModels);
+  const codexProvider = codexOpenAIProvider(credentials, enabledModels);
   const missing: string[] = [];
   for (const provider of providers) {
-    if (provider === "openai" && codexOpenAI) {
+    if (provider === codexProvider) {
       keys[provider] = await getCodexAccessToken();
       continue;
     }
@@ -227,24 +218,39 @@ export async function withEnvironmentProviderKeys(credentials: JsonObject): Prom
   return { ...credentials, provider_keys: keys };
 }
 
-function codexOpenAIProvider(credentials: JsonObject, enabledModels: string[]): boolean {
+function servingProvider(credentials: JsonObject, model: string): string {
+  const configs = credentials["model_configs"] as Record<string, JsonObject> | undefined;
+  const configured = configs?.[model]?.["provider"];
+  if (typeof configured === "string" && configured.length > 0) return configured;
+  const slash = model.indexOf("/");
+  if (slash <= 0) {
+    // The runtime itself rejects provider-less ids; failing here names the
+    // malformed resolve entry instead of surfacing a puzzling missing-key.
+    throw new Error(`Frozen resolve enabled_models entry "${model}" has no provider prefix`);
+  }
+  return model.slice(0, slash);
+}
+
+// The provider serving the resolve's OpenAI models through Codex OAuth, if they are.
+function codexOpenAIProvider(credentials: JsonObject, enabledModels: string[]): string | undefined {
   const openAIModels = enabledModels.filter((model) => model.startsWith("openai/"));
-  if (openAIModels.length === 0) return false;
   const configs = credentials["model_configs"] as Record<string, JsonObject> | undefined;
   const codexModels = openAIModels.filter(
     (model) => configs?.[model]?.["api"] === "openai-codex-responses",
   );
-  if (codexModels.length > 0 && codexModels.length !== openAIModels.length) {
+  if (codexModels.length === 0) return undefined;
+  if (codexModels.length !== openAIModels.length) {
     throw new Error(
       "Frozen resolve mixes Codex OAuth and API-key OpenAI models; one provider credential cannot serve both",
     );
   }
-  return codexModels.length > 0;
+  return servingProvider(credentials, codexModels[0]!);
 }
 
 async function refreshCodexProviderKey(credentials: JsonObject): Promise<void> {
   const enabledModels = credentials["enabled_models"] as string[] | undefined ?? [];
-  if (!codexOpenAIProvider(credentials, enabledModels)) return;
+  const codexProvider = codexOpenAIProvider(credentials, enabledModels);
+  if (codexProvider === undefined) return;
   const keys = credentials["provider_keys"] as Record<string, string> | undefined;
   if (keys === undefined) {
     throw new Error("Frozen Codex resolve lost its hydrated provider_keys");
@@ -252,7 +258,7 @@ async function refreshCodexProviderKey(credentials: JsonObject): Promise<void> {
   // The routed runtime shallow-copies the frozen resolve, so it retains this
   // nested map. Mutating the existing map refreshes the credential seen by
   // provider execution without changing the immutable on-disk artifact.
-  keys.openai = await getCodexAccessToken();
+  keys[codexProvider] = await getCodexAccessToken();
 }
 
 function usableProviderKey(value: string | undefined): boolean {

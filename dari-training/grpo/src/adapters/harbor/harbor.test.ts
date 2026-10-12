@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { e2bDockerfile } from "./harbor_image.js";
 import { harborRow, isHarborRow } from "./harbor_rows.js";
 import { readHarborTaskSpec, substituteEnv } from "./harbor_spec.js";
 import { localHarborRows, selectHarborTasks } from "./harbor_tasks.js";
@@ -114,6 +115,15 @@ command = "git diff > /opt/selfbench/agent.patch"
       "environment/Dockerfile": "FROM node:22\nWORKDIR /app\nUSER agent\n",
       "tests/Dockerfile": "FROM node:22\nWORKDIR /app\nCOPY test.sh /tests/\n",
       "tests/test.sh": "exit 0",
+      "tests/docker-compose.yaml": [
+        "services:",
+        "  main:",
+        "    build: .",
+        "    depends_on: { postgres: { condition: service_healthy } }",
+        "  postgres:",
+        "    image: postgres:16",
+        "    environment: { POSTGRES_DB: sentry }",
+      ].join("\n"),
     });
 
     const spec = await readHarborTaskSpec(dir, {});
@@ -132,11 +142,19 @@ command = "git diff > /opt/selfbench/agent.patch"
         timeoutMs: 3_600_000,
         user: "verifier",
         env: { CI: "1", JUDGE_MODEL: "small" },
-        separate: { image: { kind: "dockerfile", contextDir: join(dir, "tests") }, workdir: undefined },
+        separate: {
+          image: { kind: "dockerfile", contextDir: join(dir, "tests") },
+          workdir: undefined,
+          sidecars: { postgres: { image: "postgres:16", environment: { POSTGRES_DB: "sentry" } } },
+        },
         collect: [{ user: "root", timeoutMs: 60_000, command: "git diff > /opt/selfbench/agent.patch" }],
       },
       artifacts: ["/opt/selfbench/agent.patch"],
     });
+
+    // main is the verifier itself, so settings beyond build and depends_on would be lost.
+    await writeFiles(dir, { "tests/docker-compose.yaml": "services: { main: { build: ., environment: { A: b } } }" });
+    await expect(readHarborTaskSpec(dir, {})).rejects.toThrow("main must exist and set only build and depends_on");
   });
 
   it("reads a shared-verifier task on a registry image (MiMo)", async () => {
@@ -212,5 +230,33 @@ describe("parseHarborReward", () => {
     expect(() => parseHarborReward("txt\n", test)).toThrow("in [0, 1]");
     expect(() => parseHarborReward("txt\n2", test)).toThrow("in [0, 1]");
     expect(() => parseHarborReward('json\n{"score": 1}', test)).toThrow("in [0, 1]");
+  });
+});
+
+describe("e2bDockerfile", () => {
+  it("frees uid 1000 for the image and unquotes plain ENV values", () => {
+    expect(
+      e2bDockerfile(
+        [
+          'FROM python:3.13',
+          'ENV PYTHONHASHSEED="0"',
+          'ENV NODE_OPTIONS "--max-old-space-size=5120"',
+          'ENV GREETING="hello world"',
+          'ENV HOME=/home/verifier',
+          'RUN echo "1"',
+        ].join("\n"),
+      ),
+    ).toBe(
+      [
+        'FROM python:3.13',
+        'USER root',
+        'RUN if id -u user >/dev/null 2>&1 && [ "$(id -u user)" = 1000 ]; then usermod -u 61000 user && groupmod -g 61000 user; fi',
+        'ENV PYTHONHASHSEED=0',
+        'ENV NODE_OPTIONS --max-old-space-size=5120',
+        'ENV GREETING="hello world"',
+        'ENV HOME=/home/verifier',
+        'RUN echo "1"',
+      ].join("\n"),
+    );
   });
 });

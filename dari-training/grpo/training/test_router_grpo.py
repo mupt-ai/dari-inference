@@ -40,8 +40,11 @@ class RouterGrpoTest(unittest.TestCase):
         self.assertEqual(action_completion("A"), '{"action":"A"}')
         self.assertEqual(action_completion("AA"), '{"action":"AA"}')
         self.assertEqual(action_completion("A", 10), '{"action":"A","turns":10}')
+        self.assertEqual(action_completion("C:low", 6), '{"action":"C:low","turns":6}')
         with self.assertRaises(ValueError):
             action_completion("model-a")
+        with self.assertRaises(ValueError):
+            action_completion("C:")
         with self.assertRaises(ValueError):
             action_completion("A", 0)
 

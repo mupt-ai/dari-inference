@@ -34,6 +34,13 @@ describe("sandbox infrastructure retry classification", () => {
     expect(isRetryableSandboxInfrastructureError(new Error("This operation was aborted"))).toBe(true);
   });
 
+  it("retries E2B requests whose connection dropped mid-flight", () => {
+    expect(isRetryableSandboxInfrastructureError(new Error(
+      "The socket connection was closed unexpectedly. For more information, pass `verbose: true` in the second argument to fetch()",
+    ))).toBe(true);
+    expect(isRetryableSandboxInfrastructureError(new SyntaxError("Unexpected end of JSON input"))).toBe(true);
+  });
+
   it("does not retry an AbortError without the known infrastructure message", () => {
     expect(isRetryableSandboxInfrastructureError(new DOMException("The caller stopped the request", "AbortError"))).toBe(false);
   });
