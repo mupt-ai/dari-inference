@@ -21,6 +21,9 @@ def build_async_engine(
     resolved_settings = settings or DbSettings.from_env()
     engine_kwargs = {
         "pool_pre_ping": True,
+        "pool_size": resolved_settings.pool_size,
+        "max_overflow": resolved_settings.max_overflow,
+        "pool_timeout": resolved_settings.pool_timeout,
         **kwargs,
     }
     return create_async_engine(resolved_settings.async_url, **engine_kwargs)

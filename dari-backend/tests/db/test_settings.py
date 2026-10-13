@@ -5,6 +5,26 @@ import pytest
 from agent_host.db import DbSettings
 
 
+@pytest.mark.parametrize(
+    "name,value",
+    [
+        ("DATABASE_POOL_SIZE", "0"),
+        ("DATABASE_POOL_SIZE", "-1"),
+        ("DATABASE_POOL_SIZE", "1.5"),
+        ("DATABASE_MAX_OVERFLOW", "-1"),
+        ("DATABASE_POOL_TIMEOUT", "0"),
+        ("DATABASE_POOL_TIMEOUT", "4"),
+        ("DATABASE_POOL_TIMEOUT", "nan"),
+        ("DATABASE_POOL_TIMEOUT", "inf"),
+    ],
+)
+def test_pool_settings_reject_unbounded_or_invalid_values(
+    name: str, value: str
+) -> None:
+    with pytest.raises(ValueError):
+        DbSettings.from_env({name: value})
+
+
 def test_database_url_override_builds_driver_specific_urls() -> None:
     settings = DbSettings.from_env(
         {

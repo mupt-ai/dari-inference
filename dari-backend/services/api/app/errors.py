@@ -10,6 +10,7 @@ import sentry_sdk
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from app.logging import get_request_id
 
@@ -69,6 +70,32 @@ def install_exception_handlers(app: FastAPI) -> None:
                 "errors": _validation_errors_for_response(exc),
                 "request_id": _request_id_for_response(request),
             },
+        )
+
+    @app.exception_handler(PoolTimeoutError)
+    async def handle_database_pool_timeout(
+        request: Request, exc: PoolTimeoutError
+    ) -> JSONResponse:
+        # Keep checkout overload inside the routing runtime's 5s deadline.
+        # Do not leak the connection URL or database exception to clients.
+        logger.warning(
+            "request.database_pool_exhausted",
+            extra={
+                "method": request.method,
+                "path": request.url.path,
+                "request_id": _request_id_for_response(request),
+            },
+        )
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": {
+                    "code": "database_pool_exhausted",
+                    "message": "Service is busy. Retry shortly.",
+                },
+                "request_id": _request_id_for_response(request),
+            },
+            headers={"Retry-After": "1"},
         )
 
     @app.exception_handler(Exception)

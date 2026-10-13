@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import hashlib
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
     CredentialCipher,
@@ -22,122 +22,121 @@ from agent_host.contracts import (
 )
 from agent_host.db import OrganizationCredential
 
+CREDENTIAL_LAST_USED_REFRESH_INTERVAL = timedelta(minutes=5)
+
 
 class OrganizationCredentialResolver:
     """Resolve encrypted organization credentials for runtime use."""
 
     def __init__(
         self,
-        session_factory: async_sessionmaker[AsyncSession],
         *,
         cipher: CredentialCipher,
         oauth_client: SubscriptionOAuthClient | None = None,
     ) -> None:
-        self._session_factory = session_factory
         self._cipher = cipher
         self._oauth_client = oauth_client
 
     async def resolve_by_id(
         self,
+        session: AsyncSession,
         organization_id: str,
         credential_id: str,
         *,
         touch_last_used: bool = True,
     ) -> ResolvedOrganizationCredential:
-        """Resolve one org credential by its stable ID."""
-        async with self._session_factory() as session:
-            record = await session.scalar(
-                select(OrganizationCredential).where(
-                    OrganizationCredential.scope == "organization",
-                    OrganizationCredential.organization_id == organization_id,
-                    OrganizationCredential.id == credential_id,
-                    OrganizationCredential.deleted_at.is_(None),
-                )
+        """Resolve using the caller's session, never a nested pool checkout."""
+        record = await session.scalar(
+            select(OrganizationCredential).where(
+                OrganizationCredential.scope == "organization",
+                OrganizationCredential.organization_id == organization_id,
+                OrganizationCredential.id == credential_id,
+                OrganizationCredential.deleted_at.is_(None),
             )
-            if record is None:
-                raise OrganizationCredentialNotFoundError(
-                    "Selected credential is unavailable for this organization."
-                )
-            plaintext = await self._cipher.decrypt(
-                record.ciphertext,
-                key_name=record.kms_key_name,
+        )
+        if record is None:
+            raise OrganizationCredentialNotFoundError(
+                "Selected credential is unavailable for this organization."
             )
-            value = await self._resolved_value(session, record, plaintext)
-            if touch_last_used:
-                record.last_used_at = datetime.now(tz=UTC)
-            if touch_last_used or session.dirty:
-                await session.commit()
-            return ResolvedOrganizationCredential(
-                name=record.name,
-                value=value,
-                provider=record.provider,
-                auth_scheme=record.auth_scheme,
-                credential_kind=record.credential_kind,
-                credential_scope="organization",
-                owner_user_id=None,
-                oauth_provider=(
-                    SubscriptionOAuthProvider(record.oauth_provider)
-                    if record.oauth_provider is not None
-                    else None
-                ),
-            )
+        plaintext = await self._cipher.decrypt(
+            record.ciphertext,
+            key_name=record.kms_key_name,
+        )
+        value = await self._resolved_value(session, record, plaintext)
+        if touch_last_used:
+            _touch_last_used(record)
+        # The caller owns commit/rollback, including refreshed token persistence.
+        await session.flush()
+        return ResolvedOrganizationCredential(
+            name=record.name,
+            value=value,
+            provider=record.provider,
+            auth_scheme=record.auth_scheme,
+            credential_kind=record.credential_kind,
+            credential_scope="organization",
+            owner_user_id=None,
+            oauth_provider=(
+                SubscriptionOAuthProvider(record.oauth_provider)
+                if record.oauth_provider is not None
+                else None
+            ),
+        )
 
     async def resolve_user_oauth(
         self,
+        session: AsyncSession,
         user_id: str,
         provider: SubscriptionOAuthProvider,
         *,
         touch_last_used: bool = True,
     ) -> ResolvedOrganizationCredential:
-        """Resolve one global user-owned subscription credential."""
-        async with self._session_factory() as session:
-            record = await session.scalar(
-                select(OrganizationCredential).where(
-                    OrganizationCredential.scope == "user",
-                    OrganizationCredential.owner_user_id == user_id,
-                    OrganizationCredential.credential_kind == "oauth",
-                    OrganizationCredential.oauth_provider == provider.value,
-                    OrganizationCredential.deleted_at.is_(None),
-                )
+        """Resolve one global user-owned subscription in the caller's session."""
+        record = await session.scalar(
+            select(OrganizationCredential).where(
+                OrganizationCredential.scope == "user",
+                OrganizationCredential.owner_user_id == user_id,
+                OrganizationCredential.credential_kind == "oauth",
+                OrganizationCredential.oauth_provider == provider.value,
+                OrganizationCredential.deleted_at.is_(None),
             )
-            if record is None:
-                raise OrganizationCredentialNotFoundError(
-                    f"No connected {provider.value} subscription credential is available for this user."
-                )
-            unavailable_until = _active_unavailable_until(record)
-            if unavailable_until is not None:
-                # An exhausted plan is not worth a token refresh or a
-                # last-used stamp; the caller routes around it.
-                return ResolvedOrganizationCredential(
-                    name=record.name,
-                    value="",
-                    provider=record.provider,
-                    auth_scheme=record.auth_scheme,
-                    credential_kind="oauth",
-                    credential_scope="user",
-                    owner_user_id=user_id,
-                    oauth_provider=provider,
-                    unavailable_until=unavailable_until,
-                )
-            plaintext = await self._cipher.decrypt(
-                record.ciphertext,
-                key_name=record.kms_key_name,
+        )
+        if record is None:
+            raise OrganizationCredentialNotFoundError(
+                f"No connected {provider.value} subscription credential is available for this user."
             )
-            value = await self._resolved_value(session, record, plaintext)
-            if touch_last_used:
-                record.last_used_at = datetime.now(tz=UTC)
-            if touch_last_used or session.dirty:
-                await session.commit()
+        unavailable_until = _active_unavailable_until(record)
+        if unavailable_until is not None:
+            # An exhausted plan needs neither refresh nor a last-used stamp.
             return ResolvedOrganizationCredential(
                 name=record.name,
-                value=value,
+                value="",
                 provider=record.provider,
                 auth_scheme=record.auth_scheme,
                 credential_kind="oauth",
                 credential_scope="user",
                 owner_user_id=user_id,
                 oauth_provider=provider,
+                unavailable_until=unavailable_until,
             )
+        plaintext = await self._cipher.decrypt(
+            record.ciphertext,
+            key_name=record.kms_key_name,
+        )
+        value = await self._resolved_value(session, record, plaintext)
+        if touch_last_used:
+            _touch_last_used(record)
+        # Do not commit unrelated caller work merely because a token refreshed.
+        await session.flush()
+        return ResolvedOrganizationCredential(
+            name=record.name,
+            value=value,
+            provider=record.provider,
+            auth_scheme=record.auth_scheme,
+            credential_kind="oauth",
+            credential_scope="user",
+            owner_user_id=user_id,
+            oauth_provider=provider,
+        )
 
     async def _resolved_value(
         self,
@@ -195,6 +194,14 @@ class OrganizationCredentialResolver:
             refreshed.access_token.encode("utf-8")
         ).hexdigest()
         locked_record.updated_at = datetime.now(tz=UTC)
+        # The provider may invalidate the old rotating refresh token immediately.
+        # The read-only resolve route supplies a transaction-owner callback so
+        # persistence happens BEFORE any subsequent router queries can fail.
+        # Other callers retain full transaction ownership (flush only).
+        await session.flush()
+        commit_refresh = session.info.get("organization_credential_refresh_commit")
+        if commit_refresh is not None:
+            await commit_refresh()
         return refreshed.access_token
 
     @staticmethod
@@ -208,6 +215,16 @@ class OrganizationCredentialResolver:
                 "Stored subscription credential provider does not match its metadata."
             )
         return credential
+
+
+def _touch_last_used(record: OrganizationCredential) -> None:
+    # A write/row lock on every resolve serializes parallel requests for one key.
+    now = datetime.now(tz=UTC)
+    last_used = record.last_used_at
+    if last_used is not None and last_used.tzinfo is None:
+        last_used = last_used.replace(tzinfo=UTC)
+    if last_used is None or last_used < now - CREDENTIAL_LAST_USED_REFRESH_INTERVAL:
+        record.last_used_at = now
 
 
 def _active_unavailable_until(record: OrganizationCredential) -> datetime | None:

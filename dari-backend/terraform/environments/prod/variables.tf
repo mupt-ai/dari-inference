@@ -92,9 +92,9 @@ variable "cloud_run_min_instances" {
 }
 
 variable "cloud_run_max_instances" {
-  description = "Maximum Cloud Run instances in prod."
+  description = "Maximum API instances in prod; bounded by the rollout DB connection budget."
   type        = number
-  default     = 4
+  default     = 8
 }
 
 variable "routing_cloud_run_min_instances" {
@@ -110,9 +110,9 @@ variable "routing_memory_limit" {
 }
 
 variable "routing_cloud_run_max_instances" {
-  description = "Maximum Dari routing Cloud Run instances in prod."
+  description = "Maximum Dari routing Cloud Run instances in prod (no direct DB connections)."
   type        = number
-  default     = 4
+  default     = 16
 }
 
 variable "supabase_url" {

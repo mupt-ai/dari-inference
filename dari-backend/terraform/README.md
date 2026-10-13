@@ -91,6 +91,56 @@ The workflows derive these values from the naming convention:
 
 The `PR Checks` workflow uses the same GitHub environments as deploys, so Terraform configuration should live on the `dev` and `prod` environments rather than in duplicate repository-level `DEV_*` / `PROD_*` variables.
 
+## Runtime capacity and rollout safety
+
+Production defaults: API concurrency 8, pool 10 with zero overflow and a 1-second
+checkout wait, max 8 instances; routing concurrency 16, max 16 instances. Routing
+holds long provider requests but has no direct database connections. Lower
+concurrency lets Cloud Run scale on I/O pressure rather than waiting for CPU.
+Each API container runs one Uvicorn process; adding workers multiplies its pools.
+
+Production `SHOW max_connections` was verified as 400 on 2026-10-13, with 3
+superuser-reserved slots. The API allocation is 200, not the whole DB limit.
+The plan rejects `(2 * API max instances + 1) * pool size > allocation`: current
+settings budget 170 slots for two full revisions and one overshoot pool, leaving
+230 of 400 for jobs, operators, reserved sessions and further overshoot. Dev
+allocates 100 (50 used with max 2). Recheck actual DB settings and other consumers
+before changing these values or the DB tier. Cloud Run revision caps can be
+briefly exceeded; this arithmetic is headroom, not a hard database admission
+controller or a throughput guarantee. Do not increase DB max_connections to
+justify an unsafe cap.
+
+Credential resolution reuses the request session instead of holding one pool
+slot while requesting another. It flushes changes; the internal resolve route
+supplies a transaction-owner callback to commit rotating OAuth tokens immediately,
+before later router preparation can fail and discard an already-rotated token.
+Other callers retain transaction ownership. The route also commits usage stamps
+before catalog/credit work, releasing refresh row locks. Credential last-used writes are throttled to five minutes.
+An occasional shared-key stamp burst remains possible; token-refresh row locking
+is retained to prevent racing refresh-token rotations. Pool overload returns a
+sanitized retryable 503 instead of waiting 30 seconds beyond routing's 5-second
+deadline. No automatic retry of billable completion requests is added.
+
+Before rollout, obtain a reviewed CI plan artifact and approval. No DB schema,
+tier or max_connections change is required. Apply concurrency, bounded pool and
+session fix together; old/new revision overlap is included above. In a test org,
+run provider-free concurrent resolve/ingest traffic, then an explicitly approved
+parallel SelfBench test. Watch API pool-busy counts, resolve latency (p95/p99
+below 5 seconds), DB CPU/connections/locks and Cloud Run instance counts. Stop
+if the DB saturates even below its connection limit. Roll back to the previous
+revision/config if necessary, keeping the revision overlap budget during rollback.
+Production capacity cannot be proven by offline tests alone.
+
+Offline capacity tests require Terraform >= 1.7 (config runtime floor remains
+1.5); they mock providers and make no cloud changes:
+
+```bash
+terraform fmt -check -recursive
+(cd modules/agent_host_stack && terraform init -backend=false && terraform test)
+(cd environments/prod && terraform init -backend=false && terraform validate)
+(cd environments/dev && terraform init -backend=false && terraform validate)
+```
+
 ## Main stack
 
 After bootstrap and GitHub environment setup, the normal workflow is:

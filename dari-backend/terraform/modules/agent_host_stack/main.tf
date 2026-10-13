@@ -577,11 +577,24 @@ resource "google_cloud_run_v2_service" "api" {
     ignore_changes = [
       scaling,
     ]
+    precondition {
+      condition     = var.api_request_concurrency <= var.api_database_pool_size
+      error_message = "API request concurrency must not exceed its bounded DB pool."
+    }
+    precondition {
+      condition     = local.api_rollout_connection_ceiling <= var.database_connection_budget
+      error_message = "Two API revisions plus an overshoot instance exceed the database connection budget. Reduce API max instances or pool size."
+    }
+    precondition {
+      condition     = var.cloud_run_min_instances >= 0 && var.cloud_run_max_instances >= max(1, var.cloud_run_min_instances) && floor(var.cloud_run_max_instances) == var.cloud_run_max_instances
+      error_message = "API scaling requires integer max >= min and max >= 1."
+    }
   }
 
   template {
-    service_account = google_service_account.api.email
-    timeout         = "1800s"
+    service_account                  = google_service_account.api.email
+    timeout                          = "1800s"
+    max_instance_request_concurrency = var.api_request_concurrency
 
     scaling {
       min_instance_count = var.cloud_run_min_instances
@@ -681,6 +694,21 @@ resource "google_cloud_run_v2_service" "api" {
       env {
         name  = "DATABASE_PORT"
         value = "5432"
+      }
+
+      env {
+        name  = "DATABASE_POOL_SIZE"
+        value = tostring(var.api_database_pool_size)
+      }
+
+      env {
+        name  = "DATABASE_MAX_OVERFLOW"
+        value = "0"
+      }
+
+      env {
+        name  = "DATABASE_POOL_TIMEOUT"
+        value = "1"
       }
 
       env {

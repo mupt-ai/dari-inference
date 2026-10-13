@@ -33,6 +33,10 @@ module "agent_host_stack" {
   cloud_run_image                    = var.cloud_run_image
   cloud_run_max_instances            = var.cloud_run_max_instances
   cloud_run_min_instances            = var.cloud_run_min_instances
+  api_request_concurrency            = var.api_request_concurrency
+  api_database_pool_size             = var.api_database_pool_size
+  database_connection_budget         = var.database_connection_budget
+  routing_request_concurrency        = var.routing_request_concurrency
   routing_hostname                   = var.routing_hostname
   routing_cloud_run_image            = var.routing_cloud_run_image
   routing_cloud_run_max_instances    = var.routing_cloud_run_max_instances

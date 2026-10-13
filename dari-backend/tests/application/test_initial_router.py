@@ -39,6 +39,7 @@ class UnexpectedInvitationEmailSender:
 class FakeUserOAuthResolver:
     async def resolve_user_oauth(
         self,
+        session: object,
         user_id: str,
         provider: SubscriptionOAuthProvider,
     ) -> ResolvedOrganizationCredential:
@@ -51,7 +52,7 @@ class FakeUserOAuthResolver:
         )
 
     async def resolve_by_id(
-        self, organization_id: str, credential_id: str
+        self, session: object, organization_id: str, credential_id: str
     ) -> ResolvedOrganizationCredential:
         raise AssertionError(f"unexpected resolve_by_id call for {credential_id}")
 

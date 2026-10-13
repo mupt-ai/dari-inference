@@ -362,9 +362,46 @@ def test_subscription_oauth_credential_deserialization_rejects_invalid_values(
 
 
 @pytest.mark.asyncio
-async def test_resolver_refreshes_and_persists_oauth_credentials_without_touch() -> (
-    None
-):
+async def test_resolver_does_not_commit_unrelated_caller_changes() -> None:
+    engine, factory = await build_database()
+    cipher = InsecureTestCredentialCipher()
+    credential = subscription_credential(SubscriptionOAuthProvider.OPENAI_CODEX)
+    try:
+        async with factory() as session:
+            await OrganizationCredentialService(cipher=cipher).upsert_oauth_credential(
+                session,
+                "org_123",
+                name="OPENAI_CODEX_OAUTH_TOKEN",
+                credential=credential,
+                encrypted_value=await cipher.encrypt(
+                    serialize_subscription_oauth_credential(credential)
+                ),
+                user_id="usr_owner",
+            )
+        async with factory() as session:
+            org = await session.get(Organization, "org_123")
+            assert org is not None
+            org.name = "Must Roll Back"
+            resolved = await OrganizationCredentialResolver(
+                cipher=cipher,
+                oauth_client=FakeOAuthClient(),
+            ).resolve_user_oauth(
+                session, "usr_owner", SubscriptionOAuthProvider.OPENAI_CODEX
+            )
+            assert resolved.value == credential.access_token
+            await session.rollback()
+        async with factory() as session:
+            org = await session.get(Organization, "org_123")
+            assert org is not None and org.name == "Test Org"
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("commit_before_later_failure", [False, True])
+async def test_resolver_refreshes_and_persists_oauth_credentials_without_touch(
+    commit_before_later_failure: bool,
+) -> None:
     engine, session_factory = await build_database()
     cipher = InsecureTestCredentialCipher()
     fake_client = FakeOAuthClient()
@@ -386,15 +423,25 @@ async def test_resolver_refreshes_and_persists_oauth_credentials_without_touch()
         )
 
     resolver = OrganizationCredentialResolver(
-        session_factory,
         cipher=cipher,
         oauth_client=fake_client,
     )
-    resolved = await resolver.resolve_user_oauth(
-        "usr_owner",
-        SubscriptionOAuthProvider.OPENAI_CODEX,
-        touch_last_used=False,
-    )
+    async with session_factory() as session:
+        if commit_before_later_failure:
+            # The runtime route opts in to persisting rotation immediately.
+            session.info["organization_credential_refresh_commit"] = session.commit
+        resolved = await resolver.resolve_user_oauth(
+            session,
+            "usr_owner",
+            SubscriptionOAuthProvider.OPENAI_CODEX,
+            touch_last_used=False,
+        )
+        if commit_before_later_failure:
+            assert not session.in_transaction()
+            # A later router failure rolls back but cannot discard rotation.
+            await session.rollback()
+        else:
+            await session.commit()
 
     async with session_factory() as session:
         record = await session.get(OrganizationCredential, stored.credential.id)
@@ -408,10 +455,13 @@ async def test_resolver_refreshes_and_persists_oauth_credentials_without_touch()
     assert persisted.access_token == "refreshed-access"
     assert fake_client.refreshes == 1
 
-    resolved_again = await resolver.resolve_user_oauth(
-        "usr_owner",
-        SubscriptionOAuthProvider.OPENAI_CODEX,
-    )
+    async with session_factory() as session:
+        resolved_again = await resolver.resolve_user_oauth(
+            session,
+            "usr_owner",
+            SubscriptionOAuthProvider.OPENAI_CODEX,
+        )
+        await session.commit()
     assert resolved_again.value == "refreshed-access"
     assert resolved_again.credential_kind == "oauth"
     assert resolved_again.credential_scope == "user"
@@ -471,7 +521,6 @@ async def test_resolver_rechecks_oauth_credential_after_acquiring_refresh_lock()
 
     locking_session = LockingSession()
     resolver = OrganizationCredentialResolver(
-        session_factory,
         cipher=cipher,
         oauth_client=fake_client,
     )
@@ -523,7 +572,6 @@ async def test_resolver_reports_missing_user_credential_after_refresh_lock() -> 
             return None
 
     resolver = OrganizationCredentialResolver(
-        session_factory,
         cipher=cipher,
         oauth_client=FakeOAuthClient(),
     )
@@ -557,11 +605,12 @@ async def test_resolver_requires_oauth_client_and_matching_metadata() -> None:
             user_id="usr_owner",
         )
 
-    resolver = OrganizationCredentialResolver(session_factory, cipher=cipher)
-    with pytest.raises(RuntimeError, match="refresh is not configured"):
-        await resolver.resolve_user_oauth(
-            "usr_owner", SubscriptionOAuthProvider.OPENAI_CODEX
-        )
+    resolver = OrganizationCredentialResolver(cipher=cipher)
+    async with session_factory() as session:
+        with pytest.raises(RuntimeError, match="refresh is not configured"):
+            await resolver.resolve_user_oauth(
+                session, "usr_owner", SubscriptionOAuthProvider.OPENAI_CODEX
+            )
 
     async with session_factory() as session:
         record = await session.get(OrganizationCredential, stored.credential.id)
@@ -570,12 +619,12 @@ async def test_resolver_requires_oauth_client_and_matching_metadata() -> None:
         await session.commit()
 
     resolver = OrganizationCredentialResolver(
-        session_factory,
         cipher=cipher,
         oauth_client=FakeOAuthClient(),
     )
-    with pytest.raises(OrganizationCredentialNotFoundError):
-        await resolver.resolve_user_oauth(
-            "usr_owner", SubscriptionOAuthProvider.OPENAI_CODEX
-        )
+    async with session_factory() as session:
+        with pytest.raises(OrganizationCredentialNotFoundError):
+            await resolver.resolve_user_oauth(
+                session, "usr_owner", SubscriptionOAuthProvider.OPENAI_CODEX
+            )
     await engine.dispose()

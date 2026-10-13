@@ -95,7 +95,7 @@ export async function resolveRouter(args: {
 }
 
 async function expectedResolutionError(response: Response): Promise<HttpError | null> {
-  if (response.status !== 424) return null;
+  if (response.status !== 424 && response.status !== 503) return null;
   let payload: unknown;
   try {
     payload = await response.json();
@@ -105,6 +105,11 @@ async function expectedResolutionError(response: Response): Promise<HttpError | 
   if (!isRecord(payload) || !isRecord(payload.detail)) return null;
   const code = payload.detail.code;
   const message = payload.detail.message;
+  if (response.status === 503) {
+    return code === "database_pool_exhausted"
+      ? new HttpError(503, "Dari is busy. Retry shortly.", "database_pool_exhausted", undefined, { "Retry-After": "1" })
+      : null;
+  }
   if (
     code !== "personal_subscription_unavailable"
     || typeof message !== "string"

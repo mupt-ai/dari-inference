@@ -3,6 +3,29 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel, field_validator
 
 from tests.helpers import build_test_app
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+
+
+def test_database_pool_exhaustion_returns_safe_retryable_503() -> None:
+    app = build_test_app()
+
+    @app.get("/pool-busy")
+    async def pool_busy() -> None:
+        raise PoolTimeoutError("private connection information")
+
+    with TestClient(app) as client:
+        response = client.get("/pool-busy", headers={"X-Request-Id": "req_busy"})
+
+    assert response.status_code == 503
+    assert response.headers["Retry-After"] == "1"
+    assert response.json() == {
+        "detail": {
+            "code": "database_pool_exhausted",
+            "message": "Service is busy. Retry shortly.",
+        },
+        "request_id": "req_busy",
+    }
+    assert "private" not in response.text
 
 
 class Payload(BaseModel):

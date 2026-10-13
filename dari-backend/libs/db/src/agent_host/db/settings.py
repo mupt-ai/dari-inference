@@ -21,6 +21,17 @@ class DbSettings:
     name: str | None = None
     user: str | None = None
     password: str | None = None
+    pool_size: int = 10
+    max_overflow: int = 0
+    pool_timeout: float = 1.0
+
+    def __post_init__(self) -> None:
+        if self.pool_size < 1:
+            raise ValueError("DATABASE_POOL_SIZE must be positive (0 is unbounded).")
+        if self.max_overflow < 0:
+            raise ValueError("DATABASE_MAX_OVERFLOW must be nonnegative.")
+        if not 0 < self.pool_timeout <= 3:
+            raise ValueError("DATABASE_POOL_TIMEOUT must be in (0, 3] seconds.")
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str] | None = None) -> Self:
@@ -45,6 +56,9 @@ class DbSettings:
             name=_clean(values.get("DATABASE_NAME")),
             user=_clean(values.get("DATABASE_USER")),
             password=_clean(values.get("DATABASE_PASSWORD")),
+            pool_size=int(_clean(values.get("DATABASE_POOL_SIZE")) or "10"),
+            max_overflow=int(_clean(values.get("DATABASE_MAX_OVERFLOW")) or "0"),
+            pool_timeout=float(_clean(values.get("DATABASE_POOL_TIMEOUT")) or "1"),
         )
 
     @property

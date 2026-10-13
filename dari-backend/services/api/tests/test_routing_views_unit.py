@@ -525,16 +525,27 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         ),
     )
 
+    class ResolveSession:
+        commits = 0
+
+        def __init__(self) -> None:
+            self.info: dict[str, object] = {}
+
+        async def commit(self) -> None:
+            self.commits += 1
+
+    session = ResolveSession()
     router_service = FakeRouterService(result=resolved)
     response = await internal_routing_views.resolve_model_router(
         "rtr_123",
         payload,
         internal_token="internal-token",
         settings=settings,
-        session=object(),
+        session=session,
         service=router_service,
         cost_event_service=FakeCostEventService(),
     )
+    assert session.commits == 1
     assert response.provider_key_sources == {"openai": "managed"}
     assert response.api_key_id == "oak_123"
     assert response.attributed_user_id == "usr_attributed"
@@ -561,7 +572,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         payload,
         internal_token="internal-token",
         settings=settings,
-        session=object(),
+        session=session,
         service=FakeRouterService(result=resolved),
         cost_event_service=FakeCostEventService(credit_exhausted=True),
     )
@@ -604,7 +615,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         ),
         internal_token="internal-token",
         settings=settings,
-        session=object(),
+        session=session,
         service=FakeRouterService(result=resolved),
         eval_service=catalog_service,
         cost_event_service=FakeCostEventService(),
@@ -622,7 +633,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         ResolveRouterPayload(api_key="dak_router"),
         internal_token="internal-token",
         settings=settings,
-        session=object(),
+        session=session,
         service=FakeRouterService(result=replace(resolved, eval_score_imputation=True)),
         eval_service=catalog_service,
         cost_event_service=FakeCostEventService(),
@@ -637,7 +648,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         ResolveRouterPayload(api_key="dak_router"),
         internal_token="internal-token",
         settings=settings,
-        session=object(),
+        session=session,
         service=FakeRouterService(
             result=replace(resolved, eval_score_imputation=True, evals=())
         ),
@@ -688,7 +699,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
             payload,
             internal_token="internal-token",
             settings=settings,
-            session=object(),
+            session=ResolveSession(),
             service=FakeRouterService(result=None),
             cost_event_service=FakeCostEventService(),
         ),
@@ -707,12 +718,35 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
                 payload,
                 internal_token="internal-token",
                 settings=settings,
-                session=object(),
+                session=ResolveSession(),
                 service=FakeRouterService(exc=exc),
                 cost_event_service=FakeCostEventService(),
             ),
             503,
         )
+
+    # Refresh rotation is irreversible at the provider. Persist the replacement
+    # even if later resolve work rejects another credential or raises unexpectedly.
+    for error in (ValueError("later credential invalid"), KeyError("later eval")):
+        refreshed_session = ResolveSession()
+
+        class RefreshThenFail:
+            async def resolve_router(self, session, **kwargs):
+                await session.info["organization_credential_refresh_commit"]()
+                raise error
+
+        with pytest.raises((HTTPException, KeyError)):
+            await internal_routing_views.resolve_model_router(
+                "rtr_123",
+                payload,
+                internal_token="internal-token",
+                settings=settings,
+                session=refreshed_session,
+                service=RefreshThenFail(),
+                cost_event_service=FakeCostEventService(),
+            )
+        assert refreshed_session.commits == 1
+        assert "organization_credential_refresh_commit" not in refreshed_session.info
 
     subscription_error = PersonalSubscriptionUnavailableError(
         "Reconnect your Anthropic subscription."
@@ -723,7 +757,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
             payload,
             internal_token="internal-token",
             settings=settings,
-            session=object(),
+            session=ResolveSession(),
             service=FakeRouterService(exc=subscription_error),
             cost_event_service=FakeCostEventService(),
         )

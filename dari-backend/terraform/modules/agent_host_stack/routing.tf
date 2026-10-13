@@ -65,8 +65,9 @@ resource "google_cloud_run_v2_service" "routing" {
   }
 
   template {
-    service_account = google_service_account.routing.email
-    timeout         = "1800s"
+    service_account                  = google_service_account.routing.email
+    timeout                          = "1800s"
+    max_instance_request_concurrency = var.routing_request_concurrency
 
     scaling {
       min_instance_count = var.routing_cloud_run_min_instances

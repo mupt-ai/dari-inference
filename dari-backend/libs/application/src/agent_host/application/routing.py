@@ -120,6 +120,7 @@ class ManagedProviderKeyResolver(Protocol):
 class OrganizationCredentialValueResolver(Protocol):
     async def resolve_user_oauth(
         self,
+        session: AsyncSession,
         user_id: str,
         provider: SubscriptionOAuthProvider,
         *,
@@ -128,6 +129,7 @@ class OrganizationCredentialValueResolver(Protocol):
 
     async def resolve_by_id(
         self,
+        session: AsyncSession,
         organization_id: str,
         credential_id: str,
         *,
@@ -1345,6 +1347,7 @@ class ModelRouterService:
             exhausted_providers: list[str] = []
             for model_provider, oauth_provider in oauth_providers.items():
                 resolution = await self._resolve_attributed_user_oauth_credential(
+                    session,
                     credential_user_id=credential_user_id,
                     execution_providers={
                         model_configs[model].provider for model in routable_models
@@ -1383,6 +1386,7 @@ class ModelRouterService:
                         "fallback model on the router."
                     )
         custom_credentials = await self._custom_provider_credentials(
+            session,
             organization_id=router.organization_id,
             model_configs=model_configs,
         )
@@ -2328,6 +2332,7 @@ class ModelRouterService:
 
     async def _resolve_attributed_user_oauth_credential(
         self,
+        session: AsyncSession,
         *,
         credential_user_id: str | None,
         execution_providers: set[str],
@@ -2353,6 +2358,7 @@ class ModelRouterService:
 
         try:
             stored = await self._organization_credential_resolver.resolve_user_oauth(
+                session,
                 credential_user_id,
                 oauth_provider,
             )
@@ -2385,6 +2391,7 @@ class ModelRouterService:
 
     async def _custom_provider_credentials(
         self,
+        session: AsyncSession,
         *,
         organization_id: str,
         model_configs: dict[str, RouterModelExecutionConfig],
@@ -2403,6 +2410,7 @@ class ModelRouterService:
         for provider, credential_id in credential_ids.items():
             try:
                 stored = await self._organization_credential_resolver.resolve_by_id(
+                    session,
                     organization_id,
                     credential_id,
                 )
@@ -2563,6 +2571,7 @@ class ModelRouterService:
                 )
             else:
                 stored = await self._organization_credential_resolver.resolve_by_id(
+                    session,
                     organization_id,
                     credential.credential_id,
                 )

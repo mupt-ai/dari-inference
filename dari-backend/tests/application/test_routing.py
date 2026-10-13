@@ -1,6 +1,7 @@
 from __future__ import annotations
 from agent_host.application.routing_model_catalog.types import RouterModelCostTier
 
+import asyncio
 import dataclasses
 from datetime import UTC, datetime, timedelta
 import json
@@ -32,6 +33,7 @@ from agent_host.application import (
 from agent_host.application.routing import (
     ROUTER_OUTPUT_TOKEN_OVERRIDE_MAX,
     ModelRouterService,
+    ResolvedModelRouter,
     SubscriptionFallback,
     _merged_average_output_tokens,
     _normalize_fast_models,
@@ -95,6 +97,100 @@ from agent_host.execution import (
 )
 
 NOW = datetime(2026, 6, 1, tzinfo=UTC)
+
+
+@pytest.mark.asyncio
+async def test_parallel_router_resolves_use_one_connection_per_request(
+    tmp_path: Path,
+) -> None:
+    # File SQLite uses an async queue pool, unlike the usual StaticPool fixture.
+    # With one slot, the previous outer-session + inner-resolver design deadlocks.
+    engine = create_async_engine(
+        f"sqlite+aiosqlite:///{tmp_path / 'resolve.db'}",
+        pool_size=1,
+        max_overflow=0,
+        # Allow eight legitimate serial requests on slower CI runners. A nested
+        # checkout still cannot progress with one slot, regardless of this wait.
+        pool_timeout=5,
+    )
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    cipher = InsecureTestCredentialCipher()
+    organizations, routers = _services(
+        organization_credential_resolver=OrganizationCredentialResolver(
+            cipher=cipher,
+            oauth_client=_UnexpectedOAuthRefresh(),
+        )
+    )
+    try:
+        async with engine.begin() as connection:
+            await connection.run_sync(metadata.create_all)
+        async with factory() as session:
+            user = await organizations.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="parallel",
+                    email="parallel@example.test",
+                    display_name="Parallel",
+                ),
+            )
+            org = user.organizations[0].id
+            await _allow_personal_subscriptions(session, org)
+            key = await organizations.create_api_key(
+                session,
+                org,
+                CreateOrganizationApiKeyRequest(label="load", key_type="routing"),
+                user_id=user.user_id,
+            )
+            router = await routers.create_router(
+                session,
+                org,
+                user_id=user.user_id,
+                name="Load",
+                enabled_models=["openai/gpt-5.6-terra"],
+                provider_keys={"openai": "test-fallback"},
+            )
+            credential = SubscriptionOAuthCredential(
+                provider=SubscriptionOAuthProvider.OPENAI_CODEX,
+                access_token="test-access",
+                refresh_token="test-refresh",
+                expires_at=datetime.now(tz=UTC) + timedelta(hours=1),
+            )
+            await OrganizationCredentialService(cipher=cipher).upsert_oauth_credential(
+                session,
+                org,
+                name="OPENAI_CODEX_OAUTH_TOKEN",
+                credential=credential,
+                encrypted_value=await cipher.encrypt(
+                    serialize_subscription_oauth_credential(credential)
+                ),
+                user_id=user.user_id,
+            )
+
+        async def resolve() -> None:
+            async with factory() as session:
+                resolved = await routers.resolve_router(
+                    session,
+                    router_id=router.id,
+                    plaintext_api_key=key.api_key,
+                )
+                assert resolved is not None
+                assert resolved.provider_keys["openai-codex"] == "test-access"
+                await session.commit()
+
+        # Several waves also cover the read-only last-used stamp fast path.
+        for _ in range(5):
+            tasks = [asyncio.create_task(resolve()) for _ in range(8)]
+            try:
+                await asyncio.wait_for(asyncio.gather(*tasks), timeout=15)
+            finally:
+                # gather does not cancel siblings when one raises. Finish their
+                # session cleanup before disposing the engine or closing the loop.
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+        assert engine.pool.checkedout() == 0
+    finally:
+        await engine.dispose()
 
 
 class _FakeManagedKeyResolver:
@@ -684,7 +780,6 @@ async def test_model_router_service_custom_models_are_org_scoped_and_resolvable(
     organization_service, router_service = _services(
         {"OPENAI_API_KEY": "managed-openai"},
         organization_credential_resolver=OrganizationCredentialResolver(
-            session_factory,
             cipher=InsecureTestCredentialCipher(),
             oauth_client=_UnexpectedOAuthRefresh(),
         ),
@@ -917,7 +1012,6 @@ async def test_custom_bedrock_model_resolves_amazon_sigv4_credential() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, router_service = _services(
         organization_credential_resolver=OrganizationCredentialResolver(
-            session_factory,
             cipher=InsecureTestCredentialCipher(),
             oauth_client=_UnexpectedOAuthRefresh(),
         ),
@@ -1318,7 +1412,10 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                         model_id="anthropic/claude-opus-5",
                         score=71.0,
                         notes="previous generation",
-                        metadata_json={"public_benchmark": True, "sync_status": "active"},
+                        metadata_json={
+                            "public_benchmark": True,
+                            "sync_status": "active",
+                        },
                         created_at=NOW,
                     ),
                     EvalScore(
@@ -1354,7 +1451,10 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                 organization_id,
                 user_id=bootstrapped.user_id,
                 name="Benchmarked Router",
-                enabled_models=["anthropic/claude-sonnet-5", "anthropic/claude-opus-5-5"],
+                enabled_models=[
+                    "anthropic/claude-sonnet-5",
+                    "anthropic/claude-opus-5-5",
+                ],
                 provider_keys={},
                 provider_key_sources={"anthropic": "managed"},
                 eval_ids=[public_eval.id, second_public_eval.id],
@@ -1418,7 +1518,6 @@ async def test_model_router_service_uses_existing_organization_credential() -> N
     cipher = InsecureTestCredentialCipher()
     organization_service, router_service = _services(
         organization_credential_resolver=OrganizationCredentialResolver(
-            session_factory,
             cipher=cipher,
             oauth_client=_UnexpectedOAuthRefresh(),
         )
@@ -1592,7 +1691,6 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
     cipher = InsecureTestCredentialCipher()
     organization_service, router_service = _services(
         organization_credential_resolver=OrganizationCredentialResolver(
-            session_factory,
             cipher=cipher,
             oauth_client=_UnexpectedOAuthRefresh(),
         )
@@ -1813,7 +1911,6 @@ async def test_claude_code_harness_scopes_anthropic_personal_oauth() -> None:
     cipher = InsecureTestCredentialCipher()
     organization_service, router_service = _services(
         organization_credential_resolver=OrganizationCredentialResolver(
-            session_factory,
             cipher=cipher,
             oauth_client=_UnexpectedOAuthRefresh(),
         )
@@ -1900,7 +1997,6 @@ async def test_personal_subscriptions_need_the_pro_plan_paid_or_complimentary() 
     cipher = InsecureTestCredentialCipher()
     organization_service, router_service = _services(
         organization_credential_resolver=OrganizationCredentialResolver(
-            session_factory,
             cipher=cipher,
             oauth_client=_UnexpectedOAuthRefresh(),
         )
@@ -2077,7 +2173,6 @@ async def test_personal_oauth_refresh_failure_uses_only_configured_fallback() ->
     cipher = InsecureTestCredentialCipher()
     organization_service, router_service = _services(
         organization_credential_resolver=OrganizationCredentialResolver(
-            session_factory,
             cipher=cipher,
             oauth_client=_FailingOAuthRefresh(),
         )
@@ -3639,7 +3734,6 @@ async def test_model_router_service_output_token_overrides_lifecycle() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, router_service = _services(
         organization_credential_resolver=OrganizationCredentialResolver(
-            session_factory,
             cipher=InsecureTestCredentialCipher(),
             oauth_client=_UnexpectedOAuthRefresh(),
         ),
@@ -4241,7 +4335,6 @@ async def test_exhausted_subscription_serves_the_router_fallback_model() -> None
     cipher = InsecureTestCredentialCipher()
     organization_service, router_service = _services(
         organization_credential_resolver=OrganizationCredentialResolver(
-            session_factory,
             cipher=cipher,
             oauth_client=_UnexpectedOAuthRefresh(),
         )

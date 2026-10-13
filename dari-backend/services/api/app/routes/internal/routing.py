@@ -90,15 +90,22 @@ async def resolve_model_router(
 ) -> ResolveRouterResponseBody:
     require_internal_token(settings, internal_token)
 
+    # This route owns a read-only resolve transaction except for credential/API
+    # key stamps. Persist irreversible OAuth rotation immediately, not at the end
+    # of preparation where a later SQL error could already abort the transaction.
+    session.info["organization_credential_refresh_commit"] = session.commit
     try:
-        resolved = await service.resolve_router(
-            session,
-            router_id=router_id,
-            plaintext_api_key=payload.api_key,
-            prefix_hashes=payload.prefix_hashes,
-            conversation_id=payload.conversation_id,
-            client_harness=payload.client_harness,
-        )
+        try:
+            resolved = await service.resolve_router(
+                session,
+                router_id=router_id,
+                plaintext_api_key=payload.api_key,
+                prefix_hashes=payload.prefix_hashes,
+                conversation_id=payload.conversation_id,
+                client_harness=payload.client_harness,
+            )
+        finally:
+            session.info.pop("organization_credential_refresh_commit", None)
     except PersonalSubscriptionUnavailableError as exc:
         raise HTTPException(
             status_code=status.HTTP_424_FAILED_DEPENDENCY,
@@ -116,6 +123,9 @@ async def resolve_model_router(
         raise HTTPException(
             status_code=401, detail="Missing or invalid router/API key."
         )
+    # Persist refreshed tokens/usage stamps and release refresh locks before
+    # catalog and credit work. The resolver flushes but never commits caller work.
+    await session.commit()
     public_eval_catalog = None
     if payload.include_public_eval_catalog or (
         resolved.eval_score_imputation and resolved.evals

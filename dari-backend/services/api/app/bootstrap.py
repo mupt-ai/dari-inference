@@ -79,7 +79,6 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         cipher=credential_cipher
     )
     organization_credential_resolver = OrganizationCredentialResolver(
-        session_factory,
         cipher=credential_cipher,
         oauth_client=subscription_oauth_client,
     )
