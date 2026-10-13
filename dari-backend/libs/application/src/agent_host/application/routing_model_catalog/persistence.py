@@ -39,14 +39,21 @@ async def upsert_custom_router_model(
     await lock_catalog_provider(session, organization_id, entry.provider)
     if entry.id in {model.id for model in built_in_router_model_catalog_entries()}:
         raise ValueError(f"Router model {entry.id!r} is already defined.")
-    await require_active_credential(
-        session, organization_id=organization_id, credential_id=entry.credential_id
-    )
     existing = await session.scalar(
         select(RoutingModelCatalogRecord).where(
             RoutingModelCatalogRecord.organization_id == organization_id,
             RoutingModelCatalogRecord.id == entry.id,
         )
+    )
+    await require_active_credential(
+        session,
+        organization_id=organization_id,
+        credential_id=entry.credential_id,
+        allow_legacy_binding=(
+            existing is not None
+            and existing.provider == entry.provider
+            and existing.credential_id == entry.credential_id
+        ),
     )
     now = datetime.now(tz=UTC)
     await sync_provider_credential(
@@ -164,6 +171,7 @@ async def require_active_credential(
     *,
     organization_id: str,
     credential_id: str | None,
+    allow_legacy_binding: bool,
 ) -> None:
     if credential_id is None:
         raise ValueError("Custom router models require a credential_id.")
@@ -176,6 +184,8 @@ async def require_active_credential(
     )
     if credential is None:
         raise ValueError(f"Unknown credential {credential_id!r}.")
+    if credential.provider is None and not allow_legacy_binding:
+        raise ValueError(f"Credential {credential_id!r} is not a provider credential.")
 
 
 async def sync_provider_credential(

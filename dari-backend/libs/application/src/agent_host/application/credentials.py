@@ -13,13 +13,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
     CredentialAuthScheme,
-    CredentialScope,
-    CreateOrganizationCredentialRequest,
     CreateProviderCredentialRequest,
     OrganizationCredentialSummary,
     SubscriptionOAuthCredential,
     SubscriptionOAuthProvider,
-    UpsertOrganizationCredentialRequest,
     UpsertOrganizationCredentialResult,
     UpdateProviderCredentialRequest,
 )
@@ -104,142 +101,6 @@ class OrganizationCredentialService:
             )
         )
         return [self._build_summary(record) for record in result.scalars()]
-
-    async def create_credential(
-        self,
-        session: AsyncSession,
-        organization_id: str,
-        request: CreateOrganizationCredentialRequest,
-        *,
-        user_id: str,
-    ) -> OrganizationCredentialSummary:
-        """Create one encrypted organization credential."""
-        await _require_admin_membership(
-            session,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-        name = normalize_environment_variable_name(request.name)
-        if request.value == "":
-            raise ValueError("Credential value must be non-empty.")
-        existing = await session.scalar(
-            select(OrganizationCredential).where(
-                OrganizationCredential.scope == "organization",
-                OrganizationCredential.organization_id == organization_id,
-                OrganizationCredential.name == name,
-            )
-        )
-        if existing is not None and existing.deleted_at is None:
-            raise ValueError(f"Credential {name!r} already exists.")
-        now = datetime.now(tz=UTC)
-        ciphertext = await self._cipher.encrypt(request.value)
-        if existing is None:
-            record = OrganizationCredential(
-                id=generate_prefixed_id("cred"),
-                organization_id=organization_id,
-                owner_user_id=None,
-                scope="organization",
-                name=name,
-                credential_kind="secret",
-                oauth_provider=None,
-                ciphertext=ciphertext,
-                kms_key_name=self._cipher.key_name,
-                value_fingerprint=_value_fingerprint(request.value),
-                created_by_user_id=user_id,
-                updated_by_user_id=user_id,
-                created_at=now,
-                updated_at=now,
-                last_used_at=None,
-                deleted_at=None,
-            )
-            session.add(record)
-        else:
-            record = existing
-            record.credential_kind = "secret"
-            record.oauth_provider = None
-            record.ciphertext = ciphertext
-            record.kms_key_name = self._cipher.key_name
-            record.value_fingerprint = _value_fingerprint(request.value)
-            record.updated_by_user_id = user_id
-            record.updated_at = now
-            record.deleted_at = None
-        await session.commit()
-        return self._build_summary(record)
-
-    async def upsert_credential(
-        self,
-        session: AsyncSession,
-        organization_id: str,
-        request: UpsertOrganizationCredentialRequest,
-        *,
-        user_id: str,
-    ) -> UpsertOrganizationCredentialResult:
-        """Create or update one encrypted organization credential."""
-        await _require_admin_membership(
-            session,
-            organization_id=organization_id,
-            user_id=user_id,
-        )
-        name = normalize_environment_variable_name(request.name)
-        if request.value == "":
-            raise ValueError("Credential value must be non-empty.")
-
-        result = await session.execute(
-            select(OrganizationCredential).where(
-                OrganizationCredential.scope == "organization",
-                OrganizationCredential.organization_id == organization_id,
-                OrganizationCredential.name == name,
-            )
-        )
-        record = result.scalar_one_or_none()
-        if (
-            record is not None
-            and record.deleted_at is None
-            and record.credential_kind == "oauth"
-        ):
-            raise ValueError(
-                f"Credential {name!r} is a connected subscription credential. "
-                "Delete it before replacing it with a secret."
-            )
-
-        now = datetime.now(tz=UTC)
-        ciphertext = await self._cipher.encrypt(request.value)
-        created = record is None
-        if record is None:
-            record = OrganizationCredential(
-                id=generate_prefixed_id("cred"),
-                organization_id=organization_id,
-                owner_user_id=None,
-                scope="organization",
-                name=name,
-                credential_kind="secret",
-                oauth_provider=None,
-                ciphertext=ciphertext,
-                kms_key_name=self._cipher.key_name,
-                value_fingerprint=_value_fingerprint(request.value),
-                created_by_user_id=user_id,
-                updated_by_user_id=user_id,
-                created_at=now,
-                updated_at=now,
-                last_used_at=None,
-                deleted_at=None,
-            )
-            session.add(record)
-        else:
-            record.credential_kind = "secret"
-            record.oauth_provider = None
-            record.ciphertext = ciphertext
-            record.kms_key_name = self._cipher.key_name
-            record.value_fingerprint = _value_fingerprint(request.value)
-            record.updated_by_user_id = user_id
-            record.updated_at = now
-            record.deleted_at = None
-
-        await session.commit()
-        return UpsertOrganizationCredentialResult(
-            credential=self._build_summary(record),
-            created=created,
-        )
 
     async def create_provider_credential(
         self,
@@ -366,13 +227,15 @@ class OrganizationCredentialService:
         *,
         user_id: str,
     ) -> OrganizationCredentialSummary:
-        """Soft-delete one unreferenced provider credential by stable ID."""
+        """Soft-delete one unreferenced organization secret by stable ID."""
         await _require_admin_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
         )
-        record = await self._get_provider_credential(
+        # Provider-less secrets from before provider credentials can no longer
+        # be created or rotated, so this is the only way to remove them.
+        record = await self._get_organization_secret(
             session,
             organization_id=organization_id,
             credential_id=credential_id,
@@ -453,41 +316,25 @@ class OrganizationCredentialService:
             created=created,
         )
 
-    async def delete_credential(
+    async def delete_user_credential(
         self,
         session: AsyncSession,
         organization_id: str,
         name: str,
         *,
-        credential_scope: CredentialScope = "organization",
         user_id: str,
     ) -> OrganizationCredentialSummary:
-        """Soft-delete one credential visible in an organization context."""
-        if credential_scope == "organization":
-            await _require_admin_membership(
-                session,
-                organization_id=organization_id,
-                user_id=user_id,
-            )
-        else:
-            await _require_membership(
-                session,
-                organization_id=organization_id,
-                user_id=user_id,
-            )
-        record = await self._get_credential(
+        """Soft-delete the caller's own subscription credential."""
+        await _require_membership(
             session,
             organization_id=organization_id,
+            user_id=user_id,
+        )
+        record = await self._get_user_credential(
+            session,
             owner_user_id=user_id,
-            credential_scope=credential_scope,
             name=name,
         )
-        if credential_scope == "organization":
-            await self._ensure_credential_not_referenced(
-                session,
-                organization_id=organization_id,
-                record=record,
-            )
         if record.deleted_at is None:
             now = datetime.now(tz=UTC)
             record.deleted_at = now
@@ -536,11 +383,9 @@ class OrganizationCredentialService:
             organization_id=organization_id,
             user_id=user_id,
         )
-        record = await self._get_credential(
+        record = await self._get_user_credential(
             session,
-            organization_id=organization_id,
             owner_user_id=user_id,
-            credential_scope="user",
             name=name,
         )
         if record.deleted_at is not None:
@@ -565,6 +410,24 @@ class OrganizationCredentialService:
         organization_id: str,
         credential_id: str,
     ) -> OrganizationCredential:
+        record = await self._get_organization_secret(
+            session,
+            organization_id=organization_id,
+            credential_id=credential_id,
+        )
+        if record.provider is None or record.auth_scheme not in _PROVIDER_AUTH_SCHEMES:
+            raise OrganizationCredentialNotFoundError(
+                f"Unknown provider credential {credential_id!r}."
+            )
+        return record
+
+    async def _get_organization_secret(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+        credential_id: str,
+    ) -> OrganizationCredential:
         record = await session.scalar(
             select(OrganizationCredential).where(
                 OrganizationCredential.id == credential_id,
@@ -573,12 +436,7 @@ class OrganizationCredentialService:
                 OrganizationCredential.deleted_at.is_(None),
             )
         )
-        if (
-            record is None
-            or record.credential_kind != "secret"
-            or record.provider is None
-            or record.auth_scheme not in _PROVIDER_AUTH_SCHEMES
-        ):
+        if record is None or record.credential_kind != "secret":
             raise OrganizationCredentialNotFoundError(
                 f"Unknown provider credential {credential_id!r}."
             )
@@ -617,29 +475,21 @@ class OrganizationCredentialService:
                 f"Credential {record.name!r} is used by custom router provider {referenced.provider!r}."
             )
 
-    async def _get_credential(
+    async def _get_user_credential(
         self,
         session: AsyncSession,
         *,
-        organization_id: str,
         owner_user_id: str,
-        credential_scope: CredentialScope,
         name: str,
     ) -> OrganizationCredential:
         normalized_name = normalize_environment_variable_name(name)
-        owner_filter = (
-            OrganizationCredential.organization_id == organization_id
-            if credential_scope == "organization"
-            else OrganizationCredential.owner_user_id == owner_user_id
-        )
-        result = await session.execute(
+        record = await session.scalar(
             select(OrganizationCredential).where(
-                OrganizationCredential.scope == credential_scope,
-                owner_filter,
+                OrganizationCredential.scope == "user",
+                OrganizationCredential.owner_user_id == owner_user_id,
                 OrganizationCredential.name == normalized_name,
             )
         )
-        record = result.scalar_one_or_none()
         if record is None:
             raise OrganizationCredentialNotFoundError(
                 f"Unknown organization credential {normalized_name!r}."

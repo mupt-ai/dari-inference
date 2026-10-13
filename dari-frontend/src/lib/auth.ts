@@ -178,10 +178,6 @@ export type SubscriptionOAuthStart = {
   expires_at: string;
 };
 
-export type UpsertedOrganizationCredential = OrganizationCredential & {
-  created: boolean;
-};
-
 export type AwsAssumeRoleProviderAuth = {
   type: "aws_assume_role";
   role_arn: string;
@@ -545,27 +541,6 @@ export async function listCredentials(
   );
 }
 
-export async function createCredential(
-  organizationId: string,
-  payload: { name: string; value: string }
-): Promise<OrganizationCredential> {
-  return apiFetch<OrganizationCredential>(
-    `/v1/organizations/${organizationId}/credentials`,
-    { method: "POST", body: payload }
-  );
-}
-
-export async function upsertCredential(
-  organizationId: string,
-  name: string,
-  value: string
-): Promise<UpsertedOrganizationCredential> {
-  return apiFetch<UpsertedOrganizationCredential>(
-    `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}`,
-    { method: "PUT", body: { value } }
-  );
-}
-
 export async function createProviderCredential(
   organizationId: string,
   payload: CreateProviderCredentialInput
@@ -597,15 +572,12 @@ export async function deleteProviderCredential(
   );
 }
 
-export async function deleteCredential(
+export async function deleteSubscriptionCredential(
   organizationId: string,
-  name: string,
-  credentialScope: "organization" | "user" = "organization"
+  name: string
 ): Promise<OrganizationCredential> {
-  const scopeQuery =
-    credentialScope === "user" ? "?scope=user" : "";
   return apiFetch<OrganizationCredential>(
-    `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}${scopeQuery}`,
+    `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}?scope=user`,
     { method: "DELETE" }
   );
 }

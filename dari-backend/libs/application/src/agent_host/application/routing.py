@@ -1109,6 +1109,7 @@ class ModelRouterService:
             organization_id=organization_id,
             provider_keys=provider_keys,
             provider_credential_ids=provider_credential_ids,
+            current_credentials=current_provider_credentials,
             provider_auth=routing_credentials.merge_provider_auth_updates(
                 provider_auth,
                 current=current_provider_credentials,
@@ -2431,6 +2432,7 @@ class ModelRouterService:
         *,
         organization_id: str,
         provider_credential_ids: dict[str, object] | None,
+        current_credentials: dict[str, routing_credentials.StoredProviderCredential] | None,
     ) -> dict[str, routing_credentials.StoredProviderCredential]:
         selected = _normalize_provider_credential_ids(provider_credential_ids)
         if not selected:
@@ -2460,6 +2462,13 @@ class ModelRouterService:
                 credential_provider=record.provider,
                 auth_scheme=record.auth_scheme,
             )
+            current = (current_credentials or {}).get(provider)
+            if record.provider is None and (
+                current is None or current.credential_id != credential_id
+            ):
+                raise ValueError(
+                    f"Credential {record.name} is not a provider credential."
+                )
             provider_credentials[provider] = await self._stored_provider_credential(
                 record
             )
@@ -2473,6 +2482,7 @@ class ModelRouterService:
         provider_keys: dict[str, object],
         provider_credential_ids: dict[str, object] | None,
         provider_auth: dict[str, object] | None,
+        current_credentials: dict[str, routing_credentials.StoredProviderCredential] | None = None,
     ) -> tuple[dict[str, str], dict[str, routing_credentials.StoredProviderCredential]]:
         direct_provider_keys = _normalize_provider_key_updates(provider_keys)
         selected_provider_credentials = (
@@ -2480,6 +2490,7 @@ class ModelRouterService:
                 session,
                 organization_id=organization_id,
                 provider_credential_ids=provider_credential_ids,
+                current_credentials=current_credentials,
             )
         )
         structured_provider_credentials = (

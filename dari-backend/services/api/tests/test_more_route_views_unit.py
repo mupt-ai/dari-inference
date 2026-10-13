@@ -5,7 +5,7 @@ from decimal import Decimal
 import inspect
 from typing import Any
 
-from fastapi import HTTPException, Response
+from fastapi import HTTPException
 import pytest
 
 from agent_host.application import (
@@ -23,8 +23,6 @@ from agent_host.contracts import (
     StartSubscriptionOAuthPayload,
     SubscriptionOAuthProvider,
     SubscriptionOAuthStart,
-    UpsertOrganizationCredentialPayload,
-    UpsertOrganizationCredentialResult,
     UpdateProviderCredentialPayload,
 )
 from agent_host.execution import SubscriptionOAuthProviderError
@@ -116,21 +114,6 @@ def _cost_summary(scope_id: str) -> CostSummary:
             ],
         ),
         (
-            "upsert_credential",
-            (
-                "FIREWORKS_API_KEY",
-                UpsertOrganizationCredentialPayload(value="secret"),
-                Response(),
-            ),
-            UpsertOrganizationCredentialResult(credential=_credential(), created=True),
-            [
-                (OrganizationNotFoundError("missing"), 404),
-                (OrganizationAccessError("denied"), 403),
-                (OrganizationPermissionError("admin"), 403),
-                (ValueError("bad name"), 400),
-            ],
-        ),
-        (
             "create_provider_credential",
             (
                 CreateProviderCredentialPayload.model_validate(
@@ -188,13 +171,12 @@ def _cost_summary(scope_id: str) -> CostSummary:
         ),
         (
             "delete_credential",
-            ("FIREWORKS_API_KEY",),
+            ("OPENAI_CODEX_OAUTH_TOKEN", "user"),
             _credential(),
             [
                 (OrganizationCredentialNotFoundError("missing cred"), 404),
                 (OrganizationNotFoundError("missing org"), 404),
                 (OrganizationAccessError("denied"), 403),
-                (OrganizationPermissionError("admin"), 403),
                 (ValueError("bad name"), 400),
             ],
         ),

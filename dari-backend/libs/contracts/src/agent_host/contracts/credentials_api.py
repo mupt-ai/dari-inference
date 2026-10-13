@@ -15,23 +15,6 @@ from .credentials import (
 )
 
 
-class CreateOrganizationCredentialPayload(BaseModel):
-    """Create credential request payload."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    name: str = Field(min_length=1)
-    value: str = Field(min_length=1)
-
-
-class UpsertOrganizationCredentialPayload(BaseModel):
-    """Create-or-update credential request payload."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    value: str = Field(min_length=1)
-
-
 AWS_REGION_PATTERN = r"^[a-z0-9]+(?:-[a-z0-9]+)+-[0-9]+$"
 AWS_ROLE_ARN_PATTERN = r"^arn:aws(?:-[a-z]+)?:iam::[0-9]{12}:role/[\w+=,.@/-]+$"
 # The resource origin only (https://<resource>.services.ai.azure.com); Dari
@@ -178,12 +161,6 @@ class OrganizationCredentialsResponseBody(BaseModel):
     personal_subscriptions_allowed: bool
     # None when this deployment has no AWS identity for AssumeRole credentials.
     aws_assume_role: AwsAssumeRoleTrustBody | None = None
-
-
-class UpsertOrganizationCredentialResponseBody(OrganizationCredentialResponseBody):
-    """Upsert result for one organization credential."""
-
-    created: bool
 
 
 class StartSubscriptionOAuthPayload(BaseModel):

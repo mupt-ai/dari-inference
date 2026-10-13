@@ -299,9 +299,13 @@ def test_router_create_reuses_existing_organization_credential() -> None:
             client, token=token, organization_id=organization_id
         )
         credential = client.post(
-            f"/v1/organizations/{organization_id}/credentials",
+            f"/v1/organizations/{organization_id}/credentials/provider-credentials",
             headers=_auth_headers(token),
-            json={"name": "OPENAI_API_KEY", "value": "sk-existing-openai"},
+            json={
+                "label": "OpenAI Production",
+                "provider": "openai",
+                "auth": {"type": "api_key", "api_key": "sk-existing-openai"},
+            },
         )
         created = client.post(
             f"/v1/organizations/{organization_id}/routers",
@@ -333,9 +337,13 @@ def test_router_create_reuses_existing_organization_credential() -> None:
             json={"api_key": routing_api_key},
         )
         rotated = client.put(
-            f"/v1/organizations/{organization_id}/credentials/OPENAI_API_KEY",
+            f"/v1/organizations/{organization_id}/credentials/provider-credentials/"
+            f"{credential.json()['id']}",
             headers=_auth_headers(token),
-            json={"value": "sk-rotated-openai"},
+            json={
+                "label": "OpenAI Production",
+                "auth": {"type": "api_key", "api_key": "sk-rotated-openai"},
+            },
         )
         resolved_after_rotation = client.post(
             f"/internal/routing/routers/{created.json()['id']}/resolve",
@@ -347,7 +355,8 @@ def test_router_create_reuses_existing_organization_credential() -> None:
             headers=_auth_headers(token),
         )
         removed = client.delete(
-            f"/v1/organizations/{organization_id}/credentials/OPENAI_API_KEY",
+            f"/v1/organizations/{organization_id}/credentials/provider-credentials/"
+            f"{credential.json()['id']}",
             headers=_auth_headers(token),
         )
         resolved_after_removal = client.post(

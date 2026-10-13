@@ -716,6 +716,8 @@ async def test_model_router_service_custom_models_are_org_scoped_and_resolvable(
                 credential_id="cred_acme",
                 name="ACME_API_KEY",
                 value="sk-acme",
+                provider="acme",
+                auth_scheme="api_key",
             )
             await _add_credential(
                 session,
@@ -724,6 +726,8 @@ async def test_model_router_service_custom_models_are_org_scoped_and_resolvable(
                 credential_id="cred_acme_alt",
                 name="ACME_ALT_API_KEY",
                 value="sk-acme-alt",
+                provider="acme",
+                auth_scheme="api_key",
             )
             await _add_credential(
                 session,
@@ -732,6 +736,8 @@ async def test_model_router_service_custom_models_are_org_scoped_and_resolvable(
                 credential_id="cred_other_acme",
                 name="OTHER_ACME_API_KEY",
                 value="sk-other-acme",
+                provider="acme",
+                auth_scheme="api_key",
             )
             custom = await router_service.upsert_custom_model(
                 session,
@@ -1018,6 +1024,8 @@ async def test_custom_model_edit_rebinds_provider_credentials() -> None:
                 credential_id="cred_acme_old",
                 name="ACME_OLD_API_KEY",
                 value="sk-acme-old",
+                provider="acme",
+                auth_scheme="api_key",
             )
             await _add_credential(
                 session,
@@ -1026,6 +1034,8 @@ async def test_custom_model_edit_rebinds_provider_credentials() -> None:
                 credential_id="cred_acme_new",
                 name="ACME_NEW_API_KEY",
                 value="sk-acme-new",
+                provider="acme",
+                auth_scheme="api_key",
             )
             for model_id, display_name in (
                 ("acme/qwen3-coder", "Qwen3 Coder"),
@@ -1095,6 +1105,8 @@ async def test_delete_custom_router_model_prunes_org_router_links() -> None:
                 credential_id="cred_acme_delete",
                 name="ACME_DELETE_API_KEY",
                 value="sk-acme-delete",
+                provider="acme",
+                auth_scheme="api_key",
             )
             for model_id, display_name in (
                 ("acme/qwen3-delete", "Qwen3 Delete"),
@@ -1429,6 +1441,8 @@ async def test_model_router_service_uses_existing_organization_credential() -> N
                 credential_id="cred_openai_existing",
                 name="OPENAI_API_KEY",
                 value="sk-existing-openai",
+                provider="openai",
+                auth_scheme="api_key",
             )
             router = await router_service.create_router(
                 session,
@@ -1467,6 +1481,8 @@ async def test_model_router_service_uses_existing_organization_credential() -> N
                 credential_id="cred_openai_replacement",
                 name="OPENAI_API_KEY_REPLACEMENT",
                 value="sk-replacement-openai",
+                provider="openai",
+                auth_scheme="api_key",
             )
             updated = await router_service.update_router(
                 session,
@@ -1752,11 +1768,10 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 "openai-codex": "personal-oauth-access",
             }
 
-            await credential_service.delete_credential(
+            await credential_service.delete_user_credential(
                 session,
                 organization_id,
                 "OPENAI_CODEX_OAUTH_TOKEN",
-                credential_scope="user",
                 user_id=bootstrapped.user_id,
             )
             fallback_after_delete = await router_service.resolve_router(
@@ -3647,6 +3662,8 @@ async def test_model_router_service_output_token_overrides_lifecycle() -> None:
                 credential_id="cred_acme_overrides",
                 name="ACME_OVERRIDES_API_KEY",
                 value="sk-acme",
+                provider="acme",
+                auth_scheme="api_key",
             )
             await router_service.upsert_custom_model(
                 session,

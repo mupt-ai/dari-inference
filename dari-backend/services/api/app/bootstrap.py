@@ -32,7 +32,6 @@ from agent_host.execution import (
     FileSystemObjectStore,
     InMemoryObjectStore,
     InsecureTestCredentialCipher,
-    ManagedCredentialResolver,
     ManagedKeyConfig,
     OrganizationCredentialResolver,
     RoutingUsageRecorder,
@@ -84,15 +83,12 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         cipher=credential_cipher,
         oauth_client=subscription_oauth_client,
     )
-    managed_credential_resolver = ManagedCredentialResolver(
-        organization_credential_resolver,
-        ManagedKeyConfig(
-            fireworks_api_key=settings.fireworks_api_key,
-            openai_api_key=settings.openai_api_key,
-            anthropic_api_key=settings.anthropic_api_key,
-            meta_ai_api_key=settings.meta_ai_api_key,
-            xai_api_key=settings.xai_api_key,
-        ),
+    managed_keys = ManagedKeyConfig(
+        fireworks_api_key=settings.fireworks_api_key,
+        openai_api_key=settings.openai_api_key,
+        anthropic_api_key=settings.anthropic_api_key,
+        meta_ai_api_key=settings.meta_ai_api_key,
+        xai_api_key=settings.xai_api_key,
     )
     cost_event_service = CostEventService()
     billing_service = build_billing_service(settings)
@@ -117,7 +113,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         model_router_service=ModelRouterService(
             cipher=credential_cipher,
             organization_service=organization_service,
-            managed_key_resolver=managed_credential_resolver,
+            managed_key_resolver=managed_keys,
             organization_credential_resolver=organization_credential_resolver,
             object_store=object_store,
         ),

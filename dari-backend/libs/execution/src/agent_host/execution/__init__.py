@@ -31,9 +31,7 @@ from .managed_keys import (
     MANAGED_META_CREDENTIAL_NAME,
     MANAGED_OPENAI_CREDENTIAL_NAME,
     MANAGED_XAI_CREDENTIAL_NAME,
-    ManagedCredentialResolver,
     ManagedKeyConfig,
-    ResolvedCredential,
 )
 
 __all__ = [
@@ -52,11 +50,9 @@ __all__ = [
     "GoogleKmsCredentialCipher",
     "InMemoryObjectStore",
     "InsecureTestCredentialCipher",
-    "ManagedCredentialResolver",
     "ManagedKeyConfig",
     "ObjectStore",
     "OrganizationCredentialResolver",
-    "ResolvedCredential",
     "RoutingUsageRecorder",
     "StoredObjectMetadata",
     "SubscriptionOAuthClient",

@@ -1,26 +1,10 @@
 from __future__ import annotations
 
-import json
-
 from tests.helpers import build_test_client, install_recording_invitation_email_sender
 
 
 def _auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
-
-
-def _build_gcs_service_account_key_json() -> str:
-    return json.dumps(
-        {
-            "type": "service_account",
-            "project_id": "customer-project",
-            "private_key_id": "key-id",
-            "private_key": "-----BEGIN PRIVATE KEY-----\nabc\n-----END PRIVATE KEY-----\n",
-            "client_email": "sandbox-mounter@customer-project.iam.gserviceaccount.com",
-            "client_id": "1234567890",
-            "token_uri": "https://oauth2.googleapis.com/token",
-        }
-    )
 
 
 def test_organization_route_missing_auth_errors_match_route_auth_mode() -> None:
@@ -69,10 +53,14 @@ def test_current_org_routes_accept_platform_api_key() -> None:
             headers=headers,
         )
 
-        credential = client.put(
-            "/v1/organizations/current/credentials/GCS_STORAGE_TEAM_KEY",
+        credential = client.post(
+            "/v1/organizations/current/credentials/provider-credentials",
             headers=headers,
-            json={"value": _build_gcs_service_account_key_json()},
+            json={
+                "label": "OpenRouter Team",
+                "provider": "openrouter",
+                "auth": {"type": "api_key", "api_key": "sk-or-team"},
+            },
         )
         credentials = client.get(
             "/v1/organizations/current/credentials", headers=headers
@@ -93,7 +81,8 @@ def test_current_org_routes_accept_platform_api_key() -> None:
         )
 
         deleted_credential = client.delete(
-            "/v1/organizations/current/credentials/GCS_STORAGE_TEAM_KEY",
+            "/v1/organizations/current/credentials/provider-credentials/"
+            f"{credential.json()['id']}",
             headers=headers,
         )
 
@@ -112,7 +101,7 @@ def test_current_org_routes_accept_platform_api_key() -> None:
 
     assert credential.status_code == 201
     assert credentials.status_code == 200
-    assert credentials.json()["credentials"][0]["name"] == "GCS_STORAGE_TEAM_KEY"
+    assert credentials.json()["credentials"][0]["id"] == credential.json()["id"]
 
     assert evals.status_code == 200
     assert any(item["id"] == eval_card.json()["id"] for item in evals.json()["evals"])

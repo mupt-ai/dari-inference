@@ -19,11 +19,9 @@ from agent_host.application import (
     serialize_subscription_oauth_credential,
 )
 from agent_host.contracts import (
-    CreateOrganizationCredentialRequest,
     CreateProviderCredentialRequest,
     SubscriptionOAuthCredential,
     SubscriptionOAuthProvider,
-    UpsertOrganizationCredentialRequest,
     UpdateProviderCredentialRequest,
 )
 from agent_host.db import (
@@ -90,56 +88,6 @@ async def seed_org(session: AsyncSession) -> None:
         ]
     )
     await session.commit()
-
-
-@pytest.mark.asyncio
-async def test_credential_service_upserts_lists_and_soft_deletes_credentials() -> None:
-    session, engine = await build_session()
-    await seed_org(session)
-    service = OrganizationCredentialService(cipher=InsecureTestCredentialCipher())
-
-    created_by_id = await service.create_credential(
-        session,
-        "org_123",
-        CreateOrganizationCredentialRequest(name="ACME_API_KEY", value="sk-acme"),
-        user_id="usr_owner",
-    )
-    created = await service.upsert_credential(
-        session,
-        "org_123",
-        UpsertOrganizationCredentialRequest(name="OPENAI_API_KEY", value="sk-test"),
-        user_id="usr_owner",
-    )
-    listed = await service.list_credentials(session, "org_123", user_id="usr_owner")
-    stored = await session.get(OrganizationCredential, created.credential.id)
-    deleted = await service.delete_credential(
-        session,
-        "org_123",
-        "OPENAI_API_KEY",
-        user_id="usr_owner",
-    )
-    recreated = await service.create_credential(
-        session,
-        "org_123",
-        CreateOrganizationCredentialRequest(name="OPENAI_API_KEY", value="sk-next"),
-        user_id="usr_owner",
-    )
-    relisted = await service.list_credentials(session, "org_123", user_id="usr_owner")
-
-    assert created_by_id.name == "ACME_API_KEY"
-    assert created.created is True
-    assert created.credential.name == "OPENAI_API_KEY"
-    assert [item.name for item in listed] == ["ACME_API_KEY", "OPENAI_API_KEY"]
-    assert stored is not None
-    assert stored.ciphertext != "sk-test"
-    assert stored.value_fingerprint
-    assert deleted.deleted_at is not None
-    assert recreated.id == created.credential.id
-    assert recreated.deleted_at is None
-    assert [item.name for item in relisted] == ["ACME_API_KEY", "OPENAI_API_KEY"]
-
-    await session.close()
-    await engine.dispose()
 
 
 @pytest.mark.asyncio
@@ -346,10 +294,15 @@ async def test_credential_service_rejects_deleting_router_bound_credential() -> 
     session, engine = await build_session()
     await seed_org(session)
     service = OrganizationCredentialService(cipher=InsecureTestCredentialCipher())
-    created = await service.create_credential(
+    created = await service.create_provider_credential(
         session,
         "org_123",
-        CreateOrganizationCredentialRequest(name="OPENAI_API_KEY", value="sk-test"),
+        CreateProviderCredentialRequest(
+            label="OpenAI Production",
+            provider="openai",
+            auth_scheme="api_key",
+            value="sk-test",
+        ),
         user_id="usr_owner",
     )
     session.add(
@@ -376,81 +329,16 @@ async def test_credential_service_rejects_deleting_router_bound_credential() -> 
     await session.commit()
 
     with pytest.raises(ValueError, match="used by model router 'rtr_bound'"):
-        await service.delete_credential(
+        await service.delete_provider_credential(
             session,
             "org_123",
-            "OPENAI_API_KEY",
+            created.id,
             user_id="usr_owner",
         )
     record = await session.get(OrganizationCredential, created.id)
     assert record is not None
     assert record.deleted_at is None
 
-    await session.close()
-    await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_user_oauth_and_organization_secret_with_same_name_do_not_conflict() -> (
-    None
-):
-    session, engine = await build_session()
-    await seed_org(session)
-    cipher = InsecureTestCredentialCipher()
-    service = OrganizationCredentialService(cipher=cipher)
-    credential = SubscriptionOAuthCredential(
-        provider=SubscriptionOAuthProvider.OPENAI_CODEX,
-        access_token="oauth-access",
-        refresh_token="oauth-refresh",
-        expires_at=datetime.now(tz=UTC),
-    )
-    stored = await service.upsert_oauth_credential(
-        session,
-        "org_123",
-        name="OPENAI_CODEX_OAUTH_TOKEN",
-        credential=credential,
-        encrypted_value=await cipher.encrypt(
-            serialize_subscription_oauth_credential(credential)
-        ),
-        user_id="usr_owner",
-    )
-
-    organization_secret = await service.upsert_credential(
-        session,
-        "org_123",
-        UpsertOrganizationCredentialRequest(
-            name="OPENAI_CODEX_OAUTH_TOKEN",
-            value="organization-secret",
-        ),
-        user_id="usr_owner",
-    )
-    listed = await service.list_credentials(
-        session,
-        "org_123",
-        user_id="usr_owner",
-    )
-
-    assert organization_secret.credential.id != stored.credential.id
-    assert [item.credential_scope for item in listed] == ["organization", "user"]
-    assert [item.name for item in listed] == [
-        "OPENAI_CODEX_OAUTH_TOKEN",
-        "OPENAI_CODEX_OAUTH_TOKEN",
-    ]
-
-    deleted = await service.delete_credential(
-        session,
-        "org_123",
-        "OPENAI_CODEX_OAUTH_TOKEN",
-        credential_scope="organization",
-        user_id="usr_owner",
-    )
-    oauth_record = await session.get(OrganizationCredential, stored.credential.id)
-    secret_record = await session.get(
-        OrganizationCredential, organization_secret.credential.id
-    )
-    assert deleted.id == organization_secret.credential.id
-    assert oauth_record is not None and oauth_record.deleted_at is None
-    assert secret_record is not None and secret_record.deleted_at is not None
     await session.close()
     await engine.dispose()
 
@@ -484,40 +372,22 @@ async def test_non_admin_members_manage_only_their_personal_oauth() -> None:
     assert listed[0].owner_user_id == "usr_member"
 
     with pytest.raises(OrganizationPermissionError):
-        await service.create_credential(
+        await service.create_provider_credential(
             session,
             "org_123",
-            CreateOrganizationCredentialRequest(
-                name="ACME_API_KEY",
+            CreateProviderCredentialRequest(
+                label="OpenAI Production",
+                provider="openai",
+                auth_scheme="api_key",
                 value="sk-test",
             ),
             user_id="usr_member",
         )
 
-    with pytest.raises(OrganizationPermissionError):
-        await service.upsert_credential(
-            session,
-            "org_123",
-            UpsertOrganizationCredentialRequest(
-                name="OPENAI_API_KEY",
-                value="sk-test",
-            ),
-            user_id="usr_member",
-        )
-
-    with pytest.raises(OrganizationPermissionError):
-        await service.delete_credential(
-            session,
-            "org_123",
-            "OPENAI_API_KEY",
-            user_id="usr_member",
-        )
-
-    deleted = await service.delete_credential(
+    deleted = await service.delete_user_credential(
         session,
         "org_123",
         "OPENAI_CODEX_OAUTH_TOKEN",
-        credential_scope="user",
         user_id="usr_member",
     )
     assert deleted.id == personal.credential.id
@@ -585,11 +455,10 @@ async def test_personal_oauth_is_global_but_private_to_its_owner() -> None:
     assert [item.id for item in owner_other_org] == [stored.credential.id]
     assert member_other_org == []
     with pytest.raises(OrganizationCredentialNotFoundError):
-        await service.delete_credential(
+        await service.delete_user_credential(
             session,
             "org_456",
             "OPENAI_CODEX_OAUTH_TOKEN",
-            credential_scope="user",
             user_id="usr_member",
         )
 
@@ -604,7 +473,7 @@ async def test_credential_service_reports_unknown_deletes() -> None:
     service = OrganizationCredentialService(cipher=InsecureTestCredentialCipher())
 
     with pytest.raises(OrganizationCredentialNotFoundError):
-        await service.delete_credential(
+        await service.delete_user_credential(
             session,
             "org_123",
             "MISSING_KEY",

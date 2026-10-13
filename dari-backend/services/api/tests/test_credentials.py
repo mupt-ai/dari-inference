@@ -8,7 +8,7 @@ from agent_host.contracts import (
     SubscriptionOAuthCredential,
     SubscriptionOAuthProvider,
 )
-from agent_host.db import OrganizationBillingSubscription
+from agent_host.db import OrganizationBillingSubscription, OrganizationCredential
 from tests.helpers import (
     build_test_client,
     install_recording_invitation_email_sender,
@@ -54,117 +54,6 @@ class FakeSubscriptionOAuthClient:
 
 def _auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
-
-
-def test_owner_can_upsert_list_and_delete_credentials_without_plaintext_reads() -> None:
-    with build_test_client() as client:
-        user_token = install_test_supabase_user(
-            client.app,
-            token="header.owner.payload",
-            subject="sup_owner_123",
-            email="owner@example.test",
-            display_name="Owner",
-        )
-        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(user_token))
-        organization_id = bootstrap.json()["organizations"][0]["id"]
-
-        created_by_id = client.post(
-            f"/v1/organizations/{organization_id}/credentials",
-            headers=_auth_headers(user_token),
-            json={"name": "ACME_API_KEY", "value": "sk-acme"},
-        )
-        created = client.put(
-            f"/v1/organizations/{organization_id}/credentials/OPENAI_API_KEY",
-            headers=_auth_headers(user_token),
-            json={"value": "sk-first"},
-        )
-        updated = client.put(
-            f"/v1/organizations/{organization_id}/credentials/OPENAI_API_KEY",
-            headers=_auth_headers(user_token),
-            json={"value": "sk-second"},
-        )
-        listed = client.get(
-            f"/v1/organizations/{organization_id}/credentials",
-            headers=_auth_headers(user_token),
-        )
-        deleted = client.delete(
-            f"/v1/organizations/{organization_id}/credentials/OPENAI_API_KEY",
-            headers=_auth_headers(user_token),
-        )
-        recreated = client.post(
-            f"/v1/organizations/{organization_id}/credentials",
-            headers=_auth_headers(user_token),
-            json={"name": "OPENAI_API_KEY", "value": "sk-third"},
-        )
-
-    assert created_by_id.status_code == 201
-    assert created_by_id.json()["name"] == "ACME_API_KEY"
-    assert "created" not in created_by_id.json()
-    assert "value" not in created_by_id.json()
-
-    assert created.status_code == 201
-    assert created.json()["name"] == "OPENAI_API_KEY"
-    assert created.json()["created"] is True
-    assert "value" not in created.json()
-
-    assert updated.status_code == 200
-    assert updated.json()["created"] is False
-    assert "value" not in updated.json()
-
-    assert listed.status_code == 200
-    assert listed.json()["credentials"] == [
-        {
-            "id": created_by_id.json()["id"],
-            "name": "ACME_API_KEY",
-            "label": None,
-            "provider": None,
-            "auth_scheme": None,
-            "safe_metadata": {},
-            "payload_version": 1,
-            "credential_kind": "secret",
-            "credential_scope": "organization",
-            "owner_user_id": None,
-            "oauth_provider": None,
-            "created_by_user_id": created_by_id.json()["created_by_user_id"],
-            "updated_by_user_id": created_by_id.json()["updated_by_user_id"],
-            "created_at": created_by_id.json()["created_at"],
-            "updated_at": created_by_id.json()["updated_at"],
-            "last_used_at": None,
-            "unavailable_until": None,
-            "unavailable_reason": None,
-            "deleted_at": None,
-        },
-        {
-            "id": updated.json()["id"],
-            "name": "OPENAI_API_KEY",
-            "label": None,
-            "provider": None,
-            "auth_scheme": None,
-            "safe_metadata": {},
-            "payload_version": 1,
-            "credential_kind": "secret",
-            "credential_scope": "organization",
-            "owner_user_id": None,
-            "oauth_provider": None,
-            "created_by_user_id": updated.json()["created_by_user_id"],
-            "updated_by_user_id": updated.json()["updated_by_user_id"],
-            "created_at": updated.json()["created_at"],
-            "updated_at": updated.json()["updated_at"],
-            "last_used_at": None,
-            "unavailable_until": None,
-            "unavailable_reason": None,
-            "deleted_at": None,
-        },
-    ]
-
-    assert deleted.status_code == 200
-    assert deleted.json()["deleted_at"] is not None
-    assert "value" not in deleted.json()
-
-    assert recreated.status_code == 201
-    assert recreated.json()["id"] == updated.json()["id"]
-    assert recreated.json()["deleted_at"] is None
-    assert "value" not in recreated.json()
 
 
 def test_owner_can_connect_subscription_credentials() -> None:
@@ -243,7 +132,7 @@ def test_owner_can_connect_subscription_credentials() -> None:
     assert "access_token" not in listed.text
 
 
-def test_non_admin_members_manage_personal_oauth_but_not_organization_secrets() -> None:
+def test_non_admin_members_manage_personal_oauth_but_not_provider_credentials() -> None:
     with build_test_client() as client:
         install_recording_invitation_email_sender(client.app)
         owner_token = install_test_supabase_user(
@@ -259,9 +148,13 @@ def test_non_admin_members_manage_personal_oauth_but_not_organization_secrets() 
         )
         organization_id = owner_bootstrap.json()["organizations"][0]["id"]
         owner_secret = client.post(
-            f"/v1/organizations/{organization_id}/credentials",
+            f"/v1/organizations/{organization_id}/credentials/provider-credentials",
             headers=_auth_headers(owner_token),
-            json={"name": "OWNER_ONLY_API_KEY", "value": "sk-owner"},
+            json={
+                "label": "OpenAI Production",
+                "provider": "openai",
+                "auth": {"type": "api_key", "api_key": "sk-owner"},
+            },
         )
         assert owner_secret.status_code == 201
         invitation = client.post(
@@ -318,21 +211,25 @@ def test_non_admin_members_manage_personal_oauth_but_not_organization_secrets() 
             headers=_auth_headers(owner_token),
         )
         created = client.post(
-            f"/v1/organizations/{organization_id}/credentials",
+            f"/v1/organizations/{organization_id}/credentials/provider-credentials",
             headers=_auth_headers(member_token),
-            json={"name": "ACME_API_KEY", "value": "sk-test"},
-        )
-        stored = client.put(
-            f"/v1/organizations/{organization_id}/credentials/OPENAI_API_KEY",
-            headers=_auth_headers(member_token),
-            json={"value": "sk-test"},
+            json={
+                "label": "Member Key",
+                "provider": "openai",
+                "auth": {"type": "api_key", "api_key": "sk-test"},
+            },
         )
         deleted = client.delete(
-            f"/v1/organizations/{organization_id}/credentials/OPENAI_API_KEY",
+            f"/v1/organizations/{organization_id}/credentials/provider-credentials/"
+            f"{owner_secret.json()['id']}",
             headers=_auth_headers(member_token),
         )
         personal_deleted = client.delete(
             f"/v1/organizations/{organization_id}/credentials/OPENAI_CODEX_OAUTH_TOKEN?scope=user",
+            headers=_auth_headers(member_token),
+        )
+        unscoped_delete = client.delete(
+            f"/v1/organizations/{organization_id}/credentials/OPENAI_CODEX_OAUTH_TOKEN",
             headers=_auth_headers(member_token),
         )
 
@@ -353,10 +250,83 @@ def test_non_admin_members_manage_personal_oauth_but_not_organization_secrets() 
         owner_secret.json()["id"]
     ]
     assert created.status_code == 403
-    assert stored.status_code == 403
     assert deleted.status_code == 403
+    assert unscoped_delete.status_code == 422
     assert personal_deleted.status_code == 200
     assert personal_deleted.json()["id"] == completed.json()["id"]
+
+
+def test_legacy_provider_less_secrets_cannot_be_bound_but_can_be_deleted() -> None:
+    with build_test_client() as client:
+        token = install_test_supabase_user(
+            client.app,
+            token="header.legacy.payload",
+            subject="sup_legacy_123",
+            email="legacy@example.test",
+            display_name="Legacy",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(token))
+        user_id = bootstrap.json()["user_id"]
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+
+        async def insert_legacy_secret() -> None:
+            now = datetime.now(tz=UTC)
+            async with client.app.state.db_session_factory() as session:
+                session.add(
+                    OrganizationCredential(
+                        id="cred_legacy",
+                        organization_id=organization_id,
+                        owner_user_id=None,
+                        scope="organization",
+                        name="ACME_API_KEY",
+                        credential_kind="secret",
+                        ciphertext="legacy",
+                        kms_key_name="test",
+                        value_fingerprint="legacy",
+                        created_by_user_id=user_id,
+                        updated_by_user_id=user_id,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                )
+                await session.commit()
+
+        asyncio.run(insert_legacy_secret())
+        router = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                "name": "Legacy Router",
+                "enabled_models": ["openai/gpt-5.6-sol"],
+                "provider_credential_ids": {"openai": "cred_legacy"},
+                "provider_key_sources": {"openai": "user"},
+            },
+        )
+        custom_model = client.post(
+            f"/v1/organizations/{organization_id}/routers/model-catalog/custom",
+            headers=_auth_headers(token),
+            json={
+                "id": "acme/legacy-model",
+                "provider": "acme",
+                "display_name": "Legacy Model",
+                "native_model_id": "legacy-model",
+                "base_url": "https://llm.acme.example/v1",
+                "credential_id": "cred_legacy",
+                "context_window": 128000,
+                "cost": {"input": 0.2, "output": 0.8},
+            },
+        )
+        deleted = client.delete(
+            f"/v1/organizations/{organization_id}/credentials/provider-credentials/cred_legacy",
+            headers=_auth_headers(token),
+        )
+
+    assert router.status_code == 400
+    assert "not a provider credential" in router.json()["detail"]
+    assert custom_model.status_code == 400
+    assert "not a provider credential" in custom_model.json()["detail"]
+    assert deleted.status_code == 200
+    assert deleted.json()["deleted_at"] is not None
 
 
 def test_credential_list_reports_whether_personal_subscriptions_are_allowed() -> None:

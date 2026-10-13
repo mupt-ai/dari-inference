@@ -400,9 +400,13 @@ def test_org_custom_router_model_catalog_is_scoped() -> None:
             email="routing-custom@example.test",
         )
         credential = client.post(
-            f"/v1/organizations/{organization_id}/credentials",
+            f"/v1/organizations/{organization_id}/credentials/provider-credentials",
             headers=_auth_headers(token),
-            json={"name": "ACME_API_KEY", "value": "sk-acme"},
+            json={
+                "label": "Acme",
+                "provider": "acme",
+                "auth": {"type": "api_key", "api_key": "sk-acme"},
+            },
         )
         created = client.post(
             f"/v1/organizations/{organization_id}/routers/model-catalog/custom",
@@ -499,7 +503,8 @@ def test_org_custom_router_model_catalog_is_scoped() -> None:
             headers=_auth_headers(token),
         )
         delete_referenced_credential = client.delete(
-            f"/v1/organizations/{organization_id}/credentials/ACME_API_KEY",
+            f"/v1/organizations/{organization_id}/credentials/provider-credentials/"
+            f"{credential.json()['id']}",
             headers=_auth_headers(token),
         )
 
@@ -582,9 +587,13 @@ def test_delete_org_custom_router_model_prunes_routers() -> None:
             email="routing-custom-delete@example.test",
         )
         credential = client.post(
-            f"/v1/organizations/{organization_id}/credentials",
+            f"/v1/organizations/{organization_id}/credentials/provider-credentials",
             headers=_auth_headers(token),
-            json={"name": "ACME_DELETE_API_KEY", "value": "sk-acme-delete"},
+            json={
+                "label": "Acme Delete",
+                "provider": "acme",
+                "auth": {"type": "api_key", "api_key": "sk-acme-delete"},
+            },
         )
         created = client.post(
             f"/v1/organizations/{organization_id}/routers/model-catalog/custom",

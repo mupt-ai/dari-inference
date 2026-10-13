@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
@@ -22,20 +23,14 @@ from agent_host.contracts import (
     AwsAssumeRoleTrustBody,
     AzureApiKeyProviderCredentialBody,
     CompleteSubscriptionOAuthPayload,
-    CreateOrganizationCredentialPayload,
     CreateProviderCredentialPayload,
     CreateProviderCredentialRequest,
     CredentialAuthScheme,
-    CredentialScope,
-    CreateOrganizationCredentialRequest,
     OrganizationCredentialResponseBody,
     OrganizationCredentialsResponseBody,
     ProviderCredentialBody,
     StartSubscriptionOAuthPayload,
     StartSubscriptionOAuthResponseBody,
-    UpsertOrganizationCredentialPayload,
-    UpsertOrganizationCredentialRequest,
-    UpsertOrganizationCredentialResponseBody,
     UpdateProviderCredentialPayload,
     UpdateProviderCredentialRequest,
 )
@@ -221,9 +216,7 @@ async def update_provider_credential(
     """Update one provider credential while preserving its stable ID."""
     _require_aws_assume_role_enabled(settings, payload.auth)
     auth_scheme, value = (
-        _provider_credential_material(
-            payload.auth, organization_id=org.organization_id
-        )
+        _provider_credential_material(payload.auth, organization_id=org.organization_id)
         if payload.auth is not None
         else (None, None)
     )
@@ -285,112 +278,34 @@ async def delete_provider_credential(
     )
 
 
-@router.post(
-    "",
-    response_model=OrganizationCredentialResponseBody,
-    status_code=status.HTTP_201_CREATED,
-)
-async def create_credential(
-    payload: CreateOrganizationCredentialPayload,
-    session: AsyncSession = Depends(get_db_session),
-    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
-    credential_service: OrganizationCredentialService = Depends(
-        get_organization_credential_service
-    ),
-) -> OrganizationCredentialResponseBody:
-    """Create one encrypted organization credential."""
-    try:
-        stored = await credential_service.create_credential(
-            session,
-            org.organization_id,
-            CreateOrganizationCredentialRequest(
-                name=payload.name,
-                value=payload.value,
-            ),
-            user_id=org.user_id,
-        )
-    except OrganizationNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except (OrganizationAccessError, OrganizationPermissionError) as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return OrganizationCredentialResponseBody.model_validate(
-        stored,
-        from_attributes=True,
-    )
-
-
-@router.put(
-    "/{name}",
-    response_model=UpsertOrganizationCredentialResponseBody,
-)
-async def upsert_credential(
-    name: str,
-    payload: UpsertOrganizationCredentialPayload,
-    response: Response,
-    session: AsyncSession = Depends(get_db_session),
-    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
-    credential_service: OrganizationCredentialService = Depends(
-        get_organization_credential_service
-    ),
-) -> UpsertOrganizationCredentialResponseBody:
-    """Create or update one encrypted organization credential."""
-    try:
-        stored = await credential_service.upsert_credential(
-            session,
-            org.organization_id,
-            UpsertOrganizationCredentialRequest(name=name, value=payload.value),
-            user_id=org.user_id,
-        )
-    except OrganizationNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except (OrganizationAccessError, OrganizationPermissionError) as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    response.status_code = (
-        status.HTTP_201_CREATED if stored.created else status.HTTP_200_OK
-    )
-    return UpsertOrganizationCredentialResponseBody(
-        **OrganizationCredentialResponseBody.model_validate(
-            stored.credential,
-            from_attributes=True,
-        ).model_dump(),
-        created=stored.created,
-    )
-
-
 @router.delete(
     "/{name}",
     response_model=OrganizationCredentialResponseBody,
 )
 async def delete_credential(
     name: str,
-    credential_scope: CredentialScope = Query(
-        default="organization",
-        alias="scope",
-    ),
+    # Required so pre-removal clients that deleted organization secrets by
+    # name get a validation error instead of disconnecting a subscription.
+    credential_scope: Literal["user"] = Query(alias="scope"),
     session: AsyncSession = Depends(get_db_session),
     org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     credential_service: OrganizationCredentialService = Depends(
         get_organization_credential_service
     ),
 ) -> OrganizationCredentialResponseBody:
-    """Delete one organization credential."""
+    """Disconnect the caller's own subscription credential."""
     try:
-        deleted = await credential_service.delete_credential(
+        deleted = await credential_service.delete_user_credential(
             session,
             org.organization_id,
             name,
-            credential_scope=credential_scope,
             user_id=org.user_id,
         )
     except OrganizationCredentialNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+    except OrganizationAccessError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

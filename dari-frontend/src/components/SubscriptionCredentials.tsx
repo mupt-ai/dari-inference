@@ -44,6 +44,12 @@ const PROVIDERS: Record<SubscriptionOAuthProvider, SubscriptionProviderConfig> =
     },
   };
 
+export function subscriptionTitle(credential: OrganizationCredential): string {
+  return credential.oauth_provider
+    ? PROVIDERS[credential.oauth_provider].title
+    : "Subscription";
+}
+
 export function SubscriptionCredentials({
   organizationId,
   credentials,

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 import hashlib
 
@@ -14,7 +13,6 @@ from agent_host.application import (
     OrganizationCredentialNotFoundError,
     SubscriptionOAuthClient,
     deserialize_subscription_oauth_credential,
-    normalize_environment_variable_name,
     serialize_subscription_oauth_credential,
 )
 from agent_host.contracts import (
@@ -38,83 +36,6 @@ class OrganizationCredentialResolver:
         self._session_factory = session_factory
         self._cipher = cipher
         self._oauth_client = oauth_client
-
-    async def resolve_one(
-        self,
-        organization_id: str,
-        name: str,
-        *,
-        touch_last_used: bool = True,
-    ) -> ResolvedOrganizationCredential:
-        """Resolve one org credential by name."""
-        resolved = await self.resolve_many(
-            organization_id,
-            [name],
-            touch_last_used=touch_last_used,
-        )
-        normalized_name = normalize_environment_variable_name(name)
-        return resolved[normalized_name]
-
-    async def resolve_many(
-        self,
-        organization_id: str,
-        names: Sequence[str],
-        *,
-        touch_last_used: bool = True,
-    ) -> dict[str, ResolvedOrganizationCredential]:
-        """Resolve many org credentials, touching last-used only after full success."""
-        normalized_names = [normalize_environment_variable_name(name) for name in names]
-        unique_names = list(dict.fromkeys(normalized_names))
-        if not unique_names:
-            return {}
-
-        async with self._session_factory() as session:
-            result = await session.execute(
-                select(OrganizationCredential).where(
-                    OrganizationCredential.scope == "organization",
-                    OrganizationCredential.organization_id == organization_id,
-                    OrganizationCredential.name.in_(unique_names),
-                    OrganizationCredential.deleted_at.is_(None),
-                )
-            )
-            records = {record.name: record for record in result.scalars()}
-            missing = [name for name in unique_names if name not in records]
-            if missing:
-                raise OrganizationCredentialNotFoundError(
-                    "Missing credentials for this organization: " + ", ".join(missing)
-                )
-
-            resolved: dict[str, ResolvedOrganizationCredential] = {}
-            for name in unique_names:
-                record = records[name]
-                plaintext = await self._cipher.decrypt(
-                    record.ciphertext,
-                    key_name=record.kms_key_name,
-                )
-                value = await self._resolved_value(session, record, plaintext)
-                resolved[name] = ResolvedOrganizationCredential(
-                    name=name,
-                    value=value,
-                    provider=record.provider,
-                    auth_scheme=record.auth_scheme,
-                    credential_kind=record.credential_kind,
-                    credential_scope="organization",
-                    owner_user_id=None,
-                    oauth_provider=(
-                        SubscriptionOAuthProvider(record.oauth_provider)
-                        if record.oauth_provider is not None
-                        else None
-                    ),
-                )
-
-            if touch_last_used:
-                now = datetime.now(tz=UTC)
-                for name in unique_names:
-                    records[name].last_used_at = now
-            if touch_last_used or session.dirty:
-                await session.commit()
-
-        return resolved
 
     async def resolve_by_id(
         self,
