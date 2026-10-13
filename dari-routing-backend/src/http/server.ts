@@ -3,6 +3,7 @@ import {
   handleResponsesWebSocketFallback,
 } from "../ingress/codex";
 import { handleModels } from "../ingress/models";
+import { handleRequestCosts } from "../ingress/request_costs";
 import { handleChatCompletions } from "../ingress/chat_completions";
 import { handleAnthropicMessages } from "../ingress/anthropic_messages";
 import { handleAutoRouterSelect } from "../ingress/auto_router";
@@ -46,6 +47,10 @@ export function createRequestHandler(selectorBackends: SelectorBackends) {
     // when ANTHROPIC_BASE_URL points at a compatible gateway.
     if (request.method === "HEAD" && url.pathname === "/api/hello") {
       return new Response(null, { status: 200 });
+    }
+
+    if (url.pathname === "/v1/request-costs" && request.method === "POST") {
+      return await handleRequestCosts(request);
     }
 
     const endpoint = routedEndpoint(url.pathname);

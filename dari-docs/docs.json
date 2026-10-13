@@ -118,7 +118,8 @@
               "api-reference/router/overview",
               "api-reference/router/chat-completions",
               "api-reference/router/responses",
-              "api-reference/router/messages"
+              "api-reference/router/messages",
+              "api-reference/router/request-costs"
             ]
           },
           {

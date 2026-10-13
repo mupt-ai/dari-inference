@@ -49,10 +49,32 @@ from app.dependencies import (
     get_routing_usage_recorder,
 )
 from app.settings import Settings
+from agent_host.application.organizations import OrganizationService
+from agent_host.application.routing_request_costs import request_costs
+from agent_host.contracts.routing_request_costs_api import (
+    RoutingRequestCostsPayload,
+    RoutingRequestCostsResponse,
+)
+from app.dependencies import get_organization_service
 
 router = APIRouter(prefix="/internal/routing", tags=["internal-routing"])
 
 ROUTING_INGEST_MAX_BYTES = 64 * 1024 * 1024
+
+
+@router.post("/request-costs", response_model=RoutingRequestCostsResponse)
+async def get_routing_request_costs(
+    payload: RoutingRequestCostsPayload,
+    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_db_session),
+    organizations: OrganizationService = Depends(get_organization_service),
+) -> RoutingRequestCostsResponse:
+    require_internal_token(settings, internal_token)
+    result = await request_costs(session, organizations, payload)
+    if result is None:
+        raise HTTPException(status_code=401, detail="Invalid routing API key.")
+    return result
 
 
 @router.post("/routers/{router_id}/resolve", response_model=ResolveRouterResponseBody)

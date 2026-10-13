@@ -2,7 +2,17 @@
 
 Minimal Bun runtime for `model: "dari/routing"` chat completions.
 
-The control plane lives in `dari-backend`: org auth, routing API key creation, managed/BYOK provider keys, and internal key resolution. This service is stateless and only handles runtime routing.
+The control plane lives in `dari-backend`: org auth, routing API key creation, managed/BYOK provider keys, and internal key resolution. This service is stateless and handles runtime routing plus content-free request pricing lookups.
+
+`POST /v1/request-costs` accepts `{ "request_ids": ["<request UUID>"] }` with the same
+Bearer API key used for inference. The control plane scopes records to that exact key
+and organization; no prompts, credentials, or provider resolution are returned. Unknown
+IDs are omitted and incomplete or estimated pricing is null. The response marks
+`complete: false` when any requested ID is not yet available, so callers must not sum
+partial results. `model_cost_usd` is a
+provider reference-rate equivalent, not subscription cash billed; sandbox, selector
+infrastructure, and router fees are excluded. Deploy the additive control-plane endpoint
+before this runtime. `dari router request-costs <UUID>...` exposes the same read-only lookup.
 
 ## Local development
 
