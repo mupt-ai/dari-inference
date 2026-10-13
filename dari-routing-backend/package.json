@@ -17,7 +17,7 @@
   "dependencies": {
     "@aws-sdk/client-sts": "3.1063.0",
     "@mupt-ai/dari-router": "file:../dari-router",
-    "@mupt-ai/pi-ai": "0.87.1-mupt.2",
+    "@mupt-ai/pi-ai": "1.1.0-mupt.1",
     "@sentry/bun": "^10.67.0",
     "posthog-node": "^5.46.1"
   },

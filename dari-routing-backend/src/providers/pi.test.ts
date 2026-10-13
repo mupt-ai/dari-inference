@@ -440,13 +440,16 @@ test("effective off injects wire none for models that keep thinking when the fie
     reasoning_effort: "none",
   });
 
-  // GLM's Pi registry maps off to wire "none", so no app-level patch is needed.
+  // Pi 1.1 no longer bundles Fireworks GLM 5.2, so preserve off locally.
   const glm = buildModelOptions(
     "zai-org/GLM-5.2",
     requestWithReasoning({ reasoning_effort: "off" })
   );
   expect(glm.reasoning).toBeUndefined();
-  expect(glm.onPayload).toBeUndefined();
+  expect((glm.onPayload as (payload: unknown) => unknown)({ model: "glm" })).toEqual({
+    model: "glm",
+    reasoning_effort: "none",
+  });
 
   // DeepSeek V4 Flash 0731 is not in the Pi registry, so its off must be
   // injected as provider reasoning_effort "none" just like Flash/Pro.
@@ -806,6 +809,53 @@ test("passes Fireworks reasoning without provider-specific token budget guards",
       max_completion_tokens: 128,
     }).reasoning
   ).toBe("high");
+});
+
+test("preserves top_p and stop controls in hosted provider payloads", async () => {
+  const options = buildModelOptions("deepseek-ai/DeepSeek-V4-Pro-0813", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    top_p: 0.7,
+    stop: ["END"],
+  });
+  const payload = await (options.onPayload as (payload: unknown) => unknown | Promise<unknown>)({
+    model: "deepseek-v4",
+    messages: [],
+    stream: true,
+  });
+  expect(payload).toMatchObject({ top_p: 0.7, stop: ["END"] });
+});
+
+test("does not inject top_p into Anthropic thinking payloads", async () => {
+  const options = buildModelOptions("anthropic/claude-fable-5", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    top_p: 0.7,
+    stop: ["END"],
+    reasoning_effort: "high",
+  });
+  const thinking = { type: "adaptive" };
+  const payload = await (options.onPayload as (payload: unknown) => unknown | Promise<unknown>)({
+    model: "claude-opus-5-5",
+    messages: [],
+    thinking,
+  });
+  expect(payload).not.toHaveProperty("top_p");
+  expect(payload).toMatchObject({ thinking, stop_sequences: ["END"] });
+});
+
+test("does not send unsupported stop sequences to OpenAI Responses APIs", async () => {
+  const options = buildModelOptions("openai/gpt-4.1-mini", {
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+    stop: ["END"],
+  });
+  const payload = await (options.onPayload as (payload: unknown) => unknown | Promise<unknown>)({
+    model: "gpt-4.1-mini",
+    input: [],
+    stream: true,
+  });
+  expect(payload).not.toHaveProperty("stop");
 });
 
 test("injects response_format into OpenAI-compatible payloads", async () => {

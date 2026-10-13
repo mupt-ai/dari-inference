@@ -535,7 +535,7 @@ test("client-deferred tools stay deferred until a tool reference loads them", as
   );
 
   const before = await captureInteractionPayload(turn([user]), "anthropic/claude-opus-5-5", opus);
-  expect(tools(before)).toEqual([["ToolSearch", false], ["mcp__linear__get_issue", true]]);
+  expect(tools(before)).toEqual([["ToolSearch", false], ["__pi_deferred_placeholder__", true], ["mcp__linear__get_issue", true]]);
 
   // The loaded tool stays deferred and loads through a tool_reference in its
   // tool result, so the request-level tool list, the cached prefix, stays put.
@@ -554,7 +554,9 @@ test("client-deferred tools stay deferred until a tool reference loads them", as
     ],
   ] as const) {
     const payload = await captureInteractionPayload(loaded, model, config);
-    expect(tools(payload)).toEqual(tools(before));
+    // Native inline-tools models reserve a stable placeholder from turn one.
+    const initial = await captureInteractionPayload(turn([user]), model, config);
+    expect(tools(payload)).toEqual(tools(initial));
     expect(payload.betas ?? []).not.toContain("mid-conversation-tool-changes-2026-07-01");
     expect(toolResult(payload)).toMatchObject({
       content: [{ type: "tool_reference", tool_name: "mcp__linear__get_issue" }],

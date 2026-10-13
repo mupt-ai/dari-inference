@@ -133,6 +133,8 @@ const MODEL_INPUT_OVERRIDES: Record<string, string[]> = {
 };
 
 const MODEL_OFF_WIRE_NONE: ReadonlySet<string> = new Set([
+  // No longer bundled under Fireworks in Pi 1.1; preserve explicit off.
+  "zai-org/GLM-5.2",
   "deepseek-ai/DeepSeek-V4-Pro-0813",
   "fireworks/deepseek-ai/DeepSeek-V4-Flash",
   "deepseek-ai/DeepSeek-V4-Flash-0731",

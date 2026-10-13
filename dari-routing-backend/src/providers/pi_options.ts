@@ -59,10 +59,11 @@ export function buildOptions(
   ) {
     options.temperature = request.generation.temperature;
   }
-  if (request.generation.topP !== undefined) options.topP = request.generation.topP;
   if (request.generation.maxOutputTokens !== undefined) options.maxTokens = request.generation.maxOutputTokens;
-  if (request.generation.stop !== undefined) options.stop = request.generation.stop;
   const payloadPatches: Array<(payload: Record<string, unknown>) => unknown> = [];
+  if (request.generation.topP !== undefined || request.generation.stop !== undefined) {
+    payloadPatches.push((payload) => payloadWithSamplingControls(payload, request, model));
+  }
   const requestedReasoningBudget = request.reasoning?.budgetTokens;
   if (request.reasoning?.enabled === false && model.api === "anthropic-messages") {
     payloadPatches.push((payload) => ({
@@ -266,6 +267,42 @@ function applyPayloadPatches(
     }
   }
   return changed ? current : undefined;
+}
+
+function payloadWithSamplingControls(
+  payload: Record<string, unknown>,
+  request: InteractionRequest,
+  model: Record<string, unknown>,
+): Record<string, unknown> {
+  const api = model.api;
+  const google = api === "google-generative-ai" || api === "google-vertex";
+  const bedrock = isBedrockApi(api);
+  const stop = request.generation.stop;
+  const stopSequences = typeof stop === "string" ? [stop] : stop;
+  const controls = {
+    // Anthropic rejects top_p with thinking; keep the hosted path aligned
+    // with the router's unsupported Anthropic top_p control.
+    ...(request.generation.topP === undefined || api === "anthropic-messages" ? {} : {
+      [google || bedrock ? "topP" : "top_p"]: request.generation.topP,
+    }),
+    ...(stop === undefined || isOpenAIResponsesApi(api) ? {} : {
+      [google || bedrock ? "stopSequences" : api === "anthropic-messages" ? "stop_sequences" : "stop"]:
+        api === "openai-completions" ? stop : stopSequences,
+    }),
+  };
+  if (google) {
+    return { ...payload, config: { ...(isRecord(payload.config) ? payload.config : {}), ...controls } };
+  }
+  if (bedrock) {
+    return {
+      ...payload,
+      inferenceConfig: {
+        ...(isRecord(payload.inferenceConfig) ? payload.inferenceConfig : {}),
+        ...controls,
+      },
+    };
+  }
+  return { ...payload, ...controls };
 }
 
 function responseFormat(format: InteractionResponseFormat): Record<string, unknown> {
