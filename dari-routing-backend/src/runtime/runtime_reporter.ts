@@ -70,6 +70,7 @@ export type RoutedRuntimeReporter = {
   attachServingDecision(decision: RoutingDecision): void;
   attachConversationTitle(task: ConversationTitleTask): void;
   recordProviderAttempt(attempt: ProviderAttemptRecord): void;
+  modelCost(attempt?: ProviderAttemptRecord): number | null;
   attachDecisionDetails(details: Record<string, unknown>): void;
   attachAdoptedSelectorOutput(adopted: {
     outputText: string | null;
@@ -99,6 +100,7 @@ export function createExperimentRoutedRuntimeReporter(): ExperimentRoutedRuntime
     attachServingDecision() {},
     attachConversationTitle() {},
     recordProviderAttempt() {},
+    modelCost() { return null; },
     attachAdoptedSelectorOutput() {},
     attachDecisionDetails(details) {
       reporter.decisionDetails = { ...reporter.decisionDetails, ...details };

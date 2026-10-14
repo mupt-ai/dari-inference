@@ -172,6 +172,7 @@ test("an exhausted ChatGPT subscription is reported with the Codex reset time", 
       type: "rate_limit_error",
       code: "subscription_usage_limit",
     },
+    usage: { cost: null },
   });
   expect(testState.providerCalls.map((call) => call.model)).toEqual([
     "openai/gpt-5.6-luna",

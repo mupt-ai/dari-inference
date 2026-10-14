@@ -62,7 +62,14 @@ export async function handleRoutedCompletion(args: {
   } catch (error) {
     const terminal = prepared.reporter.freezeFailure(error);
     terminal.report();
-    const response = args.errorResponse(error);
+    let response = args.errorResponse(error);
+    // Provider retries may already have consumed tokens before the HTTP error.
+    // Return the same model-only cost as successful OpenAI-compatible responses.
+    if (args.payload.sourceProtocol === "openai_chat") {
+      const body = await response.json();
+      response = Response.json({ ...body, usage: { cost: prepared.reporter.modelCost() } },
+        { status: response.status, headers: response.headers });
+    }
     captureRequestError(error, {
       request: args.request,
       routerId: prepared.routerId,

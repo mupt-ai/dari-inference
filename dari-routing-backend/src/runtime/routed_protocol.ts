@@ -6,6 +6,7 @@ export type RoutedCompletionResponseArgs = {
   id: string;
   model: string;
   output: InteractionOutput;
+  modelCost?: number | null;
   request: InteractionRequest;
   routing: RoutingDecision;
   conversationId?: string;
@@ -20,6 +21,7 @@ export type RoutedCompletionStreamArgs = {
   request: InteractionRequest;
   conversationId?: string;
   onFinal?: (outcome: ProviderStreamOutcome) => void;
+  modelCost?: (message: Record<string, unknown>, failed: boolean) => number | null;
   beforeClose?: (outcome: ProviderStreamOutcome) => Promise<void> | void;
   clientSignal?: AbortSignal;
   onAbort?: () => void;

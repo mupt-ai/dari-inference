@@ -40,6 +40,7 @@ import {
 import type { ResolvedRouter } from "../types";
 import type { HarnessConversationIdentity } from "../runtime/harness_identity";
 import { trackBackgroundTelemetry } from "./background";
+import { modelCost } from "./model_cost";
 import {
   routingBillingProviderAttemptFacts,
   type FrozenRoutingBillingTerminal,
@@ -237,19 +238,20 @@ export class RequestReporter {
   recordProviderAttempt(attempt: ProviderAttemptRecord): void {
     const { execution, message, billingOutcome, ...audit } = attempt;
     this.providerAttempts.push(audit);
-    this.billingProviderAttempts.push(
-      routingBillingProviderAttemptFacts({
-        provider: execution.provider,
-        model: execution.model,
-        providerKeySource: execution.providerKeySource,
-        role: audit.role,
-        attempt: audit.attempt,
-        outcome: billingOutcome,
-        providerMessage: message,
-        usage: isRecord(message.usage) ? message.usage : null,
-        providerPricingKnown: this.pricingKnown(execution.model),
-      }),
-    );
+    this.billingProviderAttempts.push(this.billingFacts(attempt));
+  }
+
+  modelCost(attempt?: ProviderAttemptRecord): number | null {
+    return modelCost(attempt ? [...this.billingProviderAttempts, this.billingFacts(attempt)] : this.billingProviderAttempts);
+  }
+
+  private billingFacts({ execution, message, role, attempt, billingOutcome }: ProviderAttemptRecord): RoutingBillingProviderAttemptFacts {
+    return routingBillingProviderAttemptFacts({
+      provider: execution.provider, model: execution.model,
+      providerKeySource: execution.providerKeySource, role, attempt, outcome: billingOutcome,
+      providerMessage: message, usage: isRecord(message.usage) ? message.usage : null,
+      providerPricingKnown: this.pricingKnown(execution.model),
+    });
   }
 
   // Strategy-specific audit data (e.g. custom-rule drops and cache-aware

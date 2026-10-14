@@ -180,6 +180,12 @@ function buildStreamTerminalReport(
       id: args.requestId,
       model: args.execution.model,
       output: outcome.output,
+      modelCost: args.reporter.modelCost({
+        ...attemptBase,
+        outcome: "completed",
+        message: outcome.message,
+        billingOutcome: "completed",
+      }),
       request: args.interaction,
       routing: args.decision,
       conversationId: args.execution.conversationId,

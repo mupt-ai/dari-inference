@@ -96,6 +96,7 @@ test("recomputes total_tokens when cache tokens are folded into prompt_tokens", 
     completion_tokens: 3,
     total_tokens: 16,
     prompt_tokens_details: { cached_tokens: 2, cache_write_tokens: 1 },
+    cost: null,
   });
 });
 
@@ -559,7 +560,7 @@ test("streams routing metadata, deltas, final stop, and done", async () => {
   expect(frames[0]).toContain('"dari_routing"');
   expect(frames[2]).toContain('"content":"hello"');
   expect(frames[3]).toContain('"finish_reason":"stop"');
-  expect(frames[3]).toContain('"usage":{"prompt_tokens":13,"completion_tokens":3,"total_tokens":16,"prompt_tokens_details":{"cached_tokens":2,"cache_write_tokens":1}}');
+  expect(frames[3]).toContain('"usage":{"cost":null,"prompt_tokens":13,"completion_tokens":3,"total_tokens":16,"prompt_tokens_details":{"cached_tokens":2,"cache_write_tokens":1}}');
   expect(frames.at(-1)).toBe("data: [DONE]");
 });
 

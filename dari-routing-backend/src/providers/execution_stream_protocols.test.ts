@@ -582,6 +582,7 @@ function countingReporter(counts: ReporterCounts): RoutedRuntimeReporter {
       counts.servingDecisions += 1;
     },
     attachConversationTitle() {},
+    modelCost() { return null; },
     recordProviderAttempt() {
       counts.providerAttempts += 1;
     },

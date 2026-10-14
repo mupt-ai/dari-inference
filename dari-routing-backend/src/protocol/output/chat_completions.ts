@@ -17,6 +17,7 @@ export function chatCompletionResponse(args: {
   id: string;
   model: string;
   output: InteractionOutput;
+  modelCost?: number | null;
   routing: RoutingDecision;
   conversationId?: string;
 }): Record<string, unknown> {
@@ -32,7 +33,7 @@ export function chatCompletionResponse(args: {
         finish_reason: interactionFinishReason(args.output),
       },
     ],
-    usage: usagePayload(args.output),
+    usage: usagePayload(args.output, args.modelCost),
     dari_routing: routingPayload(args.routing, args.conversationId),
   };
 }
@@ -46,6 +47,7 @@ export function chatCompletionsSseStream(args: {
   request: InteractionRequest;
   conversationId?: string;
   onFinal?: (outcome: ProviderStreamOutcome) => void;
+  modelCost?: (message: Record<string, unknown>, failed: boolean) => number | null;
   // Optional terminal barrier. Streaming deltas are unaffected, but [DONE]
   // and EOF are held until this settles.
   beforeClose?: (outcome: ProviderStreamOutcome) => Promise<void> | void;
@@ -69,7 +71,8 @@ export function chatCompletionsSseStream(args: {
         controller.enqueue(encoder.encode("data: [DONE]\n\n"));
       };
       const sendProviderError = (message: Record<string, unknown>) => {
-        send(errorChunk({ completion, created, model: args.model, message: providerFailureMessage(message) }));
+        send({ ...errorChunk({ completion, created, model: args.model, message: providerFailureMessage(message) }),
+          usage: usagePayload(message, args.modelCost?.(message, true)) });
       };
 
       send(chunk({ completion, created, model: args.model, delta: {}, finishReason: null, routing: args.routing, conversationId: args.conversationId }));
@@ -183,7 +186,7 @@ export function chatCompletionsSseStream(args: {
                   model: args.model,
                   delta: {},
                   finishReason: interactionFinishReason(output),
-                  usage: usagePayload(event.message),
+                  usage: usagePayload(event.message, args.modelCost?.(event.message, false)),
                 }));
               }
               break;
@@ -327,7 +330,7 @@ function toolCallMessage(item: Extract<InteractionOutput["items"][number], { typ
   };
 }
 
-function usagePayload(message: { usage?: unknown }): Record<string, unknown> {
+function usagePayload(message: { usage?: unknown }, cost?: number | null): Record<string, unknown> {
   const usage = isRecord(message.usage) ? message.usage : {};
   const input = numeric(usage.input);
   const cacheRead = numeric(usage.cacheRead);
@@ -335,6 +338,8 @@ function usagePayload(message: { usage?: unknown }): Record<string, unknown> {
   const prompt = input + cacheRead + cacheWrite;
   const completion = numeric(usage.output);
   return {
+    // Same field as OpenRouter. Null means unpriced, never a fabricated free request.
+    cost: cost ?? null,
     prompt_tokens: prompt,
     completion_tokens: completion,
     // OpenAI counts cached tokens inside prompt_tokens; once cache tokens are

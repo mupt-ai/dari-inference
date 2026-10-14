@@ -154,6 +154,11 @@ export async function completeNonStreaming(args: {
       id: args.requestId,
       model: choice.execution.model,
       output,
+      modelCost: args.reporter.modelCost({
+        model: choice.decision.selectedModel, reasoning_effort: choice.decision.reasoningEffort,
+        role: choice.role, attempt: result.attempt, outcome: "completed", billingOutcome: "completed",
+        execution: reportedExecution(choice.execution), message: completion.message,
+      }),
       request: args.interaction,
       routing: choice.decision,
       conversationId: choice.execution.conversationId,
@@ -612,6 +617,13 @@ export async function executeStreaming(args: {
       request: args.interaction,
       conversationId: execution.conversationId,
       clientSignal: args.clientSignal,
+      modelCost: (message, failed) => args.reporter.modelCost({
+        model: args.choice.decision.selectedModel, reasoning_effort: args.choice.decision.reasoningEffort,
+        role: args.choice.role, attempt: args.attempt,
+        outcome: failed ? "terminal_error" : "completed",
+        billingOutcome: failed ? "provider_failed" : "completed",
+        execution: reportedExecution(execution), message,
+      }),
       onAbort: () => started.customerAbort.abort(),
       beforeClose: finalizer.beforeResponseClose,
       onFinal: (outcome) => {

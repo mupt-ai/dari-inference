@@ -43,4 +43,6 @@ curl https://routing.dari.dev/v1/chat/completions \
 
 The response follows the OpenAI Chat Completions shape. `dari_routing` adds `selected_model`, `reasoning_effort`, `reason`, and `conversation_id`.
 
+`usage.cost` is the model reference cost in USD, using the same response field as OpenRouter. Streaming responses include it in the terminal usage chunk. It includes known provider-attempt costs, including charged retries, but excludes sandbox charges, selector infrastructure, and Dari router fees. Subscription-backed models use reference rates, not a cash invoice. Unknown or estimated usage returns `null`, never an assumed zero. Provider error responses include `usage.cost` when the model cost is known; a disconnected stream may end before its price reaches the client.
+
 The `/v1` endpoint uses your organization's default router. To address a specific router instead, send the same request to `https://routing.dari.dev/{router_id}/chat/completions`.
