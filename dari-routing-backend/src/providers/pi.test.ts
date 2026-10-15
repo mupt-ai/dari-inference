@@ -1347,25 +1347,3 @@ test("anthropic strict tools patch preserves Pi's defer_loading placement", () =
     ],
   });
 });
-
-test("adds strict OpenRouter routing controls to ZDR model config", () => {
-  const config: ResolvedRouterModelConfig = {
-    provider: "openrouter",
-    native_model_id: "x-ai/grok-4.5",
-    api: "openai-completions",
-    base_url: "https://openrouter.ai/api/v1",
-    context_window: 500000,
-    supported_thinking_levels: ["low", "medium", "high"],
-    default_thinking_level: "high",
-    cost: { input: 2, output: 6, cached_input: 0.3, cache_write: 0 },
-    openrouter_routing: { data_collection: "deny", zdr: true },
-  };
-
-  expect(buildModel(piFixture, "xai/grok-4.5", null, config)).toMatchObject({
-    provider: "openrouter",
-    id: "x-ai/grok-4.5",
-    compat: {
-      openRouterRouting: { data_collection: "deny", zdr: true },
-    },
-  });
-});

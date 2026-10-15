@@ -121,13 +121,11 @@ export function prepareProviderExecution(args: {
     apiKey: auth.type === "bearer" ? auth.apiKey : "",
     auth,
     pricing: args.pricing(model),
-    config: openRouterConfig(
-      args.credentials.model_configs?.[model] ? {
-        ...args.credentials.model_configs[model]!,
-        allow_long_context: args.credentials.allow_long_context === true,
-      } : undefined,
-      args.credentials.zdr === true,
-    ),
+    config: args.credentials.model_configs?.[model] ? {
+      ...args.credentials.model_configs[model]!,
+      allow_long_context: args.credentials.allow_long_context === true,
+      zdr: args.credentials.zdr === true,
+    } : undefined,
     conversationId: args.conversationId,
     sessionId: args.promptCacheKey?.trim()
       ? args.promptCacheKey
@@ -289,17 +287,6 @@ export function scrubProviderMessage(
     throw new Error("Scrubbing a provider message changed its object shape.");
   }
   return scrubbed;
-}
-
-function openRouterConfig(
-  config: ResolvedRouterModelConfig | undefined,
-  zdr: boolean,
-): ResolvedRouterModelConfig | undefined {
-  if (!config || config.provider !== "openrouter" || !zdr) return config;
-  return {
-    ...config,
-    openrouter_routing: { data_collection: "deny", zdr: true },
-  };
 }
 
 async function completeProvider(args: {

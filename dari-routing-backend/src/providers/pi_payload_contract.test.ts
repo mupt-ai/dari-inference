@@ -200,6 +200,22 @@ const cases: PayloadCase[] = [
     level,
     expected: { reasoning: { effort: level } },
   })),
+  ...["openrouter", "vercel-ai-gateway"].flatMap((provider) =>
+    ([
+      ["zai-org/GLM-5.2", "z-ai/glm-5.2"],
+      ["deepseek-ai/DeepSeek-V4-Pro-0813", "deepseek/deepseek-v4-pro-0813"],
+      ["deepseek-ai/DeepSeek-V4-Flash-0731", "deepseek/deepseek-v4-flash-0731"],
+    ] as const).map(([model, nativeModelId]): PayloadCase => ({
+      model,
+      config: {
+        ...modelConfig(provider, nativeModelId, "openai-completions", 1_000_000, ["off", "high", "max"], "high"),
+        base_url: provider === "openrouter" ? "https://openrouter.ai/api/v1" : "https://ai-gateway.vercel.sh/v1",
+      },
+      level: "off",
+      expected: { reasoning: { effort: "none" } },
+      absent: ["reasoning_effort", "thinking"],
+    })),
+  ),
   ...(["minimal", "low", "medium", "high", "xhigh"] as const).map((level) => ({
     model: "meta/muse-spark-1.1",
     config: modelConfig(
@@ -374,6 +390,48 @@ test("GPT-6 forwards configuration updates while keeping request-level reasoning
       "user",
     ]);
   }
+});
+
+test("gateways share one reasoning dialect and steer their own routing", async () => {
+  const request = chatCompletionsToInteraction({
+    model: "dari/routing",
+    messages: [
+      { role: "system", content: "Be brief." },
+      { role: "user", content: "payload contract" },
+    ],
+    reasoning_effort: "high",
+  });
+  const kimi = (provider: string, baseUrl: string, nativeModelId: string, zdr = false) => ({
+    ...modelConfig(provider, nativeModelId, "openai-completions", 1_000_000, ["low", "high", "max"], "max", 131_072),
+    base_url: baseUrl,
+    zdr,
+  });
+  const openRouter = (zdr?: boolean) => captureInteractionPayload(
+    request,
+    "moonshotai/Kimi-K3",
+    kimi("openrouter", "https://openrouter.ai/api/v1", "moonshotai/kimi-k3", zdr),
+  );
+  const vercel = (zdr?: boolean) => captureInteractionPayload(
+    request,
+    "moonshotai/Kimi-K3",
+    kimi("vercel-ai-gateway", "https://ai-gateway.vercel.sh/v1", "moonshotai/kimi-k3", zdr),
+  );
+
+  // Kimi's model-level override targets Fireworks' DeepSeek-style thinking
+  // parameters; both gateways take the nested reasoning object instead.
+  for (const payload of [await openRouter(), await vercel()]) {
+    expect(payload.reasoning).toEqual({ effort: "high" });
+    expect(payload).not.toHaveProperty("thinking");
+  }
+  expect(await openRouter()).not.toHaveProperty("provider");
+  expect((await openRouter(true)).provider).toEqual({ data_collection: "deny", zdr: true });
+
+  const retained = await vercel();
+  expect(retained.providerOptions).toEqual({ gateway: { caching: "auto" } });
+  expect((retained.messages as Array<{ role: string }>)[0]?.role).toBe("system");
+  expect((await vercel(true)).providerOptions).toEqual({
+    gateway: { caching: "auto", zeroDataRetention: true },
+  });
 });
 
 test("every built-in model uses its cataloged provider default", async () => {

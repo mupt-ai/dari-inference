@@ -19,6 +19,7 @@ class CostEventProvider(StrEnum):
     ANTHROPIC = "anthropic"
     META = "meta"
     OPENROUTER = "openrouter"
+    VERCEL_AI_GATEWAY = "vercel-ai-gateway"
     XAI = "xai"
     DARI = "dari"
     AMAZON_BEDROCK = "amazon-bedrock"

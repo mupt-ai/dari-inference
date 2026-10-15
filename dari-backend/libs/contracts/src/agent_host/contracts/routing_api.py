@@ -1187,7 +1187,7 @@ class RecordRoutingUsagePayload(BaseModel):
     organization_id: str = Field(min_length=1)
     router_id: str = Field(min_length=1)
     # Every built-in execution provider is accepted so a provider gaining
-    # managed-key support cannot silently drop spend records; openrouter and
+    # managed-key support cannot silently drop spend records; gateways and
     # amazon-bedrock are BYOK-only today.
     provider: Literal[
         "fireworks",
@@ -1195,6 +1195,7 @@ class RecordRoutingUsagePayload(BaseModel):
         "anthropic",
         "meta",
         "openrouter",
+        "vercel-ai-gateway",
         "xai",
         "dari",
         "amazon-bedrock",

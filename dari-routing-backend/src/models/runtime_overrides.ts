@@ -1,5 +1,7 @@
 import { canonicalModelId, isRecord } from "@mupt-ai/dari-router/policy-engine";
 
+import { gatewayFor } from "./gateways";
+
 const MODEL_CONTEXT_OVERRIDES: Record<string, number> = {
   // The selector is not one of the router's candidate model configs, so it
   // needs a local context window until the bundled Pi registry includes it.
@@ -112,6 +114,14 @@ const PROVIDER_MODEL_COMPAT_OVERRIDES: Record<string, Record<string, Record<stri
   },
 };
 
+// Compat keys that describe a model's native reasoning wire format, which a
+// gateway replaces with its own.
+const NATIVE_REASONING_COMPAT_KEYS: ReadonlySet<string> = new Set([
+  "thinkingFormat",
+  "supportsReasoningEffort",
+  "requiresReasoningContentOnAssistantMessages",
+]);
+
 // Models whose input modalities are not detectable from the Pi registry.
 // GPT-5.6 is registered for Bedrock only under the unprefixed
 // "openai.gpt-5.6-*" ids; Dari executes the "us." inference profiles, which
@@ -157,6 +167,19 @@ export function runtimeCompat(provider: string, registered: Record<string, unkno
   const compatOverride = canonical
     ? PROVIDER_MODEL_COMPAT_OVERRIDES[provider]?.[canonical] ?? MODEL_COMPAT_OVERRIDES[canonical]
     : undefined;
+  const gateway = gatewayFor(provider);
+  if (gateway) {
+    // A gateway's own dialect decides how reasoning goes over the wire, so
+    // the model overrides' native reasoning settings do not apply.
+    const modelOverride = Object.fromEntries(
+      Object.entries(compatOverride ?? {}).filter(([key]) => !NATIVE_REASONING_COMPAT_KEYS.has(key)),
+    );
+    return {
+      ...(isRecord(registered?.compat) ? registered.compat : {}),
+      ...modelOverride,
+      ...gateway.compat,
+    };
+  }
   if (provider !== "fireworks") {
     if (compatOverride === undefined) return registered?.compat;
     return {

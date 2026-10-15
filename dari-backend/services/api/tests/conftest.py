@@ -14,13 +14,17 @@ if str(SERVICE_ROOT) not in sys.path:
 
 
 @pytest.fixture(autouse=True)
-def _offline_openrouter_prices(monkeypatch: pytest.MonkeyPatch) -> None:
+def _offline_gateway_prices(monkeypatch: pytest.MonkeyPatch) -> None:
     """Keep catalog serving offline: tests exercise snapshot prices unless a
     test installs its own feed."""
-    from agent_host.application.routing_model_catalog import live_prices
+    from agent_host.application.routing_model_catalog import gateway_prices
 
     class _EmptyFeed:
         async def prices(self):
             return {}
 
-    monkeypatch.setattr(live_prices, "_feed", _EmptyFeed())
+    monkeypatch.setattr(
+        gateway_prices,
+        "_feeds",
+        {slug: _EmptyFeed() for slug in gateway_prices._feeds},
+    )

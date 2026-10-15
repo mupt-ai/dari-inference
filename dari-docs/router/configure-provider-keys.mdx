@@ -11,7 +11,7 @@ Each built-in router provider uses one of two sources:
 - **Managed** uses Dari's provider account when the provider supports it.
 - **Saved Credential** uses an organization credential you created for that provider.
 
-OpenRouter, Amazon Bedrock, and Microsoft Azure are BYOK-only. Custom models also select a saved credential for their provider.
+Gateways (OpenRouter and Vercel AI Gateway), Amazon Bedrock, and Microsoft Azure are BYOK-only. Custom models also select a saved credential for their provider.
 
 ## Save An API Key
 
@@ -114,4 +114,4 @@ printf '%s' "$OPENROUTER_API_KEY" | \
 
 Delete an unused credential with `dari credentials provider remove cred_...`. Dari rejects deletion while a router or custom model still references it.
 
-When a model is bound to OpenRouter via `model_providers`, Dari forwards strict zero-data-retention routing controls. Your application still sends only its Dari Routing API key; Dari resolves the saved provider credential after selecting a model.
+When a zero-data-retention router binds a model to a gateway via `model_providers`, Dari restricts the gateway to zero-data-retention upstreams. Your application still sends only its Dari Routing API key; Dari resolves the saved provider credential after selecting a model.

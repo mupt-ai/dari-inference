@@ -3,6 +3,7 @@ import { isReasoningEffort, isRecord, type ReasoningEffort } from "@mupt-ai/dari
 import type { InteractionRequest, InteractionResponseFormat, InteractionToolChoice } from "../interaction/types";
 import { requiredCapabilitiesFor } from "../interaction/capabilities";
 import { toolWireName, toolsByWireName } from "../interaction/tool_identity";
+import { gatewayFor, payloadWithGatewayFields } from "../models/gateways";
 import { offRequiresWireNone } from "../models/runtime_overrides";
 import { effectiveReasoningForModel, validateReasoningEffortForModel } from "./reasoning";
 import { isBedrockApi, isOpenAIResponsesApi } from "./model_capabilities";
@@ -101,6 +102,12 @@ export function buildOptions(
       return { ...payload, thinking: thinkingRest, betas };
     });
   }
+  const gatewayFields = gatewayFor(model.provider)?.requestFields({
+    zdr: model.zeroDataRetention === true,
+  });
+  if (gatewayFields !== undefined && Object.keys(gatewayFields).length > 0) {
+    payloadPatches.push((payload) => payloadWithGatewayFields(payload, gatewayFields));
+  }
   const safeguards = request.anthropicSafeguards;
   if (safeguards !== undefined && forwardsAnthropicSafeguards(request, model)) {
     payloadPatches.push((payload) => payloadWithSafeguards(payload, safeguards));
@@ -197,10 +204,16 @@ export function buildOptions(
     offRequiresWireNone(selectedModel) &&
     model.api === "openai-completions"
   ) {
-    // These models only stop reasoning when the payload carries the
-    // provider-literal effort "none"; omitting the field (pi-ai's spelling of
-    // Dari's "off") leaves them thinking at the provider default.
-    payloadPatches.push((payload) => ({ ...payload, reasoning_effort: "none" }));
+    // These models need explicit "none" rather than the provider default.
+    // Gateways use nested reasoning; direct providers use reasoning_effort.
+    payloadPatches.push((payload) => {
+      if (!gatewayFor(model.provider)) return { ...payload, reasoning_effort: "none" };
+      const { reasoning_effort: _nativeEffort, ...rest } = payload;
+      return {
+        ...rest,
+        reasoning: { ...(isRecord(payload.reasoning) ? payload.reasoning : {}), effort: "none" },
+      };
+    });
   }
   if (
     (requestedToolChoice !== undefined || parallelToolCalls !== undefined) &&

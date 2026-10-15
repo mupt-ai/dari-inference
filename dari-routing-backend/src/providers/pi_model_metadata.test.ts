@@ -456,7 +456,7 @@ test("builds OpenRouter GLM 5.3 Flash with local multimodal metadata", () => {
     supportedThinkingLevels: ["low", "high", "max"],
     cost: { input: 0.075, output: 0.25, cacheRead: 0.015, cacheWrite: 0 },
   });
-  expect(model.compat).toBeUndefined();
+  expect(model.compat).toEqual({ thinkingFormat: "openrouter" });
   expect(model.thinkingLevelMap).toMatchObject({
     off: null,
     minimal: null,

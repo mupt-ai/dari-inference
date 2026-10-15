@@ -1,4 +1,9 @@
-"""Provider identity, labels, and built-in execution defaults."""
+"""Provider identity, labels, and built-in execution defaults.
+
+Built-in execution providers are either model providers, defined here, or
+gateways (``gateways.py``); both share one slug namespace. Unknown slugs are
+organization custom providers.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +11,8 @@ import re
 from dataclasses import dataclass
 from types import MappingProxyType
 from collections.abc import Mapping
+
+from .gateways import GATEWAYS, Gateway
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,11 +43,6 @@ _PROVIDER_DEFAULTS: Mapping[str, ProviderDefaults] = MappingProxyType(
             api="openai-completions",
         ),
         "meta": ProviderDefaults(label="Meta", base_url=None, api="openai-completions"),
-        "openrouter": ProviderDefaults(
-            label="OpenRouter",
-            base_url="https://openrouter.ai/api/v1",
-            api="openai-completions",
-        ),
         "xai": ProviderDefaults(
             label="xAI",
             base_url="https://api.x.ai/v1",
@@ -69,9 +71,14 @@ _PROVIDER_DEFAULTS: Mapping[str, ProviderDefaults] = MappingProxyType(
 _PROVIDER_PATTERN = re.compile(r"^[a-z][a-z0-9_.-]{0,119}$")
 
 
+def _builtin(provider: str) -> ProviderDefaults | Gateway | None:
+    normalized = provider.strip().lower()
+    return _PROVIDER_DEFAULTS.get(normalized) or GATEWAYS.get(normalized)
+
+
 def provider_label(provider: str) -> str:
     normalized = provider.strip().lower()
-    defaults = _PROVIDER_DEFAULTS.get(normalized)
+    defaults = _builtin(normalized)
     if defaults is not None:
         return defaults.label
     return (
@@ -81,7 +88,7 @@ def provider_label(provider: str) -> str:
 
 
 def is_builtin_provider(provider: str) -> bool:
-    return provider.strip().lower() in _PROVIDER_DEFAULTS
+    return _builtin(provider) is not None
 
 
 def normalize_provider_name(provider: str) -> str:
@@ -98,12 +105,12 @@ def validate_provider_name(value: str, *, label: str) -> None:
 
 
 def default_api(provider: str) -> str:
-    defaults = _PROVIDER_DEFAULTS.get(provider.strip().lower())
+    defaults = _builtin(provider)
     return defaults.api if defaults is not None else "openai-completions"
 
 
 def default_base_url(provider: str) -> str | None:
-    defaults = _PROVIDER_DEFAULTS.get(provider.strip().lower())
+    defaults = _builtin(provider)
     return defaults.base_url if defaults is not None else None
 
 

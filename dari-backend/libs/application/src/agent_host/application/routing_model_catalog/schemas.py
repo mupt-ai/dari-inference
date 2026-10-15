@@ -17,7 +17,7 @@ class _CatalogCostTier(BaseModel):
     cache_write: float | None = None
 
 
-class _CatalogCost(BaseModel):
+class CatalogCost(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     input: float
@@ -27,7 +27,7 @@ class _CatalogCost(BaseModel):
     tiers: tuple[_CatalogCostTier, ...] = ()
 
 
-class _CatalogCanonicalModel(BaseModel):
+class CatalogCanonicalModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     id: str
@@ -37,25 +37,34 @@ class _CatalogCanonicalModel(BaseModel):
     average_output_tokens: dict[str, StrictInt] | None = None
 
 
-class _CatalogProviderModelMapping(BaseModel):
+class CatalogModelMapping(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     model_id: str
-    provider: str
-    provider_label: str | None = None
     native_model_id: str
-    base_url: str | None = None
-    api: str | None = None
     context_window: int | None = None
     standard_context_limit: int | None = None
     max_output_tokens: int | None = None
     supported_thinking_levels: tuple[str, ...] | None = None
     default_thinking_level: str | None = None
     thinking_level_aliases: dict[str, str] | None = None
+    cost: CatalogCost
+
+
+class _CatalogProviderModelMapping(CatalogModelMapping):
+    provider: str
+    provider_label: str | None = None
+    base_url: str | None = None
+    api: str | None = None
     supports_managed_key: bool = True
     supports_fast_mode: bool = False
-    cost: _CatalogCost
-    fast_mode_cost: _CatalogCost | None = None
+    fast_mode_cost: CatalogCost | None = None
+
+
+class _CatalogGatewayModelMapping(CatalogModelMapping):
+    # Gateways own their label, endpoint, and API, and never serve managed
+    # keys or fast mode, so their mappings carry only model metadata.
+    gateway: str
 
 
 class InitialRouterSettingsFile(BaseModel):
@@ -82,7 +91,7 @@ class InitialRouterConfigFile(InitialRouterSettingsFile):
 class CatalogFile(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    models: tuple[_CatalogCanonicalModel, ...]
+    models: tuple[CatalogCanonicalModel, ...]
 
 
 class RouterModelSuggestionConfig(BaseModel):
@@ -118,3 +127,9 @@ class ProviderModelMappingsFile(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     provider_model_mappings: tuple[_CatalogProviderModelMapping, ...]
+
+
+class GatewayModelMappingsFile(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    gateway_model_mappings: tuple[_CatalogGatewayModelMapping, ...]

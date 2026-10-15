@@ -91,7 +91,7 @@ Install pre-commit hooks only at the monorepo root. When moving paths, update ev
 - Do not revert unrelated user changes.
 - Prefer `??` when `null` or `undefined` means absent; preserve valid falsy values such as `0`.
 - Pass semantic identifiers explicitly. Do not derive IDs such as `source_id` from filesystem paths; resolve paths at the loader boundary and pass them in.
-- Canonical built-in model identity and estimator metadata live in `dari-backend/config/router-model-catalog.json`; provider execution metadata lives in `dari-backend/config/provider-model-mappings.json`. Canonical IDs use the model owner's namespace, not the execution provider. Do not duplicate config-owned metadata in router rows.
+- Canonical built-in model identity and estimator metadata live in `dari-backend/config/router-model-catalog.json`; model provider execution metadata lives in `dari-backend/config/provider-model-mappings.json` and gateway (OpenRouter, Vercel AI Gateway) execution metadata in `dari-backend/config/gateway-model-mappings.json`. Canonical IDs use the model owner's namespace, not the execution provider. Do not duplicate config-owned metadata in router rows.
 - Remove obsolete wrappers, aliases, compatibility shims, dead imports, and nearby remnants when simplifying code unless compatibility is required.
 - Required production dependencies must fail explicitly when unconfigured. No no-op or fake defaults in application wiring; keep fakes in tests and local shortcuts explicit at the boundary.
 - When describing router support, inspect both `dari-router` and `dari-routing-backend` and distinguish `createRouter`, the phased API, and the managed platform.

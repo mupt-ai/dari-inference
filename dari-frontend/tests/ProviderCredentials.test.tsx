@@ -97,6 +97,10 @@ test("merges built-in, catalog, and saved custom providers", () => {
   const options = providerOptions(groups, [customCredential]);
   expect(options).toContainEqual({ value: "openrouter", label: "OpenRouter" });
   expect(options).toContainEqual({
+    value: "vercel-ai-gateway",
+    label: "Vercel AI Gateway",
+  });
+  expect(options).toContainEqual({
     value: "amazon-bedrock",
     label: "Amazon Bedrock",
   });

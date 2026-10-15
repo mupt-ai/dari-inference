@@ -79,6 +79,7 @@ export function assumeRoleTrustPolicy(trust: AwsAssumeRoleTrust): string {
 
 const FALLBACK_PROVIDERS: ProviderOption[] = [
   { value: "openrouter", label: "OpenRouter" },
+  { value: "vercel-ai-gateway", label: "Vercel AI Gateway" },
   { value: "amazon-bedrock", label: "Amazon Bedrock" },
   { value: "azure", label: "Microsoft Azure" },
   { value: "openai", label: "OpenAI" },

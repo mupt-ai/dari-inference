@@ -1,5 +1,7 @@
-// Built-in execution provider presentation and endpoint defaults. Mirrors the
-// control plane's provider defaults in
+import { gatewayFor } from "./gateways";
+
+// Built-in model provider presentation and endpoint defaults; gateways carry
+// their own. Mirrors the control plane's provider defaults in
 // dari-backend/libs/application/.../routing_model_catalog/providers.py; keep
 // the two in sync when adding a provider.
 
@@ -8,7 +10,6 @@ const PROVIDER_LABELS: Record<string, string> = {
   anthropic: "Anthropic",
   fireworks: "Fireworks",
   meta: "Meta",
-  openrouter: "OpenRouter",
   xai: "xAI",
   dari: "Dari",
   "amazon-bedrock": "Amazon Bedrock",
@@ -17,7 +18,7 @@ const PROVIDER_LABELS: Record<string, string> = {
 
 /** Display label for a provider slug; custom slugs title-case per segment. */
 export function providerLabel(provider: string): string {
-  const known = PROVIDER_LABELS[provider.toLowerCase()];
+  const known = PROVIDER_LABELS[provider.toLowerCase()] ?? gatewayFor(provider)?.label;
   if (known) return known;
   return (
     provider
@@ -32,7 +33,6 @@ const PROVIDER_BASE_URLS: Record<string, string> = {
   openai: "https://api.openai.com/v1",
   anthropic: "https://api.anthropic.com",
   fireworks: "https://api.fireworks.ai/inference/v1",
-  openrouter: "https://openrouter.ai/api/v1",
   xai: "https://api.x.ai/v1",
   // Pi-ai derives the effective AWS region from the endpoint unless the
   // model config overrides base_url or the native id is an inference profile
@@ -44,5 +44,5 @@ const PROVIDER_BASE_URLS: Record<string, string> = {
 
 /** Endpoint fallback when neither the resolved config nor the registry has one. */
 export function defaultBaseUrl(provider: string): string | null {
-  return PROVIDER_BASE_URLS[provider.toLowerCase()] ?? null;
+  return PROVIDER_BASE_URLS[provider.toLowerCase()] ?? gatewayFor(provider)?.baseUrl ?? null;
 }

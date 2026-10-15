@@ -12,7 +12,7 @@ enabled_models:
   - anthropic/claude-sonnet-5
 ```
 
-Run `dari router models` or use the dashboard picker to see the current catalog. Each canonical model ID (e.g. `openai/gpt-5.6-sol`, `deepseek-ai/DeepSeek-V4.1-Flash`) is provider-independent. By default Dari uses each model's default provider from the catalog (`dari router models` shows it), but you can bind a model to an alternate provider such as OpenRouter with `model_providers`:
+Run `dari router models` or use the dashboard picker to see the current catalog. Each canonical model ID (e.g. `openai/gpt-5.6-sol`, `deepseek-ai/DeepSeek-V4.1-Flash`) is provider-independent. By default Dari uses each model's default provider from the catalog (`dari router models` shows it), but you can bind a model to an alternate provider, including the OpenRouter (`openrouter`) and Vercel AI Gateway (`vercel-ai-gateway`) gateways, with `model_providers`:
 
 ```yaml
 enabled_models:
@@ -20,10 +20,10 @@ enabled_models:
   - xai/grok-4.7
 model_providers:
   openai/gpt-5.6-sol: openrouter
-  xai/grok-4.7: openrouter
+  xai/grok-4.7: vercel-ai-gateway
 ```
 
-The resolved provider determines which [Provider Credential](/router/configure-provider-keys) Dari uses. OpenRouter, Amazon Bedrock, and Microsoft Azure are BYOK-only.
+The resolved provider determines which [Provider Credential](/router/configure-provider-keys) Dari uses. Gateways, Amazon Bedrock, and Microsoft Azure are BYOK-only.
 
 Supported OpenAI and Claude models can also be served through Amazon Bedrock:
 

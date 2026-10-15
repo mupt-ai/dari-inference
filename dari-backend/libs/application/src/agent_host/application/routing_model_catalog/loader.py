@@ -12,13 +12,18 @@ from agent_host.contracts import (
 )
 
 from .execution import validate_platform_execution_metadata
+from .gateways import GATEWAYS
 from .providers import normalize_provider_name, validate_provider_name
 from .schemas import (
     CatalogFile,
+    CatalogModelMapping,
+    GatewayModelMappingsFile,
     InitialRouterConfigFile,
     InitialRouterSettingsFile,
     ProviderModelMappingsFile,
     RouterModelSuggestionsFile,
+    CatalogCanonicalModel,
+    CatalogCost,
 )
 from .types import (
     InitialRouterConfiguration,
@@ -40,6 +45,7 @@ def _find_config_directory() -> Path:
 _CONFIG_DIRECTORY = _find_config_directory()
 ROUTER_MODEL_CATALOG_PATH = _CONFIG_DIRECTORY / "router-model-catalog.json"
 ROUTER_PROVIDER_MODEL_MAPPINGS_PATH = _CONFIG_DIRECTORY / "provider-model-mappings.json"
+ROUTER_GATEWAY_MODEL_MAPPINGS_PATH = _CONFIG_DIRECTORY / "gateway-model-mappings.json"
 INITIAL_ROUTER_PATH = _CONFIG_DIRECTORY / "initial-router.json"
 ROUTER_MODEL_SUGGESTIONS_PATH = _CONFIG_DIRECTORY / "router-model-suggestions.json"
 
@@ -66,6 +72,19 @@ def provider_model_mappings_document() -> ProviderModelMappingsFile:
         raise RuntimeError(
             "Invalid router provider model mappings at "
             f"{ROUTER_PROVIDER_MODEL_MAPPINGS_PATH}: {exc}"
+        ) from exc
+
+
+@lru_cache(maxsize=1)
+def gateway_model_mappings_document() -> GatewayModelMappingsFile:
+    try:
+        return GatewayModelMappingsFile.model_validate_json(
+            ROUTER_GATEWAY_MODEL_MAPPINGS_PATH.read_text(encoding="utf-8")
+        )
+    except Exception as exc:
+        raise RuntimeError(
+            "Invalid router gateway model mappings at "
+            f"{ROUTER_GATEWAY_MODEL_MAPPINGS_PATH}: {exc}"
         ) from exc
 
 
@@ -113,69 +132,56 @@ def router_model_suggestions_document() -> RouterModelSuggestionsFile:
 def built_in_router_model_offerings() -> tuple[RouterModelCatalogEntry, ...]:
     """Load and validate every deploy-versioned built-in model offering."""
     catalog = catalog_document()
-    mappings = provider_model_mappings_document()
-
     models = {model.id: model for model in catalog.models}
     if len(models) != len(catalog.models):
         raise ValueError("Canonical router model ids must be unique.")
     entries_list: list[RouterModelCatalogEntry] = []
-    seen_mappings: set[tuple[str, str]] = set()
-    for mapping in mappings.provider_model_mappings:
-        model = models.get(mapping.model_id)
-        if model is None:
+    for mapping in provider_model_mappings_document().provider_model_mappings:
+        provider = normalize_provider_name(mapping.provider)
+        if provider in GATEWAYS:
             raise ValueError(
-                f"Provider mapping references unknown router model {mapping.model_id!r}."
+                f"Gateway {provider!r} offerings belong in the gateway model mappings."
             )
-        mapping_key = (mapping.model_id, mapping.provider)
-        if mapping_key in seen_mappings:
-            raise ValueError(f"Duplicate router provider mapping {mapping_key!r}.")
-        seen_mappings.add(mapping_key)
         entries_list.append(
-            RouterModelCatalogEntry(
-                id=model.id,
-                provider=mapping.provider,
+            _offering(
+                models,
+                mapping,
+                source="Provider",
+                provider=provider,
                 provider_label=mapping.provider_label,
-                display_name=model.display_name,
-                default_provider=model.default_provider,
-                deprecated=model.deprecated,
-                native_model_id=mapping.native_model_id,
                 base_url=mapping.base_url,
                 api=mapping.api,
-                context_window=mapping.context_window,
-                standard_context_limit=mapping.standard_context_limit,
-                max_output_tokens=mapping.max_output_tokens,
-                supported_thinking_levels=mapping.supported_thinking_levels,
-                default_thinking_level=mapping.default_thinking_level,
-                thinking_level_aliases=mapping.thinking_level_aliases,
-                average_output_tokens=model.average_output_tokens,
                 supports_managed_key=mapping.supports_managed_key,
                 supports_fast_mode=mapping.supports_fast_mode,
-                cost=RouterModelCost(
-                    input=mapping.cost.input,
-                    output=mapping.cost.output,
-                    cached_input=mapping.cost.cached_input,
-                    cache_write=mapping.cost.cache_write,
-                    tiers=tuple(
-                        RouterModelCostTier(**tier.model_dump())
-                        for tier in mapping.cost.tiers
-                    ),
-                ),
                 fast_mode_cost=(
-                    RouterModelCost(
-                        input=mapping.fast_mode_cost.input,
-                        output=mapping.fast_mode_cost.output,
-                        cached_input=mapping.fast_mode_cost.cached_input,
-                        cache_write=mapping.fast_mode_cost.cache_write,
-                        tiers=tuple(
-                            RouterModelCostTier(**tier.model_dump())
-                            for tier in mapping.fast_mode_cost.tiers
-                        ),
-                    )
+                    _cost(mapping.fast_mode_cost)
                     if mapping.fast_mode_cost is not None
                     else None
                 ),
             )
         )
+    for mapping in gateway_model_mappings_document().gateway_model_mappings:
+        gateway = GATEWAYS.get(normalize_provider_name(mapping.gateway))
+        if gateway is None:
+            raise ValueError(
+                f"Gateway mapping references unknown gateway {mapping.gateway!r}."
+            )
+        entries_list.append(
+            _offering(
+                models,
+                mapping,
+                source="Gateway",
+                provider=gateway.slug,
+                provider_label=gateway.label,
+                supports_managed_key=False,
+            )
+        )
+    seen_mappings: set[tuple[str, str]] = set()
+    for entry in entries_list:
+        mapping_key = (entry.id, entry.provider)
+        if mapping_key in seen_mappings:
+            raise ValueError(f"Duplicate router provider mapping {mapping_key!r}.")
+        seen_mappings.add(mapping_key)
     for model in catalog.models:
         if (model.id, model.default_provider) not in seen_mappings:
             raise ValueError(
@@ -187,6 +193,58 @@ def built_in_router_model_offerings() -> tuple[RouterModelCatalogEntry, ...]:
     for entry in normalized:
         validate_platform_execution_metadata(entry)
     return normalized
+
+
+def _offering(
+    models: dict[str, CatalogCanonicalModel],
+    mapping: CatalogModelMapping,
+    *,
+    source: str,
+    provider: str,
+    provider_label: str | None,
+    supports_managed_key: bool,
+    base_url: str | None = None,
+    api: str | None = None,
+    supports_fast_mode: bool = False,
+    fast_mode_cost: RouterModelCost | None = None,
+) -> RouterModelCatalogEntry:
+    model = models.get(mapping.model_id)
+    if model is None:
+        raise ValueError(
+            f"{source} mapping references unknown router model {mapping.model_id!r}."
+        )
+    return RouterModelCatalogEntry(
+        id=model.id,
+        provider=provider,
+        provider_label=provider_label,
+        display_name=model.display_name,
+        default_provider=model.default_provider,
+        deprecated=model.deprecated,
+        native_model_id=mapping.native_model_id,
+        base_url=base_url,
+        api=api,
+        context_window=mapping.context_window,
+        standard_context_limit=mapping.standard_context_limit,
+        max_output_tokens=mapping.max_output_tokens,
+        supported_thinking_levels=mapping.supported_thinking_levels,
+        default_thinking_level=mapping.default_thinking_level,
+        thinking_level_aliases=mapping.thinking_level_aliases,
+        average_output_tokens=model.average_output_tokens,
+        supports_managed_key=supports_managed_key,
+        supports_fast_mode=supports_fast_mode,
+        cost=_cost(mapping.cost),
+        fast_mode_cost=fast_mode_cost,
+    )
+
+
+def _cost(cost: CatalogCost) -> RouterModelCost:
+    return RouterModelCost(
+        input=cost.input,
+        output=cost.output,
+        cached_input=cost.cached_input,
+        cache_write=cost.cache_write,
+        tiers=tuple(RouterModelCostTier(**tier.model_dump()) for tier in cost.tiers),
+    )
 
 
 @lru_cache(maxsize=1)

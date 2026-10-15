@@ -104,28 +104,7 @@ test("prepareProviderExecution carries Bedrock SigV4 credentials without exposin
   expect(execution.headers["X-Dari-Provider-Key-Source"]).toBe("user");
 });
 
-test("prepareProviderExecution injects strict OpenRouter controls only for ZDR OpenRouter", () => {
-  const zdr = prepare(mappedRouter({ zdr: true }));
-  expect(zdr.config?.openrouter_routing).toEqual({
-    data_collection: "deny",
-    zdr: true,
-  });
-
-  const retained = prepare(mappedRouter({ zdr: false }));
-  expect(retained.config?.openrouter_routing).toBeUndefined();
-
-  const xai = mappedRouter({
-    zdr: true,
-    provider_keys: { xai: "xai-key" },
-    provider_key_sources: { xai: "user" },
-    model_configs: {
-      "xai/grok-4.5": {
-        provider: "xai",
-        native_model_id: "grok-4.5",
-        api: "openai-responses",
-        cost: { input: 2, output: 6, cached_input: 0.3, cache_write: 0 },
-      },
-    },
-  });
-  expect(prepare(xai).config?.openrouter_routing).toBeUndefined();
+test("prepareProviderExecution carries the router's ZDR setting onto the model config", () => {
+  expect(prepare(mappedRouter({ zdr: true })).config?.zdr).toBe(true);
+  expect(prepare(mappedRouter({ zdr: false })).config?.zdr).toBe(false);
 });

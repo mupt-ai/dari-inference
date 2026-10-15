@@ -80,10 +80,8 @@ export type ResolvedRouterModelConfig = {
   supports_managed_key?: boolean;
   fast_mode?: boolean;
   fast_mode_cost?: RouterModelPrice | null;
-  openrouter_routing?: {
-    data_collection: "deny";
-    zdr: true;
-  };
+  // Copied from the router at execution time, like allow_long_context.
+  zdr?: boolean;
 };
 
 export type ResolvedRouter = {

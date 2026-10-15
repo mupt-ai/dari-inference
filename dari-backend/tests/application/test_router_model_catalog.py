@@ -6,6 +6,9 @@ import pytest
 from agent_host.application.routing_model_catalog import (
     loader as routing_model_catalog_loader,
 )
+from agent_host.application.routing_model_catalog.execution import (
+    execution_config_from_entry,
+)
 from agent_host.application.routing_model_catalog import (
     RouterModelCatalogEntry,
     initial_router_configuration,
@@ -40,6 +43,69 @@ def test_provider_mappings_reject_unknown_catalog_models(
     routing_model_catalog_loader.built_in_router_model_offerings.cache_clear()
 
     with pytest.raises(ValueError, match="references unknown router model"):
+        routing_model_catalog_loader.built_in_router_model_offerings()
+
+    routing_model_catalog_loader.built_in_router_model_offerings.cache_clear()
+
+
+def test_gateway_offerings_are_byok_on_the_gateway_endpoint() -> None:
+    offerings = {
+        (entry.id, entry.provider): entry
+        for entry in routing_model_catalog_loader.built_in_router_model_offerings()
+    }
+
+    for gateway, label, base_url in (
+        ("openrouter", "OpenRouter", "https://openrouter.ai/api/v1"),
+        ("vercel-ai-gateway", "Vercel AI Gateway", "https://ai-gateway.vercel.sh/v1"),
+    ):
+        entry = offerings[("openai/gpt-6-astra", gateway)]
+        config = execution_config_from_entry(entry)
+        assert entry.provider_label == label
+        assert not entry.supports_managed_key
+        assert (config.api, config.base_url) == ("openai-completions", base_url)
+
+
+@pytest.mark.parametrize(
+    ("document", "mappings", "update", "message"),
+    [
+        (
+            "gateway_model_mappings_document",
+            "gateway_model_mappings",
+            {"gateway": "acme"},
+            "unknown gateway 'acme'",
+        ),
+        (
+            "gateway_model_mappings_document",
+            "gateway_model_mappings",
+            {"model_id": "unknown/model"},
+            "Gateway mapping references unknown router model",
+        ),
+        (
+            "provider_model_mappings_document",
+            "provider_model_mappings",
+            {"provider": " OpenRouter"},
+            "belong in the gateway model mappings",
+        ),
+    ],
+)
+def test_gateway_and_provider_mappings_stay_split(
+    monkeypatch: pytest.MonkeyPatch,
+    document: str,
+    mappings: str,
+    update: dict[str, str],
+    message: str,
+) -> None:
+    original = getattr(routing_model_catalog_loader, document)()
+    first, *rest = getattr(original, mappings)
+    invalid_document = original.model_copy(
+        update={mappings: (first.model_copy(update=update), *rest)}
+    )
+    monkeypatch.setattr(
+        routing_model_catalog_loader, document, lambda: invalid_document
+    )
+    routing_model_catalog_loader.built_in_router_model_offerings.cache_clear()
+
+    with pytest.raises(ValueError, match=message):
         routing_model_catalog_loader.built_in_router_model_offerings()
 
     routing_model_catalog_loader.built_in_router_model_offerings.cache_clear()

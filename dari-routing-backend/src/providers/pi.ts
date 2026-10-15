@@ -256,10 +256,7 @@ export function buildModel(
     throw new HttpError(502, `No base URL is configured for provider ${provider}.`, "provider_configuration_error");
   }
   const contextWindow = contextWindowForModel(modelId, registered, config) ?? 128000;
-  const baseCompat = runtimeCompat(provider, registered, modelId);
-  const compat = config?.openrouter_routing
-    ? { ...(baseCompat ?? {}), openRouterRouting: config.openrouter_routing }
-    : baseCompat;
+  const compat = runtimeCompat(provider, registered, modelId);
   return {
     ...(registered ?? {}),
     ...(compat !== undefined ? { compat } : {}),
@@ -279,6 +276,7 @@ export function buildModel(
       ? { supportedThinkingLevels: [...effectiveThinkingLevels] }
       : {}),
     fastMode: config?.fast_mode ?? false,
+    zeroDataRetention: config?.zdr ?? false,
   };
 }
 
