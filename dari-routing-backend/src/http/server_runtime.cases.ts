@@ -918,14 +918,26 @@ function imputationCalibrationCard(): NonNullable<
     updated_at: "2026-07-17T00:00:00Z",
     scores: [
       {
-        model_id: "other/calibration-model",
+        model_id: "anthropic/calibration-model",
         score: 80,
         notes: null,
         thinking_level: "high",
       },
       {
-        model_id: "other/calibration-model",
+        model_id: "anthropic/calibration-model",
         score: 60,
+        notes: null,
+        thinking_level: "medium",
+      },
+      {
+        model_id: "openai/calibration-model",
+        score: 20,
+        notes: null,
+        thinking_level: "high",
+      },
+      {
+        model_id: "openai/calibration-model",
+        score: 40,
         notes: null,
         thinking_level: "medium",
       },

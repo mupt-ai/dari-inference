@@ -1,0 +1,9 @@
+*
+!dari-router
+!dari-frontend
+dari-router/node_modules
+dari-router/dist
+dari-frontend/node_modules
+dari-frontend/dist
+dari-frontend/*.tsbuildinfo
+dari-frontend/.env*

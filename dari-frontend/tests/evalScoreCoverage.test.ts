@@ -67,8 +67,8 @@ test("impute recognizes levels supported by cross-model pairwise ratios", () => 
       {
         evl_reasoning: [
           { modelId: "openai/gpt-5.5", thinkingLevel: "low", score: 40 },
-          { modelId: "other/model", thinkingLevel: "low", score: 20 },
-          { modelId: "other/model", thinkingLevel: "medium", score: 40 },
+          { modelId: "openai/calibrator", thinkingLevel: "low", score: 20 },
+          { modelId: "openai/calibrator", thinkingLevel: "medium", score: 40 },
         ],
       },
       {
@@ -93,6 +93,30 @@ test("impute recognizes levels supported by cross-model pairwise ratios", () => 
       ],
     },
   ]);
+});
+
+test("preview and missing coverage use only the model owner's calibration", () => {
+  const rows = [
+    { modelId: "openai/target", thinkingLevel: "low" as const, score: 40 },
+    { modelId: "openai/calibrator", thinkingLevel: "low" as const, score: 20 },
+    { modelId: "openai/calibrator", thinkingLevel: "medium" as const, score: 40 },
+    { modelId: "anthropic/calibrator", thinkingLevel: "low" as const, score: 40 },
+    { modelId: "anthropic/calibrator", thinkingLevel: "medium" as const, score: 20 },
+    { modelId: "anthropic/calibrator", thinkingLevel: "high" as const, score: 60 },
+  ];
+  expect(resolveEvalScore(rows, "openai/target", "medium", {
+    impute: true, minScore: 0, maxScore: 100,
+  })).toEqual({ score: 80, imputed: true });
+  expect(resolveEvalScore(rows, "openai/target", "high", {
+    impute: true, minScore: 0, maxScore: 100,
+  })).toBeNull();
+  const coverage = missingEvalScoreCoverage(
+    ["eval"], { eval: rows }, { "openai/target": ["low", "medium", "high"] },
+    { impute: true, scoreRanges: { eval: { minScore: 0, maxScore: 100 } } },
+  );
+  expect(coverage[0]?.models[0]).toMatchObject({
+    thinkingLevels: ["high"], imputableThinkingLevels: ["medium"],
+  });
 });
 
 test("impute off leaves every missing level as still-missing", () => {
@@ -171,10 +195,10 @@ test("previews GPT-6 Sol scores for GPT-6.1 Sol", () => {
 test("imputes using pairwise ratios on a negative score scale", () => {
   const rows = [
     { modelId: "openai/gpt-5.5", thinkingLevel: "low" as const, score: -20 },
-    { modelId: "other/a", thinkingLevel: "low" as const, score: -60 },
-    { modelId: "other/a", thinkingLevel: "medium" as const, score: -20 },
-    { modelId: "other/b", thinkingLevel: "low" as const, score: 0 },
-    { modelId: "other/b", thinkingLevel: "medium" as const, score: 50 },
+    { modelId: "openai/a", thinkingLevel: "low" as const, score: -60 },
+    { modelId: "openai/a", thinkingLevel: "medium" as const, score: -20 },
+    { modelId: "openai/b", thinkingLevel: "low" as const, score: 0 },
+    { modelId: "openai/b", thinkingLevel: "medium" as const, score: 50 },
   ];
 
   expect(
@@ -196,8 +220,8 @@ test("imputes using pairwise ratios on a negative score scale", () => {
 test("leaves an out-of-range ratio estimate missing instead of clamping it", () => {
   const rows = [
     { modelId: "openai/gpt-5.5", thinkingLevel: "low" as const, score: 40 },
-    { modelId: "other/a", thinkingLevel: "low" as const, score: 20 },
-    { modelId: "other/a", thinkingLevel: "medium" as const, score: 60 },
+    { modelId: "openai/a", thinkingLevel: "low" as const, score: 20 },
+    { modelId: "openai/a", thinkingLevel: "medium" as const, score: 60 },
   ];
 
   expect(
@@ -212,8 +236,8 @@ test("leaves an out-of-range ratio estimate missing instead of clamping it", () 
 test("does not impute from an anchor at the score range floor", () => {
   const rows = [
     { modelId: "openai/gpt-5.5", thinkingLevel: "low" as const, score: 0 },
-    { modelId: "other/a", thinkingLevel: "low" as const, score: 20 },
-    { modelId: "other/a", thinkingLevel: "medium" as const, score: 40 },
+    { modelId: "openai/a", thinkingLevel: "low" as const, score: 20 },
+    { modelId: "openai/a", thinkingLevel: "medium" as const, score: 40 },
   ];
 
   expect(
@@ -223,6 +247,20 @@ test("does not impute from an anchor at the score range floor", () => {
       maxScore: 100,
     }),
   ).toBeNull();
+});
+
+test("preview never imputes higher effort below measured lower effort", () => {
+  const rows = [
+    { modelId: "openai/target", thinkingLevel: "low" as const, score: 80 },
+    { modelId: "openai/calibrator", thinkingLevel: "low" as const, score: 80 },
+    { modelId: "openai/calibrator", thinkingLevel: "high" as const, score: 60 },
+  ];
+  expect(resolveEvalScore(rows, "openai/target", "high", {
+    impute: true, minScore: 0, maxScore: 100,
+  })).toEqual({ score: 80, imputed: true });
+  expect(resolveEvalScore(rows, "openai/calibrator", "high", {
+    impute: true, minScore: 0, maxScore: 100,
+  })).toEqual({ score: 60, imputed: false });
 });
 
 test("generic Any score still covers everything even with impute on", () => {

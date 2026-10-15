@@ -586,10 +586,13 @@ function EvalScoreImputationToggle({
         <span id="router-eval-score-imputation-label">Impute Missing Scores</span>
         <HelpTooltip label="Impute Missing Scores Help">
           When a model and thinking level has no score and no generic “Any”
-          score, estimate it from the average relationship between thinking
-          levels across imported eval scores. If that is unavailable, use a
+          score, estimate it from thinking-level relationships learned only
+          within the model owner's provider (for example, OpenAI or Anthropic),
+          across imported and public reference evals. If that is unavailable, use a
           score from an explicitly mapped previous model version on the same
-          eval. Models without either source stay empty.
+          eval. Estimates never assume higher thinking is worse; measured scores
+          stay unchanged. Conflicting measured bounds and models without either
+          source stay empty.
         </HelpTooltip>
       </label>
     </div>

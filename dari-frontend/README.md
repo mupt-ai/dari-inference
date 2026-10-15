@@ -2,11 +2,20 @@
 
 Authed dashboard at `app.dari.dev`. Vite + React + shadcn.
 
+Use root Compose for local app work:
+
 ```bash
-bun install
-cp .env.example .env        # VITE_API_URL can stay empty for local proxying
-# Routing uses the same-origin /_routing proxy by default; VITE_ROUTING_URL overrides it.
-bun dev                      # http://localhost:5173
+# From the monorepo root; API and routing use same-origin proxies by default.
+docker compose up -d --build postgres db-migrate api web routing
+docker compose port web 5173
+```
+
+For checks from `dari-frontend/`, build the local router package before installing
+web dependencies so preview imputation matches hosted routing:
+
+```bash
+(cd ../dari-router && bun install --frozen-lockfile && bun run build)
+bun install --frozen-lockfile
 bun run typecheck
 bun run test
 bun run build

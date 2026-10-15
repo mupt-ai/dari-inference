@@ -139,8 +139,8 @@ services:
 
   web:
     build:
-      context: ./dari-frontend
-      dockerfile: Dockerfile.dev
+      context: .
+      dockerfile: dari-frontend/Dockerfile.dev
     depends_on:
       - api
     environment:
@@ -155,10 +155,10 @@ services:
       # Mount the whole source dir rather than file-by-file — per-file
       # bind mounts silently drop on Docker Desktop / OrbStack when the
       # host file is rewritten, which breaks Tailwind + TS config.
-      - ./dari-frontend:/app
+      - ./dari-frontend:/app/dari-frontend
       # Shield node_modules from the host mirror so the image's install
       # wins and host-side bun installs don't corrupt the container.
-      - web-node-modules:/app/node_modules
+      - web-node-modules:/app/dari-frontend/node_modules
     restart: unless-stopped
 
   landing:

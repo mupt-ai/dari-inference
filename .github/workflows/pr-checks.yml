@@ -132,6 +132,10 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
 
+      - name: build router core
+        working-directory: dari-router
+        run: bun install --frozen-lockfile && bun run build
+
       - name: bun install
         run: bun install --frozen-lockfile
 
@@ -162,6 +166,10 @@ jobs:
           node-version: "22"
 
       - uses: oven-sh/setup-bun@v2
+
+      - name: build router core
+        working-directory: dari-router
+        run: bun install --frozen-lockfile && bun run build
 
       - name: bun install
         run: bun install --frozen-lockfile

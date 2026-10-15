@@ -164,6 +164,7 @@ jobs:
               - 'dari-router/**'
               - 'dari-routing-backend/**'
             web:
+              - 'dari-router/**'
               - 'dari-frontend/**'
               - 'dari-landing-page/**'
               - 'dari-business-landing-page/**'
@@ -786,6 +787,10 @@ jobs:
           echo "api_base_url=${API_BASE_URL}" >> "$GITHUB_OUTPUT"
           echo "routing_base_url=${ROUTING_BASE_URL}" >> "$GITHUB_OUTPUT"
           echo "url_map=${URL_MAP}" >> "$GITHUB_OUTPUT"
+
+      - name: Build router for web
+        working-directory: dari-router
+        run: bun install --frozen-lockfile && bun run build
 
       - name: Install web dependencies
         working-directory: dari-frontend
