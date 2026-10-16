@@ -49,6 +49,9 @@
     },
     "moonshotai/Kimi-K3": {
       "max": "kimi-k3"
+    },
+    "anthropic/claude-haiku-5-5": {
+      "max": "claude-haiku-5-5"
     }
   },
   "source_reported": {},

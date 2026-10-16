@@ -105,6 +105,13 @@
       "high": "claude-opus-5-5-high",
       "xhigh": "claude-opus-5-5-xhigh",
       "max": "claude-opus-5-5"
+    },
+    "anthropic/claude-haiku-5-5": {
+      "low": "claude-haiku-5-5-low",
+      "medium": "claude-haiku-5-5-medium",
+      "high": "claude-haiku-5-5-high",
+      "xhigh": "claude-haiku-5-5-xhigh",
+      "max": "claude-haiku-5-5"
     }
   },
   "eval_scoped": {}

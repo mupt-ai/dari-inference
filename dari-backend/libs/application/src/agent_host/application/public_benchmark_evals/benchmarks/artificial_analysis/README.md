@@ -124,6 +124,10 @@ Caveats:
   dateless `grok-4-7` row, which Artificial Analysis relabeled
   `Grok 4.7 (xhigh)` on September 28, 2026, to `xhigh`. No medium row is
   published.
+- Claude Haiku 5.5 has five reviewed effort rows (`low`, `medium`, `high`,
+  `xhigh`, and `max`), verified against the live scorecards on October 15,
+  2026. The dateless `claude-haiku-5-5` row is explicitly labeled `max`.
+  Missing benchmark-specific scores remain skipped.
 - `Claude 4.5 Haiku (Reasoning)` is intentionally unmapped because Artificial
   Analysis does not disclose an exact effort or manual thinking budget for it.
 - Some router models are present globally on Artificial Analysis but have a

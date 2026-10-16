@@ -49,8 +49,9 @@ Caveats:
 - MCP Atlas uses default model configuration. Fable 5 therefore maps to its
   documented default of `high`, while GPT-5.6 Sol maps to its default of
   `medium`.
-- Haiku is intentionally excluded from public eval coverage, including its MCP
-  Atlas rows.
+- Deprecated Haiku 4.5 remains excluded, including its MCP Atlas rows. The
+  October 15, 2026 review found a bare Haiku 5.5 HLE row but no published
+  exact reasoning setting; it remains unmapped rather than assuming an effort.
 - Muse Spark 1.1 maps on the SWE Atlas boards where Scale labels the run
   `xHigh` explicitly, and on MCP Atlas at its documented default of `medium`.
   Its starred SWE-Bench Pro rows stay unmapped, so those boards are not

@@ -5,6 +5,7 @@
     }
   },
   "source_reported": {
+    "anthropic/claude-haiku-5-5": "anthropic/claude-haiku-5-5",
     "anthropic/claude-opus-5": "anthropic/claude-opus-5",
     "zai-org/GLM-5.3-Flash": "zai/glm-5.3-flash",
     "openai/gpt-6-astra": "openai/gpt-6-astra",

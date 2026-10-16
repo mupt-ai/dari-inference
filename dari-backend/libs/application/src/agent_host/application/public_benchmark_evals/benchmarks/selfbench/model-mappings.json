@@ -1,5 +1,9 @@
 {
   "source_wide": {
+    "anthropic/claude-haiku-5-5": {
+      "high": "claude-haiku-5-5|claude-code|high",
+      "low": "claude-haiku-5-5|claude-code|low"
+    },
     "anthropic/claude-opus-5-5": {
       "high": "claude-opus-5-5|claude-code|high",
       "low": "claude-opus-5-5|claude-code|low"

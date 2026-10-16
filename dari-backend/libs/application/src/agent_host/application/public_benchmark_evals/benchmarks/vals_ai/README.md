@@ -66,8 +66,11 @@ Caveats:
 - Dated rows are mapped to the same public model slug only when they are the
   same model family and publish a thinking level supported by that catalog
   model.
-- Haiku is intentionally excluded from public eval coverage. Its upstream
-  rows remain unmapped and are retired from active scorecards on sync.
+- Deprecated Haiku 4.5 rows remain unmapped. Haiku 5.5 maps through its exact
+  `anthropic/claude-haiku-5-5` source-reported alias. The October 15, 2026
+  review found 18 configured benchmarks with numeric accuracy and
+  `compute_effort: max`; missing rows or effort remain skipped rather than
+  inheriting that setting.
 - GPT-4.1 Mini is statically mapped to `off`: the model does not perform a
   reasoning step, so Vals' reported `high` value is not a valid thinking level
   for that model.

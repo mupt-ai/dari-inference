@@ -997,7 +997,7 @@ async def test_public_benchmark_sync_fails_when_vals_page_has_no_data_url() -> N
         await engine.dispose()
 
 
-def test_vals_ai_reviewed_mappings_restore_harness_rows_and_exclude_haiku() -> None:
+def test_vals_ai_reviewed_mappings_restore_harness_rows_and_exclude_haiku_4_5() -> None:
     index = load_model_mapping_index()
     terminal_aliases = resolve_model_mapping(
         index,
@@ -1879,6 +1879,100 @@ def test_artificial_analysis_maps_every_claude_opus_5_effort() -> None:
     }
 
 
+def test_artificial_analysis_maps_every_haiku_5_5_effort() -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="artificial_analysis",
+        eval_id=AA_GDPVAL_EVAL_ID,
+    )
+    # Reviewed GDPval-AA scorecards; the dateless row is explicitly Max.
+    source_text = _aa_source_text(
+        [
+            _aa_model(alias=alias, name=name, fields={"gdpval": score})
+            for alias, name, score in (
+                ("claude-haiku-5-5-low", "Claude Haiku 5.5 (Low)", 1122.82),
+                ("claude-haiku-5-5-medium", "Claude Haiku 5.5 (Medium)", 1274.5),
+                ("claude-haiku-5-5-high", "Claude Haiku 5.5 (High)", 1417.55),
+                ("claude-haiku-5-5-xhigh", "Claude Haiku 5.5 (Xhigh)", 1513.05),
+                ("claude-haiku-5-5", "Claude Haiku 5.5 (Max)", 1618.33),
+                ("claude-4-5-haiku", "Claude 4.5 Haiku", 900),
+            )
+        ]
+    )
+    results = extract_gdpval_results(source_text, aliases).results
+    assert {(r.model_id, r.thinking_level): r.score for r in results} == {
+        ("anthropic/claude-haiku-5-5", "low"): 1122.82,
+        ("anthropic/claude-haiku-5-5", "medium"): 1274.5,
+        ("anthropic/claude-haiku-5-5", "high"): 1417.55,
+        ("anthropic/claude-haiku-5-5", "xhigh"): 1513.05,
+        ("anthropic/claude-haiku-5-5", "max"): 1618.33,
+    }
+
+
+@pytest.mark.parametrize("effort", ["max", "high", None])
+def test_vals_ai_haiku_5_5_uses_only_source_reported_effort(effort: str | None) -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="vals_ai",
+        eval_id=VALS_FINANCE_AGENT_V2_EVAL_ID,
+    )
+    source_text = _vals_source_text(
+        {
+            "anthropic/claude-haiku-5-5": {
+                "accuracy": 54.138,
+                "compute_effort": effort,
+                "cost_per_test": 0.025,
+            },
+            "anthropic/claude-haiku-4-5-20251001-thinking": {"accuracy": 31.01},
+        },
+        updated="2026-10-15",
+    )
+    extraction = extract_vals_ai_results(source_text, aliases)
+    if effort is None:
+        assert extraction.results == ()
+        assert extraction.dropped_labels == (
+            "anthropic/claude-haiku-5-5 -> anthropic/claude-haiku-5-5: unresolved thinking level",
+        )
+    else:
+        assert extraction.results == (
+            PublicBenchmarkResult(
+                model_id="anthropic/claude-haiku-5-5",
+                score=54.138,
+                row_name="anthropic/claude-haiku-5-5",
+                date="2026-10-15",
+                thinking_level=effort,
+                cost_per_task=0.025,
+            ),
+        )
+    assert extraction.unmapped_labels == (
+        "anthropic/claude-haiku-4-5-20251001-thinking",
+    )
+
+
+def test_designarena_maps_exact_haiku_5_5_row_with_reviewed_max_assumption() -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="designarena",
+        eval_id=DESIGNARENA_CODE_OVERALL_EVAL_ID,
+    )
+    extraction = extract_designarena_results(
+        json.dumps(
+            {
+                "success": True,
+                "data": [
+                    {"modelId": "claude-haiku-5-5", "elo": 1280},
+                    {"modelId": "claude-haiku-4-5", "elo": 1117},
+                ],
+            }
+        ),
+        aliases,
+    )
+    assert [(r.model_id, r.thinking_level, r.score) for r in extraction.results] == [
+        ("anthropic/claude-haiku-5-5", "max", 1280),
+    ]
+    assert extraction.unmapped_labels == ("claude-haiku-4-5",)
+
+
 def test_vals_ai_maps_source_reported_claude_sonnet_5_effort() -> None:
     aliases = resolve_model_mapping(
         load_model_mapping_index(),
@@ -2592,6 +2686,52 @@ def test_selfbench_extractor_reads_the_configured_publishers_release() -> None:
         extract_selfbench_results(SELFBENCH_SOURCE_TEXT, aliases, publisher="nobody")
         == PublicBenchmarkExtraction(results=())
     )
+
+
+def test_selfbench_maps_both_reviewed_haiku_5_5_claude_code_efforts() -> None:
+    aliases = resolve_model_mapping(
+        load_model_mapping_index(),
+        source_id="selfbench",
+        eval_id="evl_public_selfbench_earendil_works_pi",
+    )
+    source_text = json.dumps(
+        {
+            "lines": [
+                {
+                    "release": {
+                        "publisher": {"login": "mupt-ai"},
+                        "releasedAt": "2026-10-15T00:00:00Z",
+                        "settings": [
+                            _selfbench_setting(
+                                "claude-haiku-5-5|claude-code|high",
+                                "Claude Haiku 5.5",
+                                72.34,
+                                0.33168,
+                            ),
+                            _selfbench_setting(
+                                "claude-haiku-5-5|claude-code|low",
+                                "Claude Haiku 5.5",
+                                78.72,
+                                0.12904,
+                            ),
+                            _selfbench_setting(
+                                "claude-haiku-5-5|pi|high", "Claude Haiku 5.5", 70, 0.1
+                            ),
+                        ],
+                    }
+                }
+            ]
+        }
+    )
+    extraction = extract_selfbench_results(source_text, aliases, publisher="mupt-ai")
+    assert {
+        (r.model_id, r.thinking_level): (r.score, r.cost_per_task)
+        for r in extraction.results
+    } == {
+        ("anthropic/claude-haiku-5-5", "high"): (72.34, 0.33168),
+        ("anthropic/claude-haiku-5-5", "low"): (78.72, 0.12904),
+    }
+    assert extraction.unmapped_labels == ("claude-haiku-5-5|pi|high",)
 
 
 @pytest.mark.asyncio

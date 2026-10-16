@@ -88,6 +88,10 @@ approved September 8, 2026 mapping policy, unclear efforts use `max` as a review
 assumption, not a source-confirmed setting. This applies to Opus 5, Sonnet 5,
 Fable 5, Fable 5.1, Terra, Luna, Kimi K3, GLM 5.2, GLM 5.3, DeepSeek V4.1 Flash,
 DeepSeek V4 Pro 0813, and DeepSeek V4 Flash 0731.
+The October 15, 2026 review also confirmed the exact `claude-haiku-5-5`
+registry entry and leaderboard row. Its bare ID maps to `max` under the same
+reviewed assumption; DesignArena does not publish its effort. Deprecated
+Haiku 4.5 remains unmapped.
 Treat rows that differ only by inference setting as the same model
 family. The September 8, 2026 API review confirmed `gpt-5.6-sol-xhigh` in all
 eight configured categories; it maps separately from the existing medium row.
