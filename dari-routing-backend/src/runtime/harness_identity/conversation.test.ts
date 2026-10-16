@@ -189,3 +189,21 @@ test("runtime-token identities are scoped to their effective user or organizatio
   expect(otherUser).not.toBe(user);
   expect(organizationRuntime).not.toBe(user);
 });
+
+
+test("Codex child threads share the parent browsing session, never routing identity", () => {
+  const common = { sourceProtocol: "openai_responses" as const, scope: SCOPE };
+  const main = { kind: "codex_thread" as const, value: THREAD_ID };
+  const child = { ...main, value: "11111111-2222-4333-8444-555555555555", parentThreadId: THREAD_ID };
+  const sibling = { ...child, value: "22222222-2222-4333-8444-555555555555" };
+  const session = scopedHarnessSessionId({ ...common, identity: main });
+  expect(scopedHarnessSessionId({ ...common, identity: child })).toBe(session);
+  expect(scopedHarnessSessionId({ ...common, identity: sibling })).toBe(session);
+  const route = (identity: typeof main) => scopedHarnessConversationId({
+    ...common, identity, conversationPrefix: "same-history",
+  });
+  expect(route(child)).not.toBe(route(main));
+  expect(route(child)).not.toBe(route(sibling));
+  expect(scopedHarnessSessionId({ ...common, identity: child,
+    scope: { ...SCOPE, apiKeyId: "other-key" } })).not.toBe(session);
+});

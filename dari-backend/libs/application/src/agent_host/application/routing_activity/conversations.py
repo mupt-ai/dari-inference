@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.db import RoutingRequest
+from agent_host.contracts.routing_observability_api import AgentRequestClass
 from agent_host.execution import ObjectStore
 
 from ..errors import OrganizationNotFoundError
@@ -29,6 +30,7 @@ from .conversation_records import (
     conversation_step,
     conversation_summary,
     load_conversation_entity_maps,
+    request_agent_context,
 )
 from ..routing_request_blobs import routing_request_blob_format
 from .conversation_types import (
@@ -36,6 +38,7 @@ from .conversation_types import (
     CONVERSATION_DETAIL_MAX_LIMIT,
     PayloadKind,
     RoutingContextRunSummary,
+    RoutingConversationStream,
     RoutingConversationDetail,
     RoutingConversationFilters,
     RoutingConversationPage,
@@ -128,6 +131,9 @@ class RoutingConversationService:
         user_id: str,
         limit: int = CONVERSATION_DETAIL_DEFAULT_LIMIT,
         offset: int = 0,
+        request_class: AgentRequestClass | None = None,
+        agent_id: str | None = None,
+        focus_step_id: str | None = None,
     ) -> RoutingConversationDetail:
         await _require_admin_membership(
             session,
@@ -170,13 +176,43 @@ class RoutingConversationService:
         entities = await load_conversation_entity_maps(session, all_records)
         router = entities.routers.get(reference.router_id)
         current_router_zdr = bool(router and router.zdr)
-        total_steps = len(all_records)
+        stream_records: OrderedDict[
+            tuple[AgentRequestClass, str | None], list[RoutingRequest]
+        ] = OrderedDict()
+        for record in all_records:
+            context = request_agent_context(record)
+            stream_records.setdefault(
+                (context.requestClass, context.agentId), []
+            ).append(record)
+        focused_context = None
+        if focus_step_id is not None:
+            focused_record = next(
+                (record for record in all_records if record.id == focus_step_id), None
+            )
+            if focused_record is None:
+                raise OrganizationNotFoundError("Unknown step in this conversation.")
+            focused_context = request_agent_context(focused_record)
+            request_class = focused_context.requestClass
+            agent_id = focused_context.agentId
+        filtered_records = [
+            record
+            for record in all_records
+            if (
+                request_class is None
+                or request_agent_context(record).requestClass == request_class
+            )
+            and (
+                (agent_id is None and focused_context is None)
+                or request_agent_context(record).agentId == agent_id
+            )
+        ]
+        total_steps = len(filtered_records)
         # ``offset`` counts from the newest end so the first page is the most
         # recent model steps. The returned page stays chronological (oldest
         # -> newest within the page) to preserve transition numbering.
         end = total_steps - offset
         start = max(0, end - limit)
-        page_records = all_records[start:end] if end > 0 else []
+        page_records = filtered_records[start:end] if end > 0 else []
         skill_events = await load_conversation_skill_events(
             session,
             tuple(record.id for record in page_records),
@@ -188,10 +224,30 @@ class RoutingConversationService:
         )
         has_more = start > 0
         run_records: OrderedDict[str, list[RoutingRequest]] = OrderedDict()
-        for record in all_records:
-            run_records.setdefault(record.conversation_id or record.id, []).append(record)
+        for record in filtered_records:
+            run_records.setdefault(record.conversation_id or record.id, []).append(
+                record
+            )
         return RoutingConversationDetail(
             conversation=conversation_summary(all_records, entities=entities),
+            filtered_model_steps=total_steps,
+            focused_request_class=(
+                focused_context.requestClass if focused_context else None
+            ),
+            focused_agent_id=focused_context.agentId if focused_context else None,
+            streams=tuple(
+                RoutingConversationStream(
+                    request_class=request_class,
+                    agent_id=agent_id,
+                    parent_agent_id=request_agent_context(records[0]).parentAgentId,
+                    agent_type=request_agent_context(records[0]).agentType,
+                    model_steps=len(records),
+                    model_path=consecutive_path(
+                        record.selected_model for record in records
+                    ),
+                )
+                for (request_class, agent_id), records in stream_records.items()
+            ),
             context_runs=tuple(
                 RoutingContextRunSummary(
                     context_run_ref=records[0].id,

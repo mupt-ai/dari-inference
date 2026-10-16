@@ -273,7 +273,7 @@ describe.each([
 test("classifies canonical auxiliary title requests as other", () => {
   const request: InteractionRequest = {
     sourceProtocol: "anthropic_messages",
-    requestPurpose: "conversation_title",
+    agentContext: { requestClass: "auxiliary" },
     items: [{
       type: "message",
       role: "user",

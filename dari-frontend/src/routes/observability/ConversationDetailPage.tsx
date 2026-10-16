@@ -19,6 +19,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   CONVERSATION_DETAIL_FETCH_LIMIT,
   getRoutingConversation,
+  type AgentRequestClass,
+  type RoutingConversationStream,
   type RoutingContextRunSummary,
   type RoutingConversationDetail,
   type RoutingConversationStep,
@@ -29,6 +31,7 @@ import type { AppContext } from "@/routes/AppLayout";
 import { ConversationModelRoute } from "@/routes/observability/ConversationModelRoute";
 import { ConversationContextRuns } from "@/routes/observability/ConversationContextRuns";
 import { ConversationTimeline } from "@/routes/observability/ConversationTimeline";
+import { ConversationQueryList, SessionStreamPicker } from "./SessionStreamPicker";
 import { EmptyState } from "@/routes/observability/activityComponents";
 import { conversationHeaderContext } from "@/routes/observability/conversationHeaderContext";
 import {
@@ -70,9 +73,16 @@ function ConversationDetailContent({
 }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const [followFocus, setFollowFocus] = useState(true);
+  const activeFocusStepId = followFocus ? focusStepId : undefined;
+  const activeFocusToolCallId = followFocus ? focusToolCallId : undefined;
   const [conversation, setConversation] =
     useState<RoutingConversationDetail["conversation"] | null>(null);
   const [contextRuns, setContextRuns] = useState<RoutingContextRunSummary[]>([]);
+  const [streams, setStreams] = useState<RoutingConversationStream[]>([]);
+  const [requestClass, setRequestClass] = useState<AgentRequestClass | undefined>();
+  const [agentId, setAgentId] = useState<string | undefined>();
+  const [filteredSteps, setFilteredSteps] = useState(0);
   const [steps, setSteps] = useState<RoutingConversationStep[]>([]);
   const [toolExchanges, setToolExchanges] = useState<RoutingToolExchange[]>([]);
   const [toolExchangesTruncated, setToolExchangesTruncated] = useState(false);
@@ -86,10 +96,41 @@ function ConversationDetailContent({
   // newer reload of the same conversation.
   const requestIdRef = useRef(0);
 
+  // Resolve a deep link inside its authorized session before loading pages.
+  // Correlation navigation within the current stream must not reset pagination.
+  const streamStateRef = useRef({ requestClass, agentId });
+  streamStateRef.current = { requestClass, agentId };
+  const [resolvedFocusStepId, setResolvedFocusStepId] = useState<string>();
   useEffect(() => {
+    const controller = new AbortController();
+    setFollowFocus(true);
+    setError(null);
+    setResolvedFocusStepId(undefined);
+    const current = streamStateRef.current;
+    if (!focusStepId && current.requestClass !== undefined) return;
+    void getRoutingConversation(organizationId, conversationRef, {
+      limit: 1, signal: controller.signal, focusStepId,
+    }).then((detail) => {
+      if (controller.signal.aborted) return;
+      const initial = detail.streams.find((stream) => stream.request_class === "main") ?? detail.streams[0];
+      setRequestClass(detail.focused_request_class ?? initial?.request_class ?? "unknown");
+      setAgentId(focusStepId ? detail.focused_agent_id ?? undefined : initial?.agent_id ?? undefined);
+      setResolvedFocusStepId(focusStepId);
+    }).catch((requestError: unknown) => {
+      if (!controller.signal.aborted && !isAbort(requestError)) {
+        setError(errorMessage(requestError));
+        setLoading(false);
+      }
+    });
+    return () => controller.abort();
+  }, [conversationRef, organizationId, focusStepId]);
+
+  useEffect(() => {
+    if (requestClass === undefined) return;
     const controller = new AbortController();
     const requestId = ++requestIdRef.current;
     setLoading(true);
+    setLoadingMore(false);
     setError(null);
     setLoadMoreError(null);
     setContextRuns([]);
@@ -102,10 +143,14 @@ function ConversationDetailContent({
       limit: CONVERSATION_DETAIL_FETCH_LIMIT,
       offset: 0,
       signal: controller.signal,
+      requestClass,
+      agentId,
     })
       .then((detail) => {
         if (requestId !== requestIdRef.current) return;
         setConversation(detail.conversation);
+        setStreams(detail.streams);
+        setFilteredSteps(detail.filtered_model_steps);
         setContextRuns(detail.context_runs);
         setSteps(detail.steps);
         setToolExchanges(detail.tool_exchanges);
@@ -122,7 +167,7 @@ function ConversationDetailContent({
         if (requestId === requestIdRef.current) setLoading(false);
       });
     return () => controller.abort();
-  }, [conversationRef, organizationId]);
+  }, [conversationRef, organizationId, requestClass, agentId]);
 
   const loadMore = useCallback(async () => {
     if (!hasMore || nextOffset === null || loadingMore) return;
@@ -135,10 +180,13 @@ function ConversationDetailContent({
         limit: CONVERSATION_DETAIL_FETCH_LIMIT,
         offset: nextOffset,
         signal: controller.signal,
+        requestClass,
+        agentId,
       });
       if (requestId !== requestIdRef.current) return;
       // The returned page is chronological (oldest -> newest within the page)
       // and is strictly older than every already-loaded step, so it prepends.
+      setFilteredSteps(detail.filtered_model_steps);
       setSteps((current) => [...detail.steps, ...current]);
       setToolExchanges((current) =>
         mergeToolExchanges(detail.tool_exchanges, current),
@@ -155,7 +203,7 @@ function ConversationDetailContent({
     } finally {
       if (requestId === requestIdRef.current) setLoadingMore(false);
     }
-  }, [conversationRef, hasMore, loadingMore, nextOffset, organizationId]);
+  }, [conversationRef, hasMore, loadingMore, nextOffset, organizationId, requestClass, agentId]);
 
   // If a deep link targets a step outside the initial page, walk older pages
   // until the step is loaded or the conversation is exhausted. Bounded by the
@@ -165,7 +213,8 @@ function ConversationDetailContent({
   );
   useEffect(() => {
     if (
-      !focusStepId ||
+      !activeFocusStepId ||
+      resolvedFocusStepId !== activeFocusStepId ||
       loading ||
       focusLoaded ||
       !hasMore ||
@@ -176,7 +225,8 @@ function ConversationDetailContent({
     }
     void loadMore();
   }, [
-    focusStepId,
+    activeFocusStepId,
+    resolvedFocusStepId,
     focusLoaded,
     hasMore,
     loading,
@@ -184,6 +234,16 @@ function ConversationDetailContent({
     loadMore,
     loadMoreError,
   ]);
+
+  const selectedStreams = streams.filter((stream) => stream.request_class === requestClass
+    && (agentId === undefined || stream.agent_id === agentId));
+  const modelPath = selectedStreams.flatMap((stream) => stream.model_path);
+  const background = requestClass === "auxiliary" || requestClass === "compaction" || requestClass === "side_reply";
+  const changeStream = (value: AgentRequestClass, id?: string) => {
+    setFollowFocus(false);
+    setRequestClass(value);
+    setAgentId(id);
+  };
 
   const state = location.state as ReturnLocationState;
   const returnTo = state?.returnTo ?? "/activity/conversations";
@@ -222,7 +282,13 @@ function ConversationDetailContent({
               conversation={conversation}
               title={title}
             />
-            {conversation.context_runs > 1 ? (
+            <SessionStreamPicker streams={streams} requestClass={requestClass ?? "unknown"}
+              agentId={agentId} onChange={changeStream} />
+            {background ? (
+              <ConversationQueryList steps={steps} totalSteps={filteredSteps}
+                hasMore={hasMore} loadingMore={loadingMore} loadMoreError={loadMoreError}
+                onLoadMore={loadMore} focusStepId={activeFocusStepId} />
+            ) : contextRuns.length > 1 ? (
               <ConversationContextRuns
                 runs={contextRuns}
                 steps={steps}
@@ -232,27 +298,27 @@ function ConversationDetailContent({
                 loadingMore={loadingMore}
                 loadMoreError={loadMoreError}
                 onLoadMore={loadMore}
-                focusStepId={focusStepId}
-                focusToolCallId={focusToolCallId}
+                focusStepId={activeFocusStepId}
+                focusToolCallId={activeFocusToolCallId}
               />
             ) : (
               <>
                 <ConversationModelRoute
                   steps={steps}
-                  modelPath={conversation.model_path}
-                  totalModelSteps={conversation.model_steps}
+                  modelPath={modelPath}
+                  totalModelSteps={filteredSteps}
                 />
                 <ConversationTimeline
                   steps={steps}
                   toolExchanges={toolExchanges}
                   toolExchangesTruncated={toolExchangesTruncated}
-                  totalSteps={conversation.model_steps}
+                  totalSteps={filteredSteps}
                   hasMore={hasMore}
                   loadingMore={loadingMore}
                   loadMoreError={loadMoreError}
                   onLoadMore={loadMore}
-                  focusStepId={focusStepId}
-                  focusToolCallId={focusToolCallId}
+                  focusStepId={activeFocusStepId}
+                  focusToolCallId={activeFocusToolCallId}
                 />
               </>
             )}

@@ -692,6 +692,80 @@ test("jumps between correlated tool calls and results", async ({
   await expect(resultLink).toBeVisible();
 });
 
+test("agent sessions separate main, individual agents and background query lists", async ({ page, request }) => {
+  const session = await createSession(request, "session-tabs");
+  const user = await bootstrapUser(request, session.access_token);
+  const organizationId = user.organizations[0]!.id;
+  const router = await createRouterFixture(request, session.access_token, organizationId);
+  let mainRef = "";
+  let agentRef = "";
+  const contexts = [
+    { requestClass: "main" },
+    { requestClass: "subagent", agentId: "agent-a", parentAgentId: "root", agentType: "Explore" },
+    { requestClass: "subagent", agentId: "agent-b", parentAgentId: "root" },
+    { requestClass: "workflow", agentId: "workflow-a" },
+    { requestClass: "auxiliary" },
+    { requestClass: "compaction" },
+    { requestClass: "side_reply" },
+  ];
+  for (const [step, agentContext] of contexts.entries()) {
+    const ref = await ingestConversation(request, organizationId, router.id, `tabs-loop-${step}`, {
+      step, agentSessionId: "hconv_browser_tabs", agentContext,
+      clientRequest: { messages: [{ role: "user", content: `${agentContext.requestClass} ${agentContext.agentId ?? "query"}` }] },
+    });
+    if (step === 0) mainRef = ref;
+    if (step === 2) agentRef = ref;
+  }
+  await signIn(page, session, { expectOnboarding: false });
+  await page.goto(`/activity/conversations/${mainRef}?step=${agentRef}`);
+  await expect(page.getByLabel("Subagent", { exact: true })).toHaveValue("agent-b");
+  await expect(page.getByRole("button", { name: /^Subagents 2$/ })).toHaveAttribute("aria-pressed", "true");
+  const detailRequests: string[] = [];
+  page.on("request", (req) => {
+    if (req.url().includes(`/routing/activity/conversations/${mainRef}?`)) detailRequests.push(req.url());
+  });
+  await page.evaluate(() => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("tool_call", "same-stream-tool");
+    window.history.pushState({}, "", url);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await expect(page).toHaveURL(/tool_call=same-stream-tool/);
+  await expect(page.getByLabel("Subagent", { exact: true })).toHaveValue("agent-b");
+  await page.waitForTimeout(200);
+  expect(detailRequests).toHaveLength(0);
+  await page.evaluate(() => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("step", "missing-step");
+    window.history.pushState({}, "", url);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await expect(page.getByText("Agent Session Could Not Be Loaded", { exact: true })).toBeVisible();
+  await page.evaluate(() => {
+    const url = new URL(window.location.href);
+    url.searchParams.delete("step");
+    url.searchParams.delete("tool_call");
+    window.history.pushState({}, "", url);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  });
+  await expect(page.getByLabel("Subagent", { exact: true })).toHaveValue("agent-b");
+  await expect(page.getByText("Agent Session Could Not Be Loaded", { exact: true })).toHaveCount(0);
+  await page.goto(`/activity/conversations/${mainRef}`);
+  await expect(page.getByRole("button", { name: /^Main 1$/ })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: /^Subagents 2$/ }).click();
+  await expect(page.getByLabel("Subagent", { exact: true })).toHaveValue("agent-a");
+  await page.getByLabel("Subagent", { exact: true }).selectOption("agent-b");
+  await expect(page.getByRole("heading", { name: "Conversation Timeline" })).toBeVisible();
+  await page.getByRole("button", { name: /^Workflows 1$/ }).click();
+  await expect(page.getByLabel("Workflow Agent")).toHaveValue("workflow-a");
+  for (const label of ["Auxiliary", "Compaction", "Side Replies"]) {
+    await page.getByRole("button", { name: new RegExp(`^${label} 1$`) }).click();
+    await expect(page.getByRole("heading", { name: "Queries", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Context Runs" })).toHaveCount(0);
+    await expect(page.getByText("1 of 1 Queries Loaded")).toBeVisible();
+  }
+});
+
 async function createSession(
   request: APIRequestContext,
   scenario: string,
@@ -768,6 +842,8 @@ async function ingestConversation(
   conversationId: string,
   {
     model = "openai/gpt-5.6-sol",
+    agentSessionId,
+    agentContext,
     step = 0,
     receivedAt = new Date().toISOString(),
     requestId = `chatcmpl-${conversationId}-${step}`,
@@ -786,6 +862,8 @@ async function ingestConversation(
     toolResultObservations = [],
   }: {
     model?: string;
+    agentSessionId?: string;
+    agentContext?: { requestClass: string; agentId?: string; parentAgentId?: string; agentType?: string };
     step?: number;
     receivedAt?: string;
     requestId?: string;
@@ -826,6 +904,18 @@ async function ingestConversation(
       source_protocol: "openai_chat",
       request_kind: requestKind,
       conversation_id: conversationId,
+      agent_session_id: agentSessionId,
+      request_metadata: agentContext ? {
+        schema_version: 1,
+        agent_context: agentContext,
+        item_counts: { total: 1, message: 1, reasoning: 0, tool_call: 0, tool_result: 0, hosted_tool_call: 0, hosted_tool_result: 0 },
+        message_role_counts: { system: 0, developer: 0, user: 1, assistant: 0 },
+        tool_call_counts: { function: 0, custom: 0, hosted: 0 },
+        declared_tool_counts: { total: 0, function: 0, custom: 0, hosted: 0 },
+        item_content_modality_counts: { text: 1, image: 0 },
+        continuation_state_counts: { total: 0, openai_reasoning: 0, anthropic_thinking: 0, anthropic_redacted_thinking: 0 },
+        instructions_present: false, reasoning_history_present: false, prompt_cache_key_present: false, user_present: false, controls: {},
+      } : undefined,
       prefix_match_depth: null,
       prefix_warm_tokens: null,
       message_count: 1,

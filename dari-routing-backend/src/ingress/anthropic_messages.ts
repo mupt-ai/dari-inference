@@ -1,3 +1,4 @@
+import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 import { anthropicMessagesResponse } from "../protocol/output/anthropic_messages";
 import { anthropicMessagesSseStream } from "../protocol/output/anthropic_messages_stream";
 import { anthropicToken } from "../http/auth";
@@ -6,7 +7,7 @@ import { captureRequestError } from "../observability/sentry";
 import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
 import type { SelectorBackends } from "../strategies/routing";
-import { claudeCodeRequestPurpose } from "./claude_code/request_purpose";
+import { claudeCodeRequestContext } from "./claude_code/request_context";
 import {
   claudeCodeConversationIdentity,
 } from "../runtime/harness_identity";
@@ -34,9 +35,6 @@ export async function handleAnthropicMessages(
     const rawPayload = await parseJsonRequest<Record<string, unknown>>(request);
     const interaction = anthropicMessagesToInteraction(rawPayload);
     const isClaudeCode = isClaudeCodeRequest(request.headers);
-    const requestPurpose = isClaudeCode
-      ? claudeCodeRequestPurpose(rawPayload)
-      : undefined;
     const anthropicSafeguards = safeguardsFrom(rawPayload, request.headers);
     const forwarded = anthropicSafeguards === undefined
       ? interaction
@@ -44,7 +42,11 @@ export async function handleAnthropicMessages(
     const payload = isClaudeCode
       ? {
           ...forwarded,
-          ...(requestPurpose === undefined ? {} : { requestPurpose }),
+          agentContext: claudeCodeRequestContext(request.headers),
+          // Native tool results may be followed by harness-injected text.
+          // Preserve their structural continuation semantics, not prompt inference.
+          ...(latestMessageHasToolResult(rawPayload.messages)
+            ? { requestPurpose: "tool_continuation" as const } : {}),
           claudeCodeUserAgent: request.headers.get("user-agent")!.trim(),
         }
       : forwarded;
@@ -77,6 +79,13 @@ export async function handleAnthropicMessages(
   }
 }
 
+function latestMessageHasToolResult(messages: unknown): boolean {
+  if (!Array.isArray(messages)) return false;
+  const message = messages.at(-1);
+  return isRecord(message) && message.role === "user" && Array.isArray(message.content)
+    && message.content.some((block) => isRecord(block) && block.type === "tool_result");
+}
+
 // A safeguards body field only works with its paired beta, so forward the two
 // together or not at all.
 function safeguardsFrom(
@@ -107,7 +116,7 @@ function isClaudeCodeRequest(headers: Headers): boolean {
   const betas = anthropicBetas(headers);
   return (
     userAgent.startsWith("claude-cli/") &&
-    app === "cli" &&
+    (app === "cli" || app === "cli-bg") &&
     (
       Boolean(headers.get("x-claude-code-session-id")?.trim()) ||
       betas.has(LEGACY_CLAUDE_CODE_BETA)

@@ -215,7 +215,7 @@ export function ConversationTimeline({
   );
 }
 
-function ConversationStepRow({
+export function ConversationStepRow({
   step,
   toolExchanges,
   index,

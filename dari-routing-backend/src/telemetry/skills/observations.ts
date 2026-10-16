@@ -1,4 +1,4 @@
-import type { InteractionOutput, InteractionRequest } from "../../interaction/types";
+import { isBackgroundRequest, type InteractionOutput, type InteractionRequest } from "../../interaction/types";
 import type { HarnessConversationIdentity } from "../../runtime/harness_identity";
 import {
   piStyleAutomaticSkillObservations,
@@ -28,7 +28,7 @@ export function inputSkillObservations(args: {
   harnessConversationIdentity?: HarnessConversationIdentity;
   limit: number;
 }): SkillObservation[] {
-  if (args.limit <= 0) return [];
+  if (args.limit <= 0 || isBackgroundRequest(args.request)) return [];
   if (
     args.request.requestPurpose === undefined
     && args.request.sourceProtocol === "openai_chat"
@@ -62,6 +62,7 @@ export function outputSkillObservations(args: {
   harnessConversationIdentity?: HarnessConversationIdentity;
   limit: number;
 }): SkillObservation[] {
+  if (args.limit <= 0 || isBackgroundRequest(args.request)) return [];
   if (args.request.sourceProtocol === "openai_chat") {
     return piStyleAutomaticSkillObservations(
       args.request,

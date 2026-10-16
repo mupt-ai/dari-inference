@@ -17,6 +17,10 @@ from agent_host.contracts import (
     RoutingConversationsResponseBody,
 )
 
+from agent_host.contracts.routing_conversation_api import (
+    RoutingConversationStreamResponseBody,
+)
+
 from app.routes.v1.routing.activity_tool_responses import tool_exchange_response
 
 
@@ -50,6 +54,15 @@ def conversation_detail_response(
             detail.conversation,
             from_attributes=True,
         ),
+        streams=[
+            RoutingConversationStreamResponseBody.model_validate(
+                stream, from_attributes=True
+            )
+            for stream in detail.streams
+        ],
+        filtered_model_steps=detail.filtered_model_steps,
+        focused_request_class=detail.focused_request_class,
+        focused_agent_id=detail.focused_agent_id,
         context_runs=[
             RoutingContextRunSummaryResponseBody.model_validate(
                 run,

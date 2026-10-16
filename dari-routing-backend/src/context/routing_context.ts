@@ -19,7 +19,7 @@ import { HttpError } from "../http/errors";
 import { effectiveContextWindow } from "../models/context_limits";
 import { requiredCapabilitiesFor } from "../interaction/capabilities";
 import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
-import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
+import { isBackgroundRequest, type InteractionRequest, type ProviderIdentity } from "../interaction/types";
 import { requireCandidateModels } from "../models/ids";
 import { modelMetadataLookup } from "../providers/pi";
 import {
@@ -159,7 +159,8 @@ export async function buildRoutingContext(args: {
   const pricing = pricingLookupForRouter(args.credentials);
   // A validated harness identity is authoritative. Matching text from another
   // thread must not contribute cache warmth or selector continuity.
-  const prefixHits = (args.credentials.prefix_hits ?? []).filter(
+  const background = isBackgroundRequest(args.interaction);
+  const prefixHits = (background ? [] : args.credentials.prefix_hits ?? []).filter(
     (hit) => args.explicitConversationId === undefined
       || hit.conversation_id === args.explicitConversationId,
   );
@@ -198,7 +199,7 @@ export async function buildRoutingContext(args: {
     conversationId: args.explicitConversationId,
     toolChoiceFp: prefix.fingerprints.tool_choice_fp,
     responseFormatFp: prefix.fingerprints.response_format_fp,
-    previousDecision: args.previousDecision,
+    previousDecision: background ? undefined : args.previousDecision,
   });
   for (const warning of prepared.warnings) {
     console.error("cache cost estimation failed", warning.error);
@@ -216,7 +217,7 @@ export async function buildRoutingContext(args: {
   // original task and reconstructed lease history. Disabled routers skip the
   // reconstruction entirely so their selector inputs stay byte-identical to
   // the pre-lease-context behavior.
-  const leaseHistory = args.credentials.lease_context_enabled !== false
+  const leaseHistory = !background && args.credentials.lease_context_enabled !== false
     ? leaseHistoryFromPrefixHits({
         prefixHits,
         conversationId,

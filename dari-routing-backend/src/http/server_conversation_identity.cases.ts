@@ -8,6 +8,7 @@ import {
   routerBase,
   routerFetchMock,
   testState,
+  testModelConfig,
 } from "./server_test_fixture";
 
 const CODEX_HEADERS = {
@@ -57,7 +58,12 @@ test("Codex thread identity separates divergent transcript prefixes without chan
   ]);
 });
 
-test("Codex phase-1 memory extractions group only by their transcript prefix", async () => {
+test("Codex phase-1 memory jobs bypass task routing and never share lease state", async () => {
+  globalThis.fetch = routerFetchMock({ resolveResponse: {
+    ...routerBase,
+    model_prices: { "openai/gpt-4.1-mini": { input: 1, output: 2 } },
+    model_configs: { "openai/gpt-4.1-mini": testModelConfig("openai/gpt-4.1-mini", { input: 1, output: 2 }) },
+  } });
   const memoryMetadata = JSON.stringify({
     request_kind: "memory",
     thread_source: "memory_consolidation",
@@ -85,12 +91,9 @@ test("Codex phase-1 memory extractions group only by their transcript prefix", a
 
   expect(first.status).toBe(200);
   expect(second.status).toBe(200);
-  expect(firstBody.dari_routing.conversation_id).toMatch(
-    /^hconv_[0-9a-f]{58}$/,
-  );
-  expect(secondBody.dari_routing.conversation_id).toBe(
-    firstBody.dari_routing.conversation_id,
-  );
+  expect(secondBody.dari_routing.conversation_id).toBe(firstBody.dari_routing.conversation_id);
+  expect(testState.selectorRequests).toEqual([]);
+  expect(testState.prefixStatePayloads).toEqual([]);
   expect(testState.ingestPayloads.map((payload) => payload.request_kind)).toEqual([
     "other",
     "other",

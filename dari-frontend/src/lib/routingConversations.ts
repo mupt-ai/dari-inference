@@ -62,11 +62,26 @@ export type RoutingConversationSkillEvent = {
   evidence_source: RoutingSkillEvidenceSource;
 };
 
+export type AgentRequestClass = "main" | "subagent" | "workflow" | "auxiliary" | "compaction" | "side_reply" | "unknown";
+
+export type RoutingConversationStream = {
+  request_class: AgentRequestClass;
+  agent_id: string | null;
+  parent_agent_id: string | null;
+  agent_type: string | null;
+  model_steps: number;
+  model_path: string[];
+};
+
 export type RoutingConversationStep = {
   id: string;
   conversation_id: string | null;
   source_protocol: RoutingActivitySourceProtocol;
   request_kind: string | null;
+  request_class?: AgentRequestClass;
+  agent_id?: string | null;
+  parent_agent_id?: string | null;
+  agent_type?: string | null;
   status: "completed" | "provider_error" | "selector_error" | "aborted";
   error_code: string | null;
   error_message: string | null;
@@ -118,6 +133,10 @@ export type RoutingContextRunSummary = {
 export type RoutingConversationDetail = {
   conversation: RoutingConversationSummary;
   context_runs: RoutingContextRunSummary[];
+  streams: RoutingConversationStream[];
+  filtered_model_steps: number;
+  focused_request_class?: AgentRequestClass | null;
+  focused_agent_id?: string | null;
   steps: RoutingConversationStep[];
   tool_exchanges: RoutingToolExchange[];
   tool_exchanges_truncated: boolean;
@@ -155,7 +174,7 @@ export const CONVERSATION_TIMELINE_DEFAULT_LIMIT = 25;
 export function getRoutingConversation(
   organizationId: string,
   conversationRef: string,
-  options?: { limit?: number; offset?: number; signal?: AbortSignal },
+  options?: { limit?: number; offset?: number; signal?: AbortSignal; requestClass?: AgentRequestClass; agentId?: string; focusStepId?: string },
 ): Promise<RoutingConversationDetail> {
   const limit = options?.limit ?? CONVERSATION_DETAIL_DEFAULT_LIMIT;
   const offset = options?.offset ?? 0;
@@ -163,6 +182,9 @@ export function getRoutingConversation(
     limit: String(limit),
     offset: String(offset),
   });
+  if (options?.requestClass) params.set("request_class", options.requestClass);
+  if (options?.agentId) params.set("agent_id", options.agentId);
+  if (options?.focusStepId) params.set("focus_step_id", options.focusStepId);
   return apiFetch<RoutingConversationDetail>(
     `/v1/organizations/${encodeURIComponent(organizationId)}/routing/activity/conversations/${encodeURIComponent(conversationRef)}?${params}`,
     { signal: options?.signal },

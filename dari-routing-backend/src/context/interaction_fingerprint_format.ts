@@ -70,6 +70,10 @@ export function interactionFingerprintHeadHash(
   return sha256(stableStringify({
     version: INTERACTION_FINGERPRINT_VERSION,
     routerId,
+    ...(request.agentContext === undefined ? {} : { agentContext: {
+      requestClass: request.agentContext.requestClass,
+      agentId: request.agentContext.agentId ?? null,
+    } }),
     instructions: request.instructions ?? null,
     systemItems,
     tools: request.tools,

@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import REASONING_EFFORT_VALUES, ReasoningEffort
+from agent_host.contracts.routing_observability_api import RoutingAgentContext
 from agent_host.db import ModelRouter, OrganizationApiKey, RoutingRequest, User
 
 from ..routing_request_blobs import routing_request_blob_format
@@ -179,6 +180,16 @@ def conversation_summary(
     )
 
 
+def request_agent_context(record: RoutingRequest) -> RoutingAgentContext:
+    metadata = record.request_metadata
+    context = metadata.get("agent_context") if isinstance(metadata, dict) else None
+    return (
+        RoutingAgentContext.model_validate(context)
+        if isinstance(context, dict)
+        else RoutingAgentContext(requestClass="unknown")
+    )
+
+
 def conversation_step(
     record: RoutingRequest,
     *,
@@ -187,6 +198,7 @@ def conversation_step(
 ) -> RoutingConversationStep:
     source_protocol = activity_source_protocol(record.source_protocol)
     selector_policy_bypassed = _selector_policy_bypassed(record)
+    agent = request_agent_context(record)
     return RoutingConversationStep(
         id=record.id,
         conversation_id=record.conversation_id or None,
@@ -238,6 +250,10 @@ def conversation_step(
         client_request_format=routing_request_blob_format(record),
         client_response_format=source_protocol,
         skill_events=skill_events,
+        request_class=agent.requestClass,
+        agent_id=agent.agentId,
+        parent_agent_id=agent.parentAgentId,
+        agent_type=agent.agentType,
     )
 
 

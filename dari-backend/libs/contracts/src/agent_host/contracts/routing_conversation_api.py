@@ -8,6 +8,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 from .reasoning_api import ReasoningEffort
+from .routing_observability_api import AgentRequestClass
 from .routing_api import (
     RoutingRequestBlobFormat,
     RoutingRequestStatus,
@@ -91,6 +92,10 @@ class RoutingConversationStepResponseBody(BaseModel):
     conversation_id: str | None
     source_protocol: RoutingSourceProtocol
     request_kind: str | None
+    request_class: AgentRequestClass = "unknown"
+    agent_id: str | None = None
+    parent_agent_id: str | None = None
+    agent_type: str | None = None
     status: RoutingRequestStatus
     error_code: str | None
     error_message: str | None
@@ -129,6 +134,15 @@ class RoutingConversationStepResponseBody(BaseModel):
     )
 
 
+class RoutingConversationStreamResponseBody(BaseModel):
+    request_class: AgentRequestClass
+    agent_id: str | None
+    parent_agent_id: str | None
+    agent_type: str | None
+    model_steps: int
+    model_path: list[str]
+
+
 class RoutingConversationResponseBody(BaseModel):
     """A conversation summary and one page of its ordered model steps.
 
@@ -139,6 +153,10 @@ class RoutingConversationResponseBody(BaseModel):
     """
 
     conversation: RoutingConversationSummaryResponseBody
+    streams: list[RoutingConversationStreamResponseBody] = Field(default_factory=list)
+    filtered_model_steps: int = 0
+    focused_request_class: AgentRequestClass | None = None
+    focused_agent_id: str | None = None
     context_runs: list[RoutingContextRunSummaryResponseBody]
     steps: list[RoutingConversationStepResponseBody]
     tool_exchanges: list[RoutingToolExchangeResponseBody] = Field(default_factory=list)

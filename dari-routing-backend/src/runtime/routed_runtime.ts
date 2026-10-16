@@ -361,15 +361,15 @@ async function prepareRuntimeExecution(args: {
 }): Promise<RuntimeExecutionPlan> {
   const { prepared } = args;
 
-  // Claude Code background calls (auto-mode safety checks, title generation)
-  // skip selection entirely. Selector experiments still observe the selector.
+  // Live background work bypasses task selection; explicit experiments
+  // still require a selector observation and never consume live leases.
   const auxiliary = args.requireSelectorDecision ? null : auxiliaryDecision(prepared);
   if (auxiliary) {
     prepared.reporter.attachServingDecision(auxiliary.decision);
     prepared.reporter.attachDecisionDetails({
       decision_source: "auxiliary_request",
       auxiliary_request: {
-        purpose: prepared.interaction.requestPurpose,
+        request_class: prepared.interaction.agentContext?.requestClass,
         model: auxiliary.decision.selectedModel,
         reasoning_effort: auxiliary.decision.reasoningEffort,
       },

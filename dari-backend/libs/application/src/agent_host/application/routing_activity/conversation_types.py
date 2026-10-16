@@ -14,6 +14,8 @@ from agent_host.contracts import (
     RoutingSourceProtocol,
 )
 
+from agent_host.contracts.routing_observability_api import AgentRequestClass
+
 from .tool_exchange_types import RoutingToolExchange
 
 CONVERSATIONS_DEFAULT_LIMIT = 20
@@ -157,6 +159,20 @@ class RoutingConversationStep:
     client_request_format: RoutingRequestBlobFormat | None
     client_response_format: RoutingSourceProtocol
     skill_events: tuple[RoutingConversationSkillEvent, ...] = ()
+    request_class: AgentRequestClass = "unknown"
+    agent_id: str | None = None
+    parent_agent_id: str | None = None
+    agent_type: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RoutingConversationStream:
+    request_class: AgentRequestClass
+    agent_id: str | None
+    parent_agent_id: str | None
+    agent_type: str | None
+    model_steps: int
+    model_path: tuple[str, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -170,6 +186,10 @@ class RoutingConversationDetail:
     next_offset: int | None
     tool_exchanges: tuple[RoutingToolExchange, ...] = ()
     tool_exchanges_truncated: bool = False
+    streams: tuple[RoutingConversationStream, ...] = ()
+    filtered_model_steps: int = 0
+    focused_request_class: AgentRequestClass | None = None
+    focused_agent_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

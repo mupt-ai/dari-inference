@@ -1,6 +1,6 @@
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 
-import type { InteractionRequest } from "../../interaction/types";
+import { isBackgroundRequest, type InteractionRequest } from "../../interaction/types";
 import { internalBackendFetch } from "../../platform/internal_backend";
 import { completeInteractionModel } from "../../providers/pi";
 import type { HarnessConversationIdentity } from "../../runtime/harness_identity";
@@ -98,10 +98,9 @@ export function conversationTitleTaskForRequest(args: {
 }): ConversationTitleTask | null {
   if (
     args.zdr ||
+    isBackgroundRequest(args.interaction) ||
     !TITLE_SOURCE_PROTOCOLS.has(args.interaction.sourceProtocol) ||
-    args.interaction.requestPurpose === "conversation_title" ||
-    args.interaction.requestPurpose === "memory_extraction" ||
-    args.interaction.requestPurpose === "security_check"
+    args.interaction.requestPurpose === "memory_extraction"
   ) {
     return null;
   }

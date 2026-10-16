@@ -1,8 +1,10 @@
-import type {
-  InteractionContent,
-  InteractionRequest,
-  InteractionToolChoice,
-  ProviderContinuationState,
+import {
+  isBackgroundRequest,
+  type AgentRequestContext,
+  type InteractionContent,
+  type InteractionRequest,
+  type InteractionToolChoice,
+  type ProviderContinuationState,
 } from "../../interaction/types";
 
 const SCHEMA_VERSION = 1 as const;
@@ -24,6 +26,7 @@ type ContinuationKind = ProviderContinuationState["kind"];
 
 export type InteractionObservabilityMetadata = {
   schema_version: typeof SCHEMA_VERSION;
+  agent_context?: AgentRequestContext;
   item_counts: CountBy<ItemKind> & { total: number };
   message_role_counts: CountBy<MessageRole>;
   tool_call_counts: CountBy<ToolKind>;
@@ -169,6 +172,7 @@ function interactionObservabilityMetadata(
 
   return {
     schema_version: SCHEMA_VERSION,
+    ...(request.agentContext === undefined ? {} : { agent_context: request.agentContext }),
     item_counts: itemCounts,
     message_role_counts: messageRoleCounts,
     tool_call_counts: toolCallCounts,
@@ -190,9 +194,8 @@ function interactionRequestKind(
   request: InteractionRequest,
 ): InteractionRequestKind {
   if (
-    request.requestPurpose === "conversation_title" ||
-    request.requestPurpose === "memory_extraction" ||
-    request.requestPurpose === "security_check"
+    isBackgroundRequest(request) ||
+    request.requestPurpose === "memory_extraction"
   ) return "other";
   if (request.requestPurpose === "tool_continuation") {
     return "tool_continuation";

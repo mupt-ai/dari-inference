@@ -10,10 +10,24 @@ import type {
 } from "@mupt-ai/dari-router/protocols";
 
 export type SourceProtocol = "anthropic_messages" | "openai_chat" | "openai_responses";
+export type AgentRequestClass =
+  | "main" | "subagent" | "workflow" | "auxiliary" | "compaction" | "side_reply" | "unknown";
+
+export type AgentRequestContext = {
+  requestClass: AgentRequestClass;
+  agentId?: string;
+  parentAgentId?: string;
+  agentType?: string;
+};
+
+export function isBackgroundRequest(request: InteractionRequest): boolean {
+  return request.agentContext?.requestClass === "auxiliary"
+    || request.agentContext?.requestClass === "compaction"
+    || request.agentContext?.requestClass === "side_reply";
+}
+
 export type InteractionRequestPurpose =
-  | "conversation_title"
   | "memory_extraction"
-  | "security_check"
   | "tool_continuation";
 
 export type InteractionResponseFormat =
@@ -218,6 +232,7 @@ export type AnthropicSafeguards = {
 export type InteractionRequest = {
   sourceProtocol: SourceProtocol;
   requestPurpose?: InteractionRequestPurpose;
+  agentContext?: AgentRequestContext;
   // Claude Code's own user agent; Anthropic gates subscription models on it.
   claudeCodeUserAgent?: string;
   anthropicSafeguards?: AnthropicSafeguards;

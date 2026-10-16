@@ -329,6 +329,8 @@ async def test_conversation_detail_maps_pagination_params() -> None:
         conversation_ref="rreq_1",
         limit=25,
         offset=25,
+        request_class="subagent",
+        agent_id="agent-a",
         session=object(),
         org=_org_context(),
         service=service,
@@ -336,6 +338,8 @@ async def test_conversation_detail_maps_pagination_params() -> None:
 
     assert service.calls[0]["limit"] == 25
     assert service.calls[0]["offset"] == 25
+    assert service.calls[0]["request_class"] == "subagent"
+    assert service.calls[0]["agent_id"] == "agent-a"
     assert response.has_more is True
     assert response.next_offset == 50
     assert len(response.steps) == 2

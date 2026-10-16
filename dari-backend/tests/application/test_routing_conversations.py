@@ -127,6 +127,96 @@ async def conversation_env() -> AsyncIterator[ConversationEnv]:
     await engine.dispose()
 
 
+async def test_session_stream_filtering_happens_before_pagination(
+    conversation_env: ConversationEnv,
+) -> None:
+    env = conversation_env
+    records = []
+    for index, (request_class, agent_id) in enumerate(
+        [
+            ("main", None),
+            ("subagent", "a"),
+            ("auxiliary", None),
+            ("subagent", "b"),
+            ("subagent", "a"),
+            ("workflow", "w"),
+            ("compaction", None),
+            ("side_reply", None),
+            ("unknown", None),
+        ]
+    ):
+        record = _request(
+            env,
+            suffix=f"stream-{index}",
+            at=START + timedelta(seconds=index),
+            conversation_id=f"loop-{request_class}-{agent_id}",
+            agent_session_id="root-session",
+            api_key_id=env.primary_key_id,
+        )
+        record.request_metadata = {
+            "agent_context": {
+                "requestClass": request_class,
+                "agentId": agent_id,
+                "parentAgentId": "parent" if agent_id else None,
+            }
+        }
+        records.append(record)
+    env.session.add_all(records)
+    await env.session.commit()
+    detail = await env.service.get_conversation(
+        env.session,
+        env.organization_id,
+        records[0].id,
+        user_id=env.user_id,
+        request_class="subagent",
+        agent_id="a",
+        limit=1,
+    )
+    assert detail.conversation.model_steps == 9
+    assert detail.filtered_model_steps == 2
+    assert len(detail.streams) == 8
+    assert [step.id for step in detail.steps] == [records[4].id]
+    assert detail.steps[0].agent_id == "a"
+    assert detail.steps[0].request_class == "subagent"
+    assert detail.has_more
+    older = await env.service.get_conversation(
+        env.session,
+        env.organization_id,
+        records[0].id,
+        user_id=env.user_id,
+        request_class="subagent",
+        agent_id="a",
+        limit=1,
+        offset=1,
+    )
+    assert [step.id for step in older.steps] == [records[1].id]
+    assert not older.has_more
+    focused = await env.service.get_conversation(
+        env.session, env.organization_id, records[0].id,
+        user_id=env.user_id, focus_step_id=records[1].id, limit=1,
+    )
+    assert focused.focused_request_class == "subagent"
+    assert focused.focused_agent_id == "a"
+    assert focused.filtered_model_steps == 2
+    assert [step.id for step in focused.steps] == [records[4].id]
+    assert focused.has_more
+    with pytest.raises(OrganizationNotFoundError):
+        await env.service.get_conversation(
+            env.session, env.organization_id, records[0].id,
+            user_id=env.user_id, focus_step_id="outside-session",
+        )
+    empty = await env.service.get_conversation(
+        env.session,
+        env.organization_id,
+        records[0].id,
+        user_id=env.user_id,
+        request_class="workflow",
+        agent_id="nonexistent",
+    )
+    assert empty.filtered_model_steps == 0
+    assert not empty.steps
+
+
 def _request(
     env: ConversationEnv,
     *,

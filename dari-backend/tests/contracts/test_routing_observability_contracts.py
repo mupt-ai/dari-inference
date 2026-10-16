@@ -74,6 +74,19 @@ def ingest_payload(request_metadata: object) -> dict[str, object]:
     }
 
 
+def test_retains_allowlisted_agent_headers_even_under_zdr() -> None:
+    value = metadata()
+    value["agent_context"] = {
+        "requestClass": "workflow", "agentId": "agent-a",
+        "parentAgentId": "parent", "agentType": "Explore",
+    }
+    payload = ingest_payload(value)
+    payload["zdr"] = True
+    assert RoutingRequestIngestPayload.model_validate(payload).request_metadata == value
+    value["agent_context"] = {"requestClass": "workflow", "authorization": "secret"}
+    assert sanitize_routing_request_metadata(value) is None
+
+
 def test_accepts_only_the_fixed_content_free_schema() -> None:
     value = metadata()
 

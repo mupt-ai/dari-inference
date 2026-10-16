@@ -16,11 +16,12 @@ import {
 import type { ImageCapabilityPrunedModel } from "../context/routing_context";
 import { HttpError, errorCode } from "../http/errors";
 import { executionProviderForModel } from "../models/execution_provider";
-import type {
-  InteractionOutput,
-  InteractionRequest,
-  InteractionUsage,
-  ProviderIdentity,
+import {
+  isBackgroundRequest,
+  type InteractionOutput,
+  type InteractionRequest,
+  type InteractionUsage,
+  type ProviderIdentity,
 } from "../interaction/types";
 import { captureRouterOutcome } from "../observability/posthog";
 import { captureOperationalError } from "../observability/sentry";
@@ -453,8 +454,9 @@ export class RequestReporter {
       const prefixOutput = completedOutput ?? (
         outcome.status === "aborted" ? outcome.partialOutput ?? null : null
       );
+      const backgroundRequest = isBackgroundRequest(a.interaction);
       const completedPrefix =
-        prefixOutput &&
+        !backgroundRequest && prefixOutput &&
         selectedModel &&
         selectedChain &&
         selectedTarget
@@ -498,7 +500,7 @@ export class RequestReporter {
       // entry, and refreshing another bucket's entry would keep a partition
       // alive that the provider never touched.
       const touchedHash =
-        outcome.status === "completed" && selectedModel && cacheReadTokens > 0
+        !backgroundRequest && outcome.status === "completed" && selectedModel && cacheReadTokens > 0
           ? (selectPrefixHit(a.hits, selectedModel, reasoningBucket ?? "off")?.entry.hash ?? null)
           : null;
 
@@ -513,7 +515,7 @@ export class RequestReporter {
       // the serving pair, so only clear pending state when no countdown was
       // transferred. The depth fence orders the clear safely against
       // in-flight prefetch writes.
-      if (fallbackServed && decision?.leaseTurnsRemaining === undefined) {
+      if (!backgroundRequest && fallbackServed && decision?.leaseTurnsRemaining === undefined) {
         trackBackgroundTelemetry(
           reportPendingLease({
             routerId: a.routerId,

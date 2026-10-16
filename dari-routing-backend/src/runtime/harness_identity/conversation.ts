@@ -6,6 +6,7 @@ export type HarnessConversationIdentity =
   | {
       kind: "codex_thread";
       value: string;
+      parentThreadId?: string;
       qualifiers?: string[];
       userTurnId?: string;
     }
@@ -39,7 +40,10 @@ export function scopedHarnessSessionId(args: {
   sourceProtocol: SourceProtocol;
   scope: HarnessConversationScope;
 }): string {
-  return scopedHarnessId(args);
+  const identity = args.identity.kind === "codex_thread" && args.identity.parentThreadId
+    ? { ...args.identity, value: args.identity.parentThreadId }
+    : args.identity;
+  return scopedHarnessId({ ...args, identity });
 }
 
 export function scopedHarnessConversationId(args: {

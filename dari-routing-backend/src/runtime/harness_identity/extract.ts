@@ -1,7 +1,7 @@
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 
 import { HttpError } from "../../http/errors";
-import type { InteractionRequestPurpose } from "../../interaction/types";
+import type { AgentRequestContext, InteractionRequestPurpose } from "../../interaction/types";
 import type { HarnessConversationIdentity } from "./conversation";
 
 const MAX_ID_CHARS = 200;
@@ -69,9 +69,19 @@ export function codexConversationIdentity(
       "x-codex-turn-metadata.turn_id",
     );
   }
+  const parentThreadIds = turnMetadata
+    .map((metadata) => uuidIdentity(metadata.parent_thread_id,
+      "x-codex-turn-metadata.parent_thread_id"))
+    .filter((value): value is string => value !== undefined);
+  const [parentThreadId] = parentThreadIds;
+  if (parentThreadIds.some((candidate) => candidate !== parentThreadId)) {
+    throw new HttpError(400, "Codex parent thread identity fields must agree.",
+      "invalid_request_error", "x-codex-turn-metadata.parent_thread_id");
+  }
   return {
     kind: "codex_thread",
     value: threadId,
+    ...(parentThreadId === undefined ? {} : { parentThreadId }),
     ...(userTurnId === undefined ? {} : { userTurnId }),
   };
 }
@@ -84,6 +94,37 @@ export function codexRequestPurpose(
   return turnMetadata.length > 0 && turnMetadata.every(isCodexMemoryExtraction)
     ? "memory_extraction"
     : undefined;
+}
+
+export function codexRequestContext(
+  headers: Headers,
+  payload: Record<string, unknown>,
+): AgentRequestContext | undefined {
+  const metadata = codexTurnMetadataCollection(headers, payload);
+  if (metadata.length === 0) return undefined;
+  // HTTP and body projections must agree before either can classify a turn.
+  const kinds = new Set(metadata.map((entry) => entry.request_kind));
+  const agents = new Set(metadata.map((entry) => entry.subagent_kind));
+  if (kinds.size > 1 || agents.size > 1) {
+    throw new HttpError(400, "Codex request classification fields must agree.",
+      "invalid_request_error", "x-codex-turn-metadata");
+  }
+  const [kind] = kinds;
+  const [agentKind] = agents;
+  const entry = metadata[0]!;
+  const agentId = uuidIdentity(entry.thread_id, "x-codex-turn-metadata.thread_id");
+  const requestClass = kind === "compaction" ? "compaction"
+    : kind === "memory" || kind === "prewarm" ? "auxiliary"
+    : kind === "turn" && agentKind === "memory_consolidation" ? "auxiliary"
+    : kind === "turn" && agentKind === "compact" ? "compaction"
+    : kind === "turn" && agentKind !== undefined ? "subagent"
+    : kind === "turn" ? "main" : "unknown";
+  return {
+    requestClass,
+    ...(requestClass === "subagent" && agentId !== undefined ? { agentId } : {}),
+    parentAgentId: uuidIdentity(entry.parent_thread_id, "x-codex-turn-metadata.parent_thread_id"),
+    agentType: boundedIdentity(agentKind, "x-codex-turn-metadata.subagent_kind"),
+  };
 }
 
 export function claudeCodeConversationIdentity(

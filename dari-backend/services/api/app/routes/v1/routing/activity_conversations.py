@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from agent_host.contracts.routing_observability_api import AgentRequestClass
+
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Query
@@ -97,6 +99,9 @@ async def get_routing_conversation(
         le=CONVERSATION_DETAIL_MAX_LIMIT,
     ),
     offset: int = Query(default=0, ge=0),
+    request_class: AgentRequestClass | None = Query(default=None),
+    agent_id: str | None = Query(default=None, min_length=1, max_length=200),
+    focus_step_id: str | None = Query(default=None, min_length=1, max_length=200),
     session: AsyncSession = Depends(get_db_session),
     org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: RoutingConversationService = Depends(get_routing_conversation_service),
@@ -109,6 +114,9 @@ async def get_routing_conversation(
             user_id=org.user_id,
             limit=limit,
             offset=offset,
+            request_class=request_class,
+            agent_id=agent_id,
+            focus_step_id=focus_step_id,
         )
     return conversation_detail_response(
         detail,

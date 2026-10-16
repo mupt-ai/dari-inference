@@ -7,7 +7,7 @@ import {
   type ImageCapabilityPrunedModel,
   type RoutingContext,
 } from "../context/routing_context";
-import type { InteractionRequest } from "../interaction/types";
+import { isBackgroundRequest, type InteractionRequest } from "../interaction/types";
 import { resolveRouter } from "../strategies/routing";
 import { RequestReporter, type ReportedCandidatePruning } from "../telemetry/report";
 import { RoutingBillingFinalization } from "../telemetry/billing_finalization";
@@ -51,7 +51,8 @@ export async function prepareRoutedCompletion(args: {
   // the stable public alias here; prefix lookup remains tenant-safe because the
   // control plane scopes every hash query to the resolved canonical router row.
   const prefixFingerprintRouterId = args.routerId;
-  const prefixHashes = derivePrefixLookupHashes(
+  const background = isBackgroundRequest(args.interaction);
+  const prefixHashes = background ? [] : derivePrefixLookupHashes(
     prefixFingerprintRouterId,
     args.interaction,
   );
@@ -75,7 +76,9 @@ export async function prepareRoutedCompletion(args: {
   const agentSessionId = args.harnessConversationIdentity === undefined
     ? undefined
     : scopedHarnessSessionId({
-        identity: args.harnessConversationIdentity,
+        identity: args.harnessConversationIdentity.kind === "claude_code_session"
+          ? { ...args.harnessConversationIdentity, qualifiers: undefined }
+          : args.harnessConversationIdentity,
         sourceProtocol: args.interaction.sourceProtocol,
         scope: harnessScope,
       });
@@ -85,9 +88,14 @@ export async function prepareRoutedCompletion(args: {
         identity: args.harnessConversationIdentity,
         sourceProtocol: args.interaction.sourceProtocol,
         scope: harnessScope,
-        conversationPrefix: interactionConversationPrefix(args.interaction),
+        conversationPrefix: args.interaction.agentContext === undefined
+          ? interactionConversationPrefix(args.interaction)
+          : JSON.stringify([
+              args.interaction.agentContext.requestClass,
+              interactionConversationPrefix(args.interaction),
+            ]),
       });
-  if (harnessConversationId !== undefined) {
+  if (!background && harnessConversationId !== undefined) {
     // Hash matches may contain only older history after a client rewrites its
     // tail. Always resolve the trusted conversation too so lease recovery sees
     // its latest serving row, not just whichever old prefixes still match.

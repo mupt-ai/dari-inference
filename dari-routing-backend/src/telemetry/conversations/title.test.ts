@@ -258,7 +258,7 @@ test("skips ZDR, Claude title requests, and non-user continuations", () => {
     [message("user", "Generate a session title")],
     "anthropic_messages",
   );
-  auxiliary.requestPurpose = "conversation_title";
+  auxiliary.agentContext = { requestClass: "auxiliary" };
   expect(conversationTitleTaskForRequest(titleArgs(auxiliary))).toBeNull();
 
   const continuation = interaction([

@@ -44,11 +44,27 @@ ANTHROPIC_BASE_URL="https://routing.dari.dev" \
 ANTHROPIC_AUTH_TOKEN="$DARI_ROUTING_API_KEY" \
 ANTHROPIC_API_KEY="" \
 CLAUDE_CODE_EFFORT_LEVEL="auto" \
+CLAUDE_CODE_GATEWAY_HINT_HEADERS="1" \
 CLAUDE_CODE_MAX_CONTEXT_TOKENS="1000000" \
 CLAUDE_CODE_SUBAGENT_MODEL="dari/routing" \
 claude --model dari/routing
 ```
 
 `--model dari/routing` selects the router for the main session and `CLAUDE_CODE_SUBAGENT_MODEL="dari/routing"` pins subagents to it. Routing `dari/routing` selects the router's model set—it does not force one particular upstream model. The router picks the model and reasoning level per request.
+
+## Agent Session Views
+
+The launcher enables Claude Code's request-class headers. Main, subagent, and workflow-agent loops have independent routing and leases. In **Activity → Agent Sessions**, select **Main**, or use the agent dropdown under **Subagents** or **Workflows**. Workflow entries identify individual agents; Claude does not provide a workflow-run ID in these headers.
+
+**Auxiliary**, **Compaction**, and **Side Replies** show independent query lists. Auto-mode security checks and prompt suggestions are auxiliary requests; actual coding in auto mode remains in the main or subagent loop. Background requests bypass the selector and task leases and use the cheapest compatible, routable model with known input pricing. Provider usage is still billed. If no priced candidate is available, the request fails instead of invoking the selector.
+
+Requests without a recognized class, including older records, appear under **Unknown** and retain ordinary routing. Dari does not guess request classes from prompt text. Use a Claude Code version that supports `CLAUDE_CODE_GATEWAY_HINT_HEADERS` for reliable classification.
+
+The same views are available through `GET /v1/organizations/{organization_id}/routing/activity/conversations/{conversation_ref}` with `request_class` and `agent_id` query parameters. The response includes all session `streams` and filtered `steps`. Pagination starts at the newest end; steps within each page are chronological.
+
+```bash
+dari activity conversations get rreq_... --request-class main
+dari activity conversations get rreq_... --request-class subagent --agent-id agent_...
+```
 
 To use a different model set, edit the default router or [Create A Router](/router/create-a-router) with public or [Custom Models](/router/configure-models#custom-models). Set that router as the default to keep this same launcher, or use the manual configuration and point `ANTHROPIC_BASE_URL` at `https://routing.dari.dev/{router_id}`.

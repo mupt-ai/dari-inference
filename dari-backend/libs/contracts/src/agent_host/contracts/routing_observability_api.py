@@ -109,8 +109,21 @@ class _RoutingRequestControls(_RoutingObservabilityModel):
     parallel_tool_calls: bool | None = None
 
 
+AgentRequestClass = Literal[
+    "main", "subagent", "workflow", "auxiliary", "compaction", "side_reply", "unknown"
+]
+
+
+class RoutingAgentContext(_RoutingObservabilityModel):
+    requestClass: AgentRequestClass
+    agentId: str | None = Field(default=None, max_length=200)
+    parentAgentId: str | None = Field(default=None, max_length=200)
+    agentType: str | None = Field(default=None, max_length=200)
+
+
 class _RoutingRequestObservabilityMetadata(_RoutingObservabilityModel):
     schema_version: Literal[1]
+    agent_context: RoutingAgentContext | None = None
     item_counts: _RoutingItemCounts
     message_role_counts: _RoutingMessageRoleCounts
     tool_call_counts: _RoutingToolKindCounts

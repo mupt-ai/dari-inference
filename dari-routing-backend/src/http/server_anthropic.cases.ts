@@ -362,7 +362,8 @@ test("Anthropic Messages endpoint accepts the legacy Claude Code beta marker wit
   expect(response.status).toBe(200);
 });
 
-test("Claude Code auto-mode security checks group only by their transcript prefix", async () => {
+test("Claude Code explicit auxiliary checks group without creating prefix or lease state", async () => {
+  routeToCheapAndExpensive();
   const sessionId = "99999999-aaaa-4bbb-8ccc-dddddddddddd";
   const request = {
     model: "dari/routing",
@@ -383,6 +384,7 @@ test("Claude Code auto-mode security checks group only by their transcript prefi
   };
   const headers = {
     ...CLAUDE_CODE_CLIENT_HEADERS,
+    "x-claude-code-request-class": "auxiliary",
     "x-claude-code-session-id": sessionId,
   };
 
@@ -411,7 +413,7 @@ test("Claude Code auto-mode security checks group only by their transcript prefi
 
 // Two models far enough apart in price that "cheapest" is unambiguous, and
 // more than one candidate so ordinary turns still reach the selector.
-function routeToCheapAndExpensive(): void {
+function routeToCheapAndExpensive(resolveBodyCheck?: (body: Record<string, unknown>) => void, creditExhausted = false): void {
   testState.selectorResponse = {
     stopReason: "stop",
     content: [{
@@ -424,8 +426,10 @@ function routeToCheapAndExpensive(): void {
     }],
   };
   globalThis.fetch = routerFetchMock({
+    resolveBodyCheck,
     resolveResponse: () => ({
       organization_id: "org_1",
+      credit_exhausted: creditExhausted,
       enabled_models: ["anthropic/claude-opus-4-6", "anthropic/claude-haiku-4-6"],
       provider_keys: { anthropic: "sk-…" },
       provider_key_sources: { anthropic: "user" },
@@ -455,6 +459,90 @@ function routeToCheapAndExpensive(): void {
   });
 }
 
+for (const requestClass of ["auxiliary", "compaction", "side_reply"]) {
+  test(`Claude ${requestClass} rejects exhausted credits without selection or provider calls`, async () => {
+    routeToCheapAndExpensive(undefined, true);
+    const response = await postAnthropic({ model: "dari/routing", max_tokens: 100,
+      messages: [{ role: "user", content: "background work" }],
+    }, { ...CLAUDE_CODE_CLIENT_HEADERS, "x-claude-code-request-class": requestClass });
+    expect(response.status).toBe(402);
+    expect((await response.json()).error.message).toBe("Organization credits are exhausted.");
+    expect(testState.selectorRequests).toHaveLength(0);
+    expect(testState.providerCalls).toHaveLength(0);
+    expect(testState.prefixStatePayloads).toHaveLength(0);
+  });
+  test(`Claude ${requestClass} is isolated from the main loop and never writes lease state`, async () => {
+    routeToCheapAndExpensive();
+    const sessionId = "77777777-2222-4333-8444-555555555555";
+    const request = {
+      model: "dari/routing", max_tokens: 100,
+      messages: [{ role: "user", content: "same first task" }],
+    };
+    const headers = { ...CLAUDE_CODE_CLIENT_HEADERS, "x-claude-code-session-id": sessionId };
+    const main = await postAnthropic(request, { ...headers, "x-claude-code-request-class": "main" });
+    const mainBody = await main.json();
+    await drainBackgroundTelemetry();
+    const mainReport = testState.ingestPayloads.at(-1)!;
+    const prefixWrites = testState.prefixStatePayloads.length;
+    const selectorCalls = testState.selectorRequests.length;
+    const backgroundResolves: Record<string, unknown>[] = [];
+    routeToCheapAndExpensive((body) => backgroundResolves.push(body));
+    const background = await postAnthropic({ ...request, messages: [
+      ...request.messages,
+      { role: "assistant", content: "done" },
+      { role: "user", content: "[SUGGESTION MODE: predict next input]" },
+    ] }, { ...headers, "x-claude-code-request-class": requestClass });
+    const body = await background.json();
+    await drainBackgroundTelemetry();
+    expect(background.status).toBe(200);
+    expect(body.dari_routing.conversation_id).not.toBe(mainBody.dari_routing.conversation_id);
+    expect(testState.selectorRequests.length).toBe(selectorCalls);
+    expect(testState.prefixStatePayloads.length).toBe(prefixWrites);
+    expect(backgroundResolves).toHaveLength(1);
+    expect(backgroundResolves[0]?.conversation_id).toBeUndefined();
+    expect(backgroundResolves[0]?.prefix_hashes).toBeUndefined();
+    const report = testState.ingestPayloads.at(-1)!;
+    expect(report.agent_session_id).toBe(mainReport.agent_session_id);
+    expect(report.request_kind).toBe("other");
+    expect(report.request_metadata).toMatchObject({ agent_context: { requestClass } });
+    expect(report.decision_details).toMatchObject({ decision_source: "auxiliary_request" });
+  });
+}
+
+test("Claude missing-class security-shaped prompts remain Unknown and are not manually classified", async () => {
+  routeToCheapAndExpensive();
+  testState.selectorResponse = { stopReason: "stop", content: [{ type: "text", text: JSON.stringify({
+    selected_model: "anthropic/claude-opus-4-6", reasoning_effort: "off", reason: "test",
+  }) }] };
+  const sessionId = "77777777-2222-4333-8444-555555555555";
+  const response = await postAnthropic(securityCheckPayload(sessionId), {
+    ...CLAUDE_CODE_CLIENT_HEADERS, "x-claude-code-session-id": sessionId,
+  });
+  expect(response.status).toBe(200);
+  await drainBackgroundTelemetry();
+  expect(testState.selectorRequests).toHaveLength(1);
+  expect(testState.ingestPayloads.at(-1)?.request_metadata).toMatchObject({ agent_context: { requestClass: "unknown" } });
+});
+
+test("Claude workflow agents share their session but not their prefix/lease namespace", async () => {
+  routeToCheapAndExpensive();
+  const headers = { ...CLAUDE_CODE_CLIENT_HEADERS,
+    "x-claude-code-session-id": "77777777-2222-4333-8444-555555555555" };
+  const request = { model: "dari/routing", max_tokens: 100,
+    messages: [{ role: "user", content: "Identical task" }] };
+  for (const [requestClass, agentId] of [["main", undefined], ["subagent", "a"], ["subagent", "b"], ["workflow", "a"]]) {
+    const response = await postAnthropic(request, { ...headers,
+      "x-claude-code-request-class": requestClass!,
+      ...(agentId ? { "x-claude-code-agent-id": agentId } : {}),
+    });
+    expect(response.status).toBe(200);
+    await drainBackgroundTelemetry();
+  }
+  expect(new Set(testState.ingestPayloads.map((report) => report.agent_session_id)).size).toBe(1);
+  expect(new Set(testState.ingestPayloads.map((report) => report.conversation_id)).size).toBe(4);
+  expect(new Set(testState.prefixStatePayloads.map((report) => (report.prefix_entry as Record<string, unknown>).prefix_hash)).size).toBe(4);
+});
+
 function securityCheckPayload(sessionId: string) {
   return {
     model: "dari/routing",
@@ -477,6 +565,7 @@ test("Claude Code auto-mode security checks skip selection and run on the cheape
 
   const response = await postAnthropic(securityCheckPayload(sessionId), {
     ...CLAUDE_CODE_CLIENT_HEADERS,
+    "x-claude-code-request-class": "auxiliary",
     "x-claude-code-session-id": sessionId,
   });
   const body = await response.json();
@@ -514,6 +603,7 @@ test("Claude Code title requests skip selection and run on the cheapest model", 
     },
     {
       ...CLAUDE_CODE_CLIENT_HEADERS,
+      "x-claude-code-request-class": "auxiliary",
       "x-claude-code-session-id": sessionId,
     },
   );
@@ -548,7 +638,7 @@ test("Ordinary Claude Code turns still reach the selector", async () => {
 });
 
 test("Claude Code title and coding requests use separate prefix identities without duplicate Dari titles", async () => {
-  routeToClaude();
+  routeToCheapAndExpensive();
   const sessionId = "11111111-2222-4333-8444-555555555555";
   const [first, second] = await Promise.all([
     postAnthropic(
@@ -572,6 +662,7 @@ test("Claude Code title and coding requests use separate prefix identities witho
       },
       {
         ...CLAUDE_CODE_CLIENT_HEADERS,
+        "x-claude-code-request-class": "auxiliary",
         "x-claude-code-session-id": sessionId,
       },
     ),

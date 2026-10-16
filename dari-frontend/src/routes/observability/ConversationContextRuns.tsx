@@ -35,9 +35,9 @@ export function ConversationContextRuns({
     const key = step.conversation_id ?? step.id;
     loadedByRun.set(key, [...(loadedByRun.get(key) ?? []), step]);
   }
-  const visibleRuns = runs.filter((run) =>
-    loadedByRun.has(run.conversation_id ?? run.context_run_ref),
-  );
+  const visibleRuns = runs
+    .filter((run) => loadedByRun.has(run.conversation_id ?? run.context_run_ref))
+    .sort((a, b) => Date.parse(b.last_at) - Date.parse(a.last_at));
 
   return (
     <section className="mt-5 space-y-5" aria-labelledby="context-runs-heading">
@@ -46,7 +46,7 @@ export function ConversationContextRuns({
           Context Runs
         </h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          Compaction starts a new routing and lease lineage without splitting the agent session.
+          Each context run has its own routing and lease lineage within this agent loop.
         </p>
       </div>
       {visibleRuns.map((run) => {
@@ -57,7 +57,9 @@ export function ConversationContextRuns({
             (candidate) => candidate.context_run_ref === run.context_run_ref,
           ) + 1;
         const firstLoadedRun =
-          visibleRuns[0]?.context_run_ref === run.context_run_ref;
+          runs.find((candidate) =>
+            loadedByRun.has(candidate.conversation_id ?? candidate.context_run_ref),
+          )?.context_run_ref === run.context_run_ref;
         const focusedStepId = runSteps.some((step) => step.id === focusStepId)
           ? focusStepId
           : undefined;

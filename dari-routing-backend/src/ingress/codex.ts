@@ -10,6 +10,7 @@ import type { SelectorBackends } from "../strategies/routing";
 import {
   codexConversationIdentity,
   codexRequestPurpose,
+  codexRequestContext,
 } from "../runtime/harness_identity";
 
 export async function handleResponses(
@@ -22,9 +23,12 @@ export async function handleResponses(
     const rawPayload = await parseJsonRequest<Record<string, unknown>>(request);
     const interaction = openAIResponsesToInteraction(rawPayload);
     const requestPurpose = codexRequestPurpose(request.headers, rawPayload);
-    const payload = requestPurpose === undefined
-      ? interaction
-      : { ...interaction, requestPurpose };
+    const agentContext = codexRequestContext(request.headers, rawPayload);
+    const payload = {
+      ...interaction,
+      ...(requestPurpose === undefined ? {} : { requestPurpose }),
+      ...(agentContext === undefined ? {} : { agentContext }),
+    };
     const harnessConversationIdentity = codexConversationIdentity(
       request.headers,
       rawPayload,
