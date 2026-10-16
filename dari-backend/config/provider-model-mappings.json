@@ -937,6 +937,71 @@
       }
     },
     {
+      "model_id": "anthropic/claude-haiku-5-5",
+      "provider": "anthropic",
+      "native_model_id": "claude-haiku-5-5",
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "supports_managed_key": true,
+      "cost": {
+        "input": 0.1,
+        "output": 0.5,
+        "cached_input": 0.01,
+        "cache_write": 0.125,
+        "tiers": [
+          {
+            "input_tokens_above": 100000,
+            "input": 0.5,
+            "output": 2.5,
+            "cached_input": 0.05,
+            "cache_write": 0.625
+          }
+        ]
+      }
+    },
+    {
+      "model_id": "anthropic/claude-haiku-5-5",
+      "provider": "amazon-bedrock",
+      "provider_label": "Amazon Bedrock",
+      "native_model_id": "us.anthropic.claude-haiku-5-5",
+      "base_url": "https://bedrock-runtime.us-east-1.amazonaws.com",
+      "api": "bedrock-converse-stream",
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "supports_managed_key": false,
+      "cost": {
+        "input": 0.11,
+        "output": 0.55,
+        "cached_input": 0.011,
+        "cache_write": 0.1375,
+        "tiers": [
+          {
+            "input_tokens_above": 100000,
+            "input": 0.55,
+            "output": 2.75,
+            "cached_input": 0.055,
+            "cache_write": 0.6875
+          }
+        ]
+      }
+    },
+    {
       "model_id": "anthropic/claude-haiku-4-5",
       "provider": "anthropic",
       "native_model_id": "claude-haiku-4-5",

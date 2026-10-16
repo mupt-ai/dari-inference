@@ -215,6 +215,66 @@
       }
     },
     {
+      "model_id": "anthropic/claude-haiku-5-5",
+      "gateway": "openrouter",
+      "native_model_id": "anthropic/claude-haiku-5.5",
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "cost": {
+        "input": 0.1,
+        "output": 0.5,
+        "cached_input": 0.01,
+        "cache_write": 0.125,
+        "tiers": [
+          {
+            "input_tokens_above": 100000,
+            "input": 0.5,
+            "output": 2.5,
+            "cached_input": 0.05,
+            "cache_write": 0.625
+          }
+        ]
+      }
+    },
+    {
+      "model_id": "anthropic/claude-haiku-5-5",
+      "gateway": "vercel-ai-gateway",
+      "native_model_id": "anthropic/claude-haiku-5.5",
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "cost": {
+        "input": 0.1,
+        "output": 0.5,
+        "cached_input": 0.01,
+        "cache_write": 0.125,
+        "tiers": [
+          {
+            "input_tokens_above": 100000,
+            "input": 0.5,
+            "output": 2.5,
+            "cached_input": 0.05,
+            "cache_write": 0.625
+          }
+        ]
+      }
+    },
+    {
       "model_id": "anthropic/claude-haiku-4-5",
       "gateway": "openrouter",
       "native_model_id": "anthropic/claude-haiku-4.5",

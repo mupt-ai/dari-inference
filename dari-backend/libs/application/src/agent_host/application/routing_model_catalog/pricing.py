@@ -63,7 +63,7 @@ def provider_min_cache_tokens(model_id: str, provider: str) -> int:
     native = re.sub(r"(?<=\d)\.(?=\d)", "-", native)
     if any(kw in native for kw in ("opus-4-6", "opus-4-5", "haiku-4-5")):
         return 4096
-    if "fable-5" in native:
+    if "fable-5" in native or "haiku-5-5" in native:
         return 512
     return _OPENAI_MIN_CACHE_TOKENS
 

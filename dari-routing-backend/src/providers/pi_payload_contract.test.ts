@@ -133,6 +133,13 @@ const cases: PayloadCase[] = [
     128_000,
     true,
   ),
+  ...adaptiveAnthropicCases(
+    "anthropic/claude-haiku-5-5",
+    ["low", "medium", "high", "xhigh", "max"],
+    "high",
+    128_000,
+    true,
+  ),
   ...extendedAnthropicCases(
     "anthropic/claude-haiku-4-5",
     ["off", "low", "medium", "high"],
@@ -293,6 +300,12 @@ const defaultExpectations: Record<
   },
   "anthropic/claude-haiku-4-5": {
     expected: { thinking: { type: "disabled" } },
+  },
+  "anthropic/claude-haiku-5-5": {
+    expected: {
+      thinking: { type: "adaptive", display: "summarized" },
+      output_config: { effort: "high" },
+    },
   },
   "deepseek-ai/DeepSeek-V4-Pro-0813": {
     expected: { reasoning_effort: "high" },

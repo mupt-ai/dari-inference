@@ -252,6 +252,27 @@ test("keeps image input for GPT-5.6 Bedrock inference profiles missing from the 
   });
 });
 
+test("keeps Haiku 5.5 image input without Pi registry support across serving providers", () => {
+  for (const provider of ["anthropic", "amazon-bedrock", "openrouter", "vercel-ai-gateway"]) {
+    const model = buildModel(piFixture, "anthropic/claude-haiku-5-5", null, {
+      provider,
+      native_model_id: provider === "anthropic"
+        ? "claude-haiku-5-5"
+        : provider === "amazon-bedrock"
+          ? "us.anthropic.claude-haiku-5-5"
+          : "anthropic/claude-haiku-5.5",
+      api: provider === "anthropic" ? "anthropic-messages"
+        : provider === "amazon-bedrock" ? "bedrock-converse-stream" : "openai-completions",
+      context_window: 1_000_000,
+      max_output_tokens: 128_000,
+      supported_thinking_levels: ["low", "medium", "high", "xhigh", "max"],
+      default_thinking_level: "high",
+      cost: { input: 0.1, output: 0.5 },
+    });
+    expect(model.input).toContain("image");
+  }
+});
+
 test("builds Claude Fable 5.1 from resolved catalog metadata without Pi registry support", () => {
   const config: ResolvedRouterModelConfig = {
     provider: "anthropic",

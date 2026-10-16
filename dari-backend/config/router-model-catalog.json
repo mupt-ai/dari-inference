@@ -159,6 +159,18 @@
       }
     },
     {
+      "id": "anthropic/claude-haiku-5-5",
+      "display_name": "Claude Haiku 5.5",
+      "default_provider": "anthropic",
+      "average_output_tokens": {
+        "low": 465,
+        "medium": 465,
+        "high": 465,
+        "xhigh": 465,
+        "max": 465
+      }
+    },
+    {
       "id": "anthropic/claude-haiku-4-5",
       "display_name": "Claude Haiku 4.5",
       "deprecated": true,

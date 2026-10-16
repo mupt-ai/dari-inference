@@ -40,6 +40,10 @@ const MODEL_COMPAT_OVERRIDES: Record<string, Record<string, unknown>> = {
   "anthropic/claude-sonnet-5": {
     supportsTemperature: false,
   },
+  "anthropic/claude-haiku-5-5": {
+    forceAdaptiveThinking: true,
+    supportsTemperature: false,
+  },
   // GPT-6 Astra always reasons and OpenAI rejects temperature on it (400
   // "Unsupported parameter: 'temperature'"), on api.openai.com and on Azure
   // alike. The OpenAI transports do not read this flag themselves, so
@@ -127,6 +131,7 @@ const NATIVE_REASONING_COMPAT_KEYS: ReadonlySet<string> = new Set([
 // "openai.gpt-5.6-*" ids; Dari executes the "us." inference profiles, which
 // miss the registry and would otherwise be pruned as text-only.
 const MODEL_INPUT_OVERRIDES: Record<string, string[]> = {
+  "anthropic/claude-haiku-5-5": ["text", "image"],
   "openai/gpt-6.1-sol": ["text", "image"],
   "openai/gpt-6-sol": ["text", "image"],
   "openai/gpt-6-luna": ["text", "image"],
