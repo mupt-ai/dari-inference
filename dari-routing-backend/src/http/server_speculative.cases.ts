@@ -22,6 +22,7 @@ const OPENAI_TARGET: ProviderIdentity = {
 };
 
 test("custom routers start the previous model while the selector runs", async () => {
+  testState.selectorNegotiatesLeases = true;
   let releaseSelector: () => void = () => {};
   testState.selectorGate = new Promise<void>((resolve) => {
     releaseSelector = resolve;
@@ -56,6 +57,7 @@ test("custom routers start the previous model while the selector runs", async ()
 });
 
 test("speculative non-streaming serves the incumbent and persists the next decision", async () => {
+  testState.selectorNegotiatesLeases = true;
   const payload = chatTurn("harder follow-up");
   selectAnthropic();
   globalThis.fetch = routerFetchMock({
@@ -90,6 +92,7 @@ test("speculative non-streaming serves the incumbent and persists the next decis
 });
 
 test("speculative Chat streaming serves the incumbent and persists the next model before EOF", async () => {
+  testState.selectorNegotiatesLeases = true;
   let releaseSelector: () => void = () => {};
   testState.selectorGate = new Promise<void>((resolve) => {
     releaseSelector = resolve;
@@ -185,6 +188,7 @@ test("speculative Chat streaming serves the incumbent and persists the next mode
 });
 
 test("speculative Responses streaming holds response.completed until next_model is persisted", async () => {
+  testState.selectorNegotiatesLeases = true;
   let releaseSelector: () => void = () => {};
   testState.selectorGate = new Promise<void>((resolve) => {
     releaseSelector = resolve;
@@ -246,6 +250,7 @@ test("speculative Responses streaming holds response.completed until next_model 
 });
 
 test("disabling speculative routing keeps selector-first execution", async () => {
+  testState.selectorNegotiatesLeases = true;
   const payload = chatTurn();
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
@@ -266,6 +271,7 @@ test("disabling speculative routing keeps selector-first execution", async () =>
 });
 
 test("a failed speculative provider attempt is retried after selection", async () => {
+  testState.selectorNegotiatesLeases = true;
   const payload = chatTurn();
   testState.providerThrowOnceByModel["openai/gpt-4.1-mini"] = new Error("transient failure");
   globalThis.fetch = routerFetchMock({
@@ -285,6 +291,7 @@ test("a failed speculative provider attempt is retried after selection", async (
 });
 
 test("a soft-error speculative result is retried after selection", async () => {
+  testState.selectorNegotiatesLeases = true;
   const payload = chatTurn();
   testState.providerSoftErrorOnceByModel.add("openai/gpt-4.1-mini");
   globalThis.fetch = routerFetchMock({
@@ -304,6 +311,7 @@ test("a soft-error speculative result is retried after selection", async () => {
 });
 
 test("speculative recovery uses the selected route when the derived fallback is the failed incumbent", async () => {
+  testState.selectorNegotiatesLeases = true;
   const payload = chatTurn();
   testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
   testState.selectorResponse = {
@@ -375,6 +383,7 @@ test("speculative recovery uses the selected route when the derived fallback is 
 });
 
 test("speculative recovery does not skip the selected route for a later same-provider candidate", async () => {
+  testState.selectorNegotiatesLeases = true;
   const payload = chatTurn();
   testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
   testState.selectorResponse = {
@@ -442,6 +451,7 @@ test("speculative recovery does not skip the selected route for a later same-pro
 });
 
 test("a speculative selector failure keeps the incumbent for non-streaming", async () => {
+  testState.selectorNegotiatesLeases = true;
   const payload = chatTurn();
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "";
   globalThis.fetch = routerFetchMock({
@@ -683,6 +693,7 @@ function successfulStream(): AsyncIterable<Record<string, unknown>> {
 // wait for the selector so next_model carries its next-turn choice, not the
 // speculative serving pick that happened to win the race.
 test("speculative non-streaming persists the selector decision when the provider wins the race", async () => {
+  testState.selectorNegotiatesLeases = true;
   const payload = chatTurn("harder follow-up, slow selector");
   selectAnthropic();
   testState.selectorDelayMs = 150;

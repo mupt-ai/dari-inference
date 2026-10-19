@@ -95,8 +95,7 @@
               "framework/custom-executors",
               "framework/protocols-and-streaming",
               "framework/prompt-caching",
-              "framework/auto-router",
-              "framework/jev-router"
+              "framework/auto-router"
             ]
           },
           {

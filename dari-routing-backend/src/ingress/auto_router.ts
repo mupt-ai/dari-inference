@@ -12,7 +12,7 @@ import { bearerToken } from "../http/auth";
 import { errorResponse, HttpError } from "../http/errors";
 import { captureRequestError } from "../observability/sentry";
 import { resolveRouter } from "../strategies/routing";
-import type { SelectorBackends, SelectorRun } from "../strategies/routing";
+import type { SelectorBackend, SelectorRun } from "../strategies/routing";
 import { assertCreditAvailableBeforeRouting, reportRoutingUsage } from "../telemetry/usage";
 import { trackBackgroundTelemetry } from "../telemetry/background";
 import { parseJsonRequest } from "./json";
@@ -23,7 +23,7 @@ const AUTO_ROUTER_COST_PER_CALL_USD = 0.001;
 
 export async function handleAutoRouterSelect(
   request: Request,
-  selectorBackends: SelectorBackends,
+  selectorBackend: SelectorBackend,
 ): Promise<Response> {
   const requestId = randomUUID();
   let organizationId: string | undefined;
@@ -38,19 +38,18 @@ export async function handleAutoRouterSelect(
 
     // No server-side context-window sizing: imported_evals arrive
     // pre-formatted, so the input cannot be rebuilt through buildSizedSelectorRequest.
-    const dari = selectorBackends.dari;
     const safeMessages = selectorSafeMessages(selectorInput.messages);
-    const preparedMessages = dari.prepareMessages?.(safeMessages) ?? safeMessages;
+    const preparedMessages = selectorBackend.prepareMessages?.(safeMessages) ?? safeMessages;
     const preparedSelectorInput: SelectorInput = { ...selectorInput, messages: preparedMessages };
     assertAnonymizableSelectorInput(preparedSelectorInput, candidates);
 
     const startedAt = Date.now();
 
-    const run: SelectorRun = await dari.select({
+    const run: SelectorRun = await selectorBackend.select({
       messages: preparedMessages,
       candidates,
       ...(previousDecision !== undefined ? { previousDecision } : {}),
-      selectorModel: dari.selectorModel,
+      selectorModel: selectorBackend.selectorModel,
       selectorInput: preparedSelectorInput,
       selectorRequest: payload,
       startedAt,

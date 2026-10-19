@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 
 import { HttpError } from "../http/errors";
 import {
+  createLlmSelectorBackend,
   selectModel,
   type SelectorAdapterArgs,
   type SelectorBackend,
@@ -75,7 +76,9 @@ test("falls back to the LLM selector when the policy select fails", async () => 
   expect(fallbackCalls).toBe(1);
   expect(run.selectorModel).toBe("openai/gpt-5.6-luna");
   expect(run.decision.selectedModel).toBe("openai/gpt-5.4");
-  expect(run.decision.reason).toBe("Policy unavailable; LLM fallback: Cheap request.");
+  expect(run.decision.reason).toBe(
+    "Policy unavailable; openai/gpt-5.6-luna fallback: Cheap request.",
+  );
 });
 
 test("does not consult the fallback when the policy succeeds", async () => {
@@ -116,6 +119,34 @@ test("propagates fallback failures when both selectors fail", async () => {
       selectorBackend: withSelectorFallback(failingPrimary(), fallback),
     }),
   ).rejects.toThrow("Selector request failed.");
+});
+
+test("tries each fallback in order until one decides", async () => {
+  const attempted: string[] = [];
+  const jev = stubBackend({
+    selectorModel: "typesafe/jev-latest",
+    select: async () => {
+      attempted.push("jev");
+      throw new HttpError(502, "Jev request failed.", "selector_execution_failed");
+    },
+  });
+  const luna = stubBackend({
+    selectorModel: "openai/gpt-6-luna",
+    select: async (args) => {
+      attempted.push("luna");
+      return runFromArgs(args, "Cheap request.");
+    },
+  });
+
+  const run = await selectModel({
+    messages: REQUEST.messages,
+    candidates: CANDIDATES,
+    selectorBackend: withSelectorFallback(failingPrimary(), jev, luna),
+  });
+
+  expect(attempted).toEqual(["jev", "luna"]);
+  expect(run.selectorModel).toBe("openai/gpt-6-luna");
+  expect(run.decision.reason).toBe("Policy unavailable; openai/gpt-6-luna fallback: Cheap request.");
 });
 
 test("rebuilds the selector request for the fallback backend", async () => {
@@ -171,4 +202,9 @@ test("delegates successful lease discovery to the policy", async () => {
 test("omits lease negotiation when the policy backend has none", () => {
   const composite = withSelectorFallback(stubBackend({}), stubBackend({}));
   expect(composite.negotiatedLeaseTurns).toBeUndefined();
+});
+
+test("the last-resort GPT-6 Luna selector has a context window", async () => {
+  const luna = createLlmSelectorBackend({ model: "openai/gpt-6-luna", apiKey: "sk-selector" });
+  expect(await luna.contextWindowChars()).toBeGreaterThan(0);
 });

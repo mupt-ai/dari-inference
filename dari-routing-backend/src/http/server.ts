@@ -17,8 +17,8 @@ import {
   shutdownSentry,
 } from "../observability/sentry";
 import { DEFAULT_ROUTER_ALIAS } from "../platform/routing_contract";
-import type { SelectorBackends } from "../strategies/routing";
-import { selectorBackendsFromEnvironment } from "../strategies/selector_backends";
+import type { SelectorBackend } from "../strategies/routing";
+import { selectorBackendFromEnvironment } from "../strategies/selector_backends";
 import { drainBackgroundTelemetryFor } from "../telemetry/background";
 import { errorResponse, HttpError } from "./errors";
 import { startHttp2Server } from "./http2_server";
@@ -34,7 +34,7 @@ type StoppableServer = {
   stop(force?: boolean): Promise<void>;
 };
 
-export function createRequestHandler(selectorBackends: SelectorBackends) {
+export function createRequestHandler(selectorBackend: SelectorBackend) {
   return async function handleRequest(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (
@@ -58,7 +58,7 @@ export function createRequestHandler(selectorBackends: SelectorBackends) {
       return await handleChatCompletions(
         request,
         endpoint.routerId,
-        selectorBackends,
+        selectorBackend,
       );
     }
     if (endpoint?.protocol === "responses") {
@@ -67,7 +67,7 @@ export function createRequestHandler(selectorBackends: SelectorBackends) {
         return await handleResponses(
           request,
           endpoint.routerId,
-          selectorBackends,
+          selectorBackend,
         );
       }
     }
@@ -75,7 +75,7 @@ export function createRequestHandler(selectorBackends: SelectorBackends) {
       return await handleAnthropicMessages(
         request,
         endpoint.routerId,
-        selectorBackends,
+        selectorBackend,
       );
     }
     if (endpoint?.protocol === "models" && request.method === "GET") {
@@ -83,7 +83,7 @@ export function createRequestHandler(selectorBackends: SelectorBackends) {
     }
 
     if (url.pathname === "/v1/auto-router/select" && request.method === "POST") {
-      return await handleAutoRouterSelect(request, selectorBackends);
+      return await handleAutoRouterSelect(request, selectorBackend);
     }
 
     return errorResponse(new HttpError(404, "Not found", "not_found"));
@@ -131,11 +131,11 @@ function protocolForRoute(route: string): RoutedEndpoint["protocol"] {
 
 export function startServer(
   listenPort: number = port,
-  selectorBackends: SelectorBackends = selectorBackendsFromEnvironment(
+  selectorBackend: SelectorBackend = selectorBackendFromEnvironment(
     process.env,
   ),
 ) {
-  const handler = createRequestHandler(selectorBackends);
+  const handler = createRequestHandler(selectorBackend);
   if (process.env.DARI_ROUTING_HTTP2 === "1") {
     return startHttp2Server(listenPort, handler);
   }

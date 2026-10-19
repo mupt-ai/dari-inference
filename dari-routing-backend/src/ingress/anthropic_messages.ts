@@ -6,7 +6,7 @@ import { errorResponseHeaders, normalizeError } from "../http/errors";
 import { captureRequestError } from "../observability/sentry";
 import { anthropicMessagesToInteraction } from "../protocol/input/anthropic_messages";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
-import type { SelectorBackends } from "../strategies/routing";
+import type { SelectorBackend } from "../strategies/routing";
 import { claudeCodeRequestContext } from "./claude_code/request_context";
 import {
   claudeCodeConversationIdentity,
@@ -28,7 +28,7 @@ const SAFEGUARDS_BETA_PREFIX = "dangerous-tool-use-";
 export async function handleAnthropicMessages(
   request: Request,
   routerId: string,
-  selectorBackends: SelectorBackends,
+  selectorBackend: SelectorBackend,
 ): Promise<Response> {
   try {
     const apiKey = anthropicToken(request.headers);
@@ -58,7 +58,7 @@ export async function handleAnthropicMessages(
       responseBody: anthropicMessagesResponse,
       streamBody: anthropicMessagesSseStream,
       errorResponse: anthropicErrorResponse,
-      selectorBackends,
+      selectorBackend,
       clientHarness: isClaudeCode ? "claude_code" : undefined,
       harnessConversationIdentity: isClaudeCode
         ? claudeCodeConversationIdentity(

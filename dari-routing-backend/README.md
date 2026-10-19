@@ -31,16 +31,16 @@ Runtime env:
 ```env
 DARI_BACKEND_INTERNAL_URL=http://localhost:8080
 DARI_ROUTING_INTERNAL_TOKEN=...
-DARI_ROUTING_SELECTOR_MODEL=openai/gpt-5.6-luna
 DARI_ROUTING_SELECTOR_API_KEY=...
 DARI_CONVERSATION_TITLE_MODEL=openai/gpt-5.6-luna
 DARI_ROUTING_GRPO_POLICY_ENDPOINT=https://your-policy-service.example.com/v1
 DARI_ROUTING_GRPO_POLICY_TOKEN=...
 DARI_ROUTING_GRPO_POLICY_MODEL=router-grpo-fullctx150-nf4
 
-# Optional: let routers opt into TypeSafe Jev (routing_selector="jev" via the API).
-# Endpoint, model, and timeout are package constants.
-DARI_ROUTING_JEV_API_KEY=
+# TypeSafe Jev. Decides per request which eval cards (the organization's plus
+# the public catalog) the selector sees, and selects when Dari's policy is
+# unavailable. Endpoint, model, and timeout are package constants.
+DARI_ROUTING_JEV_API_KEY=...
 
 # Optional observability. Blank/unset values keep each integration disabled.
 SENTRY_DSN=
@@ -50,15 +50,14 @@ POSTHOG_HOST=https://us.i.posthog.com
 DARI_ENV=local
 ```
 
-Custom routers use the configured LLM selector. Dari-strategy routers, including
-the standard `/v1` default router, use Dari's trained policy by default; a
-router opts into TypeSafe's Jev model via `createJevSelector` in
-`@mupt-ai/dari-router` by setting `routing_selector="jev"` through the router
-API (no UI yet). All backends are constructed at server startup and passed
-explicitly through the request path; a Jev router without
-`DARI_ROUTING_JEV_API_KEY` fails its request explicitly instead of silently
-changing routing behavior. The policy endpoint may be deployed on Modal, but
-Modal is deployment infrastructure rather than a routing mode.
+Every router, including the standard `/v1` default router, selects through one
+chain: Dari's trained policy; when its endpoint fails, Jev; and when Jev also
+fails, `openai/gpt-6-luna` (on `DARI_ROUTING_SELECTOR_API_KEY`). Custom routers
+restrict the candidates to their rule and default targets, and their rules are
+appended to the selector's system prompt. The chain is constructed at server
+startup and passed explicitly through the request path.
+The policy endpoint may be deployed on Modal, but Modal is deployment
+infrastructure rather than a routing mode.
 
 Sentry reports server-side failures through a scrubbed request context that
 never includes headers, query strings, bodies, prompts, messages, provider

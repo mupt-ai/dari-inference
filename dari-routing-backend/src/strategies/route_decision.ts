@@ -7,6 +7,7 @@ import type {
 } from "@mupt-ai/dari-router/policy-engine";
 import { publicCatalogSelectorEvals } from "../context/eval_catalog";
 import { HttpError } from "../http/errors";
+import { relevantEvals } from "./eval_relevance";
 import { executionProviderForModel } from "../models/execution_provider";
 import { selectModel, type SelectorBackend, type SelectorRun } from "./routing";
 import type { SelectorImage } from "./selector_projection";
@@ -54,6 +55,14 @@ export async function routeDecision(
     throw error;
   }
 
+  const relevance = args.selectorBackend.evalRelevance !== undefined
+    && resolution.candidates.length > 1
+    ? await relevantEvals({
+        credentials,
+        selectorMessages: args.selectorMessages,
+        config: args.selectorBackend.evalRelevance,
+      })
+    : undefined;
   const run = await selectModel({
     messages: args.selectorMessages,
     ...(args.selectorImages !== undefined && args.selectorImages.length > 0
@@ -61,7 +70,7 @@ export async function routeDecision(
       : {}),
     candidates: resolution.candidates,
     allCandidates: resolution.allCandidates,
-    evals: credentials.evals ?? [],
+    evals: relevance?.evals ?? credentials.evals ?? [],
     imputationReferenceEvals: credentials.eval_score_imputation === true
       ? publicCatalogSelectorEvals(credentials.public_eval_catalog)
       : undefined,
@@ -86,6 +95,7 @@ export async function routeDecision(
     ...(run.usage?.policy_bypassed === "single_candidate"
       ? { selector_policy_bypass: "single_candidate" }
       : {}),
+    ...(relevance ? { eval_relevance: relevance.details } : {}),
   };
   return {
     decision: run.decision,

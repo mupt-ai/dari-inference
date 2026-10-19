@@ -276,6 +276,7 @@ test("reports canonical length stop reasons from completed output", async () => 
 });
 
 test("warm legacy bucketless hit infers its only pair and reuses the conversation", async () => {
+  testState.selectorNegotiatesLeases = true;
   const turn2 = {
     model: "dari/routing",
     messages: [
@@ -340,6 +341,7 @@ test("warm legacy bucketless hit infers its only pair and reuses the conversatio
 });
 
 test("Responses warm-tail costing slices after the matched canonical item", async () => {
+  testState.selectorNegotiatesLeases = true;
   const { openAIResponsesToInteraction } = await import("../protocol/input/openai_responses");
   const { interactionPrefixContext } = await import("../context/interaction_fingerprint");
   const model = "openai/gpt-4.1-mini";

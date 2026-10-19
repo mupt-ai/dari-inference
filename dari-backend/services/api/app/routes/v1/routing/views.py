@@ -103,7 +103,6 @@ async def create_router(
             eval_ids=payload.eval_ids,
             model_providers=payload.model_providers,
             routing_strategy=payload.routing_strategy,
-            routing_selector=payload.routing_selector,
             custom_config=(
                 payload.custom_config.model_dump()
                 if payload.custom_config is not None
@@ -434,7 +433,6 @@ async def update_router(
             eval_ids=payload.eval_ids,
             model_providers=payload.model_providers,
             routing_strategy=payload.routing_strategy,
-            routing_selector=payload.routing_selector,
             custom_config=(
                 payload.custom_config.model_dump()
                 if payload.custom_config is not None
@@ -541,7 +539,6 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
                 for eval_summary in item.evals
             ],
             "routing_strategy": item.routing_strategy,
-            "routing_selector": item.routing_selector,
             "custom_config": (
                 item.custom_config.to_json() if item.custom_config is not None else None
             ),

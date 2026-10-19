@@ -3,9 +3,10 @@ import { canonicalModelId, isRecord } from "@mupt-ai/dari-router/policy-engine";
 import { gatewayFor } from "./gateways";
 
 const MODEL_CONTEXT_OVERRIDES: Record<string, number> = {
-  // The selector is not one of the router's candidate model configs, so it
-  // needs a local context window until the bundled Pi registry includes it.
+  // Selector and title models are not router candidate configs, so their
+  // context windows cannot depend on the Pi registry carrying them.
   "openai/gpt-5.6-luna": 1_050_000,
+  "openai/gpt-6-luna": 1_050_000,
 };
 
 // Models whose true non-reasoning mode is the provider-literal effort "none"

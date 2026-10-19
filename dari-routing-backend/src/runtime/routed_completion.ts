@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { InteractionRequest } from "../interaction/types";
 import { captureRequestError } from "../observability/sentry";
-import type { SelectorBackends } from "../strategies/routing";
+import type { SelectorBackend } from "../strategies/routing";
 import type { ClientHarness } from "../types";
 import { assertCreditAvailableBeforeRouting } from "../telemetry/usage";
 import type { HarnessConversationIdentity } from "./harness_identity";
@@ -19,7 +19,7 @@ export async function handleRoutedCompletion(args: {
   responseBody: RoutedProtocol["responseBody"];
   streamBody: RoutedProtocol["streamBody"];
   errorResponse: (error: unknown) => Response;
-  selectorBackends: SelectorBackends;
+  selectorBackend: SelectorBackend;
   clientHarness?: ClientHarness;
   harnessConversationIdentity?: HarnessConversationIdentity;
 }): Promise<Response> {
@@ -55,7 +55,7 @@ export async function handleRoutedCompletion(args: {
     assertCreditAvailableBeforeRouting(prepared.billable, prepared.credentials);
     const response = await runPreparedRoutedCompletion({
       prepared,
-      selectorBackends: args.selectorBackends,
+      selectorBackend: args.selectorBackend,
       clientSignal: args.request.signal,
     });
     return responseWithRequestId(response, requestId);

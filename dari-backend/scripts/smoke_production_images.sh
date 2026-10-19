@@ -105,6 +105,7 @@ docker run --detach \
   --env DARI_ROUTING_GRPO_POLICY_ENDPOINT=https://example.invalid \
   --env DARI_ROUTING_GRPO_POLICY_TOKEN=smoke-test \
   --env DARI_ROUTING_GRPO_POLICY_MODEL=smoke-test \
+  --env DARI_ROUTING_JEV_API_KEY=smoke-test \
   "${ROUTING_IMAGE}" >/dev/null
 ROUTING_PORT="$(docker port "${ROUTING_CONTAINER}" 8080/tcp | awk -F: 'NR == 1 { print $NF }')"
 wait_for_health "${ROUTING_CONTAINER}" "${ROUTING_PORT}"

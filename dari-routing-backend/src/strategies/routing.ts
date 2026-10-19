@@ -14,6 +14,7 @@ import {
   type CustomSelectorInput,
   type PreviousDecision,
   type ReasoningEffort,
+  type ResolvedJevConfig,
   type RouterEval,
   type RoutingCandidate,
   type RoutingDecision,
@@ -190,12 +191,11 @@ export type SelectorBackend = {
   // How many request images the deployed policy accepts per decision; 0 or
   // absent means the backend routes on text alone.
   maxImages?: () => Promise<number>;
-};
-
-export type SelectorBackends = {
-  llm: SelectorBackend;
-  dari: SelectorBackend;
-  jev: SelectorBackend;
+  // Jev decides which eval cards (the organization's plus the public
+  // catalog) are relevant to each request before selection. Production
+  // wiring sets it on the selector chain; test backends may leave it out to see
+  // the organization's cards as given.
+  evalRelevance?: ResolvedJevConfig;
 };
 
 export function createLlmSelectorBackend(config: {

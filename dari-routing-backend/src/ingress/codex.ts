@@ -6,7 +6,7 @@ import { openAIResponsesSseStream } from "../protocol/output/openai_responses_st
 import { openAIResponsesToInteraction } from "../protocol/input/openai_responses";
 import { parseJsonRequest } from "./json";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
-import type { SelectorBackends } from "../strategies/routing";
+import type { SelectorBackend } from "../strategies/routing";
 import {
   codexConversationIdentity,
   codexRequestPurpose,
@@ -16,7 +16,7 @@ import {
 export async function handleResponses(
   request: Request,
   routerId: string,
-  selectorBackends: SelectorBackends,
+  selectorBackend: SelectorBackend,
 ): Promise<Response> {
   try {
     const apiKey = bearerToken(request.headers);
@@ -46,7 +46,7 @@ export async function handleResponses(
       responseBody: openAIResponsesResponse,
       streamBody: openAIResponsesSseStream,
       errorResponse,
-      selectorBackends,
+      selectorBackend,
       harnessConversationIdentity,
     });
   } catch (error) {

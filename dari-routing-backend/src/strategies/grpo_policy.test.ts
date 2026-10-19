@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { createGrpoPolicySelectorBackend } from "./grpo_policy";
 import { parseGrpoPolicyCompletion } from "./grpo_policy_response";
 import { selectModel, selectorTraceFromError } from "./routing";
-import { selectorBackendsFromEnvironment } from "./selector_backends";
+import { selectorBackendFromEnvironment } from "./selector_backends";
 
 const policyModel = "router-grpo-fullctx150-nf4";
 const policyRevision = "eda01bf907bdf10556d60dbaaf56062ba276319d";
@@ -225,34 +225,42 @@ test("compacts long policy history exactly like GRPO training", async () => {
   expect(JSON.stringify(messages).length).toBeGreaterThan(420_000);
 });
 
-test("requires complete configuration for both production selector backends", () => {
-  expect(() => selectorBackendsFromEnvironment({})).toThrow(
+test("requires complete configuration for the production selector chain", () => {
+  expect(() => selectorBackendFromEnvironment({})).toThrow(
     "DARI_ROUTING_SELECTOR_API_KEY is required.",
   );
   expect(() =>
-    selectorBackendsFromEnvironment({
+    selectorBackendFromEnvironment({
       DARI_ROUTING_SELECTOR_API_KEY: "sk-selector",
+    }),
+  ).toThrow("DARI_ROUTING_JEV_API_KEY is required.");
+  expect(() =>
+    selectorBackendFromEnvironment({
+      DARI_ROUTING_SELECTOR_API_KEY: "sk-selector",
+      DARI_ROUTING_JEV_API_KEY: "ts-key",
     }),
   ).toThrow("DARI_ROUTING_GRPO_POLICY_ENDPOINT is required.");
   expect(() =>
-    selectorBackendsFromEnvironment({
+    selectorBackendFromEnvironment({
       DARI_ROUTING_SELECTOR_API_KEY: "sk-selector",
+      DARI_ROUTING_JEV_API_KEY: "ts-key",
       DARI_ROUTING_GRPO_POLICY_ENDPOINT: "https://policy.example.test",
     }),
   ).toThrow("DARI_ROUTING_GRPO_POLICY_TOKEN is required.");
   expect(() =>
-    selectorBackendsFromEnvironment({
+    selectorBackendFromEnvironment({
       DARI_ROUTING_SELECTOR_API_KEY: "sk-selector",
+      DARI_ROUTING_JEV_API_KEY: "ts-key",
       DARI_ROUTING_GRPO_POLICY_ENDPOINT: "https://policy.example.test",
       DARI_ROUTING_GRPO_POLICY_TOKEN: "policy-secret",
     }),
   ).toThrow("DARI_ROUTING_GRPO_POLICY_MODEL is required.");
 });
 
-test("constructs both selector backends at the environment boundary", () => {
-  const backends = selectorBackendsFromEnvironment({
-    DARI_ROUTING_SELECTOR_MODEL: "openai/gpt-5.6-luna",
+test("constructs the selector chain at the environment boundary", () => {
+  const selectorBackend = selectorBackendFromEnvironment({
     DARI_ROUTING_SELECTOR_API_KEY: "sk-selector",
+    DARI_ROUTING_JEV_API_KEY: "ts-key",
     DARI_ROUTING_GRPO_POLICY_ENDPOINT: "https://policy.example.test",
     DARI_ROUTING_GRPO_POLICY_TOKEN: "policy-secret",
     DARI_ROUTING_GRPO_POLICY_MODEL: policyModel,
@@ -260,9 +268,7 @@ test("constructs both selector backends at the environment boundary", () => {
     DARI_ROUTING_GRPO_POLICY_TIMEOUT_MS: "30000",
   });
 
-  expect(backends.llm.selectorModel).toBe("openai/gpt-5.6-luna");
-  expect(backends.dari.selectorModel).toBe("grpo-policy");
-  expect(backends.jev.selectorModel).toBe("unconfigured-jev-selector");
+  expect(selectorBackend.selectorModel).toBe("grpo-policy");
 });
 
 test("negotiates a lease when the policy advertises turn commitments", async () => {

@@ -37,7 +37,6 @@ import {
 import {
   resolveRouter,
   type SelectorBackend,
-  type SelectorBackends,
 } from "../strategies/routing";
 import { routeDecision, type RoutedDecision } from "../strategies/route_decision";
 import { executionProviderForModel } from "../models/execution_provider";
@@ -145,13 +144,13 @@ export { createExperimentRoutedRuntimeReporter } from "./runtime_reporter";
 
 export async function runPreparedRoutedCompletion(args: {
   prepared: PreparedRoutedCompletion;
-  selectorBackends: SelectorBackends;
+  selectorBackend: SelectorBackend;
   clientSignal?: AbortSignal;
 }): Promise<Response> {
   attachConversationTitle(args.prepared);
   const plan = await prepareRuntimeExecution({
     prepared: args.prepared,
-    selectorBackend: selectorBackendForPrepared(args.prepared, args.selectorBackends),
+    selectorBackend: args.selectorBackend,
     clientSignal: args.clientSignal,
   });
   const { prepared } = args;
@@ -532,16 +531,6 @@ function selectedExecutionPlan(
   };
 }
 
-function selectorBackendForPrepared(
-  prepared: PreparedRoutedCompletion,
-  backends: SelectorBackends,
-): SelectorBackend {
-  if (prepared.routing.candidateResolution.strategy === "custom") return backends.llm;
-  return prepared.credentials.routing_selector === "jev"
-    ? backends.jev
-    : backends.dari;
-}
-
 async function startSpeculativeExecution(
   prepared: PreparedRoutedCompletion,
   selectorBackend: SelectorBackend,
@@ -556,7 +545,6 @@ async function startSpeculativeExecution(
     credentials.speculative_routing !== true ||
     selectorBackend.supportsSpeculativeRouting === false ||
     credentials.credit_exhausted ||
-    (resolution.strategy === "custom" && !resolution.custom) ||
     !routing.previousDecision
   ) {
     return null;

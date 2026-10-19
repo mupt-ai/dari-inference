@@ -13,6 +13,7 @@ import {
 } from "./server_test_fixture";
 
 test("zdr reports carry content for the ingest boundary to scrub", async () => {
+  testState.selectorNegotiatesLeases = true;
   const turn2 = {
     model: "dari/routing",
     messages: [
@@ -338,6 +339,7 @@ test("reasoning replies keep the conversation sticky across turns", async () => 
 // reuse the conversation id and previous decision while every candidate is
 // estimated cold and no freshness touch is issued.
 test("stale prefix hits reuse the conversation without claiming warmth", async () => {
+  testState.selectorNegotiatesLeases = true;
   const turn2 = {
     model: "dari/routing",
     messages: [

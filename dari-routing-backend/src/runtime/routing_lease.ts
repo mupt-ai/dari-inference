@@ -4,7 +4,6 @@ import {
   type ChatMessage,
   type PreviousDecision,
   type RoutingDecision,
-  type RoutingStrategy,
 } from "@mupt-ai/dari-router/policy-engine";
 
 import { deriveFallbackDecision } from "../strategies/fallback_decision";
@@ -25,13 +24,10 @@ export type RoutingLeaseDecision = {
 };
 
 export function leasedRoutingDecision(args: {
-  strategy: RoutingStrategy;
   messages: ChatMessage[];
   previousDecision?: PreviousDecision;
 }): RoutingLeaseDecision | null {
-  if (args.strategy !== "dari" || !args.previousDecision) {
-    return null;
-  }
+  if (!args.previousDecision) return null;
   const completedTurns = args.messages.filter(
     (message) => message.role === "assistant",
   ).length;
@@ -58,11 +54,18 @@ export function leasedDecision(
   prepared: PreparedRoutedCompletion,
 ): RoutedDecision | null {
   const lease = leasedRoutingDecision({
-    strategy: prepared.routing.candidateResolution.strategy,
     messages: prepared.routing.selectorMessages,
     previousDecision: prepared.routing.previousDecision,
   });
   if (!lease) return null;
+  // Hold only a pair this request may still serve: a custom router whose
+  // rules no longer allow it (or no longer resolve) must reselect.
+  const held = prepared.routing.candidateResolution.candidates.some(
+    (candidate) =>
+      candidate.model === lease.decision.selectedModel &&
+      candidate.reasoningEffort === lease.decision.reasoningEffort,
+  );
+  if (!held) return null;
 
   // Billable traffic must reselect when credits are exhausted so a managed
   // incumbent cannot hide an available user-owned key behind the lease.
@@ -221,7 +224,6 @@ function canServeCommittedPair(
   prepared: PreparedRoutedCompletion,
   pair: { model: string; reasoningEffort: string },
 ): boolean {
-  if (prepared.routing.candidateResolution.strategy === "custom") return false;
   if (prepared.billable && prepared.credentials.credit_exhausted) return false;
   return prepared.routing.candidateResolution.candidates.some(
     (candidate) =>

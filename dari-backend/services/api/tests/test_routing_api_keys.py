@@ -158,7 +158,6 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         # A fresh org holds no credits and every key source is gated.
         "credit_exhausted": True,
         "routing_strategy": "dari",
-        "routing_selector": "dari",
         "custom_config": None,
         "model_thinking_levels": {"openai/gpt-5.6-sol": ["off"]},
         "fast_models": [],
@@ -1113,6 +1112,81 @@ def test_router_update_preserves_blank_keys_and_removes_unused_providers() -> No
     assert resolved.status_code == 200
     assert resolved.json()["provider_keys"] == {"openai": "sk-openai-original"}
     assert resolved.json()["evals"] == []
+
+
+def test_internal_resolve_returns_every_organization_eval() -> None:
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.org_evals_user",
+            subject="sup_routing_org_evals_user",
+            email="routing-org-evals@example.test",
+        )
+        other_token, other_organization_id = _bootstrap_org(
+            client,
+            token="header.routing.org_evals_other",
+            subject="sup_routing_org_evals_other",
+            email="routing-org-evals-other@example.test",
+        )
+        evals = [
+            client.post(
+                f"/v1/organizations/{organization_id}/evals",
+                headers=_auth_headers(token),
+                json={
+                    "name": name,
+                    "scores": [{"model_id": "openai/gpt-5.6-sol", "score": 80}],
+                },
+            )
+            for name in ("Kept Benchmark", "Deleted Benchmark")
+        ]
+        foreign = client.post(
+            f"/v1/organizations/{other_organization_id}/evals",
+            headers=_auth_headers(other_token),
+            json={
+                "name": "Other Org Benchmark",
+                "scores": [{"model_id": "openai/gpt-5.6-sol", "score": 80}],
+            },
+        )
+        deleted = client.delete(
+            f"/v1/organizations/{organization_id}/evals/{evals[1].json()['id']}",
+            headers=_auth_headers(token),
+        )
+        api_key = client.post(
+            f"/v1/organizations/{organization_id}/api-keys",
+            headers=_auth_headers(token),
+            json={"label": "Router client", "key_type": "routing"},
+        )
+        created = client.post(
+            f"/v1/organizations/{organization_id}/routers",
+            headers=_auth_headers(token),
+            json={
+                "name": "Organization evals router",
+                "enabled_models": ["openai/gpt-5.6-sol"],
+                "provider_keys": {"openai": "sk-openai"},
+            },
+        )
+        resolved = client.post(
+            f"/internal/routing/routers/{created.json()['id']}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"api_key": api_key.json()["api_key"]},
+        )
+
+    assert [card.status_code for card in evals] == [201, 201]
+    assert foreign.status_code == 201
+    assert deleted.status_code == 200
+    assert created.status_code == 201
+    assert resolved.status_code == 200
+    # The router imports nothing; resolve still offers every live eval the
+    # organization owns, and only that organization's.
+    assert [card["name"] for card in resolved.json()["evals"]] == ["Kept Benchmark"]
+    assert resolved.json()["evals"][0]["scores"] == [
+        {
+            "model_id": "openai/gpt-5.6-sol",
+            "score": 80.0,
+            "notes": None,
+            "thinking_level": None,
+        }
+    ]
 
 
 def test_internal_routing_usage_records_managed_cost_event() -> None:

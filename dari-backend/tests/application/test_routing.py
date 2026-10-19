@@ -609,7 +609,6 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert router.allow_long_context is False
     assert router.lease_context_enabled is True
     assert router.selector_image_input_enabled is True
-    assert router.routing_selector == "dari"
     assert router.model_thinking_levels == {
         "openai/gpt-5.6-sol": ["off"],
         "anthropic/claude-sonnet-5": ["medium", "high"],
@@ -1343,7 +1342,7 @@ async def test_builtin_catalog_ignores_legacy_global_database_rows() -> None:
 
 
 @pytest.mark.asyncio
-async def test_model_router_service_uses_active_global_eval_scores() -> None:
+async def test_model_router_service_resolves_every_organization_eval() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, router_service = _services(
         {"ANTHROPIC_API_KEY": "managed-anthropic"},
@@ -1367,7 +1366,7 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
             )
             public_eval = Eval(
                 id="evl_public_hil",
-                organization_id=None,
+                organization_id=organization_id,
                 name="HiL-Bench",
                 description="Public benchmark scores.",
                 min_score=0,
@@ -1379,7 +1378,7 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
             )
             second_public_eval = Eval(
                 id="evl_public_terminal_bench_public",
-                organization_id=None,
+                organization_id=organization_id,
                 name="Terminal Bench Public",
                 description="Second public benchmark scorecard.",
                 min_score=0,
@@ -1389,7 +1388,21 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                 updated_at=NOW,
                 deleted_at=None,
             )
-            session.add_all([public_eval, second_public_eval])
+            # Shared evals reach routing through the public catalog, not as
+            # the organization's own cards.
+            shared_eval = Eval(
+                id="evl_shared_catalog",
+                organization_id=None,
+                name="Shared Catalog",
+                description=None,
+                min_score=0,
+                max_score=100,
+                created_by_user_id=None,
+                created_at=NOW,
+                updated_at=NOW,
+                deleted_at=None,
+            )
+            session.add_all([public_eval, second_public_eval, shared_eval])
             session.add_all(
                 [
                     EvalScore(
@@ -1457,7 +1470,6 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
                 ],
                 provider_keys={},
                 provider_key_sources={"anthropic": "managed"},
-                eval_ids=[public_eval.id, second_public_eval.id],
             )
             statements: list[str] = []
 
@@ -1491,8 +1503,7 @@ async def test_model_router_service_uses_active_global_eval_scores() -> None:
     finally:
         await engine.dispose()
 
-    assert router.evals[0].id == "evl_public_hil"
-    assert router.evals[0].row_count == 2
+    assert router.evals == ()
     assert resolved is not None
     assert [score.model_id for score in resolved.evals[0].scores] == [
         "anthropic/claude-sonnet-5",
@@ -3630,103 +3641,6 @@ async def test_model_router_service_custom_strategy_lifecycle() -> None:
     assert switched_back.routing_strategy == "custom"
     assert switched_back.custom_config is not None
     assert switched_back.custom_config.to_json() == custom_config
-
-
-@pytest.mark.asyncio
-async def test_model_router_service_jev_routing_selector() -> None:
-    engine, session_factory = await _build_sqlite_engine_and_factory()
-    organization_service, router_service = _services()
-    try:
-        async with session_factory() as session:
-            bootstrapped = await organization_service.bootstrap_user(
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_router_jev",
-                    email="router-jev@example.test",
-                    display_name="Router Jev",
-                ),
-            )
-            organization_id = bootstrapped.organizations[0].id
-
-            jev_router = await router_service.create_router(
-                session,
-                organization_id,
-                user_id=bootstrapped.user_id,
-                name="Jev Router",
-                enabled_models=["openai/gpt-5.6-sol"],
-                provider_keys={"openai": "sk-openai"},
-                routing_selector="jev",
-            )
-            assert jev_router.routing_selector == "jev"
-            resolved = await router_service.resolve_router_for_organization(
-                session,
-                router_id=jev_router.id,
-                organization_id=organization_id,
-            )
-            assert resolved.routing_selector == "jev"
-
-            # A plain update that does not resend the selector keeps it.
-            renamed = await router_service.update_router(
-                session,
-                organization_id,
-                jev_router.id,
-                user_id=bootstrapped.user_id,
-                name="Jev Router Renamed",
-                enabled_models=["openai/gpt-5.6-sol"],
-                provider_keys={},
-            )
-            assert renamed.routing_selector == "jev"
-
-            # Custom strategy serves no Jev selector.
-            with pytest.raises(ValueError, match="routing_strategy is dari"):
-                await router_service.update_router(
-                    session,
-                    organization_id,
-                    jev_router.id,
-                    user_id=bootstrapped.user_id,
-                    name="Jev Router Renamed",
-                    enabled_models=["openai/gpt-5.6-sol"],
-                    provider_keys={},
-                    routing_strategy="custom",
-                    routing_selector="jev",
-                    custom_config={
-                        "rules": [
-                            {
-                                "when": "planning",
-                                "use": "openai/gpt-5.6-sol",
-                            }
-                        ],
-                        "default": "openai/gpt-5.6-sol",
-                    },
-                )
-
-            # Jev requires lease context.
-            with pytest.raises(ValueError, match="lease context"):
-                await router_service.update_router(
-                    session,
-                    organization_id,
-                    jev_router.id,
-                    user_id=bootstrapped.user_id,
-                    name="Jev Router Renamed",
-                    enabled_models=["openai/gpt-5.6-sol"],
-                    provider_keys={},
-                    lease_context_enabled=False,
-                    routing_selector="jev",
-                )
-
-            back_to_dari = await router_service.update_router(
-                session,
-                organization_id,
-                jev_router.id,
-                user_id=bootstrapped.user_id,
-                name="Jev Router Renamed",
-                enabled_models=["openai/gpt-5.6-sol"],
-                provider_keys={},
-                routing_selector="dari",
-            )
-            assert back_to_dari.routing_selector == "dari"
-    finally:
-        await engine.dispose()
 
 
 @pytest.mark.asyncio

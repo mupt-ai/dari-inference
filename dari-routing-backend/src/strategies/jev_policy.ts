@@ -3,14 +3,14 @@ import {
   assignStableAnonymousActions,
   compactRoutingHistory,
   JEV_SELECTOR_CONTEXT_WINDOW_CHARS,
-  JevSelectorOutputError,
-  resolveJevSelectorConfig,
+  JevOutputError,
   ROUTER_HISTORY_CHAR_BUDGET,
   RouterCoreError,
+  SELECTOR_LEASE_TURNS,
   selectWithJev,
   sessionRng,
   type JevSelection,
-  type JevSelectorConfig,
+  type ResolvedJevConfig,
 } from "@mupt-ai/dari-router/policy-engine";
 
 import { HttpError, httpErrorFrom } from "../http/errors";
@@ -21,19 +21,13 @@ import {
   type SelectorRun,
 } from "./routing";
 
-
-// TypeSafe Jev as the dari-strategy selector: the same anonymized selector
-// input the GRPO policy consumes, rendered by the package into typed Choice
-// questions. Everything that reads Jev's answers lives in
-// @mupt-ai/dari-router; this adapter only carries the selection through the
-// backend's trace and error contract.
-export function createJevPolicySelectorBackend(input: JevSelectorConfig): SelectorBackend {
-  let config: ReturnType<typeof resolveJevSelectorConfig>;
-  try {
-    config = resolveJevSelectorConfig(input);
-  } catch (error) {
-    throw error instanceof RouterCoreError ? httpErrorFrom(error) : error;
-  }
+// TypeSafe Jev as the first fallback when Dari's policy endpoint is
+// unavailable: the same anonymized selector input the GRPO policy consumes,
+// rendered by the package into typed Choice questions. Everything that reads
+// Jev's answers lives in @mupt-ai/dari-router; this adapter only carries the
+// selection through the backend's trace and error contract.
+export function createJevPolicySelectorBackend(jev: ResolvedJevConfig): SelectorBackend {
+  const config = { ...jev, leaseTurns: SELECTOR_LEASE_TURNS };
   const selectorModel = `typesafe/${config.model}`;
   return {
     selectorModel,
@@ -139,7 +133,7 @@ function jevSelectorError(
 }
 
 function jevUsageFromError(error: RouterCoreError): Record<string, unknown> | null {
-  if (!(error instanceof JevSelectorOutputError) || error.usage === null) return null;
+  if (!(error instanceof JevOutputError) || error.usage === null) return null;
   return {
     input: error.usage.input_tokens,
     output: error.usage.output_tokens,

@@ -310,10 +310,6 @@ type RouterEvalSummary = {
 
 export type RoutingStrategy = "dari" | "custom";
 
-// Which selector serves the dari strategy. Configurable through the router
-// API only; no UI control yet.
-export type RoutingSelector = "dari" | "jev";
-
 export type RouterCustomRule = {
   when: string;
   use: string;
@@ -362,7 +358,6 @@ export type Router = {
   selector_image_input_enabled: boolean;
   evals: RouterEvalSummary[];
   routing_strategy: RoutingStrategy;
-  routing_selector: RoutingSelector;
   custom_config: RouterCustomConfig | null;
   model_thinking_levels: Record<string, ReasoningEffort[]>;
   model_output_token_overrides: Record<

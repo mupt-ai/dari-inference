@@ -1,12 +1,12 @@
 import { afterAll, afterEach, beforeEach, expect, mock } from "bun:test";
-import type { ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
+import { SELECTOR_LEASE_TURNS, type ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "./errors";
 import { interactionPrefixChain } from "../context/interaction_fingerprint";
 import { interactionOptionsFingerprints } from "../context/interaction_fingerprint_format";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
 import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import type { ProviderCompletion, ProviderEventStream } from "../providers/pi";
-import type { SelectorBackend, SelectorBackends } from "../strategies/routing";
+import type { SelectorBackend } from "../strategies/routing";
 import { drainBackgroundTelemetry } from "../telemetry/background";
 
 export const originalFetch = globalThis.fetch;
@@ -65,7 +65,12 @@ export const testState: {
   // Delays the fast prefix-state write's mock response, for barrier tests.
   prefixStateDelayMs: number;
   dariBackend: SelectorBackend | null;
-  jevBackend: SelectorBackend | null;
+  // Makes the default test selector advertise a lease menu, which bypasses
+  // the stateless hold so a router with a previous decision reaches the
+  // selector (and speculates) on every turn, like the production policy.
+  selectorNegotiatesLeases: boolean;
+  jevRequests: Array<{ questions: Record<string, unknown> }>;
+  jevResponse: ((body: { questions: Record<string, unknown> }) => Record<string, unknown>) | null;
   titleUpdates: Array<{ requestId: string; title: string }>;
   titleEligibilityRequests: Array<{
     requestId: string;
@@ -99,7 +104,9 @@ export const testState: {
   prefixStatePayloads: [],
   prefixStateDelayMs: 0,
   dariBackend: null,
-  jevBackend: null,
+  selectorNegotiatesLeases: false,
+  jevRequests: [],
+  jevResponse: null,
   titleUpdates: [],
   titleEligibilityRequests: [],
   titleEligibilityResponse: { generation: "initial" },
@@ -390,16 +397,16 @@ mock.module("../providers/pi", () => ({
 const { createLlmSelectorBackend } = await import("../strategies/routing");
 const {
   createRequestHandler,
-  startServer: startServerWithBackends,
+  startServer: startServerWithBackend,
 } = await import("./server");
 mock.restore();
 
 export function handleRequest(request: Request): Promise<Response> {
-  return createRequestHandler(selectorBackendsForTest())(request);
+  return createRequestHandler(selectorBackendForTest())(request);
 }
 
 export function startServer(listenPort: number) {
-  return startServerWithBackends(listenPort, selectorBackendsForTest());
+  return startServerWithBackend(listenPort, selectorBackendForTest());
 }
 
 export function interactionMessageText(
@@ -414,18 +421,19 @@ export function interactionMessageText(
     .join("");
 }
 
-function selectorBackendsForTest(): SelectorBackends {
-  const llm = process.env.DARI_ROUTING_SELECTOR_API_KEY
+// Tests stand in for the production chain with one LLM selector unless a
+// case installs its own backend.
+function selectorBackendForTest(): SelectorBackend {
+  if (testState.dariBackend) return testState.dariBackend;
+  const backend = process.env.DARI_ROUTING_SELECTOR_API_KEY
     ? createLlmSelectorBackend({
-        model: process.env.DARI_ROUTING_SELECTOR_MODEL ?? "openai/gpt-5.6-luna",
+        model: "openai/gpt-5.6-luna",
         apiKey: process.env.DARI_ROUTING_SELECTOR_API_KEY,
       })
     : missingLlmSelectorBackend();
-  return {
-    llm,
-    dari: testState.dariBackend ?? llm,
-    jev: testState.jevBackend ?? missingJevSelectorBackend(),
-  };
+  return testState.selectorNegotiatesLeases
+    ? { ...backend, negotiatedLeaseTurns: async () => SELECTOR_LEASE_TURNS }
+    : backend;
 }
 
 function missingLlmSelectorBackend(): SelectorBackend {
@@ -440,18 +448,6 @@ function missingLlmSelectorBackend(): SelectorBackend {
   };
 }
 
-function missingJevSelectorBackend(): SelectorBackend {
-  return {
-    selectorModel: "unconfigured-jev-selector",
-    contextWindowChars: async () => {
-      throw new Error("Jev selector API key is not configured.");
-    },
-    select: async () => {
-      throw new Error("Jev selector API key is not configured.");
-    },
-  };
-}
-
 export function routerFetchMock(args: {
   expectedRouterId?: string;
   resolveBodyCheck?: (body: Record<string, unknown>) => void;
@@ -461,6 +457,14 @@ export function routerFetchMock(args: {
 }): typeof fetch {
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
+    if (url === "https://api.typesafe.ai/v1/systemone") {
+      const body = JSON.parse(String(init?.body)) as { questions: Record<string, unknown> };
+      testState.jevRequests.push(body);
+      return Response.json(
+        testState.jevResponse?.(body) ?? { detail: "no Jev response configured" },
+        { status: testState.jevResponse ? 200 : 500 },
+      );
+    }
     if (url.endsWith("/internal/routing/requests")) {
       testState.ingestPayloads.push(JSON.parse(String(init?.body)));
       return Response.json({ id: "rreq_test" }, { status: 202 });
@@ -780,10 +784,11 @@ beforeEach(() => {
   process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
   process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
-  delete process.env.DARI_ROUTING_SELECTOR_MODEL;
   process.env.DARI_CONVERSATION_TITLE_MODEL = "openai/gpt-5.6-luna";
   testState.dariBackend = null;
-  testState.jevBackend = null;
+  testState.selectorNegotiatesLeases = false;
+  testState.jevRequests = [];
+  testState.jevResponse = null;
   globalThis.fetch = routerFetchMock({
     resolveBodyCheck: (body) => {
       expect(body.api_key).toBe("dak_router");
@@ -801,7 +806,6 @@ afterEach(async () => {
   delete process.env.DARI_BACKEND_INTERNAL_URL;
   delete process.env.DARI_ROUTING_INTERNAL_TOKEN;
   delete process.env.DARI_ROUTING_SELECTOR_API_KEY;
-  delete process.env.DARI_ROUTING_SELECTOR_MODEL;
   globalThis.fetch = originalFetch;
 });
 

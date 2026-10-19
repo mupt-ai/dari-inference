@@ -45,7 +45,13 @@ export async function prepareRoutedCompletion(args: {
   clientHarness?: ClientHarness;
   harnessConversationIdentity?: HarnessConversationIdentity;
 }): Promise<PreparedRoutedCompletion> {
-  const resolveRequest = { routerId: args.routerId, apiKey: args.apiKey };
+  // Eval relevance draws from the public catalog, which resolve only returns
+  // on request.
+  const resolveRequest = {
+    routerId: args.routerId,
+    apiKey: args.apiKey,
+    includePublicEvalCatalog: true,
+  };
   // Direct /v1 callers are authenticated by API key, so their canonical
   // organization router is not known until this resolve completes. Fingerprint
   // the stable public alias here; prefix lookup remains tenant-safe because the

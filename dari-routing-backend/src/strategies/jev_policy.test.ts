@@ -1,10 +1,10 @@
-import type { RoutingCandidate } from "@mupt-ai/dari-router/policy-engine";
+import { resolveJevConfig, type RoutingCandidate } from "@mupt-ai/dari-router/policy-engine";
 import { afterEach, expect, test } from "bun:test";
 
 import { HttpError } from "../http/errors";
 import { createJevPolicySelectorBackend } from "./jev_policy";
 import { selectModel, selectorTraceFromError } from "./routing";
-import { selectorBackendsFromEnvironment } from "./selector_backends";
+import { selectorBackendFromEnvironment } from "./selector_backends";
 
 const CANDIDATES: RoutingCandidate[] = [
   { model: "openai/gpt-4.1-mini", reasoningEffort: "medium" },
@@ -42,7 +42,7 @@ function jevResponse(actions: readonly string[], action: string, lease: string):
 }
 
 test("routes Dari selection through an anonymized Jev request and honors its lease", async () => {
-  const selectorBackend = createJevPolicySelectorBackend({ apiKey: "ts-key" });
+  const selectorBackend = createJevPolicySelectorBackend(resolveJevConfig({ apiKey: "ts-key" }));
   let body: Record<string, unknown> | undefined;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     expect(String(input)).toBe("https://api.typesafe.ai/v1/systemone");
@@ -106,7 +106,7 @@ test("routes Dari selection through an anonymized Jev request and honors its lea
 });
 
 test("refuses to route without lease context", async () => {
-  const selectorBackend = createJevPolicySelectorBackend({ apiKey: "ts-key" });
+  const selectorBackend = createJevPolicySelectorBackend(resolveJevConfig({ apiKey: "ts-key" }));
   const error = await selectModel({
     messages: [{ role: "user", content: "hello" }],
     candidates: CANDIDATES,
@@ -118,7 +118,7 @@ test("refuses to route without lease context", async () => {
 });
 
 test("bypasses Jev for a single candidate", async () => {
-  const selectorBackend = createJevPolicySelectorBackend({ apiKey: "ts-key" });
+  const selectorBackend = createJevPolicySelectorBackend(resolveJevConfig({ apiKey: "ts-key" }));
   globalThis.fetch = (async (_input: RequestInfo | URL): Promise<Response> => {
     throw new Error("must not call Jev");
   }) as typeof fetch;
@@ -132,7 +132,7 @@ test("bypasses Jev for a single candidate", async () => {
 });
 
 test("maps transport failures and malformed answers onto the selector error contract", async () => {
-  const selectorBackend = createJevPolicySelectorBackend({ apiKey: "ts-key" });
+  const selectorBackend = createJevPolicySelectorBackend(resolveJevConfig({ apiKey: "ts-key" }));
   globalThis.fetch = (async (_input: RequestInfo | URL) =>
     new Response("nope", { status: 503 })) as typeof fetch;
   const transport = await selectModel({
@@ -158,31 +158,38 @@ test("maps transport failures and malformed answers onto the selector error cont
   expect(trace?.usage).toEqual({ input: 900, output: 60, totalTokens: 960 });
 });
 
-test("selects the Jev backend per router, not per environment", async () => {
-  const backends = selectorBackendsFromEnvironment({
+test("Dari selection falls back to Jev when the policy endpoint is down", async () => {
+  const selectorBackend = selectorBackendFromEnvironment({
     DARI_ROUTING_SELECTOR_API_KEY: "sk-selector",
     DARI_ROUTING_GRPO_POLICY_ENDPOINT: "https://policy.example.test",
     DARI_ROUTING_GRPO_POLICY_TOKEN: "policy-secret",
     DARI_ROUTING_GRPO_POLICY_MODEL: "router-grpo-fullctx150-nf4",
+    DARI_ROUTING_GRPO_POLICY_MAX_PROMPT_TOKENS: "32768",
     DARI_ROUTING_JEV_API_KEY: "ts-key",
   });
-  expect(backends.dari.selectorModel).toBe("grpo-policy");
-  expect(backends.jev.selectorModel).toBe("typesafe/jev-latest");
+  const called: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = String(input);
+    called.push(new URL(url).host);
+    if (url === "https://api.typesafe.ai/v1/systemone") {
+      const parsed = JSON.parse(String(init?.body)) as {
+        questions: { action: { criteria: Record<string, unknown> } };
+      };
+      const actions = Object.keys(parsed.questions.action.criteria);
+      return Response.json(jevResponse(actions, actions[0]!, "10"));
+    }
+    return new Response("policy down", { status: 503 });
+  }) as typeof fetch;
 
-  // Without a TypeSafe key the Jev backend still constructs; a router with
-  // routing_selector jev fails its request explicitly instead.
-  const unconfigured = selectorBackendsFromEnvironment({
-    DARI_ROUTING_SELECTOR_API_KEY: "sk-selector",
-    DARI_ROUTING_GRPO_POLICY_ENDPOINT: "https://policy.example.test",
-    DARI_ROUTING_GRPO_POLICY_TOKEN: "policy-secret",
-    DARI_ROUTING_GRPO_POLICY_MODEL: "router-grpo-fullctx150-nf4",
+  const run = await selectModel({
+    messages: [{ role: "user", content: "fix this deadlock" }],
+    candidates: CANDIDATES,
+    sessionId: SESSION_ID,
+    selectorBackend,
   });
-  expect(unconfigured.jev.selectorModel).toBe("unconfigured-jev-selector");
-  expect(await unconfigured.jev.negotiatedLeaseTurns?.()).toEqual([5, 10, 30]);
-  expect(unconfigured.jev.supportsSpeculativeRouting).toBe(false);
-  const missingKey = await unconfigured.jev
-    .contextWindowChars()
-    .catch((caught: unknown) => caught);
-  expect(missingKey).toBeInstanceOf(HttpError);
-  expect((missingKey as HttpError).code).toBe("configuration_error");
+
+  expect(called).toContain("policy.example.test");
+  expect(called.at(-1)).toBe("api.typesafe.ai");
+  expect(run.selectorModel).toBe("typesafe/jev-1.13.0");
+  expect(run.decision.reason).toStartWith("Policy unavailable; typesafe/jev-latest fallback: Jev selected");
 });

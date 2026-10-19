@@ -5,14 +5,14 @@ import { captureRequestError } from "../observability/sentry";
 import { chatCompletionResponse, chatCompletionsSseStream } from "../protocol/output/chat_completions";
 import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
-import type { SelectorBackends } from "../strategies/routing";
+import type { SelectorBackend } from "../strategies/routing";
 import { chatCompletionsConversationIdentity } from "../runtime/harness_identity";
 import { parseJsonRequest } from "./json";
 
 export async function handleChatCompletions(
   request: Request,
   routerId: string,
-  selectorBackends: SelectorBackends,
+  selectorBackend: SelectorBackend,
 ): Promise<Response> {
   try {
     const apiKey = bearerToken(request.headers);
@@ -25,7 +25,7 @@ export async function handleChatCompletions(
       responseBody: chatCompletionResponse,
       streamBody: chatCompletionsSseStream,
       errorResponse,
-      selectorBackends,
+      selectorBackend,
       harnessConversationIdentity: chatCompletionsConversationIdentity(
         request.headers,
         payload.prompt_cache_key,

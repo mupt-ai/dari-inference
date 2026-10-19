@@ -27,20 +27,9 @@ function prev(overrides?: Partial<PreviousDecision>): PreviousDecision {
   };
 }
 
-test("leasedRoutingDecision returns null for custom strategy", () => {
-  expect(
-    leasedRoutingDecision({
-      strategy: "custom",
-      messages: [msg("user"), msg("assistant")],
-      previousDecision: prev(),
-    }),
-  ).toBeNull();
-});
-
 test("leasedRoutingDecision returns null without a previous decision", () => {
   expect(
     leasedRoutingDecision({
-      strategy: "dari",
       messages: [msg("user")],
     }),
   ).toBeNull();
@@ -51,7 +40,6 @@ test("leasedRoutingDecision returns null on every 10th completed turn", () => {
   for (const count of [0, 10]) {
     expect(
       leasedRoutingDecision({
-        strategy: "dari",
         messages: [msg("system"), ...assistants.slice(0, count)],
         previousDecision: prev(),
       }),
@@ -63,7 +51,6 @@ test("leasedRoutingDecision returns the previous model on intervening turns", ()
   const assistants = Array.from({ length: 19 }, () => msg("assistant"));
   for (const count of [1, 5, 9, 11, 15, 19]) {
     const result = leasedRoutingDecision({
-      strategy: "dari",
       messages: [msg("system"), ...assistants.slice(0, count)],
       previousDecision: prev(),
     });
@@ -77,7 +64,6 @@ test("leasedRoutingDecision returns the previous model on intervening turns", ()
 
 test("leasedRoutingDecision preserves the previous decision reason", () => {
   const result = leasedRoutingDecision({
-    strategy: "dari",
     messages: [msg("user"), msg("assistant")],
     previousDecision: prev({ reason: "staying warm" }),
   });
@@ -86,7 +72,6 @@ test("leasedRoutingDecision preserves the previous decision reason", () => {
 
 test("leasedRoutingDecision fills in a lease reason when none is stored", () => {
   const result = leasedRoutingDecision({
-    strategy: "dari",
     messages: [msg("user"), msg("assistant")],
     previousDecision: { model: "model/test", reasoningEffort: "off", reason: "" },
   });
@@ -96,7 +81,6 @@ test("leasedRoutingDecision fills in a lease reason when none is stored", () => 
 
 test("leasedRoutingDecision ignores tool-result turns and non-assistant roles", () => {
   const result = leasedRoutingDecision({
-    strategy: "dari",
     messages: [
       msg("system"),
       msg("user"),
@@ -113,7 +97,6 @@ test("leasedRoutingDecision ignores tool-result turns and non-assistant roles", 
 
 test("leasedRoutingDecision counts assistant messages with named tool calls", () => {
   const result = leasedRoutingDecision({
-    strategy: "dari",
     messages: [
       msg("user"),
       {
@@ -172,7 +155,6 @@ test.each([
   ],
 ] as const)("%s retains fixed-turn lease position", (_name, interaction) => {
   const result = leasedRoutingDecision({
-    strategy: "dari",
     messages: selectorMessagesForInteraction(interaction).messages,
     previousDecision: prev(),
   });

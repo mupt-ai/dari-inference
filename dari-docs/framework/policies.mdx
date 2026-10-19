@@ -74,6 +74,36 @@ const router = createRouter({
 
 For self-hosted `createDariRoutingPolicy`, provide your own pricing and observed output-token averages. Router Core does not ship or infer them. Cache state and model metadata remain optional; unknown cache state means the engine makes no cache-savings claim.
 
+`evals` also accepts a callback, so a large benchmark pool can be filtered per request. `selectRelevantEvals` asks [TypeSafe's Jev](https://docs.typesafe.ai/introduction) one yes/no question per card (does this benchmark measure the kind of work the agent is doing?) and keeps the cards whose relevance probability exceeds `JEV_EVAL_RELEVANCE_THRESHOLD` (0.3). This is the same filter the Managed Router applies.
+
+```ts
+import { resolveJevConfig, selectRelevantEvals } from "@mupt-ai/dari-router/policy-engine";
+
+const jev = resolveJevConfig({ apiKey: process.env.TYPESAFE_API_KEY! });
+const policy = createDariRoutingPolicy({
+  // ...
+  evals: async (input) => {
+    const conversation = input.request.items.flatMap((item) =>
+      item.type === "message"
+        ? [{
+            role: item.role,
+            content: item.content.flatMap((part) =>
+              part.type === "text" ? [{ type: "text" as const, text: part.text }] : []
+            ),
+          }]
+        : []
+    );
+    const { evals } = await selectRelevantEvals(
+      allBenchmarkCards,
+      { task: conversation.find((message) => message.role === "user") ?? null, conversation },
+      jev,
+      input.signal,
+    );
+    return evals;
+  },
+});
+```
+
 ## Custom rules
 
 ```ts
@@ -93,4 +123,4 @@ const policy = createDariRoutingPolicy({
 });
 ```
 
-The selector must return an eligible model and effort. For a fully local deterministic policy, write a `RoutingPolicy` directly; for full preparation/finalization control, use the [advanced policy engine](/framework/decision-pipeline).
+Custom rules restrict the candidates to the rule and default targets, and the selector request is the same one every router uses with a short rules section appended to its system prompt. The selector must return an eligible model and effort. For a fully local deterministic policy, write a `RoutingPolicy` directly; for full preparation/finalization control, use the [advanced policy engine](/framework/decision-pipeline).

@@ -119,9 +119,6 @@ export type ResolvedRouter = {
   public_eval_catalog?: PublicEvalCatalogCard[] | null;
   prefix_hits?: RouterPrefixHit[];
   routing_strategy?: RoutingStrategy;
-  // Which selector serves the dari strategy: Dari's trained policy (default)
-  // or TypeSafe's Jev. Custom-strategy routers always use the LLM selector.
-  routing_selector?: "dari" | "jev";
   custom_config?: CustomRouterConfig | null;
   model_thinking_levels?: Record<string, ReasoningEffort[]>;
   fast_models?: string[];

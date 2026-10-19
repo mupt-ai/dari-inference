@@ -103,12 +103,6 @@ SUPPORTED_ROUTING_STRATEGIES = {
     ROUTING_STRATEGY_DARI,
     ROUTING_STRATEGY_CUSTOM,
 }
-ROUTING_SELECTOR_DARI = "dari"
-ROUTING_SELECTOR_JEV = "jev"
-SUPPORTED_ROUTING_SELECTORS = {
-    ROUTING_SELECTOR_DARI,
-    ROUTING_SELECTOR_JEV,
-}
 ROUTER_REQUESTS_DEFAULT_LIMIT = 20
 ROUTER_REQUESTS_MAX_LIMIT = 100
 
@@ -184,7 +178,6 @@ class ModelRouterSummary:
     updated_at: datetime
     deleted_at: datetime | None
     routing_strategy: str = ROUTING_STRATEGY_DARI
-    routing_selector: str = ROUTING_SELECTOR_DARI
     custom_config: CustomRouterConfig | None = None
     model_thinking_levels: dict[str, list[str]] = field(default_factory=dict)
     model_output_token_overrides: dict[str, dict[str, int]] = field(
@@ -284,7 +277,6 @@ class ResolvedModelRouter:
     router_id: str
     prefix_hits: tuple[ResolvedRoutingPrefixHit, ...] = ()
     routing_strategy: str = ROUTING_STRATEGY_DARI
-    routing_selector: str = ROUTING_SELECTOR_DARI
     custom_config: CustomRouterConfig | None = None
     model_thinking_levels: dict[str, list[str]] = field(default_factory=dict)
     fast_models: tuple[str, ...] = ()
@@ -700,7 +692,6 @@ class ModelRouterService:
         eval_ids: list[str] | None = None,
         model_providers: dict[str, str] | None = None,
         routing_strategy: str | None = None,
-        routing_selector: str | None = None,
         custom_config: dict[str, object] | None = None,
         model_thinking_levels: dict[str, list[str]] | None = None,
         model_output_token_overrides: dict[str, dict[str, int]] | None = None,
@@ -786,12 +777,6 @@ class ModelRouterService:
             model_thinking_levels=normalized_model_thinking_levels,
         )
         stored_lease_context = True if lease_context_enabled is None else lease_context_enabled
-        stored_selector = _resolve_routing_selector(
-            routing_selector=routing_selector,
-            current_selector=None,
-            strategy=strategy,
-            lease_context_enabled=stored_lease_context,
-        )
         custom_key_providers = set(
             routing_credentials.custom_provider_credential_ids(credential_model_configs)
         )
@@ -825,7 +810,6 @@ class ModelRouterService:
             is_default=False,
             provider_names=sorted(set(credential_providers)),
             routing_strategy=strategy,
-            routing_selector=stored_selector,
             custom_config_json=(
                 custom_config.to_json() if custom_config is not None else None
             ),
@@ -919,7 +903,6 @@ class ModelRouterService:
                 "router_id": record.id,
                 "router_name": record.name,
                 "routing_strategy": strategy,
-                "routing_selector": stored_selector,
                 "enabled_models": list(normalized_models),
                 "enabled_model_count": len(normalized_models),
                 "fast_model_count": len(normalized_fast_models),
@@ -961,7 +944,6 @@ class ModelRouterService:
         eval_ids: list[str] | None = None,
         model_providers: dict[str, str] | None = None,
         routing_strategy: str | None = None,
-        routing_selector: str | None = None,
         custom_config: dict[str, object] | None = None,
         model_thinking_levels: dict[str, list[str]] | None = None,
         model_output_token_overrides: dict[str, dict[str, int]] | None = None,
@@ -1088,17 +1070,6 @@ class ModelRouterService:
                 model_configs=model_configs,
             ),
             model_thinking_levels=normalized_model_thinking_levels,
-        )
-        next_lease_context = (
-            record.lease_context_enabled
-            if lease_context_enabled is None
-            else lease_context_enabled
-        )
-        record.routing_selector = _resolve_routing_selector(
-            routing_selector=routing_selector,
-            current_selector=record.routing_selector,
-            strategy=strategy,
-            lease_context_enabled=next_lease_context,
         )
         custom_key_providers = set(
             routing_credentials.custom_provider_credential_ids(credential_model_configs)
@@ -1474,9 +1445,9 @@ class ModelRouterService:
             ),
             zdr=router.zdr,
             evals=tuple(
-                await self._resolved_router_evals(
+                await self._resolved_organization_evals(
                     session,
-                    router_id=router.id,
+                    organization_id=router.organization_id,
                     enabled_models=routable_models,
                     model_configs=model_configs,
                     include_reference_scores=router.eval_score_imputation,
@@ -1491,7 +1462,6 @@ class ModelRouterService:
                 model_configs=model_configs,
             ),
             routing_strategy=router.routing_strategy,
-            routing_selector=router.routing_selector,
             custom_config=_stored_custom_router_config(
                 router.custom_config_json,
                 model_configs=model_configs,
@@ -1766,7 +1736,6 @@ class ModelRouterService:
             updated_at=record.updated_at,
             deleted_at=record.deleted_at,
             routing_strategy=record.routing_strategy,
-            routing_selector=record.routing_selector,
             custom_config=_stored_custom_router_config(
                 record.custom_config_json,
                 model_configs=model_configs,
@@ -1877,32 +1846,34 @@ class ModelRouterService:
             )
         return summaries
 
-    async def _resolved_router_evals(
+    async def _resolved_organization_evals(
         self,
         session: AsyncSession,
         *,
-        router_id: str,
+        organization_id: str,
         enabled_models: tuple[str, ...],
         model_configs: dict[str, RouterModelExecutionConfig],
         include_reference_scores: bool = False,
     ) -> list[ResolvedRouterEval]:
+        # Every eval the organization owns is a routing candidate; the routing
+        # service adds the public catalog and keeps the cards relevant to each
+        # request.
         result = await session.execute(
-            select(ModelRouterEvalImport, Eval)
-            .join(Eval, Eval.id == ModelRouterEvalImport.eval_id)
+            select(Eval)
             .where(
-                ModelRouterEvalImport.router_id == router_id,
+                Eval.organization_id == organization_id,
                 Eval.deleted_at.is_(None),
             )
-            .order_by(ModelRouterEvalImport.row_index.asc(), Eval.id.asc())
+            .order_by(Eval.created_at.asc(), Eval.id.asc())
         )
-        imported_evals = result.all()
+        organization_evals = result.scalars().all()
         scores_by_eval = await visible_eval_scores_by_eval(
             session,
-            [eval_record.id for _import_record, eval_record in imported_evals],
+            [eval_record.id for eval_record in organization_evals],
             model_ids=None if include_reference_scores else enabled_models,
         )
         evals: list[ResolvedRouterEval] = []
-        for _import_record, eval_record in imported_evals:
+        for eval_record in organization_evals:
             evals.append(
                 ResolvedRouterEval(
                     id=eval_record.id,
@@ -3652,39 +3623,6 @@ def _normalize_routing_strategy(value: object) -> str:
     if normalized not in SUPPORTED_ROUTING_STRATEGIES:
         raise ValueError("Routing strategy must be 'dari' or 'custom'.")
     return normalized
-
-
-def _normalize_routing_selector(value: object) -> str:
-    if not isinstance(value, str):
-        raise ValueError("Routing selector must be 'dari' or 'jev'.")
-    normalized = value.strip().lower()
-    if normalized not in SUPPORTED_ROUTING_SELECTORS:
-        raise ValueError("Routing selector must be 'dari' or 'jev'.")
-    return normalized
-
-
-def _resolve_routing_selector(
-    *,
-    routing_selector: str | None,
-    current_selector: str | None,
-    strategy: str,
-    lease_context_enabled: bool,
-) -> str:
-    selector = (
-        _normalize_routing_selector(routing_selector)
-        if routing_selector is not None
-        else (current_selector or ROUTING_SELECTOR_DARI)
-    )
-    if strategy != ROUTING_STRATEGY_DARI:
-        if routing_selector is not None and selector == ROUTING_SELECTOR_JEV:
-            raise ValueError(
-                "routing_selector jev is only supported when routing_strategy is dari."
-            )
-        # Custom routers serve no Jev selector; drop a carried-over one.
-        return ROUTING_SELECTOR_DARI
-    if selector == ROUTING_SELECTOR_JEV and not lease_context_enabled:
-        raise ValueError("The Jev selector requires lease context.")
-    return selector
 
 
 def _normalize_models(

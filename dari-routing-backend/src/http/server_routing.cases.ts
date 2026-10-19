@@ -1,3 +1,4 @@
+import { CUSTOM_RULES_PROMPT, SELECTOR_SYSTEM_PROMPT } from "@mupt-ai/dari-router/policy-engine";
 import { expect, test } from "bun:test";
 
 import {
@@ -1370,8 +1371,9 @@ test("custom routers restrict the selector to rule models ordered most expensive
     model: "openai/gpt-4.1-mini",
     thinking_level: "off",
   });
+  // The shared selector prompt with the rules addendum.
   const systemPrompt = interactionMessageText(testState.selectorRequests[0], 0);
-  expect(systemPrompt).toContain("custom_rules");
+  expect(systemPrompt).toBe(`${SELECTOR_SYSTEM_PROMPT}\n\n${CUSTOM_RULES_PROMPT}`);
 
   expect(testState.ingestPayloads).toHaveLength(1);
   const ingest = testState.ingestPayloads[0];
@@ -1389,6 +1391,64 @@ test("custom routers restrict the selector to rule models ordered most expensive
   });
   expect((details.custom_rules as Record<string, unknown>).pruning).toBeUndefined();
   expect(ingest.selector).not.toBeNull();
+});
+
+test("custom routers select through the same selector chain as every router", async () => {
+  let seen: { customRules: unknown; candidates: unknown } | undefined;
+  testState.dariBackend = {
+    selectorModel: "chain-policy",
+    contextWindowChars: async () => 32_000,
+    select: async (args) => {
+      seen = {
+        customRules: (args.selectorInput as Record<string, unknown>).custom_rules,
+        candidates: args.candidates,
+      };
+      return {
+        decision: { selectedModel: "openai/gpt-5.5", reasoningEffort: "high", reason: "planning" },
+        selectorModel: args.selectorModel,
+        candidates: args.candidates,
+        selectorInput: args.selectorInput,
+        selectorRequest: args.selectorRequest,
+        outputText: "chain-output",
+        usage: null,
+        latencyMs: 1,
+      };
+    },
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini", "openai/gpt-5.5"],
+      provider_keys: { openai: "sk-managed-openai" },
+      provider_key_sources: { openai: "managed" },
+      routing_strategy: "custom",
+      custom_config: {
+        rules: [{ when: "planning", use: "openai/gpt-5.5", thinking_level: "high" }],
+        default: "openai/gpt-4.1-mini",
+        default_thinking_level: "off",
+      },
+      model_prices: {
+        "openai/gpt-5.5": { input: 5, output: 30 },
+        "openai/gpt-4.1-mini": { input: 0.4, output: 1.6 },
+      },
+      evals: [],
+    },
+  });
+
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "plan it" }] });
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-5.5");
+  expect(testState.selectorRequests).toHaveLength(0);
+  expect(seen?.customRules).toEqual([
+    { when: "planning", use: "openai/gpt-5.5", thinking_level: "high" },
+  ]);
+  expect(seen?.candidates).toEqual([
+    { model: "openai/gpt-5.5", reasoningEffort: "high" },
+    { model: "openai/gpt-4.1-mini", reasoningEffort: "off" },
+  ]);
+  expect(testState.ingestPayloads[0].selector).toMatchObject({ selector_model: "chain-policy" });
 });
 
 test("custom routers honor different enabled thinking levels per model", async () => {
@@ -1712,3 +1772,103 @@ function fallbackRouter(overrides: Record<string, unknown>): Record<string, unkn
     ...overrides,
   };
 }
+
+test("Jev eval relevance filters the router's cards plus the public catalog and records the verdicts", async () => {
+  const seenEvals: unknown[] = [];
+  testState.dariBackend = {
+    selectorModel: "relevance-test-policy",
+    contextWindowChars: async () => 32_000,
+    evalRelevance: {
+      apiKey: "ts-key",
+      endpoint: "https://api.typesafe.ai/v1",
+      model: "jev-latest",
+      timeoutMs: 5_000,
+    },
+    select: async (args) => {
+      seenEvals.push(args.selectorInput.imported_evals.map((card) => card.id));
+      return {
+        decision: {
+          selectedModel: "openai/gpt-4.1-mini",
+          reasoningEffort: "off",
+          reason: "relevance test",
+        },
+        selectorModel: args.selectorModel,
+        candidates: args.candidates,
+        selectorInput: args.selectorInput,
+        selectorRequest: args.selectorRequest,
+        outputText: "relevance-test-output",
+        usage: null,
+        latencyMs: 1,
+      };
+    },
+  };
+  testState.jevResponse = (body) => ({
+    model: "jev-1.13.0",
+    answers: Object.fromEntries(
+      Object.keys(body.questions).map((id) => [
+        id,
+        { type: "noul", noul: id === "evl_public_legal" ? 0.91 : 0.07 },
+      ]),
+    ),
+    usage: { input_tokens: 800, output_tokens: 44 },
+  });
+  const score = (model: string) => ({ model_id: model, score: 50, notes: null, thinking_level: null });
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => {
+      expect(body.include_public_eval_catalog).toBe(true);
+    },
+    resolveResponse: fallbackRouter({
+      evals: [
+        {
+          id: "evl_router_swe",
+          name: "SWE-bench Verified",
+          description: "Fixes real software issues.",
+          min_score: 0,
+          max_score: 100,
+          scores: [score("openai/gpt-4.1-mini"), score("anthropic/claude-sonnet-4-6")],
+        },
+      ],
+      public_eval_catalog: [
+        {
+          id: "evl_public_legal",
+          name: "LegalBench",
+          description: "Legal reasoning.",
+          min_score: 0,
+          max_score: 100,
+          source_id: "vals_ai",
+          source_name: "Vals AI",
+          source_url: "https://example.invalid/legal",
+          harness: "leaderboard",
+          updated_at: "2026-09-01T00:00:00Z",
+          scores: [score("openai/gpt-4.1-mini"), score("anthropic/claude-sonnet-4-6")],
+        },
+      ],
+    }),
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "Summarize the indemnity clause in this contract." }],
+  });
+  await Bun.sleep(0);
+
+  expect(response.status).toBe(200);
+  expect(testState.jevRequests).toHaveLength(1);
+  expect(Object.keys(testState.jevRequests[0]!.questions)).toEqual([
+    "evl_router_swe",
+    "evl_public_legal",
+  ]);
+  expect(seenEvals).toEqual([["evl_public_legal"]]);
+  expect(testState.ingestPayloads[0].decision_details).toMatchObject({
+    eval_relevance: {
+      model: "jev-1.13.0",
+      cards: [
+        { id: "evl_router_swe", relevance: 0.07, kept: false },
+        { id: "evl_public_legal", relevance: 0.91, kept: true },
+      ],
+      usage: { input_tokens: 800, output_tokens: 44 },
+    },
+  });
+  const selector = testState.ingestPayloads[0].selector as { evals: Array<{ id: string }> };
+  expect(selector.evals.map((card) => card.id)).toEqual(["evl_public_legal"]);
+});
