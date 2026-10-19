@@ -965,6 +965,29 @@
       }
     },
     {
+      "model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "gateway": "vercel-ai-gateway",
+      "native_model_id": "deepseek/deepseek-v4.1-flash-1017",
+      "context_window": 1048576,
+      "max_output_tokens": 393216,
+      "supported_thinking_levels": [
+        "off",
+        "high",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "thinking_level_aliases": {
+        "low": "high",
+        "medium": "high"
+      },
+      "cost": {
+        "input": 0.3,
+        "output": 1.2,
+        "cached_input": 0.007,
+        "cache_write": 0
+      }
+    },
+    {
       "model_id": "deepseek-ai/DeepSeek-V4.1-Flash",
       "gateway": "vercel-ai-gateway",
       "native_model_id": "deepseek/deepseek-v4.1-flash",

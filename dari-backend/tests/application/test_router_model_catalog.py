@@ -64,6 +64,8 @@ def test_gateway_offerings_are_byok_on_the_gateway_endpoint() -> None:
         assert not entry.supports_managed_key
         assert (config.api, config.base_url) == ("openai-completions", base_url)
 
+    assert offerings[("deepseek-ai/DeepSeek-V4.1-Flash-1017", "vercel-ai-gateway")]
+
 
 @pytest.mark.parametrize(
     ("document", "mappings", "update", "message"),
