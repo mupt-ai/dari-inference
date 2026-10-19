@@ -439,6 +439,29 @@
       }
     },
     {
+      "model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "gateway": "openrouter",
+      "native_model_id": "deepseek/deepseek-v4.1-flash-1017",
+      "context_window": 1048576,
+      "max_output_tokens": 393216,
+      "supported_thinking_levels": [
+        "off",
+        "high",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "thinking_level_aliases": {
+        "low": "high",
+        "medium": "high"
+      },
+      "cost": {
+        "input": 0.15,
+        "output": 0.6,
+        "cached_input": 0.003,
+        "cache_write": 0
+      }
+    },
+    {
       "model_id": "deepseek-ai/DeepSeek-V4.1-Flash",
       "gateway": "openrouter",
       "native_model_id": "deepseek/deepseek-v4.1-flash",

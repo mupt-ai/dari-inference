@@ -71,6 +71,9 @@ Caveats:
   review found 18 configured benchmarks with numeric accuracy and
   `compute_effort: max`; missing rows or effort remain skipped rather than
   inheriting that setting.
+- DeepSeek V4.1 Flash 1017 maps through its exact
+  `deepseek/deepseek-v4.1-flash-1017` source-reported alias; the earlier V4
+  Flash snapshot remains a distinct deprecated catalog model.
 - GPT-4.1 Mini is statically mapped to `off`: the model does not perform a
   reasoning step, so Vals' reported `high` value is not a valid thinking level
   for that model.

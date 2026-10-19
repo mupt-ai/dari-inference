@@ -76,6 +76,9 @@
       "off": "deepseek-v4-flash-non-reasoning",
       "max": "deepseek-v4-flash"
     },
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017": {
+      "max": "deepseek-v4-1-flash-1017"
+    },
     "moonshotai/Kimi-K3": {
       "low": "kimi-k3-low",
       "max": "kimi-k3"

@@ -128,6 +128,9 @@ Caveats:
   `xhigh`, and `max`), verified against the live scorecards on October 15,
   2026. The dateless `claude-haiku-5-5` row is explicitly labeled `max`.
   Missing benchmark-specific scores remain skipped.
+- DeepSeek V4.1 Flash 1017 maps only its exact `deepseek-v4-1-flash-1017`
+  slug, labeled `max`; the previous V4.1 Flash and dated V4 Flash snapshot
+  remain separate rows.
 - `Claude 4.5 Haiku (Reasoning)` is intentionally unmapped because Artificial
   Analysis does not disclose an exact effort or manual thinking budget for it.
 - Some router models are present globally on Artificial Analysis but have a

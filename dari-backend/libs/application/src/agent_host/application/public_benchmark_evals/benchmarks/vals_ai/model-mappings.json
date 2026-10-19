@@ -17,6 +17,7 @@
     "anthropic/claude-fable-5": "anthropic/claude-fable-5",
     "anthropic/claude-sonnet-5": "anthropic/claude-sonnet-5",
     "deepseek-ai/DeepSeek-V4-Flash-0731": "deepseek/deepseek-v4-flash-0731",
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017": "deepseek/deepseek-v4.1-flash-1017",
     "moonshotai/Kimi-K3": "kimi/kimi-k3",
     "xai/grok-4.6": "grok/grok-4.6",
     "xai/grok-4.7": "grok/grok-4.7",

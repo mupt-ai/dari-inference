@@ -95,6 +95,11 @@ const MODEL_COMPAT_OVERRIDES: Record<string, Record<string, unknown>> = {
     supportsReasoningEffort: true,
     requiresReasoningContentOnAssistantMessages: true,
   },
+  "deepseek-ai/DeepSeek-V4.1-Flash-1017": {
+    thinkingFormat: "deepseek",
+    supportsReasoningEffort: true,
+    requiresReasoningContentOnAssistantMessages: true,
+  },
 };
 
 // Serving-provider specific compat that replaces the model-level override
@@ -141,6 +146,7 @@ const MODEL_INPUT_OVERRIDES: Record<string, string[]> = {
   "openai/gpt-5.6-terra": ["text", "image"],
   "openai/gpt-6-astra": ["text", "image"],
   "moonshotai/Kimi-K3": ["text", "image"],
+  "deepseek-ai/DeepSeek-V4.1-Flash-1017": ["text", "image"],
   "zai-org/GLM-5.3-Flash": ["text", "image"],
   // Grok 4.6 and 4.7 are registered for xAI's Responses API only; Foundry
   // serves them through chat completions with the same text and image input.
@@ -154,6 +160,7 @@ const MODEL_OFF_WIRE_NONE: ReadonlySet<string> = new Set([
   "deepseek-ai/DeepSeek-V4-Pro-0813",
   "fireworks/deepseek-ai/DeepSeek-V4-Flash",
   "deepseek-ai/DeepSeek-V4-Flash-0731",
+  "deepseek-ai/DeepSeek-V4.1-Flash-1017",
 ]);
 
 export function offRequiresWireNone(modelId: string): boolean {

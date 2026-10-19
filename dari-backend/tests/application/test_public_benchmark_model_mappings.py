@@ -50,6 +50,29 @@ def test_deploy_versioned_mapping_files_load_current_catalog_models() -> None:
     )
 
 
+def test_haiku_and_deepseek_flash_mappings_cover_current_models() -> None:
+    load_model_mapping_index.cache_clear()
+    index = load_model_mapping_index()
+
+    artificial_analysis = resolve_model_mapping(
+        index, source_id="artificial_analysis", eval_id="evl_public_aa_hle"
+    )
+    assert PublicBenchmarkAlias("deepseek-v4-1-flash-1017", "max") in (
+        artificial_analysis["deepseek-ai/DeepSeek-V4.1-Flash-1017"]
+    )
+    assert {
+        alias.thinking_level
+        for alias in artificial_analysis["anthropic/claude-haiku-5-5"]
+    } == {"low", "medium", "high", "xhigh", "max"}
+
+    vals = resolve_model_mapping(
+        index, source_id="vals_ai", eval_id=VALS_GPQA_EVAL_ID
+    )
+    assert vals["deepseek-ai/DeepSeek-V4.1-Flash-1017"] == (
+        PublicBenchmarkAlias("deepseek/deepseek-v4.1-flash-1017", None),
+    )
+
+
 def test_resolve_model_mapping_merges_eval_scoped_overrides() -> None:
     index = PublicBenchmarkMappingIndex(
         source_wide={
