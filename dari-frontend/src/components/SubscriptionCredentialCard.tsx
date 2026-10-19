@@ -5,12 +5,14 @@ import {
   ExternalLink,
   Link2,
   Loader2,
+  Plus,
   RefreshCw,
   Unplug,
   X,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   DIALOG_CONTENT_CLASS,
   DIALOG_OVERLAY_CLASS,
@@ -19,6 +21,7 @@ import { Input } from "@/components/ui/input";
 import {
   completeSubscriptionOAuth,
   markCredentialAvailable,
+  setSubscriptionAutoReset,
   startSubscriptionOAuth,
   type OrganizationCredential,
   type SubscriptionOAuthProvider,
@@ -38,6 +41,11 @@ type SubscriptionCredentialCardProps = {
   organizationId: string;
   config: SubscriptionProviderConfig;
   credential?: OrganizationCredential;
+  // Another subscription for the same provider is connected, so this row
+  // shows whether routing uses it now.
+  rotating?: boolean;
+  // The last row for its provider offers connecting another subscription.
+  canConnectAnother?: boolean;
   disabled: boolean;
   onSaved: (credential: OrganizationCredential) => void;
   onRequestRemove: (credential: OrganizationCredential) => void;
@@ -48,12 +56,16 @@ export function SubscriptionCredentialCard({
   organizationId,
   config,
   credential,
+  rotating = false,
+  canConnectAnother = false,
   disabled,
   onSaved,
   onRequestRemove,
   onInfo,
 }: SubscriptionCredentialCardProps) {
   const [dialogOpen, setDialogOpen] = useState(false);
+  // Connecting another subscription leaves this row's own credential alone.
+  const [connectingAnother, setConnectingAnother] = useState(false);
   const [activeFlow, setActiveFlow] = useState<SubscriptionOAuthStart | null>(
     null,
   );
@@ -61,9 +73,11 @@ export function SubscriptionCredentialCard({
   const [starting, setStarting] = useState(false);
   const [completing, setCompleting] = useState(false);
   const [markingAvailable, setMarkingAvailable] = useState(false);
+  const [savingAutoReset, setSavingAutoReset] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  function beginConnection() {
+  function beginConnection(another: boolean) {
+    setConnectingAnother(another);
     setDialogOpen(true);
     setError(null);
   }
@@ -82,6 +96,7 @@ export function SubscriptionCredentialCard({
       const flow = await startSubscriptionOAuth(
         organizationId,
         config.provider,
+        connectingAnother ? undefined : credential?.name,
       );
       setActiveFlow(flow);
       providerWindow.location.href = flow.authorization_url;
@@ -128,7 +143,7 @@ export function SubscriptionCredentialCard({
     setMarkingAvailable(true);
     try {
       onSaved(await markCredentialAvailable(organizationId, credential.name));
-      onInfo(`${config.title} marked available.`);
+      onInfo(`${rowTitle} marked available.`);
     } catch (markError) {
       onInfo(errorMessage(markError));
     } finally {
@@ -136,28 +151,56 @@ export function SubscriptionCredentialCard({
     }
   }
 
+  async function toggleAutoReset(enabled: boolean) {
+    if (!credential) return;
+    setSavingAutoReset(true);
+    try {
+      onSaved(await setSubscriptionAutoReset(organizationId, credential.name, enabled));
+      onInfo(
+        enabled
+          ? `${rowTitle} will use banked resets when every ChatGPT subscription is exhausted.`
+          : `${rowTitle} will not use banked resets.`,
+      );
+    } catch (saveError) {
+      onInfo(errorMessage(saveError));
+    } finally {
+      setSavingAutoReset(false);
+    }
+  }
+
   const authorizing = dialogOpen;
-  const busy = starting || completing || markingAvailable;
+  const reconnecting = authorizing && !connectingAnother;
+  const busy = starting || completing || markingAvailable || savingAutoReset;
   const unavailableUntil = activeUnavailableUntil(credential);
-  const statusLabel = authorizing
+  const standby = rotating && credential && !credential.subscription_active;
+  const rowTitle = credential?.label
+    ? `${config.title} (${credential.label})`
+    : config.title;
+  const statusLabel = reconnecting
     ? "Awaiting Authorization"
     : unavailableUntil
       ? "Usage Limit Reached"
-      : credential
-        ? "Connected"
-        : "Not Connected";
-  const statusTextClass = authorizing || (credential && !unavailableUntil)
+      : !credential
+        ? "Not Connected"
+        : !rotating
+          ? "Connected"
+          : standby
+            ? "Standby"
+            : "Active";
+  const statusTextClass = reconnecting || (credential && !unavailableUntil && !standby)
     ? "text-brand"
     : unavailableUntil
       ? "text-destructive"
       : "text-muted-foreground";
-  const statusMarkerClass = authorizing
+  const statusMarkerClass = reconnecting
     ? "border border-brand"
     : unavailableUntil
       ? "bg-destructive"
-      : credential
-        ? "bg-brand"
-        : "border border-muted-foreground/50";
+      : standby
+        ? "border border-brand"
+        : credential
+          ? "bg-brand"
+          : "border border-muted-foreground/50";
 
   return (
     <Fragment>
@@ -165,8 +208,22 @@ export function SubscriptionCredentialCard({
         <td className="px-3 py-2.5">
           <h3 className="text-xs font-medium text-foreground">{config.title}</h3>
           <p className="mt-0.5 truncate text-[11px] text-muted-foreground">
-            {config.description}
+            {credential?.label ?? config.description}
           </p>
+          {credential && config.provider === "openai_codex" ? (
+            <label
+              className="mt-1 flex w-fit items-center gap-1.5 text-[11px] text-muted-foreground"
+              title="When every ChatGPT subscription is exhausted, spend one of this account's banked Codex resets instead of waiting."
+            >
+              <Checkbox
+                checked={credential.auto_redeem_resets}
+                disabled={disabled || busy}
+                onChange={(event) => toggleAutoReset(event.target.checked)}
+                aria-label={`Use Banked Resets For ${rowTitle}`}
+              />
+              Use Banked Resets
+            </label>
+          ) : null}
         </td>
         <td className="px-3 py-2.5">
           <span
@@ -183,7 +240,7 @@ export function SubscriptionCredentialCard({
               className="mt-0.5 text-[11px] text-muted-foreground"
               title={credential?.unavailable_reason ?? undefined}
             >
-              Resets {formatDateTime(unavailableUntil)}
+              Held Until {formatDateTime(unavailableUntil)}
             </p>
           ) : null}
         </td>
@@ -209,7 +266,7 @@ export function SubscriptionCredentialCard({
                     disabled={disabled || busy}
                     onClick={markAvailable}
                     className="size-7"
-                    aria-label={`Mark ${config.title} Available`}
+                    aria-label={`Mark ${rowTitle} Available`}
                     title="Mark Available"
                   >
                     {markingAvailable ? (
@@ -224,12 +281,26 @@ export function SubscriptionCredentialCard({
                   variant="ghost"
                   size="icon"
                   disabled={disabled || busy || authorizing}
-                  onClick={beginConnection}
+                  onClick={() => beginConnection(false)}
                   className="size-7"
-                  aria-label={`Reconnect ${config.title}`}
+                  aria-label={`Reconnect ${rowTitle}`}
                 >
                   <RefreshCw className="size-3.5" aria-hidden="true" />
                 </Button>
+                {canConnectAnother ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    disabled={disabled || busy || authorizing}
+                    onClick={() => beginConnection(true)}
+                    className="size-7"
+                    aria-label={`Connect Another ${config.title}`}
+                    title="Connect Another"
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   variant="ghost"
@@ -237,7 +308,7 @@ export function SubscriptionCredentialCard({
                   disabled={disabled || busy}
                   onClick={() => onRequestRemove(credential)}
                   className="size-7"
-                  aria-label={`Disconnect ${config.title}`}
+                  aria-label={`Disconnect ${rowTitle}`}
                 >
                   <Unplug className="size-3.5" aria-hidden="true" />
                 </Button>
@@ -248,7 +319,7 @@ export function SubscriptionCredentialCard({
                 variant="ghost"
                 size="icon"
                 disabled={disabled || busy}
-                onClick={beginConnection}
+                onClick={() => beginConnection(false)}
                 className="size-7"
                 aria-label={`Connect ${config.title}`}
               >
@@ -276,7 +347,11 @@ export function SubscriptionCredentialCard({
             <div className="flex items-start justify-between gap-4 border-b border-border px-4 py-3">
               <div>
                 <DialogPrimitive.Title className="text-sm font-medium">
-                  {credential ? "Reconnect" : "Connect"} {config.title}
+                  {connectingAnother
+                    ? `Connect Another ${config.title}`
+                    : credential
+                      ? `Reconnect ${rowTitle}`
+                      : `Connect ${config.title}`}
                 </DialogPrimitive.Title>
                 <DialogPrimitive.Description className="mt-1 text-xs text-muted-foreground">
                   {activeFlow

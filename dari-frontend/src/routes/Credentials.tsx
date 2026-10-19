@@ -6,6 +6,7 @@ import {
   SubscriptionCredentials,
   subscriptionTitle,
 } from "@/components/SubscriptionCredentials";
+import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
   deleteSubscriptionCredential,
@@ -25,6 +26,7 @@ export default function Credentials() {
   const [credentials, setCredentials] =
     useState<OrganizationCredential[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
   const [personalSubscriptionsAllowed, setPersonalSubscriptionsAllowed] =
     useState<boolean | null>(null);
   const [awsAssumeRole, setAwsAssumeRole] = useState<AwsAssumeRoleTrust | null>(
@@ -37,6 +39,7 @@ export default function Credentials() {
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const currentOrgIdRef = useRef(ctx.currentOrg.id);
+  const refreshGenerationRef = useRef(0);
 
   useLayoutEffect(() => {
     currentOrgIdRef.current = ctx.currentOrg.id;
@@ -77,7 +80,31 @@ export default function Credentials() {
     setPendingRemove(null);
     setRemoveError(null);
     setRemoving(false);
+    setRefreshError(null);
   }, [ctx.currentOrg.id]);
+
+  // Saving or removing one subscription can change which of its siblings is
+  // active, so the list is re-read from the server afterwards. Only the
+  // latest refresh applies, so a slow earlier one cannot restore stale rows.
+  function refreshCredentials() {
+    const orgId = ctx.currentOrg.id;
+    const generation = ++refreshGenerationRef.current;
+    const isLatest = () =>
+      currentOrgIdRef.current === orgId && refreshGenerationRef.current === generation;
+    listCredentials(orgId)
+      .then(({ credentials: items }) => {
+        if (isLatest()) {
+          setCredentials(items);
+          setRefreshError(null);
+        }
+      })
+      .catch((error: unknown) => {
+        if (isLatest()) {
+          const message = error instanceof Error ? error.message : String(error);
+          setRefreshError(`Could not refresh credentials after an update: ${message}`);
+        }
+      });
+  }
 
   async function handleRemove() {
     if (!pendingRemove) return;
@@ -94,6 +121,7 @@ export default function Credentials() {
       );
       setPendingRemove(null);
       setInfo(`Disconnected ${subscriptionTitle(target)}.`);
+      refreshCredentials();
     } catch (e) {
       if (currentOrgIdRef.current === orgId) {
         setRemoveError(e instanceof Error ? e.message : String(e));
@@ -124,6 +152,18 @@ export default function Credentials() {
             {info}
           </div>
         ) : null}
+        {refreshError ? (
+          <div
+            role="alert"
+            aria-live="polite"
+            className="flex items-center justify-between gap-3 border border-destructive/50 bg-destructive/10 p-3 text-sm"
+          >
+            <span>{refreshError}</span>
+            <Button type="button" variant="ghost" size="sm" onClick={refreshCredentials}>
+              Retry Refresh
+            </Button>
+          </div>
+        ) : null}
 
         <section className="space-y-3">
           <h2 className="text-sm font-medium">Personal Subscriptions</h2>
@@ -144,6 +184,7 @@ export default function Credentials() {
                     compareCredentialNames,
                   ),
                 );
+                refreshCredentials();
               }}
               onRequestRemove={setPendingRemove}
               onInfo={setInfo}

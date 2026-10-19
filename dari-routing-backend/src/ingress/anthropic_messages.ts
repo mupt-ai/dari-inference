@@ -127,6 +127,7 @@ function isClaudeCodeRequest(headers: Headers): boolean {
 // Dari-specific codes clients act on; every other code stays internal.
 const CLIENT_VISIBLE_ERROR_CODES = new Set([
   "personal_subscription_unavailable",
+  "subscription_switched",
   "subscription_usage_limit",
 ]);
 

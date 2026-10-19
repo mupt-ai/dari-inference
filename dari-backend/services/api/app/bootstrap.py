@@ -26,12 +26,14 @@ from agent_host.application import (
 )
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
 from agent_host.execution import (
+    CodexSubscriptionRecovery,
     CostEventRepository,
     GcsObjectStore,
     GoogleKmsCredentialCipher,
     FileSystemObjectStore,
     InMemoryObjectStore,
     InsecureTestCredentialCipher,
+    HttpCodexUsageClient,
     ManagedKeyConfig,
     OrganizationCredentialResolver,
     RoutingUsageRecorder,
@@ -55,6 +57,7 @@ class ApiDependencies:
     organization_service: OrganizationService
     organization_credential_service: OrganizationCredentialService
     organization_credential_oauth_service: OrganizationCredentialOAuthService
+    codex_subscription_recovery: CodexSubscriptionRecovery
     model_router_service: ModelRouterService
     routing_activity_service: RoutingActivityService
     routing_conversation_service: RoutingConversationService
@@ -109,12 +112,17 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             credential_service=organization_credential_service,
             oauth_client=subscription_oauth_client,
         ),
+        codex_subscription_recovery=CodexSubscriptionRecovery(
+            resolver=organization_credential_resolver,
+            usage_client=HttpCodexUsageClient(settings.codex_backend_url),
+        ),
         model_router_service=ModelRouterService(
             cipher=credential_cipher,
             organization_service=organization_service,
             managed_key_resolver=managed_keys,
             organization_credential_resolver=organization_credential_resolver,
             object_store=object_store,
+            codex_backend_url=settings.codex_backend_url,
         ),
         routing_activity_service=RoutingActivityService(),
         routing_conversation_service=RoutingConversationService(
@@ -159,6 +167,7 @@ def apply_app_state(
     app.state.organization_credential_oauth_service = (
         dependencies.organization_credential_oauth_service
     )
+    app.state.codex_subscription_recovery = dependencies.codex_subscription_recovery
     app.state.model_router_service = dependencies.model_router_service
     app.state.routing_activity_service = dependencies.routing_activity_service
     app.state.routing_conversation_service = dependencies.routing_conversation_service

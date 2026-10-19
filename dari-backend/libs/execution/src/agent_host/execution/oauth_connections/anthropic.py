@@ -124,9 +124,12 @@ def credential_from_token(
             "Subscription OAuth provider returned an incomplete response."
         )
     expires_in = positive_int(payload.get("expires_in"), default=None)
+    account = payload.get("account")
+    email = account.get("email_address") if isinstance(account, dict) else None
     return SubscriptionOAuthCredential(
         provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
         access_token=access_token,
         refresh_token=refresh_token,
         expires_at=datetime.now(tz=UTC) + timedelta(seconds=expires_in),
+        account_email=email if isinstance(email, str) and email else None,
     )

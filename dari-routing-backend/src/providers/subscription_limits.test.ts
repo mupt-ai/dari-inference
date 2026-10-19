@@ -6,6 +6,7 @@ import {
   failureWithSubscriptionUsageLimit,
   retryAfterSeconds,
   subscriptionUsageLimitFromFailure,
+  subscriptionSwitchedMessage,
   subscriptionUsageLimitMessage,
 } from "./subscription_limits";
 import { createProviderResponseCapture, type CapturedProviderResponse } from "./response_capture";
@@ -98,6 +99,33 @@ describe("detectSubscriptionUsageLimit", () => {
     });
   });
 
+  test("holds a ChatGPT plan until the later of resets_at and Retry-After", () => {
+    const limitBody = JSON.stringify({ error: { code: "usage_limit_reached", resets_at: RESET_SECONDS } });
+    const detect = (headers: Record<string, string>) => detectSubscriptionUsageLimit({
+      provider: "openai-codex",
+      keySource: "subscription",
+      captured: captured(429, headers, limitBody),
+      failure: FAILURE,
+      now: NOW,
+    })?.resetsAt;
+
+    // Retry-After in seconds, past resets_at.
+    expect(detect({ "retry-after": String(3600 * 5) })).toEqual(new Date(NOW.getTime() + 3600 * 5 * 1000));
+    // Retry-After as an HTTP date, before resets_at.
+    expect(detect({ "retry-after": new Date(NOW.getTime() + 60_000).toUTCString() })).toEqual(
+      new Date(RESET_SECONDS * 1000),
+    );
+    expect(detect({ "retry-after-ms": String(3600 * 4 * 1000) })).toEqual(new Date(NOW.getTime() + 3600 * 4 * 1000));
+    // Only Retry-After present.
+    expect(detectSubscriptionUsageLimit({
+      provider: "openai-codex",
+      keySource: "subscription",
+      captured: captured(429, { "retry-after": "120" }, JSON.stringify({ error: { code: "usage_limit_reached" } })),
+      failure: FAILURE,
+      now: NOW,
+    })?.resetsAt).toEqual(new Date(NOW.getTime() + 120_000));
+  });
+
   test("ignores a Codex 429 that is not a plan limit", () => {
     expect(detectSubscriptionUsageLimit({
       provider: "openai-codex",
@@ -165,6 +193,12 @@ test("the failure marker round-trips through the provider message", () => {
   expect(subscriptionUsageLimitMessage(limit)).toContain("Claude Code subscription usage limit is reached");
   expect(subscriptionUsageLimitMessage(limit)).toContain(limit.resetsAt.toISOString());
   expect(retryAfterSeconds(limit, NOW)).toBe(3600 * 3);
+  const switched = { ...limit, switched: true };
+  expect(subscriptionUsageLimitFromFailure(failureWithSubscriptionUsageLimit(FAILURE, switched))).toEqual(switched);
+  expect(subscriptionSwitchedMessage(limit)).toBe(
+    "Your Claude Code subscription usage limit is reached. "
+      + "Dari switched to your next connected Claude Code subscription; retry the request.",
+  );
 });
 
 test("the response capture remembers only rejected responses and leaves the body readable", async () => {

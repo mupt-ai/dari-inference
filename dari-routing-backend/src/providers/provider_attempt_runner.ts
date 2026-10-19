@@ -1,3 +1,5 @@
+import { subscriptionUsageLimitFromFailure } from "./subscription_limits";
+
 export type ProviderAttemptFailure =
   | {
       kind: "provider_failed";
@@ -60,6 +62,9 @@ export async function runProviderAttemptPlan<TChoice, TValue, TInitial>(
   }
   const primary = await runChoice(args, args.primary, args.primaryInitial);
   if (primary.kind !== "provider_failed") return primary;
+  // The user's next subscription serves a retry of this same choice, which
+  // beats a fallback model billed elsewhere.
+  if (subscriptionUsageLimitFromFailure(primary.failure)?.switched === true) return primary;
   // A disconnect before or during fallback resolution stays attributed to the
   // primary: it is the only choice that was dispatched, and a resolved but
   // undispatched fallback must not appear as the serving model.

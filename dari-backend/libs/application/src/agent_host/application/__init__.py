@@ -42,6 +42,10 @@ from .evals import (
 from .credentials import (
     CredentialCipher,
     OrganizationCredentialService,
+    UserSubscriptionHold,
+    activate_user_subscription,
+    active_user_subscription,
+    live_user_subscriptions,
     normalize_environment_variable_name,
 )
 from .subscription_oauth import (
@@ -207,6 +211,10 @@ __all__ = [
     "OrganizationApiKeyNotFoundError",
     "OrganizationCredentialNotFoundError",
     "OrganizationCredentialService",
+    "UserSubscriptionHold",
+    "activate_user_subscription",
+    "active_user_subscription",
+    "live_user_subscriptions",
     "OrganizationCredentialOAuthService",
     "OrganizationInvitationEmail",
     "OrganizationInvitationEmailError",

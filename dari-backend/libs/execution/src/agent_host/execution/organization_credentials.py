@@ -12,7 +12,9 @@ from agent_host.application import (
     CredentialCipher,
     OrganizationCredentialNotFoundError,
     SubscriptionOAuthClient,
+    activate_user_subscription,
     deserialize_subscription_oauth_credential,
+    live_user_subscriptions,
     serialize_subscription_oauth_credential,
 )
 from agent_host.contracts import (
@@ -90,28 +92,32 @@ class OrganizationCredentialResolver:
         *,
         touch_last_used: bool = True,
     ) -> ResolvedOrganizationCredential:
-        """Resolve one global user-owned subscription in the caller's session."""
-        record = await session.scalar(
-            select(OrganizationCredential).where(
-                OrganizationCredential.scope == "user",
-                OrganizationCredential.owner_user_id == user_id,
-                OrganizationCredential.credential_kind == "oauth",
-                OrganizationCredential.oauth_provider == provider.value,
-                OrganizationCredential.deleted_at.is_(None),
-            )
+        """Resolve the user's active subscription for a provider.
+
+        The active subscription stays in use until it is held; then the next
+        one in connection order becomes active. When every subscription is
+        held, the result carries no value and the earliest reset.
+        """
+        records = await live_user_subscriptions(
+            session, user_id=user_id, provider=provider
         )
-        if record is None:
+        if not records:
             raise OrganizationCredentialNotFoundError(
                 f"No connected {provider.value} subscription credential is available for this user."
             )
-        unavailable_until = _active_unavailable_until(record)
-        if unavailable_until is not None:
+        record = activate_user_subscription(records)
+        if record is None:
             # An exhausted plan needs neither refresh nor a last-used stamp.
+            unavailable_until = min(
+                until
+                for until in map(_active_unavailable_until, records)
+                if until is not None
+            )
             return ResolvedOrganizationCredential(
-                name=record.name,
+                name=records[0].name,
                 value="",
-                provider=record.provider,
-                auth_scheme=record.auth_scheme,
+                provider=records[0].provider,
+                auth_scheme=records[0].auth_scheme,
                 credential_kind="oauth",
                 credential_scope="user",
                 owner_user_id=user_id,
@@ -136,7 +142,23 @@ class OrganizationCredentialResolver:
             credential_scope="user",
             owner_user_id=user_id,
             oauth_provider=provider,
+            credential_id=record.id,
         )
+
+    async def subscription_access(
+        self,
+        session: AsyncSession,
+        record: OrganizationCredential,
+    ) -> tuple[str, str | None]:
+        """A fresh access token and provider account id for one subscription."""
+        plaintext = await self._cipher.decrypt(
+            record.ciphertext,
+            key_name=record.kms_key_name,
+        )
+        account_id = self._oauth_credential(record, plaintext).account_id
+        token = await self._resolved_value(session, record, plaintext)
+        await session.flush()
+        return token, account_id
 
     async def _resolved_value(
         self,

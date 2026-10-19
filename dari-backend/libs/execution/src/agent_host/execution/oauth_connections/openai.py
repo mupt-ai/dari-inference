@@ -143,7 +143,16 @@ def credential_from_token(
         refresh_token=refresh_token,
         expires_at=expires_at,
         account_id=account_id,
+        account_email=(
+            email_from_token(id_token) if isinstance(id_token, str) else None
+        ),
     )
+
+
+def email_from_token(id_token: str) -> str | None:
+    payload = jwt_payload(id_token)
+    email = payload.get("email") if payload is not None else None
+    return email if isinstance(email, str) and email else None
 
 
 def account_id_from_token(access_token: str) -> str | None:

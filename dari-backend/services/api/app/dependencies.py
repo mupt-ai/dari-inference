@@ -28,7 +28,7 @@ from agent_host.application import (
     RoutingConversationTitleService,
     RoutingRequestLogService,
 )
-from agent_host.execution import RoutingUsageRecorder
+from agent_host.execution import CodexSubscriptionRecovery, RoutingUsageRecorder
 from app.auth import SupabaseJwtVerifier, VerifiedSupabaseUser
 from app.settings import Settings, get_settings
 
@@ -149,6 +149,14 @@ def get_organization_credential_oauth_service(
     service = getattr(request.app.state, "organization_credential_oauth_service", None)
     if service is None:
         raise RuntimeError("Organization credential OAuth service is not configured.")
+    return service
+
+
+def get_codex_subscription_recovery(request: Request) -> CodexSubscriptionRecovery:
+    """Return the ChatGPT subscription usage and banked-reset reconciler."""
+    service = getattr(request.app.state, "codex_subscription_recovery", None)
+    if service is None:
+        raise RuntimeError("Codex subscription recovery is not configured.")
     return service
 
 

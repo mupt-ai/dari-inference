@@ -51,6 +51,7 @@ import {
   failureWithSubscriptionUsageLimit,
   retryAfterSeconds,
   subscriptionUsageLimitFromFailure,
+  subscriptionSwitchedMessage,
   subscriptionUsageLimitMessage,
 } from "./subscription_limits";
 
@@ -427,6 +428,16 @@ async function throwProviderFailure(args: {
     reportBarrier: args.reportBarrier,
   });
   const limit = subscriptionUsageLimitFromFailure(result.failure);
+  if (limit?.switched === true) {
+    // The client's retry is served by the user's next subscription.
+    throw new HttpError(
+      503,
+      subscriptionSwitchedMessage(limit),
+      "subscription_switched",
+      undefined,
+      { "retry-after": "1" },
+    );
+  }
   if (limit !== null) {
     throw new HttpError(
       429,
@@ -707,15 +718,18 @@ async function providerFailedAttempt(
       retryable: !isPromptPolicyRejection(message),
     };
   }
-  // Retrying an exhausted plan cannot succeed; go straight to the fallback.
-  // The control plane learns about it before this request returns so the next
-  // resolve already serves the router's subscription fallback model.
-  if (execution.subscriptionUserId !== undefined) {
-    await reportSubscriptionUnavailable({ userId: execution.subscriptionUserId, limit });
-  }
+  // Retrying an exhausted plan cannot succeed. The control plane learns about
+  // it before this request returns so the next resolve already serves the
+  // user's next subscription, or the router's subscription fallback model.
+  const switched = execution.subscriptionUserId !== undefined
+    && await reportSubscriptionUnavailable({
+      userId: execution.subscriptionUserId,
+      credentialId: execution.subscriptionCredentialId,
+      limit,
+    });
   return {
     kind: "provider_failed",
-    message: failureWithSubscriptionUsageLimit(message, limit),
+    message: failureWithSubscriptionUsageLimit(message, { ...limit, switched }),
     latencyMs,
     retryable: false,
   };

@@ -10,6 +10,9 @@ export type SubscriptionUsageLimit = {
   oauthProvider: SubscriptionOAuthProvider;
   resetsAt: Date;
   reason: string;
+  // The control plane made the user's next subscription active, so a retry
+  // succeeds without any fallback.
+  switched?: boolean;
 };
 
 // Neither provider guarantees a reset time on every usage-limit response.
@@ -92,7 +95,7 @@ function codexUsageLimit(
       const plan = typeof error.plan_type === "string" ? ` (${error.plan_type.toLowerCase()} plan)` : "";
       return {
         oauthProvider: "openai_codex",
-        resetsAt: resetFromUnixSeconds(error.resets_at, now),
+        resetsAt: laterReset(error.resets_at, captured.headers, now),
         reason: `ChatGPT usage limit reached${plan}.`,
       };
     }
@@ -115,6 +118,34 @@ function codexErrorBody(bodyText: string): Record<string, unknown> | null {
   }
 }
 
+// Codex may send both an absolute `resets_at` and Retry-After; the plan is
+// back only once both have passed.
+function laterReset(resetsAt: unknown, headers: Headers, now: Date): Date {
+  const deadlines = [unixSecondsDeadline(resetsAt, now), retryAfterDeadline(headers, now)]
+    .filter((deadline): deadline is Date => deadline !== null);
+  if (deadlines.length === 0) return new Date(now.getTime() + DEFAULT_USAGE_LIMIT_WINDOW_MS);
+  return new Date(Math.max(...deadlines.map((deadline) => deadline.getTime())));
+}
+
+function retryAfterDeadline(headers: Headers, now: Date): Date | null {
+  const milliseconds = Number(headers.get("retry-after-ms") ?? NaN);
+  if (Number.isFinite(milliseconds) && milliseconds > 0) {
+    return new Date(now.getTime() + milliseconds);
+  }
+  const value = headers.get("retry-after")?.trim();
+  if (!value) return null;
+  const seconds = Number(value);
+  const deadline = Number.isFinite(seconds)
+    ? new Date(now.getTime() + seconds * 1000)
+    : new Date(value);
+  return deadline.getTime() > now.getTime() ? deadline : null;
+}
+
+function unixSecondsDeadline(value: unknown, now: Date): Date | null {
+  const seconds = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
+  return Number.isFinite(seconds) && seconds * 1000 > now.getTime() ? new Date(seconds * 1000) : null;
+}
+
 function resetFromUnixSeconds(value: unknown, now: Date): Date {
   const seconds = typeof value === "number" ? value : typeof value === "string" ? Number(value) : NaN;
   if (Number.isFinite(seconds) && seconds * 1000 > now.getTime()) {
@@ -134,6 +165,7 @@ export function failureWithSubscriptionUsageLimit(
       oauth_provider: limit.oauthProvider,
       resets_at: limit.resetsAt.toISOString(),
       reason: limit.reason,
+      ...(limit.switched === true ? { switched: true } : {}),
     },
   };
 }
@@ -155,6 +187,7 @@ export function subscriptionUsageLimitFromFailure(
     oauthProvider,
     resetsAt,
     reason: typeof marker.reason === "string" ? marker.reason : "Subscription usage limit reached.",
+    ...(marker.switched === true ? { switched: true } : {}),
   };
 }
 
@@ -162,6 +195,12 @@ export function subscriptionUsageLimitMessage(limit: SubscriptionUsageLimit): st
   return `Your ${SUBSCRIPTION_LABEL[limit.oauthProvider]} subscription usage limit is reached. `
     + `It resets at ${limit.resetsAt.toISOString()}. `
     + "Mark it available early at https://app.dari.dev/credentials.";
+}
+
+export function subscriptionSwitchedMessage(limit: SubscriptionUsageLimit): string {
+  const label = SUBSCRIPTION_LABEL[limit.oauthProvider];
+  return `Your ${label} subscription usage limit is reached. `
+    + `Dari switched to your next connected ${label} subscription; retry the request.`;
 }
 
 export function retryAfterSeconds(limit: SubscriptionUsageLimit, now = new Date()): number {

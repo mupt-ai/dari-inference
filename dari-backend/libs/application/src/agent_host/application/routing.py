@@ -260,6 +260,8 @@ class ResolvedModelRouter:
     zdr: bool
     evals: tuple[ResolvedRouterEval, ...]
     router_id: str
+    # Execution provider -> the user's subscription credential serving it.
+    subscription_credential_ids: dict[str, str] = field(default_factory=dict)
     prefix_hits: tuple[ResolvedRoutingPrefixHit, ...] = ()
     routing_strategy: str = ROUTING_STRATEGY_DARI
     custom_config: CustomRouterConfig | None = None
@@ -380,8 +382,10 @@ class ModelRouterService:
         organization_credential_resolver: OrganizationCredentialValueResolver
         | None = None,
         object_store: ObjectStore | None = None,
+        codex_backend_url: str = routing_credentials.CHATGPT_BACKEND_URL,
     ) -> None:
         self._cipher = cipher
+        self._codex_backend_url = codex_backend_url
         self._organization_service = organization_service
         self._managed_key_resolver = managed_key_resolver
         self._organization_credential_resolver = organization_credential_resolver
@@ -1344,6 +1348,7 @@ class ModelRouterService:
         runtime_model_configs = routing_credentials.model_configs_for_credentials(
             model_configs,
             active_credentials,
+            codex_backend_url=self._codex_backend_url,
         )
         fast_models = _normalize_fast_models(
             None,
@@ -1389,6 +1394,14 @@ class ModelRouterService:
             provider_key_sources=routing_credentials.with_subscription_provider_aliases(
                 routing_credentials.provider_key_sources(active_credentials),
                 active_credentials,
+            ),
+            subscription_credential_ids=(
+                routing_credentials.with_subscription_provider_aliases(
+                    routing_credentials.subscription_credential_ids(
+                        active_credentials
+                    ),
+                    active_credentials,
+                )
             ),
             zdr=router.zdr,
             evals=tuple(
@@ -2218,6 +2231,7 @@ class ModelRouterService:
                 source="subscription",
                 key=stored.value.strip(),
                 oauth_provider=oauth_provider,
+                subscription_credential_id=stored.credential_id,
             )
         )
 

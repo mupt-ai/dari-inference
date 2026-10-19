@@ -45,9 +45,10 @@ const PROVIDERS: Record<SubscriptionOAuthProvider, SubscriptionProviderConfig> =
   };
 
 export function subscriptionTitle(credential: OrganizationCredential): string {
-  return credential.oauth_provider
+  const title = credential.oauth_provider
     ? PROVIDERS[credential.oauth_provider].title
     : "Subscription";
+  return credential.label ? `${title} (${credential.label})` : title;
 }
 
 export function SubscriptionCredentials({
@@ -101,28 +102,39 @@ export function SubscriptionCredentials({
               <th className="w-[18%] px-3 py-2 font-normal">Status</th>
               <th className="w-[14%] px-3 py-2 font-normal">Last Used</th>
               <th className="w-[15%] px-3 py-2 font-normal">Updated</th>
-              <th className="w-32 px-3 py-2 font-normal">
+              {/* Fits four icon actions: Mark Available, Reconnect, Connect Another, Disconnect. */}
+              <th className="w-40 px-3 py-2 font-normal">
                 <span className="sr-only">Actions</span>
               </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {Object.values(PROVIDERS).map((config) => (
-              <SubscriptionCredentialCard
-                key={`${organizationId}:${config.provider}`}
-                organizationId={organizationId}
-                config={config}
-                credential={credentials.find(
+            {Object.values(PROVIDERS).flatMap((config) => {
+              const connected = credentials
+                .filter(
                   (credential) =>
                     credential.credential_scope === "user" &&
                     credential.oauth_provider === config.provider,
-                )}
-                disabled={disabled}
-                onSaved={onSaved}
-                onRequestRemove={onRequestRemove}
-                onInfo={onInfo}
-              />
-            ))}
+                )
+                .sort((left, right) =>
+                  left.created_at.localeCompare(right.created_at),
+                );
+              const rows = connected.length ? connected : [undefined];
+              return rows.map((credential, index) => (
+                <SubscriptionCredentialCard
+                  key={`${organizationId}:${config.provider}:${credential?.id ?? "new"}`}
+                  organizationId={organizationId}
+                  config={config}
+                  credential={credential}
+                  rotating={connected.length > 1}
+                  canConnectAnother={index === rows.length - 1}
+                  disabled={disabled}
+                  onSaved={onSaved}
+                  onRequestRemove={onRequestRemove}
+                  onInfo={onInfo}
+                />
+              ));
+            })}
           </tbody>
         </table>
       </div>

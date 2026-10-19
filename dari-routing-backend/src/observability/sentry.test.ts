@@ -301,6 +301,26 @@ test("upstream 502 failures reach Sentry grouped by error code", () => {
   ]);
 });
 
+test("subscription switches are expected failovers, not Sentry errors", () => {
+  const captured: unknown[] = [];
+  initSentry(
+    { SENTRY_DSN: "https://key@sentry.invalid/1" },
+    fakeSdk({ tags: {}, captured, fingerprints: [] }),
+  );
+
+  captureRequestError(
+    new HttpError(503, "Switched subscriptions.", "subscription_switched"),
+    {
+      request: new Request("https://routing.test/rtr_private/chat/completions", { method: "POST" }),
+      routerId: "rtr_private",
+      sourceProtocol: "openai_chat",
+      status: 503,
+    },
+  );
+
+  expect(captured).toHaveLength(0);
+});
+
 test("caught operational failures use stable sanitized fingerprints", () => {
   const tags: Record<string, string> = {};
   const captured: unknown[] = [];

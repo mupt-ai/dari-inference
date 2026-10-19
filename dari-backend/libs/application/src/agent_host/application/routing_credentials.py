@@ -50,6 +50,9 @@ AWS_AUTH_SCHEMES = frozenset({"aws_sigv4", "aws_assume_role"})
 AZURE_API_KEY_SCHEME = "azure_api_key"
 
 
+# Where ChatGPT subscriptions execute Codex requests and read usage.
+CHATGPT_BACKEND_URL = "https://chatgpt.com/backend-api"
+
 @dataclass(frozen=True, slots=True)
 class StoredProviderCredential:
     source: ResolvedProviderKeySource
@@ -61,6 +64,9 @@ class StoredProviderCredential:
     # per-model base URL is kept alongside it.
     azure_endpoint: str | None = None
     oauth_provider: SubscriptionOAuthProvider | None = None
+    # The user's subscription credential row serving this provider. Kept apart
+    # from `credential_id`, which names an organization secret to resolve.
+    subscription_credential_id: str | None = None
 
     @property
     def aws_auth(self) -> _AwsSigV4ProviderAuth | _AwsAssumeRoleProviderAuth | None:
@@ -241,6 +247,16 @@ def provider_credential_ids(
         provider: credential.credential_id
         for provider, credential in sorted(credentials.items())
         if credential.credential_id is not None
+    }
+
+
+def subscription_credential_ids(
+    credentials: dict[str, StoredProviderCredential],
+) -> dict[str, str]:
+    return {
+        provider: credential.subscription_credential_id
+        for provider, credential in sorted(credentials.items())
+        if credential.subscription_credential_id is not None
     }
 
 
@@ -497,6 +513,8 @@ def validate_organization_credential_provider(
 def model_configs_for_credentials(
     model_configs: dict[str, RouterModelExecutionConfig],
     credentials: dict[str, StoredProviderCredential],
+    *,
+    codex_backend_url: str = CHATGPT_BACKEND_URL,
 ) -> dict[str, RouterModelExecutionConfig]:
     oauth_providers = {
         provider: credential.oauth_provider
@@ -521,6 +539,7 @@ def model_configs_for_credentials(
             oauth_providers=oauth_providers,
             aws_providers=aws_providers,
             azure_endpoints=azure_endpoints,
+            codex_backend_url=codex_backend_url,
         )
         for model_id, config in model_configs.items()
     }
@@ -532,13 +551,14 @@ def _model_config_for_credential(
     oauth_providers: dict[str, SubscriptionOAuthProvider],
     aws_providers: set[str],
     azure_endpoints: dict[str, str],
+    codex_backend_url: str,
 ) -> RouterModelExecutionConfig:
     if config.provider in aws_providers:
         return replace(config, api="bedrock-converse-stream")
     endpoint = azure_endpoints.get(config.provider)
     if endpoint is not None:
         return replace(config, base_url=azure_model_base_url(endpoint, config.api))
-    return _model_config_for_oauth(config, oauth_providers)
+    return _model_config_for_oauth(config, oauth_providers, codex_backend_url)
 
 
 def with_subscription_provider_aliases[T](
@@ -566,6 +586,7 @@ def with_subscription_provider_aliases[T](
 def _model_config_for_oauth(
     config: RouterModelExecutionConfig,
     oauth_providers: dict[str, SubscriptionOAuthProvider],
+    codex_backend_url: str,
 ) -> RouterModelExecutionConfig:
     oauth_provider = oauth_providers.get(config.provider)
     if (
@@ -576,7 +597,7 @@ def _model_config_for_oauth(
             config,
             provider="openai-codex",
             api="openai-codex-responses",
-            base_url="https://chatgpt.com/backend-api",
+            base_url=codex_backend_url,
             supports_fast_mode=False,
             fast_mode_cost=None,
         )

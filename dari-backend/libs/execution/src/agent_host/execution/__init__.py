@@ -19,6 +19,12 @@ from .credential_ciphers import (
     GoogleKmsCredentialCipher,
     InsecureTestCredentialCipher,
 )
+from .codex_recovery import (
+    CodexSubscriptionRecovery,
+    CodexUsage,
+    CodexUsageClient,
+    HttpCodexUsageClient,
+)
 from .organization_credentials import OrganizationCredentialResolver
 from .subscription_oauth import (
     SubscriptionOAuthClient,
@@ -35,6 +41,10 @@ from .managed_keys import (
 )
 
 __all__ = [
+    "CodexSubscriptionRecovery",
+    "CodexUsage",
+    "CodexUsageClient",
+    "HttpCodexUsageClient",
     "CostAttribution",
     "CostEvent",
     "CostEventKind",

@@ -266,3 +266,125 @@ test("a subscription 429 without a rejected unified window stays a retryable pro
   ]);
   expect(testState.subscriptionUnavailableCalls).toEqual([]);
 });
+
+// A stand-in for the control plane's subscription store: the active
+// subscription serves every resolve until a hold moves routing to the next.
+function connectedSubscriptions(provider: "anthropic" | "openai-codex", keys: string[]) {
+  const store = { active: 0, held: new Set<number>() };
+  testState.subscriptionHold = (payload) => {
+    const index = keys.findIndex((_, i) => `cred_${i}` === payload.credential_id);
+    if (index < 0) return { updated: false, next_available: false };
+    store.held.add(index);
+    for (let offset = 1; offset <= keys.length; offset += 1) {
+      const next = (index + offset) % keys.length;
+      if (!store.held.has(next)) {
+        store.active = next;
+        return { updated: true, next_available: true };
+      }
+    }
+    return { updated: true, next_available: false };
+  };
+  const resolve = (router: Record<string, unknown>) => () => {
+    const key = keys[store.active]!;
+    const aliases = provider === "openai-codex" ? ["openai", "openai-codex"] : ["anthropic"];
+    return {
+      ...router,
+      provider_keys: { ...(router.provider_keys as object), ...Object.fromEntries(aliases.map((p) => [p, key])) },
+      subscription_credential_ids: Object.fromEntries(aliases.map((p) => [p, `cred_${store.active}`])),
+    };
+  };
+  return { store, resolve };
+}
+
+test("Claude Code stays on one subscription until its usage limit, then switches and stays", async () => {
+  selectClaude();
+  const subscriptions = connectedSubscriptions("anthropic", ["sk-ant-oat-first", "sk-ant-oat-second"]);
+  globalThis.fetch = routerFetchMock({ resolveResponse: subscriptions.resolve(subscriptionRouter({})) });
+  const claudeKeys = () => testState.providerCalls
+    .filter((call) => call.model === "anthropic/claude-sonnet-4-6")
+    .map((call) => call.apiKey);
+  const send = () => postAnthropic(
+    { model: "dari/routing", max_tokens: 100, messages: [{ role: "user", content: "hello" }] },
+    CLAUDE_CODE_CLIENT_HEADERS,
+  );
+
+  expect((await send()).status).toBe(200);
+  expect((await send()).status).toBe(200);
+  expect(claudeKeys()).toEqual(["sk-ant-oat-first", "sk-ant-oat-first"]);
+
+  testState.providerHttpErrorOnceByModel["anthropic/claude-sonnet-4-6"] = claudeCodeLimitResponse;
+  const exhausted = await send();
+  // A retry lands on the next subscription, so neither a retry on the
+  // exhausted token nor the router's fallback model runs.
+  expect(exhausted.status).toBe(503);
+  expect(exhausted.headers.get("retry-after")).toBe("1");
+  expect(await exhausted.json()).toEqual({
+    type: "error",
+    error: {
+      type: "api_error",
+      message: "Your Claude Code subscription usage limit is reached. "
+        + "Dari switched to your next connected Claude Code subscription; retry the request.",
+      code: "subscription_switched",
+    },
+  });
+  expect(testState.subscriptionUnavailableCalls).toEqual([{
+    user_id: "usr_attributed",
+    oauth_provider: "anthropic_claude_code",
+    credential_id: "cred_0",
+    unavailable_until: RESET_ISO,
+    reason: "Claude Code five hour usage limit reached.",
+  }]);
+  expect(testState.providerCalls.some((call) => call.model === "openai/gpt-4.1-mini")).toBe(false);
+
+  expect((await send()).status).toBe(200);
+  expect((await send()).status).toBe(200);
+  expect(claudeKeys()).toEqual([
+    "sk-ant-oat-first",
+    "sk-ant-oat-first",
+    "sk-ant-oat-first",
+    "sk-ant-oat-second",
+    "sk-ant-oat-second",
+  ]);
+  expect(subscriptions.store.active).toBe(1);
+});
+
+test("Codex switches ChatGPT subscriptions on usage_limit_reached and falls back once all are exhausted", async () => {
+  const subscriptions = connectedSubscriptions("openai-codex", ["chatgpt-first", "chatgpt-second"]);
+  const router = {
+    ...routerBase,
+    enabled_models: ["openai/gpt-4.1-mini"],
+    provider_keys: {},
+    provider_key_sources: { openai: "subscription", "openai-codex": "subscription" },
+    model_configs: {
+      "openai/gpt-4.1-mini": {
+        provider: "openai-codex",
+        native_model_id: "gpt-4.1-mini",
+        api: "openai-codex-responses",
+        base_url: "https://chatgpt.com/backend-api",
+        cost: { input: 1, output: 2 },
+      },
+    },
+    primary_retries: 1,
+    model_fallback_enabled: false,
+  };
+  globalThis.fetch = routerFetchMock({ resolveResponse: subscriptions.resolve(router) });
+  const send = () => postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
+  const codexKeys = () => testState.providerCalls
+    .filter((call) => call.model === "openai/gpt-4.1-mini")
+    .map((call) => call.apiKey);
+
+  testState.providerHttpErrorOnceByModel["openai/gpt-4.1-mini"] = codexLimitResponse;
+  const switched = await send();
+  expect(switched.status).toBe(503);
+  expect((await switched.json() as { error: { code: string } }).error.code).toBe("subscription_switched");
+  expect((await send()).status).toBe(200);
+  expect((await send()).status).toBe(200);
+  expect(codexKeys()).toEqual(["chatgpt-first", "chatgpt-second", "chatgpt-second"]);
+
+  testState.providerHttpErrorOnceByModel["openai/gpt-4.1-mini"] = codexLimitResponse;
+  const exhausted = await send();
+  // With every subscription held, today's usage-limit error is unchanged.
+  expect(exhausted.status).toBe(429);
+  expect((await exhausted.json() as { error: { code: string } }).error.code).toBe("subscription_usage_limit");
+  expect(testState.subscriptionUnavailableCalls.map((call) => call.credential_id)).toEqual(["cred_0", "cred_1"]);
+});

@@ -26,6 +26,11 @@ mock.module("@/components/EvalFormSections", () => ({
 mock.module("@/components/ui/input", () => ({
   Input: (props: InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
 }));
+mock.module("@/components/ui/checkbox", () => ({
+  Checkbox: (props: InputHTMLAttributes<HTMLInputElement>) => (
+    <input type="checkbox" {...props} />
+  ),
+}));
 
 const utils = await import("../src/lib/utils");
 mock.module("@/lib/auth", () => ({
@@ -33,6 +38,7 @@ mock.module("@/lib/auth", () => ({
   createProviderCredential: () => undefined,
   deleteProviderCredential: () => undefined,
   markCredentialAvailable: () => undefined,
+  setSubscriptionAutoReset: () => undefined,
   startSubscriptionOAuth: () => undefined,
   updateProviderCredential: () => undefined,
 }));

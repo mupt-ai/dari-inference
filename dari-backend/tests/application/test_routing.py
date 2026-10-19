@@ -1,4 +1,6 @@
 from __future__ import annotations
+
+import agent_host.application.routing_credentials as routing_credentials
 from agent_host.application.routing_model_catalog.types import RouterModelCostTier
 
 import asyncio
@@ -1834,6 +1836,7 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 assert resolved.fast_models == ()
                 runtime_config = resolved.model_configs["openai/gpt-5.6-terra"]
                 assert runtime_config.provider == "openai-codex"
+                assert runtime_config.base_url == "https://chatgpt.com/backend-api"
                 assert runtime_config.supports_fast_mode is False
                 assert runtime_config.fast_mode is False
                 assert resolved.model_prices["openai/gpt-5.6-terra"] == RouterModelCost(
@@ -1953,7 +1956,9 @@ async def test_claude_code_harness_scopes_anthropic_personal_oauth() -> None:
                 refresh_token="anthropic-refresh",
                 expires_at=datetime.now(tz=UTC) + timedelta(hours=1),
             )
-            await OrganizationCredentialService(cipher=cipher).upsert_oauth_credential(
+            stored = await OrganizationCredentialService(
+                cipher=cipher
+            ).upsert_oauth_credential(
                 session,
                 organization_id,
                 name="ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
@@ -1986,6 +1991,10 @@ async def test_claude_code_harness_scopes_anthropic_personal_oauth() -> None:
             # The subscription served this request, not the router's own key,
             # and it bills no tokens — telemetry must be able to tell them apart.
             assert claude_code.provider_key_sources == {"anthropic": "subscription"}
+            assert generic.subscription_credential_ids == {}
+            assert claude_code.subscription_credential_ids == {
+                "anthropic": stored.credential.id
+            }
             config = claude_code.model_configs["anthropic/claude-opus-5"]
             assert config.provider == "anthropic"
             assert config.api == "anthropic-messages"
@@ -4569,3 +4578,27 @@ async def test_exhausted_subscription_serves_the_router_fallback_model() -> None
             assert updated.subscription_fallback_models == {}
     finally:
         await engine.dispose()
+
+
+def test_chatgpt_subscriptions_execute_against_the_configured_backend(
+    thinking_model_configs: dict[str, RouterModelExecutionConfig],
+) -> None:
+    config = thinking_model_configs["openai/test-model"]
+    credentials = {
+        "openai": routing_credentials.StoredProviderCredential(
+            source="subscription",
+            key="chatgpt-oauth",
+            oauth_provider=SubscriptionOAuthProvider.OPENAI_CODEX,
+        )
+    }
+    default = routing_credentials.model_configs_for_credentials(
+        {"openai/test-model": config}, credentials
+    )
+    local = routing_credentials.model_configs_for_credentials(
+        {"openai/test-model": config},
+        credentials,
+        codex_backend_url="http://codex-mock:8080",
+    )
+    assert default["openai/test-model"].base_url == "https://chatgpt.com/backend-api"
+    assert local["openai/test-model"].base_url == "http://codex-mock:8080"
+    assert local["openai/test-model"].provider == "openai-codex"

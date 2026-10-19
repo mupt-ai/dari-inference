@@ -31,11 +31,15 @@ from agent_host.execution.oauth_connections import (
 )
 
 
-def openai_access_token(account_id: str | None = "acct_123") -> str:
+def openai_access_token(
+    account_id: str | None = "acct_123", *, email: str | None = None
+) -> str:
     header = encoding.url_safe_base64(b'{"alg":"none"}')
     claims: dict[str, object] = {
         "exp": int((datetime.now(tz=UTC) + timedelta(hours=1)).timestamp())
     }
+    if email is not None:
+        claims["email"] = email
     if account_id is not None:
         claims["https://api.openai.com/auth"] = {
             "chatgpt_account_id": account_id,
@@ -64,6 +68,7 @@ async def test_anthropic_pkce_flow_accepts_pasted_code(monkeypatch) -> None:
             "access_token": "sk-ant-oat-access",
             "refresh_token": "refresh-token",
             "expires_in": 3600,
+            "account": {"uuid": "acct-uuid", "email_address": "max@example.test"},
         }
 
     monkeypatch.setattr(anthropic, "post_json", fake_post_json)
@@ -87,6 +92,7 @@ async def test_anthropic_pkce_flow_accepts_pasted_code(monkeypatch) -> None:
     assert query["code_challenge_method"] == ["S256"]
     assert completed.provider is SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
     assert completed.access_token == "sk-ant-oat-access"
+    assert completed.account_email == "max@example.test"
     assert posted == [
         {
             "grant_type": "authorization_code",
@@ -149,7 +155,7 @@ async def test_openai_device_code_flow(monkeypatch) -> None:
             "redirect_uri": "https://auth.openai.com/deviceauth/callback",
         }
         return {
-            "id_token": openai_access_token(),
+            "id_token": openai_access_token(email="plus@example.test"),
             "access_token": openai_access_token(None),
             "refresh_token": "refresh-token",
         }
@@ -167,6 +173,7 @@ async def test_openai_device_code_flow(monkeypatch) -> None:
         authorization_response="",
     )
     assert completed.account_id == "acct_123"
+    assert completed.account_email == "plus@example.test"
     assert posted == [
         (f"{openai.DEVICE_AUTH_URL}/usercode", {"client_id": openai.CLIENT_ID}),
         (

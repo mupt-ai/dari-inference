@@ -62,9 +62,10 @@ type ProviderCallConfig = {
 export type ProviderExecution = ProviderCallConfig & {
   provider: Provider;
   providerKeySource: ProviderKeySource;
-  // The user whose personal subscription serves this call; undefined for
-  // router-owned keys.
+  // The user whose personal subscription serves this call, and which of their
+  // subscriptions it is; undefined for router-owned keys.
   subscriptionUserId?: string;
+  subscriptionCredentialId?: string;
   usageContext: RoutingUsageContext | undefined;
   headers: Record<string, string>;
 };
@@ -135,7 +136,10 @@ export function prepareProviderExecution(args: {
     provider,
     providerKeySource,
     ...(providerKeySource === "subscription" && args.credentials.attributed_user_id
-      ? { subscriptionUserId: args.credentials.attributed_user_id }
+      ? {
+          subscriptionUserId: args.credentials.attributed_user_id,
+          subscriptionCredentialId: args.credentials.subscription_credential_ids?.[provider],
+        }
       : {}),
     usageContext: usageContextFor({
       billable: args.billable,

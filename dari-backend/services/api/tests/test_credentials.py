@@ -9,11 +9,31 @@ from agent_host.contracts import (
     SubscriptionOAuthProvider,
 )
 from agent_host.db import OrganizationBillingSubscription, OrganizationCredential
+from agent_host.execution import CodexUsage
 from tests.helpers import (
     build_test_client,
     install_recording_invitation_email_sender,
     install_test_supabase_user,
 )
+
+
+class BlockedCodexUsageClient:
+    """Codex reports every plan blocked with no window or banked reset to use."""
+
+    def __init__(self) -> None:
+        self.reads = 0
+
+    async def usage(self, token: str, account_id: str | None) -> CodexUsage:
+        self.reads += 1
+        return CodexUsage(
+            allowed=False, limit_reached=True, windows=(), available_resets=0
+        )
+
+    async def reset_credit_ids(self, token: str, account_id: str | None) -> list[str]:
+        raise AssertionError("no banked reset should be read")
+
+    async def consume_reset(self, *args: object, **kwargs: object) -> str:
+        raise AssertionError("no banked reset should be spent")
 
 
 class FakeSubscriptionOAuthClient:
@@ -414,6 +434,8 @@ def test_subscription_usage_limit_hold_round_trips_through_the_api() -> None:
         client.app.state.organization_credential_oauth_service._oauth_client = (
             FakeSubscriptionOAuthClient()
         )
+        codex_usage = BlockedCodexUsageClient()
+        client.app.state.codex_subscription_recovery._usage_client = codex_usage
         started = client.post(
             f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
             headers=_auth_headers(token),
@@ -453,7 +475,7 @@ def test_subscription_usage_limit_hold_round_trips_through_the_api() -> None:
             },
         )
         assert held.status_code == 200
-        assert held.json() == {"updated": True}
+        assert held.json() == {"updated": True, "next_available": False}
         unknown = client.post(
             "/internal/routing/subscriptions/unavailable",
             headers=internal_headers,
@@ -464,7 +486,7 @@ def test_subscription_usage_limit_hold_round_trips_through_the_api() -> None:
                 "reason": "Claude Code usage limit reached.",
             },
         )
-        assert unknown.json() == {"updated": False}
+        assert unknown.json() == {"updated": False, "next_available": False}
 
         listed = client.get(
             f"/v1/organizations/{organization_id}/credentials",
@@ -486,3 +508,77 @@ def test_subscription_usage_limit_hold_round_trips_through_the_api() -> None:
             headers=_auth_headers(token),
         )
         assert missing.status_code == 404
+
+        another = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
+            headers=_auth_headers(token),
+            json={"provider": "openai_codex"},
+        )
+        second = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
+            headers=_auth_headers(token),
+            json={
+                "session_token": another.json()["session_token"],
+                "authorization_response": "",
+            },
+        )
+        assert second.status_code == 200
+        assert second.json()["name"] == "OPENAI_CODEX_OAUTH_TOKEN_2"
+        # The first connection keeps serving; the new one waits its turn.
+        assert second.json()["subscription_active"] is False
+        switched = client.post(
+            "/internal/routing/subscriptions/unavailable",
+            headers=internal_headers,
+            json={
+                "user_id": user_id,
+                "oauth_provider": "openai_codex",
+                "credential_id": completed.json()["id"],
+                "unavailable_until": resets_at.isoformat(),
+                "reason": "ChatGPT usage limit reached.",
+            },
+        )
+        assert switched.json() == {"updated": True, "next_available": True}
+        listed = client.get(
+            f"/v1/organizations/{organization_id}/credentials",
+            headers=_auth_headers(token),
+        )
+        assert [
+            (c["name"], c["subscription_active"], c["unavailable_until"] is not None)
+            for c in listed.json()["credentials"]
+        ] == [
+            ("OPENAI_CODEX_OAUTH_TOKEN", False, True),
+            ("OPENAI_CODEX_OAUTH_TOKEN_2", True, False),
+        ]
+        reconnect = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
+            headers=_auth_headers(token),
+            json={
+                "provider": "openai_codex",
+                "credential_name": "OPENAI_CODEX_OAUTH_TOKEN",
+            },
+        )
+        reconnected = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
+            headers=_auth_headers(token),
+            json={
+                "session_token": reconnect.json()["session_token"],
+                "authorization_response": "",
+            },
+        )
+        assert reconnected.json()["id"] == completed.json()["id"]
+        # Codex's own usage report refined each ChatGPT hold.
+        assert codex_usage.reads > 0
+
+        auto_reset = client.put(
+            f"/v1/organizations/{organization_id}/credentials/OPENAI_CODEX_OAUTH_TOKEN/auto-reset",
+            headers=_auth_headers(token),
+            json={"enabled": True},
+        )
+        assert auto_reset.status_code == 200
+        assert auto_reset.json()["auto_redeem_resets"] is True
+        missing_reset = client.put(
+            f"/v1/organizations/{organization_id}/credentials/ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN/auto-reset",
+            headers=_auth_headers(token),
+            json={"enabled": True},
+        )
+        assert missing_reset.status_code == 404

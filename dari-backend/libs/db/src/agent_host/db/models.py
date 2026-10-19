@@ -1148,6 +1148,20 @@ class OrganizationCredential(Base):
         nullable=True,
     )
     unavailable_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Among one user's subscriptions for a provider, the most recently
+    # activated one serves routing until it is exhausted.
+    subscription_activated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    # The owner lets Dari spend this ChatGPT account's banked Codex resets
+    # when every one of their ChatGPT subscriptions is exhausted.
+    auto_redeem_resets: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=text("false"),
+    )
     deleted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,

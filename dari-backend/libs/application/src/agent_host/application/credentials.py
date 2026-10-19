@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 import hashlib
 import json
@@ -100,7 +101,27 @@ class OrganizationCredentialService:
                 OrganizationCredential.id.asc(),
             )
         )
-        return [self._build_summary(record) for record in result.scalars()]
+        records = list(result.scalars())
+        active_ids = {
+            active.id
+            for provider in SubscriptionOAuthProvider
+            if (
+                active := active_user_subscription(
+                    [
+                        record
+                        for record in records
+                        if record.scope == "user"
+                        and record.owner_user_id == user_id
+                        and record.oauth_provider == provider.value
+                    ]
+                )
+            )
+            is not None
+        }
+        return [
+            self._build_summary(record, active=record.id in active_ids)
+            for record in records
+        ]
 
     async def create_provider_credential(
         self,
@@ -262,57 +283,99 @@ class OrganizationCredentialService:
         credential: SubscriptionOAuthCredential,
         encrypted_value: str,
         user_id: str,
+        reconnect_name: str | None = None,
     ) -> UpsertOrganizationCredentialResult:
-        """Create or replace one encrypted user subscription credential."""
+        """Reconnect one user subscription, or connect another one.
+
+        `reconnect_name` replaces that subscription. Otherwise a live
+        subscription for the same account email is replaced, and anything else
+        is a new connection under the first free `name`, `name_2`, ... name.
+        """
         await _require_membership(
             session,
             organization_id=organization_id,
             user_id=user_id,
         )
-        normalized_name = normalize_environment_variable_name(name)
         now = datetime.now(tz=UTC)
-        result = await session.execute(
-            select(OrganizationCredential).where(
-                OrganizationCredential.scope == "user",
-                OrganizationCredential.owner_user_id == user_id,
-                OrganizationCredential.name == normalized_name,
+        records = list(
+            await session.scalars(
+                select(OrganizationCredential).where(
+                    OrganizationCredential.scope == "user",
+                    OrganizationCredential.owner_user_id == user_id,
+                )
             )
         )
-        record = result.scalar_one_or_none()
+        by_name = {record.name: record for record in records}
+        live = [
+            record
+            for record in records
+            if record.deleted_at is None
+            and record.credential_kind == "oauth"
+            and record.oauth_provider == credential.provider.value
+        ]
+        record: OrganizationCredential | None
+        if reconnect_name is not None:
+            record = by_name.get(normalize_environment_variable_name(reconnect_name))
+            if record is None or record not in live:
+                raise OrganizationCredentialNotFoundError(
+                    f"Unknown subscription credential {reconnect_name!r}."
+                )
+        else:
+            record = next(
+                (
+                    candidate
+                    for candidate in live
+                    if credential.account_email is not None
+                    and candidate.label == credential.account_email
+                ),
+                None,
+            )
         created = record is None
         if record is None:
-            record = OrganizationCredential(
-                id=generate_prefixed_id("cred"),
-                organization_id=None,
-                owner_user_id=user_id,
-                scope="user",
-                name=normalized_name,
-                credential_kind="oauth",
-                oauth_provider=credential.provider.value,
-                ciphertext=encrypted_value,
-                kms_key_name=self._cipher.key_name,
-                value_fingerprint=_value_fingerprint(credential.access_token),
-                created_by_user_id=user_id,
-                updated_by_user_id=user_id,
-                created_at=now,
-                updated_at=now,
-                last_used_at=None,
-                deleted_at=None,
+            new_name = _free_subscription_name(
+                normalize_environment_variable_name(name), by_name
             )
-            session.add(record)
-        else:
-            record.credential_kind = "oauth"
-            record.oauth_provider = credential.provider.value
-            record.ciphertext = encrypted_value
-            record.kms_key_name = self._cipher.key_name
-            record.value_fingerprint = _value_fingerprint(credential.access_token)
-            record.updated_by_user_id = user_id
-            record.updated_at = now
-            record.deleted_at = None
+            record = by_name.get(new_name)
+            if record is None:
+                record = OrganizationCredential(
+                    id=generate_prefixed_id("cred"),
+                    organization_id=None,
+                    owner_user_id=user_id,
+                    scope="user",
+                    name=new_name,
+                    created_by_user_id=user_id,
+                    last_used_at=None,
+                )
+                session.add(record)
+            # A revived name is a new connection: it joins the end of the order.
+            record.created_at = now
+            record.last_used_at = None
+            record.unavailable_until = None
+            record.unavailable_reason = None
+            record.subscription_activated_at = None
+            record.auto_redeem_resets = False
+            record.label = None
+        elif (
+            credential.account_email is None or credential.account_email != record.label
+        ):
+            # Reconnecting a card to another (or an unidentified) account must not
+            # inherit the previous account's hold or banked-reset choice.
+            record.unavailable_until = None
+            record.unavailable_reason = None
+            record.auto_redeem_resets = False
+        record.credential_kind = "oauth"
+        record.oauth_provider = credential.provider.value
+        record.ciphertext = encrypted_value
+        record.kms_key_name = self._cipher.key_name
+        record.value_fingerprint = _value_fingerprint(credential.access_token)
+        record.label = credential.account_email or record.label
+        record.updated_by_user_id = user_id
+        record.updated_at = now
+        record.deleted_at = None
 
         await session.commit()
         return UpsertOrganizationCredentialResult(
-            credential=self._build_summary(record),
+            credential=await self._user_subscription_summary(session, record),
             created=created,
         )
 
@@ -351,23 +414,84 @@ class OrganizationCredentialService:
         provider: SubscriptionOAuthProvider,
         until: datetime,
         reason: str,
-    ) -> bool:
-        """Hold a user's subscription out of routing until the provider's reset."""
-        record = await session.scalar(
-            select(OrganizationCredential).where(
-                OrganizationCredential.scope == "user",
-                OrganizationCredential.owner_user_id == user_id,
-                OrganizationCredential.credential_kind == "oauth",
-                OrganizationCredential.oauth_provider == provider.value,
-                OrganizationCredential.deleted_at.is_(None),
-            )
+        credential_id: str | None = None,
+    ) -> UserSubscriptionHold:
+        """Hold one exhausted subscription until its reset; activate the next.
+
+        Without `credential_id`, the subscription routing currently uses is held.
+        """
+        records = await live_user_subscriptions(
+            session, user_id=user_id, provider=provider
         )
+        if credential_id is None:
+            held_records = [
+                candidate
+                for candidate in records
+                if _active_unavailable_until(candidate) is not None
+            ]
+            # Older routing backends cannot name the exhausted credential. A
+            # repeated report extends the newest hold instead of exhausting
+            # the active failover target.
+            record = (
+                max(
+                    held_records,
+                    key=lambda candidate: _active_unavailable_until(candidate),
+                )
+                if held_records
+                else active_user_subscription(records)
+            )
+        else:
+            record = next((r for r in records if r.id == credential_id), None)
         if record is None:
-            return False
-        record.unavailable_until = until
-        record.unavailable_reason = reason
+            return UserSubscriptionHold(
+                updated=False, next_available=False, credential_id=None
+            )
+        # A hold only ever grows: a later or concurrent report with an earlier
+        # reset must not undo a longer one (such as a Codex weekly window).
+        current = _active_unavailable_until(record)
+        if current is None or normalize_utc(until) > current:
+            record.unavailable_until = until
+            record.unavailable_reason = reason
+        next_active = activate_user_subscription(records)
         await session.commit()
-        return True
+        return UserSubscriptionHold(
+            updated=True,
+            next_available=next_active is not None,
+            credential_id=record.id,
+        )
+
+    async def set_auto_redeem_resets(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        name: str,
+        *,
+        user_id: str,
+        enabled: bool,
+    ) -> OrganizationCredentialSummary:
+        """Let Dari spend one ChatGPT subscription's banked Codex resets."""
+        await _require_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        record = await self._get_user_credential(
+            session,
+            owner_user_id=user_id,
+            name=name,
+        )
+        if record.deleted_at is not None:
+            raise OrganizationCredentialNotFoundError(
+                f"Unknown organization credential {record.name!r}."
+            )
+        if record.oauth_provider != SubscriptionOAuthProvider.OPENAI_CODEX.value:
+            raise ValueError("Only ChatGPT subscriptions have banked Codex resets.")
+        if record.auto_redeem_resets != enabled:
+            record.auto_redeem_resets = enabled
+            record.updated_at = datetime.now(tz=UTC)
+            record.updated_by_user_id = user_id
+            await session.commit()
+        return await self._user_subscription_summary(session, record)
 
     async def mark_credential_available(
         self,
@@ -401,7 +525,7 @@ class OrganizationCredentialService:
             record.updated_at = datetime.now(tz=UTC)
             record.updated_by_user_id = user_id
             await session.commit()
-        return self._build_summary(record)
+        return await self._user_subscription_summary(session, record)
 
     async def _get_provider_credential(
         self,
@@ -496,8 +620,30 @@ class OrganizationCredentialService:
             )
         return record
 
+    async def _user_subscription_summary(
+        self,
+        session: AsyncSession,
+        record: OrganizationCredential,
+    ) -> OrganizationCredentialSummary:
+        if record.owner_user_id is None or record.oauth_provider is None:
+            return self._build_summary(record)
+        active = active_user_subscription(
+            await live_user_subscriptions(
+                session,
+                user_id=record.owner_user_id,
+                provider=SubscriptionOAuthProvider(record.oauth_provider),
+            )
+        )
+        return self._build_summary(
+            record, active=active is not None and active.id == record.id
+        )
+
     @staticmethod
-    def _build_summary(record: OrganizationCredential) -> OrganizationCredentialSummary:
+    def _build_summary(
+        record: OrganizationCredential,
+        *,
+        active: bool = False,
+    ) -> OrganizationCredentialSummary:
         return OrganizationCredentialSummary(
             id=record.id,
             name=record.name,
@@ -529,6 +675,8 @@ class OrganizationCredentialService:
                 if _active_unavailable_until(record) is not None
                 else None
             ),
+            subscription_active=active,
+            auto_redeem_resets=record.auto_redeem_resets,
             deleted_at=normalize_utc(record.deleted_at),
         )
 
@@ -536,6 +684,96 @@ class OrganizationCredentialService:
 def _active_unavailable_until(record: OrganizationCredential) -> datetime | None:
     until = normalize_utc(record.unavailable_until)
     return until if until is not None and until > datetime.now(tz=UTC) else None
+
+
+@dataclass(frozen=True, slots=True)
+class UserSubscriptionHold:
+    """Whether a hold landed, and whether another subscription now serves."""
+
+    updated: bool
+    next_available: bool
+    # The subscription the hold landed on.
+    credential_id: str | None
+
+
+async def live_user_subscriptions(
+    session: AsyncSession,
+    *,
+    user_id: str,
+    provider: SubscriptionOAuthProvider,
+) -> list[OrganizationCredential]:
+    """One user's connected subscriptions for a provider, in connection order."""
+    return list(
+        await session.scalars(
+            select(OrganizationCredential)
+            .where(
+                OrganizationCredential.scope == "user",
+                OrganizationCredential.owner_user_id == user_id,
+                OrganizationCredential.credential_kind == "oauth",
+                OrganizationCredential.oauth_provider == provider.value,
+                OrganizationCredential.deleted_at.is_(None),
+            )
+            .order_by(
+                OrganizationCredential.created_at.asc(),
+                OrganizationCredential.id.asc(),
+            )
+        )
+    )
+
+
+def active_user_subscription(
+    records: list[OrganizationCredential],
+) -> OrganizationCredential | None:
+    """The subscription routing uses now, or None when every one is held.
+
+    The most recently activated subscription stays in use until it is held;
+    then the next one in connection order (wrapping) takes over.
+    """
+    ordered = sorted(records, key=lambda r: (normalize_utc(r.created_at), r.id))
+    current = _current_user_subscription(ordered)
+    if current is None:
+        return None
+    start = ordered.index(current)
+    for offset in range(len(ordered)):
+        candidate = ordered[(start + offset) % len(ordered)]
+        if _active_unavailable_until(candidate) is None:
+            return candidate
+    return None
+
+
+def activate_user_subscription(
+    records: list[OrganizationCredential],
+) -> OrganizationCredential | None:
+    """Persist the subscription routing uses now as the active one."""
+    selected = active_user_subscription(records)
+    if selected is not None and (
+        selected.subscription_activated_at is None
+        or selected is not _current_user_subscription(records)
+    ):
+        selected.subscription_activated_at = datetime.now(tz=UTC)
+    return selected
+
+
+def _free_subscription_name(
+    base_name: str,
+    by_name: dict[str, OrganizationCredential],
+) -> str:
+    index = 1
+    name = base_name
+    while name in by_name and by_name[name].deleted_at is None:
+        index += 1
+        name = f"{base_name}_{index}"
+    return name
+
+
+def _current_user_subscription(
+    records: list[OrganizationCredential],
+) -> OrganizationCredential | None:
+    ordered = sorted(records, key=lambda r: (normalize_utc(r.created_at), r.id))
+    activated = [r for r in ordered if r.subscription_activated_at is not None]
+    if not activated:
+        return ordered[0] if ordered else None
+    return max(activated, key=lambda r: normalize_utc(r.subscription_activated_at))
 
 
 def normalize_environment_variable_name(value: str) -> str:

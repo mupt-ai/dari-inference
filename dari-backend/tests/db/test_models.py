@@ -193,6 +193,8 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         "last_used_at",
         "unavailable_until",
         "unavailable_reason",
+        "subscription_activated_at",
+        "auto_redeem_resets",
         "deleted_at",
     } == set(credential_table.c.keys())
     assert {

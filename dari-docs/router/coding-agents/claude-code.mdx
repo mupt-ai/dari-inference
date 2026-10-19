@@ -16,6 +16,8 @@ The launcher also offers to use your Claude Code personal subscription. Personal
 
 When your subscription hits its usage limit, Dari records the reset time Anthropic reports and stops sending it requests until then. If the router has a **Subscription Fallback Model** set for Anthropic, that model serves in place of the router's Anthropic models on the router's own credential (configured under each Anthropic model on the router's **Models & Keys** tab with its own execution provider, credential, single thinking level, and Fast Mode; it runs on a different provider and does not have to be an enabled model); otherwise the router credential is used when that fallback is enabled, or the request is refused with the reset time. The **Credentials** page shows the hold, and **Mark Available** (or `dari credentials subscription mark-available claude-code`) clears it early.
 
+You can connect several subscriptions under **Credentials** (**Connect Another**) or with `dari credentials subscription connect claude-code`. Dari uses one at a time: the active subscription serves every request until it hits its usage limit, then Dari holds it until its reset and makes the next one in connection order active. The request that hit the limit returns a retryable error so your agent's retry lands on the next subscription, and routing stays there even after the first resets. The fallback above applies only once every connected subscription is held.
+
 Every following argument is forwarded to Claude Code:
 
 ```bash

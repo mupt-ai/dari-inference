@@ -91,6 +91,9 @@ export function captureRequestError(
   // that leaves the service itself healthy, so they must reach Sentry too.
   if (sdk === null || context.status < 500) return;
   const code = errorCode(error, "internal_error");
+  // A subscription switch is an expected failover the client retries, not
+  // an outage.
+  if (code === "subscription_switched") return;
 
   try {
     sdk.withScope((scope) => {

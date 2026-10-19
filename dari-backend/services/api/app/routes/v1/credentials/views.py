@@ -29,6 +29,7 @@ from agent_host.contracts import (
     OrganizationCredentialResponseBody,
     OrganizationCredentialsResponseBody,
     ProviderCredentialBody,
+    SetSubscriptionAutoResetPayload,
     StartSubscriptionOAuthPayload,
     StartSubscriptionOAuthResponseBody,
     UpdateProviderCredentialPayload,
@@ -106,6 +107,7 @@ async def start_subscription_oauth(
             org.organization_id,
             payload.provider,
             user_id=org.user_id,
+            credential_name=payload.credential_name,
         )
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -142,7 +144,7 @@ async def complete_subscription_oauth(
             authorization_response=payload.authorization_response,
             user_id=org.user_id,
         )
-    except OrganizationNotFoundError as exc:
+    except (OrganizationNotFoundError, OrganizationCredentialNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
@@ -393,6 +395,40 @@ def _provider_credential_material(
             sort_keys=True,
             separators=(",", ":"),
         ),
+    )
+
+
+@router.put(
+    "/{name}/auto-reset",
+    response_model=OrganizationCredentialResponseBody,
+)
+async def set_subscription_auto_reset(
+    name: str,
+    payload: SetSubscriptionAutoResetPayload,
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    credential_service: OrganizationCredentialService = Depends(
+        get_organization_credential_service
+    ),
+) -> OrganizationCredentialResponseBody:
+    """Let Dari spend the caller's ChatGPT subscription's banked Codex resets."""
+    try:
+        credential = await credential_service.set_auto_redeem_resets(
+            session,
+            org.organization_id,
+            name,
+            user_id=org.user_id,
+            enabled=payload.enabled,
+        )
+    except (OrganizationCredentialNotFoundError, OrganizationNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return OrganizationCredentialResponseBody.model_validate(
+        credential,
+        from_attributes=True,
     )
 
 

@@ -144,6 +144,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "provider_keys": {"openai": "sk-openai"},
         "provider_auth": {},
         "provider_key_sources": {"openai": "user"},
+        "subscription_credential_ids": {},
         "zdr": False,
         "speculative_routing": True,
         "primary_retries": 1,

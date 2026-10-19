@@ -93,6 +93,8 @@ export type ResolvedRouter = {
   provider_keys: Partial<Record<Provider, string>>;
   provider_auth?: Partial<Record<Provider, AwsProviderAuth>>;
   provider_key_sources?: Partial<Record<Provider, ProviderKeySource>>;
+  // Execution provider -> the user's subscription credential serving it.
+  subscription_credential_ids?: Partial<Record<Provider, string>>;
   zdr?: boolean;
   allow_long_context?: boolean;
   speculative_routing?: boolean;

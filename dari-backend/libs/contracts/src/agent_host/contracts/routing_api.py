@@ -764,6 +764,9 @@ class ResolveRouterResponseBody(BaseModel):
     provider_keys: ProviderKeys
     provider_auth: dict[str, ResolvedProviderAuthBody] = Field(default_factory=dict)
     provider_key_sources: ResolvedProviderKeySources
+    # Execution provider -> the user's subscription credential serving it, so
+    # a usage-limit hold lands on exactly that subscription.
+    subscription_credential_ids: dict[str, str] = Field(default_factory=dict)
     zdr: bool = False
     speculative_routing: bool = True
     primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT
@@ -1148,14 +1151,17 @@ class RoutingSubscriptionUnavailablePayload(BaseModel):
 
     user_id: str
     oauth_provider: SubscriptionOAuthProvider
+    # The exhausted subscription; omitted holds the one routing uses now.
+    credential_id: str | None = None
     unavailable_until: datetime
     reason: str = Field(min_length=1, max_length=500)
 
 
 class RoutingSubscriptionUnavailableResponseBody(BaseModel):
-    """Whether a matching subscription credential was marked unavailable."""
+    """Whether a hold landed, and whether another subscription now serves."""
 
     updated: bool
+    next_available: bool = False
 
 
 class RecordRoutingUsagePayload(BaseModel):

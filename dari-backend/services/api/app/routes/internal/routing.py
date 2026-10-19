@@ -34,11 +34,17 @@ from agent_host.contracts import (
     RoutingRequestIngestResponseBody,
     RoutingSubscriptionUnavailablePayload,
     RoutingSubscriptionUnavailableResponseBody,
+    SubscriptionOAuthProvider,
 )
-from agent_host.execution import RoutingUsageRecorder, SubscriptionOAuthProviderError
+from agent_host.execution import (
+    CodexSubscriptionRecovery,
+    RoutingUsageRecorder,
+    SubscriptionOAuthProviderError,
+)
 from app.dependencies import (
     require_internal_token,
     get_app_settings,
+    get_codex_subscription_recovery,
     get_cost_event_service,
     get_db_session,
     get_eval_service,
@@ -149,6 +155,7 @@ async def resolve_model_router(
         provider_keys=resolved.provider_keys,
         provider_auth=resolved.provider_auth,
         provider_key_sources=resolved.provider_key_sources,
+        subscription_credential_ids=resolved.subscription_credential_ids,
         zdr=resolved.zdr,
         speculative_routing=resolved.speculative_routing,
         primary_retries=resolved.primary_retries,
@@ -405,17 +412,35 @@ async def mark_subscription_unavailable(
     credential_service: OrganizationCredentialService = Depends(
         get_organization_credential_service
     ),
+    codex_recovery: CodexSubscriptionRecovery = Depends(
+        get_codex_subscription_recovery
+    ),
 ) -> RoutingSubscriptionUnavailableResponseBody:
     """Hold a user's exhausted subscription out of routing until it resets."""
     require_internal_token(settings, internal_token)
-    updated = await credential_service.mark_user_oauth_unavailable(
+    hold = await credential_service.mark_user_oauth_unavailable(
         session,
         user_id=payload.user_id,
         provider=payload.oauth_provider,
         until=payload.unavailable_until,
         reason=payload.reason,
+        credential_id=payload.credential_id,
     )
-    return RoutingSubscriptionUnavailableResponseBody(updated=updated)
+    next_available = hold.next_available
+    if (
+        payload.oauth_provider == SubscriptionOAuthProvider.OPENAI_CODEX
+        and hold.credential_id is not None
+    ):
+        # Codex reports the real reset windows and can spend a banked reset.
+        next_available = await codex_recovery.reconcile(
+            session,
+            user_id=payload.user_id,
+            held_credential_id=hold.credential_id,
+        )
+    return RoutingSubscriptionUnavailableResponseBody(
+        updated=hold.updated,
+        next_available=next_available,
+    )
 
 
 @router.post(

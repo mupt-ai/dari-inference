@@ -73,8 +73,12 @@ class OrganizationCredentialOAuthService:
         provider: SubscriptionOAuthProvider,
         *,
         user_id: str,
+        credential_name: str | None = None,
     ) -> SubscriptionOAuthStart:
-        """Start a user-scoped subscription authorization flow."""
+        """Start a user-scoped subscription authorization flow.
+
+        `credential_name` reconnects that subscription instead of adding one.
+        """
         await _require_membership(
             session,
             organization_id=organization_id,
@@ -89,6 +93,10 @@ class OrganizationCredentialOAuthService:
             "expires_at": authorization.expires_at.timestamp(),
             "flow_payload": authorization.flow_payload,
         }
+        # Replicas from before reconnect targeting reject unknown keys, so
+        # adding a subscription keeps that session shape across a rollout.
+        if credential_name is not None:
+            flow_state["credential_name"] = credential_name
         session_token = await self._cipher.encrypt(
             json.dumps(flow_state, separators=(",", ":"), sort_keys=True)
         )
@@ -109,7 +117,7 @@ class OrganizationCredentialOAuthService:
         authorization_response: str,
         user_id: str,
     ) -> OrganizationCredentialSummary:
-        """Complete a flow and atomically replace the provider credential."""
+        """Complete a flow, reconnecting or adding one subscription credential."""
         await _require_membership(
             session,
             organization_id=organization_id,
@@ -143,6 +151,7 @@ class OrganizationCredentialOAuthService:
             session,
             organization_id,
             name=_SUBSCRIPTION_CREDENTIAL_NAMES[provider],
+            reconnect_name=state.get("credential_name"),
             credential=credential,
             encrypted_value=encrypted_value,
             user_id=user_id,
@@ -168,7 +177,14 @@ class OrganizationCredentialOAuthService:
             "expires_at",
             "flow_payload",
         }
-        if set(decoded) != required or decoded.get("version") != 1:
+        # Sessions started before reconnect targeting carry no credential_name.
+        if set(decoded) - {"credential_name"} != required or decoded.get(
+            "version"
+        ) != 1:
+            raise ValueError("Invalid subscription authorization session.")
+        if decoded.get("credential_name") is not None and not isinstance(
+            decoded["credential_name"], str
+        ):
             raise ValueError("Invalid subscription authorization session.")
         if not isinstance(decoded.get("organization_id"), str) or not isinstance(
             decoded.get("user_id"), str
@@ -190,6 +206,7 @@ def serialize_subscription_oauth_credential(
 ) -> str:
     """Serialize an OAuth credential for encrypted persistence."""
     payload = asdict(credential)
+    del payload["account_email"]
     payload["provider"] = credential.provider.value
     payload["expires_at"] = credential.expires_at.timestamp()
     payload["version"] = 1

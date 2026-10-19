@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 import json
 from typing import Any, cast
@@ -14,6 +15,7 @@ from agent_host.application import (
     OrganizationCredentialOAuthService,
     OrganizationCredentialService,
     deserialize_subscription_oauth_credential,
+    live_user_subscriptions,
     serialize_subscription_oauth_credential,
 )
 from agent_host.contracts import (
@@ -38,6 +40,7 @@ from agent_host.execution import (
 class FakeOAuthClient:
     def __init__(self) -> None:
         self.refreshes = 0
+        self.account_email: str | None = None
 
     async def start(
         self,
@@ -59,7 +62,9 @@ class FakeOAuthClient:
     ) -> SubscriptionOAuthCredential:
         assert flow_payload == {"nonce": "flow-nonce"}
         assert authorization_response == "authorization-code"
-        return subscription_credential(provider)
+        return replace(
+            subscription_credential(provider), account_email=self.account_email
+        )
 
     async def refresh(
         self,
@@ -165,10 +170,17 @@ async def test_oauth_service_starts_completes_and_replaces_subscription() -> Non
             authorization_response="authorization-code",
             user_id="usr_owner",
         )
+        reconnect = await service.start(
+            session,
+            "org_123",
+            SubscriptionOAuthProvider.OPENAI_CODEX,
+            user_id="usr_owner",
+            credential_name=completed.name,
+        )
         replaced = await service.complete(
             session,
             "org_123",
-            session_token=started.session_token,
+            session_token=reconnect.session_token,
             authorization_response="authorization-code",
             user_id="usr_owner",
         )
@@ -190,6 +202,135 @@ async def test_oauth_service_starts_completes_and_replaces_subscription() -> Non
         deserialize_subscription_oauth_credential(decrypted).provider
         == SubscriptionOAuthProvider.OPENAI_CODEX
     )
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_oauth_service_connects_another_subscription_per_account() -> None:
+    engine, session_factory = await build_database()
+    cipher = InsecureTestCredentialCipher()
+    fake_client = FakeOAuthClient()
+    credentials = OrganizationCredentialService(cipher=cipher)
+    service = OrganizationCredentialOAuthService(
+        cipher=cipher,
+        credential_service=credentials,
+        oauth_client=fake_client,
+    )
+
+    async def connect(email: str | None):
+        fake_client.account_email = email
+        async with session_factory() as session:
+            started = await service.start(
+                session,
+                "org_123",
+                SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
+                user_id="usr_owner",
+            )
+            return await service.complete(
+                session,
+                "org_123",
+                session_token=started.session_token,
+                authorization_response="authorization-code",
+                user_id="usr_owner",
+            )
+
+    first = await connect("a@example.test")
+    second = await connect("b@example.test")
+    again = await connect("a@example.test")
+    third = await connect(None)
+    async with session_factory() as session:
+        await credentials.delete_user_credential(
+            session, "org_123", second.name, user_id="usr_owner"
+        )
+    revived = await connect(None)
+    async with session_factory() as session:
+        listed = await credentials.list_credentials(
+            session, "org_123", user_id="usr_owner"
+        )
+        record = await session.get(OrganizationCredential, revived.id)
+
+    assert first.name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN"
+    assert first.label == "a@example.test"
+    assert second.name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_2"
+    assert again.id == first.id
+    assert third.name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_3"
+    # A freed name is reused as a new connection at the end of the order.
+    assert revived.id == second.id
+    # The previous account's email does not carry over to the new connection.
+    assert revived.label is None
+    assert record is not None and record.deleted_at is None
+    # The email is display metadata, never part of the encrypted bundle.
+    bundle = json.loads(
+        await cipher.decrypt(record.ciphertext, key_name=record.kms_key_name)
+    )
+    assert "account_email" not in bundle
+    assert [(c.name, c.subscription_active) for c in listed] == [
+        ("ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN", True),
+        ("ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_2", False),
+        ("ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_3", False),
+    ]
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_oauth_session_names_a_credential_only_when_reconnecting() -> None:
+    engine, session_factory = await build_database()
+    cipher = InsecureTestCredentialCipher()
+    service = OrganizationCredentialOAuthService(
+        cipher=cipher,
+        credential_service=OrganizationCredentialService(cipher=cipher),
+        oauth_client=FakeOAuthClient(),
+    )
+    async with session_factory() as session:
+        added = await service.start(
+            session,
+            "org_123",
+            SubscriptionOAuthProvider.OPENAI_CODEX,
+            user_id="usr_owner",
+        )
+        reconnected = await service.start(
+            session,
+            "org_123",
+            SubscriptionOAuthProvider.OPENAI_CODEX,
+            user_id="usr_owner",
+            credential_name="OPENAI_CODEX_OAUTH_TOKEN",
+        )
+
+    async def state(token: str) -> dict[str, object]:
+        return json.loads(await cipher.decrypt(token, key_name=cipher.key_name))
+
+    assert "credential_name" not in await state(added.session_token)
+    assert (await state(reconnected.session_token))[
+        "credential_name"
+    ] == "OPENAI_CODEX_OAUTH_TOKEN"
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_oauth_reconnect_requires_an_existing_subscription() -> None:
+    engine, session_factory = await build_database()
+    cipher = InsecureTestCredentialCipher()
+    service = OrganizationCredentialOAuthService(
+        cipher=cipher,
+        credential_service=OrganizationCredentialService(cipher=cipher),
+        oauth_client=FakeOAuthClient(),
+    )
+    async with session_factory() as session:
+        started = await service.start(
+            session,
+            "org_123",
+            SubscriptionOAuthProvider.OPENAI_CODEX,
+            user_id="usr_owner",
+            credential_name="OPENAI_CODEX_OAUTH_TOKEN_9",
+        )
+        with pytest.raises(OrganizationCredentialNotFoundError):
+            await service.complete(
+                session,
+                "org_123",
+                session_token=started.session_token,
+                authorization_response="authorization-code",
+                user_id="usr_owner",
+            )
     await engine.dispose()
 
 
@@ -628,3 +769,258 @@ async def test_resolver_requires_oauth_client_and_matching_metadata() -> None:
                 session, "usr_owner", SubscriptionOAuthProvider.OPENAI_CODEX
             )
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_resolver_sticks_to_one_subscription_until_it_is_exhausted() -> None:
+    engine, factory = await build_database()
+    cipher = InsecureTestCredentialCipher()
+    credentials = OrganizationCredentialService(cipher=cipher)
+    resolver = OrganizationCredentialResolver(
+        cipher=cipher, oauth_client=FakeOAuthClient()
+    )
+    provider = SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
+    now = datetime.now(tz=UTC)
+    ids: list[str] = []
+    try:
+        for index in range(3):
+            credential = replace(
+                subscription_credential(provider),
+                access_token=f"access-{index}",
+                account_email=f"user{index}@example.test",
+            )
+            async with factory() as session:
+                stored = await credentials.upsert_oauth_credential(
+                    session,
+                    "org_123",
+                    name="ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
+                    credential=credential,
+                    encrypted_value=await cipher.encrypt(
+                        serialize_subscription_oauth_credential(credential)
+                    ),
+                    user_id="usr_owner",
+                )
+                record = await session.get(OrganizationCredential, stored.credential.id)
+                assert record is not None
+                record.created_at = now + timedelta(seconds=index)
+                await session.commit()
+                ids.append(stored.credential.id)
+
+        async def resolve() -> str | None:
+            async with factory() as session:
+                resolved = await resolver.resolve_user_oauth(
+                    session, "usr_owner", provider
+                )
+                await session.commit()
+                return resolved.credential_id
+
+        async def hold(credential_id: str | None, *, hours: float = 5):
+            async with factory() as session:
+                return await credentials.mark_user_oauth_unavailable(
+                    session,
+                    user_id="usr_owner",
+                    provider=provider,
+                    until=datetime.now(tz=UTC) + timedelta(hours=hours),
+                    reason="usage limit",
+                    credential_id=credential_id,
+                )
+
+        async def expire_hold(credential_id: str) -> None:
+            async with factory() as session:
+                record = await session.get(OrganizationCredential, credential_id)
+                assert record is not None
+                record.unavailable_until = datetime.now(tz=UTC) - timedelta(seconds=1)
+                await session.commit()
+
+        # The first connection serves every call until it runs out.
+        assert [await resolve() for _ in range(3)] == [ids[0]] * 3
+        held = await hold(ids[0])
+        assert held.updated and held.next_available
+        # Legacy routing reports do not identify the exhausted credential;
+        # repeating the report extends the existing hold, not the next sub.
+        held_again = await hold(None)
+        assert held_again.updated and held_again.next_available
+        assert [await resolve() for _ in range(3)] == [ids[1]] * 3
+        async with factory() as session:
+            records = await live_user_subscriptions(
+                session, user_id="usr_owner", provider=provider
+            )
+        assert records[0].unavailable_reason == "usage limit"
+        assert records[1].unavailable_reason is None
+        # A reset does not move routing back: the active one stays active.
+        await expire_hold(ids[0])
+        assert await resolve() == ids[1]
+        # Without a credential id the active subscription is the one held.
+        held = await hold(None)
+        assert held.updated and held.next_available
+        assert await resolve() == ids[2]
+        # Exhausting the last one wraps to the first, which has reset.
+        await hold(ids[2])
+        assert await resolve() == ids[0]
+        # With every subscription held, the earliest reset is reported.
+        held = await hold(ids[0], hours=1)
+        assert held.updated and not held.next_available
+        async with factory() as session:
+            resolved = await resolver.resolve_user_oauth(session, "usr_owner", provider)
+        assert resolved.value == ""
+        assert resolved.credential_id is None
+        assert resolved.unavailable_until is not None
+        assert resolved.unavailable_until < datetime.now(tz=UTC) + timedelta(hours=2)
+        assert not (await hold("cred_unknown")).updated
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_auto_redeem_resets_is_a_chatgpt_subscription_setting() -> None:
+    engine, factory = await build_database()
+    cipher = InsecureTestCredentialCipher()
+    credentials = OrganizationCredentialService(cipher=cipher)
+    try:
+        async with factory() as session:
+            for provider in SubscriptionOAuthProvider:
+                credential = subscription_credential(provider)
+                await credentials.upsert_oauth_credential(
+                    session,
+                    "org_123",
+                    name=f"{provider.value.upper()}_OAUTH_TOKEN",
+                    credential=credential,
+                    encrypted_value=await cipher.encrypt(
+                        serialize_subscription_oauth_credential(credential)
+                    ),
+                    user_id="usr_owner",
+                )
+            enabled = await credentials.set_auto_redeem_resets(
+                session,
+                "org_123",
+                "OPENAI_CODEX_OAUTH_TOKEN",
+                user_id="usr_owner",
+                enabled=True,
+            )
+            assert enabled.auto_redeem_resets is True
+            assert enabled.subscription_active is True
+            with pytest.raises(ValueError):
+                await credentials.set_auto_redeem_resets(
+                    session,
+                    "org_123",
+                    "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
+                    user_id="usr_owner",
+                    enabled=True,
+                )
+            with pytest.raises(OrganizationCredentialNotFoundError):
+                await credentials.set_auto_redeem_resets(
+                    session,
+                    "org_123",
+                    "OPENAI_CODEX_OAUTH_TOKEN",
+                    user_id="usr_admin",
+                    enabled=True,
+                )
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_reconnecting_another_account_clears_the_previous_hold() -> None:
+    engine, factory = await build_database()
+    cipher = InsecureTestCredentialCipher()
+    credentials = OrganizationCredentialService(cipher=cipher)
+    provider = SubscriptionOAuthProvider.OPENAI_CODEX
+    name = "OPENAI_CODEX_OAUTH_TOKEN"
+    try:
+
+        async def connect(email: str, *, reconnect: bool) -> None:
+            credential = replace(subscription_credential(provider), account_email=email)
+            async with factory() as session:
+                await credentials.upsert_oauth_credential(
+                    session,
+                    "org_123",
+                    name=name,
+                    credential=credential,
+                    encrypted_value=await cipher.encrypt(
+                        serialize_subscription_oauth_credential(credential)
+                    ),
+                    user_id="usr_owner",
+                    reconnect_name=name if reconnect else None,
+                )
+
+        async def hold_and_enable() -> None:
+            async with factory() as session:
+                await credentials.set_auto_redeem_resets(
+                    session, "org_123", name, user_id="usr_owner", enabled=True
+                )
+                await credentials.mark_user_oauth_unavailable(
+                    session,
+                    user_id="usr_owner",
+                    provider=provider,
+                    until=datetime.now(tz=UTC) + timedelta(days=3),
+                    reason="weekly limit",
+                )
+
+        async def state() -> tuple[bool, bool]:
+            async with factory() as session:
+                (record,) = await live_user_subscriptions(
+                    session, user_id="usr_owner", provider=provider
+                )
+                return record.unavailable_until is not None, record.auto_redeem_resets
+
+        await connect("a@example.test", reconnect=False)
+        await hold_and_enable()
+        # The same account keeps its hold and setting.
+        await connect("a@example.test", reconnect=True)
+        assert await state() == (True, True)
+        await connect("b@example.test", reconnect=True)
+        assert await state() == (False, False)
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a_later_report_never_shortens_a_hold() -> None:
+    engine, factory = await build_database()
+    cipher = InsecureTestCredentialCipher()
+    credentials = OrganizationCredentialService(cipher=cipher)
+    provider = SubscriptionOAuthProvider.OPENAI_CODEX
+    credential = subscription_credential(provider)
+    try:
+        async with factory() as session:
+            stored = await credentials.upsert_oauth_credential(
+                session,
+                "org_123",
+                name="OPENAI_CODEX_OAUTH_TOKEN",
+                credential=credential,
+                encrypted_value=await cipher.encrypt(
+                    serialize_subscription_oauth_credential(credential)
+                ),
+                user_id="usr_owner",
+            )
+        weekly = datetime.now(tz=UTC) + timedelta(days=3)
+
+        async def hold(until: datetime, reason: str) -> None:
+            async with factory() as session:
+                held = await credentials.mark_user_oauth_unavailable(
+                    session,
+                    user_id="usr_owner",
+                    provider=provider,
+                    until=until,
+                    reason=reason,
+                    credential_id=stored.credential.id,
+                )
+                assert held.updated
+
+        async def current() -> tuple[datetime | None, str | None]:
+            async with factory() as session:
+                record = await session.get(OrganizationCredential, stored.credential.id)
+                assert record is not None
+                until = record.unavailable_until
+                if until is not None and until.tzinfo is None:
+                    until = until.replace(tzinfo=UTC)
+                return until, record.unavailable_reason
+
+        await hold(weekly, "weekly limit")
+        await hold(datetime.now(tz=UTC) + timedelta(hours=1), "five hour limit")
+        assert await current() == (weekly, "weekly limit")
+        later = weekly + timedelta(hours=1)
+        await hold(later, "later limit")
+        assert await current() == (later, "later limit")
+    finally:
+        await engine.dispose()

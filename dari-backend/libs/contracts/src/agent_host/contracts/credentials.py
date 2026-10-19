@@ -44,6 +44,9 @@ class OrganizationCredentialSummary:
     last_used_at: datetime | None = None
     unavailable_until: datetime | None = None
     unavailable_reason: str | None = None
+    # The one subscription for its provider that routing currently uses.
+    subscription_active: bool = False
+    auto_redeem_resets: bool = False
     deleted_at: datetime | None = None
 
 
@@ -60,6 +63,7 @@ class ResolvedOrganizationCredential:
     owner_user_id: str | None = None
     oauth_provider: SubscriptionOAuthProvider | None = None
     unavailable_until: datetime | None = None
+    credential_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +104,8 @@ class SubscriptionOAuthCredential:
     refresh_token: str
     expires_at: datetime
     account_id: str | None = None
+    # Display-only; never persisted in the encrypted bundle.
+    account_email: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

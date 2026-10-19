@@ -49,6 +49,8 @@ export const testState: {
   // classification runs the way it does against a real provider.
   providerHttpErrorOnceByModel: Record<string, () => Response>;
   subscriptionUnavailableCalls: Array<Record<string, unknown>>;
+  // The control plane's hold answer: whether another subscription now serves.
+  subscriptionHold: (payload: Record<string, unknown>) => { updated: boolean; next_available: boolean };
   providerUsageOverride: Record<string, unknown> | null;
   completionGate: Promise<void> | null;
   // Runs after the completion mock has built its message and before it returns.
@@ -93,6 +95,7 @@ export const testState: {
   providerSoftErrorCountByModel: {},
   providerHttpErrorOnceByModel: {},
   subscriptionUnavailableCalls: [],
+  subscriptionHold: () => ({ updated: true, next_available: false }),
   providerUsageOverride: null,
   completionGate: null,
   completionBeforeReturn: null,
@@ -478,8 +481,9 @@ export function routerFetchMock(args: {
       return Response.json({ applied: true }, { status: 202 });
     }
     if (url.endsWith("/internal/routing/subscriptions/unavailable")) {
-      testState.subscriptionUnavailableCalls.push(JSON.parse(String(init?.body)));
-      return Response.json({ applied: true }, { status: 202 });
+      const payload = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      testState.subscriptionUnavailableCalls.push(payload);
+      return Response.json(testState.subscriptionHold(payload));
     }
     const eligibilityMatch = url.match(
       /\/internal\/routing\/requests\/([^/]+)\/conversation-title\/eligibility$/,
@@ -736,6 +740,7 @@ beforeEach(() => {
   testState.providerSoftErrorCountByModel = {};
   testState.providerHttpErrorOnceByModel = {};
   testState.subscriptionUnavailableCalls = [];
+  testState.subscriptionHold = () => ({ updated: true, next_available: false });
   testState.providerUsageOverride = null;
   testState.completionGate = null;
   testState.completionBeforeReturn = null;

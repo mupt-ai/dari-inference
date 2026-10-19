@@ -142,6 +142,8 @@ class OrganizationCredentialResponseBody(BaseModel):
     last_used_at: datetime | None = None
     unavailable_until: datetime | None = None
     unavailable_reason: str | None = None
+    subscription_active: bool = False
+    auto_redeem_resets: bool = False
     deleted_at: datetime | None = None
 
 
@@ -169,6 +171,8 @@ class StartSubscriptionOAuthPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     provider: SubscriptionOAuthProvider
+    # Reconnect this existing subscription; omitted connects another one.
+    credential_name: str | None = Field(default=None, min_length=1)
 
 
 class StartSubscriptionOAuthResponseBody(BaseModel):
@@ -179,6 +183,14 @@ class StartSubscriptionOAuthResponseBody(BaseModel):
     authorization_url: str
     expires_at: datetime
     user_code: str | None = None
+
+
+class SetSubscriptionAutoResetPayload(BaseModel):
+    """Let Dari spend a ChatGPT subscription's banked Codex resets, or stop."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool
 
 
 class CompleteSubscriptionOAuthPayload(BaseModel):
