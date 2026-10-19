@@ -47,7 +47,6 @@ const suggestions: RouterModelSuggestion[] = [
       "xai/grok-4.7": ["high"],
       "openai/gpt-5.6-sol": ["medium"],
     },
-    eval_ids: ["evl_public_vals_terminal_bench_2_1"],
   },
   {
     id: "codex",
@@ -63,7 +62,6 @@ const suggestions: RouterModelSuggestion[] = [
       "openai/gpt-5.6-terra": ["medium"],
       "openai/gpt-5.6-luna": ["medium"],
     },
-    eval_ids: [],
   },
 ];
 

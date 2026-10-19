@@ -72,7 +72,6 @@ class InitialRouterSettingsFile(BaseModel):
 
     alias: str
     name: str
-    eval_ids: tuple[str, ...]
     speculative_routing: bool = False
     primary_retries: StrictInt = 1
     model_fallback_enabled: bool = False
@@ -102,8 +101,6 @@ class RouterModelSuggestionConfig(BaseModel):
     description: str
     # Ordered model id -> recommended thinking levels for the CLI pickers.
     models: dict[str, tuple[str, ...]]
-    # Ordered eval IDs for presets that create a dedicated router.
-    eval_ids: tuple[str, ...]
 
 
 class RouterModelSuggestionsFile(BaseModel):

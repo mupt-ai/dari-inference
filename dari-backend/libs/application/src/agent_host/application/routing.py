@@ -17,7 +17,6 @@ from agent_host.contracts import (
     ClientHarness,
     DEFAULT_ROUTER_ALIAS,
     REASONING_EFFORT_VALUES,
-    ROUTER_EVAL_IMPORTS_MAX_COUNT,
     ROUTER_PRIMARY_RETRIES_DEFAULT,
     ROUTER_PRIMARY_RETRIES_MAX,
     ROUTING_PREFIX_HASHES_MAX_COUNT,
@@ -32,7 +31,6 @@ from agent_host.db import (
     EvalScore,
     ModelRouter,
     ModelRouterEnabledModel,
-    ModelRouterEvalImport,
     ModelRouterProviderCredentialBinding,
     Organization,
     OrganizationCredential,
@@ -46,9 +44,8 @@ from agent_host.observability import capture_async as capture_event
 from .cost_events import personal_subscriptions_allowed
 from .credentials import CredentialCipher
 from .custom_router_config import CustomRouterConfig
-from .eval_scores import visible_eval_score_count, visible_eval_scores_by_eval
+from .eval_scores import visible_eval_scores_by_eval
 from .errors import (
-    EvalNotFoundError,
     OrganizationCredentialNotFoundError,
     OrganizationNotFoundError,
     PersonalSubscriptionUnavailableError,
@@ -59,7 +56,6 @@ from .organizations import (
     OrganizationService,
     _require_admin_membership,
 )
-from .public_benchmark_evals import PUBLIC_BENCHMARK_EVALS
 from .routing_model_catalog import (
     RouterModelCatalogEntry,
     RouterModelCatalogGroup,
@@ -132,16 +128,6 @@ class OrganizationCredentialValueResolver(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
-class ModelRouterEvalSummary:
-    id: str
-    name: str
-    description: str | None
-    min_score: float
-    max_score: float
-    row_count: int
-
-
-@dataclass(frozen=True, slots=True)
 class SubscriptionFallback:
     """Served in place of one enabled model while its subscription is exhausted."""
 
@@ -172,7 +158,6 @@ class ModelRouterSummary:
     provider_credential_ids: dict[str, str]
     provider_auth: dict[str, dict[str, str]]
     zdr: bool
-    evals: tuple[ModelRouterEvalSummary, ...]
     created_by_user_id: str
     created_at: datetime
     updated_at: datetime
@@ -468,22 +453,6 @@ class ModelRouterService:
         suggestions = router_model_suggestions_document().suggestions
         catalog_models = {model.id: model for model in catalog_document().models}
         for suggestion in suggestions:
-            if len(suggestion.eval_ids) > ROUTER_EVAL_IMPORTS_MAX_COUNT:
-                raise RuntimeError(
-                    f"Router model suggestion {suggestion.id!r} cannot import more than "
-                    f"{ROUTER_EVAL_IMPORTS_MAX_COUNT} evals."
-                )
-            if len(set(suggestion.eval_ids)) != len(suggestion.eval_ids):
-                raise RuntimeError(
-                    f"Router model suggestion {suggestion.id!r} eval IDs must be unique."
-                )
-            for eval_id in suggestion.eval_ids:
-                eval_config = PUBLIC_BENCHMARK_EVALS.get(eval_id)
-                if eval_config is None or not eval_config.enabled:
-                    raise RuntimeError(
-                        f"Router model suggestion {suggestion.id!r} references "
-                        f"unknown or disabled public eval {eval_id!r}."
-                    )
             for model_id in suggestion.models:
                 model = catalog_models.get(model_id)
                 if model is None:
@@ -689,7 +658,6 @@ class ModelRouterService:
         provider_credential_ids: dict[str, object] | None = None,
         provider_auth: dict[str, object] | None = None,
         provider_key_sources: dict[str, object] | None = None,
-        eval_ids: list[str] | None = None,
         model_providers: dict[str, str] | None = None,
         routing_strategy: str | None = None,
         custom_config: dict[str, object] | None = None,
@@ -721,7 +689,6 @@ class ModelRouterService:
             enabled_models,
             catalog_model_ids=catalog_model_ids,
         )
-        normalized_eval_ids = _normalize_eval_ids(eval_ids)
         normalized_model_providers = await normalize_model_provider_bindings(
             session,
             normalized_models,
@@ -776,7 +743,9 @@ class ModelRouterService:
             current_custom_config=None,
             model_thinking_levels=normalized_model_thinking_levels,
         )
-        stored_lease_context = True if lease_context_enabled is None else lease_context_enabled
+        stored_lease_context = (
+            True if lease_context_enabled is None else lease_context_enabled
+        )
         custom_key_providers = set(
             routing_credentials.custom_provider_credential_ids(credential_model_configs)
         )
@@ -887,13 +856,6 @@ class ModelRouterService:
             model_providers=normalized_model_providers,
             fast_model_ids=normalized_fast_models,
         )
-        await self._replace_router_eval_imports(
-            session,
-            router_id=record.id,
-            organization_id=organization_id,
-            eval_ids=normalized_eval_ids,
-            created_at=now,
-        )
         await session.commit()
         await capture_event(
             "router.created",
@@ -906,7 +868,6 @@ class ModelRouterService:
                 "enabled_models": list(normalized_models),
                 "enabled_model_count": len(normalized_models),
                 "fast_model_count": len(normalized_fast_models),
-                "eval_count": len(normalized_eval_ids),
                 "provider_names": list(record.provider_names),
                 "has_custom_config": custom_config is not None,
                 "speculative_routing": record.speculative_routing,
@@ -941,7 +902,6 @@ class ModelRouterService:
         provider_credential_ids: dict[str, object] | None = None,
         provider_auth: dict[str, object] | None = None,
         provider_key_sources: dict[str, object] | None = None,
-        eval_ids: list[str] | None = None,
         model_providers: dict[str, str] | None = None,
         routing_strategy: str | None = None,
         custom_config: dict[str, object] | None = None,
@@ -980,11 +940,6 @@ class ModelRouterService:
             enabled_models,
             existing_models=current_models,
             catalog_model_ids=catalog_model_ids,
-        )
-        normalized_eval_ids = (
-            _normalize_eval_ids(eval_ids)
-            if eval_ids is not None
-            else await self._current_router_eval_ids(session, record.id)
         )
         current_provider_credentials = await self._provider_credentials(session, record)
         requested_model_providers = model_providers
@@ -1154,14 +1109,6 @@ class ModelRouterService:
         } or None
         now = datetime.now(tz=UTC)
         record.updated_at = now
-        if eval_ids is not None:
-            await self._replace_router_eval_imports(
-                session,
-                router_id=record.id,
-                organization_id=organization_id,
-                eval_ids=normalized_eval_ids,
-                created_at=now,
-            )
         await session.commit()
         return await self._summary(session, record)
 
@@ -1730,7 +1677,6 @@ class ModelRouterService:
                 active_credentials
             ),
             zdr=record.zdr,
-            evals=tuple(await self._router_eval_summaries(session, record.id)),
             created_by_user_id=record.created_by_user_id,
             created_at=record.created_at,
             updated_at=record.updated_at,
@@ -1763,88 +1709,6 @@ class ModelRouterService:
             lease_context_enabled=record.lease_context_enabled,
             selector_image_input_enabled=record.selector_image_input_enabled,
         )
-
-    async def _current_router_eval_ids(
-        self, session: AsyncSession, router_id: str
-    ) -> tuple[str, ...]:
-        result = await session.execute(
-            select(ModelRouterEvalImport.eval_id)
-            .where(ModelRouterEvalImport.router_id == router_id)
-            .order_by(ModelRouterEvalImport.row_index.asc())
-        )
-        return tuple(result.scalars())
-
-    async def _replace_router_eval_imports(
-        self,
-        session: AsyncSession,
-        *,
-        router_id: str,
-        organization_id: str,
-        eval_ids: tuple[str, ...],
-        created_at: datetime,
-    ) -> None:
-        records = await self._visible_eval_records(session, organization_id, eval_ids)
-        await session.execute(
-            delete(ModelRouterEvalImport).where(
-                ModelRouterEvalImport.router_id == router_id
-            )
-        )
-        for index, record in enumerate(records):
-            session.add(
-                ModelRouterEvalImport(
-                    router_id=router_id,
-                    eval_id=record.id,
-                    row_index=index,
-                    created_at=created_at,
-                )
-            )
-
-    async def _visible_eval_records(
-        self, session: AsyncSession, organization_id: str, eval_ids: tuple[str, ...]
-    ) -> list[Eval]:
-        if not eval_ids:
-            return []
-        result = await session.execute(
-            select(Eval).where(
-                Eval.id.in_(eval_ids),
-                Eval.deleted_at.is_(None),
-                or_(
-                    Eval.organization_id.is_(None),
-                    Eval.organization_id == organization_id,
-                ),
-            )
-        )
-        records_by_id = {record.id: record for record in result.scalars()}
-        for eval_id in eval_ids:
-            if eval_id not in records_by_id:
-                raise EvalNotFoundError(f"Unknown eval {eval_id!r}.")
-        return [records_by_id[eval_id] for eval_id in eval_ids]
-
-    async def _router_eval_summaries(
-        self, session: AsyncSession, router_id: str
-    ) -> list[ModelRouterEvalSummary]:
-        result = await session.execute(
-            select(ModelRouterEvalImport, Eval)
-            .join(Eval, Eval.id == ModelRouterEvalImport.eval_id)
-            .where(
-                ModelRouterEvalImport.router_id == router_id,
-                Eval.deleted_at.is_(None),
-            )
-            .order_by(ModelRouterEvalImport.row_index.asc(), Eval.id.asc())
-        )
-        summaries: list[ModelRouterEvalSummary] = []
-        for _import_record, eval_record in result.all():
-            summaries.append(
-                ModelRouterEvalSummary(
-                    id=eval_record.id,
-                    name=eval_record.name,
-                    description=eval_record.description,
-                    min_score=eval_record.min_score,
-                    max_score=eval_record.max_score,
-                    row_count=await self._eval_score_count(session, eval_record.id),
-                )
-            )
-        return summaries
 
     async def _resolved_organization_evals(
         self,
@@ -1933,9 +1797,6 @@ class ModelRouterService:
                 ),
             )
         return [score for _, score in resolved.values()]
-
-    async def _eval_score_count(self, session: AsyncSession, eval_id: str) -> int:
-        return await visible_eval_score_count(session, eval_id)
 
     async def _provider_credentials(
         self,
@@ -2411,7 +2272,8 @@ class ModelRouterService:
         *,
         organization_id: str,
         provider_credential_ids: dict[str, object] | None,
-        current_credentials: dict[str, routing_credentials.StoredProviderCredential] | None,
+        current_credentials: dict[str, routing_credentials.StoredProviderCredential]
+        | None,
     ) -> dict[str, routing_credentials.StoredProviderCredential]:
         selected = _normalize_provider_credential_ids(provider_credential_ids)
         if not selected:
@@ -2461,7 +2323,8 @@ class ModelRouterService:
         provider_keys: dict[str, object],
         provider_credential_ids: dict[str, object] | None,
         provider_auth: dict[str, object] | None,
-        current_credentials: dict[str, routing_credentials.StoredProviderCredential] | None = None,
+        current_credentials: dict[str, routing_credentials.StoredProviderCredential]
+        | None = None,
     ) -> tuple[dict[str, str], dict[str, routing_credentials.StoredProviderCredential]]:
         direct_provider_keys = _normalize_provider_key_updates(provider_keys)
         selected_provider_credentials = (
@@ -3466,25 +3329,6 @@ def _eval_score_thinking_level(
     if normalized not in REASONING_EFFORT_VALUES:
         return None
     return normalized
-
-
-def _normalize_eval_ids(eval_ids: list[str] | None) -> tuple[str, ...]:
-    if eval_ids is None:
-        return ()
-    normalized: list[str] = []
-    for eval_id in eval_ids:
-        if not isinstance(eval_id, str):
-            raise ValueError("Imported eval ids must be strings.")
-        stripped = eval_id.strip()
-        if not stripped:
-            raise ValueError("Imported eval ids must be non-empty.")
-        if stripped not in normalized:
-            normalized.append(stripped)
-    if len(normalized) > ROUTER_EVAL_IMPORTS_MAX_COUNT:
-        raise ValueError(
-            f"A router can import at most {ROUTER_EVAL_IMPORTS_MAX_COUNT} evals."
-        )
-    return tuple(normalized)
 
 
 def _normalize_name(value: str) -> str:

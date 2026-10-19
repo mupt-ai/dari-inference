@@ -4,19 +4,15 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.db import (
-    Eval,
     ModelRouter,
     ModelRouterEnabledModel,
-    ModelRouterEvalImport,
     ModelRouterProviderCredentialBinding,
 )
 from agent_host.domain import generate_prefixed_id
 
-from .public_benchmark_evals import PUBLIC_BENCHMARK_EVALS
 from .routing_model_catalog import initial_router_configuration
 
 
@@ -78,38 +74,5 @@ async def create_initial_router(
         )
         for provider in sorted(set(config.model_providers.values()))
     )
-    session.add_all(
-        ModelRouterEvalImport(
-            router_id=router.id,
-            eval_id=eval_id,
-            row_index=index,
-            created_at=now,
-        )
-        for index, eval_id in enumerate(
-            await _importable_eval_ids(session, config.eval_ids)
-        )
-    )
     await session.flush()
     return router
-
-
-async def _importable_eval_ids(
-    session: AsyncSession,
-    configured_ids: tuple[str, ...],
-) -> tuple[str, ...]:
-    for eval_id in configured_ids:
-        config = PUBLIC_BENCHMARK_EVALS.get(eval_id)
-        if config is None or not config.enabled:
-            raise RuntimeError(
-                f"Initial router eval {eval_id!r} is not an enabled public benchmark."
-            )
-    available_ids = set(
-        await session.scalars(
-            select(Eval.id).where(
-                Eval.id.in_(configured_ids),
-                Eval.organization_id.is_(None),
-                Eval.deleted_at.is_(None),
-            )
-        )
-    )
-    return tuple(eval_id for eval_id in configured_ids if eval_id in available_ids)

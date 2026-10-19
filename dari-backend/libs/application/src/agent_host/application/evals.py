@@ -32,7 +32,6 @@ from .eval_scores import (
     visible_eval_score_count,
     visible_eval_score_metadata_by_eval,
     visible_eval_scores,
-    visible_eval_scores_by_eval,
 )
 from .errors import EvalNotFoundError
 from .organizations import _require_admin_membership
@@ -207,48 +206,6 @@ class EvalService:
         )
         record = await self._get_visible_eval(session, organization_id, eval_id)
         return await self._detail(session, record)
-
-    async def list_eval_details(
-        self,
-        session: AsyncSession,
-        organization_id: str,
-        *,
-        user_id: str,
-        model_configs: Mapping[str, RouterModelExecutionConfig],
-    ) -> list[EvalDetail]:
-        await _require_admin_membership(
-            session, organization_id=organization_id, user_id=user_id
-        )
-        result = await session.execute(
-            select(Eval)
-            .where(
-                Eval.deleted_at.is_(None),
-                or_(
-                    Eval.organization_id.is_(None),
-                    Eval.organization_id == organization_id,
-                ),
-            )
-            .order_by(Eval.created_at.desc(), Eval.id.asc())
-        )
-        records = list(result.scalars())
-        # Preview needs predecessor rows even when only the current model is selected.
-        # Keep the same active-score visibility as managed router resolution.
-        scores_by_eval = await visible_eval_scores_by_eval(
-            session,
-            [record.id for record in records],
-        )
-        details: list[EvalDetail] = []
-        for record in records:
-            scores = _resolved_eval_score_summaries(
-                scores_by_eval[record.id],
-                model_configs=model_configs,
-            )
-            details.append(
-                _eval_detail(
-                    self._summary(record, points=_score_points(scores)), scores
-                )
-            )
-        return details
 
     async def resolve_public_catalog(
         self,
@@ -747,37 +704,6 @@ def _eval_matches_model_filters(
         ):
             return False
     return True
-
-
-def _resolved_eval_score_summaries(
-    scores: Sequence[EvalScore],
-    *,
-    model_configs: Mapping[str, RouterModelExecutionConfig],
-) -> tuple[EvalScoreSummary, ...]:
-    resolved: dict[
-        tuple[str, str | None],
-        tuple[tuple[int, int], EvalScoreSummary],
-    ] = {}
-    for score in scores:
-        source_level = _metadata_thinking_level(score.metadata_json)
-        thinking_level = normalize_router_model_thinking_level(
-            source_level,
-            model_id=score.model_id,
-            model_configs=model_configs,
-        )
-        key = (score.model_id, thinking_level)
-        rank = router_model_thinking_level_alias_rank(
-            source_level,
-            normalized_level=thinking_level,
-        )
-        existing = resolved.get(key)
-        if existing is not None and existing[0] <= rank:
-            continue
-        resolved[key] = (
-            rank,
-            _eval_score_summary(score, thinking_level=thinking_level),
-        )
-    return tuple(score for _, score in resolved.values())
 
 
 def _eval_score_summary(

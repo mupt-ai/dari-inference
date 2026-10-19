@@ -642,11 +642,6 @@ class ModelRouter(Base):
         foreign_keys=[organization_id],
     )
     created_by_user: Mapped[User] = relationship(foreign_keys=[created_by_user_id])
-    eval_imports: Mapped[list["ModelRouterEvalImport"]] = relationship(
-        back_populates="router",
-        foreign_keys="ModelRouterEvalImport.router_id",
-        order_by="ModelRouterEvalImport.row_index",
-    )
     enabled_model_links: Mapped[list["ModelRouterEnabledModel"]] = relationship(
         back_populates="router",
         cascade="all, delete-orphan",
@@ -821,10 +816,6 @@ class Eval(Base):
         foreign_keys="EvalScore.eval_id",
         order_by="EvalScore.row_index",
     )
-    router_imports: Mapped[list["ModelRouterEvalImport"]] = relationship(
-        back_populates="eval",
-        foreign_keys="ModelRouterEvalImport.eval_id",
-    )
 
 
 class EvalScore(Base):
@@ -857,57 +848,6 @@ class EvalScore(Base):
 
     eval: Mapped[Eval] = relationship(
         back_populates="scores",
-        foreign_keys=[eval_id],
-    )
-
-
-class ModelRouterEvalImport(Base):
-    """One eval scorecard imported into a router."""
-
-    __tablename__ = "model_router_eval_imports"
-    __table_args__ = (
-        CheckConstraint(
-            "row_index >= 0", name="ck_model_router_eval_imports_row_index_nonnegative"
-        ),
-        UniqueConstraint(
-            "router_id",
-            "row_index",
-            name="uq_model_router_eval_imports_router_id_row_index",
-        ),
-        Index("ix_model_router_eval_imports_eval_id", "eval_id"),
-    )
-
-    router_id: Mapped[str] = mapped_column(
-        Text,
-        ForeignKey(
-            "model_routers.id",
-            name="fk_model_router_eval_imports_router_id_model_routers",
-            ondelete="CASCADE",
-        ),
-        primary_key=True,
-    )
-    eval_id: Mapped[str] = mapped_column(
-        Text,
-        ForeignKey(
-            "evals.id",
-            name="fk_model_router_eval_imports_eval_id_evals",
-            ondelete="RESTRICT",
-        ),
-        primary_key=True,
-    )
-    row_index: Mapped[int] = mapped_column(Integer, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-    )
-
-    router: Mapped[ModelRouter] = relationship(
-        back_populates="eval_imports",
-        foreign_keys=[router_id],
-    )
-    eval: Mapped[Eval] = relationship(
-        back_populates="router_imports",
         foreign_keys=[eval_id],
     )
 

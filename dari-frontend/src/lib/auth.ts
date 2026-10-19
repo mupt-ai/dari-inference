@@ -299,15 +299,6 @@ export type RouterModelGroup = {
   models: RouterModel[];
 };
 
-type RouterEvalSummary = {
-  id: string;
-  name: string;
-  description: string | null;
-  min_score: number;
-  max_score: number;
-  row_count: number;
-};
-
 export type RoutingStrategy = "dari" | "custom";
 
 export type RouterCustomRule = {
@@ -356,7 +347,6 @@ export type Router = {
   allow_long_context?: boolean;
   lease_context_enabled: boolean;
   selector_image_input_enabled: boolean;
-  evals: RouterEvalSummary[];
   routing_strategy: RoutingStrategy;
   custom_config: RouterCustomConfig | null;
   model_thinking_levels: Record<string, ReasoningEffort[]>;
@@ -502,22 +492,6 @@ export type EvalSummary = {
 
 export type Eval = EvalSummary & {
   scores: EvalScore[];
-};
-
-export type EvalImputationCard = {
-  id: string;
-  min_score: number;
-  max_score: number;
-  scores: Array<{
-    model_id: string;
-    score: number;
-    thinking_level: ReasoningEffort | null;
-  }>;
-};
-
-export type EvalScorePreviewInputs = {
-  evals: Eval[];
-  imputation_reference_evals: EvalImputationCard[];
 };
 
 export type CredentialsResponse = {
@@ -715,7 +689,6 @@ export type RouterModelSuggestion = {
   description: string;
   model_ids: string[];
   models: Record<string, ReasoningEffort[]>;
-  eval_ids: string[];
 };
 
 type RouterModelSuggestionsResponse = {
@@ -775,7 +748,6 @@ export type CreateRouterInput = {
   provider_credential_ids?: Record<string, string>;
   provider_auth?: Record<string, AwsSigV4ProviderAuth>;
   provider_key_sources?: Record<string, ProviderKeySource>;
-  eval_ids?: string[];
   routing_strategy?: RoutingStrategy;
   custom_config?: RouterCustomConfig;
   model_thinking_levels?: Record<string, ReasoningEffort[]>;
@@ -817,7 +789,6 @@ export async function updateRouter(
     provider_credential_ids?: Record<string, string>;
     provider_auth?: Record<string, AwsSigV4ProviderAuth>;
     provider_key_sources?: Record<string, ProviderKeySource>;
-    eval_ids?: string[];
     routing_strategy?: RoutingStrategy;
     custom_config?: RouterCustomConfig;
     model_thinking_levels?: Record<string, ReasoningEffort[]>;
@@ -880,16 +851,6 @@ export async function getEval(
 ): Promise<Eval> {
   return apiFetch<Eval>(
     `/v1/organizations/${organizationId}/evals/${evalId}`
-  );
-}
-
-export async function getEvalScorePreviewInputs(
-  organizationId: string,
-  modelIds: string[],
-): Promise<EvalScorePreviewInputs> {
-  return apiFetch<EvalScorePreviewInputs>(
-    `/v1/organizations/${organizationId}/evals/score-preview-inputs`,
-    { method: "POST", body: { model_ids: modelIds } },
   );
 }
 

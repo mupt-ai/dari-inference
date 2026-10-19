@@ -17,12 +17,9 @@ from agent_host.application import (
     OrganizationAccessError,
     OrganizationNotFoundError,
     OrganizationPermissionError,
-    PublicEvalCatalogCard,
-    PublicEvalCatalogScore,
 )
 from agent_host.contracts import (
     CreateEvalPayload,
-    EvalScorePreviewInputsPayload,
     SetEvalScoresPayload,
     UpdateEvalPayload,
 )
@@ -89,108 +86,10 @@ def _detail() -> EvalDetail:
     )
 
 
-class FakePreviewEvalService:
-    async def list_eval_details(self, *args: Any, **kwargs: Any) -> list[EvalDetail]:
-        return [_detail()]
-
-    async def resolve_public_catalog(
-        self, *args: Any, **kwargs: Any
-    ) -> tuple[PublicEvalCatalogCard, ...]:
-        return (
-            PublicEvalCatalogCard(
-                id="evl_calibration",
-                name="Calibration",
-                description="Hidden reference.",
-                min_score=0,
-                max_score=100,
-                source_id="src_test",
-                source_name="Test",
-                source_url="https://example.invalid",
-                harness="test",
-                updated_at=NOW,
-                scores=(
-                    PublicEvalCatalogScore(
-                        model_id="other/calibrator",
-                        score=90,
-                        notes=None,
-                        thinking_level="xhigh",
-                        source_row_name=None,
-                        source_date=None,
-                        last_synced_at=None,
-                        sample_count=None,
-                        cost_per_task_usd=None,
-                    ),
-                ),
-            ),
-        )
-
-
 async def _assert_http(coro: Any, status_code: int) -> None:
     with pytest.raises(HTTPException) as exc_info:
         await coro
     assert exc_info.value.status_code == status_code
-
-
-@pytest.mark.asyncio
-async def test_eval_score_preview_inputs_use_backend_calibration(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    seen: dict[str, object] = {}
-
-    async def fake_model_configs(
-        session: object,
-        model_ids: list[str],
-        *,
-        organization_id: str,
-    ) -> dict[str, object]:
-        seen["model_ids"] = model_ids
-        seen["organization_id"] = organization_id
-        return {}
-
-    monkeypatch.setattr(
-        eval_views,
-        "router_model_execution_configs",
-        fake_model_configs,
-    )
-    response = await eval_views.get_eval_score_preview_inputs(
-        EvalScorePreviewInputsPayload(model_ids=["openai/gpt-5.6-sol"]),
-        session=object(),
-        org=_org_context(),
-        service=FakePreviewEvalService(),
-    )
-
-    assert seen == {
-        "model_ids": ["openai/gpt-5.6-sol"],
-        "organization_id": "org_123",
-    }
-    assert response.evals[0].id == "evl_123"
-    assert response.imputation_reference_evals[0].id == "evl_calibration"
-    assert response.imputation_reference_evals[0].scores[0].thinking_level == "xhigh"
-
-
-@pytest.mark.asyncio
-async def test_eval_score_preview_inputs_reject_invalid_model_configs(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def invalid_model_configs(*args: Any, **kwargs: Any) -> dict[str, object]:
-        raise ValueError("incomplete model config")
-
-    monkeypatch.setattr(
-        eval_views,
-        "router_model_execution_configs",
-        invalid_model_configs,
-    )
-
-    with pytest.raises(HTTPException) as exc_info:
-        await eval_views.get_eval_score_preview_inputs(
-            EvalScorePreviewInputsPayload(model_ids=["custom/incomplete"]),
-            session=object(),
-            org=_org_context(),
-            service=FakePreviewEvalService(),
-        )
-
-    assert exc_info.value.status_code == 400
-    assert exc_info.value.detail == "incomplete model config"
 
 
 @pytest.mark.asyncio

@@ -16,17 +16,11 @@ from agent_host.application import (
 from agent_host.contracts import (
     REASONING_EFFORT_VALUES,
     CreateEvalPayload,
-    EvalImputationCardResponseBody,
     EvalResponseBody,
-    EvalScorePreviewInputsPayload,
-    EvalScorePreviewInputsResponseBody,
     EvalsResponseBody,
     EvalSummaryResponseBody,
     SetEvalScoresPayload,
     UpdateEvalPayload,
-)
-from agent_host.application.routing_model_catalog import (
-    router_model_execution_configs,
 )
 from app.dependencies import (
     OrganizationRouteAuthContext,
@@ -114,51 +108,6 @@ async def create_eval(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     response.status_code = status.HTTP_201_CREATED
     return EvalResponseBody.model_validate(created, from_attributes=True)
-
-
-@router.post(
-    "/score-preview-inputs",
-    response_model=EvalScorePreviewInputsResponseBody,
-)
-async def get_eval_score_preview_inputs(
-    payload: EvalScorePreviewInputsPayload,
-    session: AsyncSession = Depends(get_db_session),
-    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
-    service: EvalService = Depends(get_eval_service),
-) -> EvalScorePreviewInputsResponseBody:
-    try:
-        model_configs = await router_model_execution_configs(
-            session,
-            payload.model_ids,
-            organization_id=org.organization_id,
-        )
-        evals = await service.list_eval_details(
-            session,
-            org.organization_id,
-            user_id=org.user_id,
-            model_configs=model_configs,
-        )
-        references = await service.resolve_public_catalog(
-            session,
-            model_configs=model_configs,
-        )
-    except OrganizationNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except (OrganizationAccessError, OrganizationPermissionError) as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return EvalScorePreviewInputsResponseBody(
-        evals=[
-            EvalResponseBody.model_validate(item, from_attributes=True)
-            for item in evals
-        ],
-        imputation_reference_evals=[
-            EvalImputationCardResponseBody.model_validate(card, from_attributes=True)
-            for card in references
-            if card.updated_at is not None and card.scores
-        ],
-    )
 
 
 @router.get("/{eval_id}", response_model=EvalResponseBody)

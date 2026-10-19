@@ -10,7 +10,6 @@ from agent_host.contracts import (
     ResolveRouterPayload,
     ResolveRouterResponseBody,
     RecordRoutingUsagePayload,
-    ROUTER_EVAL_IMPORTS_MAX_COUNT,
     ROUTING_PREFIX_HASHES_MAX_COUNT,
     RoutingPrefixEntryIngest,
     RoutingRequestIngestPayload,
@@ -175,33 +174,22 @@ def test_router_payload_rejects_ambiguous_provider_credential_updates() -> None:
             )
 
 
-def test_update_router_payload_preserves_omitted_eval_ids() -> None:
-    omitted = UpdateRouterPayload(
-        name="Router",
-        enabled_models=["openai/gpt-5.5"],
-        provider_keys={"openai": "sk-openai"},
-    )
-    explicit_clear = UpdateRouterPayload(
-        name="Router",
-        enabled_models=["openai/gpt-5.5"],
-        provider_keys={"openai": "sk-openai"},
-        eval_ids=[],
-    )
-
-    assert omitted.eval_ids is None
-    assert explicit_clear.eval_ids == []
-
-
-def test_router_payload_limits_imported_eval_ids() -> None:
-    with pytest.raises(ValidationError):
-        CreateRouterPayload(
+def test_router_payloads_accept_and_ignore_legacy_eval_ids() -> None:
+    # Released CLIs still send eval_ids; Dari now picks evals per request.
+    for payload_type in (CreateRouterPayload, UpdateRouterPayload):
+        payload = payload_type(
             name="Router",
             enabled_models=["openai/gpt-5.5"],
             provider_keys={"openai": "sk-openai"},
-            eval_ids=[
-                f"evl_{index}" for index in range(ROUTER_EVAL_IMPORTS_MAX_COUNT + 1)
-            ],
+            eval_ids=[f"evl_{index}" for index in range(20)],
         )
+        assert payload.eval_ids is not None
+        assert payload_type(
+            name="Router",
+            enabled_models=["openai/gpt-5.5"],
+            provider_keys={"openai": "sk-openai"},
+            eval_ids=None,
+        ).eval_ids is None
 
 
 def test_router_payloads_accept_routing_strategy_options() -> None:

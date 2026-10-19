@@ -166,48 +166,6 @@ class EvalsResponseBody(BaseModel):
     evals: list[EvalSummaryResponseBody]
 
 
-class EvalScorePreviewInputsPayload(BaseModel):
-    """Models whose thinking-level aliases should match production routing."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    model_ids: list[str] = Field(max_length=100)
-
-    @field_validator("model_ids")
-    @classmethod
-    def validate_model_ids(cls, value: list[str]) -> list[str]:
-        normalized = [model_id.strip() for model_id in value]
-        if any(not model_id for model_id in normalized):
-            raise ValueError("Preview model_ids cannot contain blank values.")
-        if any(
-            len(model_id) > EVAL_SCORE_MODEL_ID_MAX_CHARS for model_id in normalized
-        ):
-            raise ValueError("Preview model_ids contain an overlong value.")
-        if len(set(normalized)) != len(normalized):
-            raise ValueError("Preview model_ids must be unique.")
-        return normalized
-
-
-class EvalImputationScoreResponseBody(BaseModel):
-    model_id: str
-    score: float
-    thinking_level: ReasoningEffort | None
-
-
-class EvalImputationCardResponseBody(BaseModel):
-    id: str
-    min_score: float
-    max_score: float
-    scores: list[EvalImputationScoreResponseBody]
-
-
-class EvalScorePreviewInputsResponseBody(BaseModel):
-    """Visible scorecards and production-equivalent hidden calibration inputs."""
-
-    evals: list[EvalResponseBody]
-    imputation_reference_evals: list[EvalImputationCardResponseBody]
-
-
 def _require_unique_score_model_ids(scores: Sequence[EvalScorePayload]) -> None:
     seen: set[tuple[str, str | None]] = set()
     for score in scores:

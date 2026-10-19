@@ -1,18 +1,6 @@
 {
   "alias": "default",
   "name": "Dari Recommended Router",
-  "eval_ids": [
-    "evl_public_vals_code_migration",
-    "evl_public_aa_terminalbench_4_0",
-    "evl_public_vals_index",
-    "evl_public_vals_vibe_code_bench",
-    "evl_public_aa_automationbench",
-    "evl_public_aa_gdpval",
-    "evl_public_aa_scicode",
-    "evl_public_aa_briefcase",
-    "evl_public_aa_intelligence_index",
-    "evl_public_vals_excel_modeling"
-  ],
   "speculative_routing": true,
   "primary_retries": 3,
   "model_fallback_enabled": true,

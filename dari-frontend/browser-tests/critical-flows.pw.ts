@@ -101,15 +101,9 @@ test("creates and edits a router", async ({ page, request }) => {
   await page.getByRole("checkbox", { name: "Select Kimi K3" }).check();
   await page.getByRole("button", { name: "Add Selected Models" }).click();
   await page.getByRole("button", { name: "Next" }).click();
-  await expect(page.getByText("Step 2 of 4: Workload")).toBeVisible();
-  await expect(page.getByRole("button", { name: /Coding/ })).toHaveAttribute(
-    "aria-pressed",
-    "true",
-  );
+  await expect(page.getByText("Step 2 of 3: Routing")).toBeVisible();
   await page.getByRole("button", { name: "Next" }).click();
-  await expect(page.getByText("Step 3 of 4: Routing")).toBeVisible();
-  await page.getByRole("button", { name: "Next" }).click();
-  await expect(page.getByText("Step 4 of 4: Finish")).toBeVisible();
+  await expect(page.getByText("Step 3 of 3: Finish")).toBeVisible();
   await expect(page.getByText("Advanced Settings")).toBeVisible();
   await expect(page.getByText("Primary Retries")).toBeHidden();
   await page.getByText("Advanced Settings", { exact: true }).click();
@@ -124,6 +118,8 @@ test("creates and edits a router", async ({ page, request }) => {
   await expect(
     page.getByRole("heading", { name: "Browser Smoke Router" }),
   ).toBeVisible();
+
+  await expect(page.getByRole("button", { name: "Evals", exact: true })).toHaveCount(0);
 
   await page.getByPlaceholder("Router Name").fill("Browser Smoke Router Edited");
   await page.getByRole("button", { name: "Routing", exact: true }).click();

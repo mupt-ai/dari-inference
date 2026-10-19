@@ -8,7 +8,6 @@ from pathlib import Path
 
 from agent_host.contracts import (
     DEFAULT_ROUTER_ALIAS,
-    ROUTER_EVAL_IMPORTS_MAX_COUNT,
 )
 
 from .execution import validate_platform_execution_metadata
@@ -272,15 +271,6 @@ def initial_router_configuration() -> InitialRouterConfiguration:
         )
     if not config.name.strip():
         raise RuntimeError("Default router name must not be empty.")
-    if not config.eval_ids:
-        raise RuntimeError("Default router must import at least one eval.")
-    if len(config.eval_ids) > ROUTER_EVAL_IMPORTS_MAX_COUNT:
-        raise RuntimeError(
-            "Default router cannot import more than "
-            f"{ROUTER_EVAL_IMPORTS_MAX_COUNT} evals."
-        )
-    if len(set(config.eval_ids)) != len(config.eval_ids):
-        raise RuntimeError("Default router eval IDs must be unique.")
     if not config.enabled_models:
         raise RuntimeError("Default router must enable at least one model.")
     if len(set(config.enabled_models)) != len(config.enabled_models):
@@ -322,7 +312,6 @@ def initial_router_configuration() -> InitialRouterConfiguration:
     return InitialRouterConfiguration(
         alias=config.alias,
         name=config.name,
-        eval_ids=config.eval_ids,
         enabled_models=config.enabled_models,
         model_providers=MappingProxyType(dict(config.model_providers)),
         model_thinking_levels=MappingProxyType(dict(config.model_thinking_levels)),

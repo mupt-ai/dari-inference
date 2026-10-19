@@ -3,15 +3,11 @@ import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 const routerCustomRules = await import("../src/lib/routerCustomRules");
-const routerEvalPresets = await import("../src/lib/routerEvalPresets");
 const routerModelSuggestions = await import("../src/lib/routerModelSuggestions");
 const routerModels = await import("../src/routes/routerModels");
 
 mock.module("@/components/EvalFormSections", () => ({
   HelpTooltip: ({ children }: { children: ReactNode }) => <>{children}</>,
-}));
-mock.module("@/components/RouterEvalChecklist", () => ({
-  RouterEvalChecklist: () => null,
 }));
 mock.module("@/components/RouterModelChecklist", () => ({
   RouterModelChecklist: () => null,
@@ -32,14 +28,12 @@ mock.module("@/components/ui/separator", () => ({
   Separator: () => <hr />,
 }));
 mock.module("@/lib/routerCustomRules", () => routerCustomRules);
-mock.module("@/lib/routerEvalPresets", () => routerEvalPresets);
 mock.module("@/lib/routerModelSuggestions", () => routerModelSuggestions);
 mock.module("@/routes/routerModels", () => routerModels);
 
-const {
-  RouterAdvancedSettings,
-  RouterWorkloadPresetPicker,
-} = await import("../src/components/RouterFormSections");
+const { RouterAdvancedSettings } = await import(
+  "../src/components/RouterFormSections"
+);
 
 test("advanced settings collapse runtime options and exclude personal subscriptions", () => {
   const markup = renderToStaticMarkup(
@@ -55,6 +49,8 @@ test("advanced settings collapse runtime options and exclude personal subscripti
       onSpeculativeRoutingChange={() => {}}
       imageCapabilityFiltering={true}
       onImageCapabilityFilteringChange={() => {}}
+      evalScoreImputation={true}
+      onEvalScoreImputationChange={() => {}}
       models={["anthropic/claude-opus-5"]}
       modelGroups={null}
       modelThinkingLevels={{}}
@@ -69,23 +65,10 @@ test("advanced settings collapse runtime options and exclude personal subscripti
   expect(markup).toContain("Primary Retries");
   expect(markup).toContain("Speculative Routing");
   expect(markup).toContain("Image Capability Filtering");
+  expect(markup).toContain("Impute Missing Scores");
+  expect(markup).toContain("Dari picks the relevant evals for each request automatically.");
   expect(markup).toContain("Allow Long Context");
   expect(markup).toContain("Off by default");
   expect(markup).toContain("entire request");
   expect(markup).not.toContain("Use Personal Subscriptions");
-});
-
-test("renders workloads as a compact control with an explicit custom state", () => {
-  const markup = renderToStaticMarkup(
-    <RouterWorkloadPresetPicker
-      value={null}
-      onChange={() => {}}
-      onCustom={() => {}}
-    />,
-  );
-
-  expect(markup).toContain("Visual / Computer Use");
-  expect(markup).toContain("Custom");
-  expect(markup).not.toContain("Choose A Starting Workload");
-  expect(markup).not.toContain("What Shape Is Your Work?");
 });

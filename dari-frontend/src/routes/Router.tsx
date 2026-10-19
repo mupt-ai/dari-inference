@@ -504,23 +504,15 @@ function routerMatchesQuery(router: ModelRouter, query: string): boolean {
     providerLabel(provider),
     providerKeySourceLabel(router.provider_key_sources[provider]),
   ]);
-  const evalTerms = router.evals.flatMap((evalCard) => [
-    evalCard.name,
-    String(evalCard.min_score),
-    String(evalCard.max_score),
-  ]);
-
   return [
     router.name,
     router.id,
     router.routing_strategy,
     routerStrategyLabel(router.routing_strategy),
     String(router.enabled_models.length),
-    String(router.evals.length),
     ...Object.values(router.model_thinking_levels).flat(),
     ...router.enabled_models,
     ...providerTerms,
-    ...evalTerms,
   ].some((term) => term.toLowerCase().includes(query));
 }
 

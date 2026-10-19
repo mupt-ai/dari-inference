@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { ChevronDown, ListOrdered, Plus, X } from "lucide-react";
 
 import { HelpTooltip } from "@/components/EvalFormSections";
-import { RouterEvalChecklist } from "@/components/RouterEvalChecklist";
 import { RouterModelChecklist } from "@/components/RouterModelChecklist";
 import { RouterOutputTokenOverridesField } from "@/components/RouterOutputTokenOverrides";
 import { Button } from "@/components/ui/button";
@@ -10,7 +9,6 @@ import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import type {
-  EvalSummary,
   OrganizationCredential,
   RouterModelGroup,
   RouterModelSuggestion,
@@ -19,10 +17,6 @@ import type {
 } from "@/lib/auth";
 import { type RouterModelSuggestionId } from "@/lib/routerModelSuggestions";
 import type { ProviderKeyMode } from "@/lib/routerProviderCredentials";
-import {
-  ROUTER_WORKLOAD_PRESETS,
-  type RouterWorkloadPresetId,
-} from "@/lib/routerEvalPresets";
 import {
   CUSTOM_RULES_MAX_COUNT,
   thinkingLevelOptions,
@@ -191,6 +185,38 @@ export function RouterImageCapabilityFilteringField({
           Excludes models that cannot accept image input from routing when the
           conversation contains images. When disabled, image requests may route
           to text-only models.
+        </>
+      }
+    />
+  );
+}
+
+export function RouterEvalScoreImputationField({
+  checked,
+  onCheckedChange,
+  disabled,
+  id = "router-eval-score-imputation",
+}: {
+  checked: boolean;
+  onCheckedChange: (next: boolean) => void;
+  disabled?: boolean;
+  id?: string;
+}) {
+  return (
+    <BooleanPickerField
+      checked={checked}
+      onCheckedChange={onCheckedChange}
+      disabled={disabled}
+      id={id}
+      label="Impute Missing Scores"
+      helpLabel="Impute Missing Scores Help"
+      helpContent={
+        <>
+          Dari picks the relevant evals for each request automatically. When a
+          model and thinking level has no score on one of them, estimate it from
+          thinking-level relationships within the model owner&apos;s provider, or
+          from an explicitly mapped previous model version. Measured scores stay
+          unchanged.
         </>
       }
     />
@@ -531,6 +557,8 @@ export function RouterAdvancedSettings({
   onSpeculativeRoutingChange,
   imageCapabilityFiltering,
   onImageCapabilityFilteringChange,
+  evalScoreImputation,
+  onEvalScoreImputationChange,
   allowLongContext = false,
   onAllowLongContextChange,
   models,
@@ -551,6 +579,8 @@ export function RouterAdvancedSettings({
   onSpeculativeRoutingChange: (next: boolean) => void;
   imageCapabilityFiltering: boolean;
   onImageCapabilityFilteringChange: (next: boolean) => void;
+  evalScoreImputation: boolean;
+  onEvalScoreImputationChange: (next: boolean) => void;
   allowLongContext?: boolean;
   onAllowLongContextChange?: (next: boolean) => void;
   models: string[];
@@ -604,6 +634,12 @@ export function RouterAdvancedSettings({
           onCheckedChange={onImageCapabilityFilteringChange}
           disabled={disabled}
           id={`${idPrefix}-image-capability-filtering`}
+        />
+        <RouterEvalScoreImputationField
+          checked={evalScoreImputation}
+          onCheckedChange={onEvalScoreImputationChange}
+          disabled={disabled}
+          id={`${idPrefix}-eval-score-imputation`}
         />
         <BooleanPickerField
           checked={allowLongContext}
@@ -686,111 +722,6 @@ export function RouterRoutingSection({
         </>
       ) : null}
     </div>
-  );
-}
-
-export function RouterWorkloadPresetPicker({
-  value,
-  onChange,
-  onCustom,
-  disabled,
-}: {
-  value: RouterWorkloadPresetId | null;
-  onChange: (next: RouterWorkloadPresetId) => void;
-  onCustom: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <div
-      className="grid gap-3 sm:grid-cols-4"
-      role="group"
-      aria-label="Starting Workload"
-    >
-      {ROUTER_WORKLOAD_PRESETS.map((preset) => (
-          <button
-            key={preset.id}
-            type="button"
-            aria-pressed={value === preset.id}
-            onClick={() => onChange(preset.id)}
-            disabled={disabled}
-            className={`flex flex-col rounded-md border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${
-              value === preset.id
-                ? "border-foreground/40 bg-foreground/5"
-                : "border-border hover:bg-foreground/5"
-            }`}
-          >
-            <div className="text-sm font-medium">{preset.label}</div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {preset.description}
-            </p>
-          </button>
-        ))}
-        <button
-          type="button"
-          aria-pressed={value === null}
-          onClick={onCustom}
-          disabled={disabled}
-          className={`flex flex-col rounded-md border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${
-            value === null
-              ? "border-foreground/40 bg-foreground/5"
-              : "border-border hover:bg-foreground/5"
-          }`}
-        >
-          <div className="text-sm font-medium">Custom</div>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Choose benchmarks yourself, or edit a preset below.
-          </p>
-        </button>
-      </div>
-  );
-}
-
-export function RouterEvalsSection({
-  organizationId,
-  evals,
-  evalsError,
-  evalIds,
-  onEvalIdsChange,
-  evalScoreImputation,
-  onEvalScoreImputationChange,
-  modelThinkingLevels,
-  disabled,
-}: {
-  organizationId: string;
-  evals: EvalSummary[] | null;
-  evalsError: string | null;
-  evalIds: string[];
-  onEvalIdsChange: (next: string[]) => void;
-  evalScoreImputation: boolean;
-  onEvalScoreImputationChange: (next: boolean) => void;
-  modelThinkingLevels: Record<string, ReasoningEffort[]>;
-  disabled: boolean;
-}) {
-  if (evalsError) {
-    return (
-      <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
-        {evalsError}
-      </div>
-    );
-  }
-  if (evals === null) {
-    return (
-      <p className="text-sm text-muted-foreground" aria-live="polite">
-        Loading Evals…
-      </p>
-    );
-  }
-  return (
-    <RouterEvalChecklist
-      evals={evals}
-      value={evalIds}
-      onChange={onEvalIdsChange}
-      disabled={disabled}
-      organizationId={organizationId}
-      modelThinkingLevels={modelThinkingLevels}
-      evalScoreImputation={evalScoreImputation}
-      onEvalScoreImputationChange={onEvalScoreImputationChange}
-    />
   );
 }
 

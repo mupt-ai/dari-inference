@@ -131,8 +131,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
     assert created.status_code == 201
     assert created.json()["enabled_models"] == ["openai/gpt-5.6-sol"]
     assert created.json()["provider_key_sources"] == {"openai": "user"}
-    assert created.json()["evals"][0]["name"] == "Router Benchmark"
-    assert created.json()["evals"][0]["row_count"] == 2
+    assert "evals" not in created.json()
     assert listed.status_code == 200
     assert listed.json()["routers"][0]["id"] == created.json()["id"]
     assert resolved.status_code == 200
@@ -1007,7 +1006,7 @@ def test_internal_resolve_requires_routing_key_and_router_org() -> None:
     assert resolved_without_internal_token.status_code == 401
 
 
-def test_router_update_preserves_omitted_eval_ids_and_allows_explicit_clear() -> None:
+def test_router_create_and_update_ignore_legacy_eval_ids() -> None:
     with build_test_client() as client:
         token, organization_id = _bootstrap_org(
             client,
@@ -1053,13 +1052,13 @@ def test_router_update_preserves_omitted_eval_ids_and_allows_explicit_clear() ->
             },
         )
 
+    # Released CLIs still send eval_ids; Dari now picks evals per request.
     assert eval_card.status_code == 201
     assert created.status_code == 201
-    assert created.json()["evals"][0]["id"] == eval_card.json()["id"]
+    assert "evals" not in created.json()
     assert preserved.status_code == 200
-    assert preserved.json()["evals"][0]["id"] == eval_card.json()["id"]
     assert cleared.status_code == 200
-    assert cleared.json()["evals"] == []
+    assert "evals" not in cleared.json()
 
 
 def test_router_update_preserves_blank_keys_and_removes_unused_providers() -> None:

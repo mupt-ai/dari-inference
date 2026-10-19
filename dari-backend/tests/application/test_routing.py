@@ -21,7 +21,6 @@ from agent_host.application.routing_model_catalog import (
     loader as routing_model_catalog_loader,
 )
 from agent_host.application import (
-    EvalNotFoundError,
     OrganizationAccessError,
     OrganizationCredentialNotFoundError,
     OrganizationCredentialService,
@@ -452,7 +451,6 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                     "openai/gpt-5.6-sol": ["off"],
                     "anthropic/claude-sonnet-5": ["medium", "high"],
                 },
-                eval_ids=[benchmark.id],
             )
             off_only_router = await router_service.create_router(
                 session,
@@ -488,7 +486,6 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 enabled_models=["deepseek-ai/DeepSeek-V4-Pro-0813"],
                 model_thinking_levels={"deepseek-ai/DeepSeek-V4-Pro-0813": ["high"]},
                 provider_keys={"fireworks": "sk-fireworks", "openai": ""},
-                eval_ids=[benchmark.id],
                 speculative_routing=False,
                 primary_retries=2,
                 model_fallback_enabled=False,
@@ -616,7 +613,6 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert off_only_router.model_thinking_levels == {
         "openai/gpt-5.6-sol": ["off", "low", "medium", "high", "xhigh", "max"]
     }
-    assert [item.id for item in router.evals] == ["evl_router_benchmark"]
     assert {item.id for item in listed} == {
         initial_default_id,
         router.id,
@@ -637,7 +633,6 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert updated.allow_long_context is True
     assert updated.lease_context_enabled is False
     assert updated.selector_image_input_enabled is False
-    assert [item.id for item in preserved_imports.evals] == ["evl_router_benchmark"]
     assert preserved_imports.primary_retries == 2
     assert preserved_imports.model_fallback_enabled is False
     assert preserved_imports.fallback_requires_different_provider is False
@@ -1503,7 +1498,6 @@ async def test_model_router_service_resolves_every_organization_eval() -> None:
     finally:
         await engine.dispose()
 
-    assert router.evals == ()
     assert resolved is not None
     assert [score.model_id for score in resolved.evals[0].scores] == [
         "anthropic/claude-sonnet-5",
@@ -2661,16 +2655,6 @@ async def test_model_router_service_validation_edges() -> None:
                 ),
             )
             organization_id = bootstrapped.organizations[0].id
-            with pytest.raises(EvalNotFoundError):
-                await router_service.create_router(
-                    session,
-                    organization_id,
-                    user_id=bootstrapped.user_id,
-                    name="Router",
-                    enabled_models=["openai/gpt-5.6-sol"],
-                    provider_keys={"openai": "sk-openai"},
-                    eval_ids=["evl_missing"],
-                )
             with pytest.raises(ValueError, match="Router name"):
                 await router_service.create_router(
                     session,

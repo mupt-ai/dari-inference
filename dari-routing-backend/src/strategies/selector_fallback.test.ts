@@ -2,8 +2,8 @@ import { SELECTOR_LEASE_TURNS } from "@mupt-ai/dari-router/policy-engine";
 import { expect, test } from "bun:test";
 
 import { HttpError } from "../http/errors";
+import { contextWindowOverride } from "../models/runtime_overrides";
 import {
-  createLlmSelectorBackend,
   selectModel,
   type SelectorAdapterArgs,
   type SelectorBackend,
@@ -204,7 +204,8 @@ test("omits lease negotiation when the policy backend has none", () => {
   expect(composite.negotiatedLeaseTurns).toBeUndefined();
 });
 
-test("the last-resort GPT-6 Luna selector has a context window", async () => {
-  const luna = createLlmSelectorBackend({ model: "openai/gpt-6-luna", apiKey: "sk-selector" });
-  expect(await luna.contextWindowChars()).toBeGreaterThan(0);
+// Asserted on the override itself: other test files mock the Pi registry
+// module process-wide, so going through modelContextWindow is order-dependent.
+test("the last-resort GPT-6 Luna selector has a context window", () => {
+  expect(contextWindowOverride("openai/gpt-6-luna")).toBeGreaterThan(0);
 });

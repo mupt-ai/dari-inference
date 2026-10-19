@@ -13,14 +13,12 @@ import {
   RouterPersonalOAuthField,
   RouterPersonalOAuthFallbackField,
   RouterRoutingSection,
-  RouterEvalsSection,
 } from "@/components/RouterFormSections";
 import { TabButton } from "@/components/TabButton";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
-import { useEvals } from "@/hooks/useEvals";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
 import { useRouterProviderCredentials } from "@/hooks/useRouterProviderCredentials";
 import {
@@ -56,7 +54,6 @@ import { modelsSupportPersonalSubscriptions } from "@/routes/routerModels";
 const TABS = [
   { key: "general", label: "General" },
   { key: "models", label: "Models & Keys" },
-  { key: "evals", label: "Evals" },
   { key: "routing", label: "Routing" },
   { key: "requests", label: "Requests" },
 ] as const;
@@ -92,12 +89,10 @@ export default function RouterDetail() {
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
   const [imageCapabilityFiltering, setImageCapabilityFiltering] =
     useState(true);
-  const [evalIds, setEvalIds] = useState<string[]>([]);
   const [strategy, setStrategy] = useState<RoutingStrategy>("dari");
   const [custom, setCustom] = useState(customFormStateFromConfig(null));
   const [outputTokenOverrides, setOutputTokenOverrides] =
     useState<OutputTokenOverrides>({});
-  const { evals, error: evalsError } = useEvals(ctx.currentOrg.id);
   const {
     groups: modelGroups,
     error: modelCatalogError,
@@ -145,7 +140,6 @@ export default function RouterDetail() {
         setEvalScoreImputation(item.eval_score_imputation);
         setImageCapabilityFiltering(item.image_capability_filtering);
         setAllowLongContext(item.allow_long_context ?? false);
-        setEvalIds(item.evals.map((evalCard) => evalCard.id));
         setStrategy(item.routing_strategy);
         setCustom(customFormStateFromConfig(item.custom_config));
         setOutputTokenOverrides(item.model_output_token_overrides ?? {});
@@ -260,7 +254,6 @@ export default function RouterDetail() {
       evalScoreImputation !== router.eval_score_imputation ||
       imageCapabilityFiltering !== router.image_capability_filtering ||
       allowLongContext !== (router.allow_long_context ?? false) ||
-      !sameOrderedIds(evalIds, router.evals.map((evalCard) => evalCard.id)) ||
       strategy !== router.routing_strategy ||
       (strategy === "custom" &&
         !customConfigsEqual(customConfig, router.custom_config)) ||
@@ -325,7 +318,6 @@ export default function RouterDetail() {
         model_providers: modelProviders,
         provider_credential_ids: providerCredentialIdUpdates,
         provider_key_sources: providerKeySources,
-        eval_ids: evalIds,
         routing_strategy: strategy,
         custom_config: customConfig ?? undefined,
         model_thinking_levels: modelThinkingLevels,
@@ -376,7 +368,6 @@ export default function RouterDetail() {
         updated.personal_oauth_fallback_enabled
       );
       setSubscriptionFallbackModels(updated.subscription_fallback_models ?? {});
-      setEvalIds(updated.evals.map((evalCard) => evalCard.id));
       setStrategy(updated.routing_strategy);
       setCustom(customFormStateFromConfig(updated.custom_config));
       setOutputTokenOverrides(updated.model_output_token_overrides ?? {});
@@ -639,20 +630,6 @@ export default function RouterDetail() {
         />
       ) : null}
 
-      {tab === "evals" ? (
-        <RouterEvalsSection
-          organizationId={ctx.currentOrg.id}
-          evals={evals}
-          evalsError={evalsError}
-          evalIds={evalIds}
-          onEvalIdsChange={setEvalIds}
-          evalScoreImputation={evalScoreImputation}
-          onEvalScoreImputationChange={setEvalScoreImputation}
-          modelThinkingLevels={modelThinkingLevels}
-          disabled={saving}
-        />
-      ) : null}
-
       {tab === "routing" ? (
         <div className="space-y-6">
           <RouterRoutingSection
@@ -681,6 +658,8 @@ export default function RouterDetail() {
             allowLongContext={allowLongContext}
             onAllowLongContextChange={setAllowLongContext}
             onImageCapabilityFilteringChange={setImageCapabilityFiltering}
+            evalScoreImputation={evalScoreImputation}
+            onEvalScoreImputationChange={setEvalScoreImputation}
             models={models}
             modelGroups={modelGroups}
             modelThinkingLevels={modelThinkingLevels}
@@ -914,11 +893,6 @@ function thinkingLevelMapsEqual(
       aLevels.every((level) => bLevels.includes(level))
     );
   });
-}
-
-function sameOrderedIds(a: string[], b: string[]): boolean {
-  if (a.length !== b.length) return false;
-  return a.every((item, index) => item === b[index]);
 }
 
 function sameIdSet(a: string[], b: string[]): boolean {

@@ -372,20 +372,7 @@ def test_org_router_model_suggestions_are_shared_and_hide_deprecated() -> None:
         "openai/gpt-6.1-sol",
     ]
     assert by_id["claude"]["models"]["anthropic/claude-fable-5-1"] == ["high"]
-    assert by_id["default"]["eval_ids"] == []
-    assert by_id["codex"]["eval_ids"] == []
-    assert by_id["claude"]["eval_ids"] == [
-        "evl_public_aa_intelligence_index",
-        "evl_public_aa_hle",
-        "evl_public_vals_terminal_bench_2_1",
-        "evl_public_vals_vibe_code_bench",
-        "evl_public_aa_gdpval",
-        "evl_public_aa_scicode",
-        "evl_public_vals_skillsbench",
-        "evl_public_vals_code_migration",
-        "evl_public_aa_automationbench",
-        "evl_public_vals_live_code_bench",
-    ]
+    assert all("eval_ids" not in suggestion for suggestion in by_id.values())
     for item in by_id.values():
         assert "anthropic/claude-fable-5" not in item["models"]
         assert "xai/grok-4.6" not in item["models"]

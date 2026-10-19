@@ -4,14 +4,12 @@ import {
   useNavigate,
   useOutletContext,
 } from "react-router-dom";
-import { ArrowLeft, ArrowRight, ChevronDown, Plus } from "lucide-react";
+import { ArrowLeft, ArrowRight, Plus } from "lucide-react";
 
 import {
   RouterAdvancedSettings,
   RouterModelSuggestionPicker,
   RouterModelsKeysSection,
-  RouterEvalsSection,
-  RouterWorkloadPresetPicker,
   RouterPersonalOAuthField,
   RouterPersonalOAuthFallbackField,
   RouterRoutingSection,
@@ -20,7 +18,6 @@ import { TabButton } from "@/components/TabButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
-import { useEvals } from "@/hooks/useEvals";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
 import { useRouterModelSuggestions } from "@/hooks/useRouterModelSuggestions";
 import { useRouterProviderCredentials } from "@/hooks/useRouterProviderCredentials";
@@ -36,11 +33,6 @@ import {
   validateCustomForm,
 } from "@/lib/routerCustomRules";
 import {
-  evalIdsForWorkloadPreset,
-  evalNamesForIds,
-  type RouterWorkloadPresetId,
-} from "@/lib/routerEvalPresets";
-import {
   applyModelSuggestion,
   type RouterModelSuggestionId,
 } from "@/lib/routerModelSuggestions";
@@ -54,7 +46,6 @@ import { modelsSupportPersonalSubscriptions } from "@/routes/routerModels";
 
 const STEPS = [
   { key: "models", label: "Models & Keys" },
-  { key: "evals", label: "Workload" },
   { key: "routing", label: "Routing" },
   { key: "name", label: "Finish" },
 ] as const;
@@ -85,16 +76,12 @@ export default function RouterNew() {
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
   const [imageCapabilityFiltering, setImageCapabilityFiltering] =
     useState(true);
-  const [evalIds, setEvalIds] = useState<string[]>([]);
-  const [workloadPreset, setWorkloadPreset] =
-    useState<RouterWorkloadPresetId | null>("coding");
   const [modelSuggestion, setModelSuggestion] =
     useState<RouterModelSuggestionId | null>("default");
   const [strategy, setStrategy] = useState<RoutingStrategy>("dari");
   const [custom, setCustom] = useState(defaultCustomFormState());
   const [outputTokenOverrides, setOutputTokenOverrides] =
     useState<OutputTokenOverrides>({});
-  const { evals, error: evalsError } = useEvals(ctx.currentOrg.id);
   const {
     groups: modelGroups,
     error: modelCatalogError,
@@ -141,19 +128,11 @@ export default function RouterNew() {
     setEvalScoreImputation(true);
     setImageCapabilityFiltering(true);
     setAllowLongContext(false);
-    setEvalIds([]);
-    setWorkloadPreset("coding");
     setModelSuggestion("default");
     setStrategy("dari");
     setCustom(defaultCustomFormState());
     setOutputTokenOverrides({});
   }, [ctx.currentOrg.id]);
-
-  useEffect(() => {
-    if (evals !== null && workloadPreset !== null) {
-      setEvalIds(evalIdsForWorkloadPreset(workloadPreset, evals));
-    }
-  }, [evals, workloadPreset]);
 
   useEffect(() => {
     if (
@@ -188,17 +167,6 @@ export default function RouterNew() {
     setModelThinkingLevels(next);
   }
 
-  const selectedEvalNames =
-    evals === null ? [] : evalNamesForIds(evalIds, evals);
-  const benchmarkPreview =
-    selectedEvalNames.length === 0
-      ? "No benchmarks selected"
-      : `${selectedEvalNames.slice(0, 2).join(", ")}${
-          selectedEvalNames.length > 2
-            ? ` +${selectedEvalNames.length - 2} more`
-            : ""
-        }`;
-
   const stepIndex = STEPS.findIndex((item) => item.key === step);
   const stepValid: Record<StepKey, boolean> = {
     name: name.trim().length > 0,
@@ -206,16 +174,11 @@ export default function RouterNew() {
       modelGroups !== null &&
       models.length > 0 &&
       missingUserKeyProviders.length === 0,
-    evals: true,
     routing:
       strategy === "dari" ||
       validateCustomForm(custom, modelThinkingLevels) === null,
   };
-  const canCreate =
-    stepValid.name &&
-    stepValid.models &&
-    stepValid.evals &&
-    stepValid.routing;
+  const canCreate = stepValid.name && stepValid.models && stepValid.routing;
 
   function goBack() {
     if (stepIndex > 0) setStep(STEPS[stepIndex - 1].key);
@@ -247,7 +210,6 @@ export default function RouterNew() {
         model_providers: modelProviders,
         provider_credential_ids: providerCredentialIdUpdates,
         provider_key_sources: providerKeySources,
-        eval_ids: evalIds,
         routing_strategy: strategy,
         custom_config: customConfig ?? undefined,
         model_thinking_levels: modelThinkingLevels,
@@ -417,6 +379,8 @@ export default function RouterNew() {
             allowLongContext={allowLongContext}
             onAllowLongContextChange={setAllowLongContext}
             onImageCapabilityFilteringChange={setImageCapabilityFiltering}
+            evalScoreImputation={evalScoreImputation}
+            onEvalScoreImputationChange={setEvalScoreImputation}
             models={models}
             modelGroups={modelGroups}
             modelThinkingLevels={modelThinkingLevels}
@@ -480,61 +444,6 @@ export default function RouterNew() {
             onSubscriptionFallbackModelsChange={setSubscriptionFallbackModels}
             disabled={creating}
           />
-        </div>
-      ) : null}
-
-      {step === "evals" ? (
-        <div className="space-y-6">
-          <RouterWorkloadPresetPicker
-            value={workloadPreset}
-            onChange={(next) => {
-              setWorkloadPreset(next);
-              if (evals !== null) {
-                setEvalIds(evalIdsForWorkloadPreset(next, evals));
-              }
-            }}
-            onCustom={() => {
-              setWorkloadPreset(null);
-            }}
-            disabled={creating || evals === null}
-          />
-          <details
-            open={workloadPreset === null}
-            className="group border border-border bg-card"
-          >
-            <summary className="cursor-pointer list-none px-4 py-3 hover:bg-accent [&::-webkit-details-marker]:hidden">
-              <span className="flex items-center justify-between gap-4">
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium">
-                    Benchmark Evidence
-                  </span>
-                  <span className="mt-1 block truncate text-xs font-normal text-muted-foreground">
-                    {evals === null ? "Loading benchmarks…" : benchmarkPreview}
-                  </span>
-                </span>
-                <span className="flex shrink-0 items-center gap-2 text-xs font-normal text-muted-foreground">
-                  {evalIds.length} Selected
-                  <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
-                </span>
-              </span>
-            </summary>
-            <div className="border-t border-border p-4">
-              <RouterEvalsSection
-                organizationId={ctx.currentOrg.id}
-                evals={evals}
-                evalsError={evalsError}
-                evalIds={evalIds}
-                onEvalIdsChange={(next) => {
-                  setEvalIds(next);
-                  setWorkloadPreset(null);
-                }}
-                evalScoreImputation={evalScoreImputation}
-                onEvalScoreImputationChange={setEvalScoreImputation}
-                modelThinkingLevels={modelThinkingLevels}
-                disabled={creating}
-              />
-            </div>
-          </details>
         </div>
       ) : null}
 

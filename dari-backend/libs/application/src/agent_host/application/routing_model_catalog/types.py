@@ -96,7 +96,6 @@ class InitialRouterConfiguration:
 
     alias: str
     name: str
-    eval_ids: tuple[str, ...]
     enabled_models: tuple[str, ...]
     model_providers: Mapping[str, str]
     model_thinking_levels: Mapping[str, tuple[str, ...]]

@@ -73,7 +73,6 @@ from .routing import (
     RouterRequestStoredContentSummary,
     RouterRequestSummary,
     RouterRequestUsageSummary,
-    ModelRouterEvalSummary,
     ModelRouterService,
     ModelRouterSummary,
 )
@@ -317,7 +316,6 @@ __all__ = [
     "RouterModelCatalogEntry",
     "RouterModelCatalogGroup",
     "RouterModelCost",
-    "ModelRouterEvalSummary",
     "ModelRouterService",
     "ModelRouterSummary",
     "StripeCheckoutClient",

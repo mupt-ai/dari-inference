@@ -24,8 +24,8 @@ eval IDs, reasoning levels unsupported by the mapped catalog model, blank
 labels, and normalized label collisions within overlapping scopes.
 
 Public benchmarks are synced into the normal `evals` and `eval_scores` tables as
-global `dari_curated` eval scorecards. Router create/update only stores selected
-`eval_ids`; it does not fetch upstream benchmark data.
+global `dari_curated` eval scorecards. Routing reads them as the public eval
+catalog; it never fetches upstream benchmark data.
 
 Run the sync from `dari-backend` after migrations, or trigger it via
 `POST /v1/admin/public-benchmarks/sync`:

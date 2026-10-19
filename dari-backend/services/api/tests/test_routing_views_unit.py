@@ -9,8 +9,6 @@ from fastapi import HTTPException, Response
 import pytest
 
 from agent_host.application import (
-    EvalNotFoundError,
-    ModelRouterEvalSummary,
     ModelRouterSummary,
     OrganizationAccessError,
     OrganizationCredentialNotFoundError,
@@ -103,16 +101,6 @@ def _router_summary(*, deleted: bool = False) -> ModelRouterSummary:
         provider_credential_ids={},
         provider_auth={},
         zdr=False,
-        evals=(
-            ModelRouterEvalSummary(
-                id="evl_123",
-                name="SWE-bench Verified",
-                description="Benchmark scores.",
-                min_score=0,
-                max_score=100,
-                row_count=1,
-            ),
-        ),
         created_by_user_id="user_123",
         created_at=NOW,
         updated_at=NOW,
@@ -371,9 +359,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
     assert created.client_key is None
     assert created.provider_key_sources == {"openai": "managed"}
     assert created.provider_credential_ids == {}
-    assert created.evals[0].id == "evl_123"
-    assert "visibility" not in created.evals[0].model_dump()
-    assert "source_kind" not in created.evals[0].model_dump()
+    assert "evals" not in created.model_dump()
     assert created.routing_strategy == "dari"
     assert created.speculative_routing is True
     assert created.primary_retries == 3
@@ -405,7 +391,6 @@ async def test_router_views_translate_successes_and_errors() -> None:
                 (OrganizationNotFoundError("missing"), 404),
                 (OrganizationAccessError("denied"), 403),
                 (OrganizationPermissionError("admin"), 403),
-                (EvalNotFoundError("missing eval"), 404),
                 (OrganizationCredentialNotFoundError("missing credential"), 400),
                 (RouterClientKeyConflictError("duplicate client key"), 409),
                 (ValueError("bad router"), 400),
@@ -436,7 +421,6 @@ async def test_router_views_translate_successes_and_errors() -> None:
                 (OrganizationNotFoundError("missing"), 404),
                 (OrganizationAccessError("denied"), 403),
                 (OrganizationPermissionError("admin"), 403),
-                (EvalNotFoundError("missing eval"), 404),
                 (OrganizationCredentialNotFoundError("missing credential"), 400),
                 (ValueError("bad router"), 400),
             ],

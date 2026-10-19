@@ -133,18 +133,6 @@ def test_initial_router_configuration_uses_the_slm_policy_candidate_family() -> 
     config = initial_router_configuration()
 
     assert config.alias == "default"
-    assert config.eval_ids == (
-        "evl_public_vals_code_migration",
-        "evl_public_aa_terminalbench_4_0",
-        "evl_public_vals_index",
-        "evl_public_vals_vibe_code_bench",
-        "evl_public_aa_automationbench",
-        "evl_public_aa_gdpval",
-        "evl_public_aa_scicode",
-        "evl_public_aa_briefcase",
-        "evl_public_aa_intelligence_index",
-        "evl_public_vals_excel_modeling",
-    )
     assert config.enabled_models == (
         "openai/gpt-6-astra",
         "openai/gpt-6-luna",
@@ -193,15 +181,6 @@ def test_initial_router_configuration_rejects_invalid_policy_catalogs(
     first_model = base.enabled_models[0]
     assert_invalid({"alias": "alternate"}, "stable API contract")
     assert_invalid({"name": ""}, "name must not be empty")
-    assert_invalid({"eval_ids": ()}, "import at least one eval")
-    assert_invalid(
-        {"eval_ids": tuple(f"evl_{index}" for index in range(11))},
-        "cannot import more than 10 evals",
-    )
-    assert_invalid(
-        {"eval_ids": (base.eval_ids[0], base.eval_ids[0])},
-        "eval IDs must be unique",
-    )
     assert_invalid(
         {"enabled_models": (), "model_thinking_levels": {}},
         "enable at least one model",
@@ -378,7 +357,6 @@ def test_preset_config_requires_exactly_three_named_presets(
                         "label": name,
                         "description": "test",
                         "models": {"test/model": ["high"]},
-                        "eval_ids": [],
                     }
                     for name in ids
                 ]

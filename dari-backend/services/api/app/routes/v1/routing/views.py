@@ -9,7 +9,6 @@ from starlette.responses import StreamingResponse
 from agent_host.application import (
     ROUTER_REQUESTS_DEFAULT_LIMIT,
     ROUTER_REQUESTS_MAX_LIMIT,
-    EvalNotFoundError,
     RouterModelCatalogEntry,
     RouterModelCost,
     OrganizationAccessError,
@@ -100,7 +99,6 @@ async def create_router(
                 for provider, auth in payload.provider_auth.items()
             },
             provider_key_sources=payload.provider_key_sources,
-            eval_ids=payload.eval_ids,
             model_providers=payload.model_providers,
             routing_strategy=payload.routing_strategy,
             custom_config=(
@@ -128,7 +126,7 @@ async def create_router(
             lease_context_enabled=payload.lease_context_enabled,
             selector_image_input_enabled=payload.selector_image_input_enabled,
         )
-    except (OrganizationNotFoundError, EvalNotFoundError) as exc:
+    except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except OrganizationCredentialNotFoundError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -190,7 +188,6 @@ async def list_router_model_suggestions(
                     model_id: list(levels)
                     for model_id, levels in suggestion.models.items()
                 },
-                eval_ids=list(suggestion.eval_ids),
             )
             for suggestion in suggestions.suggestions
         ]
@@ -430,7 +427,6 @@ async def update_router(
                 for provider, auth in payload.provider_auth.items()
             },
             provider_key_sources=payload.provider_key_sources,
-            eval_ids=payload.eval_ids,
             model_providers=payload.model_providers,
             routing_strategy=payload.routing_strategy,
             custom_config=(
@@ -458,7 +454,7 @@ async def update_router(
             lease_context_enabled=payload.lease_context_enabled,
             selector_image_input_enabled=payload.selector_image_input_enabled,
         )
-    except (OrganizationNotFoundError, EvalNotFoundError) as exc:
+    except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except OrganizationCredentialNotFoundError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -527,17 +523,6 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             "provider_credential_ids": item.provider_credential_ids,
             "provider_auth": item.provider_auth,
             "zdr": item.zdr,
-            "evals": [
-                {
-                    "id": eval_summary.id,
-                    "name": eval_summary.name,
-                    "description": eval_summary.description,
-                    "min_score": eval_summary.min_score,
-                    "max_score": eval_summary.max_score,
-                    "row_count": eval_summary.row_count,
-                }
-                for eval_summary in item.evals
-            ],
             "routing_strategy": item.routing_strategy,
             "custom_config": (
                 item.custom_config.to_json() if item.custom_config is not None else None

@@ -59,7 +59,6 @@ RoutingToolSkillEvidenceSource = Literal[
     "skill_file_read",
 ]
 RoutingToolSkillMode = Literal["tools", "skills"]
-ROUTER_EVAL_IMPORTS_MAX_COUNT = 10
 ROUTER_ENABLED_MODELS_MAX_COUNT = 100
 ROUTER_PRIMARY_RETRIES_DEFAULT = 1
 ROUTER_PRIMARY_RETRIES_MAX = 5
@@ -285,10 +284,9 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     )
     model_providers: dict[str, str] | None = None
     provider_key_sources: ProviderKeySources | None = None
-    eval_ids: list[str] = Field(
-        default_factory=list,
-        max_length=ROUTER_EVAL_IMPORTS_MAX_COUNT,
-    )
+    # Ignored: Dari picks the relevant evals for each request. Accepted only so
+    # released CLIs that still send it keep working.
+    eval_ids: list[str] | None = Field(default=None, deprecated=True)
     routing_strategy: RoutingStrategy = "dari"
     custom_config: RouterCustomConfigBody | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
@@ -334,10 +332,9 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     )
     model_providers: dict[str, str] | None = None
     provider_key_sources: ProviderKeySources | None = None
-    eval_ids: list[str] | None = Field(
-        default=None,
-        max_length=ROUTER_EVAL_IMPORTS_MAX_COUNT,
-    )
+    # Ignored: Dari picks the relevant evals for each request. Accepted only so
+    # released CLIs that still send it keep working.
+    eval_ids: list[str] | None = Field(default=None, deprecated=True)
     routing_strategy: RoutingStrategy | None = None
     custom_config: RouterCustomConfigBody | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
@@ -459,7 +456,6 @@ class RouterModelSuggestionResponseBody(BaseModel):
     model_ids: list[str]
     # Ordered model id -> recommended thinking levels.
     models: dict[str, list[ReasoningEffort]]
-    eval_ids: list[str]
 
 
 class RouterModelSuggestionsResponseBody(BaseModel):
@@ -483,17 +479,6 @@ class CreateCustomRouterModelPayload(BaseModel):
     context_window: int = Field(gt=0)
     supported_thinking_levels: list[ReasoningEffort] | None = None
     cost: RouterModelCostResponseBody
-
-
-class RouterEvalSummaryResponseBody(BaseModel):
-    """One eval scorecard imported into a router response."""
-
-    id: str
-    name: str
-    description: str | None
-    min_score: float
-    max_score: float
-    row_count: int
 
 
 class RouterResponseBody(BaseModel):
@@ -524,7 +509,6 @@ class RouterResponseBody(BaseModel):
     allow_long_context: bool = False
     lease_context_enabled: bool
     selector_image_input_enabled: bool
-    evals: list[RouterEvalSummaryResponseBody]
     routing_strategy: RoutingStrategy
     custom_config: RouterCustomConfigBody | None
     model_thinking_levels: dict[str, list[ReasoningEffort]]
