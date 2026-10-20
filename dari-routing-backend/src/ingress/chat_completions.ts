@@ -6,7 +6,10 @@ import { chatCompletionResponse, chatCompletionsSseStream } from "../protocol/ou
 import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
 import { handleRoutedCompletion } from "../runtime/routed_completion";
 import type { SelectorBackend } from "../strategies/routing";
-import { chatCompletionsConversationIdentity } from "../runtime/harness_identity";
+import {
+  chatCompletionsConversationIdentity,
+  openCodeRequestContext,
+} from "../runtime/harness_identity";
 import { parseJsonRequest } from "./json";
 
 export async function handleChatCompletions(
@@ -17,11 +20,13 @@ export async function handleChatCompletions(
   try {
     const apiKey = bearerToken(request.headers);
     const payload = await parseJsonRequest<ChatCompletionRequest>(request);
+    const interaction = chatCompletionsToInteraction({ ...payload, source_protocol: "openai_chat" });
+    const agentContext = openCodeRequestContext(request.headers);
     return await handleRoutedCompletion({
       request,
       routerId,
       apiKey,
-      payload: chatCompletionsToInteraction({ ...payload, source_protocol: "openai_chat" }),
+      payload: agentContext === undefined ? interaction : { ...interaction, agentContext },
       responseBody: chatCompletionResponse,
       streamBody: chatCompletionsSseStream,
       errorResponse,

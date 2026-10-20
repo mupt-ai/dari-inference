@@ -1,7 +1,11 @@
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 
 import { HttpError } from "../../http/errors";
-import type { AgentRequestContext, InteractionRequestPurpose } from "../../interaction/types";
+import type {
+  AgentRequestClass,
+  AgentRequestContext,
+  InteractionRequestPurpose,
+} from "../../interaction/types";
 import type { HarnessConversationIdentity } from "./conversation";
 
 const MAX_ID_CHARS = 200;
@@ -18,9 +22,52 @@ export function chatCompletionsConversationIdentity(
     headers.get("x-session-affinity"),
     "x-session-affinity",
   ) ?? boundedIdentity(promptCacheKey, "prompt_cache_key");
-  return sessionId === undefined
+  if (sessionId === undefined) return undefined;
+  // OpenCode sends a subagent's parent session as its affinity, so subagents
+  // share the parent's session. Scope each one to its own composite identity,
+  // as Claude Code subagents are, so it keeps its own conversation and lease.
+  const subagentId = openCodeSubagentId(headers);
+  return {
+    kind: "openai_chat_session",
+    value: sessionId,
+    ...(subagentId === undefined ? {} : { qualifiers: [subagentId] }),
+  };
+}
+
+// OpenCode names the session behind every request, and a subagent's parent
+// session too. The `dari opencode` plugin adds the request kind and agent,
+// which OpenCode does not send itself. Like Claude Code's headers, these are
+// client-supplied routing hints, never inferred from prompt text.
+export function openCodeRequestContext(headers: Headers): AgentRequestContext | undefined {
+  if (boundedIdentity(headers.get("x-opencode-session-id"), "x-opencode-session-id") === undefined) {
+    return undefined;
+  }
+  const kind = headers.get("x-opencode-request-kind")?.trim();
+  const subagentId = openCodeSubagentId(headers);
+  const requestClass: AgentRequestClass = kind === "compaction" ? "compaction"
+    : kind === "title" || kind === "generate" ? "auxiliary"
+    : subagentId === undefined ? "main" : "subagent";
+  return {
+    requestClass,
+    ...(subagentId === undefined ? {} : {
+      agentId: subagentId,
+      parentAgentId: boundedIdentity(
+        headers.get("x-opencode-parent-session-id"),
+        "x-opencode-parent-session-id",
+      ),
+    }),
+    agentType: boundedIdentity(headers.get("x-opencode-agent"), "x-opencode-agent"),
+  };
+}
+
+function openCodeSubagentId(headers: Headers): string | undefined {
+  const parent = boundedIdentity(
+    headers.get("x-opencode-parent-session-id"),
+    "x-opencode-parent-session-id",
+  );
+  return parent === undefined
     ? undefined
-    : { kind: "openai_chat_session", value: sessionId };
+    : boundedIdentity(headers.get("x-opencode-session-id"), "x-opencode-session-id");
 }
 
 export function codexConversationIdentity(

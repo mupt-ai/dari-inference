@@ -5,6 +5,7 @@ import {
   claudeCodeConversationIdentity,
   codexConversationIdentity,
   codexRequestPurpose,
+  openCodeRequestContext,
 } from "./extract";
 
 const THREAD_ID = "019f930c-1ddf-7692-9c16-d09acb4e98fb";
@@ -244,6 +245,62 @@ test("Chat Completions identity ignores non-affinity session headers", () => {
   )).toBeUndefined();
 });
 
+const OPENCODE_SESSION = "ses_eb7a49f2fffeivd9pUpHrYPxzQ";
+const OPENCODE_CHILD = "ses_eb7a2d11effe5Wq0kPz8mT1vAb";
+
+test("OpenCode subagents share the parent session but get their own conversation", () => {
+  expect(chatCompletionsConversationIdentity(new Headers({
+    "x-session-affinity": OPENCODE_SESSION,
+    "x-opencode-session-id": OPENCODE_SESSION,
+  }))).toEqual({ kind: "openai_chat_session", value: OPENCODE_SESSION });
+
+  expect(chatCompletionsConversationIdentity(new Headers({
+    "x-session-affinity": OPENCODE_SESSION,
+    "x-opencode-session-id": OPENCODE_CHILD,
+    "x-opencode-parent-session-id": OPENCODE_SESSION,
+  }))).toEqual({
+    kind: "openai_chat_session",
+    value: OPENCODE_SESSION,
+    qualifiers: [OPENCODE_CHILD],
+  });
+});
+
+test("OpenCode request context classifies main, subagent, and background requests", () => {
+  expect(openCodeRequestContext(new Headers({ "x-session-affinity": "pi-session" }))).toBeUndefined();
+
+  expect(openCodeRequestContext(new Headers({
+    "x-opencode-session-id": OPENCODE_SESSION,
+    "x-opencode-request-kind": "primary",
+    "x-opencode-agent": "build",
+  }))).toEqual({ requestClass: "main", agentType: "build" });
+
+  expect(openCodeRequestContext(new Headers({
+    "x-opencode-session-id": OPENCODE_CHILD,
+    "x-opencode-parent-session-id": OPENCODE_SESSION,
+    "x-opencode-request-kind": "primary",
+    "x-opencode-agent": "explore",
+  }))).toEqual({
+    requestClass: "subagent",
+    agentId: OPENCODE_CHILD,
+    parentAgentId: OPENCODE_SESSION,
+    agentType: "explore",
+  });
+
+  for (const [kind, requestClass] of [
+    ["title", "auxiliary"], ["generate", "auxiliary"], ["compaction", "compaction"],
+  ] as const) {
+    expect(openCodeRequestContext(new Headers({
+      "x-opencode-session-id": OPENCODE_SESSION,
+      "x-opencode-request-kind": kind,
+    }))?.requestClass).toBe(requestClass);
+  }
+
+  // Without the Dari plugin, OpenCode still names the session and its parent.
+  expect(openCodeRequestContext(new Headers({
+    "x-opencode-session-id": OPENCODE_SESSION,
+  }))).toEqual({ requestClass: "main", agentType: undefined });
+});
+
 test("client identity fields reject malformed and overlong values", () => {
   expect(() => claudeCodeConversationIdentity(
     new Headers({ "x-claude-code-session-id": "not-a-uuid" }),
@@ -273,6 +330,9 @@ test("client identity fields reject malformed and overlong values", () => {
   expect(() => chatCompletionsConversationIdentity(
     new Headers({ "x-session-affinity": overlong }),
   )).toThrow("x-session-affinity must not exceed 200 characters");
+  expect(() => openCodeRequestContext(
+    new Headers({ "x-opencode-session-id": OPENCODE_SESSION, "x-opencode-agent": overlong }),
+  )).toThrow("x-opencode-agent must not exceed 200 characters");
   expect(() => chatCompletionsConversationIdentity(
     new Headers(),
     overlong,

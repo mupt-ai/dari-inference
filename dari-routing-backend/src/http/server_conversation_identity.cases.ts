@@ -419,6 +419,45 @@ test("Chat Completions sessions stay separate across session ids", async () => {
   );
 });
 
+test("OpenCode subagents stay in the parent session with their own conversation", async () => {
+  const parent = "ses_eb7a49f2fffeivd9pUpHrYPxzQ";
+  const child = "ses_eb7a2d11effe5Wq0kPz8mT1vAb";
+  const main = await postChat(
+    { model: "dari/routing", messages: [{ role: "user", content: "shared" }] },
+    {
+      "x-session-affinity": parent,
+      "x-opencode-session-id": parent,
+      "x-opencode-request-kind": "primary",
+      "x-opencode-agent": "build",
+    },
+  );
+  const subagent = await postChat(
+    { model: "dari/routing", messages: [{ role: "user", content: "shared" }] },
+    {
+      "x-session-affinity": parent,
+      "x-opencode-session-id": child,
+      "x-opencode-parent-session-id": parent,
+      "x-opencode-request-kind": "primary",
+      "x-opencode-agent": "explore",
+    },
+  );
+
+  expect(main.status).toBe(200);
+  expect(subagent.status).toBe(200);
+  expect((await main.json()).dari_routing.conversation_id).not.toBe(
+    (await subagent.json()).dari_routing.conversation_id,
+  );
+  await drainBackgroundTelemetry();
+  const [mainIngest, subagentIngest] = testState.ingestPayloads.slice(-2);
+  expect(mainIngest?.agent_session_id).toBe(subagentIngest?.agent_session_id);
+  expect(mainIngest?.request_metadata).toMatchObject({
+    agent_context: { requestClass: "main", agentType: "build" },
+  });
+  expect(subagentIngest?.request_metadata).toMatchObject({
+    agent_context: { requestClass: "subagent", agentId: child, parentAgentId: parent, agentType: "explore" },
+  });
+});
+
 test("Chat Completions without session affinity keeps transcript grouping", async () => {
   const first = await postChat({
     model: "dari/routing",

@@ -39,6 +39,7 @@
             "pages": [
               "router/coding-agents/claude-code",
               "router/coding-agents/codex",
+              "router/coding-agents/opencode",
               "router/coding-agents/pi"
             ]
           },

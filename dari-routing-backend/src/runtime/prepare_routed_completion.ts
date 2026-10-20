@@ -82,9 +82,8 @@ export async function prepareRoutedCompletion(args: {
   const agentSessionId = args.harnessConversationIdentity === undefined
     ? undefined
     : scopedHarnessSessionId({
-        identity: args.harnessConversationIdentity.kind === "claude_code_session"
-          ? { ...args.harnessConversationIdentity, qualifiers: undefined }
-          : args.harnessConversationIdentity,
+        // Subagent qualifiers scope a conversation, not the session it belongs to.
+        identity: { ...args.harnessConversationIdentity, qualifiers: undefined },
         sourceProtocol: args.interaction.sourceProtocol,
         scope: harnessScope,
       });
