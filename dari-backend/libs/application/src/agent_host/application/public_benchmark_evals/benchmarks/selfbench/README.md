@@ -45,6 +45,10 @@ The October 15, 2026 review confirmed Haiku 5.5 Claude Code runs at `high`
 and `low` on `earendil-works/pi`, `getsentry/sentry`, `PostHog/posthog`, and
 `vercel/next.js`. Exact setting IDs preserve both efforts and their published
 costs. Other repositories emit no Haiku score until their releases include it.
+The October 19, 2026 public results API lists the exact setting
+`deepseek/deepseek-v4.1-flash-1017|pi|high` with catalog ID
+`deepseek/deepseek-v4.1-flash-1017` and label "DeepSeek V4.1 Flash 1017";
+it maps to the 1017 catalog model at `high`, separately from the undated model.
 
 ## Intentionally unmapped rows
 

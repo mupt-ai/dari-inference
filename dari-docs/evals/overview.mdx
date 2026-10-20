@@ -37,3 +37,12 @@ dari eval list --model anthropic/claude-fable-5:medium,high --model openai/gpt-5
 ```
 
 Every router uses your evals automatically. For each routing decision, every eval your organization owns plus the Public Evals are candidates, and Dari asks Jev which ones measure the kind of work the request is doing; evals Jev rates more than 30% likely to be relevant inform that decision. Dari prefers a score matching both model and reasoning level, then falls back to that model's row with a blank level. Scores inform selection; they do not define a fixed formula.
+
+Eval score imputation is on by default for new routers. Turn it off or back on from the CLI:
+
+```bash
+dari router update <router-id-or-endpoint> --eval-score-imputation=false
+dari router update <router-id-or-endpoint> --eval-score-imputation=true
+```
+
+Omitting the flag on update keeps the router's current setting.

@@ -25,6 +25,9 @@
     "deepseek-ai/DeepSeek-V4.1-Flash": {
       "max": "deepseek-v4-1-flash"
     },
+    "deepseek-ai/DeepSeek-V4.1-Flash-1017": {
+      "max": "deepseek-v4-1-flash-1017"
+    },
     "deepseek-ai/DeepSeek-V4-Pro-0813": {
       "max": "deepseek-v4-pro"
     },

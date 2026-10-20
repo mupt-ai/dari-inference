@@ -111,7 +111,10 @@ bare `deepseek-v4-pro` row (display name "DeepSeek-V4-Pro") is the only pro row
 and tracks the current pro release, which is the 0813 snapshot in the catalog;
 `deepseek-v4-flash-0731` matches the dated catalog snapshot exactly. The bare
 `deepseek-v4-flash` row is left unmapped because it is ambiguous between the
-0731 snapshot and the superseding V4.1 Flash lineage. GLM 5.3 is registered on
+0731 snapshot and the superseding V4.1 Flash lineage. On October 19, 2026, the
+live registry and leaderboard returned distinct `deepseek-v4-1-flash` and
+`deepseek-v4-1-flash-1017` rows; only the explicitly dated row maps to the
+1017 catalog model. GLM 5.3 is registered on
 DesignArena (display name "GLM-5.3") but had no leaderboard rows in the
 configured categories at review time; the alias is mapped so scores flow when
 rows appear. GLM 5.3 Flash, Grok 4.6, and Grok 4.7 are not registered on

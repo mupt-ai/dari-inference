@@ -72,6 +72,20 @@ def test_haiku_and_deepseek_flash_mappings_cover_current_models() -> None:
         PublicBenchmarkAlias("deepseek/deepseek-v4.1-flash-1017", None),
     )
 
+    designarena = resolve_model_mapping(
+        index, source_id="designarena", eval_id="evl_public_designarena_website"
+    )
+    assert designarena["deepseek-ai/DeepSeek-V4.1-Flash-1017"] == (
+        PublicBenchmarkAlias("deepseek-v4-1-flash-1017", "max"),
+    )
+
+    selfbench = resolve_model_mapping(
+        index, source_id="selfbench", eval_id="evl_public_selfbench_getsentry_sentry"
+    )
+    assert selfbench["deepseek-ai/DeepSeek-V4.1-Flash-1017"] == (
+        PublicBenchmarkAlias("deepseek/deepseek-v4.1-flash-1017|pi|high", "high"),
+    )
+
 
 def test_resolve_model_mapping_merges_eval_scoped_overrides() -> None:
     index = PublicBenchmarkMappingIndex(
