@@ -19,7 +19,8 @@
       "openai/gpt-5.6-sol": {"max": "gpt-5.6-sol (max)"}
     },
     "evl_public_scale_hle": {
-      "anthropic/claude-fable-5-1": {"xhigh": "Fable 5.1 (xhigh)"}
+      "anthropic/claude-fable-5-1": {"xhigh": "Fable 5.1 (xhigh)"},
+      "anthropic/claude-sonnet-5-5": {"xhigh": "Sonnet 5.5 (xhigh)"}
     },
     "evl_public_hil": {
       "openai/gpt-5.6-sol": {

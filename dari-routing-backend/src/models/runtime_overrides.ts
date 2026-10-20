@@ -20,7 +20,7 @@ const MODEL_CONTEXT_OVERRIDES: Record<string, number> = {
 // Models whose catalog metadata is not yet bundled in the installed Pi registry
 // but need explicit compat overrides to produce correct provider payloads.
 const MODEL_COMPAT_OVERRIDES: Record<string, Record<string, unknown>> = {
-  // The Pi registry does not carry Fable 5.1, Opus 5.5, and Opus 5's
+  // The Pi registry does not carry Fable 5.1, Opus 5.5, Sonnet 5.5, and Opus 5's
   // adaptive-thinking compatibility for every serving provider (OpenRouter,
   // Bedrock), so it is declared here. Sonnet 5 is in the Pi
   // registry (with forceAdaptiveThinking), but it's missing supportsTemperature
@@ -37,6 +37,11 @@ const MODEL_COMPAT_OVERRIDES: Record<string, Record<string, unknown>> = {
   "anthropic/claude-opus-5": {
     forceAdaptiveThinking: true,
     supportsTemperature: false,
+  },
+  "anthropic/claude-sonnet-5-5": {
+    forceAdaptiveThinking: true,
+    supportsTemperature: false,
+    supportsMidConvoEffort: true,
   },
   "anthropic/claude-sonnet-5": {
     supportsTemperature: false,
@@ -138,6 +143,7 @@ const NATIVE_REASONING_COMPAT_KEYS: ReadonlySet<string> = new Set([
 // miss the registry and would otherwise be pruned as text-only.
 const MODEL_INPUT_OVERRIDES: Record<string, string[]> = {
   "anthropic/claude-haiku-5-5": ["text", "image"],
+  "anthropic/claude-sonnet-5-5": ["text", "image"],
   "openai/gpt-6.1-sol": ["text", "image"],
   "openai/gpt-6-sol": ["text", "image"],
   "openai/gpt-6-luna": ["text", "image"],

@@ -69,6 +69,7 @@
     {
       "id": "openai/gpt-5.6-terra",
       "display_name": "GPT-5.6 Terra",
+      "deprecated": true,
       "default_provider": "openai",
       "average_output_tokens": {
         "off": 99,
@@ -121,8 +122,21 @@
       }
     },
     {
+      "id": "anthropic/claude-sonnet-5-5",
+      "display_name": "Claude Sonnet 5.5",
+      "default_provider": "anthropic",
+      "average_output_tokens": {
+        "low": 465,
+        "medium": 465,
+        "high": 465,
+        "xhigh": 465,
+        "max": 465
+      }
+    },
+    {
       "id": "anthropic/claude-sonnet-5",
       "display_name": "Claude Sonnet 5",
+      "deprecated": true,
       "default_provider": "anthropic",
       "average_output_tokens": {
         "off": 465,

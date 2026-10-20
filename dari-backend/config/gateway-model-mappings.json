@@ -143,10 +143,10 @@
       ],
       "default_thinking_level": "high",
       "cost": {
-        "input": 5,
-        "output": 25,
-        "cached_input": 0.5,
-        "cache_write": 6.25
+        "input": 4,
+        "output": 20,
+        "cached_input": 0.2,
+        "cache_write": 5
       }
     },
     {
@@ -169,6 +169,27 @@
         "output": 25,
         "cached_input": 0.5,
         "cache_write": 6.25
+      }
+    },
+    {
+      "model_id": "anthropic/claude-sonnet-5-5",
+      "gateway": "openrouter",
+      "native_model_id": "anthropic/claude-sonnet-5.5",
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cached_input": 0.1,
+        "cache_write": 2.5
       }
     },
     {
@@ -755,6 +776,27 @@
         "output": 25,
         "cached_input": 0.5,
         "cache_write": 6.25
+      }
+    },
+    {
+      "model_id": "anthropic/claude-sonnet-5-5",
+      "gateway": "vercel-ai-gateway",
+      "native_model_id": "anthropic/claude-sonnet-5.5",
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cached_input": 0.1,
+        "cache_write": 2.5
       }
     },
     {

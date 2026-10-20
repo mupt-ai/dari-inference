@@ -94,6 +94,8 @@ preserve the published `score` percentage, higher is better. Source URLs and IDs
 
 DrugDiscoveryBench uses Sonnet 5's mini-SWE-agent max row, not its distinct
 Claude Code max row; two harnesses cannot claim the same model/effort pair.
+Humanity's Last Exam maps Sonnet 5.5 through its explicit `Sonnet 5.5 (xhigh)`
+row.
 Bare HiL and MCP Fable 5.1 rows, safety/risk benchmarks with different score
 directions, and boards without verified catalog-model settings remain excluded
 from these additions. No Astra entry was found in the inspected Scale entries.

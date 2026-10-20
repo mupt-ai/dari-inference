@@ -316,16 +316,16 @@ test("saves and selects Bedrock credentials", async ({ page, request }) => {
 
   await page.goto("/routers/new");
   await page.getByRole("button", { name: "Add Models" }).first().click();
-  await page.getByRole("searchbox", { name: "Search Models" }).fill("Claude Sonnet 5");
-  await page.getByRole("checkbox", { name: "Select Claude Sonnet 5" }).check();
+  await page.getByRole("searchbox", { name: "Search Models" }).fill("Claude Sonnet 5.5");
+  await page.getByRole("checkbox", { name: "Select Claude Sonnet 5.5" }).check();
   await page.getByRole("button", { name: "Add Selected Models" }).click();
 
   const credentialSource = page.getByRole("group", {
-    name: "Claude Sonnet 5 Credential Source",
+    name: "Claude Sonnet 5.5 Credential Source",
   });
   await credentialSource.getByRole("button", { name: "Saved" }).click();
   await page
-    .getByRole("button", { name: "Claude Sonnet 5 Saved Credential" })
+    .getByRole("button", { name: "Claude Sonnet 5.5 Saved Credential" })
     .click();
   await page
     .getByRole("menuitemradio", {
@@ -333,7 +333,7 @@ test("saves and selects Bedrock credentials", async ({ page, request }) => {
     })
     .click();
   await expect(
-    page.getByRole("button", { name: "Claude Sonnet 5 Saved Credential" }),
+    page.getByRole("button", { name: "Claude Sonnet 5.5 Saved Credential" }),
   ).toHaveText(/Bedrock Smoke IAM/);
 });
 
@@ -388,24 +388,24 @@ test("saves and selects Microsoft Azure credentials", async ({ page, request }) 
   await page.getByRole("button", { name: "Add Models" }).first().click();
   await page
     .getByRole("searchbox", { name: "Search Models" })
-    .fill("Claude Sonnet 5");
+    .fill("Claude Sonnet 5.5");
   await page
-    .getByRole("checkbox", { name: "Select Claude Sonnet 5" })
+    .getByRole("checkbox", { name: "Select Claude Sonnet 5.5" })
     .check();
   await page.getByRole("button", { name: "Add Selected Models" }).click();
 
   const credentialSource = page.getByRole("group", {
-    name: "Claude Sonnet 5 Credential Source",
+    name: "Claude Sonnet 5.5 Credential Source",
   });
   await credentialSource.getByRole("button", { name: "Saved" }).click();
   await page
-    .getByRole("button", { name: "Claude Sonnet 5 Saved Credential" })
+    .getByRole("button", { name: "Claude Sonnet 5.5 Saved Credential" })
     .click();
   await page
     .getByRole("menuitemradio", { name: "Azure Smoke · Microsoft Azure" })
     .click();
   await expect(
-    page.getByRole("button", { name: "Claude Sonnet 5 Saved Credential" }),
+    page.getByRole("button", { name: "Claude Sonnet 5.5 Saved Credential" }),
   ).toHaveText(/Azure Smoke/);
 });
 
@@ -485,7 +485,7 @@ test("charts eval scores against cost per task", async ({ page, request }) => {
             metadata_json: { cost_per_task_usd: 0.31 },
           },
           {
-            model_id: "anthropic/claude-sonnet-5",
+            model_id: "anthropic/claude-sonnet-5-5",
             score: 70,
             thinking_level: "high",
             metadata_json: { cost_per_task_usd: 0.9 },

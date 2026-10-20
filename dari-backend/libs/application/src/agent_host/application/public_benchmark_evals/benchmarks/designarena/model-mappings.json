@@ -41,6 +41,9 @@
       "xhigh": "muse-spark-1.3",
       "max": "muse-spark-1.3-max"
     },
+    "anthropic/claude-sonnet-5-5": {
+      "max": "claude-sonnet-5-5"
+    },
     "anthropic/claude-sonnet-5": {
       "max": "claude-sonnet-5"
     },

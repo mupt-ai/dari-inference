@@ -57,6 +57,13 @@
     "anthropic/claude-fable-5": {
       "max": "claude-fable-5"
     },
+    "anthropic/claude-sonnet-5-5": {
+      "low": "claude-sonnet-5-5-low",
+      "medium": "claude-sonnet-5-5-medium",
+      "high": "claude-sonnet-5-5-high",
+      "xhigh": "claude-sonnet-5-5-xhigh",
+      "max": "claude-sonnet-5-5"
+    },
     "anthropic/claude-sonnet-5": {
       "off": "claude-sonnet-5-non-reasoning",
       "low": "claude-sonnet-5-low",

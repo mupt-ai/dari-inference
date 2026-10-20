@@ -269,10 +269,10 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
     assert opus["fast_mode"] is False
     assert catalog_models["anthropic/claude-opus-5-5"]["supports_fast_mode"] is True
     assert resolved.json()["model_prices"]["anthropic/claude-opus-5-5"] == {
-        "input": 5.0,
-        "output": 25.0,
-        "cached_input": 0.5,
-        "cache_write": 6.25,
+        "input": 4.0,
+        "output": 20.0,
+        "cached_input": 0.2,
+        "cache_write": 5.0,
     }
 
 

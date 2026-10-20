@@ -52,7 +52,5 @@ it maps to the 1017 catalog model at `high`, separately from the undated model.
 
 ## Intentionally unmapped rows
 
-- `claude-sonnet-5-5|*`: Claude Sonnet 5.5 is not in the built-in router
-  catalog.
 - Codex rows for open-weight models where the same release also has a Pi row:
   one harness per model and reasoning level.

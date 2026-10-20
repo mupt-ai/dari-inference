@@ -8,6 +8,10 @@
       "high": "claude-opus-5-5|claude-code|high",
       "low": "claude-opus-5-5|claude-code|low"
     },
+    "anthropic/claude-sonnet-5-5": {
+      "high": "claude-sonnet-5-5|claude-code|high",
+      "low": "claude-sonnet-5-5|claude-code|low"
+    },
     "openai/gpt-6-astra": {
       "high": "gpt-6-astra|codex|high"
     },

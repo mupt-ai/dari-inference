@@ -120,7 +120,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         group for group in catalog.json()["groups"] if group["provider"] == "openai"
     )
     assert any(
-        model["id"] == "openai/gpt-5.6-terra" for model in openai_group["models"]
+        model["id"] == "openai/gpt-6.1-sol" for model in openai_group["models"]
     )
     assert api_key.status_code == 201
     assert api_key.json()["key_type"] == "routing"

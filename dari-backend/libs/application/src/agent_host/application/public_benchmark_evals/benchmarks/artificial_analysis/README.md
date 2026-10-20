@@ -102,6 +102,8 @@ Caveats:
 - Claude Sonnet 5 has distinct reviewed slugs for non-reasoning and every
   adaptive effort from `low` through `max`. The non-reasoning row maps to
   `off`; the dateless `claude-sonnet-5` row is the `max` variant.
+- Claude Sonnet 5.5 cannot disable thinking, so it has reviewed slugs for
+  `low` through `xhigh` plus the dateless `claude-sonnet-5-5` `max` variant.
 - Claude Opus 5 and 5.5 have distinct reviewed slugs for adaptive-thinking
   efforts from `low` through `max`; Artificial Analysis currently publishes no
   non-reasoning rows. The dateless `claude-opus-5` and `claude-opus-5-5` rows
