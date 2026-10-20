@@ -21,7 +21,7 @@ dari pi --tools read,grep,find,ls
 
 Pi sends Chat Completions requests through your organization's default router at `/v1`. The launcher configures a one-million-token context window and session-affinity headers, which keep long sessions from compacting too early and group all requests from one session under the same conversation in **Activity**. Dari chooses the model and reasoning level per request.
 
-The launcher's extension also shows the routing state in Pi's footer after each response: the model that served the turn, its thinking level when one is enabled, and how many turns remain on the current routing lease. The values come from the `X-Dari-Selected-Model`, `X-Dari-Thinking-Level`, and `X-Dari-Lease-Turns-Remaining` response headers, which every router response includes; the lease header is present only while a lease is active.
+The launcher's extension also shows the routing state in Pi's footer: the model that served the turn, its thinking level when one is enabled, how many turns remain on the current routing lease, and whether the last response read from the provider's prompt cache. Routing values come from the `X-Dari-Selected-Model`, `X-Dari-Thinking-Level`, and `X-Dari-Lease-Turns-Remaining` response headers; cache status comes from response usage and expires after five minutes. The lease header is present only while a lease is active.
 
 Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key.
 
