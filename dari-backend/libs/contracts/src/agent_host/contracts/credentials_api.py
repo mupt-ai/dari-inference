@@ -193,6 +193,14 @@ class SetSubscriptionAutoResetPayload(BaseModel):
     enabled: bool
 
 
+class RenameSubscriptionPayload(BaseModel):
+    """Name one of the caller's subscriptions; empty or null clears the name."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    label: str | None = Field(default=None, max_length=120)
+
+
 class CompleteSubscriptionOAuthPayload(BaseModel):
     """Finish a provider subscription authorization flow."""
 

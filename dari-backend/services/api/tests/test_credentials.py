@@ -45,7 +45,9 @@ class FakeSubscriptionOAuthClient:
             authorization_url=f"https://auth.example.test/{provider.value}",
             expires_at=datetime.now(tz=UTC) + timedelta(minutes=10),
             flow_payload={"provider": provider.value},
-            user_code="ABCD-EFGH" if provider is SubscriptionOAuthProvider.OPENAI_CODEX else None,
+            user_code="ABCD-EFGH"
+            if provider is SubscriptionOAuthProvider.OPENAI_CODEX
+            else None,
         )
 
     async def complete(
@@ -56,7 +58,11 @@ class FakeSubscriptionOAuthClient:
         authorization_response: str,
     ) -> SubscriptionOAuthCredential:
         assert flow_payload == {"provider": provider.value}
-        assert authorization_response == ("" if provider is SubscriptionOAuthProvider.OPENAI_CODEX else f"{provider.value}-code")
+        assert authorization_response == (
+            ""
+            if provider is SubscriptionOAuthProvider.OPENAI_CODEX
+            else f"{provider.value}-code"
+        )
         return SubscriptionOAuthCredential(
             provider=provider,
             access_token=f"{provider.value}-access",
@@ -582,3 +588,23 @@ def test_subscription_usage_limit_hold_round_trips_through_the_api() -> None:
             json={"enabled": True},
         )
         assert missing_reset.status_code == 404
+
+        renamed = client.put(
+            f"/v1/organizations/{organization_id}/credentials/OPENAI_CODEX_OAUTH_TOKEN_2/label",
+            headers=_auth_headers(token),
+            json={"label": "Personal Plus"},
+        )
+        assert renamed.status_code == 200
+        assert renamed.json()["label"] == "Personal Plus"
+        too_long = client.put(
+            f"/v1/organizations/{organization_id}/credentials/OPENAI_CODEX_OAUTH_TOKEN_2/label",
+            headers=_auth_headers(token),
+            json={"label": "x" * 121},
+        )
+        assert too_long.status_code == 422
+        missing_rename = client.put(
+            f"/v1/organizations/{organization_id}/credentials/OPENAI_CODEX_OAUTH_TOKEN_9/label",
+            headers=_auth_headers(token),
+            json={"label": "Nope"},
+        )
+        assert missing_rename.status_code == 404

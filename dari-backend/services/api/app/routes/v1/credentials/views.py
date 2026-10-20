@@ -29,6 +29,7 @@ from agent_host.contracts import (
     OrganizationCredentialResponseBody,
     OrganizationCredentialsResponseBody,
     ProviderCredentialBody,
+    RenameSubscriptionPayload,
     SetSubscriptionAutoResetPayload,
     StartSubscriptionOAuthPayload,
     StartSubscriptionOAuthResponseBody,
@@ -395,6 +396,40 @@ def _provider_credential_material(
             sort_keys=True,
             separators=(",", ":"),
         ),
+    )
+
+
+@router.put(
+    "/{name}/label",
+    response_model=OrganizationCredentialResponseBody,
+)
+async def rename_subscription(
+    name: str,
+    payload: RenameSubscriptionPayload,
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    credential_service: OrganizationCredentialService = Depends(
+        get_organization_credential_service
+    ),
+) -> OrganizationCredentialResponseBody:
+    """Name one of the caller's subscriptions."""
+    try:
+        credential = await credential_service.rename_user_subscription(
+            session,
+            org.organization_id,
+            name,
+            user_id=org.user_id,
+            label=payload.label,
+        )
+    except (OrganizationCredentialNotFoundError, OrganizationNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return OrganizationCredentialResponseBody.model_validate(
+        credential,
+        from_attributes=True,
     )
 
 

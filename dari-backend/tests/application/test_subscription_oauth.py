@@ -250,14 +250,15 @@ async def test_oauth_service_connects_another_subscription_per_account() -> None
         record = await session.get(OrganizationCredential, revived.id)
 
     assert first.name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN"
-    assert first.label == "a@example.test"
+    assert first.label is None
+    assert first.safe_metadata == {"account_email": "a@example.test"}
     assert second.name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_2"
     assert again.id == first.id
     assert third.name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_3"
     # A freed name is reused as a new connection at the end of the order.
     assert revived.id == second.id
     # The previous account's email does not carry over to the new connection.
-    assert revived.label is None
+    assert revived.safe_metadata == {}
     assert record is not None and record.deleted_at is None
     # The email is display metadata, never part of the encrypted bundle.
     bundle = json.loads(
@@ -970,6 +971,55 @@ async def test_reconnecting_another_account_clears_the_previous_hold() -> None:
         assert await state() == (True, True)
         await connect("b@example.test", reconnect=True)
         assert await state() == (False, False)
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_subscriptions_take_a_user_chosen_name() -> None:
+    engine, factory = await build_database()
+    cipher = InsecureTestCredentialCipher()
+    credentials = OrganizationCredentialService(cipher=cipher)
+    provider = SubscriptionOAuthProvider.OPENAI_CODEX
+    name = "OPENAI_CODEX_OAUTH_TOKEN"
+    credential = replace(
+        subscription_credential(provider), account_email="a@example.test"
+    )
+
+    async def connect():
+        async with factory() as session:
+            return await credentials.upsert_oauth_credential(
+                session,
+                "org_123",
+                name=name,
+                credential=credential,
+                encrypted_value=await cipher.encrypt(
+                    serialize_subscription_oauth_credential(credential)
+                ),
+                user_id="usr_owner",
+            )
+
+    async def rename(label: str | None, user_id: str = "usr_owner"):
+        async with factory() as session:
+            return await credentials.rename_user_subscription(
+                session, "org_123", name, user_id=user_id, label=label
+            )
+
+    try:
+        await connect()
+        renamed = await rename("  Work Pro  ")
+        assert renamed.label == "Work Pro"
+        assert renamed.safe_metadata == {"account_email": "a@example.test"}
+        assert renamed.subscription_active is True
+        with pytest.raises(ValueError):
+            await rename("x" * 121)
+        with pytest.raises(OrganizationCredentialNotFoundError):
+            await rename("Mine", user_id="usr_admin")
+        # Signing in again to the same account keeps the name.
+        again = await connect()
+        assert again.created is False
+        assert again.credential.label == "Work Pro"
+        assert (await rename(" ")).label is None
     finally:
         await engine.dispose()
 

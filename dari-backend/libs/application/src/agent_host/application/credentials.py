@@ -290,6 +290,8 @@ class OrganizationCredentialService:
         `reconnect_name` replaces that subscription. Otherwise a live
         subscription for the same account email is replaced, and anything else
         is a new connection under the first free `name`, `name_2`, ... name.
+        The label is the user's own name for the subscription; the account
+        email is display metadata.
         """
         await _require_membership(
             session,
@@ -326,7 +328,7 @@ class OrganizationCredentialService:
                     candidate
                     for candidate in live
                     if credential.account_email is not None
-                    and candidate.label == credential.account_email
+                    and _account_email(candidate) == credential.account_email
                 ),
                 None,
             )
@@ -356,7 +358,8 @@ class OrganizationCredentialService:
             record.auto_redeem_resets = False
             record.label = None
         elif (
-            credential.account_email is None or credential.account_email != record.label
+            credential.account_email is None
+            or credential.account_email != _account_email(record)
         ):
             # Reconnecting a card to another (or an unidentified) account must not
             # inherit the previous account's hold or banked-reset choice.
@@ -368,7 +371,11 @@ class OrganizationCredentialService:
         record.ciphertext = encrypted_value
         record.kms_key_name = self._cipher.key_name
         record.value_fingerprint = _value_fingerprint(credential.access_token)
-        record.label = credential.account_email or record.label
+        record.safe_metadata = (
+            {"account_email": credential.account_email}
+            if credential.account_email is not None
+            else {}
+        )
         record.updated_by_user_id = user_id
         record.updated_at = now
         record.deleted_at = None
@@ -488,6 +495,40 @@ class OrganizationCredentialService:
             raise ValueError("Only ChatGPT subscriptions have banked Codex resets.")
         if record.auto_redeem_resets != enabled:
             record.auto_redeem_resets = enabled
+            record.updated_at = datetime.now(tz=UTC)
+            record.updated_by_user_id = user_id
+            await session.commit()
+        return await self._user_subscription_summary(session, record)
+
+    async def rename_user_subscription(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        name: str,
+        *,
+        user_id: str,
+        label: str | None,
+    ) -> OrganizationCredentialSummary:
+        """Name one of the caller's subscriptions; an empty name clears it."""
+        await _require_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
+        record = await self._get_user_credential(
+            session,
+            owner_user_id=user_id,
+            name=name,
+        )
+        if record.deleted_at is not None or record.credential_kind != "oauth":
+            raise OrganizationCredentialNotFoundError(
+                f"Unknown subscription credential {record.name!r}."
+            )
+        normalized = (label or "").strip() or None
+        if normalized is not None and len(normalized) > 120:
+            raise ValueError("Subscription name must be at most 120 characters.")
+        if record.label != normalized:
+            record.label = normalized
             record.updated_at = datetime.now(tz=UTC)
             record.updated_by_user_id = user_id
             await session.commit()
@@ -679,6 +720,10 @@ class OrganizationCredentialService:
             auto_redeem_resets=record.auto_redeem_resets,
             deleted_at=normalize_utc(record.deleted_at),
         )
+
+
+def _account_email(record: OrganizationCredential) -> str | None:
+    return record.safe_metadata.get("account_email")
 
 
 def _active_unavailable_until(record: OrganizationCredential) -> datetime | None:

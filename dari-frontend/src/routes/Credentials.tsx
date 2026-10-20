@@ -166,9 +166,11 @@ export default function Credentials() {
         ) : null}
 
         <section className="space-y-3">
-          <h2 className="text-sm font-medium">Personal Subscriptions</h2>
           {credentials === null && !loadError ? (
-            <div className="text-sm text-muted-foreground">Loading…</div>
+            <>
+              <h2 className="text-sm font-medium">Personal Subscriptions</h2>
+              <div className="text-sm text-muted-foreground">Loading…</div>
+            </>
           ) : (
             <SubscriptionCredentials
               organizationId={ctx.currentOrg.id}

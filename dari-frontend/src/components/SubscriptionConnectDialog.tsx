@@ -1,0 +1,317 @@
+import { useState, type FormEvent } from "react";
+import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { ExternalLink, Loader2, X } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import {
+  DIALOG_CONTENT_CLASS,
+  DIALOG_OVERLAY_CLASS,
+} from "@/components/ui/dialog-classes";
+import { Input } from "@/components/ui/input";
+import {
+  completeSubscriptionOAuth,
+  renameSubscription,
+  startSubscriptionOAuth,
+  type OrganizationCredential,
+  type SubscriptionOAuthProvider,
+  type SubscriptionOAuthStart,
+} from "@/lib/auth";
+import { cn, errorMessage } from "@/lib/utils";
+
+export type SubscriptionProviderConfig = {
+  provider: SubscriptionOAuthProvider;
+  title: string;
+  vendor: string;
+  instructions: string;
+};
+
+export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
+  {
+    provider: "openai_codex",
+    title: "Codex",
+    vendor: "OpenAI",
+    instructions:
+      "Continue to OpenAI, enter the one-time code, then return here.",
+  },
+  {
+    provider: "anthropic_claude_code",
+    title: "Claude Code",
+    vendor: "Anthropic",
+    instructions:
+      "Continue to Anthropic, then paste the authorization code here.",
+  },
+];
+
+export function subscriptionProvider(
+  provider: SubscriptionOAuthProvider,
+): SubscriptionProviderConfig {
+  return SUBSCRIPTION_PROVIDERS.find((config) => config.provider === provider)!;
+}
+
+// Adding connects a new subscription; reconnecting signs one in again.
+export type SubscriptionConnectTarget =
+  | { mode: "add"; provider: SubscriptionOAuthProvider }
+  | {
+      mode: "reconnect";
+      credential: OrganizationCredential;
+      displayName: string;
+    };
+
+type SubscriptionConnectDialogProps = {
+  organizationId: string;
+  target: SubscriptionConnectTarget;
+  onClose: () => void;
+  onSaved: (credential: OrganizationCredential) => void;
+  onInfo: (message: string) => void;
+};
+
+export function SubscriptionConnectDialog({
+  organizationId,
+  target,
+  onClose,
+  onSaved,
+  onInfo,
+}: SubscriptionConnectDialogProps) {
+  const reconnecting = target.mode === "reconnect" ? target.credential : null;
+  const provider =
+    reconnecting?.oauth_provider ??
+    (target.mode === "add" ? target.provider : "openai_codex");
+  const [name, setName] = useState("");
+  const [activeFlow, setActiveFlow] = useState<SubscriptionOAuthStart | null>(
+    null,
+  );
+  const [authorizationResponse, setAuthorizationResponse] = useState("");
+  const [starting, setStarting] = useState(false);
+  const [completing, setCompleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const config = subscriptionProvider(provider);
+  const busy = starting || completing;
+
+  async function openProvider() {
+    const providerWindow = window.open("about:blank", "_blank");
+    if (!providerWindow) {
+      setError("Please allow pop-ups for Dari, then try again.");
+      return;
+    }
+
+    setStarting(true);
+    setError(null);
+    setAuthorizationResponse("");
+    try {
+      const flow = await startSubscriptionOAuth(
+        organizationId,
+        provider,
+        reconnecting?.name,
+      );
+      setActiveFlow(flow);
+      providerWindow.location.href = flow.authorization_url;
+    } catch (startError) {
+      providerWindow.close();
+      setError(errorMessage(startError));
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  async function finishAuthorization(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const response = authorizationResponse.trim();
+    if (!activeFlow || (!activeFlow.user_code && !response)) return;
+
+    setCompleting(true);
+    setError(null);
+    let saved: OrganizationCredential;
+    try {
+      saved = await completeSubscriptionOAuth(
+        organizationId,
+        activeFlow.session_token,
+        response,
+      );
+    } catch (completionError) {
+      setError(errorMessage(completionError));
+      setCompleting(false);
+      return;
+    }
+    // The connection is saved; a failed rename must not offer to connect again.
+    const label = name.trim();
+    let message =
+      target.mode === "reconnect"
+        ? `Reconnected ${target.displayName}.`
+        : `Connected ${label || `${config.title} Subscription`}.`;
+    if (label) {
+      try {
+        saved = await renameSubscription(organizationId, saved.name, label);
+      } catch (renameError) {
+        message = `Connected, but could not name it: ${errorMessage(renameError)}`;
+      }
+    }
+    onSaved(saved);
+    onInfo(message);
+    onClose();
+  }
+
+  return (
+    <DialogPrimitive.Root
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) onClose();
+      }}
+    >
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
+        <DialogPrimitive.Content
+          className={cn(
+            DIALOG_CONTENT_CLASS,
+            "max-h-[calc(100vh-2rem)] max-w-md overflow-y-auto border border-border p-0 shadow-none",
+          )}
+        >
+          <div className="flex items-start justify-between gap-4 border-b border-border px-4 py-3">
+            <div>
+              <DialogPrimitive.Title className="text-sm font-medium">
+                {target.mode === "reconnect"
+                  ? `Reconnect ${target.displayName}`
+                  : `Add ${config.title} Subscription`}
+              </DialogPrimitive.Title>
+            </div>
+            <DialogPrimitive.Close asChild>
+              <button
+                type="button"
+                aria-label="Close Subscription Dialog"
+                disabled={busy}
+                className="inline-flex size-7 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                <X className="size-4" aria-hidden="true" />
+              </button>
+            </DialogPrimitive.Close>
+          </div>
+
+          {activeFlow ? (
+            <form onSubmit={finishAuthorization}>
+              <fieldset className="space-y-4 px-4 py-4" disabled={completing}>
+                {activeFlow.user_code ? (
+                  <div className="space-y-3">
+                    <p className="text-[11px] uppercase tracking-widest text-muted-foreground">
+                      One-Time Code
+                    </p>
+                    <p className="select-all border border-border p-3 font-mono text-xl tracking-widest">
+                      {activeFlow.user_code}
+                    </p>
+                    <a
+                      href={activeFlow.authorization_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-brand underline"
+                    >
+                      Continue To OpenAI
+                    </a>
+                    <p className="text-xs text-muted-foreground">
+                      The code expires in 15 minutes. Only enter it if you
+                      started this connection.
+                    </p>
+                  </div>
+                ) : (
+                  <label
+                    htmlFor="subscription-authorization-response"
+                    className="block space-y-1.5"
+                  >
+                    <span className="text-[11px] uppercase tracking-widest text-muted-foreground">
+                      Authorization Code
+                    </span>
+                    <Input
+                      id="subscription-authorization-response"
+                      value={authorizationResponse}
+                      onChange={(event) =>
+                        setAuthorizationResponse(event.target.value)
+                      }
+                      placeholder="Paste code"
+                      autoCapitalize="off"
+                      spellCheck={false}
+                      className="font-mono"
+                      autoFocus
+                    />
+                  </label>
+                )}
+                {error ? <ConnectionError message={error} /> : null}
+              </fieldset>
+              <div className="flex justify-end border-t border-border px-4 py-3">
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={
+                    completing ||
+                    (!activeFlow.user_code && !authorizationResponse.trim())
+                  }
+                >
+                  {completing ? (
+                    <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                  ) : null}
+                  {completing ? "Connecting…" : "Connect Subscription"}
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <>
+              <div className="space-y-4 px-4 py-4">
+                {reconnecting ? null : (
+                  <>
+                    <label
+                      htmlFor="subscription-name"
+                      className="block space-y-1.5"
+                    >
+                      <span className="text-[11px] uppercase tracking-widest text-muted-foreground">
+                        Name{" "}
+                        <span className="normal-case tracking-normal">
+                          (optional)
+                        </span>
+                      </span>
+                      <Input
+                        id="subscription-name"
+                        value={name}
+                        maxLength={120}
+                        disabled={busy}
+                        onChange={(event) => setName(event.target.value)}
+                        placeholder="e.g. Work"
+                      />
+                    </label>
+                  </>
+                )}
+                <p className="text-xs leading-5 text-muted-foreground">
+                  {config.instructions}
+                </p>
+                {starting ? (
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <Loader2 className="size-3.5 animate-spin" />
+                    Opening authorization…
+                  </div>
+                ) : null}
+                {error ? <ConnectionError message={error} /> : null}
+              </div>
+              <div className="flex justify-end border-t border-border px-4 py-3">
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={busy}
+                  onClick={openProvider}
+                >
+                  {error ? "Try Again" : `Continue To ${config.vendor}`}
+                  <ExternalLink className="ml-2 size-3.5" aria-hidden="true" />
+                </Button>
+              </div>
+            </>
+          )}
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}
+
+function ConnectionError({ message }: { message: string }) {
+  return (
+    <div
+      role="alert"
+      className="border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive"
+    >
+      {message}
+    </div>
+  );
+}

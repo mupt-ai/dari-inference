@@ -166,7 +166,7 @@ export type OrganizationCredential = {
   // The one subscription for its provider that routing uses now; the next one
   // in connection order takes over when it reaches its usage limit.
   subscription_active: boolean;
-  // ChatGPT only: when every ChatGPT subscription is exhausted, Dari may spend
+  // Codex only: when every Codex subscription is exhausted, Dari may spend
   // this account's banked Codex reset.
   auto_redeem_resets: boolean;
   deleted_at: string | null;
@@ -575,6 +575,18 @@ export async function setSubscriptionAutoReset(
   return apiFetch<OrganizationCredential>(
     `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}/auto-reset`,
     { method: "PUT", body: { enabled } }
+  );
+}
+
+// An empty label clears the subscription's name.
+export async function renameSubscription(
+  organizationId: string,
+  name: string,
+  label: string
+): Promise<OrganizationCredential> {
+  return apiFetch<OrganizationCredential>(
+    `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}/label`,
+    { method: "PUT", body: { label } }
   );
 }
 

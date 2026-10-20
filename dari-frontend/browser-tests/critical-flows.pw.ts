@@ -155,8 +155,12 @@ test("OpenAI subscription uses a device code without a localhost callback", asyn
   // Keep the test offline; opening OpenAI itself requires real user authorization.
   await page.addInitScript(() => { window.open = (() => ({ location: { href: "" }, close() {} })) as unknown as typeof window.open; });
   await page.goto("/credentials");
-  await page.getByRole("button", { name: "Connect OpenAI Subscription", exact: true }).click();
-  const dialog = page.getByRole("dialog");
+  await expect(page.getByRole("region", { name: "Codex Subscriptions" })).toContainText("Not Connected");
+  await page.screenshot({ path: "browser-test-results/personal-subscriptions-empty.png" });
+  await page.getByRole("button", { name: "Add Codex Subscription", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Add Codex Subscription" });
+  await dialog.getByRole("textbox", { name: /Name/ }).fill("Work Plus");
+  await page.screenshot({ path: "browser-test-results/add-subscription.png" });
   await expect(dialog).not.toContainText("localhost");
   await dialog.getByRole("button", { name: "Continue To OpenAI" }).click();
   await expect(dialog).toContainText("ABCD-EFGH");
@@ -167,8 +171,104 @@ test("OpenAI subscription uses a device code without a localhost callback", asyn
   await expect(dialog.getByRole("alert")).toContainText("still pending");
   await dialog.getByRole("button", { name: "Connect Subscription" }).click();
   await expect.poll(() => checks).toBe(2);
-  await dialog.getByRole("button", { name: "Close OpenAI Subscription Connection Dialog" }).click();
+  await dialog.getByRole("button", { name: "Close Subscription Dialog" }).click();
   await expect(dialog).not.toBeVisible();
+});
+
+test("manages each personal subscription from its menu", async ({ page, request }) => {
+  const session = await createSession(request, "subscription-menu");
+  await bootstrapUser(request, session.access_token);
+  await signIn(page, session);
+  const subscription = {
+    id: "cred_codex",
+    name: "OPENAI_CODEX_OAUTH_TOKEN",
+    label: null,
+    provider: "openai",
+    auth_scheme: "oauth",
+    safe_metadata: { account_email: "plus@example.test" },
+    payload_version: 1,
+    credential_kind: "oauth",
+    credential_scope: "user",
+    owner_user_id: "usr_1",
+    oauth_provider: "openai_codex",
+    created_by_user_id: "usr_1",
+    updated_by_user_id: "usr_1",
+    created_at: "2026-10-01T00:00:00Z",
+    updated_at: "2026-10-01T00:00:00Z",
+    last_used_at: "2026-10-19T12:00:00Z",
+    unavailable_until: null,
+    unavailable_reason: null,
+    subscription_active: true,
+    auto_redeem_resets: false,
+    deleted_at: null,
+  };
+  const held = {
+    ...subscription,
+    id: "cred_claude_2",
+    name: "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_2",
+    safe_metadata: { account_email: "max@example.test" },
+    oauth_provider: "anthropic_claude_code",
+    provider: "anthropic",
+    created_at: "2026-10-02T00:00:00Z",
+    unavailable_until: new Date(Date.now() + 3 * 3600_000).toISOString(),
+    unavailable_reason: "Claude Code five hour usage limit reached.",
+    subscription_active: false,
+  };
+  const claude = {
+    ...held,
+    id: "cred_claude",
+    name: "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
+    label: "Personal Max",
+    safe_metadata: {},
+    created_at: "2026-10-01T00:00:00Z",
+    unavailable_until: null,
+    unavailable_reason: null,
+    subscription_active: true,
+  };
+  let listed = [subscription, held, claude];
+  await page.route(/\/v1\/organizations\/[^/]+\/credentials$/, (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({
+        json: { credentials: listed, personal_subscriptions_allowed: true, aws_assume_role: null },
+      })
+      : route.fallback(),
+  );
+  await page.route("**/credentials/OPENAI_CODEX_OAUTH_TOKEN/label", async (route) => {
+    expect(route.request().postDataJSON()).toEqual({ label: "Work Plus" });
+    listed = [{ ...subscription, label: "Work Plus" }, held, claude];
+    await route.fulfill({ json: listed[0] });
+  });
+
+  await page.goto("/credentials");
+  const claudeGroup = page.getByRole("region", { name: "Claude Code Subscriptions" });
+  await expect(claudeGroup).toContainText("Personal Max");
+  await expect(claudeGroup).toContainText("Limit Reached");
+  await page.screenshot({ path: "browser-test-results/personal-subscriptions.png" });
+
+  // Each plan band adds a subscription for that plan.
+  await claudeGroup.getByRole("button", { name: "Add Claude Code Subscription" }).click();
+  const addDialog = page.getByRole("dialog", { name: "Add Claude Code Subscription" });
+  await addDialog.getByRole("button", { name: "Close Subscription Dialog" }).click();
+  await expect(addDialog).not.toBeVisible();
+
+  await page.getByRole("button", { name: "Manage max@example.test" }).click();
+  await expect(page.getByRole("menuitem", { name: "Mark Available" })).toBeVisible();
+  await expect(page.getByRole("menuitemcheckbox", { name: "Use Banked Resets" })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "Manage plus@example.test" }).click();
+  await expect(page.getByRole("menuitemcheckbox", { name: "Use Banked Resets" })).toBeVisible();
+  await page.screenshot({ path: "browser-test-results/personal-subscription-menu.png" });
+  await page.getByRole("menuitem", { name: "Rename" }).click();
+  const rename = page.getByRole("dialog", { name: "Rename Subscription" });
+  await rename.getByRole("textbox", { name: "Subscription Name" }).fill("Work Plus");
+  await rename.getByRole("button", { name: "Save" }).click();
+  await expect(rename).not.toBeVisible();
+  await expect(page.getByRole("region", { name: "Codex Subscriptions" })).toContainText("Work Plus");
+  await expect(page.getByRole("region", { name: "Codex Subscriptions" })).toContainText("plus@example.test");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: "browser-test-results/personal-subscriptions-mobile.png", fullPage: true });
 });
 
 test("saves and selects Bedrock credentials", async ({ page, request }) => {
