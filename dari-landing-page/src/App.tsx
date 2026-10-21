@@ -364,59 +364,49 @@ export default function Landing() {
 
 const plans = [
   {
-    id: "subscription",
-    name: "Bring Your Subscription",
-    price: "$20",
-    per: "/month",
-    summary: "Use Dari with an AI subscription you already have.",
-    features: ["Your Existing Subscription", "Flat Monthly Fee", "No Savings-Based Fee On Subscription Usage"],
+    id: "gateway",
+    name: "Gateway",
+    price: "Usage-based",
+    per: null,
+    summary: "Connect AI subscriptions, use Dari managed billing, or bring your own provider keys.",
+    features: ["Personal Subscriptions", "Dari Managed Billing", "Bring Your Own Keys", "No Autorouting"],
     cta: { label: "Get Started", href: appHref, external: false },
     featured: false,
   },
   {
-    id: "managed",
-    name: "API Routing",
-    price: "10%",
-    per: "of savings",
-    summary: "Pay 10% of what Dari saves on API spend, including with your own provider keys.",
-    features: ["10% Of API Savings", "Includes Your Provider Keys", "Keep 90% Of Savings"],
+    id: "autorouting",
+    name: "Autorouting",
+    price: "$20",
+    per: "/month for individuals",
+    summary: "Use the dari/routing router to automatically choose a model for every request.",
+    features: ["Everything In Gateway", "The dari/routing Router", "One Flat Monthly Price"],
     cta: { label: "Start Routing", href: appHref, external: false },
     featured: true,
-  },
-  {
-    id: "enterprise",
-    name: "Enterprise",
-    price: "Custom",
-    per: null,
-    summary: "Custom routing, support, and savings programs.",
-    features: ["Private Router", "Custom Savings Baseline", "Volume Pricing", "Dedicated Support"],
-    cta: { label: "Book a Call", href: demoHref, external: true },
-    featured: false,
   },
 ] as const;
 
 const billingModes = [
-  { label: "API Spend", detail: "Dari charges 10% of the savings on API spend. You keep the other 90%." },
-  { label: "Your Provider Keys", detail: "The same 10% savings fee applies when you bring your own API keys." },
-  { label: "Your Subscription", detail: "$20 per month to bring an existing subscription. Subscription usage has no savings-based fee." },
+  { label: "Gateway", detail: "Use personal subscriptions, Dari managed billing, or your own provider keys. Managed usage is billed as you use it; there is no monthly Gateway fee." },
+  { label: "Autorouting", detail: "$20 per month for individuals unlocks the dari/routing router, which chooses a model for each request." },
+  { label: "Teams And Enterprise", detail: "Contact us for team plans, private routing, and dedicated support." },
 ] as const;
 
 const faqs = [
   {
-    q: "How Much Does API Routing Cost?",
-    a: "Dari charges 10% of the savings on API spend, including when you use your own provider keys.",
+    q: "What Is Included In Gateway?",
+    a: "Gateway lets you connect personal AI subscriptions, use Dari managed billing, and bring your own provider keys. It does not include autorouting.",
   },
   {
-    q: "What Does Bringing A Subscription Cost?",
-    a: "$20 per month to use Dari with an existing subscription. We do not charge a percentage of savings on subscription usage.",
+    q: "What Does Autorouting Cost?",
+    a: "$20 per month for individuals. Autorouting unlocks the dari/routing router, which chooses a model for each request.",
   },
   {
-    q: "Does The $20 Include My AI Subscription?",
-    a: "No. You bring your existing subscription; the $20 monthly fee is for using it with Dari.",
+    q: "Does Gateway Have A Monthly Fee?",
+    a: "No. Gateway has no monthly fee; managed usage is billed as you use it.",
   },
   {
-    q: "What If I Use Both?",
-    a: "Subscription usage is covered by the $20 monthly fee. API usage is billed at 10% of API savings, including with your own keys.",
+    q: "Do Teams And Enterprise Have The Same Pricing?",
+    a: "Contact us to discuss plans for teams and enterprise.",
   },
 ] as const;
 
@@ -459,9 +449,9 @@ export function PricingPage() {
       <section className="linear-pricing-hero page-shell">
         <Reveal>
           <p className="eyebrow">Pricing</p>
-          <h1>Route More. Pay Less.</h1>
+          <h1>Gateway Or Autorouting.</h1>
           <p className="linear-pricing-intro">
-            10% of savings on API spend. $20 a month to bring your subscription. No savings fee on subscription usage.
+            Gateway gives you subscriptions, managed billing, and BYOK. Autorouting unlocks the dari/routing router for $20 per month for individuals.
           </p>
         </Reveal>
       </section>
@@ -483,10 +473,10 @@ export function PricingPage() {
         <div className="page-shell">
           <Reveal>
             <div className="billing-statement">
-              <p className="eyebrow">Using the Router</p>
-              <p className="billing-figure">10%</p>
-              <h2 id="billing-heading">Of Your API Savings.</h2>
-              <p className="section-lead">API routing costs 10% of savings, even with your own provider keys. Bringing an existing subscription costs $20 per month instead, with no savings-based fee on subscription usage.</p>
+              <p className="eyebrow">Two Ways To Route</p>
+              <p className="billing-figure">Gateway</p>
+              <h2 id="billing-heading">Or Autorouting.</h2>
+              <p className="section-lead">Gateway gives you subscriptions, Dari managed billing, and your own provider keys. Autorouting adds the dari/routing router for $20 per month for individuals.</p>
             </div>
           </Reveal>
           <div className="billing-modes">

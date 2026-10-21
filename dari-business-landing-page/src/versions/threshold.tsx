@@ -283,7 +283,7 @@ export default function Threshold() {
           <Reveal className="tm-close-copy">
             <h2>Spend Less. Spread What Works.</h2>
             <div>
-              <p>Keep the rollout moving. We’ll show where routine work can move off frontier models.</p>
+              <p>Keep the rollout moving. We’ll show where routine work can move off frontier models. Contact us for team and enterprise pricing.</p>
               <DemoLink className="tm-demo-primary">Get Your Savings Estimate</DemoLink>
             </div>
           </Reveal>
