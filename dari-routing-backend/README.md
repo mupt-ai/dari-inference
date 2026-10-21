@@ -1,8 +1,16 @@
 # Dari Routing Backend
 
-Minimal Bun runtime for `model: "dari/routing"` chat completions.
+The hosted routing service: the open-source [`dari-gateway`](../dari-gateway) runtime composed with Dari's hosted platform.
 
-The control plane lives in `dari-backend`: org auth, routing API key creation, managed/BYOK provider keys, and internal key resolution. This service is stateless and handles runtime routing plus content-free request pricing lookups.
+`src/platform/hosted_platform.ts` implements the gateway's `GatewayPlatform` over the control plane in `dari-backend` (org auth, routing API key resolution, managed/BYOK provider keys, personal subscriptions, prefix state, usage billing, and request ingest), plus Sentry and PostHog. `src/http/server.ts` adds the hosted-only routes (`/v1/request-costs`, `/v1/auto-router/select`) and the selector chain in `src/strategies/selector_backends.ts`. Everything that translates protocols, executes providers, or decides routes lives in the gateway; change it there. Gateway sources resolve their dependencies from `dari-gateway/node_modules`, so install both:
+
+```bash
+(cd ../dari-router && bun install --frozen-lockfile && bun run build)
+(cd ../dari-gateway && bun install --frozen-lockfile)
+bun install --frozen-lockfile
+```
+
+After editing gateway files, new files need `rm -rf node_modules/@mupt-ai/dari-gateway && bun install` before hosted code can import them.
 
 `POST /v1/request-costs` accepts `{ "request_ids": ["<request UUID>"] }` with the same
 Bearer API key used for inference. The control plane scopes records to that exact key
@@ -17,7 +25,6 @@ before this runtime. `dari router request-costs <UUID>...` exposes the same read
 ## Local development
 
 ```bash
-bun install
 bun run dev
 ```
 

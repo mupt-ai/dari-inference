@@ -8,7 +8,7 @@ import {
   routerFetchMock,
   testState,
 } from "./server_test_fixture";
-import { drainBackgroundTelemetry } from "../telemetry/background";
+import { drainBackgroundTelemetry } from "@mupt-ai/dari-gateway/telemetry/background";
 
 const tools = [
   {

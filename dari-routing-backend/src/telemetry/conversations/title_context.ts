@@ -2,12 +2,12 @@ import type {
   InteractionContent,
   InteractionItem,
   InteractionRequest,
-} from "../../interaction/types";
-import type { HarnessConversationIdentity } from "../../runtime/harness_identity";
+} from "@mupt-ai/dari-gateway/interaction/types";
+import type { HarnessConversationIdentity } from "@mupt-ai/dari-gateway/runtime/harness_identity/index";
 import {
   extractInteractionObservability,
   hasMeaningfulUserContent,
-} from "../requests/interaction_observability";
+} from "@mupt-ai/dari-gateway/telemetry/requests/interaction_observability";
 
 const EXCERPT_EDGE_CHARACTERS = 512;
 export const TITLE_MAX_GRAPHEMES = 80;

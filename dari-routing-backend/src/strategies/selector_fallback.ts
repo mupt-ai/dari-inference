@@ -1,13 +1,13 @@
 import { SELECTOR_LEASE_TURNS } from "@mupt-ai/dari-router/policy-engine";
 
-import { HttpError } from "../http/errors";
-import { scrubSecrets } from "../telemetry/scrub";
+import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
+import { scrubSecrets } from "@mupt-ai/dari-gateway/telemetry/scrub";
 import {
   selectModel,
   type SelectorAdapterArgs,
   type SelectorBackend,
   type SelectorRun,
-} from "./routing";
+} from "@mupt-ai/dari-gateway/strategies/routing";
 
 // Wraps the GRPO policy selector so an unreachable or wedged policy endpoint
 // degrades to the next selector in line instead of failing the request (or

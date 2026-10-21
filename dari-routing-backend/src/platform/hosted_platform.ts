@@ -1,0 +1,224 @@
+import { isRecord } from "@mupt-ai/dari-router/policy-engine";
+import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
+import type {
+  GatewayPlatform,
+  PendingLeaseWrite,
+  PrefixStateWrite,
+  RequestRecord,
+  ResolveRouterRequest,
+  SubscriptionHold,
+} from "@mupt-ai/dari-gateway/platform/platform";
+import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "@mupt-ai/dari-gateway/platform/routing_contract";
+import { trackBackgroundTelemetry } from "@mupt-ai/dari-gateway/telemetry/background";
+import type { ResolvedRouter } from "@mupt-ai/dari-gateway/types";
+import { captureRouterOutcome } from "../observability/posthog";
+import { captureOperationalError, captureRequestError } from "../observability/sentry";
+import {
+  conversationTitleTaskForRequest,
+  processConversationTitleTask,
+} from "../telemetry/conversations/title";
+import { internalBackendFetch } from "./internal_backend";
+
+/** The hosted Dari platform: the control plane's internal API, Sentry, and PostHog. */
+export const hostedPlatform: GatewayPlatform = {
+  resolveRouter,
+  writePrefixState,
+  writePendingLease,
+  markSubscriptionUnavailable,
+  recordUsage,
+  recordRequest,
+  captureRequestError,
+  captureOperationalError,
+};
+
+// The backend enforces the same limit defensively. Fingerprint lookup variants
+// are already capped and ordered by their caller; this slice protects other
+// internal callers from exceeding the control-plane contract.
+export async function resolveRouter(args: ResolveRouterRequest): Promise<ResolvedRouter> {
+  const body = {
+    api_key: args.apiKey,
+    ...(args.prefixHashes?.length
+      ? { prefix_hashes: args.prefixHashes.slice(-ROUTING_PREFIX_HASHES_MAX_COUNT) }
+      : {}),
+    ...(args.conversationId ? { conversation_id: args.conversationId } : {}),
+    ...(args.includePublicEvalCatalog ? { include_public_eval_catalog: true } : {}),
+    ...(args.clientHarness ? { client_harness: args.clientHarness } : {}),
+  };
+
+  let response: Response;
+  try {
+    response = await internalBackendFetch(`/internal/routing/routers/${encodeURIComponent(args.routerId)}/resolve`, body);
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
+  }
+  if (!response.ok) {
+    if (response.status === 401) {
+      throw new HttpError(401, "Missing or invalid router/API key.", "routing_key_resolution_failed");
+    }
+    const expected = await expectedResolutionError(response);
+    if (expected) throw expected;
+    throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
+  }
+  let resolved: unknown;
+  try {
+    resolved = await response.json();
+  } catch {
+    throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
+  }
+  if (
+    !isRecord(resolved) ||
+    typeof resolved.router_id !== "string" ||
+    resolved.router_id.length === 0 ||
+    !("api_key_id" in resolved) ||
+    !("attributed_user_id" in resolved) ||
+    (resolved.api_key_id !== null && typeof resolved.api_key_id !== "string") ||
+    (resolved.attributed_user_id !== null && typeof resolved.attributed_user_id !== "string")
+  ) {
+    throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
+  }
+  return resolved as ResolvedRouter;
+}
+
+async function expectedResolutionError(response: Response): Promise<HttpError | null> {
+  if (response.status !== 424 && response.status !== 503) return null;
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    return null;
+  }
+  if (!isRecord(payload) || !isRecord(payload.detail)) return null;
+  const code = payload.detail.code;
+  const message = payload.detail.message;
+  if (response.status === 503) {
+    return code === "database_pool_exhausted"
+      ? new HttpError(503, "Dari is busy. Retry shortly.", "database_pool_exhausted", undefined, { "Retry-After": "1" })
+      : null;
+  }
+  if (
+    code !== "personal_subscription_unavailable"
+    || typeof message !== "string"
+    || !message.trim()
+  ) {
+    return null;
+  }
+  return new HttpError(424, message, code);
+}
+
+async function writePrefixState(write: PrefixStateWrite): Promise<void> {
+  const response = await internalBackendFetch("/internal/routing/prefix-entries", write);
+  if (!response.ok) {
+    throw new Error(`routing prefix-state ingest failed with status ${response.status}`);
+  }
+}
+
+async function writePendingLease(write: PendingLeaseWrite): Promise<void> {
+  const response = await internalBackendFetch("/internal/routing/prefix-entries/pending-lease", write);
+  if (!response.ok) {
+    throw new Error(`pending-lease ingest failed with status ${response.status}`);
+  }
+}
+
+/**
+ * Persist that a user's personal subscription is exhausted so the next
+ * resolve serves their next connected subscription, or the router's fallback
+ * when none is left.
+ */
+async function markSubscriptionUnavailable(hold: SubscriptionHold): Promise<boolean> {
+  const response = await internalBackendFetch("/internal/routing/subscriptions/unavailable", {
+    user_id: hold.userId,
+    oauth_provider: hold.limit.oauthProvider,
+    ...(hold.credentialId ? { credential_id: hold.credentialId } : {}),
+    unavailable_until: hold.limit.resetsAt.toISOString(),
+    reason: hold.limit.reason,
+  });
+  if (!response.ok) {
+    throw new Error(`subscription-unavailable ingest failed with status ${response.status}`);
+  }
+  const body: unknown = await response.json();
+  return isRecord(body) && body.next_available === true;
+}
+
+async function recordUsage(usage: Record<string, unknown>): Promise<void> {
+  const response = await internalBackendFetch("/internal/routing/usage", usage);
+  if (!response.ok) {
+    throw new Error(`Control plane rejected routing usage with HTTP ${response.status}.`);
+  }
+}
+
+function recordRequest(record: RequestRecord): void {
+  captureRouterOutcome({ distinctId: record.distinctId, properties: record.summary });
+  const requestReport = reportRoutingRequest(record.row);
+  trackBackgroundTelemetry(requestReport);
+  const titleTask = conversationTitleTaskForRequest({
+    interaction: record.interaction,
+    isNewConversation: record.isNewConversation,
+    zdr: record.zdr,
+    harnessConversationIdentity: record.harnessConversationIdentity,
+  });
+  if (titleTask !== null) {
+    trackBackgroundTelemetry(
+      requestReport
+        .then((requestRecordId) =>
+          requestRecordId
+            ? processConversationTitleTask(requestRecordId, titleTask)
+            : undefined,
+        )
+        .catch(() => {
+          console.error("conversation title report failed");
+        }),
+    );
+  }
+}
+
+// Matches the backend's ROUTING_INGEST_MAX_BYTES. Reports that would exceed
+// it shed content fields (largest first) instead of losing the whole row:
+// the request blob is the dominant term (provider request caps bound it, but
+// those caps are not ours to control), then the response and selector texts.
+// Metadata, usage, costs, and the prefix entry always survive. Under ZDR the
+// content fields are already null, so shedding never applies.
+const INGEST_MAX_BYTES = 64 * 1024 * 1024;
+
+export function boundedIngestBody(
+  payload: Record<string, unknown>,
+  maxBytes: number = INGEST_MAX_BYTES
+): string {
+  let body = JSON.stringify(payload);
+  if (Buffer.byteLength(body, "utf8") <= maxBytes) return body;
+  console.error(
+    "routing report exceeds ingest cap; dropping client_request_json",
+    JSON.stringify({ request_id: payload.request_id ?? null })
+  );
+  payload = {
+    ...payload,
+    client_request_json: null,
+    client_request_format: null,
+  };
+  body = JSON.stringify(payload);
+  if (Buffer.byteLength(body, "utf8") <= maxBytes) return body;
+  console.error(
+    "routing report still exceeds ingest cap; dropping response and selector texts",
+    JSON.stringify({ request_id: payload.request_id ?? null })
+  );
+  const selector = isRecord(payload.selector)
+    ? { ...payload.selector, prompt_json: null, output_text: null }
+    : payload.selector;
+  return JSON.stringify({ ...payload, client_response_json: null, selector });
+}
+
+function reportRoutingRequest(payload: Record<string, unknown>): Promise<string | null> {
+  return internalBackendFetch("/internal/routing/requests", boundedIngestBody(payload))
+    .then(async (response) => {
+      if (!response.ok) {
+        console.error(`routing log ingest failed with status ${response.status}`);
+        return null;
+      }
+      const body: unknown = await response.json().catch(() => null);
+      return isRecord(body) && typeof body.id === "string" ? body.id : null;
+    })
+    .catch((error) => {
+      console.error("routing log ingest failed", error);
+      return null;
+    });
+}

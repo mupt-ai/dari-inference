@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { drainBackgroundTelemetry } from "../telemetry/background";
+import { drainBackgroundTelemetry } from "@mupt-ai/dari-gateway/telemetry/background";
 import {
   postAnthropic,
   sseEvents,

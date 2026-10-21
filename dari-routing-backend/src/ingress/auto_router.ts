@@ -8,14 +8,14 @@ import {
 } from "@mupt-ai/dari-router/policy-engine";
 import { randomUUID } from "node:crypto";
 
-import { bearerToken } from "../http/auth";
-import { errorResponse, HttpError } from "../http/errors";
+import { bearerToken } from "@mupt-ai/dari-gateway/http/auth";
+import { errorResponse, HttpError } from "@mupt-ai/dari-gateway/http/errors";
 import { captureRequestError } from "../observability/sentry";
-import { resolveRouter } from "../strategies/routing";
-import type { SelectorBackend, SelectorRun } from "../strategies/routing";
-import { assertAutoroutingAllowed, creditExhaustedError, reportRoutingUsage } from "../telemetry/usage";
-import { trackBackgroundTelemetry } from "../telemetry/background";
-import { parseJsonRequest } from "./json";
+import { resolveRouter } from "@mupt-ai/dari-gateway/strategies/routing";
+import type { SelectorBackend, SelectorRun } from "@mupt-ai/dari-gateway/strategies/routing";
+import { assertAutoroutingAllowed, creditExhaustedError, reportRoutingUsage } from "@mupt-ai/dari-gateway/telemetry/usage";
+import { trackBackgroundTelemetry } from "@mupt-ai/dari-gateway/telemetry/background";
+import { parseJsonRequest } from "@mupt-ai/dari-gateway/ingress/json";
 
 const AUTO_ROUTER_MODEL = "dari/auto-router";
 const AUTO_ROUTER_PROVIDER = "dari";

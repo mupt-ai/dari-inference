@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 
-import { HttpError } from "../http/errors";
+import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
 import {
   INTERNAL_BACKEND_TIMEOUT_MS,
   internalBackendFetch,

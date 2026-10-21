@@ -1,9 +1,9 @@
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 
-import { isBackgroundRequest, type InteractionRequest } from "../../interaction/types";
+import { isBackgroundRequest, type InteractionRequest } from "@mupt-ai/dari-gateway/interaction/types";
 import { internalBackendFetch } from "../../platform/internal_backend";
-import { completeInteractionModel } from "../../providers/pi";
-import type { HarnessConversationIdentity } from "../../runtime/harness_identity";
+import { completeInteractionModel } from "@mupt-ai/dari-gateway/providers/pi";
+import type { HarnessConversationIdentity } from "@mupt-ai/dari-gateway/runtime/harness_identity/index";
 import {
   conversationTitleEvidence,
   sanitizeConversationTitle,

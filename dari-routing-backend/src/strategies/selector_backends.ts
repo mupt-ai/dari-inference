@@ -1,9 +1,9 @@
 import { resolveJevConfig } from "@mupt-ai/dari-router/policy-engine";
 
-import { HttpError } from "../http/errors";
+import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
 import { createGrpoPolicySelectorBackend } from "./grpo_policy";
 import { createJevPolicySelectorBackend } from "./jev_policy";
-import { createLlmSelectorBackend, type SelectorBackend } from "./routing";
+import { createLlmSelectorBackend, type SelectorBackend } from "@mupt-ai/dari-gateway/strategies/routing";
 import { withSelectorFallback } from "./selector_fallback";
 
 // The last-resort LLM selector when both Dari's policy and Jev are down. It

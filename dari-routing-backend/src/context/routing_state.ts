@@ -10,10 +10,10 @@ import {
   type RoutingCandidate,
   type SelectorInput,
 } from "@mupt-ai/dari-router/policy-engine";
-import type { InteractionRequest } from "../interaction/types";
-import type { ResolvedRouter } from "../types";
-import { publicCatalogSelectorEvals } from "./eval_catalog";
-import { buildRoutingContext } from "./routing_context";
+import type { InteractionRequest } from "@mupt-ai/dari-gateway/interaction/types";
+import type { ResolvedRouter } from "@mupt-ai/dari-gateway/types";
+import { publicCatalogSelectorEvals } from "@mupt-ai/dari-gateway/context/eval_catalog";
+import { buildRoutingContext } from "@mupt-ai/dari-gateway/context/routing_context";
 
 export type SerializableRoutingContext = {
   blockDepth: number;

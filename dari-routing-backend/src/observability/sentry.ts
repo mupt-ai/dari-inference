@@ -6,8 +6,11 @@ import type {
   StackFrame,
 } from "@sentry/bun";
 
-import { errorCode } from "../http/errors";
-import type { SourceProtocol } from "../interaction/types";
+import { errorCode } from "@mupt-ai/dari-gateway/http/errors";
+import type {
+  OperationalErrorContext,
+  RequestErrorContext,
+} from "@mupt-ai/dari-gateway/platform/platform";
 
 const SERVICE = "dari-routing-backend";
 const SENTRY_CLOSE_TIMEOUT_MS = 2_000;
@@ -28,15 +31,6 @@ export type SentryClientApi = Pick<
   | "onUnhandledRejectionIntegration"
   | "withScope"
 >;
-
-export type OperationalErrorCode =
-  | "background_drain_timeout"
-  | "billing_usage_report_failed"
-  | "routing_report_assembly_failed"
-  | "routing_report_barrier_failed"
-  | "server_force_stop_failed"
-  | "stream_report_finalization_failed"
-  | "subscription_unavailable_ingest_failed";
 
 let activeSdk: SentryClientApi | null = null;
 
@@ -77,13 +71,7 @@ export function initSentry(
 
 export function captureRequestError(
   error: unknown,
-  context: {
-    request: Request;
-    routerId: string;
-    requestId?: string;
-    sourceProtocol: SourceProtocol | "openai_models" | "anthropic_models";
-    status: number;
-  },
+  context: RequestErrorContext,
 ): void {
   const sdk = activeSdk;
   // Every 5xx is reported, not just 500. Upstream failures (selector/policy
@@ -128,11 +116,7 @@ export function captureRequestError(
  */
 export function captureOperationalError(
   error: unknown,
-  context: {
-    code: OperationalErrorCode;
-    requestId?: string;
-    routerId?: string;
-  },
+  context: OperationalErrorContext,
 ): void {
   const sdk = activeSdk;
   if (sdk === null) return;

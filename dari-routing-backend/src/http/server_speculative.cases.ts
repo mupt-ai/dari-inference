@@ -1,10 +1,10 @@
 import type { ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
 import { expect, test } from "bun:test";
 
-import { interactionPrefixChain } from "../context/interaction_fingerprint";
-import { interactionOptionsFingerprints } from "../context/interaction_fingerprint_format";
-import { openAIResponsesToInteraction } from "../protocol/input/openai_responses";
-import type { ProviderIdentity } from "../interaction/types";
+import { interactionPrefixChain } from "@mupt-ai/dari-gateway/context/interaction_fingerprint";
+import { interactionOptionsFingerprints } from "@mupt-ai/dari-gateway/context/interaction_fingerprint_format";
+import { openAIResponsesToInteraction } from "@mupt-ai/dari-gateway/protocol/input/openai_responses";
+import type { ProviderIdentity } from "@mupt-ai/dari-gateway/interaction/types";
 import {
   chatPrefixEvidence,
   DEFAULT_SELECTOR_MODEL,

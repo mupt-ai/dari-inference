@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
-import { decodeUntrustedProviderContinuationState } from "../interaction/provider_continuation_state";
-import { drainBackgroundTelemetry } from "../telemetry/background";
+import { decodeUntrustedProviderContinuationState } from "@mupt-ai/dari-gateway/interaction/provider_continuation_state";
+import { drainBackgroundTelemetry } from "@mupt-ai/dari-gateway/telemetry/background";
 import {
   handleRequest,
   postAnthropic,

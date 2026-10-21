@@ -1,4 +1,4 @@
-import { HttpError } from "../http/errors";
+import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
 
 export const INTERNAL_BACKEND_TIMEOUT_MS = 5_000;
 

@@ -107,7 +107,8 @@ services:
   routing:
     build:
       # Root context so the image can install the local @mupt-ai/dari-router
-      # workspace dependency; see dari-routing-backend/Dockerfile.dev.
+      # and @mupt-ai/dari-gateway dependencies; see
+      # dari-routing-backend/Dockerfile.dev.
       context: .
       dockerfile: dari-routing-backend/Dockerfile.dev
     depends_on:
@@ -135,6 +136,7 @@ services:
     volumes:
       - ./dari-routing-backend:/app/dari-routing-backend
       - routing-backend-node-modules:/app/dari-routing-backend/node_modules
+      - ./dari-gateway/src:/app/dari-gateway/src
     restart: unless-stopped
 
   web:

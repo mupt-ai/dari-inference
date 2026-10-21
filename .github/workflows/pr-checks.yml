@@ -309,6 +309,32 @@ jobs:
       - name: package smoke test
         run: bun run test:package
 
+  dari-gateway:
+    name: dari-gateway
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    defaults:
+      run:
+        working-directory: dari-gateway
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: build router core
+        working-directory: dari-router
+        run: bun install --frozen-lockfile && bun run build
+
+      - name: bun install
+        run: bun install --frozen-lockfile
+
+      - name: typecheck
+        run: bun run typecheck
+
+      - name: test
+        run: bun test
+
   routing:
     name: dari-routing-backend
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -325,6 +351,12 @@ jobs:
       - name: build router core
         working-directory: dari-router
         run: bun install --frozen-lockfile && bun run build
+
+      # Gateway sources resolve their own dependencies from
+      # dari-gateway/node_modules.
+      - name: install gateway deps
+        working-directory: dari-gateway
+        run: bun install --frozen-lockfile
 
       - name: bun install
         run: bun install --frozen-lockfile
@@ -362,8 +394,12 @@ jobs:
         run: bun install --frozen-lockfile && bun run build
 
       # Dari Training imports @dari/routing-backend source in-process, which
-      # statically depends on @mupt-ai/dari-router resolved from the backend's
-      # own node_modules.
+      # statically depends on @mupt-ai/dari-router and @mupt-ai/dari-gateway
+      # resolved from the backend's and the gateway's own node_modules.
+      - name: install gateway deps
+        working-directory: dari-gateway
+        run: bun install --frozen-lockfile
+
       - name: install routing backend deps
         working-directory: dari-routing-backend
         run: bun install --frozen-lockfile

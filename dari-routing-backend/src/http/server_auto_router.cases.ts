@@ -11,7 +11,7 @@ import {
   routerFetchMock,
   testState,
 } from "./server_test_fixture";
-import type { SelectorBackend, SelectorRun } from "../strategies/routing";
+import type { SelectorBackend, SelectorRun } from "@mupt-ai/dari-gateway/strategies/routing";
 
 const TWO_CANDIDATES: RoutingCandidate[] = [
   { model: "openai/gpt-5.6-sol", reasoningEffort: "high" },

@@ -78,6 +78,17 @@
         ]
       },
       {
+        "tab": "Self-Hosted Gateway",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "gateway/self-hosting"
+            ]
+          }
+        ]
+      },
+      {
         "tab": "Router Framework",
         "groups": [
           {

@@ -6,8 +6,8 @@ import {
   initPostHog,
   shutdownPostHog,
   type PostHogClient,
-  type RouterOutcomeProperties,
 } from "./posthog";
+import type { RequestSummary } from "@mupt-ai/dari-gateway/platform/platform";
 
 type CapturedEvent = Parameters<PostHogClient["capture"]>[0];
 
@@ -69,7 +69,7 @@ test("router outcome events contain only the explicit analytics schema", () => {
     () => recordingClient(events),
   );
 
-  const properties: RouterOutcomeProperties = {
+  const properties: RequestSummary = {
     request_id: "req_1",
     organization_id: "org_1",
     router_id: "rtr_1",

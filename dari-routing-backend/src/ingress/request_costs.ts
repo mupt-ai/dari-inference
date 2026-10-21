@@ -1,7 +1,7 @@
-import { bearerToken } from "../http/auth";
-import { errorResponse, HttpError } from "../http/errors";
+import { bearerToken } from "@mupt-ai/dari-gateway/http/auth";
+import { errorResponse, HttpError } from "@mupt-ai/dari-gateway/http/errors";
 import { internalBackendFetch } from "../platform/internal_backend";
-import { parseJsonRequest } from "./json";
+import { parseJsonRequest } from "@mupt-ai/dari-gateway/ingress/json";
 
 const REQUEST_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 

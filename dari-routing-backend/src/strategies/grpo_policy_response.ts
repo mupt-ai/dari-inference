@@ -1,6 +1,6 @@
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 
-import { HttpError } from "../http/errors";
+import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
 
 export type GrpoPolicyCompletion = {
   completion: string;

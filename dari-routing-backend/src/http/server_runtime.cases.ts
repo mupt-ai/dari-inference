@@ -1,8 +1,8 @@
-import type { InteractionRequest } from "../interaction/types";
+import type { InteractionRequest } from "@mupt-ai/dari-gateway/interaction/types";
 import { expect, test } from "bun:test";
 
 import { buildProductionRoutingState } from "../context/routing_state";
-import { internalChatCompletionsToInteraction } from "../protocol/input/chat_completions";
+import { internalChatCompletionsToInteraction } from "@mupt-ai/dari-gateway/protocol/input/chat_completions";
 import {
   createExperimentRoutedRuntimeReporter,
   loadProductionRoutedRuntimeExperiment,
@@ -11,7 +11,7 @@ import {
   type SelectorAdapter,
   type SelectorBackend,
 } from "../runtime/routed_runtime";
-import type { ResolvedRouter } from "../types";
+import type { ResolvedRouter } from "@mupt-ai/dari-gateway/types";
 import {
   chatPrefixEvidence,
   DEFAULT_SELECTOR_MODEL,

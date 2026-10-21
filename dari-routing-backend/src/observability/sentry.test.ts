@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { Scope, type BunOptions, type ErrorEvent } from "@sentry/bun";
 
-import { HttpError } from "../http/errors";
+import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
 import {
   captureOperationalError,
   captureRequestError,

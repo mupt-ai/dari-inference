@@ -399,8 +399,8 @@ test("stale prefix hits reuse the conversation without claiming warmth", async (
 // An echo-mutating client misses every strict hash; the loose tier still
 // names the conversation, and warmth correctly stays cold.
 test("loose-tier hits reuse the conversation when strict chains miss", async () => {
-  const { chatCompletionsToInteraction } = await import("../protocol/input/chat_completions");
-  const { interactionLooseChain } = await import("../context/interaction_fingerprint");
+  const { chatCompletionsToInteraction } = await import("@mupt-ai/dari-gateway/protocol/input/chat_completions");
+  const { interactionLooseChain } = await import("@mupt-ai/dari-gateway/context/interaction_fingerprint");
   const turn2 = {
     model: "dari/routing",
     messages: [

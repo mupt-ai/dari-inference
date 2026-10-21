@@ -13,13 +13,13 @@ import {
   type ResolvedJevConfig,
 } from "@mupt-ai/dari-router/policy-engine";
 
-import { HttpError, httpErrorFrom } from "../http/errors";
+import { HttpError, httpErrorFrom } from "@mupt-ai/dari-gateway/http/errors";
 import {
   SelectorOutputError,
   type SelectorAdapterArgs,
   type SelectorBackend,
   type SelectorRun,
-} from "./routing";
+} from "@mupt-ai/dari-gateway/strategies/routing";
 
 // TypeSafe Jev as the first fallback when Dari's policy endpoint is
 // unavailable: the same anonymized selector input the GRPO policy consumes,

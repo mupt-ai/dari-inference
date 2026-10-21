@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 
 import { createGrpoPolicySelectorBackend } from "./grpo_policy";
 import { parseGrpoPolicyCompletion } from "./grpo_policy_response";
-import { selectModel, selectorTraceFromError } from "./routing";
+import { selectModel, selectorTraceFromError } from "@mupt-ai/dari-gateway/strategies/routing";
 import { selectorBackendFromEnvironment } from "./selector_backends";
 
 const policyModel = "router-grpo-fullctx150-nf4";

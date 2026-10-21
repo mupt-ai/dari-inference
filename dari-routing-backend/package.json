@@ -15,9 +15,8 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@aws-sdk/client-sts": "3.1063.0",
+    "@mupt-ai/dari-gateway": "file:../dari-gateway",
     "@mupt-ai/dari-router": "file:../dari-router",
-    "@mupt-ai/pi-ai": "1.1.0-mupt.2",
     "@sentry/bun": "^10.67.0",
     "posthog-node": "^5.46.1"
   },

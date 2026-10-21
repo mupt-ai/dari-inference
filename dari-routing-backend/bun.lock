@@ -5,9 +5,8 @@
     "": {
       "name": "@dari/routing-backend",
       "dependencies": {
-        "@aws-sdk/client-sts": "3.1063.0",
+        "@mupt-ai/dari-gateway": "file:../dari-gateway",
         "@mupt-ai/dari-router": "file:../dari-router",
-        "@mupt-ai/pi-ai": "1.1.0-mupt.2",
         "@sentry/bun": "^10.67.0",
         "posthog-node": "^5.46.1",
       },
@@ -83,6 +82,8 @@
     "@google/genai": ["@google/genai@2.21.0", "", { "dependencies": { "google-auth-library": "^10.3.0", "p-retry": "^4.6.2", "protobufjs": "^7.5.4", "ws": "^8.18.0" }, "peerDependencies": { "@modelcontextprotocol/sdk": "^1.25.2" }, "optionalPeers": ["@modelcontextprotocol/sdk"] }, "sha512-+PDtco2/Z0ONdzCGekCoCT+O1VJS9xJQNN4XzQpXG/t3El/SWWMkCWlFRO1KmivOHPa4Q0VjUYu1HBKCZ/v33Q=="],
 
     "@jridgewell/sourcemap-codec": ["@jridgewell/sourcemap-codec@1.5.5", "", {}, "sha512-cYQ9310grqxueWbl+WuIUIaiUaDcj7WOq5fVhEljNVgRfOUhY9fy2zTvfoqWsnebh8Sl70VScFbICvJnLKB0Og=="],
+
+    "@mupt-ai/dari-gateway": ["@mupt-ai/dari-gateway@file:../dari-gateway", { "dependencies": { "@aws-sdk/client-sts": "3.1063.0", "@mupt-ai/dari-router": "file:../dari-router", "@mupt-ai/pi-ai": "1.1.0-mupt.2" }, "devDependencies": { "@types/bun": "^1.3.4", "typescript": "^5.6.3" }, "bin": { "dari-gateway": "./src/self_host/main.ts" } }],
 
     "@mupt-ai/dari-router": ["@mupt-ai/dari-router@file:../dari-router", { "devDependencies": { "@types/bun": "^1.3.4", "@types/node": "^24.10.2", "typescript": "^5.6.3" } }],
 
@@ -307,6 +308,8 @@
     "@aws-sdk/middleware-websocket/@smithy/core": ["@smithy/core@3.35.0", "", { "dependencies": { "@smithy/types": "^4.19.0", "tslib": "^2.6.2" } }, "sha512-zRMhfkByhT2snNdr1si24vJitU6Cr9ix2MikUfWmkAgp4jrNP0GcKSP5YvwQ+TlI8AZXER5QOGJn3JsVtSD9/A=="],
 
     "@aws-sdk/middleware-websocket/@smithy/types": ["@smithy/types@4.19.0", "", { "dependencies": { "tslib": "^2.6.2" } }, "sha512-r7jh49VJxGerfAcTQA6gXcKc+98zOp/tqRwzYjgOE+iSQsP6cEU1hq2QzbuipmP68QtYdY9wKEhiCQZIzHgZ4Q=="],
+
+    "@mupt-ai/dari-gateway/@mupt-ai/dari-router": ["@mupt-ai/dari-router@file:../dari-router", { "devDependencies": { "@types/bun": "^1.3.4", "@types/node": "^24.10.2", "typescript": "^5.6.3" } }],
 
     "bun-types/@types/node": ["@types/node@25.9.1", "", { "dependencies": { "undici-types": ">=7.24.0 <7.24.7" } }, "sha512-xfrlY7UD5rMJk3ZVJP8BNzS28J36YJg+xp+LPXV1TdWxr8uMH5A860QNxYDGQe/ylDSgjxE52Q9VnO7p75tJxg=="],
 

@@ -1,13 +1,13 @@
 import { afterAll, afterEach, beforeEach, expect, mock } from "bun:test";
 import { SELECTOR_LEASE_TURNS, type ChatCompletionRequest } from "@mupt-ai/dari-router/policy-engine";
-import { HttpError } from "./errors";
-import { interactionPrefixChain } from "../context/interaction_fingerprint";
-import { interactionOptionsFingerprints } from "../context/interaction_fingerprint_format";
-import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
-import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
-import type { ProviderCompletion, ProviderEventStream } from "../providers/pi";
-import type { SelectorBackend } from "../strategies/routing";
-import { drainBackgroundTelemetry } from "../telemetry/background";
+import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
+import { interactionPrefixChain } from "@mupt-ai/dari-gateway/context/interaction_fingerprint";
+import { interactionOptionsFingerprints } from "@mupt-ai/dari-gateway/context/interaction_fingerprint_format";
+import type { InteractionRequest, ProviderIdentity } from "@mupt-ai/dari-gateway/interaction/types";
+import { chatCompletionsToInteraction } from "@mupt-ai/dari-gateway/protocol/input/chat_completions";
+import type { ProviderCompletion, ProviderEventStream } from "@mupt-ai/dari-gateway/providers/pi";
+import type { SelectorBackend } from "@mupt-ai/dari-gateway/strategies/routing";
+import { drainBackgroundTelemetry } from "@mupt-ai/dari-gateway/telemetry/background";
 
 export const originalFetch = globalThis.fetch;
 
@@ -378,7 +378,7 @@ function mockProviderSource(model: string): ProviderIdentity {
   return { provider, api, model: nativeModel };
 }
 
-mock.module("../providers/pi", () => ({
+mock.module("@mupt-ai/dari-gateway/providers/pi", () => ({
   completeInteractionModel: completeProviderMock,
   streamInteractionModel: streamProviderMock,
   modelContextWindow: async (modelId: string) => (modelId === "deepseek-ai/DeepSeek-V4-Pro-0813" ? 131000 : 128000),
@@ -397,7 +397,7 @@ mock.module("../providers/pi", () => ({
   },
 }));
 
-const { createLlmSelectorBackend } = await import("../strategies/routing");
+const { createLlmSelectorBackend } = await import("@mupt-ai/dari-gateway/strategies/routing");
 const {
   createRequestHandler,
   startServer: startServerWithBackend,

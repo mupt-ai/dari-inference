@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, expect, spyOn, test } from "bun:test";
 
-import type { InteractionRequest, SourceProtocol } from "../../interaction/types";
-import type { HarnessConversationIdentity } from "../../runtime/harness_identity";
+import type { InteractionRequest, SourceProtocol } from "@mupt-ai/dari-gateway/interaction/types";
+import type { HarnessConversationIdentity } from "@mupt-ai/dari-gateway/runtime/harness_identity/index";
 import {
   conversationTitleTaskForRequest,
   processConversationTitleTask,

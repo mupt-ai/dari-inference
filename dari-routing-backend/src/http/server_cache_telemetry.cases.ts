@@ -11,9 +11,9 @@ import {
   testModelConfig,
   testState,
 } from "./server_test_fixture";
-import { promptMetrics } from "../context/provider_prompt_accounting";
-import type { ProviderIdentity } from "../interaction/types";
-import { chatCompletionsToInteraction } from "../protocol/input/chat_completions";
+import { promptMetrics } from "@mupt-ai/dari-gateway/context/provider_prompt_accounting";
+import type { ProviderIdentity } from "@mupt-ai/dari-gateway/interaction/types";
+import { chatCompletionsToInteraction } from "@mupt-ai/dari-gateway/protocol/input/chat_completions";
 
 test("reports completed requests with a prefix entry and conversation id", async () => {
   globalThis.fetch = routerFetchMock({
@@ -342,8 +342,8 @@ test("warm legacy bucketless hit infers its only pair and reuses the conversatio
 
 test("Responses warm-tail costing slices after the matched canonical item", async () => {
   testState.selectorNegotiatesLeases = true;
-  const { openAIResponsesToInteraction } = await import("../protocol/input/openai_responses");
-  const { interactionPrefixContext } = await import("../context/interaction_fingerprint");
+  const { openAIResponsesToInteraction } = await import("@mupt-ai/dari-gateway/protocol/input/openai_responses");
+  const { interactionPrefixContext } = await import("@mupt-ai/dari-gateway/context/interaction_fingerprint");
   const model = "openai/gpt-4.1-mini";
   const payload = {
     model: "dari/routing",

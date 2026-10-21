@@ -162,6 +162,7 @@ jobs:
               - 'dari-backend/uv.lock'
             routing:
               - 'dari-router/**'
+              - 'dari-gateway/**'
               - 'dari-routing-backend/**'
             web:
               - 'dari-router/**'
@@ -237,6 +238,13 @@ jobs:
           bun run typecheck
           bun test
           bun run build
+
+      - name: Run gateway checks
+        working-directory: dari-gateway
+        run: |
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun test
 
       - name: Run routing backend checks
         working-directory: dari-routing-backend

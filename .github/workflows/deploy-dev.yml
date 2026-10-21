@@ -20,6 +20,7 @@ on:
       - "dari-backend/config/gateway-model-mappings.json"
       - "dari-backend/config/initial-router.json"
       - "dari-router/**"
+      - "dari-gateway/**"
       - "dari-routing-backend/**"
       - "dari-frontend/**"
       - "dari-landing-page/**"

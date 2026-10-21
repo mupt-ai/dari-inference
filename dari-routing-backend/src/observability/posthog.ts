@@ -1,54 +1,10 @@
-import type {
-  Provider,
-  ReasoningEffort,
-  RoutingStrategy,
-} from "@mupt-ai/dari-router/policy-engine";
 import { PostHog, type PostHogOptions } from "posthog-node";
 
-import type { SourceProtocol } from "../interaction/types";
-import type { ProviderKeySource } from "../types";
+import type { RequestSummary } from "@mupt-ai/dari-gateway/platform/platform";
 
 const DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com";
 const ORGANIZATION_GROUP_TYPE = "organization";
 const SHUTDOWN_TIMEOUT_MS = 2_000;
-
-export type RouterOutcomeProperties = {
-  request_id: string;
-  organization_id: string;
-  router_id: string;
-  api_key_id: string | null;
-  source_protocol: SourceProtocol;
-  request_kind: "user_message" | "tool_continuation" | "other";
-  status: "completed" | "provider_error" | "selector_error" | "aborted";
-  error_code: string | null;
-  stream: boolean;
-  zdr: boolean;
-  strategy: RoutingStrategy;
-  selected_model: string | null;
-  selected_provider: Provider | null;
-  selected_reasoning_effort: ReasoningEffort | null;
-  next_model: string | null;
-  next_reasoning_effort: ReasoningEffort | null;
-  fallback_model: string | null;
-  fallback_reasoning_effort: ReasoningEffort | null;
-  provider_key_source: ProviderKeySource | null;
-  message_count: number;
-  tool_count: number;
-  candidate_count: number;
-  provider_attempt_count: number;
-  prefix_match_depth: number | null;
-  prefix_warm_tokens: number | null;
-  selector_latency_ms: number | null;
-  provider_latency_ms: number | null;
-  total_latency_ms: number;
-  input_tokens: number | null;
-  cache_read_tokens: number | null;
-  cache_write_tokens: number | null;
-  output_tokens: number | null;
-  total_tokens: number | null;
-  total_cost_usd: number | null;
-  pricing_known: boolean | null;
-};
 
 export type PostHogClient = Pick<PostHog, "capture" | "_shutdown">;
 
@@ -92,7 +48,7 @@ export function initPostHog(
 
 export function captureRouterOutcome(args: {
   distinctId: string;
-  properties: RouterOutcomeProperties;
+  properties: RequestSummary;
 }): void {
   if (client === null) return;
   const event =

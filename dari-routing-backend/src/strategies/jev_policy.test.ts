@@ -1,9 +1,9 @@
 import { resolveJevConfig, type RoutingCandidate } from "@mupt-ai/dari-router/policy-engine";
 import { afterEach, expect, test } from "bun:test";
 
-import { HttpError } from "../http/errors";
+import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
 import { createJevPolicySelectorBackend } from "./jev_policy";
-import { selectModel, selectorTraceFromError } from "./routing";
+import { selectModel, selectorTraceFromError } from "@mupt-ai/dari-gateway/strategies/routing";
 import { selectorBackendFromEnvironment } from "./selector_backends";
 
 const CANDIDATES: RoutingCandidate[] = [

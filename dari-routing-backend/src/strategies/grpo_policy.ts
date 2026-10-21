@@ -16,7 +16,7 @@ import {
 } from "@mupt-ai/dari-router/policy-engine";
 import { randomInt } from "node:crypto";
 
-import { HttpError } from "../http/errors";
+import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
 import {
   parseGrpoPolicyCompletion,
   type GrpoPolicyCompletion,
@@ -25,7 +25,7 @@ import {
   IMAGE_OMITTED,
   SELECTOR_IMAGE_PLACEHOLDERS,
   type SelectorImage,
-} from "./selector_projection";
+} from "@mupt-ai/dari-gateway/strategies/selector_projection";
 import {
   SELECTOR_OUTPUT_ATTEMPTS,
   SelectorOutputError,
@@ -33,7 +33,7 @@ import {
   type SelectorBackend,
   type SelectorRun,
   type SelectorTrace,
-} from "./routing";
+} from "@mupt-ai/dari-gateway/strategies/routing";
 
 const DEFAULT_MAX_PROMPT_TOKENS = 65_536;
 // buildSizedSelectorRequest sizes the generic selector JSON. The GRPO adapter

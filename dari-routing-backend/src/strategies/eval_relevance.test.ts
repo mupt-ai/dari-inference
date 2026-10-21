@@ -5,9 +5,9 @@ import {
 } from "@mupt-ai/dari-router/policy-engine";
 import { afterEach, expect, test } from "bun:test";
 
-import type { ResolvedRouter } from "../types";
-import { routeDecision } from "./route_decision";
-import type { SelectorAdapterArgs, SelectorBackend, SelectorRun } from "./routing";
+import type { ResolvedRouter } from "@mupt-ai/dari-gateway/types";
+import { routeDecision } from "@mupt-ai/dari-gateway/strategies/route_decision";
+import type { SelectorAdapterArgs, SelectorBackend, SelectorRun } from "@mupt-ai/dari-gateway/strategies/routing";
 import { selectorBackendFromEnvironment } from "./selector_backends";
 
 const CANDIDATES: RoutingCandidate[] = [

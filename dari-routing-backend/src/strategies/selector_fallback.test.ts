@@ -1,14 +1,14 @@
 import { SELECTOR_LEASE_TURNS } from "@mupt-ai/dari-router/policy-engine";
 import { expect, test } from "bun:test";
 
-import { HttpError } from "../http/errors";
-import { contextWindowOverride } from "../models/runtime_overrides";
+import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
+import { contextWindowOverride } from "@mupt-ai/dari-gateway/models/runtime_overrides";
 import {
   selectModel,
   type SelectorAdapterArgs,
   type SelectorBackend,
   type SelectorRun,
-} from "./routing";
+} from "@mupt-ai/dari-gateway/strategies/routing";
 import { withSelectorFallback } from "./selector_fallback";
 
 const CANDIDATES = [

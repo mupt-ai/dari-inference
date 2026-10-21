@@ -15,14 +15,15 @@ This is the sole repository-owned `AGENTS.md` for the Dari monorepo. Root `CLAUD
 - `dari-business-landing-page/` — `usedari.com` business marketing site.
 - `dari-router/` — public Apache-2.0 TypeScript package, published as `@mupt-ai/dari-router`; owns the router framework and deterministic policy, not credentials, persistence, billing, or telemetry.
 - `dari-pareto/` — public Apache-2.0 React package, published as `@mupt-ai/dari-pareto`; renders static and interactive Pareto frontier plots from consumer-supplied data.
-- `dari-routing-backend/` — hosted Bun runtime around `@mupt-ai/dari-router`; owns auth, resolution, execution, billing, and telemetry.
+- `dari-gateway/` — Apache-2.0 TypeScript package, `@mupt-ai/dari-gateway`; the self-hostable gateway runtime (protocol translation, provider execution, subscription pooling, failover, prefix-cache state) behind one `GatewayPlatform` seam, plus the self-hosted platform in `src/self_host/`. Intended for public release: no secrets, internal documentation, or private control-plane details.
+- `dari-routing-backend/` — hosted routing service: `dari-gateway` composed with the hosted platform (control-plane resolution, billing, ingest, Sentry, PostHog), the hosted selector chain, and hosted-only routes.
 - `dari-training/` — private data collection and training experiments. It may import production routing behavior; production code must never import training code. Keep generated data, traces, checkpoints, and credentials untracked.
 - `dari-cli/` — public Go CLI. Private backend builds, tests, and images must not depend on this sibling checkout except in explicit end-to-end validation.
 - `dari-docs/` — Mintlify public documentation.
 
 `dari-cli/`, `dari-router/`, and `dari-pareto/` are mirrored publicly with rewritten history. Never place secrets, internal documentation, or private control-plane details there.
 
-Build `dari-router` before validating `dari-routing-backend` or `dari-training`; both consume its compiled `dist/` through a `file:` dependency.
+Build `dari-router` before validating `dari-gateway`, `dari-routing-backend`, or `dari-training`; they consume its compiled `dist/` through a `file:` dependency. Install `dari-gateway` dependencies before `dari-routing-backend` or `dari-training`: gateway sources resolve them from `dari-gateway/node_modules`.
 
 ## Subproject hazards
 
@@ -36,7 +37,8 @@ Build `dari-router` before validating `dari-routing-backend` or `dari-training`;
   - NOT NULL: release 1 adds it nullable or with a server default and starts writing it; backfill; release 2 adds the constraint.
   - Anything else, same two questions: what does the revision still serving select or write, and what does the database still require that the new code no longer writes?
 - If opening a PR requires a split, say so, open only the first PR with `(1/N)` in its title, and name in its description what each later part does and which release it waits for. Open each later part only once the release carrying the part before it is serving in prod: a stacked PR turns green the moment its base merges and is one click from the outage.
-- Keep protocol translation directional: client input in `src/protocol/input`, canonical interactions in `src/interaction`, client output in `src/protocol/output`, and provider translation in `src/providers`.
+- Keep protocol translation directional in `dari-gateway`: client input in `src/protocol/input`, canonical interactions in `src/interaction`, client output in `src/protocol/output`, and provider translation in `src/providers`.
+- `dari-gateway` must not import `dari-routing-backend`; hosted behavior enters only through `GatewayPlatform` and the selector backend.
 - Training tests and ordinary validation must not make paid provider or sandbox calls.
 - `dari-routing-backend` keeps a copied `dari-router` dependency. After rebuilding the router, refresh it before training validation: `(cd dari-routing-backend && rm -rf node_modules/@mupt-ai/dari-router && bun install)`.
 
@@ -67,6 +69,7 @@ Run commands from the relevant subproject:
 (cd dari-business-landing-page && bun install --frozen-lockfile && bun run typecheck && bun run build)
 (cd dari-router && bun install --frozen-lockfile && bun run typecheck && bun test && bun run build)
 (cd dari-pareto && bun install --frozen-lockfile && bun run typecheck && bun test && bun run test:package)
+(cd dari-gateway && bun install --frozen-lockfile && bun run typecheck && bun test)
 (cd dari-routing-backend && bun install --frozen-lockfile && bun run typecheck && bun test)
 (cd dari-training && bun install --frozen-lockfile && bun run typecheck && bun run test:coverage && bun run build)
 ```
