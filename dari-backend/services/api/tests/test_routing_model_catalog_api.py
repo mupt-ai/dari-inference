@@ -347,34 +347,24 @@ def test_org_router_model_suggestions_are_shared_and_hide_deprecated() -> None:
     assert suggestions.status_code == 200
     by_id = {item["id"]: item for item in suggestions.json()["suggestions"]}
     assert set(by_id) == {"default", "codex", "claude"}
-    assert by_id["default"]["model_ids"] == [
-        "openai/gpt-6-astra",
-        "openai/gpt-6-luna",
+    default_ids = [
         "openai/gpt-6.1-sol",
-    ]
-    assert list(by_id["default"]["models"]) == [
-        "openai/gpt-6-astra",
         "openai/gpt-6-luna",
-        "openai/gpt-6.1-sol",
     ]
+    assert by_id["default"]["model_ids"] == default_ids
+    assert list(by_id["default"]["models"]) == default_ids
     assert list(by_id["codex"]["models"]) == [
-        "openai/gpt-6-astra",
+        "openai/gpt-6.1-sol",
         "openai/gpt-6-luna",
-        "openai/gpt-6.1-sol",
     ]
-    assert list(by_id["claude"]["models"]) == [
-        "anthropic/claude-fable-5-1",
-        "zai-org/GLM-5.3-Flash",
-        "xai/grok-4.7",
-        "openai/gpt-6.1-sol",
+    claude_ids = [
+        "anthropic/claude-opus-5-5",
+        "anthropic/claude-sonnet-5-5",
+        "anthropic/claude-haiku-5-5",
     ]
-    assert by_id["claude"]["model_ids"] == [
-        "anthropic/claude-fable-5-1",
-        "zai-org/GLM-5.3-Flash",
-        "xai/grok-4.7",
-        "openai/gpt-6.1-sol",
-    ]
-    assert by_id["claude"]["models"]["anthropic/claude-fable-5-1"] == ["high"]
+    assert by_id["claude"]["model_ids"] == claude_ids
+    assert list(by_id["claude"]["models"]) == claude_ids
+    assert by_id["claude"]["models"]["anthropic/claude-opus-5-5"] == ["high", "low"]
     assert all("eval_ids" not in suggestion for suggestion in by_id.values())
     for item in by_id.values():
         assert "anthropic/claude-fable-5" not in item["models"]

@@ -3,51 +3,49 @@
     {
       "id": "default",
       "label": "Default",
-      "description": "The models behind the default Dari Recommended Router.",
+      "description": "GPT-6.1 Sol and GPT-6 Luna. Used by Pi and OpenCode.",
       "models": {
-        "openai/gpt-6-astra": [
-          "medium"
+        "openai/gpt-6.1-sol": [
+          "high",
+          "low"
         ],
         "openai/gpt-6-luna": [
-          "high"
-        ],
-        "openai/gpt-6.1-sol": [
-          "high"
+          "high",
+          "low"
         ]
       }
     },
     {
       "id": "codex",
       "label": "Codex",
-      "description": "The models used by the default router for Codex and Pi.",
+      "description": "GPT-6.1 Sol and GPT-6 Luna.",
       "models": {
-        "openai/gpt-6-astra": [
-          "medium"
+        "openai/gpt-6.1-sol": [
+          "high",
+          "low"
         ],
         "openai/gpt-6-luna": [
-          "high"
-        ],
-        "openai/gpt-6.1-sol": [
-          "high"
+          "high",
+          "low"
         ]
       }
     },
     {
       "id": "claude",
       "label": "Claude",
-      "description": "Claude Fable 5.1, GLM 5.3 Flash, Grok 4.7, and GPT-6.1 Sol.",
+      "description": "Claude Opus 5.5, Sonnet 5.5, and Haiku 5.5.",
       "models": {
-        "anthropic/claude-fable-5-1": [
-          "high"
+        "anthropic/claude-opus-5-5": [
+          "high",
+          "low"
         ],
-        "zai-org/GLM-5.3-Flash": [
-          "high"
+        "anthropic/claude-sonnet-5-5": [
+          "high",
+          "low"
         ],
-        "xai/grok-4.7": [
-          "high"
-        ],
-        "openai/gpt-6.1-sol": [
-          "medium"
+        "anthropic/claude-haiku-5-5": [
+          "high",
+          "low"
         ]
       }
     }
