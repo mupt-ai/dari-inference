@@ -77,9 +77,6 @@ export default function Usage() {
   const requestedAmount = moneyValue(creditAmount);
   const minimumAmount = moneyValue(purchaseConfig?.minimum_amount_usd);
   const maximumAmount = moneyValue(purchaseConfig?.maximum_amount_usd);
-  const monthlySubscriptionAmount = moneyValue(
-    purchaseConfig?.monthly_subscription_credit_usd
-  );
   const billingPlan = usage?.billing_plan ?? "free";
   const isPro = billingPlan === "pro";
   const isComplimentaryPro = usage?.billing_plan_complimentary ?? false;
@@ -271,19 +268,19 @@ export default function Usage() {
                       isPro ? "text-muted-foreground" : "text-brand"
                     }`}
                   >
-                    API Routing
+                    Gateway
                   </div>
                   <div className="mt-3 flex items-baseline gap-1.5">
-                    <span className="text-3xl font-medium">10%</span>
-                    <span className="text-sm text-muted-foreground">of savings</span>
+                    <span className="text-3xl font-medium">$0</span>
+                    <span className="text-sm text-muted-foreground">/mo</span>
                   </div>
                   <p className="mt-3 text-sm text-muted-foreground">
-                    Pay 10% of what Dari saves on API spend, including with your own
-                    provider keys.
+                    Use your AI subscriptions, Dari managed billing, or your own
+                    provider keys on routers with one model.
                   </p>
-                  <PlanFeatures items={["Includes Your Provider Keys", "Keep 90% Of Savings"]} />
+                  <PlanFeatures items={["Personal Subscriptions", "Managed Billing", "Your Provider Keys", "No Autorouting"]} />
                   <Button type="button" variant="outline" disabled={isPro} className="mt-4">
-                    {isPro ? "Available" : "Current Plan"}
+                    {isPro ? "Included" : "Current Plan"}
                   </Button>
                 </div>
 
@@ -297,20 +294,17 @@ export default function Usage() {
                       isPro ? "text-brand" : "text-muted-foreground"
                     }`}
                   >
-                    {isComplimentaryPro
-                      ? "[Complimentary] Bring Your Subscription"
-                      : "Bring Your Subscription"}
+                    {isComplimentaryPro ? "[Complimentary] Autorouting" : "Autorouting"}
                   </div>
                   <div className="mt-3 flex items-baseline gap-1.5">
-                    <span className="text-3xl font-medium">
-                      {formatUsd(monthlySubscriptionAmount)}
-                    </span>
-                    <span className="text-sm text-muted-foreground">/mo</span>
+                    <span className="text-3xl font-medium">$20</span>
+                    <span className="text-sm text-muted-foreground">/mo for individuals</span>
                   </div>
                   <p className="mt-3 text-sm text-muted-foreground">
-                    Use Dari with an AI subscription you already have.
+                    The dari/routing router picks a model and thinking level for
+                    every request.
                   </p>
-                  <PlanFeatures items={["Flat Monthly Fee", "No Savings-Based Fee On Subscription Usage"]} />
+                  <PlanFeatures items={["Everything In Gateway", "Routers With Many Models", "Flat Monthly Price"]} />
                   <div className="mt-4 flex flex-col gap-3">
                     {subscriptionError && (
                       <div className="border border-destructive/50 bg-destructive/10 p-2 text-xs text-destructive-foreground">
@@ -339,22 +333,22 @@ export default function Usage() {
                         ? proActionLabel
                         : subscribing
                           ? "Starting..."
-                          : "Start Subscription"}
+                          : "Start Autorouting"}
                     </Button>
                   </div>
                 </div>
 
                 <div className="flex min-h-72 flex-col border border-border p-4">
                   <div className="text-xs uppercase tracking-widest text-muted-foreground">
-                    Enterprise
+                    Teams And Enterprise
                   </div>
                   <div className="mt-3 text-3xl font-medium">Custom</div>
                   <p className="mt-3 text-sm text-muted-foreground">
-                    Custom routing, support, and savings programs.
+                    Plans for teams, private routing, and dedicated support.
                   </p>
                   <PlanFeatures items={["Private Router", "Volume Pricing", "Dedicated Support"]} />
                   <Button type="button" variant="outline" asChild className="mt-4">
-                    <a href={ENTERPRISE_BOOK_CALL_URL}>Book A Call</a>
+                    <a href={ENTERPRISE_BOOK_CALL_URL}>Contact Us</a>
                   </Button>
                 </div>
               </div>
@@ -470,7 +464,7 @@ function CreditExhaustedDialog({
                 disabled={startingPro}
                 onClick={onStartPro}
               >
-                {startingPro ? "Starting Subscription…" : "Start Subscription"}
+                {startingPro ? "Starting Subscription…" : "Start Autorouting"}
               </Button>
             )}
             <Button type="button" size="sm" onClick={onBuyCredits}>

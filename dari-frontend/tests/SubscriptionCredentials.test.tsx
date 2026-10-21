@@ -4,7 +4,6 @@ import React, {
   type InputHTMLAttributes,
 } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { MemoryRouter } from "react-router-dom";
 
 import type { OrganizationCredential } from "../src/lib/auth";
 
@@ -90,24 +89,15 @@ const CREDENTIAL: OrganizationCredential = {
 const { SubscriptionCredentials, subscriptionTitle } =
   await import("../src/components/SubscriptionCredentials");
 
-function render(
-  credentials: OrganizationCredential[],
-  props: { planRequired?: boolean } = {},
-) {
-  const list = (
+function render(credentials: OrganizationCredential[]) {
+  return renderToStaticMarkup(
     <SubscriptionCredentials
       organizationId="org_123"
       credentials={credentials}
-      planRequired={props.planRequired}
-      onDismissPlanNotice={() => undefined}
       onSaved={() => undefined}
       onRequestRemove={() => undefined}
       onInfo={() => undefined}
-    />
-  );
-  // Only the Pro plan notice links into the app.
-  return renderToStaticMarkup(
-    props.planRequired ? <MemoryRouter>{list}</MemoryRouter> : list,
+    />,
   );
 }
 
@@ -119,19 +109,6 @@ test("offers one Add button per plan and an empty state", () => {
   expect(markup).toContain('aria-label="Add Claude Code Subscription"');
   expect(markup.split("Not Connected")).toHaveLength(3);
   expect(markup).not.toContain("<table");
-});
-
-test("explains the Pro plan requirement above the list when personal subscriptions are gated", () => {
-  const gated = render([CREDENTIAL], { planRequired: true });
-
-  expect(gated).toContain('role="status"');
-  expect(gated).toContain("Requires the Pro plan.");
-  expect(gated).toContain('href="/usage"');
-  expect(gated).toContain('aria-label="Dismiss Pro Plan Notice"');
-  expect(gated.indexOf("Requires the Pro plan")).toBeLessThan(
-    gated.indexOf("first@example.test"),
-  );
-  expect(render([CREDENTIAL])).not.toContain("Requires the Pro plan");
 });
 
 test("names a subscription by its label, then account email, then numbered plan", () => {

@@ -16,6 +16,36 @@ export type RoutingUsageContext = {
 };
 
 /**
+ * Reject requests that need model selection when the organization is not on
+ * the Autorouting plan. Without it, Gateway serves only routers with a single
+ * model and thinking level, which never invoke the selector.
+ */
+export function assertAutoroutingAllowed(credentials: ResolvedRouter, selects: boolean): void {
+  if (selects && credentials.autorouting_enabled === false) {
+    throw new HttpError(
+      402,
+      "Autorouting requires the Autorouting plan. Subscribe at https://app.dari.dev/usage, or keep one model and thinking level on this router.",
+      "autorouting_plan_required",
+    );
+  }
+}
+
+/**
+ * Whether the router offers more than one model/thinking-level pair. A model
+ * without listed levels serves every level it supports, so it counts as
+ * selecting, matching candidate preparation and the CLI.
+ */
+export function routerSelectsModels(credentials: ResolvedRouter): boolean {
+  let pairs = 0;
+  for (const model of credentials.enabled_models) {
+    const levels = credentials.model_thinking_levels?.[model]?.length ?? 0;
+    if (levels === 0) return true;
+    pairs += levels;
+  }
+  return pairs > 1;
+}
+
+/**
  * Reject billable requests before the routing decision once the org's
  * credits are exhausted. Every key source is gated: user-key requests owe the
  * router fee, and refusing before selection keeps an exhausted org from

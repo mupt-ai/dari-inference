@@ -41,7 +41,6 @@ from agent_host.domain import generate_prefixed_id
 from agent_host.execution import ObjectStore
 from agent_host.observability import capture_async as capture_event
 
-from .cost_events import personal_subscriptions_allowed
 from .credentials import CredentialCipher
 from .custom_router_config import CustomRouterConfig
 from .eval_scores import visible_eval_scores_by_eval
@@ -1248,11 +1247,7 @@ class ModelRouterService:
             model for model in enabled_models if model in model_configs
         )
         swapped_fallbacks: tuple[SubscriptionFallback, ...] = ()
-        # Without the Pro plan (or an admin override) a connected subscription
-        # is left untouched and the router's own credential serves the request.
-        if router.personal_oauth_enabled and await personal_subscriptions_allowed(
-            session, organization_id=router.organization_id
-        ):
+        if router.personal_oauth_enabled:
             oauth_providers = {
                 "openai": SubscriptionOAuthProvider.OPENAI_CODEX,
             }

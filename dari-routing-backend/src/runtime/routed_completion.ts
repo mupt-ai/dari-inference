@@ -4,7 +4,7 @@ import type { InteractionRequest } from "../interaction/types";
 import { captureRequestError } from "../observability/sentry";
 import type { SelectorBackend } from "../strategies/routing";
 import type { ClientHarness } from "../types";
-import { assertCreditAvailableBeforeRouting } from "../telemetry/usage";
+import { assertAutoroutingAllowed, assertCreditAvailableBeforeRouting, routerSelectsModels } from "../telemetry/usage";
 import type { HarnessConversationIdentity } from "./harness_identity";
 import { CustomerDisconnectedError } from "./customer_disconnect";
 import { prepareRoutedCompletion } from "./prepare_routed_completion";
@@ -52,6 +52,7 @@ export async function handleRoutedCompletion(args: {
   }
 
   try {
+    assertAutoroutingAllowed(prepared.credentials, routerSelectsModels(prepared.credentials));
     assertCreditAvailableBeforeRouting(prepared.billable, prepared.credentials);
     const response = await runPreparedRoutedCompletion({
       prepared,

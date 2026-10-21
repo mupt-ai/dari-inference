@@ -17,7 +17,6 @@ from agent_host.contracts import (
 from agent_host.db import (
     ModelRouter,
     ModelRouterProviderCredentialBinding,
-    OrganizationBillingSubscription,
     metadata,
 )
 from agent_host.execution import InsecureTestCredentialCipher
@@ -122,19 +121,6 @@ async def test_initial_router_is_an_ordinary_editable_default_router() -> None:
             )
             assert legacy_initial.provider_key_sources == {"openai": "managed"}
 
-            # Personal subscriptions need the Pro plan; grant complimentary Pro.
-            session.add(
-                OrganizationBillingSubscription(
-                    id=f"obs_{organization_id}",
-                    organization_id=organization_id,
-                    provider="stripe",
-                    provider_subscription_id=f"sub_{organization_id}",
-                    status="active",
-                    cancel_at_period_end=False,
-                    complimentary=True,
-                )
-            )
-            await session.commit()
 
             resolved = await service.resolve_router_for_organization(
                 session,

@@ -15,7 +15,7 @@ from agent_host.application import (
     OrganizationCredentialService,
     OrganizationNotFoundError,
     OrganizationPermissionError,
-    personal_subscriptions_allowed,
+    autorouting_allowed,
 )
 from agent_host.contracts import (
     ApiKeyProviderCredentialBody,
@@ -81,7 +81,7 @@ async def list_credentials(
             )
             for item in credentials
         ],
-        personal_subscriptions_allowed=await personal_subscriptions_allowed(
+        autorouting_allowed=await autorouting_allowed(
             session, organization_id=org.organization_id
         ),
         aws_assume_role=_aws_assume_role_trust(settings, org.organization_id),

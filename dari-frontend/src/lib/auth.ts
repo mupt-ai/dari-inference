@@ -502,8 +502,8 @@ export type Eval = EvalSummary & {
 
 export type CredentialsResponse = {
   credentials: OrganizationCredential[];
-  // False until the organization is on the Pro plan or an admin enabled them.
-  personal_subscriptions_allowed: boolean;
+  // False until the organization is on the Autorouting plan.
+  autorouting_allowed: boolean;
   // Null when this deployment cannot assume customer roles.
   aws_assume_role: AwsAssumeRoleTrust | null;
 };

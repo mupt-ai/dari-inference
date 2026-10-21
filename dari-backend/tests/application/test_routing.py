@@ -86,7 +86,6 @@ from agent_host.db import (
     ModelRouterEnabledModel,
     ModelRouterProviderCredentialBinding,
     OrganizationApiKey,
-    OrganizationBillingSubscription,
     OrganizationCredential,
     RoutingPrefixEntry,
     RoutingModelCatalogEntry as RoutingModelCatalogRecord,
@@ -135,7 +134,6 @@ async def test_parallel_router_resolves_use_one_connection_per_request(
                 ),
             )
             org = user.organizations[0].id
-            await _allow_personal_subscriptions(session, org)
             key = await organizations.create_api_key(
                 session,
                 org,
@@ -297,24 +295,6 @@ async def _create_unassigned_routing_key(
         user_id=user_id,
     )
     return routing_key
-
-
-async def _allow_personal_subscriptions(
-    session: AsyncSession, organization_id: str
-) -> None:
-    """Personal subscriptions need the Pro plan; tests grant complimentary Pro."""
-    session.add(
-        OrganizationBillingSubscription(
-            id=f"obs_{organization_id}",
-            organization_id=organization_id,
-            provider="stripe",
-            provider_subscription_id=f"sub_{organization_id}",
-            status="active",
-            cancel_at_period_end=False,
-            complimentary=True,
-        )
-    )
-    await session.flush()
 
 
 class _UnexpectedOAuthRefresh:
@@ -1713,7 +1693,6 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 ),
             )
             organization_id = bootstrapped.organizations[0].id
-            await _allow_personal_subscriptions(session, organization_id)
             routing_key = await organization_service.create_api_key(
                 session,
                 organization_id,
@@ -1934,7 +1913,6 @@ async def test_claude_code_harness_scopes_anthropic_personal_oauth() -> None:
                 ),
             )
             organization_id = bootstrapped.organizations[0].id
-            await _allow_personal_subscriptions(session, organization_id)
             routing_key = await organization_service.create_api_key(
                 session,
                 organization_id,
@@ -2006,7 +1984,7 @@ async def test_claude_code_harness_scopes_anthropic_personal_oauth() -> None:
 
 
 @pytest.mark.asyncio
-async def test_personal_subscriptions_need_the_pro_plan_paid_or_complimentary() -> None:
+async def test_personal_subscriptions_serve_without_a_paid_plan() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     cipher = InsecureTestCredentialCipher()
     organization_service, router_service = _services(
@@ -2069,41 +2047,10 @@ async def test_personal_subscriptions_need_the_pro_plan_paid_or_complimentary() 
                 assert resolved is not None
                 return resolved
 
-            # Free plan: the connected subscription is left alone and the
-            # router's own key serves the request, even without fallback.
-            gated = await resolve()
-            assert gated.provider_keys == {"anthropic": "sk-ant-api-router"}
-            assert gated.provider_key_sources == {"anthropic": "user"}
-
-            complimentary = OrganizationBillingSubscription(
-                id="obs_plan_gate_complimentary",
-                organization_id=organization_id,
-                provider="stripe",
-                provider_subscription_id="sub_plan_gate_complimentary",
-                status="active",
-                cancel_at_period_end=False,
-                complimentary=True,
-            )
-            session.add(complimentary)
-            await session.flush()
-            comped = await resolve()
-            assert comped.provider_keys == {"anthropic": "sk-ant-oat-personal"}
-            assert comped.provider_key_sources == {"anthropic": "subscription"}
-
-            complimentary.deleted_at = datetime.now(tz=UTC)
-            session.add(
-                OrganizationBillingSubscription(
-                    id="obs_plan_gate",
-                    organization_id=organization_id,
-                    provider="stripe",
-                    provider_subscription_id="sub_plan_gate",
-                    status="active",
-                    cancel_at_period_end=False,
-                )
-            )
-            await session.flush()
-            pro = await resolve()
-            assert pro.provider_key_sources == {"anthropic": "subscription"}
+            # Gateway: no plan is needed for a connected subscription to serve.
+            resolved = await resolve()
+            assert resolved.provider_keys == {"anthropic": "sk-ant-oat-personal"}
+            assert resolved.provider_key_sources == {"anthropic": "subscription"}
     finally:
         await engine.dispose()
 
@@ -2202,7 +2149,6 @@ async def test_personal_oauth_refresh_failure_uses_only_configured_fallback() ->
                 ),
             )
             organization_id = bootstrapped.organizations[0].id
-            await _allow_personal_subscriptions(session, organization_id)
             credential = SubscriptionOAuthCredential(
                 provider=SubscriptionOAuthProvider.OPENAI_CODEX,
                 access_token="expired-oauth-access",
@@ -4257,7 +4203,6 @@ async def test_exhausted_subscription_serves_the_router_fallback_model() -> None
                 ),
             )
             organization_id = bootstrapped.organizations[0].id
-            await _allow_personal_subscriptions(session, organization_id)
             routing_key = await organization_service.create_api_key(
                 session,
                 organization_id,

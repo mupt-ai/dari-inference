@@ -135,6 +135,15 @@ class CostEventService:
         )
         return summary.credit_exhausted is True
 
+    async def is_organization_autorouting_allowed(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+    ) -> bool:
+        """Whether the organization is on the Autorouting plan."""
+        return await autorouting_allowed(session, organization_id=organization_id)
+
 
 def _build_summary(
     scope_kind: CostScopeKind,
@@ -217,12 +226,12 @@ async def active_pro_subscription(
     )
 
 
-async def personal_subscriptions_allowed(
+async def autorouting_allowed(
     session: AsyncSession,
     *,
     organization_id: str,
 ) -> bool:
-    """Personal subscriptions ride on the Pro plan, paid or complimentary."""
+    """Autorouting rides on the paid plan, paid or complimentary."""
     organization = await session.get(Organization, organization_id)
     if organization is None or organization.deleted_at is not None:
         return False

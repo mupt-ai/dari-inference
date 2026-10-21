@@ -189,16 +189,10 @@ async def test_credential_routes_translate_service_errors(
     branches: list[tuple[Exception, int]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def personal_subscriptions_allowed(
-        session: object, *, organization_id: str
-    ) -> bool:
+    async def autorouting_allowed(session: object, *, organization_id: str) -> bool:
         return False
 
-    monkeypatch.setattr(
-        credential_views,
-        "personal_subscriptions_allowed",
-        personal_subscriptions_allowed,
-    )
+    monkeypatch.setattr(credential_views, "autorouting_allowed", autorouting_allowed)
     view = getattr(credential_views, view_name)
     settings = (
         {"settings": build_settings()}

@@ -209,6 +209,55 @@ test("credit exhaustion refuses the request before the lease is consulted", asyn
   expect(testState.providerCalls).toHaveLength(0);
 });
 
+test("without the Autorouting plan a multi-model router is refused before selection", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: twoModelCredentials({ autorouting_enabled: false }),
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+  });
+
+  expect(response.status).toBe(402);
+  expect(JSON.stringify(await response.json())).toContain("autorouting_plan_required");
+  expect(testState.selectorRequests).toEqual([]);
+  expect(testState.providerCalls).toHaveLength(0);
+});
+
+test("without the Autorouting plan a single-model Gateway router still serves", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      prefix_hits: [],
+      autorouting_enabled: false,
+      model_thinking_levels: { "openai/gpt-4.1-mini": ["off"] },
+    },
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+  });
+
+  expect(response.status).toBe(200);
+  expect(testState.providerCalls.length).toBeGreaterThan(0);
+});
+
+test("without the Autorouting plan a model with unlisted thinking levels is refused", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: { ...routerBase, prefix_hits: [], autorouting_enabled: false },
+  });
+
+  const response = await postChat({
+    model: "dari/routing",
+    messages: [{ role: "user", content: "hello" }],
+  });
+
+  expect(response.status).toBe(402);
+  expect(testState.providerCalls).toHaveLength(0);
+});
+
 test("leased fallback becomes the next leased model after the primary fails", async () => {
   const payload = {
     model: "dari/routing",

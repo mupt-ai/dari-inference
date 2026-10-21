@@ -27,12 +27,9 @@ export default function Credentials() {
     useState<OrganizationCredential[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
-  const [personalSubscriptionsAllowed, setPersonalSubscriptionsAllowed] =
-    useState<boolean | null>(null);
   const [awsAssumeRole, setAwsAssumeRole] = useState<AwsAssumeRoleTrust | null>(
     null,
   );
-  const [planNoticeDismissed, setPlanNoticeDismissed] = useState(false);
   const [info, setInfo] = useState<string | null>(null);
   const [pendingRemove, setPendingRemove] =
     useState<OrganizationCredential | null>(null);
@@ -49,19 +46,15 @@ export default function Credentials() {
     let cancelled = false;
     setCredentials(null);
     setLoadError(null);
-    setPersonalSubscriptionsAllowed(null);
     setAwsAssumeRole(null);
-    setPlanNoticeDismissed(false);
     listCredentials(ctx.currentOrg.id)
       .then(
         ({
           credentials: items,
-          personal_subscriptions_allowed,
           aws_assume_role,
         }) => {
           if (cancelled) return;
           setCredentials(items);
-          setPersonalSubscriptionsAllowed(personal_subscriptions_allowed);
           setAwsAssumeRole(aws_assume_role);
         },
       )
@@ -175,10 +168,6 @@ export default function Credentials() {
             <SubscriptionCredentials
               organizationId={ctx.currentOrg.id}
               credentials={credentials ?? []}
-              planRequired={
-                personalSubscriptionsAllowed === false && !planNoticeDismissed
-              }
-              onDismissPlanNotice={() => setPlanNoticeDismissed(true)}
               disabled={removing || Boolean(loadError)}
               onSaved={(credential) => {
                 setCredentials((current) =>

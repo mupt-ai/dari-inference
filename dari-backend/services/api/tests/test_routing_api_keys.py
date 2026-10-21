@@ -157,6 +157,8 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "selector_image_input_enabled": True,
         # A fresh org holds no credits and every key source is gated.
         "credit_exhausted": True,
+        # A fresh org has no Autorouting plan.
+        "autorouting_enabled": False,
         "routing_strategy": "dari",
         "custom_config": None,
         "model_thinking_levels": {"openai/gpt-5.6-sol": ["off"]},

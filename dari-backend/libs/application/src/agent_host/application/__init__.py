@@ -26,7 +26,7 @@ from .cost_events import (
     CostScopeKind,
     CostSummary,
     LlmCostBreakdown,
-    personal_subscriptions_allowed,
+    autorouting_allowed,
 )
 from .evals import (
     EvalDetail,
@@ -203,7 +203,7 @@ __all__ = [
     "ExpectedUserError",
     "LlmCostBreakdown",
     "PersonalSubscriptionUnavailableError",
-    "personal_subscriptions_allowed",
+    "autorouting_allowed",
     "UserInputError",
     "AuthenticatedOrganizationApiKey",
     "CredentialCipher",

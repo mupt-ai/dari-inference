@@ -64,13 +64,21 @@ class FakeRouterService:
 
 
 class FakeCostEventService:
-    def __init__(self, *, credit_exhausted: bool = False) -> None:
+    def __init__(
+        self, *, credit_exhausted: bool = False, autorouting_allowed: bool = True
+    ) -> None:
         self.credit_exhausted = credit_exhausted
+        self.autorouting_allowed = autorouting_allowed
         self.calls = 0
 
     async def is_organization_credit_exhausted(self, *args: Any, **kwargs: Any) -> bool:
         self.calls += 1
         return self.credit_exhausted
+
+    async def is_organization_autorouting_allowed(
+        self, *args: Any, **kwargs: Any
+    ) -> bool:
+        return self.autorouting_allowed
 
 
 class FakeEvalService:
@@ -538,6 +546,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     assert response.model_fallback_enabled is False
     assert response.fallback_requires_different_provider is False
     assert response.credit_exhausted is False
+    assert response.autorouting_enabled is True
     assert router_service.calls == [
         (
             "resolve_router",
@@ -561,6 +570,17 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         cost_event_service=FakeCostEventService(credit_exhausted=True),
     )
     assert exhausted.credit_exhausted is True
+
+    gateway = await internal_routing_views.resolve_model_router(
+        "rtr_123",
+        payload,
+        internal_token="internal-token",
+        settings=settings,
+        session=session,
+        service=FakeRouterService(result=resolved),
+        cost_event_service=FakeCostEventService(autorouting_allowed=False),
+    )
+    assert gateway.autorouting_enabled is False
 
     catalog_service = FakeEvalService(
         (

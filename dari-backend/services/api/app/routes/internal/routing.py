@@ -146,6 +146,9 @@ async def resolve_model_router(
     credit_exhausted = await cost_event_service.is_organization_credit_exhausted(
         session, organization_id=resolved.organization_id
     )
+    autorouting_enabled = await cost_event_service.is_organization_autorouting_allowed(
+        session, organization_id=resolved.organization_id
+    )
     return ResolveRouterResponseBody(
         router_id=resolved.router_id,
         organization_id=resolved.organization_id,
@@ -169,6 +172,7 @@ async def resolve_model_router(
         lease_context_enabled=resolved.lease_context_enabled,
         selector_image_input_enabled=resolved.selector_image_input_enabled,
         credit_exhausted=credit_exhausted,
+        autorouting_enabled=autorouting_enabled,
         routing_strategy=resolved.routing_strategy,
         custom_config=(
             resolved.custom_config.to_json()

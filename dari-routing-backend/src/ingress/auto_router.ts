@@ -13,7 +13,7 @@ import { errorResponse, HttpError } from "../http/errors";
 import { captureRequestError } from "../observability/sentry";
 import { resolveRouter } from "../strategies/routing";
 import type { SelectorBackend, SelectorRun } from "../strategies/routing";
-import { assertCreditAvailableBeforeRouting, reportRoutingUsage } from "../telemetry/usage";
+import { assertAutoroutingAllowed, assertCreditAvailableBeforeRouting, reportRoutingUsage } from "../telemetry/usage";
 import { trackBackgroundTelemetry } from "../telemetry/background";
 import { parseJsonRequest } from "./json";
 
@@ -31,6 +31,8 @@ export async function handleAutoRouterSelect(
     const apiKey = bearerToken(request.headers);
     const credentials = await resolveRouter({ routerId: "default", apiKey });
     organizationId = credentials.organization_id;
+    // The Auto Router endpoint is selection itself.
+    assertAutoroutingAllowed(credentials, true);
     assertCreditAvailableBeforeRouting(true, credentials);
 
     const payload = await parseJsonRequest<ChatCompletionRequest>(request);

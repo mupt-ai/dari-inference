@@ -262,7 +262,7 @@ def test_non_admin_members_manage_personal_oauth_but_not_provider_credentials() 
     assert listed_before_connect.status_code == 200
     assert listed_before_connect.json() == {
         "credentials": [],
-        "personal_subscriptions_allowed": False,
+        "autorouting_allowed": False,
         "aws_assume_role": None,
     }
     assert started.status_code == 201
@@ -355,7 +355,7 @@ def test_legacy_provider_less_secrets_cannot_be_bound_but_can_be_deleted() -> No
     assert deleted.json()["deleted_at"] is not None
 
 
-def test_credential_list_reports_whether_personal_subscriptions_are_allowed() -> None:
+def test_credential_list_reports_whether_autorouting_is_allowed() -> None:
     with build_test_client() as client:
         user_token = install_test_supabase_user(
             client.app,
@@ -374,7 +374,7 @@ def test_credential_list_reports_whether_personal_subscriptions_are_allowed() ->
                 headers=_auth_headers(user_token),
             )
             assert listed.status_code == 200
-            return listed.json()["personal_subscriptions_allowed"]
+            return listed.json()["autorouting_allowed"]
 
         async def set_complimentary(enabled: bool) -> None:
             async with session_factory() as session:

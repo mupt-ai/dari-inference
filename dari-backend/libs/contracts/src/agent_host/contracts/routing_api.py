@@ -797,6 +797,9 @@ class ResolveRouterResponseBody(BaseModel):
     # The request must be refused: the organization's credits are exhausted.
     # Every key source is gated because user-key requests owe the router fee.
     credit_exhausted: bool = False
+    # False when the organization is not on the Autorouting plan: the runtime
+    # then refuses any request that would need the selector.
+    autorouting_enabled: bool = True
 
 
 class RoutingUsageIngest(BaseModel):
