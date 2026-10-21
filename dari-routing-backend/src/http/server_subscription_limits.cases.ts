@@ -388,3 +388,18 @@ test("Codex switches ChatGPT subscriptions on usage_limit_reached and falls back
   expect((await exhausted.json() as { error: { code: string } }).error.code).toBe("subscription_usage_limit");
   expect(testState.subscriptionUnavailableCalls.map((call) => call.credential_id)).toEqual(["cred_0", "cred_1"]);
 });
+
+test("exhausted credits still serve a subscription and narrow routing to it", async () => {
+  selectClaude();
+  globalThis.fetch = routerFetchMock({ resolveResponse: subscriptionRouter({ credit_exhausted: true }) });
+
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
+
+  expect(response.status).toBe(200);
+  // The managed OpenAI model needs credits, so the selector never sees it.
+  const selectorInput = JSON.stringify(testState.selectorRequests);
+  expect(selectorInput).toContain("anthropic/claude-sonnet-4-6");
+  expect(selectorInput).not.toContain("openai/gpt-4.1-mini");
+  expect(response.headers.get("x-dari-selected-model")).toBe("anthropic/claude-sonnet-4-6");
+  expect(testState.usageCalls).toHaveLength(0);
+});

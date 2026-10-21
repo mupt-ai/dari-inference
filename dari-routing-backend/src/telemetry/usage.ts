@@ -2,7 +2,7 @@ import type { Provider } from "@mupt-ai/dari-router/policy-engine";
 import { randomUUID } from "node:crypto";
 
 import { HttpError } from "../http/errors";
-import { executionProviderForModel } from "../models/execution_provider";
+import { executionProviderForModel, keySourceForModel } from "../models/execution_provider";
 import { captureOperationalError } from "../observability/sentry";
 import { internalBackendFetch } from "../platform/internal_backend";
 import type { ProviderKeySource, ResolvedRouter } from "../types";
@@ -47,12 +47,18 @@ export function routerSelectsModels(credentials: ResolvedRouter): boolean {
 
 /**
  * Reject billable requests before the routing decision once the org's
- * credits are exhausted. Every key source is gated: user-key requests owe the
- * router fee, and refusing before selection keeps an exhausted org from
- * burning selector-model spend.
+ * credits are exhausted, unless a personal subscription serves one of the
+ * router's models: those owe no credits, so they keep serving and routing
+ * narrows to them. Managed and own-key requests stay gated (own-key requests
+ * owe the router fee), and refusing before selection keeps an exhausted org
+ * from burning selector-model spend.
  */
 export function assertCreditAvailableBeforeRouting(billable: boolean, credentials: ResolvedRouter): void {
-  if (billable && credentials.credit_exhausted) {
+  if (
+    billable &&
+    credentials.credit_exhausted &&
+    !credentials.enabled_models.some((model) => keySourceForModel(credentials, model) === "subscription")
+  ) {
     throw creditExhaustedError();
   }
 }
@@ -119,7 +125,7 @@ function reportUsageFailure(
   });
 }
 
-function creditExhaustedError(): HttpError {
+export function creditExhaustedError(): HttpError {
   return new HttpError(402, "Organization credits are exhausted.", "credit_exhausted");
 }
 

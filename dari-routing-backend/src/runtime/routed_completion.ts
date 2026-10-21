@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import type { InteractionRequest } from "../interaction/types";
+import { isBackgroundRequest, type InteractionRequest } from "../interaction/types";
+import { explicitModelId } from "../protocol/input/router_model";
 import { captureRequestError } from "../observability/sentry";
 import type { SelectorBackend } from "../strategies/routing";
 import type { ClientHarness } from "../types";
@@ -52,7 +53,13 @@ export async function handleRoutedCompletion(args: {
   }
 
   try {
-    assertAutoroutingAllowed(prepared.credentials, routerSelectsModels(prepared.credentials));
+    // Only auto-selection needs the plan: an explicitly requested model and
+    // background work are served without the selector.
+    const selects =
+      explicitModelId(prepared.interaction.model) === null &&
+      !isBackgroundRequest(prepared.interaction) &&
+      routerSelectsModels(prepared.credentials);
+    assertAutoroutingAllowed(prepared.credentials, selects);
     assertCreditAvailableBeforeRouting(prepared.billable, prepared.credentials);
     const response = await runPreparedRoutedCompletion({
       prepared,

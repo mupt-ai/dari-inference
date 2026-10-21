@@ -13,7 +13,7 @@ import { errorResponse, HttpError } from "../http/errors";
 import { captureRequestError } from "../observability/sentry";
 import { resolveRouter } from "../strategies/routing";
 import type { SelectorBackend, SelectorRun } from "../strategies/routing";
-import { assertAutoroutingAllowed, assertCreditAvailableBeforeRouting, reportRoutingUsage } from "../telemetry/usage";
+import { assertAutoroutingAllowed, creditExhaustedError, reportRoutingUsage } from "../telemetry/usage";
 import { trackBackgroundTelemetry } from "../telemetry/background";
 import { parseJsonRequest } from "./json";
 
@@ -33,7 +33,8 @@ export async function handleAutoRouterSelect(
     organizationId = credentials.organization_id;
     // The Auto Router endpoint is selection itself.
     assertAutoroutingAllowed(credentials, true);
-    assertCreditAvailableBeforeRouting(true, credentials);
+    // Each selection here is billed, whichever key later serves it.
+    if (credentials.credit_exhausted) throw creditExhaustedError();
 
     const payload = await parseJsonRequest<ChatCompletionRequest>(request);
     const { candidates, previousDecision, selectorInput } = decodeUntrustedSelectorRequest(payload);

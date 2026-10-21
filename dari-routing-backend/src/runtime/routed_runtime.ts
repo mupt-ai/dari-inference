@@ -48,6 +48,7 @@ import { conversationTitleTaskForRequest } from "../telemetry/conversations/titl
 import type { ResolvedRouter } from "../types";
 import type { PreparedRoutedCompletion } from "./prepare_routed_completion";
 import { auxiliaryDecision } from "./claude_code/auxiliary_routing.js";
+import { explicitModelDecision } from "./explicit_model.js";
 import {
   clearPendingLease,
   committedLeaseDecision,
@@ -359,6 +360,20 @@ async function prepareRuntimeExecution(args: {
   clientSignal?: AbortSignal;
 }): Promise<RuntimeExecutionPlan> {
   const { prepared } = args;
+
+  // A requested `dari/model/<id>` is served as chosen, before any lease.
+  const explicit = args.requireSelectorDecision ? null : explicitModelDecision(prepared);
+  if (explicit) {
+    prepared.reporter.attachServingDecision(explicit.decision);
+    prepared.reporter.attachDecisionDetails({
+      decision_source: "explicit_model",
+      explicit_model: {
+        model: explicit.decision.selectedModel,
+        reasoning_effort: explicit.decision.reasoningEffort,
+      },
+    });
+    return selectedExecutionPlan(prepared, explicit);
+  }
 
   // Live background work bypasses task selection; explicit experiments
   // still require a selector observation and never consume live leases.

@@ -225,6 +225,35 @@ test("without the Autorouting plan a multi-model router is refused before select
   expect(testState.providerCalls).toHaveLength(0);
 });
 
+test("an explicit dari/model request is served as chosen without the plan or selector", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: twoModelCredentials({ autorouting_enabled: false }),
+  });
+
+  const response = await postChat({
+    model: "dari/model/anthropic/claude-sonnet-4-6",
+    messages: [{ role: "user", content: "hello" }],
+  });
+
+  expect(response.status).toBe(200);
+  expect(testState.selectorRequests).toEqual([]);
+  expect(testState.providerCalls.map((call) => call.model)).toContain("anthropic/claude-sonnet-4-6");
+  expect(testState.providerCalls.map((call) => call.model)).not.toContain("openai/gpt-4.1-mini");
+});
+
+test("an explicit dari/model request for a model the router does not enable is refused", async () => {
+  globalThis.fetch = routerFetchMock({ resolveResponse: twoModelCredentials() });
+
+  const response = await postChat({
+    model: "dari/model/openai/gpt-5.6-sol",
+    messages: [{ role: "user", content: "hello" }],
+  });
+
+  expect(response.status).toBe(400);
+  expect(JSON.stringify(await response.json())).toContain("model_not_enabled");
+  expect(testState.providerCalls).toHaveLength(0);
+});
+
 test("without the Autorouting plan a single-model Gateway router still serves", async () => {
   globalThis.fetch = routerFetchMock({
     resolveResponse: {

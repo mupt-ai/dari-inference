@@ -100,7 +100,7 @@ test("rejects non-routing models and empty message lists", () => {
       model: "openai/gpt-4.1-mini",
       messages: [{ role: "user", content: "hello" }],
     }),
-  ).toThrow("Only model 'dari/routing' is supported.");
+  ).toThrow("Only model 'dari/routing' or 'dari/model/<model>' is supported.");
   expect(() => validateChatCompletionsRequest({
     model: "dari/routing",
     messages: [],

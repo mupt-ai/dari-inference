@@ -1,4 +1,5 @@
 import type { ResolvedRouter } from "../types";
+import { CANONICAL_ROUTER_MODEL, explicitModelSlug } from "../protocol/input/router_model";
 import { effectiveContextWindow } from "../models/context_limits";
 import { modelSupportsHostedWebSearch } from "../providers/model_capabilities";
 
@@ -23,57 +24,90 @@ function codexRouterSupportsHostedWebSearch(
   });
 }
 
+type CodexCatalogEntry = {
+  slug: string;
+  displayName: string;
+  description: string;
+  priority: number;
+  contextWindow: number;
+  hostedWebSearch: boolean;
+  imageInput: boolean;
+};
+
+function codexCatalogEntry(args: CodexCatalogEntry): Record<string, unknown> {
+  return {
+    slug: args.slug,
+    display_name: args.displayName,
+    description: args.description,
+    default_reasoning_level: null,
+    supported_reasoning_levels: [],
+    shell_type: "shell_command",
+    visibility: "list",
+    supported_in_api: true,
+    priority: args.priority,
+    additional_speed_tiers: [],
+    service_tiers: [],
+    default_service_tier: null,
+    availability_nux: null,
+    upgrade: null,
+    base_instructions:
+      "You are Codex, a coding agent. You and the user share one workspace, and your job is to collaborate with them until their goal is genuinely handled.",
+    model_messages: null,
+    include_skills_usage_instructions: false,
+    // Codex 0.144 requires the legacy field; current main reads the renamed field below.
+    supports_reasoning_summaries: false,
+    supports_reasoning_summary_parameter: false,
+    default_reasoning_summary: "none",
+    support_verbosity: false,
+    default_verbosity: null,
+    apply_patch_tool_type: "freeform",
+    web_search_tool_type: args.hostedWebSearch ? "text" : null,
+    truncation_policy: { mode: "tokens", limit: 10_000 },
+    supports_parallel_tool_calls: true,
+    supports_image_detail_original: false,
+    context_window: args.contextWindow,
+    max_context_window: args.contextWindow,
+    auto_compact_token_limit: null,
+    comp_hash: null,
+    effective_context_window_percent: 95,
+    experimental_supported_tools: [],
+    input_modalities: args.imageInput ? ["text", "image"] : ["text"],
+    supports_search_tool: false,
+    use_responses_lite: false,
+    auto_review_model_override: args.slug,
+    tool_mode: null,
+    multi_agent_version: null,
+  };
+}
+
+/* `dari/routing` stays first (the Codex launcher patches it); each enabled
+   model follows as `dari/model/<id>` so Codex's /model menu can switch to it. */
 export function codexModelsResponse(
   router: Pick<ResolvedRouter, "enabled_models" | "model_configs" | "allow_long_context">,
-  supportsImageInput: boolean
+  imageInputFor: (model: string) => boolean
 ): Record<string, unknown> {
-  const contextWindow = codexRouterContextWindow(router);
-  const supportsHostedWebSearch = codexRouterSupportsHostedWebSearch(router);
   return {
     models: [
-      {
-        slug: "dari/routing",
-        display_name: "Dari Routing",
+      codexCatalogEntry({
+        slug: CANONICAL_ROUTER_MODEL,
+        displayName: "Dari Routing",
         description: "Routes Codex HTTP Responses requests through the configured Dari model router.",
-        default_reasoning_level: null,
-        supported_reasoning_levels: [],
-        shell_type: "shell_command",
-        visibility: "list",
-        supported_in_api: true,
         priority: 0,
-        additional_speed_tiers: [],
-        service_tiers: [],
-        default_service_tier: null,
-        availability_nux: null,
-        upgrade: null,
-        base_instructions:
-          "You are Codex, a coding agent. You and the user share one workspace, and your job is to collaborate with them until their goal is genuinely handled.",
-        model_messages: null,
-        include_skills_usage_instructions: false,
-        // Codex 0.144 requires the legacy field; current main reads the renamed field below.
-        supports_reasoning_summaries: false,
-        supports_reasoning_summary_parameter: false,
-        default_reasoning_summary: "none",
-        support_verbosity: false,
-        default_verbosity: null,
-        apply_patch_tool_type: "freeform",
-        web_search_tool_type: supportsHostedWebSearch ? "text" : null,
-        truncation_policy: { mode: "tokens", limit: 10_000 },
-        supports_parallel_tool_calls: true,
-        supports_image_detail_original: false,
-        context_window: contextWindow,
-        max_context_window: contextWindow,
-        auto_compact_token_limit: null,
-        comp_hash: null,
-        effective_context_window_percent: 95,
-        experimental_supported_tools: [],
-        input_modalities: supportsImageInput ? ["text", "image"] : ["text"],
-        supports_search_tool: false,
-        use_responses_lite: false,
-        auto_review_model_override: "dari/routing",
-        tool_mode: null,
-        multi_agent_version: null,
-      },
+        contextWindow: codexRouterContextWindow(router),
+        hostedWebSearch: codexRouterSupportsHostedWebSearch(router),
+        imageInput: router.enabled_models.some(imageInputFor),
+      }),
+      ...router.enabled_models.map((model, index) =>
+        codexCatalogEntry({
+          slug: explicitModelSlug(model),
+          displayName: model,
+          description: `Serves ${model} directly, without routing.`,
+          priority: index + 1,
+          contextWindow: codexRouterContextWindow({ ...router, enabled_models: [model] }),
+          hostedWebSearch: codexRouterSupportsHostedWebSearch({ ...router, enabled_models: [model] }),
+          imageInput: imageInputFor(model),
+        })
+      ),
     ],
   };
 }

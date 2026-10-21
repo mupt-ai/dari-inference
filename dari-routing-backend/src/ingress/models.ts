@@ -34,8 +34,8 @@ export async function handleModels(request: Request, routerId: string): Promise<
       });
     }
     const metadataLookup = await modelMetadataLookup(router.model_configs);
-    const imageInput = router.enabled_models.some((model) => modelSupportsImageInput(metadataLookup(model)));
-    return Response.json(codexModelsResponse(router, imageInput), {
+    const imageInputFor = (model: string) => modelSupportsImageInput(metadataLookup(model));
+    return Response.json(codexModelsResponse(router, imageInputFor), {
       headers: {
         "Cache-Control": "no-store",
       },

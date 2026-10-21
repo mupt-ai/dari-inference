@@ -2,14 +2,15 @@ import { isReasoningEffort, isRecord, type ChatCompletionRequest } from "@mupt-a
 
 import { HttpError } from "../../http/errors";
 import { parseDataImageUrl } from "../../interaction/image";
+import { CANONICAL_ROUTER_MODEL, explicitModelId, unsupportedModelMessage } from "./router_model";
 import {
   isProtocolToolCallId,
   TOOL_CALL_ID_MAX_LENGTH,
 } from "../../interaction/tool_identity";
 
 export function validateChatCompletionsRequest(request: ChatCompletionRequest): void {
-  if (request.model !== "dari/routing") {
-    throw new HttpError(400, "Only model 'dari/routing' is supported.", "unsupported_model", "model");
+  if (request.model !== CANONICAL_ROUTER_MODEL && explicitModelId(request.model) === null) {
+    throw new HttpError(400, unsupportedModelMessage(), "unsupported_model", "model");
   }
   if (!Array.isArray(request.messages) || request.messages.length === 0) {
     throw new HttpError(400, "messages must include at least one message.", "invalid_request_error", "messages");

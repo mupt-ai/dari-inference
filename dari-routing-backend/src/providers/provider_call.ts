@@ -8,7 +8,7 @@ import {
   type RoutingDecision,
 } from "@mupt-ai/dari-router/policy-engine";
 
-import { executionProviderForModel } from "../models/execution_provider";
+import { executionProviderForModel, keySourceForModel } from "../models/execution_provider";
 import { HttpError } from "../http/errors";
 import type { InteractionRequest, ProviderIdentity } from "../interaction/types";
 import {
@@ -109,10 +109,7 @@ export function prepareProviderExecution(args: {
     throw new HttpError(400, "The prompt exceeds this model's standard-price context range. Shorten or compact the conversation.", "context_length_exceeded");
   }
   const provider = executionProviderForModel(args.credentials, model);
-  // Missing declarations are user-owned so unknown control-plane data cannot
-  // accidentally trigger managed-key billing.
-  const providerKeySource =
-    args.credentials.provider_key_sources?.[provider] ?? "user";
+  const providerKeySource = keySourceForModel(args.credentials, model);
   const auth = providerAuthForSelectedModel({
     selectedModel: model,
     credentials: args.credentials,

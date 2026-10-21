@@ -5,6 +5,7 @@ import { isReasoningEffort, isRecord, type ReasoningEffort } from "@mupt-ai/dari
 import { HttpError } from "../../http/errors";
 import { parseDataImageUrl } from "../../interaction/image";
 import { decodeUntrustedProviderContinuationState } from "../../interaction/provider_continuation_state";
+import { CANONICAL_ROUTER_MODEL, explicitModelId, unsupportedModelMessage } from "./router_model";
 import {
   isProtocolToolCallId,
   TOOL_CALL_ID_MAX_LENGTH,
@@ -43,8 +44,8 @@ const CLIENT_TURN_ID_MAX_LENGTH = 200;
 
 export function openAIResponsesToInteraction(payload: Record<string, unknown>): InteractionRequest {
   const model = optionalString(payload.model, "model");
-  if (model !== "dari/routing") {
-    throw new HttpError(400, "Only model 'dari/routing' is supported.", "unsupported_model", "model");
+  if (model !== CANONICAL_ROUTER_MODEL && explicitModelId(model) === null) {
+    throw new HttpError(400, unsupportedModelMessage(), "unsupported_model", "model");
   }
   if (payload.previous_response_id !== undefined && payload.previous_response_id !== null) {
     throw new HttpError(

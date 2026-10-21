@@ -28,3 +28,26 @@ const ANTHROPIC_MODEL_ID_PATTERN = /^(anthropic\/)?claude-[a-z0-9][a-z0-9.-]*$/i
 export function isAnthropicRouterModel(model: string): boolean {
   return ANTHROPIC_ROUTER_MODELS.has(model) || ANTHROPIC_MODEL_ID_PATTERN.test(model);
 }
+
+/* An explicit model, `dari/model/<catalog id>`, serves exactly that enabled
+   model without selection, so a client's model picker can switch models. It
+   is a separate namespace so the synonyms above, which Claude Code subagents
+   emit, keep routing. */
+export const EXPLICIT_MODEL_PREFIX = "dari/model/";
+
+export function explicitModelId(model: string | undefined): string | null {
+  if (!model?.startsWith(EXPLICIT_MODEL_PREFIX)) return null;
+  const id = model.slice(EXPLICIT_MODEL_PREFIX.length);
+  return id.length > 0 ? id : null;
+}
+
+export function explicitModelSlug(modelId: string): string {
+  return EXPLICIT_MODEL_PREFIX + modelId;
+}
+
+const UNSUPPORTED_MODEL_MESSAGE =
+  `Only model '${CANONICAL_ROUTER_MODEL}' or '${EXPLICIT_MODEL_PREFIX}<model>' is supported.`;
+
+export function unsupportedModelMessage(): string {
+  return UNSUPPORTED_MODEL_MESSAGE;
+}

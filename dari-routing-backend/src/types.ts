@@ -126,8 +126,8 @@ export type ResolvedRouter = {
   fast_models?: string[];
   model_prices?: Record<string, RouterModelPrice>;
   model_configs?: Record<string, ResolvedRouterModelConfig>;
-  // The organization's credits are exhausted: every billable request is
-  // refused before routing, whichever key would serve it.
+  // The organization's credits are exhausted: only models a personal
+  // subscription serves keep serving; every other billable request is refused.
   credit_exhausted?: boolean;
   // False when the organization is not on the Autorouting plan. A missing
   // value is treated as enabled so mixed control-plane deploys keep routing.

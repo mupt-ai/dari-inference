@@ -17,6 +17,7 @@ import { randomUUID } from "node:crypto";
 
 import { HttpError } from "../http/errors";
 import { effectiveContextWindow } from "../models/context_limits";
+import { keySourceForModel } from "../models/execution_provider";
 import { requiredCapabilitiesFor } from "../interaction/capabilities";
 import { providerIdentityFromModel } from "../interaction/provider_continuation_state";
 import { isBackgroundRequest, type InteractionRequest, type ProviderIdentity } from "../interaction/types";
@@ -111,6 +112,11 @@ export async function buildRoutingContext(args: {
   const configuredCandidateModels = requireCandidateModels(
     args.credentials.enabled_models,
   );
+  // With credits exhausted, route only among models a personal subscription
+  // serves. The credit gate refuses routers with none.
+  const fundedCandidateModels = args.credentials.credit_exhausted
+    ? configuredCandidateModels.filter((model) => keySourceForModel(args.credentials, model) === "subscription")
+    : configuredCandidateModels;
   const { messages: selectorMessages, images: selectorImages } =
     selectorMessagesForInteraction(args.interaction, {
       imageInput: args.credentials.selector_image_input_enabled === true,
@@ -141,7 +147,7 @@ export async function buildRoutingContext(args: {
   // must not route (or hold a lease) to a text-only model. Prefix chains and
   // provider accounting still cover every configured model.
   const imageFilter = resolveImageCapableCandidates({
-    candidateModels: configuredCandidateModels,
+    candidateModels: fundedCandidateModels.length > 0 ? fundedCandidateModels : configuredCandidateModels,
     requiredCapabilities: requiredCapabilitiesFor(args.interaction),
     enabled: args.credentials.image_capability_filtering !== false,
     supportsImageInput: (model) => capabilityLookup(model).supportsImageInput,

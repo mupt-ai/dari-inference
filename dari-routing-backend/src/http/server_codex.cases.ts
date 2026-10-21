@@ -61,8 +61,14 @@ test("codex models endpoint authenticates and returns conservative model metadat
   expect(response.status).toBe(200);
   expect(response.headers.get("cache-control")).toBe("no-store");
   const body = await response.json();
-  expect(body).toEqual({
-    models: [
+  // dari/routing first, then each enabled model as an explicit slug.
+  expect(body.models.map((model: Record<string, unknown>) => model.slug)).toEqual([
+    "dari/routing",
+    "dari/model/openai/gpt-5.5",
+    "dari/model/openai/gpt-5.4-mini",
+  ]);
+  expect(body.models[2].context_window).toBe(128_000);
+  expect(body.models[0]).toEqual(
       {
         slug: "dari/routing",
         display_name: "Dari Routing",
@@ -105,8 +111,7 @@ test("codex models endpoint authenticates and returns conservative model metadat
         tool_mode: null,
         multi_agent_version: null,
       },
-    ],
-  });
+  );
   expect(body).not.toHaveProperty("data");
 });
 

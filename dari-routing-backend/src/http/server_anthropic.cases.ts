@@ -1144,7 +1144,7 @@ test("Anthropic Messages endpoint uses Anthropic error envelopes", async () => {
   expect(response.status).toBe(400);
   expect(await response.json()).toEqual({
     type: "error",
-    error: { type: "invalid_request_error", message: "Only model 'dari/routing' is supported." },
+    error: { type: "invalid_request_error", message: "Only model 'dari/routing' or 'dari/model/<model>' is supported." },
   });
 });
 

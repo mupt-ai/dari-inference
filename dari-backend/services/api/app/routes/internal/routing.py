@@ -141,8 +141,8 @@ async def resolve_model_router(
             session,
             model_configs=resolved.model_configs,
         )
-    # The grant-minus-cost gate. Every key source is gated: user-key requests
-    # owe the router fee too.
+    # The grant-minus-cost gate. Own-key requests owe the router fee too, so
+    # only models a personal subscription serves keep serving once it trips.
     credit_exhausted = await cost_event_service.is_organization_credit_exhausted(
         session, organization_id=resolved.organization_id
     )
