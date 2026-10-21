@@ -42,7 +42,7 @@ open-weight models. Releases that ran an open-weight model only under Codex
 override it in `eval_scoped`.
 
 The October 15, 2026 review confirmed Haiku 5.5 Claude Code runs at `high`
-and `low` on `earendil-works/pi`, `getsentry/sentry`, `PostHog/posthog`, and
+and `low` on `getsentry/sentry`, `PostHog/posthog`, and
 `vercel/next.js`. Exact setting IDs preserve both efforts and their published
 costs. Other repositories emit no Haiku score until their releases include it.
 The October 19, 2026 public results API lists the exact setting

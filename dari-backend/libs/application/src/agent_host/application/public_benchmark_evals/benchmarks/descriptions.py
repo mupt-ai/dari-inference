@@ -292,10 +292,6 @@ PUBLIC_BENCHMARK_DESCRIPTIONS = {
 }
 
 SELFBENCH_REPOSITORIES = {
-    "evl_public_selfbench_earendil_works_pi": (
-        "earendil-works/pi",
-        "a TypeScript AI agent toolkit with a unified LLM API, agent loop, TUI, and coding-agent CLI",
-    ),
     "evl_public_selfbench_getsentry_sentry": (
         "getsentry/sentry",
         "a Python and Django error-tracking and performance-monitoring platform with a React frontend",

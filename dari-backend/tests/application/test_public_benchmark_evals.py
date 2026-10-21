@@ -2692,7 +2692,7 @@ def test_selfbench_maps_both_reviewed_haiku_5_5_claude_code_efforts() -> None:
     aliases = resolve_model_mapping(
         load_model_mapping_index(),
         source_id="selfbench",
-        eval_id="evl_public_selfbench_earendil_works_pi",
+        eval_id="evl_public_selfbench_getsentry_sentry",
     )
     source_text = json.dumps(
         {
