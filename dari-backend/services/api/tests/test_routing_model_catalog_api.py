@@ -311,6 +311,17 @@ def test_org_router_model_catalog_hides_deprecated_by_default() -> None:
     assert "deepseek-ai/DeepSeek-V4.1-Flash" not in model_ids
     assert "deepseek-ai/DeepSeek-V4.1-Flash-1017" in model_ids
     assert "xai/grok-4.7" in model_ids
+    # DeepSeek V4.1 Flash 1017 runs on Dari's managed Fireworks key.
+    managed_deepseek = [
+        model
+        for group in catalog.json()["groups"]
+        if group["supports_managed_key"]
+        for model in group["models"]
+        if model["id"] == "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+        and model["supports_managed_key"]
+    ]
+    assert managed_deepseek
+    assert managed_deepseek[0]["default_provider"] == "fireworks"
 
     model_ids_with_deprecated = {
         model["id"]

@@ -1378,6 +1378,32 @@
       }
     },
     {
+      "model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "provider": "fireworks",
+      "native_model_id": "accounts/fireworks/models/deepseek-v4p1-flash-1017",
+      "base_url": "https://api.fireworks.ai/inference/v1",
+      "api": "openai-completions",
+      "context_window": 1048576,
+      "max_output_tokens": 393216,
+      "supported_thinking_levels": [
+        "off",
+        "high",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "thinking_level_aliases": {
+        "low": "high",
+        "medium": "high"
+      },
+      "supports_managed_key": true,
+      "cost": {
+        "input": 0.3,
+        "output": 1.2,
+        "cached_input": 0.006,
+        "cache_write": 0
+      }
+    },
+    {
       "model_id": "xai/grok-4.6",
       "provider": "xai",
       "provider_label": "xAI",

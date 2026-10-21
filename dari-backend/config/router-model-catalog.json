@@ -288,7 +288,7 @@
     {
       "id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
       "display_name": "DeepSeek V4.1 Flash 1017",
-      "default_provider": "openrouter",
+      "default_provider": "fireworks",
       "average_output_tokens": {
         "off": 199,
         "high": 598,
