@@ -4,11 +4,11 @@ import React, {
   type InputHTMLAttributes,
 } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 
 import type {
   OrganizationCredential,
   RouterModelGroup,
-  SubscriptionFallbackModel,
 } from "../src/lib/auth";
 
 mock.module("@/components/ui/button", () => ({
@@ -75,6 +75,9 @@ mock.module("@/lib/routerModelProviderSelection", () => actualProviderSelection)
 const actualRouterModels = await import("../src/routes/routerModels");
 mock.module("@/routes/routerModels", () => actualRouterModels);
 
+const actualProviderCredentials = await import("../src/lib/routerProviderCredentials");
+mock.module("@/lib/routerProviderCredentials", () => actualProviderCredentials);
+
 const groups: RouterModelGroup[] = [
   {
     provider: "openai",
@@ -138,6 +141,7 @@ test("renders saved credential selection on its own row", async () => {
       providerKeyModes={{ openrouter: "existing" }}
       onProviderCredentialChange={() => undefined}
       onProviderKeyModeChange={() => undefined}
+      onProviderSubscriptionChange={() => undefined}
     />,
   );
 
@@ -185,121 +189,101 @@ const anthropicGroup: RouterModelGroup = {
   }],
 };
 
-const bedrockClaudeGroup: RouterModelGroup = {
-  provider: "amazon-bedrock",
-  provider_label: "Amazon Bedrock",
+const fireworksGroup: RouterModelGroup = {
+  provider: "fireworks",
+  provider_label: "Fireworks",
   models: [{
-    id: "anthropic/claude-opus-5",
-    provider: "amazon-bedrock",
-    display_name: "Claude Opus 5",
-    supported_thinking_levels: ["medium", "high"],
-    default_thinking_level: "medium",
+    id: "zai-org/glm-5.3",
+    provider: "fireworks",
+    display_name: "GLM 5.3",
+    supported_thinking_levels: ["medium"],
     supports_fast_mode: false,
-    supports_managed_key: false,
-    cost: { input: 5, cached_input: 0.5, output: 25 },
+    supports_managed_key: true,
+    cost: { input: 1, cached_input: 0.1, output: 3 },
   }],
 };
 
-test("nests a collapsible subscription fallback under matching model cards only", async () => {
-  const { RouterModelChecklist } = await import("../src/components/RouterModelChecklist");
-  const groupsWithAnthropic = [...groups, anthropicGroup];
-  const value = {
-    "openai/gpt-5.6-terra": ["high"] as const,
-    "anthropic/claude-opus-5": ["high"] as const,
-  };
-  const withNodes = renderToStaticMarkup(
-    <RouterModelChecklist
-      groups={groupsWithAnthropic}
-      value={{ ...value }}
-      onChange={() => undefined}
-      subscriptionFallbackModels={{}}
-      onSubscriptionFallbackModelsChange={() => undefined}
-    />,
+function renderCredentialEditing(props: {
+  value: Record<string, ("medium" | "high")[]>;
+  modelProviders: Record<string, string>;
+  subscriptionProviders?: string[];
+  connectedSubscriptionProviders?: Set<string> | null;
+  apiFallbackModels?: string[];
+  providerKeyModes?: Record<string, "managed" | "existing">;
+}) {
+  return import("../src/components/RouterModelChecklist").then(({ RouterModelChecklist }) =>
+    renderToStaticMarkup(
+      <MemoryRouter>
+        <RouterModelChecklist
+          groups={[...groups, anthropicGroup, fireworksGroup]}
+          value={props.value}
+          onChange={() => undefined}
+          modelProviders={props.modelProviders}
+          onModelProvidersChange={() => undefined}
+          credentials={[]}
+          providerCredentialIds={{}}
+          providerKeyModes={props.providerKeyModes ?? { anthropic: "managed", fireworks: "managed" }}
+          onProviderCredentialChange={() => undefined}
+          onProviderKeyModeChange={() => undefined}
+          subscriptionProviders={props.subscriptionProviders ?? []}
+          connectedSubscriptionProviders={props.connectedSubscriptionProviders ?? null}
+          onProviderSubscriptionChange={() => undefined}
+          apiFallbackModels={props.apiFallbackModels ?? []}
+          onApiFallbackModelChange={() => undefined}
+        />
+      </MemoryRouter>,
+    ),
   );
-  const withoutNodes = renderToStaticMarkup(
-    <RouterModelChecklist
-      groups={groupsWithAnthropic}
-      value={{ ...value }}
-      onChange={() => undefined}
-    />,
-  );
+}
 
-  expect(withNodes).toContain("<details");
-  expect(withNodes).toContain("When OpenAI Is Exhausted");
-  expect(withNodes).toContain("When Anthropic Is Exhausted");
-  expect(withNodes).toContain("OpenAI Subscription Fallback Model");
-  expect(withNodes).toContain("Anthropic Subscription Fallback Model");
-  expect(withNodes.match(/No Fallback Model/g)?.length).toBe(2);
-  expect(withoutNodes).not.toContain("When OpenAI Is Exhausted");
-  expect(withoutNodes).not.toContain("When Anthropic Is Exhausted");
-});
-
-test("fallback model picker lists model names without execution providers", async () => {
-  const { RouterModelChecklist } = await import("../src/components/RouterModelChecklist");
-  const markup = renderToStaticMarkup(
-    <RouterModelChecklist
-      groups={[...groups, anthropicGroup, bedrockClaudeGroup]}
-      value={{
-        "openai/gpt-5.6-terra": ["high"],
-        "anthropic/claude-opus-5": ["high"],
-      }}
-      onChange={() => undefined}
-      modelProviders={{ "anthropic/claude-opus-5": "anthropic" }}
-      subscriptionFallbackModels={{}}
-      onSubscriptionFallbackModelsChange={() => undefined}
-    />,
-  );
-
-  const picker = markup.slice(
-    markup.indexOf("Anthropic Subscription Fallback Model"),
-  );
-  expect(picker).toContain("GPT-5.6 Terra");
-  expect(picker).toContain("Claude Opus 5");
-  expect(picker).not.toContain("· Amazon Bedrock");
-  expect(picker).not.toContain("· OpenAI");
-  expect(picker).not.toContain("· OpenRouter");
-});
-
-test("a configured fallback exposes one thinking level, Fast Mode, and its own credential source", async () => {
-  const { RouterModelChecklist } = await import("../src/components/RouterModelChecklist");
-  const render = (fallbacks: Record<string, SubscriptionFallbackModel>) => renderToStaticMarkup(
-    <RouterModelChecklist
-      groups={[...groups, anthropicGroup]}
-      value={{ "anthropic/claude-opus-5": ["high"] }}
-      onChange={() => undefined}
-      modelProviders={{ "anthropic/claude-opus-5": "anthropic" }}
-      onModelProvidersChange={() => undefined}
-      credentials={[]}
-      providerCredentialIds={{}}
-      providerKeyModes={{ anthropic: "managed", openai: "managed" }}
-      onProviderCredentialChange={() => undefined}
-      onProviderKeyModeChange={() => undefined}
-      subscriptionFallbackModels={fallbacks}
-      onSubscriptionFallbackModelsChange={() => undefined}
-    />,
-  );
-
-  const configured = render({
-    "anthropic/claude-opus-5": {
-      model: "openai/gpt-5.6-terra",
-      provider: "openai",
-      thinking_level: "high",
-      fast_mode: true,
-    },
+test("offers Subscription only for models with an OpenAI or Anthropic offering", async () => {
+  const anthropic = await renderCredentialEditing({
+    value: { "anthropic/claude-opus-5": ["high"] },
+    modelProviders: { "anthropic/claude-opus-5": "anthropic" },
   });
-  // The summary line reads the chosen model and its single level.
-  expect(configured).toContain("GPT-5.6 Terra");
-  expect(configured).toContain("High");
-  expect(configured).toContain(" · Fast");
-  expect(configured).toContain('aria-label="Thinking Level for GPT-5.6 Terra Fallback"');
-  expect(configured).toContain('aria-label="Disable Fast Mode for GPT-5.6 Terra Fallback"');
-  // OpenAI has no enabled model, so the fallback carries its own credential.
-  expect(configured).toContain("Fallback Credential Source");
-  expect(configured).toContain('aria-label="Clear Anthropic Subscription Fallback Model"');
+  const fireworks = await renderCredentialEditing({
+    value: { "zai-org/glm-5.3": ["medium"] },
+    modelProviders: { "zai-org/glm-5.3": "fireworks" },
+  });
 
-  const empty = render({});
-  expect(empty).not.toContain("Fallback Credential Source");
-  expect(empty).not.toContain("Thinking Level for");
+  expect(anthropic).toMatch(/aria-pressed="false"[^>]*>Subscription</);
+  expect(anthropic).toMatch(/aria-pressed="true"[^>]*>Managed</);
+  expect(anthropic).not.toContain("API Fallback");
+  expect(fireworks).not.toContain(">Subscription<");
+  expect(fireworks).toContain(">Saved<");
+  expect(fireworks).toContain(">Managed<");
+});
+
+test("a subscription provider shows its API fallback credential and per-model API fallback", async () => {
+  const subscribed = {
+    value: { "anthropic/claude-opus-5": ["high"] as ("high")[] },
+    modelProviders: { "anthropic/claude-opus-5": "anthropic" },
+    subscriptionProviders: ["anthropic"],
+  };
+  const notConnected = await renderCredentialEditing({
+    ...subscribed,
+    connectedSubscriptionProviders: new Set(),
+  });
+  const connected = await renderCredentialEditing({
+    ...subscribed,
+    connectedSubscriptionProviders: new Set(["anthropic"]),
+    apiFallbackModels: ["anthropic/claude-opus-5"],
+    providerKeyModes: { anthropic: "existing" },
+  });
+
+  expect(notConnected).toMatch(/aria-pressed="true"[^>]*>Subscription</);
+  expect(notConnected).toContain('aria-label="Claude Opus 5 API Fallback Credential"');
+  expect(notConnected).toContain("Claude subscriptions only serve Claude Code");
+  expect(notConnected).toContain("You have no Claude Code subscription connected.");
+  expect(notConnected).toContain('href="/credentials"');
+  expect(notConnected).toContain('aria-label="Enable API Fallback for Claude Opus 5"');
+  expect(notConnected).toContain("pauses until the subscription is back");
+  expect(notConnected).not.toContain("Saved Credential");
+
+  expect(connected).not.toContain("subscription connected");
+  expect(connected).toContain('aria-label="Disable API Fallback for Claude Opus 5"');
+  // The fallback credential is the subscription provider's own saved key.
+  expect(connected).toContain('aria-label="Claude Opus 5 Saved Credential"');
 });
 
 test("surfaces an unavailable saved provider binding with repair controls", async () => {

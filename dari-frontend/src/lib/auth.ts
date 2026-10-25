@@ -160,7 +160,7 @@ export type OrganizationCredential = {
   updated_at: string;
   last_used_at: string | null;
   // Set while the provider refuses this subscription (usage limit); routers
-  // serve their subscription fallback model meanwhile.
+  // run its models with API fallback on their API credential meanwhile.
   unavailable_until: string | null;
   unavailable_reason: string | null;
   // The one subscription for its provider that routing uses now; the next one
@@ -319,16 +319,6 @@ export type RouterCustomConfig = {
   default_thinking_level: ReasoningEffort | null;
 };
 
-// Served in place of one enabled model while its personal subscription is
-// exhausted: one replacement, one execution provider, one thinking level.
-// It need not itself be an enabled model.
-export type SubscriptionFallbackModel = {
-  model: string;
-  provider: string | null;
-  thinking_level: ReasoningEffort | null;
-  fast_mode: boolean;
-};
-
 export type Router = {
   id: string;
   name: string;
@@ -345,9 +335,12 @@ export type Router = {
   primary_retries: number;
   model_fallback_enabled: boolean;
   fallback_requires_different_provider: boolean;
-  personal_oauth_enabled: boolean;
-  personal_oauth_fallback_enabled: boolean;
-  subscription_fallback_models: Record<string, SubscriptionFallbackModel>;
+  // Providers served by the attributed user's personal subscription; their
+  // provider key source is the API credential behind it.
+  subscription_providers: string[];
+  // Models that keep running on that API credential while the subscription
+  // is unavailable; the rest pause until it is back.
+  subscription_api_fallback_models: string[];
   eval_score_imputation: boolean;
   image_capability_filtering: boolean;
   allow_long_context?: boolean;
@@ -799,9 +792,8 @@ export type CreateRouterInput = {
   eval_score_imputation?: boolean;
   image_capability_filtering?: boolean;
   allow_long_context?: boolean;
-  personal_oauth_enabled?: boolean;
-  personal_oauth_fallback_enabled?: boolean;
-  subscription_fallback_models?: Record<string, SubscriptionFallbackModel | null>;
+  subscription_providers?: string[];
+  subscription_api_fallback_models?: string[];
 };
 
 export async function createRouter(
@@ -837,9 +829,8 @@ export async function updateRouter(
     primary_retries?: number;
     model_fallback_enabled?: boolean;
     fallback_requires_different_provider?: boolean;
-    personal_oauth_enabled?: boolean;
-    personal_oauth_fallback_enabled?: boolean;
-    subscription_fallback_models?: Record<string, SubscriptionFallbackModel | null>;
+    subscription_providers?: string[];
+    subscription_api_fallback_models?: string[];
     eval_score_imputation?: boolean;
     image_capability_filtering?: boolean;
     allow_long_context?: boolean;

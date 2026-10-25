@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 import json
 from pathlib import Path
 
-from sqlalchemy import event
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -34,8 +34,8 @@ from agent_host.application import (
 from agent_host.application.routing import (
     ROUTER_OUTPUT_TOKEN_OVERRIDE_MAX,
     ModelRouterService,
+    ModelRouterSummary,
     ResolvedModelRouter,
-    SubscriptionFallback,
     _merged_average_output_tokens,
     _normalize_fast_models,
     _normalize_model_output_token_overrides,
@@ -147,6 +147,7 @@ async def test_parallel_router_resolves_use_one_connection_per_request(
                 name="Load",
                 enabled_models=["openai/gpt-5.6-terra"],
                 provider_keys={"openai": "test-fallback"},
+                subscription_providers=["openai"],
             )
             credential = SubscriptionOAuthCredential(
                 provider=SubscriptionOAuthProvider.OPENAI_CODEX,
@@ -1710,6 +1711,8 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 enabled_models=["openai/gpt-5.6-terra"],
                 provider_keys={"openai": "sk-fallback-openai"},
                 fast_models=["openai/gpt-5.6-terra"],
+                subscription_providers=["openai"],
+                subscription_api_fallback_models=["openai/gpt-5.6-terra"],
             )
             strict_router = await router_service.create_router(
                 session,
@@ -1718,7 +1721,7 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 name="Strict Personal OAuth Router",
                 enabled_models=["openai/gpt-5.6-terra"],
                 provider_keys={"openai": "sk-strict-fallback"},
-                personal_oauth_fallback_enabled=False,
+                subscription_providers=["openai"],
             )
             router_credential_only = await router_service.create_router(
                 session,
@@ -1727,12 +1730,12 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 name="Router Credential Only",
                 enabled_models=["openai/gpt-5.6-terra"],
                 provider_keys={"openai": "sk-router-credential"},
-                personal_oauth_enabled=False,
             )
-            assert router.personal_oauth_enabled is True
-            assert router.personal_oauth_fallback_enabled is True
-            assert router_credential_only.personal_oauth_enabled is False
-            assert strict_router.personal_oauth_fallback_enabled is False
+            assert router.subscription_providers == ("openai",)
+            assert router.subscription_api_fallback_models == ("openai/gpt-5.6-terra",)
+            assert router_credential_only.subscription_providers == ()
+            assert strict_router.subscription_providers == ("openai",)
+            assert strict_router.subscription_api_fallback_models == ()
             personal_credential = SubscriptionOAuthCredential(
                 provider=SubscriptionOAuthProvider.OPENAI_CODEX,
                 access_token="personal-oauth-access",
@@ -1836,9 +1839,9 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 name=router_credential_only.name,
                 enabled_models=list(router_credential_only.enabled_models),
                 provider_keys={},
-                personal_oauth_enabled=True,
+                subscription_providers=["openai"],
             )
-            assert oauth_enabled.personal_oauth_enabled is True
+            assert oauth_enabled.subscription_providers == ("openai",)
             oauth_enabled_resolved = (
                 await router_service.resolve_router_for_organization(
                     session,
@@ -1870,16 +1873,17 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
             }
             with pytest.raises(
                 PersonalSubscriptionUnavailableError,
-                match="no fallback model remains",
+                match="no model on this router falls back",
             ):
                 await router_service.resolve_router(
                     session,
                     router_id=strict_router.id,
                     plaintext_api_key=routing_key.api_key,
                 )
+            # An unattributed request has no subscription to serve either.
             with pytest.raises(
                 PersonalSubscriptionUnavailableError,
-                match="not attributed to a user",
+                match="no model on this router falls back",
             ):
                 await router_service.resolve_router_for_organization(
                     session,
@@ -1927,6 +1931,9 @@ async def test_claude_code_harness_scopes_anthropic_personal_oauth() -> None:
                 enabled_models=["anthropic/claude-opus-5"],
                 provider_keys={"anthropic": "sk-ant-api-fallback"},
                 fast_models=["anthropic/claude-opus-5"],
+                # No API fallback: a non-Claude Code client still uses the API
+                # credential, since the subscription cannot serve it at all.
+                subscription_providers=["anthropic"],
             )
             credential = SubscriptionOAuthCredential(
                 provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
@@ -2018,7 +2025,7 @@ async def test_personal_subscriptions_serve_without_a_paid_plan() -> None:
                 enabled_models=["anthropic/claude-opus-5"],
                 provider_keys={"anthropic": "sk-ant-api-router"},
                 # The subscription-only shape the CLI creates: no fallback.
-                personal_oauth_fallback_enabled=False,
+                subscription_providers=["anthropic"],
             )
             credential = SubscriptionOAuthCredential(
                 provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
@@ -2173,6 +2180,8 @@ async def test_personal_oauth_refresh_failure_uses_only_configured_fallback() ->
                 name="Refresh Fallback Router",
                 enabled_models=["openai/gpt-5.6-sol"],
                 provider_keys={"openai": "sk-refresh-fallback"},
+                subscription_providers=["openai"],
+                subscription_api_fallback_models=["openai/gpt-5.6-sol"],
             )
             strict_router = await router_service.create_router(
                 session,
@@ -2181,7 +2190,7 @@ async def test_personal_oauth_refresh_failure_uses_only_configured_fallback() ->
                 name="Refresh Strict Router",
                 enabled_models=["openai/gpt-5.6-sol"],
                 provider_keys={"openai": "sk-unused-fallback"},
-                personal_oauth_fallback_enabled=False,
+                subscription_providers=["openai"],
             )
 
             resolved = await router_service.resolve_router_for_organization(
@@ -2194,7 +2203,7 @@ async def test_personal_oauth_refresh_failure_uses_only_configured_fallback() ->
             assert resolved.provider_keys == {"openai": "sk-refresh-fallback"}
             with pytest.raises(
                 PersonalSubscriptionUnavailableError,
-                match="no fallback model remains",
+                match="no model on this router falls back",
             ):
                 await router_service.resolve_router_for_organization(
                     session,
@@ -2486,7 +2495,7 @@ async def test_model_router_service_provider_source_validation_edges() -> None:
             source_error_cases = [
                 (
                     {"bad": "managed"},
-                    "do not match any enabled or subscription fallback model",
+                    "do not match any enabled model",
                 ),
                 ({"openai": 123}, "must be 'user' or 'managed'"),
                 ({"openai": "bad"}, "must be 'user' or 'managed'"),
@@ -2640,7 +2649,7 @@ async def test_model_router_service_validation_edges() -> None:
                     )
             with pytest.raises(
                 ValueError,
-                match="do not match any enabled or subscription fallback model",
+                match="do not match any enabled model",
             ):
                 await router_service.create_router(
                     session,
@@ -2661,7 +2670,7 @@ async def test_model_router_service_validation_edges() -> None:
                 )
             with pytest.raises(
                 ValueError,
-                match="do not match any enabled or subscription fallback model",
+                match="do not match any enabled model",
             ):
                 await router_service.create_router(
                     session,
@@ -4183,7 +4192,7 @@ async def test_azure_credential_resolves_per_model_base_urls() -> None:
 
 
 @pytest.mark.asyncio
-async def test_exhausted_subscription_serves_the_router_fallback_model() -> None:
+async def test_unavailable_subscription_keeps_only_models_with_api_fallback() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     cipher = InsecureTestCredentialCipher()
     organization_service, router_service = _services(
@@ -4197,9 +4206,9 @@ async def test_exhausted_subscription_serves_the_router_fallback_model() -> None
             bootstrapped = await organization_service.bootstrap_user(
                 session,
                 BootstrapUserRequest(
-                    supabase_user_id="sup_router_sub_fallback",
-                    email="router-sub-fallback@example.test",
-                    display_name="Router Subscription Fallback",
+                    supabase_user_id="sup_router_sub_api_fallback",
+                    email="router-sub-api-fallback@example.test",
+                    display_name="Router Subscription API Fallback",
                 ),
             )
             organization_id = bootstrapped.organizations[0].id
@@ -4226,132 +4235,20 @@ async def test_exhausted_subscription_serves_the_router_fallback_model() -> None
                 ),
                 user_id=bootstrapped.user_id,
             )
-            # The fallback must be served by a different provider; the router
-            # then needs a credential for that provider even when no enabled
-            # model uses it.
-            with pytest.raises(ValueError, match="different provider"):
-                await router_service.create_router(
-                    session,
-                    organization_id,
-                    user_id=bootstrapped.user_id,
-                    name="Bad Fallback",
-                    enabled_models=["anthropic/claude-opus-5", "openai/gpt-5.6-luna"],
-                    provider_keys={"anthropic": "sk-ant", "openai": "sk-openai"},
-                    subscription_fallback_models={
-                        "anthropic": {"model": "anthropic/claude-haiku-4-5"}
-                    },
-                )
-            with pytest.raises(ValueError, match="Provider key for OpenAI is required"):
-                await router_service.create_router(
-                    session,
-                    organization_id,
-                    user_id=bootstrapped.user_id,
-                    name="Bad Fallback",
-                    enabled_models=["anthropic/claude-opus-5"],
-                    provider_keys={"anthropic": "sk-ant"},
-                    personal_oauth_fallback_enabled=False,
-                    subscription_fallback_models={
-                        "anthropic": {"model": "openai/gpt-5.6-luna"}
-                    },
-                )
-            router_key_fallback_router = await router_service.create_router(
-                session,
-                organization_id,
-                user_id=bootstrapped.user_id,
-                name="Router Key Fallback Wins",
-                enabled_models=["anthropic/claude-opus-5"],
-                provider_keys={"anthropic": "sk-ant-router-fallback"},
-                subscription_fallback_models={
-                    "anthropic/claude-opus-5": {"model": "openai/gpt-5.6-luna"}
-                },
-            )
-            assert router_key_fallback_router.providers == ("anthropic",)
-            fallback_only_router = await router_service.create_router(
-                session,
-                organization_id,
-                user_id=bootstrapped.user_id,
-                name="Fallback Only Provider",
-                enabled_models=["anthropic/claude-opus-5"],
-                provider_keys={"anthropic": "sk-ant", "openai": "sk-openai"},
-                personal_oauth_fallback_enabled=False,
-                subscription_fallback_models={
-                    "anthropic": {"model": "openai/gpt-5.6-luna"}
-                },
-            )
-            assert fallback_only_router.providers == ("anthropic", "openai")
-            assert set(fallback_only_router.provider_key_sources) == {
-                "anthropic",
-                "openai",
-            }
-            with pytest.raises(ValueError, match="not"):
-                await router_service.create_router(
-                    session,
-                    organization_id,
-                    user_id=bootstrapped.user_id,
-                    name="Bad Fallback",
-                    enabled_models=["anthropic/claude-opus-5", "openai/gpt-5.6-luna"],
-                    provider_keys={"anthropic": "sk-ant", "openai": "sk-openai"},
-                    subscription_fallback_models={
-                        "xai": {"model": "openai/gpt-5.6-luna"}
-                    },
-                )
-
             router = await router_service.create_router(
                 session,
                 organization_id,
                 user_id=bootstrapped.user_id,
-                name="Subscription Fallback Router",
+                name="Subscription API Fallback Router",
                 enabled_models=[
                     "anthropic/claude-opus-5",
                     "anthropic/claude-sonnet-5",
                     "openai/gpt-5.6-luna",
                 ],
                 provider_keys={"anthropic": "sk-ant-api", "openai": "sk-openai"},
-                personal_oauth_fallback_enabled=False,
-                # The fallback need not be an enabled model; it carries exactly
-                # one thinking level and its own Fast Mode setting.
-                subscription_fallback_models={
-                    "anthropic/claude-opus-5": {
-                        "model": "openai/gpt-5.6-terra",
-                        "thinking_level": "high",
-                        "fast_mode": True,
-                    },
-                    "anthropic/claude-sonnet-5": {
-                        "model": "openai/gpt-5.6-luna",
-                        "thinking_level": "medium",
-                    },
-                },
+                subscription_providers=["anthropic"],
+                subscription_api_fallback_models=["anthropic/claude-sonnet-5"],
             )
-            assert router.subscription_fallback_models == {
-                "anthropic/claude-opus-5": SubscriptionFallback(
-                    model="openai/gpt-5.6-terra",
-                    provider="openai",
-                    thinking_level="high",
-                    fast_mode=True,
-                ),
-                "anthropic/claude-sonnet-5": SubscriptionFallback(
-                    model="openai/gpt-5.6-luna",
-                    provider="openai",
-                    thinking_level="medium",
-                    fast_mode=False,
-                ),
-            }
-            with pytest.raises(ValueError, match="not supported by router model"):
-                await router_service.create_router(
-                    session,
-                    organization_id,
-                    user_id=bootstrapped.user_id,
-                    name="Bad Fallback Level",
-                    enabled_models=["anthropic/claude-opus-5"],
-                    provider_keys={"anthropic": "sk-ant", "openai": "sk-openai"},
-                    personal_oauth_fallback_enabled=False,
-                    subscription_fallback_models={
-                        "anthropic": {
-                            "model": "openai/gpt-5.6-terra",
-                            "thinking_level": "minimal",
-                        }
-                    },
-                )
             strict_router = await router_service.create_router(
                 session,
                 organization_id,
@@ -4359,29 +4256,29 @@ async def test_exhausted_subscription_serves_the_router_fallback_model() -> None
                 name="Strict Router",
                 enabled_models=["anthropic/claude-opus-5"],
                 provider_keys={"anthropic": "sk-ant-api"},
-                personal_oauth_fallback_enabled=False,
-            )
-            lenient_router = await router_service.create_router(
-                session,
-                organization_id,
-                user_id=bootstrapped.user_id,
-                name="Lenient Router",
-                enabled_models=["anthropic/claude-opus-5"],
-                provider_keys={"anthropic": "sk-ant-api"},
+                subscription_providers=["anthropic"],
             )
 
-            before = await router_service.resolve_router(
-                session,
-                router_id=router.id,
-                plaintext_api_key=routing_key.api_key,
-                client_harness="claude_code",
-            )
-            assert before is not None
-            assert before.provider_key_sources["anthropic"] == "subscription"
-            assert before.enabled_models == (
-                "anthropic/claude-opus-5",
-                "anthropic/claude-sonnet-5",
-            )
+            async def resolve(router_id: str) -> ResolvedModelRouter:
+                resolved = await router_service.resolve_router(
+                    session,
+                    router_id=router_id,
+                    plaintext_api_key=routing_key.api_key,
+                    client_harness="claude_code",
+                )
+                assert resolved is not None
+                return resolved
+
+            before = await resolve(router.id)
+            assert before.enabled_models == router.enabled_models
+            assert before.provider_keys == {
+                "anthropic": "sk-ant-oat-personal",
+                "openai": "sk-openai",
+            }
+            assert before.provider_key_sources == {
+                "anthropic": "subscription",
+                "openai": "user",
+            }
 
             resets_at = datetime.now(tz=UTC) + timedelta(hours=3)
             assert await credential_service.mark_user_oauth_unavailable(
@@ -4402,66 +4299,36 @@ async def test_exhausted_subscription_serves_the_router_fallback_model() -> None
                 held.unavailable_reason == "Claude Code five hour usage limit reached."
             )
 
-            during = await router_service.resolve_router(
-                session,
-                router_id=router.id,
-                plaintext_api_key=routing_key.api_key,
-                client_harness="claude_code",
-            )
-            assert during is not None
-            # Every Anthropic model leaves; the fallback joins on the router's
-            # own OpenAI key, and the exhausted token is not resolved at all.
+            # Opus has no API fallback and leaves; Sonnet stays on the router's
+            # Anthropic API credential beside the untouched OpenAI model.
+            during = await resolve(router.id)
             assert during.enabled_models == (
-                "openai/gpt-5.6-terra",
+                "anthropic/claude-sonnet-5",
                 "openai/gpt-5.6-luna",
             )
-            assert during.provider_keys == {"openai": "sk-openai"}
-            assert during.provider_key_sources == {"openai": "user"}
-            assert set(during.model_configs) == {
-                "openai/gpt-5.6-terra",
-                "openai/gpt-5.6-luna",
+            assert set(during.model_configs) == set(during.enabled_models)
+            assert set(during.model_prices) == set(during.enabled_models)
+            assert during.provider_keys == {
+                "anthropic": "sk-ant-api",
+                "openai": "sk-openai",
             }
-            assert during.model_thinking_levels["openai/gpt-5.6-terra"] == ["high"]
-            assert "openai/gpt-5.6-terra" in during.fast_models
-
-            # Without a fallback model the strict router refuses, and the
-            # lenient one serves its own credential as before.
+            assert during.provider_key_sources == {
+                "anthropic": "user",
+                "openai": "user",
+            }
+            assert during.subscription_credential_ids == {}
             with pytest.raises(
                 PersonalSubscriptionUnavailableError,
-                match="no fallback model remains",
+                match="no model on this router falls back",
             ):
-                await router_service.resolve_router(
-                    session,
-                    router_id=strict_router.id,
-                    plaintext_api_key=routing_key.api_key,
-                    client_harness="claude_code",
-                )
-            lenient = await router_service.resolve_router(
-                session,
-                router_id=lenient_router.id,
-                plaintext_api_key=routing_key.api_key,
-                client_harness="claude_code",
-            )
-            assert lenient is not None
-            assert lenient.provider_keys == {"anthropic": "sk-ant-api"}
-            router_key_fallback = await router_service.resolve_router(
-                session,
-                router_id=router_key_fallback_router.id,
-                plaintext_api_key=routing_key.api_key,
-                client_harness="claude_code",
-            )
-            assert router_key_fallback is not None
-            assert router_key_fallback.enabled_models == ("anthropic/claude-opus-5",)
-            assert router_key_fallback.provider_keys == {
-                "anthropic": "sk-ant-router-fallback"
-            }
+                await resolve(strict_router.id)
 
             # A non-owner cannot clear another user's hold.
             other = await organization_service.bootstrap_user(
                 session,
                 BootstrapUserRequest(
-                    supabase_user_id="sup_router_sub_fallback_other",
-                    email="router-sub-fallback-other@example.test",
+                    supabase_user_id="sup_router_sub_api_fallback_other",
+                    email="router-sub-api-fallback-other@example.test",
                     display_name="Other",
                 ),
             )
@@ -4483,15 +4350,12 @@ async def test_exhausted_subscription_serves_the_router_fallback_model() -> None
             )
             assert cleared.unavailable_until is None
             assert cleared.unavailable_reason is None
-            after = await router_service.resolve_router(
-                session,
-                router_id=router.id,
-                plaintext_api_key=routing_key.api_key,
-                client_harness="claude_code",
-            )
-            assert after is not None
+            after = await resolve(router.id)
             assert after.enabled_models == before.enabled_models
             assert after.provider_key_sources["anthropic"] == "subscription"
+            assert (await resolve(strict_router.id)).provider_key_sources == {
+                "anthropic": "subscription"
+            }
 
             # An expired hold clears itself.
             assert await credential_service.mark_user_oauth_unavailable(
@@ -4501,26 +4365,263 @@ async def test_exhausted_subscription_serves_the_router_fallback_model() -> None
                 until=datetime.now(tz=UTC) - timedelta(minutes=1),
                 reason="stale",
             )
-            expired = await router_service.resolve_router(
-                session,
-                router_id=router.id,
-                plaintext_api_key=routing_key.api_key,
-                client_harness="claude_code",
-            )
-            assert expired is not None
+            expired = await resolve(router.id)
             assert expired.provider_key_sources["anthropic"] == "subscription"
+    finally:
+        await engine.dispose()
 
+
+@pytest.mark.asyncio
+async def test_router_subscription_settings_validate_and_persist() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    models = [
+        "anthropic/claude-opus-5",
+        "anthropic/claude-sonnet-5",
+        "openai/gpt-5.6-luna",
+    ]
+    keys = {"anthropic": "sk-ant", "openai": "sk-openai"}
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_sub_settings",
+                    email="router-sub-settings@example.test",
+                    display_name="Router Subscription Settings",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            user_id = bootstrapped.user_id
+
+            invalid: list[tuple[dict[str, object], str]] = [
+                (
+                    {"subscription_providers": ["fireworks"]},
+                    "has no personal subscription",
+                ),
+                (
+                    {
+                        "enabled_models": ["anthropic/claude-opus-5"],
+                        "provider_keys": {"anthropic": "sk-ant"},
+                        "subscription_providers": ["openai"],
+                    },
+                    "has no enabled models",
+                ),
+                (
+                    {
+                        "subscription_providers": ["anthropic"],
+                        "subscription_api_fallback_models": ["openai/gpt-5.6-luna"],
+                    },
+                    "is not served by a subscription",
+                ),
+                (
+                    {
+                        "subscription_providers": ["anthropic"],
+                        "subscription_api_fallback_models": [
+                            "anthropic/claude-haiku-4-5"
+                        ],
+                    },
+                    "must be one of the router's enabled models",
+                ),
+            ]
+            for overrides, message in invalid:
+                with pytest.raises(ValueError, match=message):
+                    await router_service.create_router(
+                        session,
+                        organization_id,
+                        user_id=user_id,
+                        name="Invalid Subscription Router",
+                        **{
+                            "enabled_models": models,
+                            "provider_keys": keys,
+                            **overrides,
+                        },
+                    )
+
+            created = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=user_id,
+                name="Subscription Settings Router",
+                enabled_models=models,
+                provider_keys=keys,
+                subscription_providers=["openai", "anthropic"],
+                subscription_api_fallback_models=[
+                    "openai/gpt-5.6-luna",
+                    "anthropic/claude-opus-5",
+                ],
+            )
+            assert created.subscription_providers == ("anthropic", "openai")
+            # Fallback models follow the router's enabled-model order.
+            assert created.subscription_api_fallback_models == (
+                "anthropic/claude-opus-5",
+                "openai/gpt-5.6-luna",
+            )
+            # The API credential behind each subscription is unchanged.
+            assert created.provider_key_sources == {
+                "anthropic": "user",
+                "openai": "user",
+            }
+            bindings = await session.scalars(
+                select(ModelRouterProviderCredentialBinding).where(
+                    ModelRouterProviderCredentialBinding.router_id == created.id
+                )
+            )
+            assert {binding.provider: binding.subscription for binding in bindings} == {
+                "anthropic": True,
+                "openai": True,
+            }
+            enabled = await session.scalars(
+                select(ModelRouterEnabledModel).where(
+                    ModelRouterEnabledModel.router_id == created.id
+                )
+            )
+            assert {row.model_id: row.subscription_api_fallback for row in enabled} == {
+                "anthropic/claude-opus-5": True,
+                "anthropic/claude-sonnet-5": False,
+                "openai/gpt-5.6-luna": True,
+            }
+
+            async def update(**kwargs: object) -> ModelRouterSummary:
+                return await router_service.update_router(
+                    session,
+                    organization_id,
+                    created.id,
+                    user_id=user_id,
+                    name=created.name,
+                    **{"enabled_models": models, "provider_keys": {}, **kwargs},
+                )
+
+            # Omitted fields keep their stored values.
+            kept = await update(fast_models=[])
+            assert kept.subscription_providers == created.subscription_providers
+            assert (
+                kept.subscription_api_fallback_models
+                == created.subscription_api_fallback_models
+            )
+            listed = await router_service.list_routers(
+                session, organization_id, user_id=user_id
+            )
+            assert next(
+                item for item in listed if item.id == created.id
+            ).subscription_providers == ("anthropic", "openai")
+
+            # Removing OpenAI's only model drops its subscription and fallback.
+            pruned = await update(enabled_models=models[:2])
+            assert pruned.subscription_providers == ("anthropic",)
+            assert pruned.subscription_api_fallback_models == (
+                "anthropic/claude-opus-5",
+            )
+
+            # An explicit empty list clears only that field.
+            no_fallback = await update(
+                enabled_models=models[:2], subscription_api_fallback_models=[]
+            )
+            assert no_fallback.subscription_providers == ("anthropic",)
+            assert no_fallback.subscription_api_fallback_models == ()
+
+            restored = await update(
+                enabled_models=models[:2],
+                subscription_api_fallback_models=["anthropic/claude-sonnet-5"],
+            )
+            assert restored.subscription_api_fallback_models == (
+                "anthropic/claude-sonnet-5",
+            )
+            # Leaving the subscription takes its models' API fallback with it.
+            cleared = await update(enabled_models=models[:2], subscription_providers=[])
+            assert cleared.subscription_providers == ()
+            assert cleared.subscription_api_fallback_models == ()
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_deprecated_router_subscription_switches_translate() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    organization_service, router_service = _services()
+    models = ["anthropic/claude-opus-5", "openai/gpt-5.6-luna"]
+    keys = {"anthropic": "sk-ant", "openai": "sk-openai"}
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_sub_legacy",
+                    email="router-sub-legacy@example.test",
+                    display_name="Router Subscription Legacy",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            user_id = bootstrapped.user_id
+
+            async def create(name: str, **kwargs: object) -> ModelRouterSummary:
+                return await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=user_id,
+                    name=name,
+                    enabled_models=models,
+                    provider_keys=keys,
+                    **kwargs,
+                )
+
+            # Released CLIs send the router-wide switches: on means every
+            # subscription-capable provider, and every model they serve.
+            lenient = await create(
+                "Lenient",
+                personal_oauth_enabled=True,
+                personal_oauth_fallback_enabled=True,
+            )
+            assert lenient.subscription_providers == ("anthropic", "openai")
+            assert lenient.subscription_api_fallback_models == tuple(models)
+            strict = await create(
+                "Strict",
+                personal_oauth_enabled=True,
+                personal_oauth_fallback_enabled=False,
+            )
+            assert strict.subscription_providers == ("anthropic", "openai")
+            assert strict.subscription_api_fallback_models == ()
+            off = await create("Off", personal_oauth_enabled=False)
+            assert off.subscription_providers == ()
+            # Without either switch a router has no subscription.
+            default = await create("Default")
+            assert default.subscription_providers == ()
+            # The new fields win over the deprecated switches.
+            explicit = await create(
+                "Explicit",
+                subscription_providers=["openai"],
+                subscription_api_fallback_models=[],
+                personal_oauth_enabled=True,
+                personal_oauth_fallback_enabled=True,
+            )
+            assert explicit.subscription_providers == ("openai",)
+            assert explicit.subscription_api_fallback_models == ()
+
+            # On update the fallback switch applies to the stored subscriptions.
             updated = await router_service.update_router(
                 session,
                 organization_id,
-                router.id,
-                user_id=bootstrapped.user_id,
-                name=router.name,
-                enabled_models=list(router.enabled_models),
+                strict.id,
+                user_id=user_id,
+                name=strict.name,
+                enabled_models=models,
                 provider_keys={},
-                subscription_fallback_models={"anthropic": None},
+                personal_oauth_fallback_enabled=True,
             )
-            assert updated.subscription_fallback_models == {}
+            assert updated.subscription_providers == ("anthropic", "openai")
+            assert updated.subscription_api_fallback_models == tuple(models)
+            disabled = await router_service.update_router(
+                session,
+                organization_id,
+                strict.id,
+                user_id=user_id,
+                name=strict.name,
+                enabled_models=models,
+                provider_keys={},
+                personal_oauth_enabled=False,
+            )
+            assert disabled.subscription_providers == ()
+            assert disabled.subscription_api_fallback_models == ()
     finally:
         await engine.dispose()
 

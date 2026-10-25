@@ -1528,109 +1528,115 @@ def test_router_resolves_saved_azure_credential() -> None:
     assert listed_credential["last_used_at"] is not None
 
 
-def test_router_subscription_fallback_models_round_trip() -> None:
+def test_router_subscription_settings_round_trip() -> None:
     with build_test_client() as client:
         token, organization_id = _bootstrap_org(
             client,
-            token="header.fallback.user",
-            subject="sup_fallback_user",
-            email="fallback@example.test",
+            token="header.subscription.user",
+            subject="sup_subscription_user",
+            email="subscription@example.test",
         )
+        routers_url = f"/v1/organizations/{organization_id}/routers"
         base = {
-            "name": "Fallback router",
+            "name": "Subscription router",
             "enabled_models": ["anthropic/claude-opus-5", "openai/gpt-5.6-sol"],
             "provider_keys": {"anthropic": "sk-ant", "openai": "sk-openai"},
-            "personal_oauth_fallback_enabled": False,
         }
-        rejected_same_provider = client.post(
-            f"/v1/organizations/{organization_id}/routers",
-            headers=_auth_headers(token),
-            json={
-                **base,
-                "subscription_fallback_models": {
-                    "anthropic": {"model": "anthropic/claude-haiku-4-5"}
-                },
-            },
-        )
         rejected_provider = client.post(
-            f"/v1/organizations/{organization_id}/routers",
+            routers_url,
+            headers=_auth_headers(token),
+            json={**base, "subscription_providers": ["fireworks"]},
+        )
+        rejected_model = client.post(
+            routers_url,
             headers=_auth_headers(token),
             json={
                 **base,
-                "subscription_fallback_models": {
-                    "xai": {"model": "openai/gpt-5.6-sol"}
-                },
+                "subscription_providers": ["anthropic"],
+                "subscription_api_fallback_models": ["openai/gpt-5.6-sol"],
             },
         )
         created = client.post(
-            f"/v1/organizations/{organization_id}/routers",
+            routers_url,
             headers=_auth_headers(token),
             json={
                 **base,
-                "subscription_fallback_models": {
-                    "anthropic": {"model": "openai/gpt-5.6-terra"}
-                },
+                "subscription_providers": ["anthropic", "openai"],
+                "subscription_api_fallback_models": ["openai/gpt-5.6-sol"],
             },
         )
-        updated = client.put(
-            f"/v1/organizations/{organization_id}/routers/{created.json()['id']}",
+        router_url = f"{routers_url}/{created.json()['id']}"
+        # Released CLIs still send the deprecated fields; the removed
+        # replacement models are accepted and ignored.
+        legacy = client.put(
+            router_url,
             headers=_auth_headers(token),
             json={
                 "name": base["name"],
                 "enabled_models": base["enabled_models"],
-                # The OpenRouter-served fallback needs its own router key.
-                "provider_keys": {"openrouter": "sk-or"},
-                "subscription_fallback_models": {
-                    "anthropic": {
-                        "model": "openai/gpt-5.6-terra",
-                        "provider": "openrouter",
-                        "thinking_level": "high",
-                        "fast_mode": False,
-                    },
-                    "openai": {"model": "anthropic/claude-sonnet-5"},
-                },
+                "provider_keys": {},
+                "personal_oauth_fallback_enabled": True,
+                "subscription_fallback_models": {"anthropic": None},
             },
         )
-        cleared = client.put(
-            f"/v1/organizations/{organization_id}/routers/{created.json()['id']}",
+        strict = client.put(
+            router_url,
             headers=_auth_headers(token),
             json={
                 "name": base["name"],
-                "enabled_models": ["openai/gpt-5.6-sol"],
+                "enabled_models": base["enabled_models"],
                 "provider_keys": {},
-                # Removing a model and clearing its fallback in the same update
-                # must not reject the now-disabled source model.
-                "subscription_fallback_models": {
-                    "anthropic/claude-opus-5": None
-                },
+                "subscription_api_fallback_models": [],
+            },
+        )
+        api_key = client.post(
+            f"/v1/organizations/{organization_id}/api-keys",
+            headers=_auth_headers(token),
+            json={"label": "Router client", "key_type": "routing"},
+        )
+        # The user never connected a subscription, and no model falls back.
+        unavailable = client.post(
+            f"/internal/routing/routers/{created.json()['id']}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={
+                "api_key": api_key.json()["api_key"],
+                "client_harness": "claude_code",
+            },
+        )
+        cleared = client.put(
+            router_url,
+            headers=_auth_headers(token),
+            json={
+                "name": base["name"],
+                "enabled_models": base["enabled_models"],
+                "provider_keys": {},
+                "subscription_providers": [],
             },
         )
 
-    assert rejected_same_provider.status_code == 400
-    assert "different provider" in rejected_same_provider.json()["detail"]
     assert rejected_provider.status_code == 400
+    assert "has no personal subscription" in rejected_provider.json()["detail"]
+    assert rejected_model.status_code == 400
+    assert "is not served by a subscription" in rejected_model.json()["detail"]
     assert created.status_code == 201
-    assert created.json()["subscription_fallback_models"] == {
-        "anthropic/claude-opus-5": {
-            "model": "openai/gpt-5.6-terra",
-            "provider": "openai",
-            "thinking_level": "medium",
-            "fast_mode": False,
-        }
+    assert created.json()["subscription_providers"] == ["anthropic", "openai"]
+    assert created.json()["subscription_api_fallback_models"] == ["openai/gpt-5.6-sol"]
+    assert created.json()["provider_key_sources"] == {
+        "anthropic": "user",
+        "openai": "user",
     }
-    assert updated.status_code == 200
-    assert updated.json()["subscription_fallback_models"]["anthropic/claude-opus-5"] == {
-        "model": "openai/gpt-5.6-terra",
-        "provider": "openrouter",
-        "thinking_level": "high",
-        "fast_mode": False,
-    }
-    openai_fallback = updated.json()["subscription_fallback_models"][
-        "openai/gpt-5.6-sol"
-    ]
-    assert openai_fallback["model"] == "anthropic/claude-sonnet-5"
-    assert openai_fallback["provider"] == "anthropic"
+    assert created.json()["personal_oauth_enabled"] is True
+    assert created.json()["personal_oauth_fallback_enabled"] is True
+    assert "subscription_fallback_models" not in created.json()
+    assert legacy.status_code == 200
+    assert legacy.json()["subscription_providers"] == ["anthropic", "openai"]
+    assert legacy.json()["subscription_api_fallback_models"] == base["enabled_models"]
+    assert strict.status_code == 200
+    assert strict.json()["subscription_api_fallback_models"] == []
+    assert strict.json()["personal_oauth_enabled"] is True
+    assert strict.json()["personal_oauth_fallback_enabled"] is False
+    assert unavailable.status_code == 424
+    assert unavailable.json()["detail"]["code"] == "personal_subscription_unavailable"
     assert cleared.status_code == 200
-    assert cleared.json()["subscription_fallback_models"] == {
-        "openai/gpt-5.6-sol": openai_fallback
-    }
+    assert cleared.json()["subscription_providers"] == []
+    assert cleared.json()["personal_oauth_enabled"] is False

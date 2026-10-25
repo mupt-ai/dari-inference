@@ -225,6 +225,7 @@ def test_router_provider_credential_bindings_enforce_source_references() -> None
         "router_id",
         "provider",
         "source",
+        "subscription",
         "credential_id",
         "created_at",
         "updated_at",

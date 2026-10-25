@@ -6,12 +6,10 @@ import {
   type ProviderKeySource,
   type Router,
   type RouterModelGroup,
-  type SubscriptionFallbackModel,
 } from "@/lib/auth";
-import { canonicalModelRows } from "@/lib/routerModelProviderSelection";
-import { subscriptionFallbackOffering } from "../lib/subscriptionFallback";
 import {
   initialProviderKeyMode,
+  SUBSCRIPTION_MODEL_PROVIDERS,
   type ProviderKeyMode,
 } from "@/lib/routerProviderCredentials";
 import { errorMessage } from "@/lib/utils";
@@ -23,6 +21,8 @@ type RouterCredentialSnapshot = Pick<
   | "updated_at"
   | "provider_key_sources"
   | "provider_credential_ids"
+  | "subscription_providers"
+  | "subscription_api_fallback_models"
 >;
 
 export function useRouterProviderCredentials({
@@ -30,21 +30,20 @@ export function useRouterProviderCredentials({
   models,
   modelGroups,
   modelProviders,
-  subscriptionFallbackModels = {},
   router = null,
 }: {
   organizationId: string;
   models: string[];
   modelGroups: RouterModelGroup[] | null;
   modelProviders: Record<string, string>;
-  // A fallback's execution provider needs a router credential like any
-  // enabled model's provider.
-  subscriptionFallbackModels?: Record<string, SubscriptionFallbackModel>;
   router?: RouterCredentialSnapshot | null;
 }) {
   const [credentials, setCredentials] = useState<OrganizationCredential[] | null>(
     null,
   );
+  // Model providers the signed-in user has a personal subscription for.
+  const [connectedSubscriptionProviders, setConnectedSubscriptionProviders] =
+    useState<Set<string> | null>(null);
   const [credentialsError, setCredentialsError] = useState<string | null>(null);
   const [providerCredentialIds, setProviderCredentialIds] = useState<
     Record<string, string>
@@ -52,10 +51,13 @@ export function useRouterProviderCredentials({
   const [providerKeyModes, setProviderKeyModes] = useState<
     Record<string, ProviderKeyMode>
   >({});
+  const [subscriptionSelection, setSubscriptionSelection] = useState<string[]>([]);
+  const [apiFallbackSelection, setApiFallbackSelection] = useState<string[]>([]);
 
   useEffect(() => {
     let cancelled = false;
     setCredentials(null);
+    setConnectedSubscriptionProviders(null);
     setCredentialsError(null);
     listCredentials(organizationId)
       .then(({ credentials: items }) => {
@@ -76,6 +78,19 @@ export function useRouterProviderCredentials({
               (left.label || left.name).localeCompare(right.label || right.name),
             ),
         );
+        setConnectedSubscriptionProviders(
+          new Set(
+            Object.entries(SUBSCRIPTION_MODEL_PROVIDERS)
+              .filter(([, subscription]) =>
+                items.some(
+                  (credential) =>
+                    credential.credential_scope === "user" &&
+                    credential.oauth_provider === subscription?.oauthProvider,
+                ),
+              )
+              .map(([provider]) => provider),
+          ),
+        );
       })
       .catch((loadError) => {
         if (cancelled) return;
@@ -90,40 +105,35 @@ export function useRouterProviderCredentials({
   useEffect(() => {
     setProviderCredentialIds({ ...(router?.provider_credential_ids ?? {}) });
     setProviderKeyModes({});
+    setSubscriptionSelection(router?.subscription_providers ?? []);
+    setApiFallbackSelection(router?.subscription_api_fallback_models ?? []);
   }, [organizationId, router?.id, router?.updated_at]);
 
-  const fallbackProviders = useMemo(() => {
-    const rowsById = new Map(
-      canonicalModelRows(modelGroups ?? []).map((row) => [row.id, row]),
-    );
-    return Object.fromEntries(
-      Object.values(subscriptionFallbackModels).flatMap((fallback) => {
-        const provider = subscriptionFallbackOffering(
-          rowsById.get(fallback.model),
-          fallback,
-        )?.model.provider;
-        return provider ? [[fallback.model, provider]] : [];
-      }),
-    ) as Record<string, string>;
-  }, [modelGroups, subscriptionFallbackModels]);
-  const credentialModels = useMemo(
-    () => [...new Set([...models, ...Object.keys(fallbackProviders)])],
-    [models, fallbackProviders],
-  );
   const providers = useMemo(
     () =>
       [
-        ...new Set([
-          ...models.flatMap((model) =>
+        ...new Set(
+          models.flatMap((model) =>
             modelProviders[model] ? [modelProviders[model]] : [],
           ),
-          ...Object.values(fallbackProviders),
-        ]),
+        ),
       ],
-    [models, modelProviders, fallbackProviders],
+    [models, modelProviders],
   );
   const routerKeyProviders = providers.filter((provider) =>
-    providerRequiresRouterKey(provider, modelGroups, credentialModels),
+    providerRequiresRouterKey(provider, modelGroups, models),
+  );
+  // Only providers that still have enabled models can be served by a
+  // subscription, and only their models can fall back to the API.
+  const subscriptionProviders = providers.filter(
+    (provider) =>
+      SUBSCRIPTION_MODEL_PROVIDERS[provider] !== undefined &&
+      subscriptionSelection.includes(provider),
+  );
+  const subscriptionApiFallbackModels = models.filter(
+    (model) =>
+      apiFallbackSelection.includes(model) &&
+      subscriptionProviders.includes(modelProviders[model]),
   );
   const resolvedProviderKeyModes = useMemo(
     () =>
@@ -131,10 +141,10 @@ export function useRouterProviderCredentials({
         providers.map((provider) => [
           provider,
           providerKeyModes[provider] ??
-            initialProviderKeyMode(provider, router, modelGroups, credentialModels),
+            initialProviderKeyMode(provider, router, modelGroups, models),
         ]),
       ) as Record<string, ProviderKeyMode>,
-    [providers, providerKeyModes, router, modelGroups, credentialModels],
+    [providers, providerKeyModes, router, modelGroups, models],
   );
   const providerKeySources = useMemo<Record<string, ProviderKeySource>>(
     () =>
@@ -161,12 +171,17 @@ export function useRouterProviderCredentials({
       .map((provider) => [provider, providerCredentialIds[provider]]),
   );
   const hasChanges = router
-    ? routerKeyProviders.some((provider) => {
+    ? !sameIdSet(subscriptionProviders, router.subscription_providers) ||
+      !sameIdSet(
+        subscriptionApiFallbackModels,
+        router.subscription_api_fallback_models,
+      ) ||
+      routerKeyProviders.some((provider) => {
         const currentMode = initialProviderKeyMode(
           provider,
           router,
           modelGroups,
-          credentialModels,
+          models,
         );
         const nextMode = resolvedProviderKeyModes[provider];
         return (
@@ -197,11 +212,22 @@ export function useRouterProviderCredentials({
     setProviderKeyModes((current) => ({ ...current, [provider]: mode }));
   }
 
+  function handleProviderSubscriptionChange(provider: string, enabled: boolean) {
+    setSubscriptionSelection((current) => toggled(current, provider, enabled));
+  }
+
+  function handleApiFallbackModelChange(model: string, enabled: boolean) {
+    setApiFallbackSelection((current) => toggled(current, model, enabled));
+  }
+
   return {
+    connectedSubscriptionProviders,
     credentials,
     credentialsError,
+    handleApiFallbackModelChange,
     handleProviderCredentialChange,
     handleProviderKeyModeChange,
+    handleProviderSubscriptionChange,
     hasChanges,
     missingUserKeyProviders,
     providerCredentialIds,
@@ -210,5 +236,18 @@ export function useRouterProviderCredentials({
     providerKeySources,
     providers,
     routerKeyProviders,
+    subscriptionApiFallbackModels,
+    subscriptionProviders,
   };
+}
+
+function toggled(items: string[], item: string, enabled: boolean): string[] {
+  const rest = items.filter((value) => value !== item);
+  return enabled ? [...rest, item] : rest;
+}
+
+function sameIdSet(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const expected = new Set(b);
+  return a.every((item) => expected.has(item));
 }

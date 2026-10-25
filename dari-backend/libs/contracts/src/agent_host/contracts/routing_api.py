@@ -250,23 +250,6 @@ class ProviderCredentialSelectionMixin(BaseModel):
         return self
 
 
-class SubscriptionFallbackModel(BaseModel):
-    """The replacement for one model while its personal subscription is exhausted.
-
-    It runs on a different provider than the subscription with exactly one
-    thinking level, and need not be one of the router's enabled models.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    model: str = Field(min_length=1)
-    # Execution provider; the model's default provider when omitted.
-    provider: str | None = None
-    # The model's default thinking level when omitted.
-    thinking_level: ReasoningEffort | None = None
-    fast_mode: bool = False
-
-
 class CreateRouterPayload(ProviderCredentialSelectionMixin):
     """Create one model router."""
 
@@ -300,13 +283,19 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     )
     model_fallback_enabled: bool = True
     fallback_requires_different_provider: bool = True
-    personal_oauth_enabled: bool = True
-    personal_oauth_fallback_enabled: bool = True
-    # Source model ID -> replacement served while its personal subscription is
-    # exhausted. A null value clears that model's entry. Legacy provider keys
-    # are accepted and expanded onto matching enabled models.
-    subscription_fallback_models: dict[str, SubscriptionFallbackModel | None] | None = (
-        None
+    # Providers served by the attributed user's personal subscription. Their
+    # provider key source is the API credential behind the subscription.
+    subscription_providers: list[str] | None = None
+    # Enabled models that keep running on that API credential while the
+    # subscription is unavailable; the rest leave routing until it is back.
+    subscription_api_fallback_models: list[str] | None = None
+    # Deprecated router-wide subscription switches, translated when the fields
+    # above are omitted. Accepted only so released CLIs keep working.
+    personal_oauth_enabled: bool | None = Field(default=None, deprecated=True)
+    personal_oauth_fallback_enabled: bool | None = Field(default=None, deprecated=True)
+    # Ignored: subscription replacement models were removed.
+    subscription_fallback_models: dict[str, object] | None = Field(
+        default=None, deprecated=True
     )
     eval_score_imputation: bool = True
     image_capability_filtering: bool = True
@@ -348,10 +337,13 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     )
     model_fallback_enabled: bool | None = None
     fallback_requires_different_provider: bool | None = None
-    personal_oauth_enabled: bool | None = None
-    personal_oauth_fallback_enabled: bool | None = None
-    subscription_fallback_models: dict[str, SubscriptionFallbackModel | None] | None = (
-        None
+    subscription_providers: list[str] | None = None
+    subscription_api_fallback_models: list[str] | None = None
+    # Deprecated; see CreateRouterPayload.
+    personal_oauth_enabled: bool | None = Field(default=None, deprecated=True)
+    personal_oauth_fallback_enabled: bool | None = Field(default=None, deprecated=True)
+    subscription_fallback_models: dict[str, object] | None = Field(
+        default=None, deprecated=True
     )
     eval_score_imputation: bool | None = None
     image_capability_filtering: bool | None = None
@@ -499,11 +491,11 @@ class RouterResponseBody(BaseModel):
     primary_retries: int
     model_fallback_enabled: bool
     fallback_requires_different_provider: bool
+    subscription_providers: list[str]
+    subscription_api_fallback_models: list[str]
+    # Deprecated: derived from the two fields above for released CLIs.
     personal_oauth_enabled: bool
     personal_oauth_fallback_enabled: bool
-    subscription_fallback_models: dict[str, SubscriptionFallbackModel] = Field(
-        default_factory=dict
-    )
     eval_score_imputation: bool
     image_capability_filtering: bool
     allow_long_context: bool = False

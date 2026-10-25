@@ -19,8 +19,6 @@ const ROUTER_STRATEGY_LABELS: Record<RoutingStrategy, string> = {
   custom: "Custom",
 };
 
-const PERSONAL_SUBSCRIPTION_MODEL_OWNERS = new Set(["anthropic", "openai"]);
-
 export function providerLabel(
   provider: string,
   groups?: RouterModelGroup[] | null,
@@ -33,14 +31,6 @@ export function providerLabel(
 
 export function routerStrategyLabel(strategy: RoutingStrategy): string {
   return ROUTER_STRATEGY_LABELS[strategy];
-}
-
-export function modelsSupportPersonalSubscriptions(
-  models: readonly string[],
-): boolean {
-  return models.some((model) =>
-    PERSONAL_SUBSCRIPTION_MODEL_OWNERS.has(model.split("/", 1)[0]),
-  );
 }
 
 export function providerSupportsManagedKey(

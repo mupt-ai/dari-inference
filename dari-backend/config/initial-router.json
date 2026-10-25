@@ -5,7 +5,5 @@
   "primary_retries": 3,
   "model_fallback_enabled": true,
   "fallback_requires_different_provider": true,
-  "personal_oauth_enabled": false,
-  "personal_oauth_fallback_enabled": false,
   "eval_score_imputation": true
 }

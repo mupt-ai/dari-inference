@@ -76,8 +76,6 @@ class InitialRouterSettingsFile(BaseModel):
     primary_retries: StrictInt = 1
     model_fallback_enabled: bool = False
     fallback_requires_different_provider: bool = True
-    personal_oauth_enabled: bool = True
-    personal_oauth_fallback_enabled: bool = True
     eval_score_imputation: bool = True
 
 

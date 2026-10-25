@@ -10,8 +10,6 @@ import {
 import {
   RouterAdvancedSettings,
   RouterModelsKeysSection,
-  RouterPersonalOAuthField,
-  RouterPersonalOAuthFallbackField,
   RouterRoutingSection,
 } from "@/components/RouterFormSections";
 import { TabButton } from "@/components/TabButton";
@@ -30,7 +28,6 @@ import {
   type Router as ModelRouter,
   type RouterRequest,
   type RoutingStrategy,
-  type SubscriptionFallbackModel,
 } from "@/lib/auth";
 import type { ReasoningEffort } from "@/lib/reasoning";
 import {
@@ -49,7 +46,6 @@ import {
 } from "@/lib/routerOutputTokenOverrides";
 import { cn, copyTextToClipboard, errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
-import { modelsSupportPersonalSubscriptions } from "@/routes/routerModels";
 
 const TABS = [
   { key: "general", label: "General" },
@@ -81,11 +77,6 @@ export default function RouterDetail() {
     useState(true);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
   const [allowLongContext, setAllowLongContext] = useState(false);
-  const [personalOAuthEnabled, setPersonalOAuthEnabled] = useState(true);
-  const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
-    useState(true);
-  const [subscriptionFallbackModels, setSubscriptionFallbackModels] =
-    useState<Record<string, SubscriptionFallbackModel>>({});
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
   const [imageCapabilityFiltering, setImageCapabilityFiltering] =
     useState(true);
@@ -132,11 +123,6 @@ export default function RouterDetail() {
           item.fallback_requires_different_provider
         );
         setSpeculativeRouting(item.speculative_routing);
-        setPersonalOAuthEnabled(item.personal_oauth_enabled);
-        setPersonalOAuthFallbackEnabled(
-          item.personal_oauth_fallback_enabled
-        );
-        setSubscriptionFallbackModels(item.subscription_fallback_models ?? {});
         setEvalScoreImputation(item.eval_score_imputation);
         setImageCapabilityFiltering(item.image_capability_filtering);
         setAllowLongContext(item.allow_long_context ?? false);
@@ -182,25 +168,26 @@ export default function RouterDetail() {
 
   const models = Object.keys(modelThinkingLevels);
   const {
+    connectedSubscriptionProviders,
     credentials,
     credentialsError,
+    handleApiFallbackModelChange,
     handleProviderCredentialChange,
     handleProviderKeyModeChange,
+    handleProviderSubscriptionChange,
     hasChanges: providerCredentialsHaveChanges,
     missingUserKeyProviders,
     providerCredentialIds,
     providerCredentialIdUpdates,
     providerKeyModes,
     providerKeySources,
+    subscriptionApiFallbackModels,
+    subscriptionProviders,
   } = useRouterProviderCredentials({
     organizationId: ctx.currentOrg.id,
     models,
     modelGroups,
     modelProviders,
-    subscriptionFallbackModels:
-      !personalOAuthEnabled || personalOAuthFallbackEnabled
-        ? {}
-        : subscriptionFallbackModels,
     router,
   });
   const missingUserProviderKeys =
@@ -244,13 +231,6 @@ export default function RouterDetail() {
       fallbackRequiresDifferentProvider !==
         router.fallback_requires_different_provider ||
       speculativeRouting !== router.speculative_routing ||
-      personalOAuthEnabled !== router.personal_oauth_enabled ||
-      personalOAuthFallbackEnabled !==
-        router.personal_oauth_fallback_enabled ||
-      !sameFallbacks(
-        subscriptionFallbackModels,
-        router.subscription_fallback_models ?? {},
-      ) ||
       evalScoreImputation !== router.eval_score_imputation ||
       imageCapabilityFiltering !== router.image_capability_filtering ||
       allowLongContext !== (router.allow_long_context ?? false) ||
@@ -332,19 +312,8 @@ export default function RouterDetail() {
         fallback_requires_different_provider:
           fallbackRequiresDifferentProvider,
         speculative_routing: speculativeRouting,
-        personal_oauth_enabled: personalOAuthEnabled,
-        personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
-        subscription_fallback_models:
-          !personalOAuthEnabled || personalOAuthFallbackEnabled
-          ? undefined
-          : {
-              ...subscriptionFallbackModels,
-              ...Object.fromEntries(
-                Object.keys(router.subscription_fallback_models ?? {})
-                  .filter((model) => !(model in subscriptionFallbackModels))
-                  .map((model) => [model, null]),
-              ),
-            },
+        subscription_providers: subscriptionProviders,
+        subscription_api_fallback_models: subscriptionApiFallbackModels,
         eval_score_imputation: evalScoreImputation,
         image_capability_filtering: imageCapabilityFiltering,
         allow_long_context: allowLongContext,
@@ -363,11 +332,6 @@ export default function RouterDetail() {
         updated.fallback_requires_different_provider
       );
       setSpeculativeRouting(updated.speculative_routing);
-      setPersonalOAuthEnabled(updated.personal_oauth_enabled);
-      setPersonalOAuthFallbackEnabled(
-        updated.personal_oauth_fallback_enabled
-      );
-      setSubscriptionFallbackModels(updated.subscription_fallback_models ?? {});
       setStrategy(updated.routing_strategy);
       setCustom(customFormStateFromConfig(updated.custom_config));
       setOutputTokenOverrides(updated.model_output_token_overrides ?? {});
@@ -518,28 +482,6 @@ export default function RouterDetail() {
             className="h-8 max-w-sm px-2 text-sm"
           />
 
-          {modelsSupportPersonalSubscriptions(models) ? (
-            <>
-              <Separator className="my-6" />
-              <div className="max-w-xl space-y-4">
-                <RouterPersonalOAuthField
-                  checked={personalOAuthEnabled}
-                  onCheckedChange={setPersonalOAuthEnabled}
-                  disabled={saving}
-                  id="router-detail-personal-oauth"
-                />
-                {personalOAuthEnabled ? (
-                  <RouterPersonalOAuthFallbackField
-                    checked={personalOAuthFallbackEnabled}
-                    onCheckedChange={setPersonalOAuthFallbackEnabled}
-                    disabled={saving}
-                    id="router-detail-personal-oauth-fallback"
-                  />
-                ) : null}
-              </div>
-            </>
-          ) : null}
-
           <Separator className="my-6" />
 
           <div className="space-y-2">
@@ -618,14 +560,13 @@ export default function RouterDetail() {
           providerKeyModes={providerKeyModes}
           onProviderCredentialChange={handleProviderCredentialChange}
           onProviderKeyModeChange={handleProviderKeyModeChange}
+          subscriptionProviders={subscriptionProviders}
+          connectedSubscriptionProviders={connectedSubscriptionProviders}
+          onProviderSubscriptionChange={handleProviderSubscriptionChange}
+          apiFallbackModels={subscriptionApiFallbackModels}
+          onApiFallbackModelChange={handleApiFallbackModelChange}
           missingUserKeyProviders={missingUserKeyProviders}
           missingKeysAction="save this router"
-          subscriptionFallbackModels={
-            personalOAuthEnabled && !personalOAuthFallbackEnabled
-              ? subscriptionFallbackModels
-              : null
-          }
-          onSubscriptionFallbackModelsChange={setSubscriptionFallbackModels}
           disabled={saving}
         />
       ) : null}
@@ -899,23 +840,4 @@ function sameIdSet(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
   const expected = new Set(b);
   return a.every((item) => expected.has(item));
-}
-
-function sameFallbacks(
-  a: Record<string, SubscriptionFallbackModel>,
-  b: Record<string, SubscriptionFallbackModel>,
-): boolean {
-  const keys = Object.keys(a);
-  if (keys.length !== Object.keys(b).length) return false;
-  return keys.every((key) => {
-    const left = a[key];
-    const right = b[key];
-    return (
-      right !== undefined &&
-      left.model === right.model &&
-      left.provider === right.provider &&
-      left.thinking_level === right.thinking_level &&
-      left.fast_mode === right.fast_mode
-    );
-  });
 }

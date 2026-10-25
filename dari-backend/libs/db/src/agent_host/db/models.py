@@ -562,24 +562,6 @@ class ModelRouter(Base):
         default=True,
         server_default=text("true"),
     )
-    personal_oauth_enabled: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        default=True,
-        server_default=text("true"),
-    )
-    personal_oauth_fallback_enabled: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        default=True,
-        server_default=text("true"),
-    )
-    # Source model ID -> replacement model configuration while the attributed
-    # user's subscription is unavailable. Legacy provider keys are accepted.
-    subscription_fallback_models: Mapped[dict[str, str] | None] = mapped_column(
-        JSON_TYPE,
-        nullable=True,
-    )
     eval_score_imputation: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -691,6 +673,15 @@ class ModelRouterProviderCredentialBinding(Base):
     )
     provider: Mapped[str] = mapped_column(Text, primary_key=True)
     source: Mapped[str] = mapped_column(Text, nullable=False)
+    # Serve this provider through the attributed user's personal subscription;
+    # ``source`` and ``credential_id`` are then the API credential used by
+    # models that fall back while the subscription is unavailable.
+    subscription: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
     credential_id: Mapped[str | None] = mapped_column(
         Text,
         ForeignKey(
@@ -743,6 +734,14 @@ class ModelRouterEnabledModel(Base):
     provider: Mapped[str] = mapped_column(Text, nullable=False)
     row_index: Mapped[int] = mapped_column(Integer, nullable=False)
     fast_mode: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
+    # Keep serving this model on the provider's API credential while its
+    # subscription is unavailable; otherwise it leaves routing until then.
+    subscription_api_fallback: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
         default=False,

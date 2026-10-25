@@ -138,6 +138,7 @@ async def test_initial_router_is_an_ordinary_editable_default_router() -> None:
                 name="Second Router",
                 enabled_models=["openai/gpt-5.6-sol"],
                 provider_keys={"openai": "sk-second"},
+                subscription_providers=["openai"],
             )
             assert not second.is_default
 

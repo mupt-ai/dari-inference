@@ -323,7 +323,28 @@ test("saves and selects Bedrock credentials", async ({ page, request }) => {
   const credentialSource = page.getByRole("group", {
     name: "Claude Sonnet 5.5 Credential Source",
   });
+  await credentialSource.getByRole("button", { name: "Subscription" }).click();
+  await expect(
+    page.getByRole("group", {
+      name: "Claude Sonnet 5.5 API Fallback Credential",
+    }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("You have no Claude Code subscription connected."),
+  ).toBeVisible();
+  await page
+    .getByRole("checkbox", { name: "Enable API Fallback for Claude Sonnet 5.5" })
+    .click();
+  await expect(
+    page.getByRole("checkbox", {
+      name: "Disable API Fallback for Claude Sonnet 5.5",
+    }),
+  ).toBeChecked();
+
   await credentialSource.getByRole("button", { name: "Saved" }).click();
+  await expect(
+    page.getByRole("checkbox", { name: /API Fallback for Claude Sonnet 5.5/ }),
+  ).toHaveCount(0);
   await page
     .getByRole("button", { name: "Claude Sonnet 5.5 Saved Credential" })
     .click();
@@ -335,6 +356,89 @@ test("saves and selects Bedrock credentials", async ({ page, request }) => {
   await expect(
     page.getByRole("button", { name: "Claude Sonnet 5.5 Saved Credential" }),
   ).toHaveText(/Bedrock Smoke IAM/);
+});
+
+test("saves subscription credential sources and API fallback", async ({ page, request }) => {
+  const session = await createSession(request, "subscription-router");
+  const bootstrapped = await bootstrapUser(request, session.access_token);
+  const organizationId = bootstrapped.organizations[0]!.id;
+  // Managed Anthropic keys exist only where the API has ANTHROPIC_API_KEY, so
+  // the fallback credential is a saved key rather than the managed one.
+  const credentialResponse = await request.post(
+    `${apiURL}/v1/organizations/${organizationId}/credentials/provider-credentials`,
+    {
+      headers: authHeaders(session.access_token),
+      data: {
+        label: "Browser Anthropic Key",
+        provider: "anthropic",
+        auth: { type: "api_key", api_key: "sk-ant-browser-test-only" },
+      },
+    },
+  );
+  expect(credentialResponse.status()).toBe(201);
+  const credentialId = ((await credentialResponse.json()) as { id: string }).id;
+  await signIn(page, session);
+
+  await page.goto("/routers/new");
+  await page.getByRole("button", { name: "Add Models" }).first().click();
+  await page.getByRole("searchbox", { name: "Search Models" }).fill("Claude Sonnet 5.5");
+  await page.getByRole("checkbox", { name: "Select Claude Sonnet 5.5" }).check();
+  await page.getByRole("button", { name: "Add Selected Models" }).click();
+
+  const credentialSource = page.getByRole("group", {
+    name: "Claude Sonnet 5.5 Credential Source",
+  });
+  await credentialSource.getByRole("button", { name: "Subscription" }).click();
+  await page
+    .getByRole("checkbox", { name: "Enable API Fallback for Claude Sonnet 5.5" })
+    .click();
+  await page
+    .getByRole("group", { name: "Claude Sonnet 5.5 API Fallback Credential" })
+    .getByRole("button", { name: "Saved" })
+    .click();
+  await page.getByRole("button", { name: "Claude Sonnet 5.5 Saved Credential" }).click();
+  await page.getByRole("menuitemradio", { name: /Browser Anthropic Key/ }).click();
+  await expect(
+    page.getByRole("checkbox", { name: "Disable API Fallback for Claude Sonnet 5.5" }),
+  ).toBeChecked();
+
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText("Step 2 of 3: Routing")).toBeVisible();
+  await page.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText("Step 3 of 3: Finish")).toBeVisible();
+  await page.getByLabel("Router Name").fill("Browser Subscription Router");
+  await page.getByRole("button", { name: "Create" }).click();
+  await expect(page).toHaveURL(/\/routers\/rtr_[^/]+$/);
+  const routerId = new URL(page.url()).pathname.split("/").pop()!;
+
+  const response = await request.get(
+    `${apiURL}/v1/organizations/${organizationId}/routers/${routerId}`,
+    { headers: authHeaders(session.access_token) },
+  );
+  expect(response.status()).toBe(200);
+  const router = (await response.json()) as {
+    subscription_providers: string[];
+    subscription_api_fallback_models: string[];
+    provider_key_sources: Record<string, string>;
+    provider_credential_ids: Record<string, string>;
+  };
+  expect(router.subscription_providers).toEqual(["anthropic"]);
+  expect(router.subscription_api_fallback_models).toEqual(["anthropic/claude-sonnet-5-5"]);
+  expect(router.provider_key_sources.anthropic).toBe("user");
+  expect(router.provider_credential_ids.anthropic).toBe(credentialId);
+
+  await page.reload();
+  await page.getByRole("button", { name: "Models & Keys", exact: true }).click();
+  const reloadedSource = page.getByRole("group", {
+    name: "Claude Sonnet 5.5 Credential Source",
+  });
+  await expect(reloadedSource.getByRole("button", { name: "Subscription" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(
+    page.getByRole("checkbox", { name: "Disable API Fallback for Claude Sonnet 5.5" }),
+  ).toBeChecked();
 });
 
 test("saves and selects Microsoft Azure credentials", async ({ page, request }) => {

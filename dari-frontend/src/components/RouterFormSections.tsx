@@ -13,7 +13,6 @@ import type {
   RouterModelGroup,
   RouterModelSuggestion,
   RoutingStrategy,
-  SubscriptionFallbackModel,
 } from "@/lib/auth";
 import { type RouterModelSuggestionId } from "@/lib/routerModelSuggestions";
 import type { ProviderKeyMode } from "@/lib/routerProviderCredentials";
@@ -339,66 +338,6 @@ export function RouterFallbackProviderField({
   );
 }
 
-export function RouterPersonalOAuthField({
-  checked,
-  onCheckedChange,
-  disabled,
-  id = "router-personal-oauth",
-}: {
-  checked: boolean;
-  onCheckedChange: (next: boolean) => void;
-  disabled?: boolean;
-  id?: string;
-}) {
-  return (
-    <BooleanPickerField
-      checked={checked}
-      onCheckedChange={onCheckedChange}
-      disabled={disabled}
-      id={id}
-      label="Use Personal Subscriptions"
-      helpLabel="Personal Subscriptions Help"
-      helpContent={
-        <>
-          Uses an attributed user&apos;s supported provider subscriptions when
-          available. Disable this to always use the router&apos;s configured provider
-          credentials.
-        </>
-      }
-    />
-  );
-}
-
-export function RouterPersonalOAuthFallbackField({
-  checked,
-  onCheckedChange,
-  disabled,
-  id = "router-personal-oauth-fallback",
-}: {
-  checked: boolean;
-  onCheckedChange: (next: boolean) => void;
-  disabled?: boolean;
-  id?: string;
-}) {
-  return (
-    <BooleanPickerField
-      checked={checked}
-      onCheckedChange={onCheckedChange}
-      disabled={disabled}
-      id={id}
-      label="Use Router Credential As Fallback"
-      helpLabel="Personal Subscriptions Fallback Help"
-      helpContent={
-        <>
-          When a user&apos;s supported provider subscription is unavailable, keep the
-          original models and use the router&apos;s configured provider credentials.
-          Disable this to configure a separate replacement for each model.
-        </>
-      }
-    />
-  );
-}
-
 export function RouterModelSuggestionPicker({
   suggestions,
   value,
@@ -472,10 +411,13 @@ export function RouterModelsKeysSection({
   providerKeyModes,
   onProviderCredentialChange,
   onProviderKeyModeChange,
+  subscriptionProviders,
+  connectedSubscriptionProviders,
+  onProviderSubscriptionChange,
+  apiFallbackModels,
+  onApiFallbackModelChange,
   missingUserKeyProviders,
   missingKeysAction,
-  subscriptionFallbackModels,
-  onSubscriptionFallbackModelsChange,
   disabled,
 }: {
   modelGroups: RouterModelGroup[] | null;
@@ -494,12 +436,13 @@ export function RouterModelsKeysSection({
   providerKeyModes: Record<string, ProviderKeyMode>;
   onProviderCredentialChange: (provider: string, credentialId: string) => void;
   onProviderKeyModeChange: (provider: string, mode: ProviderKeyMode) => void;
+  subscriptionProviders: string[];
+  connectedSubscriptionProviders: Set<string> | null;
+  onProviderSubscriptionChange: (provider: string, enabled: boolean) => void;
+  apiFallbackModels: string[];
+  onApiFallbackModelChange: (model: string, enabled: boolean) => void;
   missingUserKeyProviders: string[];
   missingKeysAction: string;
-  subscriptionFallbackModels: Record<string, SubscriptionFallbackModel> | null;
-  onSubscriptionFallbackModelsChange: (
-    next: Record<string, SubscriptionFallbackModel>,
-  ) => void;
   disabled: boolean;
 }) {
   return (
@@ -527,8 +470,11 @@ export function RouterModelsKeysSection({
           providerKeyModes={providerKeyModes}
           onProviderCredentialChange={onProviderCredentialChange}
           onProviderKeyModeChange={onProviderKeyModeChange}
-          subscriptionFallbackModels={subscriptionFallbackModels}
-          onSubscriptionFallbackModelsChange={onSubscriptionFallbackModelsChange}
+          subscriptionProviders={subscriptionProviders}
+          connectedSubscriptionProviders={connectedSubscriptionProviders}
+          onProviderSubscriptionChange={onProviderSubscriptionChange}
+          apiFallbackModels={apiFallbackModels}
+          onApiFallbackModelChange={onApiFallbackModelChange}
           disabled={disabled}
         />
       )}

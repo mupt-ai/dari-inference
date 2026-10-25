@@ -292,11 +292,17 @@ async def test_router_request_views_translate_successes_and_errors() -> None:
 
 @pytest.mark.asyncio
 async def test_router_views_translate_successes_and_errors() -> None:
-    summary = _router_summary()
+    summary = replace(
+        _router_summary(),
+        subscription_providers=("openai",),
+        subscription_api_fallback_models=("openai/gpt-5.6-sol",),
+    )
     payload = CreateRouterPayload(
         name="Router",
         enabled_models=["openai/gpt-5.6-sol"],
         provider_key_sources={"openai": "managed"},
+        subscription_providers=["openai"],
+        subscription_api_fallback_models=["openai/gpt-5.6-sol"],
     )
     update_payload = UpdateRouterPayload(
         name="Router",
@@ -305,12 +311,13 @@ async def test_router_views_translate_successes_and_errors() -> None:
     )
 
     response = Response()
+    create_service = FakeRouterService(result=summary)
     created = await routing_views.create_router(
         payload,
         response,
         session=object(),
         org=_org_context(),
-        service=FakeRouterService(result=summary),
+        service=create_service,
     )
     listed = await routing_views.list_routers(
         session=object(),
@@ -373,8 +380,15 @@ async def test_router_views_translate_successes_and_errors() -> None:
     assert created.primary_retries == 3
     assert created.model_fallback_enabled is False
     assert created.fallback_requires_different_provider is False
+    create_kwargs = create_service.calls[0][1]
+    assert create_kwargs["subscription_providers"] == ["openai"]
+    assert create_kwargs["subscription_api_fallback_models"] == ["openai/gpt-5.6-sol"]
+    assert create_kwargs["personal_oauth_enabled"] is None
+    assert created.subscription_providers == ["openai"]
+    assert created.subscription_api_fallback_models == ["openai/gpt-5.6-sol"]
     assert created.personal_oauth_enabled is True
     assert created.personal_oauth_fallback_enabled is True
+    assert listed.routers[0].subscription_providers == ["openai"]
     assert listed.routers[0].id == "rtr_123"
     assert found.id == "rtr_123"
     assert updated.id == "rtr_123"

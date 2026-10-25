@@ -42,8 +42,6 @@ async def create_initial_router(
         fallback_requires_different_provider=(
             config.fallback_requires_different_provider
         ),
-        personal_oauth_enabled=config.personal_oauth_enabled,
-        personal_oauth_fallback_enabled=config.personal_oauth_fallback_enabled,
         eval_score_imputation=config.eval_score_imputation,
         zdr=False,
         created_by_user_id=created_by_user_id,

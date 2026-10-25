@@ -103,8 +103,6 @@ class InitialRouterConfiguration:
     primary_retries: int
     model_fallback_enabled: bool
     fallback_requires_different_provider: bool
-    personal_oauth_enabled: bool
-    personal_oauth_fallback_enabled: bool
     eval_score_imputation: bool
 
 

@@ -222,8 +222,17 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
         enabled_models=["openai/gpt-5.5"],
         provider_keys={"openai": "sk-openai"},
         speculative_routing=False,
-        personal_oauth_enabled=False,
-        personal_oauth_fallback_enabled=False,
+        subscription_providers=["openai"],
+        subscription_api_fallback_models=["openai/gpt-5.5"],
+    )
+    released_cli = CreateRouterPayload.model_validate(
+        {
+            "name": "Router",
+            "enabled_models": ["openai/gpt-5.5"],
+            "personal_oauth_enabled": True,
+            "personal_oauth_fallback_enabled": False,
+            "subscription_fallback_models": {"openai/gpt-5.5": None},
+        }
     )
 
     assert default_strategy.routing_strategy == "dari"
@@ -231,15 +240,22 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert default_strategy.primary_retries == 1
     assert default_strategy.model_fallback_enabled is True
     assert default_strategy.fallback_requires_different_provider is True
-    assert default_strategy.personal_oauth_enabled is True
-    assert default_strategy.personal_oauth_fallback_enabled is True
+    assert default_strategy.subscription_providers is None
+    assert default_strategy.subscription_api_fallback_models is None
+    assert default_strategy.personal_oauth_enabled is None
+    assert default_strategy.personal_oauth_fallback_enabled is None
     assert default_strategy.eval_score_imputation is True
     assert default_strategy.image_capability_filtering is True
     assert default_strategy.lease_context_enabled is True
     assert default_strategy.selector_image_input_enabled is True
     assert speculative_routing_disabled.speculative_routing is False
-    assert speculative_routing_disabled.personal_oauth_enabled is False
-    assert speculative_routing_disabled.personal_oauth_fallback_enabled is False
+    assert speculative_routing_disabled.subscription_providers == ["openai"]
+    assert speculative_routing_disabled.subscription_api_fallback_models == [
+        "openai/gpt-5.5"
+    ]
+    assert released_cli.personal_oauth_enabled is True
+    assert released_cli.personal_oauth_fallback_enabled is False
+    assert released_cli.subscription_providers is None
     assert speculative_routing_disabled.eval_score_imputation is True
     assert described.routing_strategy == "custom"
     assert described.custom_config is not None
@@ -249,6 +265,8 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert update_default.primary_retries is None
     assert update_default.model_fallback_enabled is None
     assert update_default.fallback_requires_different_provider is None
+    assert update_default.subscription_providers is None
+    assert update_default.subscription_api_fallback_models is None
     assert update_default.personal_oauth_enabled is None
     assert update_default.personal_oauth_fallback_enabled is None
     assert update_default.image_capability_filtering is None

@@ -10,22 +10,15 @@ import {
   RouterAdvancedSettings,
   RouterModelSuggestionPicker,
   RouterModelsKeysSection,
-  RouterPersonalOAuthField,
-  RouterPersonalOAuthFallbackField,
   RouterRoutingSection,
 } from "@/components/RouterFormSections";
 import { TabButton } from "@/components/TabButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Separator } from "@/components/ui/separator";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
 import { useRouterModelSuggestions } from "@/hooks/useRouterModelSuggestions";
 import { useRouterProviderCredentials } from "@/hooks/useRouterProviderCredentials";
-import {
-  createRouter,
-  type RoutingStrategy,
-  type SubscriptionFallbackModel,
-} from "@/lib/auth";
+import { createRouter, type RoutingStrategy } from "@/lib/auth";
 import type { ReasoningEffort } from "@/lib/reasoning";
 import {
   buildCustomConfig,
@@ -42,7 +35,6 @@ import {
 } from "@/lib/routerOutputTokenOverrides";
 import { errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
-import { modelsSupportPersonalSubscriptions } from "@/routes/routerModels";
 
 const STEPS = [
   { key: "models", label: "Models & Keys" },
@@ -68,11 +60,6 @@ export default function RouterNew() {
     useState(true);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
   const [allowLongContext, setAllowLongContext] = useState(false);
-  const [personalOAuthEnabled, setPersonalOAuthEnabled] = useState(true);
-  const [personalOAuthFallbackEnabled, setPersonalOAuthFallbackEnabled] =
-    useState(true);
-  const [subscriptionFallbackModels, setSubscriptionFallbackModels] =
-    useState<Record<string, SubscriptionFallbackModel>>({});
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
   const [imageCapabilityFiltering, setImageCapabilityFiltering] =
     useState(true);
@@ -92,24 +79,25 @@ export default function RouterNew() {
   const [error, setError] = useState<string | null>(null);
   const models = Object.keys(modelThinkingLevels);
   const {
+    connectedSubscriptionProviders,
     credentials,
     credentialsError,
+    handleApiFallbackModelChange,
     handleProviderCredentialChange,
     handleProviderKeyModeChange,
+    handleProviderSubscriptionChange,
     missingUserKeyProviders,
     providerCredentialIds,
     providerCredentialIdUpdates,
     providerKeyModes,
     providerKeySources,
+    subscriptionApiFallbackModels,
+    subscriptionProviders,
   } = useRouterProviderCredentials({
     organizationId: ctx.currentOrg.id,
     models,
     modelGroups,
     modelProviders,
-    subscriptionFallbackModels:
-      !personalOAuthEnabled || personalOAuthFallbackEnabled
-        ? {}
-        : subscriptionFallbackModels,
   });
 
   useEffect(() => {
@@ -122,9 +110,6 @@ export default function RouterNew() {
     setModelFallbackEnabled(true);
     setFallbackRequiresDifferentProvider(true);
     setSpeculativeRouting(true);
-    setPersonalOAuthEnabled(true);
-    setPersonalOAuthFallbackEnabled(true);
-    setSubscriptionFallbackModels({});
     setEvalScoreImputation(true);
     setImageCapabilityFiltering(true);
     setAllowLongContext(false);
@@ -224,12 +209,8 @@ export default function RouterNew() {
         fallback_requires_different_provider:
           fallbackRequiresDifferentProvider,
         speculative_routing: speculativeRouting,
-        personal_oauth_enabled: personalOAuthEnabled,
-        personal_oauth_fallback_enabled: personalOAuthFallbackEnabled,
-        subscription_fallback_models:
-          !personalOAuthEnabled || personalOAuthFallbackEnabled
-            ? undefined
-            : subscriptionFallbackModels,
+        subscription_providers: subscriptionProviders,
+        subscription_api_fallback_models: subscriptionApiFallbackModels,
         eval_score_imputation: evalScoreImputation,
         image_capability_filtering: imageCapabilityFiltering,
         allow_long_context: allowLongContext,
@@ -318,50 +299,24 @@ export default function RouterNew() {
 
       {step === "name" ? (
         <div className="space-y-6">
-          <div className="max-w-xl space-y-6">
-            <div className="space-y-2">
-              <label
-                htmlFor="router-create-name"
-                className="text-sm font-medium text-foreground"
-              >
-                Router Name
-              </label>
-              <Input
-                id="router-create-name"
-                form="router-create-form"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                placeholder="Router Name"
-                disabled={creating}
-                autoFocus
-                className="h-8 max-w-sm px-2 text-sm"
-              />
-            </div>
-
-            {modelsSupportPersonalSubscriptions(models) ? (
-              <>
-                <Separator />
-                <div className="space-y-4">
-                  <RouterPersonalOAuthField
-                    checked={personalOAuthEnabled}
-                    onCheckedChange={setPersonalOAuthEnabled}
-                    disabled={creating}
-                    id="router-create-personal-oauth"
-                  />
-                  {personalOAuthEnabled ? (
-                    <RouterPersonalOAuthFallbackField
-                      checked={personalOAuthFallbackEnabled}
-                      onCheckedChange={setPersonalOAuthFallbackEnabled}
-                      disabled={creating}
-                      id="router-create-personal-oauth-fallback"
-                    />
-                  ) : null}
-                </div>
-              </>
-            ) : null}
+          <div className="max-w-xl space-y-2">
+            <label
+              htmlFor="router-create-name"
+              className="text-sm font-medium text-foreground"
+            >
+              Router Name
+            </label>
+            <Input
+              id="router-create-name"
+              form="router-create-form"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Router Name"
+              disabled={creating}
+              autoFocus
+              className="h-8 max-w-sm px-2 text-sm"
+            />
           </div>
-
-
 
           <RouterAdvancedSettings
             idPrefix="router-create"
@@ -434,14 +389,13 @@ export default function RouterNew() {
             providerKeyModes={providerKeyModes}
             onProviderCredentialChange={handleProviderCredentialChange}
             onProviderKeyModeChange={handleProviderKeyModeChange}
+            subscriptionProviders={subscriptionProviders}
+            connectedSubscriptionProviders={connectedSubscriptionProviders}
+            onProviderSubscriptionChange={handleProviderSubscriptionChange}
+            apiFallbackModels={subscriptionApiFallbackModels}
+            onApiFallbackModelChange={handleApiFallbackModelChange}
             missingUserKeyProviders={missingUserKeyProviders}
             missingKeysAction="continue"
-            subscriptionFallbackModels={
-              personalOAuthEnabled && !personalOAuthFallbackEnabled
-                ? subscriptionFallbackModels
-                : null
-            }
-            onSubscriptionFallbackModelsChange={setSubscriptionFallbackModels}
             disabled={creating}
           />
         </div>

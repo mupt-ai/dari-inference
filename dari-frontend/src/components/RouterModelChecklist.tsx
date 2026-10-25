@@ -1,6 +1,6 @@
 import { useMemo, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ChevronDown, CircleHelp, Plus, Search, Trash2, X } from "lucide-react";
+import { CircleHelp, Plus, Search, Trash2, X } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
@@ -20,9 +20,11 @@ import {
 import type {
   OrganizationCredential,
   RouterModelGroup,
-  SubscriptionFallbackModel,
 } from "@/lib/auth";
-import type { ProviderKeyMode } from "@/lib/routerProviderCredentials";
+import {
+  SUBSCRIPTION_MODEL_PROVIDERS,
+  type ProviderKeyMode,
+} from "@/lib/routerProviderCredentials";
 import {
   addCanonicalModels,
   canonicalModelRows,
@@ -40,13 +42,8 @@ import {
   thinkingLevelLabel,
   type ReasoningEffort,
 } from "@/lib/reasoning";
-import {
-  SUBSCRIPTION_FALLBACK_PROVIDERS,
-  subscriptionFallbackFor,
-  subscriptionFallbackOffering,
-} from "../lib/subscriptionFallback";
 import { cn } from "@/lib/utils";
-import { formatCost, providerCredentialId, providerLabel } from "@/routes/routerModels";
+import { formatCost, providerCredentialId } from "@/routes/routerModels";
 
 export function RouterModelChecklist({
   groups,
@@ -62,8 +59,11 @@ export function RouterModelChecklist({
   providerKeyModes,
   onProviderCredentialChange,
   onProviderKeyModeChange,
-  subscriptionFallbackModels,
-  onSubscriptionFallbackModelsChange,
+  subscriptionProviders,
+  connectedSubscriptionProviders,
+  onProviderSubscriptionChange,
+  apiFallbackModels,
+  onApiFallbackModelChange,
   disabled,
   readonly,
   modelHref,
@@ -81,12 +81,11 @@ export function RouterModelChecklist({
   providerKeyModes?: Record<string, ProviderKeyMode>;
   onProviderCredentialChange?: (provider: string, credentialId: string) => void;
   onProviderKeyModeChange?: (provider: string, mode: ProviderKeyMode) => void;
-  // Non-null nests an independent "When <provider> Is Exhausted" fallback
-  // under each model served by a supported personal subscription.
-  subscriptionFallbackModels?: Record<string, SubscriptionFallbackModel> | null;
-  onSubscriptionFallbackModelsChange?: (
-    next: Record<string, SubscriptionFallbackModel>,
-  ) => void;
+  subscriptionProviders?: string[];
+  connectedSubscriptionProviders?: Set<string> | null;
+  onProviderSubscriptionChange?: (provider: string, enabled: boolean) => void;
+  apiFallbackModels?: string[];
+  onApiFallbackModelChange?: (model: string, enabled: boolean) => void;
   disabled?: boolean;
   readonly?: boolean;
   modelHref?: (modelId: string) => string;
@@ -128,27 +127,10 @@ export function RouterModelChecklist({
     return groupsByProvider;
   }, new Map<string, CanonicalModelRow[]>());
 
-  const subscriptionFallbackRowProviders = new Set<string>(
-    SUBSCRIPTION_FALLBACK_PROVIDERS,
-  );
   const applyState = (next: ProviderSelectionState) => {
     onChange?.(next.modelThinkingLevels);
     onModelProvidersChange?.(next.modelProviders);
     onFastModelsChange?.(next.fastModels);
-    if (subscriptionFallbackModels && onSubscriptionFallbackModelsChange) {
-      const activeFallbacks = Object.fromEntries(
-        Object.entries(subscriptionFallbackModels).filter(([model]) => {
-          if (!(model in next.modelThinkingLevels)) return false;
-          const row = rowsById.get(model);
-          const provider = row
-            ? selectedOffering(row, next.modelProviders[model])?.model.provider
-            : undefined;
-          return provider === undefined ||
-            subscriptionFallbackRowProviders.has(provider);
-        }),
-      );
-      onSubscriptionFallbackModelsChange(activeFallbacks);
-    }
   };
 
   const openAddModels = () => {
@@ -207,27 +189,39 @@ export function RouterModelChecklist({
                 providerCredentialIds !== undefined &&
                 providerKeyModes !== undefined &&
                 onProviderCredentialChange !== undefined &&
-                onProviderKeyModeChange !== undefined;
+                onProviderKeyModeChange !== undefined &&
+                onProviderSubscriptionChange !== undefined;
+              const apiFallbackEnabled = (apiFallbackModels ?? []).includes(row.id);
               return (
                 <ModelCard
                   key={row.id}
                   row={row}
-                  offerings={row.offerings}
                   offering={displayOffering}
                   requestedProvider={requestedProvider}
                   unavailable={unavailable}
                   onProviderChange={(provider) => switchProvider(row, provider)}
                   onRemove={readonly ? null : () => applyState(deselectCanonicalModel(state, row.id))}
-                  removeAriaLabel={`Remove ${row.displayName}`}
-                  removeTooltip="Remove Model"
                   credentialEditing={credentialEditing}
                   groups={groups}
                   credentials={credentials ?? null}
                   credentialsError={credentialsError ?? null}
                   providerCredentialIds={providerCredentialIds ?? {}}
                   providerKeyModes={providerKeyModes ?? {}}
+                  subscriptionProviders={subscriptionProviders ?? []}
+                  connectedSubscriptionProviders={connectedSubscriptionProviders ?? null}
                   onProviderCredentialChange={onProviderCredentialChange}
                   onProviderKeyModeChange={onProviderKeyModeChange}
+                  onProviderSubscriptionChange={onProviderSubscriptionChange}
+                  apiFallbackEnabled={
+                    !readonly &&
+                    onApiFallbackModelChange !== undefined &&
+                    !unavailable &&
+                    rowProvider !== undefined &&
+                    (subscriptionProviders ?? []).includes(rowProvider)
+                      ? apiFallbackEnabled
+                      : null
+                  }
+                  onApiFallbackChange={(next) => onApiFallbackModelChange?.(row.id, next)}
                   thinkingLabel={`Thinking Levels for ${row.displayName}`}
                   selectedLevels={value?.[row.id] ?? []}
                   onLevelsChange={(next) => onChange?.({ ...(value ?? {}), [row.id]: next })}
@@ -254,35 +248,7 @@ export function RouterModelChecklist({
                   catalogReadOnly={catalogReadOnly}
                   modelHref={modelHref}
                   disabled={disabled}
-                >
-                  {subscriptionFallbackModels != null &&
-                  onSubscriptionFallbackModelsChange &&
-                  rowProvider !== undefined &&
-                  subscriptionFallbackRowProviders.has(rowProvider) ? (
-                    <SubscriptionFallbackNode
-                      subscriptionProvider={rowProvider}
-                      fallback={subscriptionFallbackModels[row.id]}
-                      onChange={(next) => {
-                        const { [row.id]: _removed, ...rest } =
-                          subscriptionFallbackModels;
-                        onSubscriptionFallbackModelsChange(
-                          next ? { ...rest, [row.id]: next } : rest,
-                        );
-                      }}
-                      rows={rows}
-                      rowsById={rowsById}
-                      credentialEditing={credentialEditing}
-                      groups={groups}
-                      credentials={credentials ?? null}
-                      credentialsError={credentialsError ?? null}
-                      providerCredentialIds={providerCredentialIds ?? {}}
-                      providerKeyModes={providerKeyModes ?? {}}
-                      onProviderCredentialChange={onProviderCredentialChange}
-                      onProviderKeyModeChange={onProviderKeyModeChange}
-                      disabled={disabled}
-                    />
-                  ) : null}
-                </ModelCard>
+                />
               );
             })}
           </div>
@@ -357,84 +323,74 @@ export function RouterModelChecklist({
   );
 }
 
-// One model-card box, shared by enabled models and subscription fallbacks.
 function ModelCard({
   row,
-  offerings,
   offering,
   requestedProvider,
   unavailable,
   onProviderChange,
   onRemove,
-  removeAriaLabel,
-  removeTooltip,
-  providerAriaSuffix = "",
-  credentialLabelPrefix,
   credentialEditing,
   groups,
   credentials,
   credentialsError,
   providerCredentialIds,
   providerKeyModes,
+  subscriptionProviders,
+  connectedSubscriptionProviders,
   onProviderCredentialChange,
   onProviderKeyModeChange,
+  onProviderSubscriptionChange,
+  apiFallbackEnabled,
+  onApiFallbackChange,
   thinkingLabel,
-  thinkingSingle = false,
   selectedLevels,
   onLevelsChange,
   readonlyThinkingDisplay,
   fastSupported,
   fastEnabled,
   onFastModeChange,
-  fastAriaSuffix = "",
   readonlyFastDisplay,
   readonly,
   catalogReadOnly,
   modelHref,
-  leadingRow,
-  children,
   disabled,
 }: {
   row: CanonicalModelRow;
-  // Offerings eligible for the execution-provider and credential controls; a
-  // fallback excludes the exhausted subscription's own provider.
-  offerings: readonly CanonicalModelOffering[];
   offering: CanonicalModelOffering | undefined;
   requestedProvider: string | undefined;
   unavailable: boolean;
   onProviderChange: (provider: string) => void;
   // Null hides the header action (read-only views).
   onRemove: (() => void) | null;
-  removeAriaLabel: string;
-  removeTooltip: string;
-  providerAriaSuffix?: string;
-  credentialLabelPrefix?: string;
   credentialEditing: boolean;
   groups: RouterModelGroup[];
   credentials: OrganizationCredential[] | null;
   credentialsError: string | null;
   providerCredentialIds: Record<string, string>;
   providerKeyModes: Record<string, ProviderKeyMode>;
+  subscriptionProviders: string[];
+  connectedSubscriptionProviders: Set<string> | null;
   onProviderCredentialChange?: (provider: string, credentialId: string) => void;
   onProviderKeyModeChange?: (provider: string, mode: ProviderKeyMode) => void;
+  onProviderSubscriptionChange?: (provider: string, enabled: boolean) => void;
+  // Null hides the toggle: only models on a subscription provider fall back.
+  apiFallbackEnabled: boolean | null;
+  onApiFallbackChange: (next: boolean) => void;
   thinkingLabel: string;
-  // A fallback runs with exactly one thinking level; enabled models hold a set.
-  thinkingSingle?: boolean;
   selectedLevels: ReasoningEffort[];
   onLevelsChange: (next: ReasoningEffort[]) => void;
   readonlyThinkingDisplay: string;
   fastSupported: boolean;
   fastEnabled: boolean;
   onFastModeChange?: (next: boolean) => void;
-  fastAriaSuffix?: string;
   readonlyFastDisplay: string;
   readonly?: boolean;
   catalogReadOnly?: boolean;
   modelHref?: (modelId: string) => string;
-  leadingRow?: ReactNode;
-  children?: ReactNode;
   disabled?: boolean;
 }) {
+  const offerings = row.offerings;
   const model = offering?.model;
   const displayedCost =
     fastEnabled && model?.fast_mode_cost ? model.fast_mode_cost : model?.cost;
@@ -481,7 +437,7 @@ function ModelCard({
               <TooltipTrigger asChild>
                 <button
                   type="button"
-                  aria-label={removeAriaLabel}
+                  aria-label={`Remove ${row.displayName}`}
                   className="inline-flex h-7 w-7 items-center justify-center border border-transparent text-muted-foreground transition-colors hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
                   onClick={onRemove}
                   disabled={disabled}
@@ -489,7 +445,7 @@ function ModelCard({
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </TooltipTrigger>
-              <TooltipContent className="rounded-none shadow-none">{removeTooltip}</TooltipContent>
+              <TooltipContent className="rounded-none shadow-none">Remove Model</TooltipContent>
             </Tooltip>
           )}
         </div>
@@ -503,12 +459,10 @@ function ModelCard({
         </div>
       ) : null}
 
-      <div className={cn("mt-3 border-t border-border px-3 text-xs sm:px-4", !children && "pb-1")}>
-        {leadingRow}
-
-        {credentialEditing && offering && onProviderCredentialChange && onProviderKeyModeChange ? (
+      <div className="mt-3 border-t border-border px-3 pb-1 text-xs sm:px-4">
+        {credentialEditing && offering && onProviderCredentialChange && onProviderKeyModeChange && onProviderSubscriptionChange ? (
           <ModelCredentialSourceRows
-            row={{ ...row, offerings: [...offerings] }}
+            row={row}
             currentProvider={offering.model.provider}
             providerUnavailable={unavailable}
             groups={groups}
@@ -516,10 +470,12 @@ function ModelCard({
             credentialsError={credentialsError}
             providerCredentialIds={providerCredentialIds}
             providerKeyModes={providerKeyModes}
+            subscriptionProviders={subscriptionProviders}
+            connectedSubscriptionProviders={connectedSubscriptionProviders}
             onProviderChange={onProviderChange}
             onProviderCredentialChange={onProviderCredentialChange}
             onProviderKeyModeChange={onProviderKeyModeChange}
-            labelPrefix={credentialLabelPrefix}
+            onProviderSubscriptionChange={onProviderSubscriptionChange}
             disabled={disabled}
           />
         ) : null}
@@ -529,7 +485,7 @@ function ModelCard({
             {readonly || (!unavailable && offerings.length === 1) ? (
               <span className="text-foreground">{unavailable ? `Unavailable: ${requestedProvider ?? "Model"}` : offering?.providerLabel}</span>
             ) : offerings.length ? (
-              <SegmentedControl ariaLabel={`Provider for ${row.displayName}${providerAriaSuffix}`}>
+              <SegmentedControl ariaLabel={`Provider for ${row.displayName}`}>
                 {offerings.map((item) => (
                   <SegmentButton key={item.model.provider} selected={offering?.model.provider === item.model.provider} onClick={() => onProviderChange(item.model.provider)} disabled={disabled}>
                     {item.providerLabel}
@@ -542,6 +498,37 @@ function ModelCard({
           </ControlGroup>
         ) : null}
 
+        {apiFallbackEnabled !== null ? (
+          <ControlGroup
+            label={
+              <span className="inline-flex items-center gap-1.5">
+                API Fallback
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span
+                      tabIndex={0}
+                      aria-label={`API Fallback Help for ${row.displayName}`}
+                      className="inline-flex h-3.5 w-3.5 shrink-0 cursor-help items-center justify-center text-muted-foreground hover:text-foreground"
+                    >
+                      <CircleHelp className="h-3 w-3" aria-hidden="true" />
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" className="max-w-xs rounded-none shadow-none normal-case tracking-normal">
+                    When the subscription is unavailable, this model keeps running
+                    on the API credential. Otherwise it pauses until the
+                    subscription is back.
+                  </TooltipContent>
+                </Tooltip>
+              </span>
+            }
+          >
+            <label className="flex items-center gap-2 text-foreground">
+              <Checkbox checked={apiFallbackEnabled} onChange={() => onApiFallbackChange(!apiFallbackEnabled)} disabled={disabled} aria-label={`${apiFallbackEnabled ? "Disable" : "Enable"} API Fallback for ${row.displayName}`} />
+              Enabled
+            </label>
+          </ControlGroup>
+        ) : null}
+
         <ControlGroup label="Thinking">
           {catalogReadOnly || readonly || !model ? (
             <span className="text-foreground">{readonlyThinkingDisplay || "Unsupported"}</span>
@@ -551,10 +538,6 @@ function ModelCard({
                 const active = selectedLevels.includes(level.value);
                 return (
                   <SegmentButton key={level.value} selected={active} disabled={disabled} onClick={() => {
-                    if (thinkingSingle) {
-                      onLevelsChange([level.value]);
-                      return;
-                    }
                     const current = new Set(selectedLevels);
                     if (active) current.delete(level.value); else current.add(level.value);
                     if (!current.size) return;
@@ -570,7 +553,7 @@ function ModelCard({
           <ControlGroup label="Fast Mode">
             {readonly ? <span className="text-foreground">{readonlyFastDisplay}</span> : (
               <label className="flex items-center gap-2 text-foreground">
-                <Checkbox checked={fastEnabled} onChange={() => onFastModeChange?.(!fastEnabled)} disabled={disabled} aria-label={`${fastEnabled ? "Disable" : "Enable"} Fast Mode for ${row.displayName}${fastAriaSuffix}`} />
+                <Checkbox checked={fastEnabled} onChange={() => onFastModeChange?.(!fastEnabled)} disabled={disabled} aria-label={`${fastEnabled ? "Disable" : "Enable"} Fast Mode for ${row.displayName}`} />
                 Enabled
               </label>
             )}
@@ -578,167 +561,20 @@ function ModelCard({
         ) : null}
 
       </div>
-      {children}
     </div>
   );
 }
 
-// A collapsible tree node under a model card: the replacement served for this
-// model while its provider subscription is exhausted, rendered as a full model card
-// with its own provider, credential, one thinking level, and Fast Mode.
-function SubscriptionFallbackNode({
-  subscriptionProvider,
-  fallback,
-  onChange,
-  rows,
-  rowsById,
-  credentialEditing,
-  groups,
-  credentials,
-  credentialsError,
-  providerCredentialIds,
-  providerKeyModes,
-  onProviderCredentialChange,
-  onProviderKeyModeChange,
-  disabled,
-}: {
-  subscriptionProvider: string;
-  fallback: SubscriptionFallbackModel | undefined;
-  onChange: (next: SubscriptionFallbackModel | null) => void;
-  rows: readonly CanonicalModelRow[];
-  rowsById: Map<string, CanonicalModelRow>;
-  credentialEditing: boolean;
-  groups: RouterModelGroup[];
-  credentials: OrganizationCredential[] | null;
-  credentialsError: string | null;
-  providerCredentialIds: Record<string, string>;
-  providerKeyModes: Record<string, ProviderKeyMode>;
-  onProviderCredentialChange?: (provider: string, credentialId: string) => void;
-  onProviderKeyModeChange?: (provider: string, mode: ProviderKeyMode) => void;
-  disabled?: boolean;
-}) {
-  const providerName = providerLabel(subscriptionProvider);
-  const fallbackRow = fallback ? rowsById.get(fallback.model) : undefined;
-  const offering = subscriptionFallbackOffering(fallbackRow, fallback);
-  // Offerings served by the exhausted subscription's own provider cannot
-  // stand in for it.
-  const eligibleOfferings = (row: CanonicalModelRow) =>
-    row.offerings.filter((item) => item.model.provider !== subscriptionProvider);
-  const options = rows.filter((row) => {
-    const eligible = eligibleOfferings(row);
-    if (!eligible.length) return false;
-    return !row.deprecated || row.id === fallback?.model;
-  });
-  const picker = (
-    <ControlGroup label="Fallback Model">
-      <div className="flex min-w-0 items-center justify-end gap-1">
-        <DropdownSelect
-          value={fallback?.model ?? ""}
-          onValueChange={(modelId) => {
-            const row = rowsById.get(modelId);
-            const next = row ? eligibleOfferings(row)[0] : undefined;
-            if (row && next) onChange(subscriptionFallbackFor(row, next, fallback));
-          }}
-          options={options.map((row) => ({
-            value: row.id,
-            label: row.displayName,
-          }))}
-          ariaLabel={`${providerName} Subscription Fallback Model`}
-          placeholder="No Fallback Model"
-          disabled={disabled || options.length === 0}
-          className="h-8 min-w-[14rem] text-xs"
-          contentClassName="min-w-[24rem]"
-        />
-      </div>
-    </ControlGroup>
-  );
+type SavedCredentialOption = {
+  value: string;
+  label: string;
+  provider: string;
+  credentialId?: string;
+};
 
-  return (
-    <details className="group/fallback border-t border-border text-xs">
-      <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-4 px-3 leading-none hover:bg-accent sm:px-4 [&::-webkit-details-marker]:hidden [&::marker]:content-none">
-        <span className="inline-flex items-center gap-1.5 uppercase tracking-widest text-muted-foreground">
-          <ChevronDown className="h-3.5 w-3.5 shrink-0 transition-transform group-open/fallback:rotate-180" aria-hidden="true" />
-          When {providerName} Is Exhausted
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span
-                tabIndex={0}
-                aria-label={`${providerName} Subscription Fallback Help`}
-                className="inline-flex h-3.5 w-3.5 shrink-0 cursor-help items-center justify-center text-muted-foreground hover:text-foreground"
-                onClick={(event) => event.preventDefault()}
-              >
-                <CircleHelp className="h-3 w-3" aria-hidden="true" />
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="top" className="max-w-xs rounded-none shadow-none">
-              Replaces this model on the router&apos;s credential while the{" "}
-              {providerName} subscription waits out its usage-limit reset.
-              It must run on a different provider and need not already be
-              enabled. Leave empty to drop this model while the subscription
-              is exhausted.
-            </TooltipContent>
-          </Tooltip>
-        </span>
-        <span className={cn("min-w-0 truncate", fallback?.model ? "text-foreground" : "text-muted-foreground")}>
-          {fallbackRow?.displayName ?? "No Fallback Model"}
-          {fallbackRow && fallback?.thinking_level ? (
-            <span className="ml-2 text-muted-foreground">
-              {thinkingLevelLabel(fallback.thinking_level)}
-              {fallback.fast_mode ? " · Fast" : ""}
-            </span>
-          ) : null}
-        </span>
-      </summary>
-      <div className="border-t border-border px-3 py-3 sm:px-4">
-        {fallback && fallbackRow && offering ? (
-          <ModelCard
-            row={fallbackRow}
-            offerings={eligibleOfferings(fallbackRow)}
-            offering={offering}
-            requestedProvider={fallback.provider ?? undefined}
-            unavailable={false}
-            onProviderChange={(provider) => {
-              const next = eligibleOfferings(fallbackRow).find(
-                (item) => item.model.provider === provider,
-              );
-              if (next) onChange(subscriptionFallbackFor(fallbackRow, next, fallback));
-            }}
-            onRemove={() => onChange(null)}
-            removeAriaLabel={`Clear ${providerName} Subscription Fallback Model`}
-            removeTooltip="Clear Fallback"
-            providerAriaSuffix=" Fallback"
-            credentialEditing={credentialEditing}
-            credentialLabelPrefix="Fallback"
-            groups={groups}
-            credentials={credentials}
-            credentialsError={credentialsError}
-            providerCredentialIds={providerCredentialIds}
-            providerKeyModes={providerKeyModes}
-            onProviderCredentialChange={onProviderCredentialChange}
-            onProviderKeyModeChange={onProviderKeyModeChange}
-            thinkingLabel={`Thinking Level for ${fallbackRow.displayName} Fallback`}
-            thinkingSingle
-            selectedLevels={fallback.thinking_level ? [fallback.thinking_level] : []}
-            onLevelsChange={(levels) =>
-              onChange({ ...fallback, thinking_level: levels[0] ?? null })
-            }
-            readonlyThinkingDisplay=""
-            fastSupported={Boolean(offering.model?.supports_fast_mode)}
-            fastEnabled={fallback.fast_mode}
-            onFastModeChange={(next) => onChange({ ...fallback, fast_mode: next })}
-            fastAriaSuffix=" Fallback"
-            readonlyFastDisplay=""
-            readonly={false}
-            catalogReadOnly={false}
-            disabled={disabled}
-            leadingRow={picker}
-          />
-        ) : picker}
-      </div>
-    </details>
-  );
-}
-
+// The provider's credential: its user's personal subscription (OpenAI and
+// Anthropic only), a saved credential, or a Dari-managed key. A subscription
+// keeps an API credential behind it for models with API fallback.
 function ModelCredentialSourceRows({
   row,
   currentProvider,
@@ -748,10 +584,12 @@ function ModelCredentialSourceRows({
   credentialsError,
   providerCredentialIds,
   providerKeyModes,
+  subscriptionProviders,
+  connectedSubscriptionProviders,
   onProviderChange,
   onProviderCredentialChange,
   onProviderKeyModeChange,
-  labelPrefix,
+  onProviderSubscriptionChange,
   disabled,
 }: {
   row: CanonicalModelRow;
@@ -762,13 +600,14 @@ function ModelCredentialSourceRows({
   credentialsError: string | null;
   providerCredentialIds: Record<string, string>;
   providerKeyModes: Record<string, ProviderKeyMode>;
+  subscriptionProviders: string[];
+  connectedSubscriptionProviders: Set<string> | null;
   onProviderChange: (provider: string) => void;
   onProviderCredentialChange: (provider: string, credentialId: string) => void;
   onProviderKeyModeChange: (provider: string, mode: ProviderKeyMode) => void;
-  labelPrefix?: string;
+  onProviderSubscriptionChange: (provider: string, enabled: boolean) => void;
   disabled?: boolean;
 }) {
-  const label = (name: string) => (labelPrefix ? `${labelPrefix} ${name}` : name);
   const providers = new Map(
     row.offerings.map((offering) => [
       offering.model.provider,
@@ -780,16 +619,36 @@ function ModelCredentialSourceRows({
     groups,
     [row.id],
   );
-  const mode =
+  const subscription = providerUnavailable
+    ? undefined
+    : SUBSCRIPTION_MODEL_PROVIDERS[currentProvider];
+  const subscribed =
+    subscription !== undefined && subscriptionProviders.includes(currentProvider);
+  const apiMode =
     currentCatalogCredentialId || providerKeyModes[currentProvider] !== "managed"
       ? "existing"
       : "managed";
+  const mode = subscribed ? "subscription" : apiMode;
+  const subscriptionOffering =
+    row.offerings.find(
+      (offering) =>
+        offering.model.provider === currentProvider &&
+        SUBSCRIPTION_MODEL_PROVIDERS[offering.model.provider],
+    ) ??
+    row.offerings.find(
+      (offering) => SUBSCRIPTION_MODEL_PROVIDERS[offering.model.provider],
+    );
   const managedOffering =
     row.offerings.find(
       (offering) =>
         offering.model.provider === currentProvider &&
         offering.model.supports_managed_key,
     ) ?? row.offerings.find((offering) => offering.model.supports_managed_key);
+  const currentSupportsManaged = row.offerings.some(
+    (offering) =>
+      offering.model.provider === currentProvider &&
+      offering.model.supports_managed_key,
+  );
   const savedCredentials = (credentials ?? []).filter(
     (credential) =>
       credential.credential_scope === "organization" &&
@@ -817,12 +676,7 @@ function ModelCredentialSourceRows({
         }]
       : [];
   });
-  const savedOptions: Array<{
-    value: string;
-    label: string;
-    provider: string;
-    credentialId?: string;
-  }> = [
+  const savedOptions: SavedCredentialOption[] = [
     ...savedCredentials.map((credential) => ({
       value: `credential:${credential.id}`,
       label:
@@ -842,9 +696,16 @@ function ModelCredentialSourceRows({
         ? `credential:${providerCredentialIds[currentProvider]}`
         : "";
 
+  const selectSubscription = () => {
+    if (!subscriptionOffering) return;
+    onProviderChange(subscriptionOffering.model.provider);
+    onProviderSubscriptionChange(subscriptionOffering.model.provider, true);
+  };
+
   const selectManaged = () => {
     if (!managedOffering) return;
     onProviderChange(managedOffering.model.provider);
+    onProviderSubscriptionChange(managedOffering.model.provider, false);
     onProviderKeyModeChange(managedOffering.model.provider, "managed");
   };
 
@@ -858,10 +719,68 @@ function ModelCredentialSourceRows({
     }
   };
 
+  const savedCredentialPicker = (options: SavedCredentialOption[]) => (
+    <ControlGroup label="Saved Credential">
+      <div className="w-64 max-w-full sm:w-96">
+        <div className="flex items-center gap-1.5">
+          <DropdownSelect
+            value={currentValue}
+            onValueChange={selectSaved}
+            options={options}
+            placeholder={
+              credentials === null && catalogCredentials.length === 0
+                ? "Loading Credentials…"
+                : options.length > 0
+                  ? "Choose Credential"
+                  : "No Saved Credentials"
+            }
+            ariaLabel={`${row.displayName} Saved Credential`}
+            disabled={disabled || options.length === 0}
+            className="h-8 min-w-0 flex-1 justify-between px-2 font-mono text-xs"
+          />
+          {options.length === 0 && credentials !== null && !credentialsError ? (
+            <Link
+              to="/credentials"
+              aria-label="Add Credential"
+              title="Add Credential"
+              className="flex size-8 shrink-0 items-center justify-center border border-border text-brand transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              <Plus className="size-3.5" aria-hidden="true" />
+            </Link>
+          ) : null}
+        </div>
+        {credentialsError ? (
+          <p className="mt-1.5 text-xs text-destructive" role="alert">
+            Credentials could not be loaded.
+          </p>
+        ) : null}
+      </div>
+    </ControlGroup>
+  );
+
   return (
     <>
-      <ControlGroup label={label("Credential Source")}>
+      <ControlGroup label="Credential Source">
         <SegmentedControl ariaLabel={`${row.displayName} Credential Source`}>
+          {subscriptionOffering ? (
+            <SegmentButton
+              selected={mode === "subscription"}
+              onClick={selectSubscription}
+              disabled={disabled}
+            >
+              Subscription
+            </SegmentButton>
+          ) : null}
+          <SegmentButton
+            selected={mode === "existing"}
+            onClick={() => {
+              onProviderSubscriptionChange(currentProvider, false);
+              onProviderKeyModeChange(currentProvider, "existing");
+            }}
+            disabled={disabled}
+          >
+            Saved
+          </SegmentButton>
           <SegmentButton
             selected={mode === "managed"}
             onClick={selectManaged}
@@ -869,59 +788,60 @@ function ModelCredentialSourceRows({
           >
             Managed
           </SegmentButton>
-          <SegmentButton
-            selected={mode === "existing"}
-            onClick={() => onProviderKeyModeChange(currentProvider, "existing")}
-            disabled={disabled}
-          >
-            Saved
-          </SegmentButton>
         </SegmentedControl>
       </ControlGroup>
 
-      {mode === "existing" ? (
-        <ControlGroup label={label("Saved Credential")}>
-          <div className="w-64 max-w-full sm:w-96">
-            <div className="flex items-center gap-1.5">
-              <DropdownSelect
-                value={currentValue}
-                onValueChange={selectSaved}
-                options={savedOptions}
-                placeholder={
-                  credentials === null && catalogCredentials.length === 0
-                    ? "Loading Credentials…"
-                    : savedOptions.length > 0
-                      ? "Choose Credential"
-                      : "No Saved Credentials"
-                }
-                ariaLabel={`${row.displayName} Saved Credential`}
-                disabled={disabled || savedOptions.length === 0}
-                className="h-8 min-w-0 flex-1 justify-between px-2 font-mono text-xs"
-              />
-              {savedOptions.length === 0 && credentials !== null && !credentialsError ? (
-                <Link
-                  to="/credentials"
-                  aria-label="Add Credential"
-                  title="Add Credential"
-                  className="flex size-8 shrink-0 items-center justify-center border border-border text-brand transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                >
-                  <Plus className="size-3.5" aria-hidden="true" />
+      {mode === "existing" ? savedCredentialPicker(savedOptions) : null}
+
+      {subscription && subscribed ? (
+        <>
+          <div className="space-y-1 border-b border-border py-2 text-muted-foreground">
+            <p>
+              {currentProvider === "anthropic"
+                ? "Claude subscriptions only serve Claude Code; other clients use the API fallback credential."
+                : "Requests use the attributed user's Codex subscription."}
+            </p>
+            {connectedSubscriptionProviders !== null &&
+            !connectedSubscriptionProviders.has(currentProvider) ? (
+              <p>
+                You have no {subscription.title} subscription connected.{" "}
+                <Link to="/credentials" className="text-foreground underline underline-offset-2">
+                  Connect one in Credentials
                 </Link>
-              ) : null}
-            </div>
-            {credentialsError ? (
-              <p className="mt-1.5 text-xs text-destructive" role="alert">
-                Credentials could not be loaded.
+                .
               </p>
             ) : null}
           </div>
-        </ControlGroup>
+          <ControlGroup label="API Fallback Credential">
+            <SegmentedControl ariaLabel={`${row.displayName} API Fallback Credential`}>
+              <SegmentButton
+                selected={apiMode === "managed"}
+                onClick={() => onProviderKeyModeChange(currentProvider, "managed")}
+                disabled={disabled || !currentSupportsManaged}
+              >
+                Managed
+              </SegmentButton>
+              <SegmentButton
+                selected={apiMode === "existing"}
+                onClick={() => onProviderKeyModeChange(currentProvider, "existing")}
+                disabled={disabled}
+              >
+                Saved
+              </SegmentButton>
+            </SegmentedControl>
+          </ControlGroup>
+          {apiMode === "existing"
+            ? savedCredentialPicker(
+                savedOptions.filter((option) => option.provider === currentProvider),
+              )
+            : null}
+        </>
       ) : null}
     </>
   );
 }
 
-function ControlGroup({ label, children }: { label: string; children: ReactNode }) {
+function ControlGroup({ label, children }: { label: ReactNode; children: ReactNode }) {
   return <div className="flex min-h-10 items-center justify-between gap-4 border-b border-border py-1.5 last:border-b-0"><span className="uppercase tracking-widest text-muted-foreground">{label}</span><div className="flex min-w-0 items-center justify-end">{children}</div></div>;
 }
 

@@ -6,10 +6,11 @@ icon: "shield-halved"
 
 Provider credentials belong to your organization, not to an individual router. Save each API key, AWS credential, or Azure resource key once on the **Credentials** page, then select it anywhere that provider is used.
 
-Each built-in router provider uses one of two sources:
+Each built-in router provider uses one of three sources:
 
-- **Managed** uses Dari's provider account when the provider supports it.
+- **Subscription** uses the personal subscription of the user each request is attributed to. It is offered for OpenAI (ChatGPT subscriptions) and Anthropic (Claude subscriptions, which serve Claude Code only).
 - **Saved Credential** uses an organization credential you created for that provider.
+- **Managed** uses Dari's provider account when the provider supports it.
 
 Gateways (OpenRouter and Vercel AI Gateway), Amazon Bedrock, and Microsoft Azure are BYOK-only. Custom models also select a saved credential for their provider.
 
@@ -42,6 +43,47 @@ dari router create "Production Router" \
   --model openrouter/openai/gpt-5.6-sol \
   --provider-credential openrouter=cred_...
 ```
+
+## Personal Subscriptions
+
+A Subscription provider still has an **API Fallback Credential**: a saved credential or the managed key, Managed by default. It serves only models with **API Fallback** turned on. Turn it on per model under the provider's models on the router's **Models & Keys** tab.
+
+When the user's subscription is unavailable (held at its usage limit, not connected, or invalid), or the request is not attributed to a user:
+
+- Models with **API Fallback** keep running on the API fallback credential.
+- Models without it leave routing until the subscription is back.
+- If no model remains, the request fails with `424 personal_subscription_unavailable`.
+
+A Claude subscription serves only Claude Code. Requests from other clients use the Anthropic API fallback credential for every Anthropic model, with or without **API Fallback**.
+
+Users connect subscriptions under **Credentials** or with `dari credentials subscription connect <claude-code|codex>`. Select the Subscription source in a router manifest with `subscription_providers`; `provider_key_sources` and `provider_credential_ids` choose the API fallback credential:
+
+```yaml
+name: Team Router
+enabled_models:
+  - openai/gpt-5.6-sol
+  - anthropic/claude-sonnet-4-6
+provider_key_sources:
+  openai: managed
+  anthropic: managed
+subscription_providers:
+  - openai
+  - anthropic
+subscription_api_fallback_models:
+  - openai/gpt-5.6-sol
+routing_strategy: dari
+```
+
+Or with flags, where `--managed-key` or `--provider-credential` chooses the API fallback credential:
+
+```bash
+dari router update <router_id> \
+  --subscription openai \
+  --subscription anthropic \
+  --api-fallback openai/gpt-5.6-sol
+```
+
+On update, `--subscription` and `--api-fallback` each replace their list, an empty value (`--api-fallback ""`) clears it, and omitting the flag keeps the current list.
 
 ## Amazon Bedrock
 

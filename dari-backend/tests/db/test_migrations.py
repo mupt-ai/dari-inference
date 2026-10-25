@@ -237,6 +237,61 @@ def test_lease_context_default_migration_flips_existing_rows() -> None:
     ) in downgrade_sql
 
 
+def test_per_provider_subscription_migration_backfills_router_switches() -> None:
+    upgrade_sql = render_migration_sql(
+        "upgrade",
+        "3f7c2a9d1b84:b5f333cd1a82",
+        "--sql",
+    )
+    downgrade_sql = render_migration_sql(
+        "downgrade",
+        "b5f333cd1a82:3f7c2a9d1b84",
+        "--sql",
+    )
+
+    add_binding = (
+        "ALTER TABLE model_router_provider_credential_bindings "
+        "ADD COLUMN subscription BOOLEAN DEFAULT false NOT NULL"
+    )
+    add_enabled = (
+        "ALTER TABLE model_router_enabled_models "
+        "ADD COLUMN subscription_api_fallback BOOLEAN DEFAULT false NOT NULL"
+    )
+    binding_backfill = "SET subscription = true"
+    enabled_backfill = "SET subscription_api_fallback = true"
+    create_view = "CREATE VIEW diagnostics.model_routers"
+    grant_view = "GRANT SELECT ON diagnostics.model_routers"
+    assert upgrade_sql.index(add_binding) < upgrade_sql.index(binding_backfill)
+    assert upgrade_sql.index(add_enabled) < upgrade_sql.index(enabled_backfill)
+    binding_update = upgrade_sql[
+        upgrade_sql.index(binding_backfill) : upgrade_sql.index(enabled_backfill)
+    ]
+    assert "router.personal_oauth_enabled" in binding_update
+    assert "personal_oauth_fallback_enabled" not in binding_update
+    assert "binding.provider IN ('anthropic', 'openai')" in binding_update
+    enabled_update = upgrade_sql[
+        upgrade_sql.index(enabled_backfill) : upgrade_sql.index(create_view)
+    ]
+    assert "router.personal_oauth_enabled" in enabled_update
+    assert "router.personal_oauth_fallback_enabled" in enabled_update
+    assert "enabled.provider IN ('anthropic', 'openai')" in enabled_update
+    # The diagnostics view stops selecting the old columns so a later release
+    # can drop them; the downgrade restores them.
+    assert (
+        "personal_oauth"
+        not in upgrade_sql[
+            upgrade_sql.index(create_view) : upgrade_sql.index(grant_view)
+        ]
+    )
+    assert (
+        "personal_oauth_fallback_enabled"
+        in downgrade_sql[
+            downgrade_sql.index(create_view) : downgrade_sql.index(grant_view)
+        ]
+    )
+    assert "DROP COLUMN subscription_api_fallback" in downgrade_sql
+
+
 def test_full_migration_chain_renders_offline() -> None:
     sql = render_migration_sql("upgrade", "head", "--sql")
 

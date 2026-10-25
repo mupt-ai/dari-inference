@@ -130,7 +130,6 @@ from .routing_api import (
     ClientHarness,
     CreateCustomRouterModelPayload,
     CreateRouterPayload,
-    SubscriptionFallbackModel,
     DEFAULT_ROUTER_ALIAS,
     ProviderAuthSummaryBody,
     ProviderKeySource,
@@ -481,7 +480,6 @@ __all__ = [
     "RouterResponseBody",
     "RoutersResponseBody",
     "CreateRouterPayload",
-    "SubscriptionFallbackModel",
     "UpdateRouterPayload",
     "ResumeSubscriptionResponseBody",
 ]

@@ -35,7 +35,7 @@ const { RouterAdvancedSettings } = await import(
   "../src/components/RouterFormSections"
 );
 
-test("advanced settings collapse runtime options and exclude personal subscriptions", () => {
+test("advanced settings collapse runtime options", () => {
   const markup = renderToStaticMarkup(
     <RouterAdvancedSettings
       idPrefix="router-test"
@@ -70,5 +70,4 @@ test("advanced settings collapse runtime options and exclude personal subscripti
   expect(markup).toContain("Allow Long Context");
   expect(markup).toContain("Off by default");
   expect(markup).toContain("entire request");
-  expect(markup).not.toContain("Use Personal Subscriptions");
 });
