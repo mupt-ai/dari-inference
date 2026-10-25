@@ -381,8 +381,8 @@ function mockProviderSource(model: string): ProviderIdentity {
 mock.module("@mupt-ai/dari-gateway/providers/pi", () => ({
   completeInteractionModel: completeProviderMock,
   streamInteractionModel: streamProviderMock,
-  modelContextWindow: async (modelId: string) => (modelId === "deepseek-ai/DeepSeek-V4-Pro-0813" ? 131000 : 128000),
-  modelMetadataLookup: async (configs?: Record<string, Record<string, unknown>>) => (modelId: string) => {
+  modelContextWindow: (modelId: string) => (modelId === "deepseek-ai/DeepSeek-V4-Pro-0813" ? 131000 : 128000),
+  modelMetadataLookup: (configs?: Record<string, Record<string, unknown>>) => (modelId: string) => {
     const source = mockProviderSource(modelId);
     const config = configs?.[modelId];
     const provider = typeof config?.provider === "string" ? config.provider : source.provider;
