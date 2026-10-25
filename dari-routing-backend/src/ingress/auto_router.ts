@@ -115,6 +115,7 @@ async function billAutoRouterCall(
       routerId: "auto-router",
       provider: AUTO_ROUTER_PROVIDER,
       model: AUTO_ROUTER_MODEL,
+      tags: {},
       startedAt: new Date(startedAt),
     },
     {

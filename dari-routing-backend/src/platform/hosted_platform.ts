@@ -141,7 +141,10 @@ async function markSubscriptionUnavailable(hold: SubscriptionHold): Promise<bool
 }
 
 async function recordUsage(usage: Record<string, unknown>): Promise<void> {
-  const response = await internalBackendFetch("/internal/routing/usage", usage);
+  // Request tags attribute embedded usage; the control plane's usage contract
+  // has no field for them.
+  const { tags: _tags, ...payload } = usage;
+  const response = await internalBackendFetch("/internal/routing/usage", payload);
   if (!response.ok) {
     throw new Error(`Control plane rejected routing usage with HTTP ${response.status}.`);
   }

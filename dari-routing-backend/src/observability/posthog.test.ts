@@ -104,6 +104,7 @@ test("router outcome events contain only the explicit analytics schema", () => {
     output_tokens: 40,
     total_tokens: 160,
     total_cost_usd: 0.0042,
+    cost_source: "pricing",
     pricing_known: true,
   };
   const unsafeProperties = {

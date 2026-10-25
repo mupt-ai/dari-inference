@@ -97,6 +97,7 @@ export function captureRouterOutcome(args: {
         output_tokens: properties.output_tokens,
         total_tokens: properties.total_tokens,
         total_cost_usd: properties.total_cost_usd,
+        cost_source: properties.cost_source,
         pricing_known: properties.pricing_known,
         service: "dari-routing-backend",
         $process_person_profile: false,
