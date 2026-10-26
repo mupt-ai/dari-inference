@@ -78,7 +78,7 @@ export function ConversationContextRuns({
             </div>
             <ConversationModelRoute
               steps={runSteps}
-              modelPath={run.model_path}
+              routePath={run.route_path}
               totalModelSteps={run.model_steps}
               className="mb-4"
             />

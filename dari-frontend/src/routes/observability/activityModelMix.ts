@@ -1,4 +1,5 @@
 import type { RoutingActivitySeriesPoint } from "@/lib/routingActivity";
+import { routeLabel } from "../../lib/reasoning";
 import { sum } from "./activityMetrics";
 
 export type ActivityMetric = "messages" | "tokens" | "spend";
@@ -25,6 +26,10 @@ export function activityMetricValue(
   return priced.length > 0 ? sum(priced) : null;
 }
 
+export function seriesRouteLabel(point: RoutingActivitySeriesPoint): string {
+  return routeLabel(point.model, point.thinking_level);
+}
+
 export function activityModelMixRows(
   series: RoutingActivitySeriesPoint[],
   metric: ActivityMetric,
@@ -33,13 +38,11 @@ export function activityModelMixRows(
   const modelSteps = new Map<string, number>();
 
   for (const point of series) {
-    const modelPoints = pointsByModel.get(point.model) ?? [];
+    const label = seriesRouteLabel(point);
+    const modelPoints = pointsByModel.get(label) ?? [];
     modelPoints.push(point);
-    pointsByModel.set(point.model, modelPoints);
-    modelSteps.set(
-      point.model,
-      (modelSteps.get(point.model) ?? 0) + point.model_steps,
-    );
+    pointsByModel.set(label, modelPoints);
+    modelSteps.set(label, (modelSteps.get(label) ?? 0) + point.model_steps);
   }
 
   return Array.from(pointsByModel, ([label, points]) => ({

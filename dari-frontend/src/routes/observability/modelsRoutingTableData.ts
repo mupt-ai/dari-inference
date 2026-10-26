@@ -2,6 +2,7 @@ import type {
   RoutingActivityModel,
   RoutingActivityModelTransition,
 } from "@/lib/routingActivity";
+import { compareThinkingLevels } from "../../lib/reasoning";
 import type {
   TableSort,
   TableSortDirection,
@@ -63,10 +64,7 @@ export function sortModels(
 ): RoutingActivityModel[] {
   return [...models].sort((left, right) => {
     if (sort.column === "model") {
-      return applyDirection(
-        LABEL_COLLATOR.compare(left.model, right.model),
-        sort.direction,
-      );
+      return applyDirection(compareModelRoutes(left, right), sort.direction);
     }
     const compared = compareNullableNumber(
       modelSortValue(left, sort.column),
@@ -74,8 +72,18 @@ export function sortModels(
       sort.direction,
     );
     if (compared !== 0) return compared;
-    return LABEL_COLLATOR.compare(left.model, right.model);
+    return compareModelRoutes(left, right);
   });
+}
+
+function compareModelRoutes(
+  left: RoutingActivityModel,
+  right: RoutingActivityModel,
+): number {
+  return (
+    LABEL_COLLATOR.compare(left.model, right.model) ||
+    compareThinkingLevels(left.thinking_level, right.thinking_level)
+  );
 }
 
 export function sortTransitions(
@@ -151,5 +159,5 @@ function applyDirection(
 }
 
 function transitionLabel(transition: RoutingActivityModelTransition): string {
-  return `${transition.from_provider}/${transition.from_model}/${transition.to_provider}/${transition.to_model}`;
+  return `${transition.from_provider}/${transition.from_model}/${transition.from_thinking_level}/${transition.to_provider}/${transition.to_model}/${transition.to_thinking_level}`;
 }

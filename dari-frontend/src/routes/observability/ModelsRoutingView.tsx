@@ -1,5 +1,11 @@
 import { useMemo, useState } from "react";
-import { ArrowRight, ArrowRightLeft, GitBranch, Split } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowRightLeft,
+  Brain,
+  GitBranch,
+  Split,
+} from "lucide-react";
 
 import type {
   RoutingActivityModel,
@@ -7,6 +13,10 @@ import type {
   RoutingActivityModelTransition,
 } from "@/lib/routingActivity";
 import { Skeleton } from "@/components/ui/skeleton";
+import {
+  thinkingLevelLabel,
+  type ReasoningEffort,
+} from "@/lib/reasoning";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { ProviderAllocationPanel } from "@/routes/observability/ProviderAllocationPanel";
 import { TransitionFlowChart } from "@/routes/observability/TransitionFlowChart";
@@ -109,16 +119,23 @@ export function ModelsRoutingView({
   const transitionRows = showAllTransitions
     ? sortedTransitions
     : sortedTransitions.slice(0, INITIAL_TRANSITION_ROWS);
+  const totalSwitches =
+    summary.model_switches + summary.thinking_level_switches;
   return (
     <div className="space-y-6">
       <MetricBand
-        className="xl:w-3/4"
         metrics={[
           {
             label: "Observed Model Switches",
             value: formatNumber(summary.model_switches),
-            detail: "Adjacent Route Changes",
+            detail: "Adjacent Model or Provider Changes",
             icon: GitBranch,
+          },
+          {
+            label: "Thinking Level Switches",
+            value: formatNumber(summary.thinking_level_switches),
+            detail: "Same Model, Changed Thinking Level",
+            icon: Brain,
           },
           {
             label: "Conversations With Switches",
@@ -141,13 +158,13 @@ export function ModelsRoutingView({
         <div className="border-b border-border p-4">
           <SectionHeader
             title="Model Performance"
-            description="Selected route volume, spend, estimated savings vs the most expensive enabled model, provider latency, and completion status."
+            description="Volume, spend, estimated savings vs the most expensive enabled model, provider latency, and completion status for each selected model, thinking level, and provider route."
           />
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[940px] text-left text-xs">
+          <table className="w-full min-w-[1040px] text-left text-xs">
             <caption className="sr-only">
-              Model activity, spend, savings, latency, and non-completion rate
+              Model and thinking level activity, spend, savings, latency, and non-completion rate
             </caption>
             <thead className="border-b border-border bg-muted/20 text-[11px] text-muted-foreground">
               <tr>
@@ -162,6 +179,9 @@ export function ModelsRoutingView({
                     )
                   }
                 />
+                <th scope="col" className="px-4 py-2 font-normal">
+                  Thinking Level
+                </th>
                 <th scope="col" className="px-2 py-1 font-normal">
                   <DropdownSelect
                     value={activeProviderFilter}
@@ -210,10 +230,20 @@ export function ModelsRoutingView({
             <tbody className="divide-y divide-border">
               {modelRows.map((model) => (
                 <ModelPerformanceRow
-                  key={modelRouteKey(model.model, model.provider)}
+                  key={modelRouteKey(
+                    model.model,
+                    model.thinking_level,
+                    model.provider,
+                  )}
                   model={model}
                   color={
-                    colors.get(modelRouteKey(model.model, model.provider)) ??
+                    colors.get(
+                      modelRouteKey(
+                        model.model,
+                        model.thinking_level,
+                        model.provider,
+                      ),
+                    ) ??
                     (model.model === "selector-unresolved"
                       ? "var(--chart-red)"
                       : OTHER_MODELS_COLOR)
@@ -229,13 +259,13 @@ export function ModelsRoutingView({
         <div className="border-b border-border p-4">
           <SectionHeader
             title="Observed Model Transitions"
-            description="Adjacent selected routes within the same observed conversation."
+            description="Adjacent selected routes within the same observed conversation, including thinking level changes on the same model."
           />
         </div>
         <TransitionFlowChart
           transitions={activity.transitions}
           colors={colors}
-          totalSwitches={summary.model_switches}
+          totalSwitches={totalSwitches}
         />
         {activity.transitions.length ? (
           <div className="border-t border-border">
@@ -303,11 +333,13 @@ export function ModelsRoutingView({
                       key={JSON.stringify([
                         transition.from_provider,
                         transition.from_model,
+                        transition.from_thinking_level,
                         transition.to_provider,
                         transition.to_model,
+                        transition.to_thinking_level,
                       ])}
                       transition={transition}
-                      totalSwitches={summary.model_switches}
+                      totalSwitches={totalSwitches}
                       colors={colors}
                     />
                   ))}
@@ -348,6 +380,11 @@ function ModelPerformanceRow({
           </span>
         </span>
       </th>
+      <td className="px-4 py-3 text-muted-foreground">
+        {model.thinking_level === null
+          ? "—"
+          : thinkingLevelLabel(model.thinking_level)}
+      </td>
       <td className="px-4 py-3 text-muted-foreground">
         {formatProviderName(model.provider)}
       </td>
@@ -405,10 +442,15 @@ function TransitionTableRow({
         <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
           <ModelIdentity
             model={transition.from_model}
+            thinkingLevel={transition.from_thinking_level}
             provider={transition.from_provider}
             color={
               colors.get(
-                modelRouteKey(transition.from_model, transition.from_provider),
+                modelRouteKey(
+                  transition.from_model,
+                  transition.from_thinking_level,
+                  transition.from_provider,
+                ),
               ) ?? OTHER_MODELS_COLOR
             }
           />
@@ -419,10 +461,15 @@ function TransitionTableRow({
           />
           <ModelIdentity
             model={transition.to_model}
+            thinkingLevel={transition.to_thinking_level}
             provider={transition.to_provider}
             color={
               colors.get(
-                modelRouteKey(transition.to_model, transition.to_provider),
+                modelRouteKey(
+                  transition.to_model,
+                  transition.to_thinking_level,
+                  transition.to_provider,
+                ),
               ) ?? OTHER_MODELS_COLOR
             }
           />
@@ -447,13 +494,19 @@ function TransitionTableRow({
 
 function ModelIdentity({
   model,
+  thinkingLevel,
   provider,
   color,
 }: {
   model: string;
+  thinkingLevel: ReasoningEffort | null;
   provider: string;
   color: string;
 }) {
+  const subtitle =
+    thinkingLevel === null
+      ? formatProviderName(provider)
+      : `${thinkingLevelLabel(thinkingLevel)} · ${formatProviderName(provider)}`;
   return (
     <span className="flex min-w-0 items-center gap-2">
       <span
@@ -467,42 +520,53 @@ function ModelIdentity({
         </span>
         <span
           className="mt-0.5 block truncate text-[10px] text-muted-foreground"
-          title={formatProviderName(provider)}
+          title={subtitle}
         >
-          {formatProviderName(provider)}
+          {subtitle}
         </span>
       </span>
     </span>
   );
 }
 
-function colorRoutes(
-  activity: RoutingActivityModels,
-): Array<{ model: string; provider: string }> {
-  const routes: Array<{ model: string; provider: string }> = [];
+type ColorRoute = {
+  model: string;
+  thinking_level: ReasoningEffort | null;
+  provider: string;
+};
+
+function colorRoutes(activity: RoutingActivityModels): ColorRoute[] {
+  const routes: ColorRoute[] = [];
   const seen = new Set<string>();
   for (const model of activity.models) {
     if (!model.provider) continue;
-    seen.add(modelRouteKey(model.model, model.provider));
-    routes.push({ model: model.model, provider: model.provider });
+    seen.add(modelRouteKey(model.model, model.thinking_level, model.provider));
+    routes.push({
+      model: model.model,
+      thinking_level: model.thinking_level,
+      provider: model.provider,
+    });
   }
 
-  const transitionVolumes = new Map<
-    string,
-    { model: string; provider: string; volume: number }
-  >();
+  const transitionVolumes = new Map<string, ColorRoute & { volume: number }>();
   for (const transition of activity.transitions) {
     for (const endpoint of [
       {
         model: transition.from_model,
+        thinking_level: transition.from_thinking_level,
         provider: transition.from_provider,
       },
       {
         model: transition.to_model,
+        thinking_level: transition.to_thinking_level,
         provider: transition.to_provider,
       },
     ]) {
-      const key = modelRouteKey(endpoint.model, endpoint.provider);
+      const key = modelRouteKey(
+        endpoint.model,
+        endpoint.thinking_level,
+        endpoint.provider,
+      );
       if (seen.has(key)) continue;
       const current = transitionVolumes.get(key);
       transitionVolumes.set(key, {
@@ -517,11 +581,15 @@ function colorRoutes(
       .sort(
         (left, right) =>
           right.volume - left.volume ||
-          modelRouteKey(left.model, left.provider).localeCompare(
-            modelRouteKey(right.model, right.provider),
+          modelRouteKey(
+            left.model,
+            left.thinking_level,
+            left.provider,
+          ).localeCompare(
+            modelRouteKey(right.model, right.thinking_level, right.provider),
           ),
       )
-      .map(({ model, provider }) => ({ model, provider })),
+      .map(({ volume: _volume, ...route }) => route),
   );
 }
 
@@ -553,8 +621,8 @@ function providerFilterValue(provider: string | null): string {
 function ModelsRoutingSkeleton() {
   return (
     <div className="space-y-6" aria-label="Loading models and routing activity">
-      <div className="grid gap-px border border-border bg-border sm:grid-cols-2 xl:w-3/4 xl:grid-cols-3">
-        {Array.from({ length: 3 }, (_, index) => (
+      <div className="grid gap-px border border-border bg-border sm:grid-cols-2 xl:grid-cols-4">
+        {Array.from({ length: 4 }, (_, index) => (
           <div key={index} className="bg-card px-4 py-3">
             <Skeleton className="h-3 w-36" />
             <Skeleton className="mt-2 h-6 w-20" />

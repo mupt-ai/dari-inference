@@ -1,4 +1,5 @@
 import { apiFetch } from "@/lib/api";
+import type { ReasoningEffort } from "@/lib/reasoning";
 import type { ResolvedProviderKeySource } from "@/lib/auth";
 import { routingActivityParams } from "@/lib/routingActivityParams";
 import {
@@ -30,6 +31,7 @@ export type RoutingActivitySummary = {
 export type RoutingActivitySeriesPoint = {
   bucket_start: string;
   model: string;
+  thinking_level: ReasoningEffort | null;
   provider: string | null;
   messages_sent: number;
   model_steps: number;
@@ -51,6 +53,7 @@ export type RoutingActivityOverview = {
   series: RoutingActivitySeriesPoint[];
   model_mix: Array<{
     model: string;
+    thinking_level: ReasoningEffort | null;
     provider: string | null;
     model_steps: number;
   }>;
@@ -153,6 +156,7 @@ export type RoutingActivityOverviewFilters = RoutingActivitySeriesFilters;
 
 export type RoutingActivityModel = {
   model: string;
+  thinking_level: ReasoningEffort | null;
   provider: string | null;
   model_steps: number;
   provider_input_tokens: number;
@@ -172,8 +176,10 @@ export type RoutingActivityModel = {
 
 export type RoutingActivityModelTransition = {
   from_model: string;
+  from_thinking_level: ReasoningEffort | null;
   from_provider: string;
   to_model: string;
+  to_thinking_level: ReasoningEffort | null;
   to_provider: string;
   occurrences: number;
   conversations: number;
@@ -190,6 +196,7 @@ export type RoutingActivityModels = {
     switched_conversations: number;
     switched_conversation_rate: number;
     model_switches: number;
+    thinking_level_switches: number;
     cross_provider_switches: number;
     cross_provider_switch_rate: number;
   };

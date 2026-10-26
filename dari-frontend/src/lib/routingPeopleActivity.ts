@@ -1,4 +1,5 @@
 import { apiFetch } from "@/lib/api";
+import type { ReasoningEffort } from "@/lib/reasoning";
 import type {
   RoutingActivityProtocolQueryFilters,
   RoutingActivitySeriesFilters,
@@ -23,6 +24,7 @@ export type RoutingActivityIdentityApiKey = {
 
 export type RoutingActivityIdentityModelMix = {
   model: string;
+  thinking_level: ReasoningEffort | null;
   provider: string | null;
   model_steps: number;
 };

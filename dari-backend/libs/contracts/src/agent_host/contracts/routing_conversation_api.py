@@ -64,6 +64,13 @@ class RoutingConversationsResponseBody(BaseModel):
     next_offset: int | None
 
 
+class RoutingConversationRouteResponseBody(BaseModel):
+    """One model/thinking-level pair in a consecutive route path."""
+
+    model: str
+    thinking_level: ReasoningEffort | None
+
+
 class RoutingContextRunSummaryResponseBody(BaseModel):
     """One prefix-qualified routing lineage within an agent session."""
 
@@ -73,6 +80,7 @@ class RoutingContextRunSummaryResponseBody(BaseModel):
     last_at: datetime
     model_steps: int
     model_path: list[str]
+    route_path: list[RoutingConversationRouteResponseBody]
 
 
 class RoutingConversationSkillEventResponseBody(BaseModel):
@@ -141,6 +149,7 @@ class RoutingConversationStreamResponseBody(BaseModel):
     agent_type: str | None
     model_steps: int
     model_path: list[str]
+    route_path: list[RoutingConversationRouteResponseBody]
 
 
 class RoutingConversationResponseBody(BaseModel):

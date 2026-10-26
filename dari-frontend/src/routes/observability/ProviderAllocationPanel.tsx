@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 
 import type { RoutingActivityModel } from "@/lib/routingActivity";
+import { routeLabel } from "@/lib/reasoning";
 import { ProviderAllocationChart } from "@/routes/observability/ProviderAllocationChart";
 import {
   HorizontalBars,
@@ -71,11 +72,11 @@ function buildModelRows(
 
   for (const model of models) {
     if (!model.provider) continue;
-    const id = modelRouteKey(model.model, model.provider);
+    const id = modelRouteKey(model.model, model.thinking_level, model.provider);
     const current = rows.get(id);
     rows.set(id, {
       id,
-      label: model.model,
+      label: routeLabel(model.model, model.thinking_level),
       value: (current?.value ?? 0) + model.model_steps,
       color: colors.get(id) ?? OTHER_MODELS_COLOR,
     });

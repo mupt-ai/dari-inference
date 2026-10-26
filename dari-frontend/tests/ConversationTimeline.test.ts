@@ -5,7 +5,10 @@ import {
   decisionSourceChipDetails,
   selectorThinkingAvailable,
 } from "../src/routes/observability/selectorDecisionPresentation";
-import { conversationStepRouteMetadata } from "../src/routes/observability/conversationStepMetadata";
+import {
+  conversationStepRouteMetadata,
+  routeChangeLabel,
+} from "../src/routes/observability/conversationStepMetadata";
 import { groupConversationTimelineSteps } from "../src/routes/observability/conversationTimelineGrouping";
 
 const metadata = {
@@ -17,7 +20,7 @@ const metadata = {
 
 test("shows the selected thinking level with route metadata separators", () => {
   expect(conversationStepRouteMetadata(metadata)).toStartWith(
-    "openai/gpt-5.6-luna medium · openai-codex ·",
+    "openai/gpt-5.6-luna · Medium · openai-codex ·",
   );
 });
 
@@ -138,3 +141,23 @@ function conversationStep(
     status: "completed",
   } as RoutingConversationStep;
 }
+
+test("flags model switches and thinking-level-only changes separately", () => {
+  expect(
+    routeChangeLabel(metadata, {
+      ...metadata,
+      selected_model: "openai/gpt-5.6-sol",
+    }),
+  ).toBe("Model Switched");
+  expect(
+    routeChangeLabel(metadata, {
+      ...metadata,
+      selected_reasoning_effort: "xhigh",
+    }),
+  ).toBe("Thinking Level Changed");
+  expect(routeChangeLabel(metadata, metadata)).toBeNull();
+  expect(
+    routeChangeLabel(metadata, { ...metadata, selected_reasoning_effort: null }),
+  ).toBeNull();
+  expect(routeChangeLabel(undefined, metadata)).toBeNull();
+});

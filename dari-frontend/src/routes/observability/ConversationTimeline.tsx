@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Bot, ChevronDown, UserRound } from "lucide-react";
 
 import { apiFetchBlob } from "@/lib/api";
+import { routeLabel } from "@/lib/reasoning";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
@@ -29,7 +30,10 @@ import {
 import {
   ConversationContinuationGroup,
 } from "@/routes/observability/ConversationContinuationGroup";
-import { conversationStepRouteMetadata } from "@/routes/observability/conversationStepMetadata";
+import {
+  conversationStepRouteMetadata,
+  routeChangeLabel,
+} from "@/routes/observability/conversationStepMetadata";
 import { groupConversationTimelineSteps } from "@/routes/observability/conversationTimelineGrouping";
 import {
   decisionSourceChipDetails,
@@ -246,11 +250,7 @@ export function ConversationStepRow({
   const [loaded, setLoaded] = useState(false);
   const [payloads, setPayloads] = useState<ConversationStepPayloads | null>(null);
   const [loading, setLoading] = useState(false);
-  const switched = Boolean(
-    previous?.selected_model &&
-      step.selected_model &&
-      previous.selected_model !== step.selected_model,
-  );
+  const routeChange = routeChangeLabel(previous, step);
   const contentId = `conversation-step-${step.id}`;
   const status = stepStatusLabel(step.status);
   const highlighted = useMomentaryHighlight(focused && !focusToolCallId);
@@ -334,9 +334,9 @@ export function ConversationStepRow({
                 {status.label}
               </span>
             ) : null}
-            {switched ? (
+            {routeChange ? (
               <span className="inline-flex items-center border border-brand/40 px-1.5 py-0.5 text-[10px] text-brand">
-                Model Switched
+                {routeChange}
               </span>
             ) : null}
             {decisionSourceChip(step)}
@@ -649,14 +649,11 @@ function SelectorDecision({ step }: { step: RoutingConversationStep }) {
 function selectorDecisionSummary(step: RoutingConversationStep): string {
   const model = step.selector_selected_model?.split("/").at(-1);
   if (!model) return "Selector unresolved.";
-  const reasoning = step.selector_selected_reasoning_effort
-    ? ` ${step.selector_selected_reasoning_effort}`
-    : "";
   const turns = step.selector_lease_turns;
   const lease = turns === null
     ? ""
     : ` for ${turns} ${turns === 1 ? "turn" : "turns"}`;
-  return `Selected ${model}${reasoning}${lease}`;
+  return `Selected ${routeLabel(model, step.selector_selected_reasoning_effort)}${lease}`;
 }
 
 // Selector output is the policy's literal completion: an optional

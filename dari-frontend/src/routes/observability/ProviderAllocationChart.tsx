@@ -11,6 +11,7 @@ import {
 } from "recharts";
 
 import type { RoutingActivityModel } from "@/lib/routingActivity";
+import { routeLabel } from "@/lib/reasoning";
 import { SectionHeader } from "@/routes/observability/activityComponents";
 import {
   formatNumber,
@@ -257,7 +258,7 @@ function buildChartData(
       { label: string; value: number; color: string }
     >();
     for (const model of providerModels) {
-      const key = modelRouteKey(model.model, model.provider);
+      const key = modelRouteKey(model.model, model.thinking_level, model.provider);
       if (hiddenModelIds.includes(key)) continue;
       if (metric === "spend" && model.provider_spend_usd === null) {
         unpricedModelCount += 1;
@@ -266,7 +267,7 @@ function buildChartData(
       const current = segments.get(key);
       const value = metricValue(model, metric);
       segments.set(key, {
-        label: model.model,
+        label: routeLabel(model.model, model.thinking_level),
         value: (current?.value ?? 0) + value,
         color: colors.get(key) ?? OTHER_MODELS_COLOR,
       });

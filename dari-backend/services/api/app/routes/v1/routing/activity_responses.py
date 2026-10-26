@@ -122,6 +122,9 @@ def routers_response(
 def models_response(
     activity: RoutingActivityModels,
 ) -> RoutingActivityModelsResponseBody:
+    total_switches = (
+        activity.summary.model_switches + activity.summary.thinking_level_switches
+    )
     return RoutingActivityModelsResponseBody(
         from_at=activity.start,
         to_at=activity.end,
@@ -141,9 +144,7 @@ def models_response(
                 {
                     **dataclasses.asdict(item),
                     "switch_share": (
-                        item.occurrences / activity.summary.model_switches
-                        if activity.summary.model_switches
-                        else 0.0
+                        item.occurrences / total_switches if total_switches else 0.0
                     ),
                 }
             )

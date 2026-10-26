@@ -9,6 +9,7 @@ import {
 } from "recharts";
 
 import type { RoutingActivityModelTransition } from "@/lib/routingActivity";
+import { routeLabel } from "@/lib/reasoning";
 import {
   formatNumber,
   formatPercent,
@@ -99,7 +100,7 @@ export function TransitionFlowChart({
   if (data.links.length === 0) {
     return (
       <div className="flex min-h-64 items-center justify-center px-4 text-center text-xs text-muted-foreground">
-        No model switches in the current filters.
+        No model or thinking level switches in the current filters.
       </div>
     );
   }
@@ -224,7 +225,7 @@ function TransitionNode({ x, y, width, height, payload }: SankeyNodeProps) {
   const source = node.side === "source";
   const textX = source ? x - 10 : x + width + 10;
   const anchor = source ? "end" : "start";
-  const model = truncate(node.model, 24);
+  const model = truncate(node.model, 32);
   const provider = node.provider ? formatProviderName(node.provider) : "";
 
   return (
@@ -302,7 +303,7 @@ function TransitionLink({
       strokeWidth={Math.max(1, linkWidth)}
       strokeOpacity={active ? 0.72 : 0.42}
       tabIndex={0}
-      aria-label={`${routeLabel(link.fromModel, link.fromProvider)} to ${routeLabel(link.toModel, link.toProvider)}: ${formatNumber(link.value)} switches`}
+      aria-label={`${providerRouteLabel(link.fromModel, link.fromProvider)} to ${providerRouteLabel(link.toModel, link.toProvider)}: ${formatNumber(link.value)} switches`}
       onMouseEnter={(event) => onActivate(flow, event.clientX, event.clientY)}
       onMouseMove={(event) => onActivate(flow, event.clientX, event.clientY)}
       onMouseLeave={onDeactivate}
@@ -340,9 +341,14 @@ function buildFlowData(
   for (const transition of transitions) {
     const fromRoute = modelRouteKey(
       transition.from_model,
+      transition.from_thinking_level,
       transition.from_provider,
     );
-    const toRoute = modelRouteKey(transition.to_model, transition.to_provider);
+    const toRoute = modelRouteKey(
+      transition.to_model,
+      transition.to_thinking_level,
+      transition.to_provider,
+    );
     const fromVisible = colors.has(fromRoute);
     const toVisible = colors.has(toRoute);
     const fromKey = fromVisible ? fromRoute : OTHER_ROUTE;
@@ -351,10 +357,14 @@ function buildFlowData(
     const current = grouped.get(edgeKey);
     grouped.set(edgeKey, {
       fromKey,
-      fromModel: fromVisible ? transition.from_model : "Other Models",
+      fromModel: fromVisible
+        ? routeLabel(transition.from_model, transition.from_thinking_level)
+        : "Other Models",
       fromProvider: fromVisible ? transition.from_provider : null,
       toKey,
-      toModel: toVisible ? transition.to_model : "Other Models",
+      toModel: toVisible
+        ? routeLabel(transition.to_model, transition.to_thinking_level)
+        : "Other Models",
       toProvider: toVisible ? transition.to_provider : null,
       value: (current?.value ?? 0) + transition.occurrences,
     });
@@ -445,7 +455,7 @@ function flowNode(
       ? (edge?.fromProvider ?? null)
       : (edge?.toProvider ?? null);
   return {
-    name: routeLabel(model, provider),
+    name: providerRouteLabel(model, provider),
     model,
     provider,
     side,
@@ -453,7 +463,7 @@ function flowNode(
   };
 }
 
-function routeLabel(model: string, provider: string | null): string {
+function providerRouteLabel(model: string, provider: string | null): string {
   return provider ? `${model} [${formatProviderName(provider)}]` : model;
 }
 

@@ -19,6 +19,7 @@ import {
 import {
   activityMetricLabels,
   activityMetricValue,
+  seriesRouteLabel,
   type ActivityMetric,
 } from "@/routes/observability/activityModelMix";
 import { modelColorMap } from "@/routes/observability/modelColors";
@@ -83,7 +84,7 @@ export function ActivityChart({
       (model) => !hiddenModels.includes(model),
     );
     const modelPoints = series.filter(
-      (point) => !hiddenModels.includes(point.model),
+      (point) => !hiddenModels.includes(seriesRouteLabel(point)),
     );
     const buckets = buildTimeBuckets(timeRange, "activity");
     const pointsByBucket = Array.from(
@@ -104,7 +105,7 @@ export function ActivityChart({
       visible.forEach((model, index) => {
         row[`slot${index}`] =
           activityMetricValue(
-            bucketPoints.filter((point) => point.model === model),
+            bucketPoints.filter((point) => seriesRouteLabel(point) === model),
             metric,
           ) ?? 0;
         row[`slot${index}Model`] = model;
@@ -239,13 +240,13 @@ function modelsByAverageDailyMessages(
   );
   const averageByModel = new Map<string, number>();
   for (const point of points) {
+    const label = seriesRouteLabel(point);
     averageByModel.set(
-      point.model,
-      (averageByModel.get(point.model) ?? 0) +
-        point.messages_sent / days,
+      label,
+      (averageByModel.get(label) ?? 0) + point.messages_sent / days,
     );
   }
-  return unique(points.map((point) => point.model)).sort(
+  return unique(points.map(seriesRouteLabel)).sort(
     (left, right) =>
       (averageByModel.get(right) ?? 0) -
         (averageByModel.get(left) ?? 0) || left.localeCompare(right),

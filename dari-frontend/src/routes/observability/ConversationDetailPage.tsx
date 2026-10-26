@@ -237,7 +237,7 @@ function ConversationDetailContent({
 
   const selectedStreams = streams.filter((stream) => stream.request_class === requestClass
     && (agentId === undefined || stream.agent_id === agentId));
-  const modelPath = selectedStreams.flatMap((stream) => stream.model_path);
+  const routePath = selectedStreams.flatMap((stream) => stream.route_path);
   const background = requestClass === "auxiliary" || requestClass === "compaction" || requestClass === "side_reply";
   const changeStream = (value: AgentRequestClass, id?: string) => {
     setFollowFocus(false);
@@ -305,7 +305,7 @@ function ConversationDetailContent({
               <>
                 <ConversationModelRoute
                   steps={steps}
-                  modelPath={modelPath}
+                  routePath={routePath}
                   totalModelSteps={filteredSteps}
                 />
                 <ConversationTimeline

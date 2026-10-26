@@ -165,6 +165,7 @@ def make_request(
     attributed_user_id: str | None = None,
     status: str = "completed",
     model: str | None = "openai/gpt-5.6-sol",
+    thinking_level: str | None = None,
     model_switched: bool = False,
     provider: str | None = "openai",
     provider_key_source: str | None = None,
@@ -209,6 +210,11 @@ def make_request(
         message_count=1,
         has_tools=request_kind == "tool_continuation",
         selected_model=model,
+        decision_details=(
+            {"selected_reasoning_effort": thinking_level}
+            if thinking_level is not None
+            else None
+        ),
         model_switched=model_switched,
         selected_provider=provider,
         provider_key_source=provider_key_source,

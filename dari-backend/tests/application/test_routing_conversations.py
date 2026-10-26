@@ -241,6 +241,7 @@ def _request(
     selector_output_blob: bool = False,
     message_count: int = 1,
     switched: bool = False,
+    thinking_level: str | None = None,
 ) -> RoutingRequest:
     return RoutingRequest(
         id=f"rreq_{suffix}",
@@ -285,6 +286,8 @@ def _request(
                 "selector_lease_turns": 5,
             }
             if selector_output_blob
+            else {"selected_reasoning_effort": thinking_level}
+            if thinking_level is not None
             else None
         ),
         provider_input_tokens=tokens,
@@ -531,6 +534,41 @@ async def test_agent_session_groups_compacted_context_runs(
         "run-before",
         "run-after",
     ]
+
+
+@pytest.mark.asyncio
+async def test_conversation_detail_route_path_includes_thinking_levels(
+    conversation_env: ConversationEnv,
+) -> None:
+    records = [
+        _request(
+            conversation_env,
+            suffix=f"level-{index}",
+            at=START + timedelta(seconds=index),
+            conversation_id="level-run",
+            api_key_id=conversation_env.primary_key_id,
+            thinking_level=thinking_level,
+        )
+        for index, thinking_level in enumerate(("high", "low", "low", None))
+    ]
+    conversation_env.session.add_all(records)
+    await conversation_env.session.commit()
+
+    detail = await conversation_env.service.get_conversation(
+        conversation_env.session,
+        conversation_env.organization_id,
+        records[0].id,
+        user_id=conversation_env.user_id,
+    )
+
+    run = detail.context_runs[0]
+    assert run.model_path == ("openai/gpt-5.6-sol",)
+    assert [(route.model, route.thinking_level) for route in run.route_path] == [
+        ("openai/gpt-5.6-sol", "high"),
+        ("openai/gpt-5.6-sol", "low"),
+        ("openai/gpt-5.6-sol", None),
+    ]
+    assert detail.streams[0].route_path == run.route_path
 
 
 @pytest.mark.asyncio

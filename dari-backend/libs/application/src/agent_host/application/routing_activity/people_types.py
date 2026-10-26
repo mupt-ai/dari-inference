@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
+from agent_host.contracts import ReasoningEffort
+
 RoutingActivityIdentityScope = Literal["all", "people", "keys"]
 RoutingActivityIdentitySort = Literal[
     "identity",
@@ -45,6 +47,7 @@ class RoutingActivityIdentityApiKey:
 @dataclass(frozen=True, slots=True)
 class RoutingActivityIdentityModelMix:
     model: str
+    thinking_level: ReasoningEffort | None
     provider: str | None
     model_steps: int
 

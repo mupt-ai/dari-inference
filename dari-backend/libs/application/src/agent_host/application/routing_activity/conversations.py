@@ -27,6 +27,7 @@ from .conversation_query import (
 )
 from .conversation_records import (
     consecutive_path,
+    consecutive_route_path,
     conversation_step,
     conversation_summary,
     load_conversation_entity_maps,
@@ -245,6 +246,7 @@ class RoutingConversationService:
                     model_path=consecutive_path(
                         record.selected_model for record in records
                     ),
+                    route_path=consecutive_route_path(records),
                 )
                 for (request_class, agent_id), records in stream_records.items()
             ),
@@ -258,6 +260,7 @@ class RoutingConversationService:
                     model_path=consecutive_path(
                         record.selected_model for record in records
                     ),
+                    route_path=consecutive_route_path(records),
                 )
                 for records in run_records.values()
             ),

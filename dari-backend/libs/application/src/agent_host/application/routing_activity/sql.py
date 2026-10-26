@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal, TypeVar
+from typing import Literal, TypeVar, cast
 
 from sqlalchemy import and_, case, func, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
+from agent_host.contracts import REASONING_EFFORT_VALUES, ReasoningEffort
 from agent_host.db import RoutingRequest
 
 ActivityIdentityKey = tuple[Literal["person", "api_key"], str | None]
@@ -35,6 +36,20 @@ def activity_conversation_id() -> ColumnElement[str | None]:
     """Normalize blank persisted conversation IDs to missing values."""
 
     return func.nullif(RoutingRequest.conversation_id, "")
+
+
+def activity_thinking_level() -> ColumnElement[str | None]:
+    """Return the thinking level of the model/thinking-level pair that served."""
+
+    return RoutingRequest.decision_details["selected_reasoning_effort"].as_string()
+
+
+def thinking_level_value(value: object) -> ReasoningEffort | None:
+    """Coerce a persisted thinking level, dropping unknown values."""
+
+    if isinstance(value, str) and value in REASONING_EFFORT_VALUES:
+        return cast(ReasoningEffort, value)
+    return None
 
 
 def activity_conversation_key() -> ColumnElement[str]:

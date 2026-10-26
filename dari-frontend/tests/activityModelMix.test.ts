@@ -35,12 +35,29 @@ test("model mix values follow the selected activity metric", () => {
   ]);
 });
 
+test("model mix splits the same model by thinking level", () => {
+  expect(
+    activityModelMixRows(
+      [
+        point({ thinking_level: "high", messages_sent: 3, model_steps: 3 }),
+        point({ thinking_level: "xhigh", messages_sent: 5, model_steps: 5 }),
+        point({ thinking_level: "high", messages_sent: 1, model_steps: 1 }),
+      ],
+      "messages",
+    ),
+  ).toEqual([
+    { label: "openai/gpt-5 · Extra High", value: 5 },
+    { label: "openai/gpt-5 · High", value: 4 },
+  ]);
+});
+
 function point(
   overrides: Partial<RoutingActivitySeriesPoint>,
 ): RoutingActivitySeriesPoint {
   return {
     bucket_start: "2026-08-27T00:00:00Z",
     model: "openai/gpt-5",
+    thinking_level: null,
     provider: "openai",
     messages_sent: 0,
     model_steps: 0,

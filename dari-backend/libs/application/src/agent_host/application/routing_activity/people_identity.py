@@ -26,7 +26,9 @@ from .sql import (
     activity_agent_session_key,
     activity_identity_api_key,
     activity_identity_key,
+    activity_thinking_level,
     nullable_columns_equal,
+    thinking_level_value,
 )
 from .people_types import (
     RoutingActivityIdentity,
@@ -363,12 +365,14 @@ async def _identity_model_mix(
 ) -> dict[tuple[str, str | None], tuple[RoutingActivityIdentityModelMix, ...]]:
     identity_api_key = activity_identity_api_key()
     model = func.coalesce(RoutingRequest.selected_model, SELECTOR_UNRESOLVED_MODEL)
+    thinking_level = activity_thinking_level()
     rows = (
         await session.execute(
             select(
                 RoutingRequest.attributed_user_id,
                 identity_api_key.label("identity_api_key_id"),
                 model.label("model"),
+                thinking_level.label("thinking_level"),
                 RoutingRequest.selected_provider,
                 func.count(RoutingRequest.id).label("model_steps"),
             )
@@ -377,6 +381,7 @@ async def _identity_model_mix(
                 RoutingRequest.attributed_user_id,
                 identity_api_key,
                 model,
+                thinking_level,
                 RoutingRequest.selected_provider,
             )
         )
@@ -394,6 +399,7 @@ async def _identity_model_mix(
         ].append(
             RoutingActivityIdentityModelMix(
                 model=str(row.model),
+                thinking_level=thinking_level_value(row.thinking_level),
                 provider=(
                     str(row.selected_provider)
                     if row.selected_provider is not None
@@ -406,7 +412,12 @@ async def _identity_model_mix(
         key: tuple(
             sorted(
                 values,
-                key=lambda item: (-item.model_steps, item.model, item.provider or ""),
+                key=lambda item: (
+                    -item.model_steps,
+                    item.model,
+                    item.thinking_level or "",
+                    item.provider or "",
+                ),
             )
         )
         for key, values in grouped.items()

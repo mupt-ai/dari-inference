@@ -11,6 +11,7 @@ from decimal import Decimal
 from sqlalchemy import ColumnElement, and_, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent_host.contracts import ReasoningEffort
 from agent_host.db import OrganizationApiKey, RoutingRequest, User
 
 from .query import (
@@ -23,7 +24,7 @@ from .query import (
     sum_expression,
 )
 from .savings import load_savings_estimates
-from .sql import activity_bucket_index
+from .sql import activity_bucket_index, activity_thinking_level, thinking_level_value
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +48,7 @@ class RoutingActivitySummary:
 class RoutingActivitySeriesPoint:
     bucket_start: datetime
     model: str
+    thinking_level: ReasoningEffort | None
     provider: str | None
     messages_sent: int
     model_steps: int
@@ -65,6 +67,7 @@ class RoutingActivitySeriesPoint:
 @dataclass(frozen=True, slots=True)
 class RoutingActivityModelMix:
     model: str
+    thinking_level: ReasoningEffort | None
     provider: str | None
     model_steps: int
 
@@ -199,12 +202,14 @@ async def _load_series(
         filters.bucket_seconds,
     )
     model = func.coalesce(RoutingRequest.selected_model, SELECTOR_UNRESOLVED_MODEL)
+    thinking_level = activity_thinking_level()
     provider = RoutingRequest.selected_provider
     rows = (
         await session.execute(
             select(
                 bucket_index.label("bucket_index"),
                 model.label("model"),
+                thinking_level.label("thinking_level"),
                 provider.label("provider"),
                 messages_sent_expression().label("messages_sent"),
                 func.count(RoutingRequest.id).label("model_steps"),
@@ -234,8 +239,8 @@ async def _load_series(
                 ),
             )
             .where(*criteria)
-            .group_by(bucket_index, model, provider)
-            .order_by(bucket_index, model, provider)
+            .group_by(bucket_index, model, thinking_level, provider)
+            .order_by(bucket_index, model, thinking_level, provider)
         )
     ).all()
     return tuple(
@@ -243,6 +248,7 @@ async def _load_series(
             bucket_start=filters.start
             + timedelta(seconds=int(row.bucket_index) * filters.bucket_seconds),
             model=str(row.model),
+            thinking_level=thinking_level_value(row.thinking_level),
             provider=str(row.provider) if row.provider is not None else None,
             messages_sent=int(row.messages_sent or 0),
             model_steps=int(row.model_steps or 0),
@@ -306,13 +312,18 @@ def _summary(
 def _model_mix(
     series: tuple[RoutingActivitySeriesPoint, ...],
 ) -> tuple[RoutingActivityModelMix, ...]:
-    totals: dict[tuple[str, str | None], int] = {}
+    totals: dict[tuple[str, ReasoningEffort | None, str | None], int] = {}
     for point in series:
-        key = (point.model, point.provider)
+        key = (point.model, point.thinking_level, point.provider)
         totals[key] = totals.get(key, 0) + point.model_steps
     return tuple(
-        RoutingActivityModelMix(model=model, provider=provider, model_steps=steps)
-        for (model, provider), steps in sorted(
+        RoutingActivityModelMix(
+            model=model,
+            thinking_level=thinking_level,
+            provider=provider,
+            model_steps=steps,
+        )
+        for (model, thinking_level, provider), steps in sorted(
             totals.items(),
             key=lambda item: (-item[1], item[0][0]),
         )

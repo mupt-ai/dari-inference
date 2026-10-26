@@ -10,6 +10,7 @@ from agent_host.application import (
     RoutingContextRunSummary,
     RoutingConversationDetail,
     RoutingConversationPage,
+    RoutingConversationRoute,
     RoutingConversationSkillEvent,
     RoutingConversationStep,
     RoutingConversationSummary,
@@ -34,6 +35,14 @@ def _detail(**overrides: Any) -> RoutingConversationDetail:
                 last_at=NOW + timedelta(seconds=10),
                 model_steps=2,
                 model_path=("openai/gpt-5.6-sol", "anthropic/claude-fable-5"),
+                route_path=(
+                    RoutingConversationRoute(
+                        model="openai/gpt-5.6-sol", thinking_level="high"
+                    ),
+                    RoutingConversationRoute(
+                        model="anthropic/claude-fable-5", thinking_level=None
+                    ),
+                ),
             ),
         ),
         steps=(_step(),),
@@ -287,6 +296,10 @@ async def test_conversation_detail_maps_lazy_content_urls() -> None:
     assert response.conversation.context_runs == 1
     assert response.context_runs[0].context_run_ref == "rreq_1"
     assert response.context_runs[0].conversation_id == "conversation_1"
+    assert [
+        (route.model, route.thinking_level)
+        for route in response.context_runs[0].route_path
+    ] == [("openai/gpt-5.6-sol", "high"), ("anthropic/claude-fable-5", None)]
     assert response.steps[0].conversation_id == "conversation_1"
     assert response.steps[0].client_request_url.endswith("/client-request")
     assert response.steps[0].selector_output_url.endswith("/selector-output")

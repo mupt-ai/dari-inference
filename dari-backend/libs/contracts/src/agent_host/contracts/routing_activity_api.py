@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, computed_field
 
+from .reasoning_api import ReasoningEffort
 from .routing_api import ResolvedProviderKeySource
 
 
@@ -30,10 +31,11 @@ class RoutingActivitySummaryResponseBody(BaseModel):
 
 
 class RoutingActivitySeriesPointResponseBody(BaseModel):
-    """One model segment within one activity time bucket."""
+    """One model/thinking-level segment within one activity time bucket."""
 
     bucket_start: datetime
     model: str
+    thinking_level: ReasoningEffort | None
     provider: str | None
     messages_sent: int
     model_steps: int
@@ -48,9 +50,10 @@ class RoutingActivitySeriesPointResponseBody(BaseModel):
 
 
 class RoutingActivityModelMixResponseBody(BaseModel):
-    """Model-step volume for one selected downstream model."""
+    """Model-step volume for one selected model and thinking level."""
 
     model: str
+    thinking_level: ReasoningEffort | None
     provider: str | None
     model_steps: int
 
@@ -185,13 +188,14 @@ class RoutingActivityModelsSummaryResponseBody(BaseModel):
     observed_conversations: int
     switched_conversations: int
     model_switches: int
+    thinking_level_switches: int
     cross_provider_switches: int
     savings_vs_most_expensive_usd: str | None = None
 
     @computed_field
     @property
     def switched_conversation_rate(self) -> float:
-        """Share of observed conversations containing a route switch."""
+        """Share of observed conversations with a model or thinking-level switch."""
         return _ratio(self.switched_conversations, self.observed_conversations)
 
     @computed_field
@@ -202,9 +206,10 @@ class RoutingActivityModelsSummaryResponseBody(BaseModel):
 
 
 class RoutingActivityModelResponseBody(BaseModel):
-    """Usage and execution outcomes for one selected model and provider."""
+    """Usage and outcomes for one selected model, thinking level, and provider."""
 
     model: str
+    thinking_level: ReasoningEffort | None
     provider: str | None
     model_steps: int
     provider_input_tokens: int
@@ -235,11 +240,13 @@ class RoutingActivityModelResponseBody(BaseModel):
 
 
 class RoutingActivityModelTransitionResponseBody(BaseModel):
-    """One adjacent model change within an observed conversation."""
+    """One adjacent model or thinking-level change within a conversation."""
 
     from_model: str
+    from_thinking_level: ReasoningEffort | None
     from_provider: str
     to_model: str
+    to_thinking_level: ReasoningEffort | None
     to_provider: str
     occurrences: int
     conversations: int
@@ -261,7 +268,9 @@ class RoutingActivityModelsResponseBody(BaseModel):
     def transitions_truncated(self) -> bool:
         """Whether exact transition rows omit switches included in the summary."""
         returned_occurrences = sum(item.occurrences for item in self.transitions)
-        return returned_occurrences < self.summary.model_switches
+        return returned_occurrences < (
+            self.summary.model_switches + self.summary.thinking_level_switches
+        )
 
 
 def _ratio(numerator: int, denominator: int) -> float:
@@ -281,9 +290,10 @@ class RoutingActivityIdentityApiKeyResponseBody(BaseModel):
 
 
 class RoutingActivityIdentityModelMixResponseBody(BaseModel):
-    """Model-step volume for one model within one person or key aggregate."""
+    """Model-step volume for one model and thinking level in an identity."""
 
     model: str
+    thinking_level: ReasoningEffort | None
     provider: str | None
     model_steps: int
 

@@ -2,32 +2,31 @@ import { useId, useState } from "react";
 import { ArrowRight, ChevronDown } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import type { RoutingConversationStep } from "@/lib/routingConversations";
+import { routeLabel, thinkingLevelLabel } from "@/lib/reasoning";
+import type {
+  RoutingConversationStep,
+  RoutingRouteStep,
+} from "@/lib/routingConversations";
 import { cn } from "@/lib/utils";
 import { Panel } from "@/routes/observability/activityComponents";
 import {
   formatNumber,
   formatUsd,
 } from "@/routes/observability/activityMetrics";
-import { modelRouteDescription } from "@/routes/observability/conversationModelRouteData";
-
-type ModelRouteTotal = {
-  model: string;
-  provider: string | null;
-  messages: number;
-  modelSteps: number;
-  tokens: number;
-  spend: number;
-};
+import {
+  modelRouteDescription,
+  modelRouteTotals,
+  type ModelRouteTotal,
+} from "@/routes/observability/conversationModelRouteData";
 
 export function ConversationModelRoute({
   steps,
-  modelPath,
+  routePath,
   totalModelSteps,
   className = "mt-5",
 }: {
   steps: RoutingConversationStep[];
-  modelPath: string[];
+  routePath: RoutingRouteStep[];
   totalModelSteps: number;
   className?: string;
 }) {
@@ -47,7 +46,7 @@ export function ConversationModelRoute({
         <div className="min-w-0">
           <h2 className="text-sm font-medium">Model Route</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            {modelRouteDescription(modelPath, totalModelSteps)}
+            {modelRouteDescription(routePath, totalModelSteps)}
           </p>
           {partialTotals ? (
             <p className="mt-1 text-[10px] text-muted-foreground">
@@ -55,7 +54,7 @@ export function ConversationModelRoute({
             </p>
           ) : null}
         </div>
-        {modelPath.length > 0 ? (
+        {routePath.length > 0 ? (
           <Button
             type="button"
             variant="ghost"
@@ -76,16 +75,19 @@ export function ConversationModelRoute({
           </Button>
         ) : null}
       </div>
-      {expanded && modelPath.length > 0 ? (
+      {expanded && routePath.length > 0 ? (
         <div id={contentId}>
           <div className="overflow-x-auto px-4 py-4 [scrollbar-width:none] sm:px-5 [&::-webkit-scrollbar]:hidden">
             <ol className="flex min-w-max items-center" aria-label="Model Route">
-              {modelPath.map((model, index) => (
-                <li key={`${index}-${model}`} className="flex items-center">
+              {routePath.map((route, index) => (
+                <li
+                  key={`${index}-${route.model}-${route.thinking_level}`}
+                  className="flex items-center"
+                >
                   <span className="max-w-64 border-b border-brand/50 px-1 pb-1 text-xs text-foreground">
-                    {model}
+                    {routeLabel(route.model, route.thinking_level)}
                   </span>
-                  {index < modelPath.length - 1 ? (
+                  {index < routePath.length - 1 ? (
                     <span className="flex w-9 shrink-0 items-center justify-center text-brand">
                       <ArrowRight className="size-3.5" aria-hidden="true" />
                     </span>
@@ -105,7 +107,8 @@ function ModelRouteTotals({ totals }: { totals: ModelRouteTotal[] }) {
   return (
     <table className="w-full table-fixed border-t border-border text-left text-[10px]">
       <caption className="sr-only">
-        Usage totals for each model in this context run.
+        Usage totals for each model, thinking level, and provider in this
+        context run.
       </caption>
       <colgroup>
         <col className="w-[58%] sm:w-[44%]" />
@@ -141,7 +144,9 @@ function ModelRouteTotals({ totals }: { totals: ModelRouteTotal[] }) {
       </thead>
       <tbody className="divide-y divide-border">
         {totals.map((total) => (
-          <tr key={`${total.provider ?? "unresolved"}-${total.model}`}>
+          <tr
+            key={`${total.provider ?? "unresolved"}-${total.model}-${total.thinkingLevel}`}
+          >
             <th
               scope="row"
               className="min-w-0 px-4 py-2.5 font-normal sm:px-5"
@@ -153,7 +158,9 @@ function ModelRouteTotals({ totals }: { totals: ModelRouteTotal[] }) {
                 {total.model}
               </span>
               <span className="mt-0.5 block truncate text-[9px] text-muted-foreground">
-                {total.provider ?? "Selector Unresolved"}
+                {total.thinkingLevel === null
+                  ? (total.provider ?? "Selector Unresolved")
+                  : `${thinkingLevelLabel(total.thinkingLevel)} · ${total.provider ?? "Selector Unresolved"}`}
               </span>
             </th>
             <td className="px-2 py-2.5 text-right tabular-nums">
@@ -173,27 +180,4 @@ function ModelRouteTotals({ totals }: { totals: ModelRouteTotal[] }) {
       </tbody>
     </table>
   );
-}
-
-function modelRouteTotals(steps: RoutingConversationStep[]): ModelRouteTotal[] {
-  const totals = new Map<string, ModelRouteTotal>();
-  for (const step of steps) {
-    const model = step.selected_model ?? "Selector Unresolved";
-    const provider = step.selected_provider;
-    const key = `${provider ?? ""}\u0000${model}`;
-    const total = totals.get(key) ?? {
-      model,
-      provider,
-      messages: 0,
-      modelSteps: 0,
-      tokens: 0,
-      spend: 0,
-    };
-    total.messages += step.request_kind === "user_message" ? 1 : 0;
-    total.modelSteps += 1;
-    total.tokens += step.provider_total_tokens ?? 0;
-    total.spend += Number(step.provider_spend_usd ?? 0);
-    totals.set(key, total);
-  }
-  return [...totals.values()];
 }

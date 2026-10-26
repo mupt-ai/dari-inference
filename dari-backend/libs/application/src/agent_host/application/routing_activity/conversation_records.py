@@ -10,7 +10,7 @@ from typing import Literal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.contracts import REASONING_EFFORT_VALUES, ReasoningEffort
+from agent_host.contracts import ReasoningEffort
 from agent_host.contracts.routing_observability_api import RoutingAgentContext
 from agent_host.db import ModelRouter, OrganizationApiKey, RoutingRequest, User
 
@@ -18,11 +18,13 @@ from ..routing_request_blobs import routing_request_blob_format
 
 from .conversation_types import (
     PayloadKind,
+    RoutingConversationRoute,
     RoutingConversationStep,
     RoutingConversationSkillEvent,
     RoutingConversationSummary,
 )
 from .query import activity_source_protocol
+from .sql import thinking_level_value
 
 
 @dataclass(frozen=True, slots=True)
@@ -275,10 +277,9 @@ def _selector_policy_bypassed(record: RoutingRequest) -> bool:
 def _selected_reasoning_effort(record: RoutingRequest) -> ReasoningEffort | None:
     if not isinstance(record.decision_details, dict):
         return None
-    value = record.decision_details.get("selected_reasoning_effort")
-    if isinstance(value, str) and value in REASONING_EFFORT_VALUES:
-        return value
-    return None
+    return thinking_level_value(
+        record.decision_details.get("selected_reasoning_effort")
+    )
 
 
 def _selector_selected_model(record: RoutingRequest) -> str | None:
@@ -305,10 +306,7 @@ def _selector_selected_reasoning_effort(
     speculative = details.get("speculative_routing")
     if not isinstance(speculative, dict):
         return None
-    value = speculative.get("next_reasoning_effort")
-    if isinstance(value, str) and value in REASONING_EFFORT_VALUES:
-        return value
-    return None
+    return thinking_level_value(speculative.get("next_reasoning_effort"))
 
 
 def _selector_lease_turns(record: RoutingRequest) -> int | None:
@@ -355,6 +353,22 @@ def consecutive_path(values: Iterable[str | None]) -> tuple[str, ...]:
     for value in values:
         if value is not None and (not path or path[-1] != value):
             path.append(value)
+    return tuple(path)
+
+
+def consecutive_route_path(
+    records: Iterable[RoutingRequest],
+) -> tuple[RoutingConversationRoute, ...]:
+    path: list[RoutingConversationRoute] = []
+    for record in records:
+        if record.selected_model is None:
+            continue
+        route = RoutingConversationRoute(
+            model=record.selected_model,
+            thinking_level=_selected_reasoning_effort(record),
+        )
+        if not path or path[-1] != route:
+            path.append(route)
     return tuple(path)
 
 

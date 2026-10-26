@@ -24,7 +24,7 @@ curl "https://api.dari.dev/v1/organizations/current/routing/activity/models?from
 ```
 </RequestExample>
 
-The response contains `summary`, `models`, and `transitions`. Model rows include steps, spend, pricing coverage, p95 provider latency, and non-completion rate. Unknown pricing is not treated as free usage.
+The response contains `summary`, `models`, and `transitions`. Model rows are per model, `thinking_level`, and provider, and include steps, spend, pricing coverage, p95 provider latency, and non-completion rate. `thinking_level` is `null` when the request did not record one. Transitions include `from_thinking_level` and `to_thinking_level`, and `summary.thinking_level_switches` counts same-model changes in thinking level. Unknown pricing is not treated as free usage.
 
 ```bash
 dari activity models --from 2026-07-01T00:00:00Z --to 2026-07-08T00:00:00Z --status provider_error

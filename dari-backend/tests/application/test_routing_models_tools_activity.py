@@ -190,6 +190,112 @@ async def test_models_aggregates_activity_and_true_adjacent_transitions(
 
 
 @pytest.mark.asyncio
+async def test_activity_splits_routes_by_thinking_level(
+    activity_env: ActivityEnv,
+) -> None:
+    start = datetime(2026, 7, 14, tzinfo=UTC)
+    common = {
+        "api_key_id": activity_env.assigned_key_id,
+        "attributed_user_id": activity_env.user_id,
+        "conversation_id": "conversation-levels",
+        "cost": "0.001",
+        "total_tokens": 100,
+    }
+    steps = (
+        ("high", "openai/gpt-5.6-sol", "openai", 100),
+        ("low", "openai/gpt-5.6-sol", "openai", 200),
+        ("low", "openai/gpt-5.6-sol", "openai", 300),
+        ("medium", "anthropic/claude-fable-5", "anthropic", 400),
+        (None, "anthropic/claude-fable-5", "anthropic", 500),
+    )
+    activity_env.session.add_all(
+        [
+            make_request(
+                activity_env,
+                suffix=f"level-{index}",
+                received_at=start + timedelta(seconds=index),
+                thinking_level=thinking_level,
+                model=model,
+                provider=provider,
+                provider_latency_ms=latency,
+                **common,
+            )
+            for index, (thinking_level, model, provider, latency) in enumerate(steps)
+        ]
+    )
+    await activity_env.session.commit()
+    filters = RoutingActivityModelsFilters(
+        start=start,
+        end=start + timedelta(hours=1),
+        source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
+    )
+
+    activity = await activity_env.service.models(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=filters,
+    )
+
+    rows = {(item.model, item.thinking_level): item for item in activity.models}
+    assert {key: item.model_steps for key, item in rows.items()} == {
+        ("openai/gpt-5.6-sol", "high"): 1,
+        ("openai/gpt-5.6-sol", "low"): 2,
+        ("anthropic/claude-fable-5", "medium"): 1,
+        ("anthropic/claude-fable-5", None): 1,
+    }
+    assert rows[("openai/gpt-5.6-sol", "low")].provider_latency_p95_ms == 300
+    assert activity.summary.model_switches == 1
+    assert activity.summary.thinking_level_switches == 2
+    assert activity.summary.cross_provider_switches == 1
+    assert activity.summary.switched_conversations == 1
+    assert {
+        (
+            item.from_model,
+            item.from_thinking_level,
+            item.to_model,
+            item.to_thinking_level,
+        ): item.occurrences
+        for item in activity.transitions
+    } == {
+        ("openai/gpt-5.6-sol", "high", "openai/gpt-5.6-sol", "low"): 1,
+        ("openai/gpt-5.6-sol", "low", "anthropic/claude-fable-5", "medium"): 1,
+        ("anthropic/claude-fable-5", "medium", "anthropic/claude-fable-5", None): 1,
+    }
+
+    overview = await activity_env.service.overview(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=RoutingActivityFilters(
+            start=start,
+            end=start + timedelta(hours=1),
+            bucket_seconds=3600,
+            source_protocols=CHAT_ACTIVITY_SOURCE_PROTOCOLS,
+        ),
+    )
+    assert {
+        (point.model, point.thinking_level): point.model_steps
+        for point in overview.series
+    } == {key: item.model_steps for key, item in rows.items()}
+    assert (overview.model_mix[0].model, overview.model_mix[0].thinking_level) == (
+        "openai/gpt-5.6-sol",
+        "low",
+    )
+
+    people = await activity_env.service.people_keys(
+        activity_env.session,
+        activity_env.organization_id,
+        user_id=activity_env.user_id,
+        filters=filters,
+    )
+    assert {
+        (item.model, item.thinking_level): item.model_steps
+        for item in people.identities[0].model_mix
+    } == {key: item.model_steps for key, item in rows.items()}
+
+
+@pytest.mark.asyncio
 async def test_models_separate_shared_conversation_ids_by_attributed_user(
     activity_env: ActivityEnv,
 ) -> None:

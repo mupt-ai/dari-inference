@@ -102,6 +102,12 @@ class RoutingConversationPage:
 
 
 @dataclass(frozen=True, slots=True)
+class RoutingConversationRoute:
+    model: str
+    thinking_level: ReasoningEffort | None
+
+
+@dataclass(frozen=True, slots=True)
 class RoutingContextRunSummary:
     context_run_ref: str
     conversation_id: str | None
@@ -109,6 +115,7 @@ class RoutingContextRunSummary:
     last_at: datetime
     model_steps: int
     model_path: tuple[str, ...]
+    route_path: tuple[RoutingConversationRoute, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,6 +180,7 @@ class RoutingConversationStream:
     agent_type: str | None
     model_steps: int
     model_path: tuple[str, ...]
+    route_path: tuple[RoutingConversationRoute, ...]
 
 
 @dataclass(frozen=True, slots=True)

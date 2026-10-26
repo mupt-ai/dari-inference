@@ -1,3 +1,5 @@
+import type { ReasoningEffort } from "@/lib/reasoning";
+
 const palette = [
   "var(--chart-cyan)",
   "var(--chart-blue)",
@@ -36,17 +38,25 @@ export function modelColorMap(models: readonly string[]): Map<string, string> {
   return colors;
 }
 
-export function modelRouteKey(model: string, provider: string | null): string {
-  return JSON.stringify([provider, model]);
+export function modelRouteKey(
+  model: string,
+  thinkingLevel: ReasoningEffort | null,
+  provider: string | null,
+): string {
+  return JSON.stringify([provider, model, thinkingLevel]);
 }
 
 export function visibleModelColors(
-  routes: Array<{ model: string; provider: string | null }>,
+  routes: Array<{
+    model: string;
+    thinking_level: ReasoningEffort | null;
+    provider: string | null;
+  }>,
 ): Map<string, string> {
   const colors = new Map<string, string>();
   let colorIndex = 0;
   for (const route of routes) {
-    const key = modelRouteKey(route.model, route.provider);
+    const key = modelRouteKey(route.model, route.thinking_level, route.provider);
     if (colors.has(key)) continue;
     if (route.model === "selector-unresolved") {
       colors.set(key, "var(--chart-red)");

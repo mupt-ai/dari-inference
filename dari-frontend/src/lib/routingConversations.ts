@@ -64,6 +64,11 @@ export type RoutingConversationSkillEvent = {
 
 export type AgentRequestClass = "main" | "subagent" | "workflow" | "auxiliary" | "compaction" | "side_reply" | "unknown";
 
+export type RoutingRouteStep = {
+  model: string;
+  thinking_level: ReasoningEffort | null;
+};
+
 export type RoutingConversationStream = {
   request_class: AgentRequestClass;
   agent_id: string | null;
@@ -71,6 +76,7 @@ export type RoutingConversationStream = {
   agent_type: string | null;
   model_steps: number;
   model_path: string[];
+  route_path: RoutingRouteStep[];
 };
 
 export type RoutingConversationStep = {
@@ -125,6 +131,7 @@ export type RoutingContextRunSummary = {
   context_run_ref: string;
   conversation_id: string | null;
   model_path: string[];
+  route_path: RoutingRouteStep[];
   first_at: string;
   last_at: string;
   model_steps: number;

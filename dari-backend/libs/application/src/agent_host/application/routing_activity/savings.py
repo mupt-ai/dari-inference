@@ -19,14 +19,19 @@ from agent_host.application.routing_model_catalog import (
     RouterModelCost,
     router_model_execution_configs,
 )
+from agent_host.contracts import ReasoningEffort
 from agent_host.db import ModelRouter, ModelRouterEnabledModel, RoutingRequest
 
 from .query import ActivityCriteria
+from .sql import activity_thinking_level, thinking_level_value
+
+# Selected model, thinking level, and provider.
+SavingsRouteKey = tuple[str, ReasoningEffort | None, str]
 
 
 @dataclass(frozen=True, slots=True)
 class RoutingActivitySavings:
-    by_model: dict[tuple[str, str], str]
+    by_model: dict[SavingsRouteKey, str]
     total: str | None
 
 
@@ -36,11 +41,13 @@ async def load_savings_estimates(
     criteria: ActivityCriteria,
 ) -> RoutingActivitySavings:
     """Sum persisted benchmark cost minus provider spend within the filters."""
+    thinking_level = activity_thinking_level()
     rows = (
         await session.execute(
             select(
                 RoutingRequest.router_id,
                 RoutingRequest.selected_model.label("model"),
+                thinking_level.label("thinking_level"),
                 RoutingRequest.selected_provider.label("provider"),
                 RoutingRequest.benchmark_model_id.label("benchmark_model"),
                 *_savings_aggregate_columns(),
@@ -49,6 +56,7 @@ async def load_savings_estimates(
             .group_by(
                 RoutingRequest.router_id,
                 RoutingRequest.selected_model,
+                thinking_level,
                 RoutingRequest.selected_provider,
                 RoutingRequest.benchmark_model_id,
             )
@@ -65,12 +73,16 @@ async def load_savings_estimates(
             )
         ),
     )
-    savings_by_model: dict[tuple[str, str], Decimal] = {}
-    incomplete_models: set[tuple[str, str]] = set()
+    savings_by_model: dict[SavingsRouteKey, Decimal] = {}
+    incomplete_models: set[SavingsRouteKey] = set()
     complete = bool(rows)
     total = Decimal("0")
     for row in rows:
-        key = (str(row.model), str(row.provider))
+        key = (
+            str(row.model),
+            thinking_level_value(row.thinking_level),
+            str(row.provider),
+        )
         savings = _complete_savings_estimate(
             priced_rows=row.priced_rows,
             estimated_rows=row.estimated_rows,

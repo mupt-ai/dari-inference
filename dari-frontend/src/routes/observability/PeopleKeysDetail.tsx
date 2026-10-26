@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { BookOpen, ExternalLink, Wrench } from "lucide-react";
 
 import { Skeleton } from "@/components/ui/skeleton";
+import { routeLabel } from "@/lib/reasoning";
 import {
   Sheet,
   SheetContent,
@@ -54,7 +55,7 @@ export function PeopleKeysDetail({
   if (!row) return null;
 
   const modelRows = row.modelMix.map((item) => ({
-    label: item.model,
+    label: routeLabel(item.model, item.thinking_level),
     value: row.modelSteps === 0 ? 0 : item.model_steps / row.modelSteps,
   }));
   const apiKeys = [...row.apiKeys].sort(

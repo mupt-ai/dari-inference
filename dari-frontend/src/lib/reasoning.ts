@@ -53,3 +53,21 @@ export function isReasoningEffort(value: string): value is ReasoningEffort {
 export function thinkingLevelLabel(level: ReasoningEffort): string {
   return THINKING_LEVEL_COPY[level].label;
 }
+
+export function routeLabel(
+  model: string,
+  thinkingLevel: ReasoningEffort | null,
+): string {
+  return thinkingLevel === null
+    ? model
+    : `${model} · ${thinkingLevelLabel(thinkingLevel)}`;
+}
+
+export function compareThinkingLevels(
+  left: ReasoningEffort | null,
+  right: ReasoningEffort | null,
+): number {
+  const index = (level: ReasoningEffort | null) =>
+    level === null ? -1 : REASONING_EFFORTS.indexOf(level);
+  return index(left) - index(right);
+}

@@ -1,20 +1,36 @@
+import { routeLabel } from "../../lib/reasoning";
 import type { RoutingConversationStep } from "../../lib/routingConversations";
 import { formatShortDate } from "./activityMetrics";
 
+type StepRoute = Pick<
+  RoutingConversationStep,
+  "selected_model" | "selected_reasoning_effort" | "selected_provider"
+>;
+
 export function conversationStepRouteMetadata(
-  step: Pick<
-    RoutingConversationStep,
-    | "selected_model"
-    | "selected_reasoning_effort"
-    | "selected_provider"
-    | "received_at"
-  >,
+  step: StepRoute & Pick<RoutingConversationStep, "received_at">,
 ): string {
-  const model = step.selected_model ?? "Selector Unresolved";
-  const route = step.selected_reasoning_effort
-    ? `${model} ${step.selected_reasoning_effort}`
-    : model;
+  const route = routeLabel(
+    step.selected_model ?? "Selector Unresolved",
+    step.selected_reasoning_effort,
+  );
   return [route, step.selected_provider, formatShortDate(step.received_at)]
     .filter((value): value is string => value !== null)
     .join(" · ");
+}
+
+export function routeChangeLabel(
+  previous: StepRoute | undefined,
+  step: StepRoute,
+): "Model Switched" | "Thinking Level Changed" | null {
+  if (!previous?.selected_model || !step.selected_model) return null;
+  if (previous.selected_model !== step.selected_model) return "Model Switched";
+  if (
+    previous.selected_reasoning_effort !== null &&
+    step.selected_reasoning_effort !== null &&
+    previous.selected_reasoning_effort !== step.selected_reasoning_effort
+  ) {
+    return "Thinking Level Changed";
+  }
+  return null;
 }
