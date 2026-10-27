@@ -23,7 +23,7 @@ This is the sole repository-owned `AGENTS.md` for the Dari monorepo. Root `CLAUD
 
 `dari-cli/`, `dari-router/`, and `dari-pareto/` are mirrored publicly with rewritten history. Never place secrets, internal documentation, or private control-plane details there.
 
-Build `dari-router` before validating `dari-gateway`, `dari-routing-backend`, or `dari-training`; they consume its compiled `dist/` through a `file:` dependency. Install `dari-gateway` dependencies before `dari-routing-backend` or `dari-training`: gateway sources resolve them from `dari-gateway/node_modules`.
+Build `dari-router` before validating `dari-gateway`, `dari-routing-backend`, or `dari-training`; they consume its compiled `dist/` through a `file:` dependency. Install `dari-gateway` dependencies before `dari-routing-backend` or `dari-training`: gateway sources resolve them from `dari-gateway/node_modules`. Build `dari-gateway` before validating `dari-training`: Node resolves it through `dist/`, while Bun uses its sources.
 
 ## Subproject hazards
 

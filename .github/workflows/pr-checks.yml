@@ -337,6 +337,9 @@ jobs:
       - name: test
         run: bun test
 
+      - name: build
+        run: bun run build
+
   routing:
     name: dari-routing-backend
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -399,10 +402,11 @@ jobs:
 
       # Dari Training imports @dari/routing-backend source in-process, which
       # statically depends on @mupt-ai/dari-router and @mupt-ai/dari-gateway
-      # resolved from the backend's and the gateway's own node_modules.
-      - name: install gateway deps
+      # resolved from the backend's and the gateway's own node_modules. Node
+      # resolves the gateway through its built dist.
+      - name: build gateway
         working-directory: dari-gateway
-        run: bun install --frozen-lockfile
+        run: bun install --frozen-lockfile && bun run build
 
       - name: install routing backend deps
         working-directory: dari-routing-backend
