@@ -40,6 +40,13 @@ export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
     instructions:
       "Continue to Anthropic, then paste the authorization code here.",
   },
+  {
+    provider: "meta_muse",
+    title: "Muse Code",
+    vendor: "Meta",
+    instructions:
+      "Continue to Meta, approve the one-time code with the account that holds your Muse Code subscription, then return here.",
+  },
 ];
 
 export function subscriptionProvider(
@@ -202,7 +209,7 @@ export function SubscriptionConnectDialog({
                       rel="noopener noreferrer"
                       className="text-xs text-brand underline"
                     >
-                      Continue To OpenAI
+                      Continue To {config.vendor}
                     </a>
                     <p className="text-xs text-muted-foreground">
                       The code expires in 15 minutes. Only enter it if you

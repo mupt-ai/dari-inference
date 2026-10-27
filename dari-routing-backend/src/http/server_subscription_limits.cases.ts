@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import {
+  handleRequest,
   postAnthropic,
   postChat,
   routerBase,
@@ -183,6 +184,49 @@ test("an exhausted ChatGPT subscription is reported with the Codex reset time", 
     oauth_provider: "openai_codex",
     unavailable_until: RESET_ISO,
     reason: "ChatGPT usage limit reached (plus plan).",
+  }]);
+});
+
+test("an exhausted Muse Code subscription is held until Meta's reset and named in the error", async () => {
+  testState.providerHttpErrorOnceByModel["meta/muse-spark-1.3"] = () => Response.json(
+    { error: { code: "rate_limit_exceeded", message: "Usage limit reached.", resets_at: RESET_SECONDS } },
+    { status: 429 },
+  );
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      enabled_models: ["meta/muse-spark-1.3"],
+      provider_keys: { meta: "muse-minted-key" },
+      provider_key_sources: { meta: "subscription" },
+      model_configs: {
+        "meta/muse-spark-1.3": {
+          provider: "meta",
+          native_model_id: "muse-spark-1.3",
+          api: "openai-responses",
+          base_url: "https://api.meta.ai/v1",
+          cost: { input: 1.25, output: 4.25 },
+        },
+      },
+      primary_retries: 2,
+    },
+  });
+
+  const response = await postChat(
+    { model: "dari/model/meta/muse-spark-1.3", messages: [{ role: "user", content: "hello" }] },
+    { "x-client-id": "tbh:exec" },
+  );
+
+  expect(response.status).toBe(429);
+  expect((await response.json() as { error: { message: string } }).error.message).toStartWith(
+    `Your Muse Code subscription usage limit is reached. It resets at ${RESET_ISO}.`,
+  );
+  // No retry on the exhausted plan.
+  expect(testState.providerCalls.map((call) => call.model)).toEqual(["meta/muse-spark-1.3"]);
+  expect(testState.subscriptionUnavailableCalls).toEqual([{
+    user_id: "usr_attributed",
+    oauth_provider: "meta_muse",
+    unavailable_until: RESET_ISO,
+    reason: "Muse Code usage limit reached.",
   }]);
 });
 
@@ -402,4 +446,26 @@ test("exhausted credits still serve a subscription and narrow routing to it", as
   expect(selectorInput).not.toContain("openai/gpt-4.1-mini");
   expect(response.headers.get("x-dari-selected-model")).toBe("anthropic/claude-sonnet-4-6");
   expect(testState.usageCalls).toHaveLength(0);
+});
+
+test("Muse Code's model list resolves the router named in its path", async () => {
+  globalThis.fetch = routerFetchMock({
+    // The fixture asserts the resolve URL names rtr_managed.
+    resolveBodyCheck: (body) => {
+      expect(body.api_key).toBe("dak_router");
+    },
+    resolveResponse: { ...routerBase, enabled_models: ["meta/muse-spark-1.3"] },
+  });
+
+  const response = await handleRequest(new Request("https://routing.test/rtr_managed/muse-code/models", {
+    headers: { Authorization: "Bearer dak_router", "x-client-id": "tbh:tui" },
+  }));
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    data: [
+      { id: "dari/routing", display_label: "Dari Routing", is_default: true },
+      { id: "dari/model/meta/muse-spark-1.3", display_label: "meta/muse-spark-1.3", is_default: false },
+    ],
+  });
 });

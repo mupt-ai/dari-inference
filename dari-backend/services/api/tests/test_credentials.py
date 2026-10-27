@@ -36,6 +36,12 @@ class BlockedCodexUsageClient:
         raise AssertionError("no banked reset should be spent")
 
 
+_DEVICE_CODE_PROVIDERS = {
+    SubscriptionOAuthProvider.OPENAI_CODEX,
+    SubscriptionOAuthProvider.META_MUSE,
+}
+
+
 class FakeSubscriptionOAuthClient:
     async def start(
         self,
@@ -45,9 +51,7 @@ class FakeSubscriptionOAuthClient:
             authorization_url=f"https://auth.example.test/{provider.value}",
             expires_at=datetime.now(tz=UTC) + timedelta(minutes=10),
             flow_payload={"provider": provider.value},
-            user_code="ABCD-EFGH"
-            if provider is SubscriptionOAuthProvider.OPENAI_CODEX
-            else None,
+            user_code="ABCD-EFGH" if provider in _DEVICE_CODE_PROVIDERS else None,
         )
 
     async def complete(
@@ -59,9 +63,7 @@ class FakeSubscriptionOAuthClient:
     ) -> SubscriptionOAuthCredential:
         assert flow_payload == {"provider": provider.value}
         assert authorization_response == (
-            ""
-            if provider is SubscriptionOAuthProvider.OPENAI_CODEX
-            else f"{provider.value}-code"
+            "" if provider in _DEVICE_CODE_PROVIDERS else f"{provider.value}-code"
         )
         return SubscriptionOAuthCredential(
             provider=provider,
@@ -125,6 +127,20 @@ def test_owner_can_connect_subscription_credentials() -> None:
                 "authorization_response": "anthropic_claude_code-code",
             },
         )
+        muse_started = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
+            headers=_auth_headers(user_token),
+            json={"provider": "meta_muse"},
+        )
+        assert muse_started.json()["user_code"] == "ABCD-EFGH"
+        muse_completed = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
+            headers=_auth_headers(user_token),
+            json={
+                "session_token": muse_started.json()["session_token"],
+                "authorization_response": "",
+            },
+        )
         unsupported = client.post(
             f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
             headers=_auth_headers(user_token),
@@ -147,11 +163,18 @@ def test_owner_can_connect_subscription_credentials() -> None:
     assert anthropic_completed.json()["name"] == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN"
     assert anthropic_completed.json()["credential_scope"] == "user"
     assert anthropic_completed.json()["owner_user_id"] == bootstrap.json()["user_id"]
+    assert muse_completed.status_code == 200
+    assert muse_completed.json()["name"] == "META_MUSE_OAUTH_TOKEN"
+    assert muse_completed.json()["oauth_provider"] == "meta_muse"
     assert unsupported.status_code == 422
     listed_by_provider = {
         item["oauth_provider"]: item for item in listed.json()["credentials"]
     }
-    assert set(listed_by_provider) == {"openai_codex", "anthropic_claude_code"}
+    assert set(listed_by_provider) == {
+        "openai_codex",
+        "anthropic_claude_code",
+        "meta_muse",
+    }
     assert all(
         item["credential_kind"] == "oauth" for item in listed_by_provider.values()
     )

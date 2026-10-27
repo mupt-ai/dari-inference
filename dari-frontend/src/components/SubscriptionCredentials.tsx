@@ -91,8 +91,8 @@ export function SubscriptionCredentials({
       <div>
         <h2 className="text-sm font-medium">Personal Subscriptions</h2>
         <p className="mt-1 text-xs text-muted-foreground">
-          Your Codex and Claude Code plans. Dari uses one at a time and switches
-          to the next when it hits a usage limit.
+          Your Codex, Claude Code, and Muse Code plans. Dari uses one at a time
+          and switches to the next when it hits a usage limit.
         </p>
       </div>
 

@@ -107,7 +107,8 @@ test("offers one Add button per plan and an empty state", () => {
   expect(markup).toContain("Personal Subscriptions");
   expect(markup).toContain('aria-label="Add Codex Subscription"');
   expect(markup).toContain('aria-label="Add Claude Code Subscription"');
-  expect(markup.split("Not Connected")).toHaveLength(3);
+  expect(markup).toContain('aria-label="Add Muse Code Subscription"');
+  expect(markup.split("Not Connected")).toHaveLength(4);
   expect(markup).not.toContain("<table");
 });
 

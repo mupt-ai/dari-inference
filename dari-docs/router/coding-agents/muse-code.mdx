@@ -1,0 +1,26 @@
+---
+title: "Muse Code"
+description: "Run Meta's Muse Code through a Dari Router."
+icon: "terminal"
+---
+
+Install the [Dari CLI](/install-cli) and [Muse Code](https://dev.meta.ai/docs/muse-code), then launch Muse Code through your organization's default router:
+
+```bash
+dari muse
+```
+
+On first use, Dari signs you in if needed, creates and privately caches a Routing key, and starts the installed `muse` executable pointed at your router. Your Muse Code settings and sign-in are left intact: the launcher passes the Routing key as `META_API_KEY` and sets the router's endpoint for that run only. Gateway serves any model enabled on your router: switch between them with `/model`, or request `dari/model/<model>` directly. Autorouting is the `dari/routing` option, which picks a model per request; it appears in `/model` only with the Autorouting plan.
+
+On first launch, setup offers to connect a Muse Code subscription. A Muse Code subscription serves only Muse Code, so the other launchers never use it. Later launches go straight to Muse Code; run `dari muse --connect` to connect another one, or use `dari credentials subscription connect muse-code`. When every connected subscription is at its usage limit, Meta models with **API Fallback** keep running on the router's Meta API credential; see [Personal Subscriptions](/router/configure-provider-keys#personal-subscriptions).
+
+Every following argument is forwarded to Muse Code:
+
+```bash
+dari muse "Review this repository"
+dari muse exec "Summarize the open TODOs"
+```
+
+In Muse Code's interactive view, the launcher adds a status row under Muse Code's own: the model that served the turn, its thinking level when one is enabled, how many turns remain on the current routing lease, and a link to the turn's conversation in Activity. Routing values come from the `X-Dari-Selected-Model`, `X-Dari-Thinking-Level`, and `X-Dari-Lease-Turns-Remaining` response headers, and the link from `X-Request-Id`. The launcher reads them through a local proxy that forwards Muse Code's requests to your router, and reserves the terminal's last row for them. Headless runs such as `dari muse exec` get no status row.
+
+Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key, or `DARI_MUSE_PATH` to launch a specific `muse` executable.

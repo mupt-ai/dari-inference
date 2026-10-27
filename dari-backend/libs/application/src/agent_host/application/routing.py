@@ -171,8 +171,17 @@ class ModelRouterSummary:
 # that serves each.
 SUBSCRIPTION_OAUTH_PROVIDERS = {
     "anthropic": SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
+    "meta": SubscriptionOAuthProvider.META_MUSE,
     "openai": SubscriptionOAuthProvider.OPENAI_CODEX,
 }
+# The only client each provider lets its subscription serve: Claude Code for a
+# Claude subscription, Muse Code for a Muse Code subscription.
+SUBSCRIPTION_CLIENT_HARNESSES = {
+    "anthropic": "claude_code",
+    "meta": "muse_code",
+}
+# The providers released CLIs meant by the deprecated router-wide switch.
+_LEGACY_SUBSCRIPTION_PROVIDERS = ("anthropic", "openai")
 
 
 @dataclass(frozen=True, slots=True)
@@ -1223,9 +1232,10 @@ class ModelRouterService:
         }
         unavailable_providers: set[str] = set()
         for model_provider in subscription_providers:
-            # A Claude subscription serves only Claude Code; every other
-            # client runs on the provider's API credential.
-            if model_provider == "anthropic" and client_harness != "claude_code":
+            # A Claude or Muse Code subscription serves only its own client;
+            # every other client runs on the provider's API credential.
+            required_harness = SUBSCRIPTION_CLIENT_HARNESSES.get(model_provider)
+            if required_harness is not None and client_harness != required_harness:
                 continue
             resolution = await self._resolve_attributed_user_oauth_credential(
                 session,
@@ -2971,7 +2981,7 @@ def _legacy_subscription_providers(
     if not personal_oauth_enabled:
         return []
     return [
-        provider for provider in SUBSCRIPTION_OAUTH_PROVIDERS if provider in providers
+        provider for provider in _LEGACY_SUBSCRIPTION_PROVIDERS if provider in providers
     ]
 
 

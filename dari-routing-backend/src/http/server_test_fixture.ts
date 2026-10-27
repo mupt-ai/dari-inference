@@ -381,6 +381,8 @@ function mockProviderSource(model: string): ProviderIdentity {
 mock.module("@mupt-ai/dari-gateway/providers/pi", () => ({
   completeInteractionModel: completeProviderMock,
   streamInteractionModel: streamProviderMock,
+  // Hosted routers price every model explicitly; no Pi catalog fallback.
+  registeredModelPrice: () => null,
   modelContextWindow: (modelId: string) => (modelId === "deepseek-ai/DeepSeek-V4-Pro-0813" ? 131000 : 128000),
   modelMetadataLookup: (configs?: Record<string, Record<string, unknown>>) => (modelId: string) => {
     const source = mockProviderSource(modelId);

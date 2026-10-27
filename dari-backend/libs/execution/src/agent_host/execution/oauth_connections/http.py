@@ -17,6 +17,7 @@ async def post_json(
     payload: dict[str, Any],
     *,
     operation: str,
+    headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     return await asyncio.to_thread(
         request_json,
@@ -24,6 +25,7 @@ async def post_json(
         json.dumps(payload).encode("utf-8"),
         "application/json",
         operation,
+        headers,
     )
 
 
@@ -47,6 +49,7 @@ def request_json(
     data: bytes,
     content_type: str,
     operation: str,
+    headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     request = Request(
         url,
@@ -56,15 +59,16 @@ def request_json(
             "Accept": "application/json",
             "Content-Type": content_type,
             "User-Agent": "Dari/1.0",
+            **(headers or {}),
         },
     )
     try:
         with urlopen(request, timeout=30) as response:  # noqa: S310 - caller fixes URLs
             raw = response.read()
     except HTTPError as exc:
-        exc.read()
         raise SubscriptionOAuthProviderError(
-            f"{operation} failed with provider status {exc.code}."
+            f"{operation} failed with provider status {exc.code}.",
+            error_code=_oauth_error_code(exc.read()),
         ) from exc
     except (TimeoutError, URLError) as exc:
         raise SubscriptionOAuthProviderError(
@@ -81,3 +85,13 @@ def request_json(
             f"{operation} returned an invalid response."
         )
     return decoded
+
+
+def _oauth_error_code(body: bytes) -> str | None:
+    """The RFC 6749 `error` code of a failed response, which is safe to keep."""
+    try:
+        decoded = json.loads(body)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    error = decoded.get("error") if isinstance(decoded, dict) else None
+    return error if isinstance(error, str) else None

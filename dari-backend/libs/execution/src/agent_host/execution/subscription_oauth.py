@@ -15,6 +15,11 @@ from agent_host.contracts import (
 class SubscriptionOAuthProviderError(RuntimeError):
     """A provider rejected or failed a subscription OAuth operation."""
 
+    def __init__(self, message: str, *, error_code: str | None = None) -> None:
+        super().__init__(message)
+        # The provider's OAuth `error` code, such as `authorization_pending`.
+        self.error_code = error_code
+
 
 class SubscriptionOAuthConnection(Protocol):
     """One provider's subscription OAuth implementation."""

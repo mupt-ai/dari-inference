@@ -40,7 +40,8 @@
               "router/coding-agents/claude-code",
               "router/coding-agents/codex",
               "router/coding-agents/opencode",
-              "router/coding-agents/pi"
+              "router/coding-agents/pi",
+              "router/coding-agents/muse-code"
             ]
           },
           {

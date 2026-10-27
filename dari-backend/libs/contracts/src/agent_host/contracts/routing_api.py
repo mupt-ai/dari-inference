@@ -29,7 +29,7 @@ from .routing_billing_api import (
 from .routing_observability_api import sanitize_routing_request_metadata
 
 
-ClientHarness = Literal["claude_code"]
+ClientHarness = Literal["claude_code", "muse_code"]
 ProviderKeySource = Literal["user", "managed"]
 ProviderKeys = dict[str, str]
 ProviderCredentialIds = dict[str, str]

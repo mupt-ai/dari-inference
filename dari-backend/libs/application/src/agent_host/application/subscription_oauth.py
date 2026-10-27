@@ -24,6 +24,7 @@ from .organizations import _require_membership
 _SUBSCRIPTION_CREDENTIAL_NAMES = {
     SubscriptionOAuthProvider.OPENAI_CODEX: "OPENAI_CODEX_OAUTH_TOKEN",
     SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE: "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
+    SubscriptionOAuthProvider.META_MUSE: "META_MUSE_OAUTH_TOKEN",
 }
 
 

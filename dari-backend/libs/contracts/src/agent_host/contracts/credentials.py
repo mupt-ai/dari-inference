@@ -20,6 +20,7 @@ class SubscriptionOAuthProvider(StrEnum):
 
     OPENAI_CODEX = "openai_codex"
     ANTHROPIC_CLAUDE_CODE = "anthropic_claude_code"
+    META_MUSE = "meta_muse"
 
 
 @dataclass(frozen=True, slots=True)

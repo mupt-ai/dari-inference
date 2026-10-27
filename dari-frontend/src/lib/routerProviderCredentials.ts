@@ -16,6 +16,7 @@ export const SUBSCRIPTION_MODEL_PROVIDERS: Partial<
 > = {
   anthropic: { oauthProvider: "anthropic_claude_code", title: "Claude Code" },
   openai: { oauthProvider: "openai_codex", title: "Codex" },
+  meta: { oauthProvider: "meta_muse", title: "Muse Code" },
 };
 
 type RouterCredentialSnapshot = {

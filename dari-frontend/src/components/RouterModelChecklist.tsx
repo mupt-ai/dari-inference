@@ -799,7 +799,9 @@ function ModelCredentialSourceRows({
             <p>
               {currentProvider === "anthropic"
                 ? "Claude subscriptions only serve Claude Code; other clients use the API fallback credential."
-                : "Requests use the attributed user's Codex subscription."}
+                : currentProvider === "meta"
+                  ? "Muse Code subscriptions only serve Muse Code; other clients use the API fallback credential."
+                  : "Requests use the attributed user's Codex subscription."}
             </p>
             {connectedSubscriptionProviders !== null &&
             !connectedSubscriptionProviders.has(currentProvider) ? (

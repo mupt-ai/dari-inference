@@ -42,6 +42,7 @@ from agent_host.execution import (
 )
 from agent_host.execution.oauth_connections import (
     AnthropicClaudeCodeOAuthConnection,
+    MetaMuseOAuthConnection,
     OpenAIOAuthConnection,
 )
 from app.auth import SupabaseJwtVerifier
@@ -78,7 +79,11 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
     object_store = build_object_store(settings)
     credential_cipher = build_credential_cipher(settings)
     subscription_oauth_client = SubscriptionOAuthClient(
-        (OpenAIOAuthConnection(), AnthropicClaudeCodeOAuthConnection())
+        (
+            OpenAIOAuthConnection(),
+            AnthropicClaudeCodeOAuthConnection(),
+            MetaMuseOAuthConnection(),
+        )
     )
     organization_credential_service = OrganizationCredentialService(
         cipher=credential_cipher

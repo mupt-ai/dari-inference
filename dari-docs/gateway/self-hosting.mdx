@@ -60,10 +60,11 @@ export DARI_GATEWAY_KEY=<one of DARI_GATEWAY_KEYS>
 
 dari credentials subscription connect claude-code
 dari credentials subscription connect codex
+dari credentials subscription connect muse-code
 dari credentials subscription list
 ```
 
-Connect more than one account per provider to pool them. The gateway stays on one subscription until the provider reports a usage limit, holds it until its reset, then moves to the next. When every subscription for a provider is held, that provider's API key serves if you set one. A Claude Code subscription serves Anthropic models only for Claude Code; a ChatGPT subscription serves OpenAI models for every client.
+Connect more than one account per provider to pool them. The gateway stays on one subscription until the provider reports a usage limit, holds it until its reset, then moves to the next. When every subscription for a provider is held, that provider's API key serves if you set one. A Claude Code subscription serves Anthropic models only for Claude Code, and a Muse Code subscription serves Meta models only for Muse Code; a ChatGPT subscription serves OpenAI models for every client.
 
 ## Launch Coding Agents
 

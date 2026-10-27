@@ -21,11 +21,13 @@ from agent_host.execution import (
 )
 from agent_host.execution.oauth_connections import (
     AnthropicClaudeCodeOAuthConnection,
+    MetaMuseOAuthConnection,
     OpenAIOAuthConnection,
     anthropic,
     authorization,
     encoding,
     http,
+    meta,
     openai,
     tokens,
 )
@@ -54,6 +56,10 @@ def openai_client() -> SubscriptionOAuthClientProtocol:
 
 def anthropic_client() -> SubscriptionOAuthClientProtocol:
     return SubscriptionOAuthClient((AnthropicClaudeCodeOAuthConnection(),))
+
+
+def meta_client() -> SubscriptionOAuthClientProtocol:
+    return SubscriptionOAuthClient((MetaMuseOAuthConnection(),))
 
 
 @pytest.mark.asyncio
@@ -246,6 +252,153 @@ async def test_openai_refresh_retains_omitted_rotating_fields(monkeypatch) -> No
     assert refreshed.account_id == "acct_existing"
 
 
+def meta_mint_response(**overrides: object) -> dict[str, object]:
+    return {
+        "api_key": "meta-minted-key",
+        "user_email": "muse@example.test",
+        "is_subs_active": True,
+        "subs_tier_name": "Power Usage",
+        **overrides,
+    }
+
+
+@pytest.mark.asyncio
+async def test_meta_device_code_flow_mints_the_subscription_key(monkeypatch) -> None:
+    forms: list[tuple[str, dict[str, str]]] = []
+    mints: list[tuple[str, dict[str, object], dict[str, str] | None]] = []
+
+    async def fake_post_form(url, payload, *, operation):  # noqa: ANN001, ANN202
+        forms.append((url, payload))
+        if url == meta.DEVICE_AUTHORIZATION_URL:
+            return {
+                "device_code": "private-device-code",
+                "user_code": "BLXG-CHNZ",
+                "verification_uri": "https://auth.meta.com/oauth/device/",
+                "verification_uri_complete": "https://auth.meta.com/oauth/device/?code=BLXG-CHNZ",
+                "expires_in": 600,
+                "interval": 5,
+            }
+        return {"access_token": "meta-sign-in-token", "token_type": "bearer"}
+
+    async def fake_post_json(url, payload, *, operation, headers=None):  # noqa: ANN001, ANN202
+        mints.append((url, payload, headers))
+        return meta_mint_response()
+
+    monkeypatch.setattr(meta, "post_form", fake_post_form)
+    monkeypatch.setattr(meta, "post_json", fake_post_json)
+    client = meta_client()
+    started = await client.start(SubscriptionOAuthProvider.META_MUSE)
+    completed = await client.complete(
+        SubscriptionOAuthProvider.META_MUSE,
+        flow_payload=started.flow_payload,
+        authorization_response="",
+    )
+
+    assert started.authorization_url == "https://auth.meta.com/oauth/device/?code=BLXG-CHNZ"
+    assert started.user_code == "BLXG-CHNZ"
+    assert started.flow_payload == {"device_code": "private-device-code"}
+    assert forms == [
+        (meta.DEVICE_AUTHORIZATION_URL, {"client_id": meta.CLIENT_ID}),
+        (
+            meta.TOKEN_URL,
+            {
+                "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+                "device_code": "private-device-code",
+                "client_id": meta.CLIENT_ID,
+            },
+        ),
+    ]
+    assert mints == [
+        (
+            "https://api.meta.ai/muse-code/key",
+            {},
+            {"Authorization": "Bearer meta-sign-in-token", "x-api-version": "1.0.0"},
+        )
+    ]
+    assert completed.provider is SubscriptionOAuthProvider.META_MUSE
+    assert completed.access_token == "meta-minted-key"
+    assert completed.refresh_token == "meta-sign-in-token"
+    assert completed.account_email == "muse@example.test"
+    assert completed.expires_at > datetime.now(tz=UTC) + timedelta(hours=11)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("error_code", "expected", "message"),
+    [
+        ("authorization_pending", ValueError, "still pending"),
+        ("slow_down", ValueError, "still pending"),
+        ("access_denied", ValueError, "declined"),
+        ("expired_token", ValueError, "expired"),
+        (None, SubscriptionOAuthProviderError, "Provider failure"),
+    ],
+)
+async def test_meta_device_approval_errors(
+    monkeypatch, error_code, expected, message
+) -> None:
+    async def fake_post_form(*args, **kwargs):  # noqa: ANN002, ANN003, ANN202
+        raise SubscriptionOAuthProviderError("Provider failure", error_code=error_code)
+
+    monkeypatch.setattr(meta, "post_form", fake_post_form)
+    with pytest.raises(expected, match=message):
+        await meta_client().complete(
+            SubscriptionOAuthProvider.META_MUSE,
+            flow_payload={"device_code": "code"},
+            authorization_response="",
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("active", [False, None])
+async def test_meta_mint_refuses_an_account_without_an_active_plan(
+    monkeypatch, active
+) -> None:
+    async def fake_post_json(url, payload, *, operation, headers=None):  # noqa: ANN001, ANN202
+        return meta_mint_response(is_subs_active=active)
+
+    monkeypatch.setattr(meta, "post_json", fake_post_json)
+    with pytest.raises(ValueError, match="no active Muse Code subscription"):
+        await meta.mint_credential("meta-sign-in-token")
+
+
+@pytest.mark.asyncio
+async def test_meta_refresh_of_a_lapsed_plan_is_a_provider_failure(monkeypatch) -> None:
+    async def fake_post_json(url, payload, *, operation, headers=None):  # noqa: ANN001, ANN202
+        return meta_mint_response(is_subs_active=False)
+
+    monkeypatch.setattr(meta, "post_json", fake_post_json)
+    with pytest.raises(SubscriptionOAuthProviderError, match="no active Muse Code"):
+        await meta_client().refresh(
+            SubscriptionOAuthCredential(
+                provider=SubscriptionOAuthProvider.META_MUSE,
+                access_token="meta-minted-key",
+                refresh_token="meta-sign-in-token",
+                expires_at=datetime.now(tz=UTC) - timedelta(minutes=1),
+            )
+        )
+
+
+@pytest.mark.asyncio
+async def test_meta_refresh_mints_a_new_key_from_the_sign_in_token(monkeypatch) -> None:
+    async def fake_post_json(url, payload, *, operation, headers=None):  # noqa: ANN001, ANN202
+        assert headers["Authorization"] == "Bearer meta-sign-in-token"
+        return meta_mint_response(api_key="meta-reminted-key")
+
+    monkeypatch.setattr(meta, "post_json", fake_post_json)
+    refreshed = await meta_client().refresh(
+        SubscriptionOAuthCredential(
+            provider=SubscriptionOAuthProvider.META_MUSE,
+            access_token="meta-minted-key",
+            refresh_token="meta-sign-in-token",
+            expires_at=datetime.now(tz=UTC) - timedelta(minutes=1),
+        )
+    )
+
+    assert refreshed.access_token == "meta-reminted-key"
+    assert refreshed.refresh_token == "meta-sign-in-token"
+    assert refreshed.expires_at > datetime.now(tz=UTC)
+
+
 @pytest.mark.asyncio
 async def test_provider_client_rejects_unknown_provider() -> None:
     client = openai_client()
@@ -316,8 +469,9 @@ async def test_post_helpers_encode_provider_requests(monkeypatch) -> None:
         data: bytes,
         content_type: str,
         operation: str,
+        headers: dict[str, str] | None = None,
     ) -> dict[str, object]:
-        requests.append((url, data, content_type, operation))
+        requests.append((url, data, content_type, operation, headers))
         return {"ok": True}
 
     monkeypatch.setattr(http, "request_json", fake_request)
@@ -325,6 +479,12 @@ async def test_post_helpers_encode_provider_requests(monkeypatch) -> None:
         "https://example.test/json",
         {"grant_type": "refresh_token"},
         operation="JSON test",
+    ) == {"ok": True}
+    assert await http.post_json(
+        "https://example.test/authorized",
+        {},
+        operation="Header test",
+        headers={"Authorization": "Bearer token"},
     ) == {"ok": True}
     assert await http.post_form(
         "https://example.test/form",
@@ -337,12 +497,21 @@ async def test_post_helpers_encode_provider_requests(monkeypatch) -> None:
             b'{"grant_type": "refresh_token"}',
             "application/json",
             "JSON test",
+            None,
+        ),
+        (
+            "https://example.test/authorized",
+            b"{}",
+            "application/json",
+            "Header test",
+            {"Authorization": "Bearer token"},
         ),
         (
             "https://example.test/form",
             b"code=a+b",
             "application/x-www-form-urlencoded",
             "Form test",
+            None,
         ),
     ]
 
@@ -383,8 +552,27 @@ def test_request_json_decodes_success_and_sanitizes_failures(monkeypatch) -> Non
             )
         ),
     )
-    with pytest.raises(SubscriptionOAuthProviderError, match="status 401"):
+    with pytest.raises(SubscriptionOAuthProviderError, match="status 401") as failed:
         http.request_json("https://example.test", b"{}", "application/json", "Test")
+    assert failed.value.error_code is None
+
+    monkeypatch.setattr(
+        http,
+        "urlopen",
+        lambda request, timeout: (_ for _ in ()).throw(
+            HTTPError(
+                "https://example.test",
+                400,
+                "bad request",
+                hdrs=None,
+                fp=BytesIO(b'{"error":"authorization_pending","detail":"private"}'),
+            )
+        ),
+    )
+    with pytest.raises(SubscriptionOAuthProviderError, match="status 400") as pending:
+        http.request_json("https://example.test", b"{}", "application/json", "Test")
+    assert pending.value.error_code == "authorization_pending"
+    assert "private" not in str(pending.value)
 
     monkeypatch.setattr(
         http,
@@ -442,3 +630,44 @@ def test_token_and_authorization_helpers_validate_provider_payloads() -> None:
             },
             fallback_account_id="acct_123",
         )
+
+
+@pytest.mark.asyncio
+async def test_meta_keeps_the_sign_in_refresh_token_and_remints_after_sign_in_expiry(
+    monkeypatch,
+) -> None:
+    forms: list[dict[str, str]] = []
+    bearers: list[str] = []
+
+    async def fake_post_form(url, payload, *, operation):  # noqa: ANN001, ANN202
+        forms.append(payload)
+        if payload["grant_type"] == "refresh_token":
+            return {"access_token": "meta-sign-in-token-2", "expires_in": 3600}
+        return {
+            "access_token": "meta-sign-in-token",
+            "refresh_token": "meta-sign-in-refresh",
+            "expires_in": 3600,
+        }
+
+    async def fake_post_json(url, payload, *, operation, headers=None):  # noqa: ANN001, ANN202
+        bearers.append(headers["Authorization"])
+        return meta_mint_response()
+
+    monkeypatch.setattr(meta, "post_form", fake_post_form)
+    monkeypatch.setattr(meta, "post_json", fake_post_json)
+    client = meta_client()
+    completed = await client.complete(
+        SubscriptionOAuthProvider.META_MUSE,
+        flow_payload={"device_code": "code"},
+        authorization_response="",
+    )
+    refreshed = await client.refresh(completed)
+
+    assert completed.refresh_token == "refresh:meta-sign-in-refresh"
+    assert forms[-1] == {
+        "grant_type": "refresh_token",
+        "refresh_token": "meta-sign-in-refresh",
+        "client_id": meta.CLIENT_ID,
+    }
+    assert bearers == ["Bearer meta-sign-in-token", "Bearer meta-sign-in-token-2"]
+    assert refreshed.refresh_token == "refresh:meta-sign-in-refresh"

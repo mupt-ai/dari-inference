@@ -174,7 +174,8 @@ export type OrganizationCredential = {
 
 export type SubscriptionOAuthProvider =
   | "openai_codex"
-  | "anthropic_claude_code";
+  | "anthropic_claude_code"
+  | "meta_muse";
 
 export type SubscriptionOAuthStart = {
   provider: SubscriptionOAuthProvider;

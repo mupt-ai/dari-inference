@@ -1991,6 +1991,95 @@ async def test_claude_code_harness_scopes_anthropic_personal_oauth() -> None:
 
 
 @pytest.mark.asyncio
+async def test_muse_code_harness_scopes_meta_personal_oauth() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    cipher = InsecureTestCredentialCipher()
+    organization_service, router_service = _services(
+        organization_credential_resolver=OrganizationCredentialResolver(
+            cipher=cipher,
+            oauth_client=_UnexpectedOAuthRefresh(),
+        )
+    )
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_muse_oauth",
+                    email="router-muse-oauth@example.test",
+                    display_name="Router Muse OAuth",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            routing_key = await organization_service.create_api_key(
+                session,
+                organization_id,
+                CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
+                user_id=bootstrapped.user_id,
+            )
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Muse Code OAuth Router",
+                enabled_models=["meta/muse-spark-1.3"],
+                provider_keys={"meta": "meta-api-fallback"},
+                subscription_providers=["meta"],
+            )
+            credential = SubscriptionOAuthCredential(
+                provider=SubscriptionOAuthProvider.META_MUSE,
+                access_token="meta-minted-key",
+                refresh_token="meta-sign-in-token",
+                expires_at=datetime.now(tz=UTC) + timedelta(hours=1),
+            )
+            stored = await OrganizationCredentialService(
+                cipher=cipher
+            ).upsert_oauth_credential(
+                session,
+                organization_id,
+                name="META_MUSE_OAUTH_TOKEN",
+                credential=credential,
+                encrypted_value=await cipher.encrypt(
+                    serialize_subscription_oauth_credential(credential)
+                ),
+                user_id=bootstrapped.user_id,
+            )
+
+            generic = await router_service.resolve_router(
+                session,
+                router_id=router.id,
+                plaintext_api_key=routing_key.api_key,
+            )
+            claude_code = await router_service.resolve_router(
+                session,
+                router_id=router.id,
+                plaintext_api_key=routing_key.api_key,
+                client_harness="claude_code",
+            )
+            muse_code = await router_service.resolve_router(
+                session,
+                router_id=router.id,
+                plaintext_api_key=routing_key.api_key,
+                client_harness="muse_code",
+            )
+
+            for other in (generic, claude_code):
+                assert other is not None
+                assert other.provider_keys == {"meta": "meta-api-fallback"}
+                assert other.provider_key_sources == {"meta": "user"}
+                assert other.subscription_credential_ids == {}
+            assert muse_code is not None
+            assert muse_code.provider_keys == {"meta": "meta-minted-key"}
+            assert muse_code.provider_key_sources == {"meta": "subscription"}
+            assert muse_code.subscription_credential_ids == {
+                "meta": stored.credential.id
+            }
+            assert muse_code.model_configs["meta/muse-spark-1.3"].provider == "meta"
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_personal_subscriptions_serve_without_a_paid_plan() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     cipher = InsecureTestCredentialCipher()

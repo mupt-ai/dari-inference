@@ -8,7 +8,7 @@ Provider credentials belong to your organization, not to an individual router. S
 
 Each built-in router provider uses one of three sources:
 
-- **Subscription** uses the personal subscription of the user each request is attributed to. It is offered for OpenAI (ChatGPT subscriptions) and Anthropic (Claude subscriptions, which serve Claude Code only).
+- **Subscription** uses the personal subscription of the user each request is attributed to. It is offered for OpenAI (ChatGPT subscriptions), Anthropic (Claude subscriptions, which serve Claude Code only), and Meta (Muse Code subscriptions, which serve Muse Code only).
 - **Saved Credential** uses an organization credential you created for that provider.
 - **Managed** uses Dari's provider account when the provider supports it.
 
@@ -54,9 +54,9 @@ When the user's subscription is unavailable (held at its usage limit, not connec
 - Models without it leave routing until the subscription is back.
 - If no model remains, the request fails with `424 personal_subscription_unavailable`.
 
-A Claude subscription serves only Claude Code. Requests from other clients use the Anthropic API fallback credential for every Anthropic model, with or without **API Fallback**.
+A Claude subscription serves only Claude Code, and a Muse Code subscription serves only Muse Code. Requests from other clients use the provider's API fallback credential for every one of its models, with or without **API Fallback**. Meta limits a Muse Code subscription to Muse Code itself: "This credential is for use with Muse Code only" ([Muse Code subscriptions](https://dev.meta.ai/docs/muse-code/subscriptions)). Dari recognizes Muse Code by the `x-client-id` header it sends with every request.
 
-Users connect subscriptions under **Credentials** or with `dari credentials subscription connect <claude-code|codex>`. Select the Subscription source in a router manifest with `subscription_providers`; `provider_key_sources` and `provider_credential_ids` choose the API fallback credential:
+Users connect subscriptions under **Credentials** or with `dari credentials subscription connect <claude-code|codex|muse-code>`. Select the Subscription source in a router manifest with `subscription_providers`; `provider_key_sources` and `provider_credential_ids` choose the API fallback credential:
 
 ```yaml
 name: Team Router
