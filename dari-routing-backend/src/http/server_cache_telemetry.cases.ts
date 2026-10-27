@@ -648,6 +648,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
     fixed_turn_cost_estimate: {
       output_tokens_per_turn: 2500,
       assumed_reasoning_effort: "medium",
+      cold_start_usd: expect.any(Number),
     },
   });
   expect(byModel.get("anthropic/claude-sonnet-4-6")).toMatchObject({
@@ -657,6 +658,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
     fixed_turn_cost_estimate: {
       output_tokens_per_turn: 2500,
       assumed_reasoning_effort: "medium",
+      cold_start_usd: expect.any(Number),
     },
   });
   expect(byModel.get("zai-org/GLM-5.2")).toMatchObject({
@@ -666,6 +668,7 @@ test("selector prompt receives fixed-turn estimates for openai anthropic firewor
     fixed_turn_cost_estimate: {
       output_tokens_per_turn: 2500,
       assumed_reasoning_effort: "medium",
+      cold_start_usd: expect.any(Number),
     },
   });
   for (const estimate of byModel.values()) {

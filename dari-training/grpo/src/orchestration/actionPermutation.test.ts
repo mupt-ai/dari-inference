@@ -78,19 +78,19 @@ function productionState(): ProductionRoutingState {
           model: CHEAP,
           reasoning_effort: "low",
           pricing_known: true,
-          fixed_turn_cost_estimate: { projections: loopCost(0.01) },
+          fixed_turn_cost_estimate: { cold_start_usd: 0, projections: loopCost(0.01) },
         },
         {
           model: STRONG,
           reasoning_effort: "high",
           pricing_known: true,
-          fixed_turn_cost_estimate: { projections: loopCost(0.05) },
+          fixed_turn_cost_estimate: { cold_start_usd: 0, projections: loopCost(0.05) },
         },
         {
           model: MEDIUM,
           reasoning_effort: "medium",
           pricing_known: true,
-          fixed_turn_cost_estimate: { projections: loopCost(0.03) },
+          fixed_turn_cost_estimate: { cold_start_usd: 0, projections: loopCost(0.03) },
         },
       ],
       messages: [{ role: "user", content: "Fix the failing test." }],
@@ -141,9 +141,10 @@ describe("GRPO action permutation", () => {
     expect(prompt).toContain("## Action A");
     expect(prompt).toContain("## Action B");
     expect(prompt).toContain("## Action C");
-    // Every action has loop projections here, so each block carries one cost
-    // line covering the same three horizons.
-    expect(prompt.match(/^- Cost: \$[0-9.]+\/turn$/gm)).toHaveLength(3);
+    // Every action has loop projections here, so each block carries a cold
+    // start line and a per turn line.
+    expect(prompt.match(/^- Cold start cost: \$[0-9.]+$/gm)).toHaveLength(3);
+    expect(prompt.match(/^- Per turn cost: \$[0-9.]+$/gm)).toHaveLength(3);
     expect(prompt).toContain("<previous_action>");
     expect(prompt).toContain("<conversation>");
   });

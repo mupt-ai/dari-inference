@@ -43,6 +43,7 @@ function productionState() {
         fixed_turn_cost_estimate: {
           output_tokens_per_turn: 400,
           assumed_reasoning_effort: candidate.reasoningEffort,
+          cold_start_usd: 0,
           projections: [
             { projected_turns: 1, total_cost_usd: index + 1 },
             { projected_turns: 10, total_cost_usd: (index + 1) * 8 },
