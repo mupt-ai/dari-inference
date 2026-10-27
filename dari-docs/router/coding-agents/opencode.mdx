@@ -26,7 +26,7 @@ The launcher supplies its configuration through `OPENCODE_CONFIG_CONTENT`, repla
 
 OpenCode normally connects to a shared background service, which would not see session-local configuration. Interactive, `run`, `mini`, `api`, `models`, and `stats` launches therefore add `--standalone` to start a private server. `--server` and `pair` are rejected because they use a server Dari cannot configure; run `dari opencode serve` to connect other clients. Management commands such as `service`, `session`, and `auth` run without Dari's configuration, so OpenCode's long-lived background service never picks it up. `--help` and `--version` skip sign-in and onboarding.
 
-A launcher plugin shows the routing state in OpenCode's prompt footer: the model that served the turn, its thinking level when one is enabled, how many turns remain on the current routing lease, and whether the last response read from the provider's prompt cache. Routing values come from the `X-Dari-Selected-Model`, `X-Dari-Thinking-Level`, and `X-Dari-Lease-Turns-Remaining` response headers; cache status comes from response usage and expires after five minutes.
+A launcher plugin shows the routing state in OpenCode's prompt footer: the model that served the turn, its thinking level when one is enabled, how many turns remain on the current routing lease, and a link to the turn's conversation in Activity. Routing values come from the `X-Dari-Selected-Model`, `X-Dari-Thinking-Level`, and `X-Dari-Lease-Turns-Remaining` response headers, and the link from `X-Request-Id`.
 
 Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key. Set `DARI_OPENCODE_PATH` when `opencode` is not on `PATH`.
 

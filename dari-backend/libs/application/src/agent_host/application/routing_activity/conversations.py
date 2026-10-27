@@ -148,7 +148,16 @@ class RoutingConversationService:
             )
         if offset < 0:
             raise ValueError("Conversation detail offset must be non-negative.")
-        reference = await session.get(RoutingRequest, conversation_ref)
+        # A reference is any step's row id, or its gateway request id, which
+        # coding-agent status lines link to.
+        reference = await session.get(
+            RoutingRequest, conversation_ref
+        ) or await session.scalar(
+            select(RoutingRequest).where(
+                RoutingRequest.organization_id == organization_id,
+                RoutingRequest.request_id == conversation_ref,
+            )
+        )
         if (
             reference is None
             or reference.organization_id != organization_id

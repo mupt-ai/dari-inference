@@ -815,6 +815,30 @@ async def test_conversation_detail_rejects_unrecognized_source_protocol(
 
 
 @pytest.mark.asyncio
+async def test_conversation_detail_resolves_gateway_request_id(
+    conversation_env: ConversationEnv,
+) -> None:
+    record = _request(
+        conversation_env,
+        suffix="status-link",
+        at=START,
+        conversation_id="status-link-conversation",
+        api_key_id=conversation_env.primary_key_id,
+    )
+    conversation_env.session.add(record)
+    await conversation_env.session.commit()
+
+    detail = await conversation_env.service.get_conversation(
+        conversation_env.session,
+        conversation_env.organization_id,
+        "request-status-link",
+        user_id=conversation_env.user_id,
+    )
+
+    assert [step.id for step in detail.steps] == [record.id]
+
+
+@pytest.mark.asyncio
 async def test_conversation_list_filters_by_api_key_and_paginates(
     conversation_env: ConversationEnv,
 ) -> None:
