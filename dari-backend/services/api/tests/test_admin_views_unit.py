@@ -8,7 +8,9 @@ from typing import Any
 from fastapi import HTTPException
 import pytest
 
+from agent_host.application import UserErasureResult
 from agent_host.contracts import (
+    AdminEraseUserPayload,
     AdminGrantCreditsPayload,
     AdminUpdateComplimentaryProPayload,
     AdminUpdateRouterRetentionPayload,
@@ -191,3 +193,41 @@ async def test_run_admin_public_benchmark_sync_rejects_concurrent_runs() -> None
         admin_views._public_benchmark_sync_gate.release()
 
     assert exc_info.value.status_code == 409
+
+
+class _FakeErasureService:
+    def __init__(self, outcome: UserErasureResult | Exception) -> None:
+        self.outcome = outcome
+
+    async def erase_user(self, *args: Any, **kwargs: Any) -> UserErasureResult:
+        if isinstance(self.outcome, Exception):
+            raise self.outcome
+        return self.outcome
+
+
+@pytest.mark.asyncio
+async def test_erase_admin_user_returns_result_and_translates_errors() -> None:
+    async def call(outcome: UserErasureResult | Exception) -> Any:
+        return await admin_views.erase_admin_user(
+            "usr_123",
+            AdminEraseUserPayload(confirm_email="user@example.test"),
+            _admin_user_id="admin_123",
+            session=object(),
+            erasure_service=_FakeErasureService(outcome),
+        )
+
+    body = await call(
+        UserErasureResult(
+            user_id="usr_123",
+            erased_organization_ids=["org_personal"],
+            left_organization_ids=[],
+            credentials_wiped=1,
+            api_keys_revoked=1,
+            routing_requests_deleted=3,
+            blobs_deleted=6,
+        )
+    )
+    assert body.erased_organization_ids == ["org_personal"]
+    assert body.blobs_deleted == 6
+    await _assert_http(call(LookupError("missing")), 404)
+    await _assert_http(call(ValueError("mismatch")), 400)

@@ -93,6 +93,26 @@ class AdminUpdateComplimentaryProPayload(BaseModel):
     enabled: bool
 
 
+class AdminEraseUserPayload(BaseModel):
+    """Erase one user; the email must match as a typed confirmation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    confirm_email: str = Field(min_length=1)
+
+
+class AdminEraseUserResponseBody(BaseModel):
+    """What one user erasure removed."""
+
+    user_id: str
+    erased_organization_ids: list[str]
+    left_organization_ids: list[str]
+    credentials_wiped: int
+    api_keys_revoked: int
+    routing_requests_deleted: int
+    blobs_deleted: int
+
+
 class AdminCreditGrantResponseBody(BaseModel):
     """Created admin credit grant."""
 

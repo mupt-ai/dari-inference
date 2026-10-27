@@ -1,6 +1,6 @@
 import { apiFetch } from "@/lib/api";
 
-type AdminUserSummary = {
+export type AdminUserSummary = {
   user_id: string;
   email: string;
   display_name: string | null;
@@ -54,6 +54,16 @@ export type AdminCreditGrant = {
   expires_at: string | null;
   created_at: string;
   created_by_user_id: string;
+};
+
+export type AdminUserErasure = {
+  user_id: string;
+  erased_organization_ids: string[];
+  left_organization_ids: string[];
+  credentials_wiped: number;
+  api_keys_revoked: number;
+  routing_requests_deleted: number;
+  blobs_deleted: number;
 };
 
 export async function searchAdminOrganizations(
@@ -118,4 +128,17 @@ export async function grantAdminCredits(params: {
     method: "POST",
     body: params,
   });
+}
+
+export async function eraseAdminUser(
+  userId: string,
+  params: { confirm_email: string },
+): Promise<AdminUserErasure> {
+  return apiFetch<AdminUserErasure>(
+    `/v1/admin/users/${encodeURIComponent(userId)}/erase`,
+    {
+      method: "POST",
+      body: params,
+    },
+  );
 }

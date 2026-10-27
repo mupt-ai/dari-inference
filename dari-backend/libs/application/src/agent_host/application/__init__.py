@@ -87,6 +87,7 @@ from .routing_logs import (
 from .routing_conversation_titles import (
     RoutingConversationTitleService,
 )
+from .user_erasure import UserErasureResult, UserErasureService
 from .routing_activity import (
     CONVERSATION_DETAIL_DEFAULT_LIMIT,
     CONVERSATION_DETAIL_MAX_LIMIT,
@@ -246,6 +247,8 @@ __all__ = [
     "AUTO_ROUTER_SELECTION_FEE_USD",
     "calculate_routing_charge",
     "RoutingConversationTitleService",
+    "UserErasureResult",
+    "UserErasureService",
     "RoutingActivityApiKey",
     "RoutingActivityKeySource",
     "RoutingActivityApiKeyOption",

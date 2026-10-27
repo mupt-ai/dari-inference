@@ -11,11 +11,14 @@ from agent_host.application import (
     AdminService,
     BillingService,
     PublicBenchmarkEvalService,
+    UserErasureService,
 )
 from agent_host.contracts import (
     AdminPublicBenchmarkSyncResponseBody,
     AdminPublicBenchmarkSyncResultResponseBody,
     AdminCreditGrantResponseBody,
+    AdminEraseUserPayload,
+    AdminEraseUserResponseBody,
     AdminGrantCreditsPayload,
     AdminOrganizationDetailResponseBody,
     AdminOrganizationSearchResponseBody,
@@ -30,6 +33,7 @@ from app.dependencies import (
     get_admin_user_id,
     get_billing_service,
     get_db_session,
+    get_user_erasure_service,
 )
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -189,6 +193,26 @@ async def grant_admin_credits(
         created_at=grant.created_at,
         created_by_user_id=grant.created_by_user_id,
     )
+
+
+@router.post("/users/{user_id}/erase", response_model=AdminEraseUserResponseBody)
+async def erase_admin_user(
+    user_id: str,
+    payload: AdminEraseUserPayload,
+    _admin_user_id: str = Depends(get_admin_user_id),
+    session: AsyncSession = Depends(get_db_session),
+    erasure_service: UserErasureService = Depends(get_user_erasure_service),
+) -> AdminEraseUserResponseBody:
+    """Erase one user's personal data and the organizations only they belong to."""
+    try:
+        result = await erasure_service.erase_user(
+            session, user_id=user_id, confirm_email=payload.confirm_email
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return AdminEraseUserResponseBody.model_validate(result, from_attributes=True)
 
 
 _public_benchmark_sync_gate = Lock()

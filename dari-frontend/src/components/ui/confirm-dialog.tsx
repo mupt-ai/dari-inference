@@ -13,9 +13,11 @@ type ConfirmDialogProps = {
   onOpenChange: (open: boolean) => void;
   title: string;
   description?: ReactNode;
+  children?: ReactNode;
   confirmLabel?: string;
   cancelLabel?: string;
   confirming?: boolean;
+  confirmDisabled?: boolean;
   variant?: "default" | "destructive";
   onConfirm: () => void;
   error?: string | null;
@@ -26,9 +28,11 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
+  children,
   confirmLabel = "Confirm",
   cancelLabel = "Cancel",
   confirming = false,
+  confirmDisabled = false,
   variant = "default",
   onConfirm,
   error,
@@ -48,6 +52,7 @@ export function ConfirmDialog({
               {description}
             </DialogPrimitive.Description>
           )}
+          {children}
           {error && (
             <div className="mt-4 border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive-foreground">
               {error}
@@ -67,7 +72,7 @@ export function ConfirmDialog({
               type="button"
               variant={variant}
               size="sm"
-              disabled={confirming}
+              disabled={confirming || confirmDisabled}
               onClick={onConfirm}
             >
               {confirming ? `${confirmLabel}…` : confirmLabel}

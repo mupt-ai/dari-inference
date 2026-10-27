@@ -17,8 +17,10 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import {
+  eraseAdminUser,
   getAdminOrganizationDetail,
   searchAdminOrganizations,
   updateAdminComplimentaryPro,
@@ -26,6 +28,7 @@ import {
   type AdminOrganizationDetail,
   type AdminOrganizationSummary,
   type AdminRouterSummary,
+  type AdminUserSummary,
 } from "@/lib/admin";
 import { formatUsd } from "@/lib/utils";
 
@@ -52,6 +55,12 @@ export function OrganizationAdminPanel({
   const [updatingRouterId, setUpdatingRouterId] = useState<string | null>(null);
   const [updatingComplimentaryPro, setUpdatingComplimentaryPro] =
     useState(false);
+  const [erasingUser, setErasingUser] = useState<AdminUserSummary | null>(
+    null,
+  );
+  const [eraseEmail, setEraseEmail] = useState("");
+  const [erasing, setErasing] = useState(false);
+  const [eraseError, setEraseError] = useState<string | null>(null);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -196,6 +205,39 @@ export function OrganizationAdminPanel({
     }
   };
 
+  const openErase = (user: AdminUserSummary) => {
+    setErasingUser(user);
+    setEraseEmail("");
+    setEraseError(null);
+  };
+
+  const confirmErase = async () => {
+    if (!erasingUser) return;
+    setErasing(true);
+    setEraseError(null);
+    try {
+      const result = await eraseAdminUser(erasingUser.user_id, {
+        confirm_email: eraseEmail,
+      });
+      setErasingUser(null);
+      setError(null);
+      setInfo(
+        `Erased ${erasingUser.email} (${result.user_id}): ` +
+          `${result.erased_organization_ids.length} organizations erased, ` +
+          `${result.left_organization_ids.length} left, ` +
+          `${result.credentials_wiped} credentials wiped, ` +
+          `${result.api_keys_revoked} API keys revoked, ` +
+          `${result.routing_requests_deleted} requests and ` +
+          `${result.blobs_deleted} stored payloads deleted.`,
+      );
+      void refreshDetail();
+    } catch (e) {
+      setEraseError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setErasing(false);
+    }
+  };
+
   const selected = detail?.organization ?? null;
   const showingResults = query.trim().length >= 2;
 
@@ -269,6 +311,7 @@ export function OrganizationAdminPanel({
               onUpdateRouterRetention={updateRouterRetention}
               updatingComplimentaryPro={updatingComplimentaryPro}
               onUpdateComplimentaryPro={updateComplimentaryPro}
+              onEraseUser={openErase}
             />
           ) : (
             <EmptyState>
@@ -278,6 +321,32 @@ export function OrganizationAdminPanel({
           )}
         </CardContent>
       </Card>
+
+      <ConfirmDialog
+        open={erasingUser !== null}
+        onOpenChange={(open) => {
+          if (!open && !erasing) setErasingUser(null);
+        }}
+        title={erasingUser ? `Erase ${erasingUser.email}?` : "Erase User?"}
+        description="Permanently erases this user's personal data: wipes their stored credentials, deletes their personal organization's requests and stored payloads, revokes their keys, removes them from shared organizations, and anonymizes their account. Billing records are kept. This cannot be undone."
+        confirmLabel="Erase User"
+        confirming={erasing}
+        confirmDisabled={
+          !erasingUser ||
+          eraseEmail.trim().toLowerCase() !== erasingUser.email.toLowerCase()
+        }
+        variant="destructive"
+        onConfirm={() => void confirmErase()}
+        error={eraseError}
+      >
+        <Input
+          value={eraseEmail}
+          onChange={(e) => setEraseEmail(e.target.value)}
+          placeholder="Type The User's Email To Confirm"
+          aria-label="Confirm User Email"
+          className="mt-4"
+        />
+      </ConfirmDialog>
 
       {selected ? (
         <GrantSheet

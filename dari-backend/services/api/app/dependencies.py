@@ -27,6 +27,7 @@ from agent_host.application import (
     RoutingConversationService,
     RoutingConversationTitleService,
     RoutingRequestLogService,
+    UserErasureService,
 )
 from agent_host.execution import CodexSubscriptionRecovery, RoutingUsageRecorder
 from app.auth import SupabaseJwtVerifier, VerifiedSupabaseUser
@@ -114,6 +115,14 @@ def get_admin_service(request: Request) -> AdminService:
     service = getattr(request.app.state, "admin_service", None)
     if service is None:
         raise RuntimeError("Admin service is not configured.")
+    return service
+
+
+def get_user_erasure_service(request: Request) -> UserErasureService:
+    """Return the platform admin user erasure service."""
+    service = getattr(request.app.state, "user_erasure_service", None)
+    if service is None:
+        raise RuntimeError("User erasure service is not configured.")
     return service
 
 

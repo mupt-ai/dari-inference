@@ -23,6 +23,7 @@ from agent_host.application import (
     RoutingConversationTitleService,
     RoutingRequestLogService,
     StripeSdkCheckoutClient,
+    UserErasureService,
 )
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
 from agent_host.execution import (
@@ -67,6 +68,7 @@ class ApiDependencies:
     cost_event_service: CostEventService
     routing_usage_recorder: RoutingUsageRecorder
     admin_service: AdminService
+    user_erasure_service: UserErasureService
     billing_service: BillingService
 
 
@@ -145,6 +147,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             CostEventRepository(session_factory)
         ),
         admin_service=AdminService(),
+        user_erasure_service=UserErasureService(object_store=object_store),
         billing_service=billing_service,
     )
 
@@ -179,6 +182,7 @@ def apply_app_state(
     app.state.cost_event_service = dependencies.cost_event_service
     app.state.routing_usage_recorder = dependencies.routing_usage_recorder
     app.state.admin_service = dependencies.admin_service
+    app.state.user_erasure_service = dependencies.user_erasure_service
     app.state.billing_service = dependencies.billing_service
 
 

@@ -2,6 +2,8 @@
 
 from .admin_api import (
     AdminCreditGrantResponseBody,
+    AdminEraseUserPayload,
+    AdminEraseUserResponseBody,
     AdminGrantCreditsPayload,
     AdminRouterSummaryResponseBody,
     AdminPublicBenchmarkSyncResponseBody,
@@ -261,6 +263,8 @@ from .organizations_api import (
 
 __all__ = [
     "AdminCreditGrantResponseBody",
+    "AdminEraseUserPayload",
+    "AdminEraseUserResponseBody",
     "AdminRouterSummaryResponseBody",
     "AdminGrantCreditsPayload",
     "AdminPublicBenchmarkSyncResponseBody",

@@ -3,6 +3,7 @@ import {
   ArrowRightLeft,
   Plus,
   Route as RouteIcon,
+  UserX,
   Users,
   X,
 } from "lucide-react";
@@ -13,6 +14,7 @@ import type {
   AdminOrganizationDetail,
   AdminOrganizationSummary,
   AdminRouterSummary,
+  AdminUserSummary,
 } from "@/lib/admin";
 import { formatUsd } from "@/lib/utils";
 
@@ -27,6 +29,7 @@ export function OrganizationDetail({
   onUpdateRouterRetention,
   updatingComplimentaryPro,
   onUpdateComplimentaryPro,
+  onEraseUser,
 }: {
   detail: AdminOrganizationDetail;
   currentOrgId: string;
@@ -44,6 +47,7 @@ export function OrganizationDetail({
     org: AdminOrganizationSummary,
     enabled: boolean,
   ) => Promise<void>;
+  onEraseUser: (user: AdminUserSummary) => void;
 }) {
   const org = detail.organization;
   const isCurrent = currentOrgId === org.id;
@@ -149,6 +153,7 @@ export function OrganizationDetail({
             headers={[
               { key: "user", label: "User" },
               { key: "spend", label: "Spend", align: "right" },
+              { key: "actions", label: "Actions", align: "right" },
             ]}
             rows={detail.users.map((user) => ({
               key: user.user_id,
@@ -169,6 +174,18 @@ export function OrganizationDetail({
                   <span className="tabular-nums">
                     {formatUsd(user.total_cost_usd)}
                   </span>
+                ),
+                actions: (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="gap-2"
+                    onClick={() => onEraseUser(user)}
+                  >
+                    <UserX className="h-4 w-4" />
+                    Erase User
+                  </Button>
                 ),
               },
             }))}
