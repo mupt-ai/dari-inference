@@ -68,6 +68,45 @@ def test_gateway_offerings_are_byok_on_the_gateway_endpoint() -> None:
 
 
 @pytest.mark.parametrize(
+    ("model_id", "native_id", "cached_input"),
+    [
+        ("openai/gpt-6.1-sol", "openai/gpt-6.1-sol", 0.1),
+        ("openai/gpt-6-sol", "openai/gpt-6-sol", 0.2),
+        ("openai/gpt-6-luna", "openai/gpt-6-luna", 0.01),
+        ("anthropic/claude-fable-5-1", "anthropic/claude-fable-5.1", 0.25),
+    ],
+)
+def test_new_vercel_offerings_resolve_byok_execution(
+    model_id: str,
+    native_id: str,
+    cached_input: float,
+) -> None:
+    entry = next(
+        entry
+        for entry in routing_model_catalog_loader.built_in_router_model_offerings()
+        if entry.id == model_id and entry.provider == "vercel-ai-gateway"
+    )
+    config = execution_config_from_entry(entry)
+    assert config.native_model_id == native_id
+    assert config.base_url == "https://ai-gateway.vercel.sh/v1"
+    assert config.api == "openai-completions"
+    assert not entry.supports_managed_key
+    assert entry.cost.cached_input == cached_input
+    assert entry.max_output_tokens == 128000
+    if model_id.startswith("openai/"):
+        assert entry.standard_context_limit == 272000
+        assert entry.cost.tiers[0].input_tokens_above == 272000
+        assert entry.supported_thinking_levels == (
+            "off",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+        )
+
+
+@pytest.mark.parametrize(
     ("document", "mappings", "update", "message"),
     [
         (
