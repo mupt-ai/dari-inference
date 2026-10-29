@@ -73,3 +73,9 @@ To use a different model set, edit the default router or [Create A Router](/rout
 curl -H "Authorization: Bearer $DARI_ROUTING_API_KEY" \
   https://routing.dari.dev/{router_id}/v1/models
 ```
+
+## Setup Across Computers
+
+The CLI loads your router configuration and subscription preferences from the server. A new computer reuses the existing models and thinking levels rather than applying launcher presets again. Subscription opt-outs are saved per organization, user, and launcher. Local files cache authentication and Routing keys, not setup completion.
+
+Use the dashboard or `dari router update` to change the shared model configuration. Run this launcher's `--connect` option to manage connected accounts explicitly.

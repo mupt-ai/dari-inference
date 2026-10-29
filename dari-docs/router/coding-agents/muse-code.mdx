@@ -24,3 +24,11 @@ dari muse exec "Summarize the open TODOs"
 In Muse Code's interactive view, the launcher adds a status row under Muse Code's own: the model that served the turn, its thinking level when one is enabled, how many turns remain on the current routing lease, and a link to the turn's conversation in Activity. Routing values come from the `X-Dari-Selected-Model`, `X-Dari-Thinking-Level`, and `X-Dari-Lease-Turns-Remaining` response headers, and the link from `X-Request-Id`. The launcher reads them through a local proxy that forwards Muse Code's requests to your router, and reserves the terminal's last row for them. Headless runs such as `dari muse exec` get no status row.
 
 Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key, or `DARI_MUSE_PATH` to launch a specific `muse` executable.
+
+## Setup Across Computers
+
+The CLI loads your router configuration and subscription preferences from the server. A new computer reuses the existing models and thinking levels rather than applying launcher presets again. Subscription opt-outs are saved per organization, user, and launcher. Local files cache authentication and Routing keys, not setup completion.
+
+A connected Muse Code subscription needs a model served directly by Meta. If the default router has none, setup offers Meta models while preserving the existing models and thinking levels. This happens only while the server configuration is incomplete; new computers reuse it once configured.
+
+Use the dashboard or `dari router update` to change the shared model configuration. Run this launcher's `--connect` option to manage connected accounts explicitly.

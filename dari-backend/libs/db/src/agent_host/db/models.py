@@ -182,6 +182,10 @@ class OrganizationMembership(Base):
         server_default=func.now(),
     )
 
+    agent_preferences: Mapped[dict[str, bool] | None] = mapped_column(
+        JSON_TYPE, nullable=True
+    )
+
     organization: Mapped[Organization] = relationship(
         back_populates="memberships",
         foreign_keys=[organization_id],
