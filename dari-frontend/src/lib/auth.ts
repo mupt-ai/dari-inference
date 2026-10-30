@@ -334,8 +334,6 @@ export type Router = {
   zdr: boolean;
   speculative_routing: boolean;
   primary_retries: number;
-  model_fallback_enabled: boolean;
-  fallback_requires_different_provider: boolean;
   // Providers served by the attributed user's personal subscription; their
   // provider key source is the API credential behind it.
   subscription_providers: string[];
@@ -788,8 +786,6 @@ export type CreateRouterInput = {
   fast_models?: string[];
   speculative_routing?: boolean;
   primary_retries?: number;
-  model_fallback_enabled?: boolean;
-  fallback_requires_different_provider?: boolean;
   eval_score_imputation?: boolean;
   image_capability_filtering?: boolean;
   allow_long_context?: boolean;
@@ -828,8 +824,6 @@ export async function updateRouter(
     fast_models?: string[];
     speculative_routing?: boolean;
     primary_retries?: number;
-    model_fallback_enabled?: boolean;
-    fallback_requires_different_provider?: boolean;
     subscription_providers?: string[];
     subscription_api_fallback_models?: string[];
     eval_score_imputation?: boolean;

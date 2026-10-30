@@ -43,8 +43,6 @@ test("routes Dari selection through an authenticated GRPO policy request", async
   const run = await selectModel({
     messages: [{ role: "user", content: "fix this deadlock" }],
     candidates,
-    modelFallbackEnabled: true,
-    fallbackRequiresDifferentProvider: true,
     selectorBackend,
   });
 
@@ -59,9 +57,6 @@ test("routes Dari selection through an authenticated GRPO policy request", async
   expect(run.decision.reason).not.toContain(run.decision.selectedModel);
   expect(run.selectorModel).toBe(
     "grpo-policy/router-grpo-fullctx150-nf4@eda01bf907bd",
-  );
-  expect(run.fallbackDecision?.selectedModel).not.toBe(
-    run.decision.selectedModel,
   );
   expect(run.usage).toMatchObject({
     policy_model: policyModel,

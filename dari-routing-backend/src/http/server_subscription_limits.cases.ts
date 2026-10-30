@@ -49,8 +49,6 @@ function subscriptionRouter(overrides: Record<string, unknown>): Record<string, 
       },
     },
     primary_retries: 2,
-    model_fallback_enabled: true,
-    fallback_requires_different_provider: true,
     ...overrides,
   };
 }
@@ -65,20 +63,21 @@ function selectClaude(): void {
   };
 }
 
-test("an exhausted Claude Code subscription skips retries, tells the control plane, and falls back", async () => {
+test("an exhausted Claude Code subscription skips retries and tells the control plane", async () => {
   testState.providerHttpErrorOnceByModel["anthropic/claude-sonnet-4-6"] = claudeCodeLimitResponse;
   selectClaude();
   globalThis.fetch = routerFetchMock({ resolveResponse: subscriptionRouter({}) });
 
   const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
 
-  expect(response.status).toBe(200);
-  expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-4.1-mini");
-  // No retry on the exhausted token: one primary attempt, then the fallback.
+  // The next resolve serves the model's API credential when the router allows
+  // subscription API fallback; this turn never switches to another model.
+  expect(response.status).toBe(429);
+  await response.text();
+  // No retry on the exhausted token: one primary attempt.
   expect(testState.providerCalls.map((call) => call.model)).toEqual([
     "openai/gpt-5.6-luna",
     "anthropic/claude-sonnet-4-6",
-    "openai/gpt-4.1-mini",
   ]);
   expect(testState.subscriptionUnavailableCalls).toEqual([{
     user_id: "usr_attributed",
@@ -87,28 +86,24 @@ test("an exhausted Claude Code subscription skips retries, tells the control pla
     reason: "Claude Code five hour usage limit reached.",
   }]);
   expect(testState.ingestPayloads[0]).toMatchObject({
-    status: "completed",
-    selected_model: "openai/gpt-4.1-mini",
+    status: "provider_error",
+    selected_model: "anthropic/claude-sonnet-4-6",
+    error_code: "subscription_usage_limit",
     decision_details: {
-      fallback_model: "openai/gpt-4.1-mini",
       provider_attempts: [
-        { model: "anthropic/claude-sonnet-4-6", role: "primary", attempt: 1, outcome: "error" },
-        { model: "openai/gpt-4.1-mini", role: "fallback", attempt: 1, outcome: "completed" },
+        { model: "anthropic/claude-sonnet-4-6", attempt: 1, outcome: "error" },
       ],
     },
     billing_provider_attempts: [
       { provider: "anthropic", provider_key_source: "subscription", role: "primary", outcome: "provider_failed" },
-      { provider: "openai", provider_key_source: "managed", role: "fallback", outcome: "completed" },
     ],
   });
 });
 
-test("Claude Code gets a rate_limit_error with the reset time when no fallback can serve", async () => {
+test("Claude Code gets a rate_limit_error with the reset time", async () => {
   testState.providerHttpErrorOnceByModel["anthropic/claude-sonnet-4-6"] = claudeCodeLimitResponse;
   selectClaude();
-  globalThis.fetch = routerFetchMock({
-    resolveResponse: subscriptionRouter({ model_fallback_enabled: false }),
-  });
+  globalThis.fetch = routerFetchMock({ resolveResponse: subscriptionRouter({}) });
 
   const response = await postAnthropic(
     {
@@ -244,7 +239,7 @@ test("the production Codex usage-limit stream error holds the subscription witho
         };
         return;
       }
-      yield { type: "text_delta", contentIndex: 0, delta: "unexpected fallback" };
+      yield { type: "text_delta", contentIndex: 0, delta: "must not run" };
       yield { type: "done", message: { stopReason: "stop" } };
     },
   });
@@ -263,7 +258,6 @@ test("the production Codex usage-limit stream error holds the subscription witho
         },
       },
       primary_retries: 2,
-      model_fallback_enabled: false,
     },
   });
 
@@ -358,8 +352,8 @@ test("Claude Code stays on one subscription until its usage limit, then switches
 
   testState.providerHttpErrorOnceByModel["anthropic/claude-sonnet-4-6"] = claudeCodeLimitResponse;
   const exhausted = await send();
-  // A retry lands on the next subscription, so neither a retry on the
-  // exhausted token nor the router's fallback model runs.
+  // The client's retry lands on the next subscription, so no retry runs on
+  // the exhausted token and no other model is tried.
   expect(exhausted.status).toBe(503);
   expect(exhausted.headers.get("retry-after")).toBe("1");
   expect(await exhausted.json()).toEqual({
@@ -392,7 +386,7 @@ test("Claude Code stays on one subscription until its usage limit, then switches
   expect(subscriptions.store.active).toBe(1);
 });
 
-test("Codex switches ChatGPT subscriptions on usage_limit_reached and falls back once all are exhausted", async () => {
+test("Codex switches ChatGPT subscriptions on usage_limit_reached and reports the limit once all are exhausted", async () => {
   const subscriptions = connectedSubscriptions("openai-codex", ["chatgpt-first", "chatgpt-second"]);
   const router = {
     ...routerBase,
@@ -409,7 +403,6 @@ test("Codex switches ChatGPT subscriptions on usage_limit_reached and falls back
       },
     },
     primary_retries: 1,
-    model_fallback_enabled: false,
   };
   globalThis.fetch = routerFetchMock({ resolveResponse: subscriptions.resolve(router) });
   const send = () => postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });

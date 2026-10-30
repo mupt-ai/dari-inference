@@ -64,9 +64,8 @@ export class GrpoTrajectoryTurnSelector {
   // expires; the next decision samples from it. Persisted alongside the turn
   // artifacts and restored on resume via restoredLeaseObservation.
   private pendingLeaseObservation: ProductionRoutingState | undefined;
-  // The pair production actually served on the latest turn. Mid-lease
-  // fallback can differ from the lease's committed candidate, and routing
-  // state must reflect what really ran.
+  // The pair production actually served on the latest turn; routing state
+  // must reflect what really ran.
   private lastServedCandidate: ProductionRoutingCandidate | undefined;
 
   constructor(
@@ -97,7 +96,7 @@ export class GrpoTrajectoryTurnSelector {
       // uninterrupted run would.
       restoredPrefixHits?: JsonObject[] | undefined;
       // The served pair recovered from the same artifact, so previousCandidate
-      // reflects mid-lease fallback across restarts.
+      // reflects what really ran across restarts.
       restoredServedCandidate?: ProductionRoutingCandidate | undefined;
     },
   ) {
@@ -321,8 +320,8 @@ export class GrpoTrajectoryTurnSelector {
     interaction: ProductionInteractionRequest,
   ): ModelTurnSelection {
     // Holds serve the policy-committed pair, matching production where held
-    // turns follow next_model. Experiments disable fallback and speculation,
-    // so the served pair is always the credited action.
+    // turns follow next_model. Experiments disable speculation, so the served
+    // pair is always the credited action.
     const leasedCandidate = decision.candidate;
     if (!candidates.some((candidate) => sameCandidate(candidate, leasedCandidate))) {
       throw new Error("GRPO leased candidate left the production candidate set mid-lease");
@@ -426,8 +425,7 @@ export class GrpoTrajectoryTurnSelector {
         kind: "grpo_prefix_hits",
         trajectoryId: this.options.trajectoryId,
         hits: this.prefixHits,
-        // The pair production actually served last, which mid-lease fallback
-        // can move off the anchor's committed candidate.
+        // The pair production actually served last.
         lastServedCandidate: this.lastServedCandidate ?? null,
       },
     );

@@ -541,7 +541,6 @@ export function routerFetchMock(args: {
       router_id: args.expectedRouterId ?? "rtr_managed",
       api_key_id: null,
       attributed_user_id: null,
-      model_fallback_enabled: false,
       ...resolveResponse,
       model_configs,
     });

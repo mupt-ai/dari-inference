@@ -63,7 +63,6 @@ function credentials(overrides: Partial<ResolvedRouter> = {}): ResolvedRouter {
         updated_at: "2026-09-01T00:00:00Z",
       },
     ],
-    model_fallback_enabled: false,
     ...overrides,
   };
 }

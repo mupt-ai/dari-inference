@@ -62,7 +62,6 @@ function selectorRequestBody(candidates: RoutingCandidate[]): ChatCompletionRequ
     costEstimates: undefined,
     messages: [{ role: "user", content: "hello" }],
     selectorModel: "dari/auto-router",
-    modelFallbackEnabled: false,
   });
   return selectorRequest;
 }

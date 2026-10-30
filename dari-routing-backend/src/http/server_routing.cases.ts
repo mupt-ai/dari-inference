@@ -48,62 +48,38 @@ test("chat completions continue when selector omits reason", async () => {
   expect(testState.providerCalls[1]).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" });
 });
 
-test("retries the primary model before falling back to a different provider", async () => {
+test("retries the primary model and fails once retries are exhausted", async () => {
   testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 2;
   selectOpenAI();
   globalThis.fetch = routerFetchMock({
-    resolveResponse: fallbackRouter({ primary_retries: 1 }),
+    resolveResponse: twoProviderRouter({ primary_retries: 1 }),
   });
 
   const response = await postChat({
     model: "dari/routing",
     messages: [{ role: "user", content: "debug this" }],
   });
+  await response.text();
 
-  expect(response.status).toBe(200);
-  expect(response.headers.get("x-dari-selected-model")).toBe(
-    "anthropic/claude-sonnet-4-6",
-  );
-  const body = await response.json();
-  expect(body.dari_routing).toMatchObject({
-    selected_model: "anthropic/claude-sonnet-4-6",
-    reasoning_effort: "medium",
-  });
+  expect(response.status).toBe(502);
   expect(testState.providerCalls.map((call) => call.model)).toEqual([
     "openai/gpt-5.6-luna",
     "openai/gpt-4.1-mini",
     "openai/gpt-4.1-mini",
-    "anthropic/claude-sonnet-4-6",
   ]);
   expect(testState.ingestPayloads[0]).toMatchObject({
-    status: "completed",
-    selected_model: "anthropic/claude-sonnet-4-6",
+    status: "provider_error",
+    selected_model: "openai/gpt-4.1-mini",
     decision_details: {
-      fallback_model: "anthropic/claude-sonnet-4-6",
       provider_attempts: [
-        {
-          model: "openai/gpt-4.1-mini",
-          role: "primary",
-          attempt: 1,
-          outcome: "error",
-        },
-        {
-          model: "openai/gpt-4.1-mini",
-          role: "primary",
-          attempt: 2,
-          outcome: "error",
-        },
-        {
-          model: "anthropic/claude-sonnet-4-6",
-          role: "fallback",
-          attempt: 1,
-          outcome: "completed",
-        },
+        { model: "openai/gpt-4.1-mini", attempt: 1, outcome: "error" },
+        { model: "openai/gpt-4.1-mini", attempt: 2, outcome: "error" },
       ],
     },
   });
+  expect(testState.ingestPayloads[0].decision_details).not.toHaveProperty("fallback_model");
   expect(testState.ingestPayloads[0]).toMatchObject({
-    billing_terminal_outcome: "completed",
+    billing_terminal_outcome: "provider_failed",
     billing_provider_attempts: [
       {
         provider: "openai",
@@ -119,64 +95,7 @@ test("retries the primary model before falling back to a different provider", as
         attempt: 2,
         outcome: "provider_failed",
       },
-      {
-        provider: "anthropic",
-        provider_key_source: "user",
-        role: "fallback",
-        attempt: 1,
-        outcome: "completed",
-      },
     ],
-  });
-});
-
-test("fallback inherits a selector-granted lease", async () => {
-  testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
-  testState.dariBackend = {
-    selectorModel: "lease-test-policy",
-    contextWindowChars: async () => 32_000,
-    negotiatedLeaseTurns: async () => [10],
-    select: async (args) => ({
-      decision: {
-        selectedModel: "openai/gpt-4.1-mini",
-        reasoningEffort: "off",
-        reason: "lease the primary",
-        leaseTurnsRemaining: 9,
-      },
-      fallbackDecision: {
-        selectedModel: "anthropic/claude-sonnet-4-6",
-        reasoningEffort: "medium",
-        reason: "fallback",
-      },
-      selectorModel: args.selectorModel,
-      candidates: args.candidates,
-      selectorInput: args.selectorInput,
-      selectorRequest: args.selectorRequest,
-      outputText: "lease-test-output",
-      usage: null,
-      latencyMs: 1,
-    }),
-  };
-  globalThis.fetch = routerFetchMock({
-    resolveResponse: fallbackRouter({ primary_retries: 0 }),
-  });
-
-  const response = await postChat({
-    model: "dari/routing",
-    messages: [{ role: "user", content: "debug this" }],
-  });
-  await Bun.sleep(0);
-
-  expect(response.status).toBe(200);
-  expect(response.headers.get("x-dari-selected-model")).toBe(
-    "anthropic/claude-sonnet-4-6",
-  );
-  expect(response.headers.get("x-dari-lease-turns-remaining")).toBe("9");
-  expect(testState.prefixStatePayloads[0].prefix_entry).toMatchObject({
-    model: "anthropic/claude-sonnet-4-6",
-    next_model: "anthropic/claude-sonnet-4-6",
-    next_reasoning_effort: "medium",
-    lease_turns_remaining: 9,
   });
 });
 
@@ -186,7 +105,7 @@ test("retries thrown provider errors", async () => {
   );
   selectOpenAI();
   globalThis.fetch = routerFetchMock({
-    resolveResponse: fallbackRouter({ primary_retries: 1 }),
+    resolveResponse: twoProviderRouter({ primary_retries: 1 }),
   });
 
   const response = await postChat({
@@ -210,13 +129,11 @@ test("retries thrown provider errors", async () => {
       provider_attempts: [
         {
           model: "openai/gpt-4.1-mini",
-          role: "primary",
           attempt: 1,
           outcome: "error",
         },
         {
           model: "openai/gpt-4.1-mini",
-          role: "primary",
           attempt: 2,
           outcome: "completed",
         },
@@ -259,7 +176,7 @@ test("retries a stream that fails before producing output", async () => {
   });
   selectOpenAI();
   globalThis.fetch = routerFetchMock({
-    resolveResponse: fallbackRouter({ primary_retries: 1 }),
+    resolveResponse: twoProviderRouter({ primary_retries: 1 }),
   });
 
   const response = await postChat({
@@ -288,13 +205,11 @@ test("retries a stream that fails before producing output", async () => {
       provider_attempts: [
         {
           model: "openai/gpt-4.1-mini",
-          role: "primary",
           attempt: 1,
           outcome: "error",
         },
         {
           model: "openai/gpt-4.1-mini",
-          role: "primary",
           attempt: 2,
           outcome: "completed",
         },
@@ -331,7 +246,7 @@ test("retries a stream when its provider WebSocket closes after the start event"
   });
   selectOpenAI();
   globalThis.fetch = routerFetchMock({
-    resolveResponse: fallbackRouter({ primary_retries: 1 }),
+    resolveResponse: twoProviderRouter({ primary_retries: 1 }),
   });
 
   const response = await postChat({
@@ -360,13 +275,11 @@ test("retries a stream when its provider WebSocket closes after the start event"
       provider_attempts: [
         {
           model: "openai/gpt-4.1-mini",
-          role: "primary",
           attempt: 1,
           outcome: "error",
         },
         {
           model: "openai/gpt-4.1-mini",
-          role: "primary",
           attempt: 2,
           outcome: "completed",
         },
@@ -413,7 +326,7 @@ test.each([
     })();
   selectOpenAI();
   globalThis.fetch = routerFetchMock({
-    resolveResponse: fallbackRouter({ primary_retries: 1 }),
+    resolveResponse: twoProviderRouter({ primary_retries: 1 }),
   });
 
   const response = await postChat({
@@ -435,64 +348,35 @@ test.each([
     status: "completed",
     decision_details: {
       provider_attempts: [
-        { role: "primary", attempt: 1, outcome: "error" },
-        { role: "primary", attempt: 2, outcome: "completed" },
+        { attempt: 1, outcome: "error" },
+        { attempt: 2, outcome: "completed" },
       ],
     },
   });
 });
 
-test("omitted fallback setting keeps fallback enabled", async () => {
-  testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
-  selectOpenAI();
-  globalThis.fetch = routerFetchMock({
-    resolveResponse: fallbackRouter({
-      primary_retries: 0,
-      model_fallback_enabled: undefined,
-    }),
-  });
-
-  const response = await postChat({
-    model: "dari/routing",
-    messages: [{ role: "user", content: "debug this" }],
-  });
-
-  expect(response.status).toBe(200);
-  expect(response.headers.get("x-dari-selected-model")).toBe(
-    "anthropic/claude-sonnet-4-6",
-  );
-  expect(testState.providerCalls.map((call) => call.model)).toEqual([
-    "openai/gpt-5.6-luna",
-    "openai/gpt-4.1-mini",
-    "anthropic/claude-sonnet-4-6",
-  ]);
-});
-
-test("prompt policy rejections skip identical retries and use the fallback", async () => {
+test("prompt policy rejections skip identical retries", async () => {
   testState.providerSoftErrorMessageOnceByModel["openai/gpt-4.1-mini"] =
     "Codex error: Invalid prompt: your prompt was flagged as potentially violating our usage policy.";
   selectOpenAI();
   globalThis.fetch = routerFetchMock({
-    resolveResponse: fallbackRouter({ primary_retries: 2 }),
+    resolveResponse: twoProviderRouter({ primary_retries: 2 }),
   });
 
   const response = await postChat({
     model: "dari/routing",
     messages: [{ role: "user", content: "continue the coding session" }],
   });
+  await response.text();
 
-  expect(response.status).toBe(200);
-  expect(response.headers.get("x-dari-selected-model")).toBe(
-    "anthropic/claude-sonnet-4-6",
-  );
+  expect(response.status).toBe(502);
   expect(testState.providerCalls.map((call) => call.model)).toEqual([
     "openai/gpt-5.6-luna",
     "openai/gpt-4.1-mini",
-    "anthropic/claude-sonnet-4-6",
   ]);
 });
 
-test("stream metadata before a prompt policy rejection still falls back", async () => {
+test("stream metadata before a prompt policy rejection does not commit the stream", async () => {
   testState.streamEvents = (model) => ({
     async *[Symbol.asyncIterator]() {
       if (model === "openai/gpt-4.1-mini") {
@@ -511,7 +395,7 @@ test("stream metadata before a prompt policy rejection still falls back", async 
         };
         return;
       }
-      yield { type: "text_delta", contentIndex: 0, delta: "fallback worked" };
+      yield { type: "text_delta", contentIndex: 0, delta: "must not run" };
       yield {
         type: "done",
         message: { stopReason: "stop", usage: { input: 4, output: 2, totalTokens: 6 } },
@@ -520,7 +404,7 @@ test("stream metadata before a prompt policy rejection still falls back", async 
   });
   selectOpenAI();
   globalThis.fetch = routerFetchMock({
-    resolveResponse: fallbackRouter({ primary_retries: 2 }),
+    resolveResponse: twoProviderRouter({ primary_retries: 2 }),
   });
 
   const response = await postChat({
@@ -530,16 +414,11 @@ test("stream metadata before a prompt policy rejection still falls back", async 
   });
   const body = await response.text();
 
-  expect(response.status).toBe(200);
-  expect(response.headers.get("x-dari-selected-model")).toBe(
-    "anthropic/claude-sonnet-4-6",
-  );
-  expect(body).toContain("fallback worked");
-  expect(body).not.toContain("Invalid prompt");
+  expect(response.status).toBe(502);
+  expect(body).not.toContain("must not run");
   expect(testState.providerCalls.map((call) => call.model)).toEqual([
     "openai/gpt-5.6-luna",
     "openai/gpt-4.1-mini",
-    "anthropic/claude-sonnet-4-6",
   ]);
 });
 
@@ -572,7 +451,7 @@ test("server-tool execution commits the stream before a later failure", async ()
   });
   selectAnthropic();
   globalThis.fetch = routerFetchMock({
-    resolveResponse: fallbackRouter({ primary_retries: 0 }),
+    resolveResponse: twoProviderRouter({ primary_retries: 0 }),
   });
 
   const response = await postChat({
@@ -593,10 +472,10 @@ test("server-tool execution commits the stream before a later failure", async ()
   ]);
 });
 
-test("retries ordinary primary failures before fallback", async () => {
+test("retries ordinary primary failures up to the configured retries", async () => {
   selectOpenAI();
   globalThis.fetch = routerFetchMock({
-    resolveResponse: fallbackRouter({
+    resolveResponse: twoProviderRouter({
       provider_keys: { openai: "sk-fail", anthropic: "sk-anthropic" },
       primary_retries: 2,
     }),
@@ -606,47 +485,23 @@ test("retries ordinary primary failures before fallback", async () => {
     model: "dari/routing",
     messages: [{ role: "user", content: "debug this" }],
   });
+  await response.text();
 
-  expect(response.status).toBe(200);
-  expect(response.headers.get("x-dari-selected-model")).toBe(
-    "anthropic/claude-sonnet-4-6",
-  );
+  expect(response.status).toBe(502);
   expect(testState.providerCalls.map((call) => call.model)).toEqual([
     "openai/gpt-5.6-luna",
     "openai/gpt-4.1-mini",
     "openai/gpt-4.1-mini",
     "openai/gpt-4.1-mini",
-    "anthropic/claude-sonnet-4-6",
   ]);
   expect(testState.ingestPayloads[0]).toMatchObject({
-    status: "completed",
-    selected_model: "anthropic/claude-sonnet-4-6",
+    status: "provider_error",
+    selected_model: "openai/gpt-4.1-mini",
     decision_details: {
       provider_attempts: [
-        {
-          model: "openai/gpt-4.1-mini",
-          role: "primary",
-          attempt: 1,
-          outcome: "error",
-        },
-        {
-          model: "openai/gpt-4.1-mini",
-          role: "primary",
-          attempt: 2,
-          outcome: "error",
-        },
-        {
-          model: "openai/gpt-4.1-mini",
-          role: "primary",
-          attempt: 3,
-          outcome: "error",
-        },
-        {
-          model: "anthropic/claude-sonnet-4-6",
-          role: "fallback",
-          attempt: 1,
-          outcome: "completed",
-        },
+        { model: "openai/gpt-4.1-mini", attempt: 1, outcome: "error" },
+        { model: "openai/gpt-4.1-mini", attempt: 2, outcome: "error" },
+        { model: "openai/gpt-4.1-mini", attempt: 3, outcome: "error" },
       ],
     },
   });
@@ -658,7 +513,7 @@ test("retries stream setup failures despite their error details", async () => {
   );
   selectOpenAI();
   globalThis.fetch = routerFetchMock({
-    resolveResponse: fallbackRouter({ primary_retries: 2 }),
+    resolveResponse: twoProviderRouter({ primary_retries: 2 }),
   });
 
   const response = await postChat({
@@ -684,13 +539,11 @@ test("retries stream setup failures despite their error details", async () => {
       provider_attempts: [
         {
           model: "openai/gpt-4.1-mini",
-          role: "primary",
           attempt: 1,
           outcome: "error",
         },
         {
           model: "openai/gpt-4.1-mini",
-          role: "primary",
           attempt: 2,
           outcome: "completed",
         },
@@ -699,16 +552,13 @@ test("retries stream setup failures despite their error details", async () => {
   });
 });
 
-test("stream setup exhaustion attributes failure to the final fallback", async () => {
+test("stream setup exhaustion attributes failure to the primary", async () => {
   testState.providerThrowOnceByModel["openai/gpt-4.1-mini"] = new Error(
     "primary network error",
   );
-  testState.providerThrowOnceByModel["anthropic/claude-sonnet-4-6"] = new Error(
-    "fallback network error",
-  );
   selectOpenAI();
   globalThis.fetch = routerFetchMock({
-    resolveResponse: fallbackRouter({
+    resolveResponse: twoProviderRouter({
       primary_retries: 0,
     }),
   });
@@ -723,25 +573,13 @@ test("stream setup exhaustion attributes failure to the final fallback", async (
   expect(testState.providerCalls.map((call) => call.model)).toEqual([
     "openai/gpt-5.6-luna",
     "openai/gpt-4.1-mini",
-    "anthropic/claude-sonnet-4-6",
   ]);
   expect(testState.ingestPayloads[0]).toMatchObject({
     status: "provider_error",
-    selected_model: "anthropic/claude-sonnet-4-6",
+    selected_model: "openai/gpt-4.1-mini",
     decision_details: {
       provider_attempts: [
-        {
-          model: "openai/gpt-4.1-mini",
-          role: "primary",
-          attempt: 1,
-          outcome: "error",
-        },
-        {
-          model: "anthropic/claude-sonnet-4-6",
-          role: "fallback",
-          attempt: 1,
-          outcome: "error",
-        },
+        { model: "openai/gpt-4.1-mini", attempt: 1, outcome: "error" },
       ],
     },
   });
@@ -1755,7 +1593,7 @@ function selectOpenAI(): void {
   };
 }
 
-function fallbackRouter(overrides: Record<string, unknown>): Record<string, unknown> {
+function twoProviderRouter(overrides: Record<string, unknown>): Record<string, unknown> {
   return {
     ...routerBase,
     enabled_models: [
@@ -1767,8 +1605,6 @@ function fallbackRouter(overrides: Record<string, unknown>): Record<string, unkn
       anthropic: "sk-anthropic",
     },
     provider_key_sources: { openai: "managed", anthropic: "user" },
-    model_fallback_enabled: true,
-    fallback_requires_different_provider: true,
     ...overrides,
   };
 }
@@ -1817,7 +1653,7 @@ test("Jev eval relevance filters the router's cards plus the public catalog and 
     resolveBodyCheck: (body) => {
       expect(body.include_public_eval_catalog).toBe(true);
     },
-    resolveResponse: fallbackRouter({
+    resolveResponse: twoProviderRouter({
       evals: [
         {
           id: "evl_router_swe",

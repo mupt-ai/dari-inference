@@ -152,8 +152,6 @@ class ModelRouterSummary:
     fast_models: tuple[str, ...] = ()
     speculative_routing: bool = True
     primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT
-    model_fallback_enabled: bool = True
-    fallback_requires_different_provider: bool = True
     # Providers served by the attributed user's personal subscription; their
     # provider key source is the API credential behind it.
     subscription_providers: tuple[str, ...] = ()
@@ -266,8 +264,6 @@ class ResolvedModelRouter:
     model_configs: dict[str, RouterModelExecutionConfig] = field(default_factory=dict)
     speculative_routing: bool = True
     primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT
-    model_fallback_enabled: bool = True
-    fallback_requires_different_provider: bool = True
     eval_score_imputation: bool = True
     image_capability_filtering: bool = True
     allow_long_context: bool = False
@@ -665,8 +661,6 @@ class ModelRouterService:
         fast_models: list[str] | None = None,
         speculative_routing: bool | None = None,
         primary_retries: int | None = None,
-        model_fallback_enabled: bool | None = None,
-        fallback_requires_different_provider: bool | None = None,
         subscription_providers: list[str] | None = None,
         subscription_api_fallback_models: list[str] | None = None,
         personal_oauth_enabled: bool | None = None,
@@ -790,14 +784,6 @@ class ModelRouterService:
                 current=None,
             ),
             primary_retries=_normalize_primary_retries(primary_retries),
-            model_fallback_enabled=(
-                True if model_fallback_enabled is None else model_fallback_enabled
-            ),
-            fallback_requires_different_provider=(
-                True
-                if fallback_requires_different_provider is None
-                else fallback_requires_different_provider
-            ),
             eval_score_imputation=(
                 True if eval_score_imputation is None else eval_score_imputation
             ),
@@ -860,10 +846,6 @@ class ModelRouterService:
                 "has_custom_config": custom_config is not None,
                 "speculative_routing": record.speculative_routing,
                 "primary_retries": record.primary_retries,
-                "model_fallback_enabled": record.model_fallback_enabled,
-                "fallback_requires_different_provider": (
-                    record.fallback_requires_different_provider
-                ),
                 "subscription_providers": list(normalized_subscription_providers),
                 "subscription_api_fallback_model_count": len(
                     normalized_api_fallback_models
@@ -898,8 +880,6 @@ class ModelRouterService:
         fast_models: list[str] | None = None,
         speculative_routing: bool | None = None,
         primary_retries: int | None = None,
-        model_fallback_enabled: bool | None = None,
-        fallback_requires_different_provider: bool | None = None,
         subscription_providers: list[str] | None = None,
         subscription_api_fallback_models: list[str] | None = None,
         personal_oauth_enabled: bool | None = None,
@@ -1071,12 +1051,6 @@ class ModelRouterService:
             primary_retries,
             current=record.primary_retries,
         )
-        if model_fallback_enabled is not None:
-            record.model_fallback_enabled = model_fallback_enabled
-        if fallback_requires_different_provider is not None:
-            record.fallback_requires_different_provider = (
-                fallback_requires_different_provider
-            )
         if eval_score_imputation is not None:
             record.eval_score_imputation = eval_score_imputation
         if image_capability_filtering is not None:
@@ -1377,10 +1351,6 @@ class ModelRouterService:
             model_configs=resolved_model_configs,
             speculative_routing=router.speculative_routing,
             primary_retries=router.primary_retries,
-            model_fallback_enabled=router.model_fallback_enabled,
-            fallback_requires_different_provider=(
-                router.fallback_requires_different_provider
-            ),
             eval_score_imputation=router.eval_score_imputation,
             image_capability_filtering=router.image_capability_filtering,
             allow_long_context=router.allow_long_context,
@@ -1624,10 +1594,6 @@ class ModelRouterService:
             fast_models=fast_models,
             speculative_routing=record.speculative_routing,
             primary_retries=record.primary_retries,
-            model_fallback_enabled=record.model_fallback_enabled,
-            fallback_requires_different_provider=(
-                record.fallback_requires_different_provider
-            ),
             subscription_providers=subscription_providers,
             subscription_api_fallback_models=api_fallback_models,
             eval_score_imputation=record.eval_score_imputation,

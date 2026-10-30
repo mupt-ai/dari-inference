@@ -40,11 +40,6 @@ export interface ProductionSelectorRun extends JsonObject {
     reasoningEffort: string;
     reason: string;
   };
-  fallbackDecision?: {
-    selectedModel: string;
-    reasoningEffort: string;
-    reason: string;
-  };
   selectorModel: string;
   candidates: ProductionRoutingCandidate[];
   selectorInput: JsonObject;
@@ -63,8 +58,6 @@ export interface ProductionSelectorAdapterArgs {
   customRules?: JsonObject[];
   defaultTarget?: JsonObject | null;
   sessionId?: string;
-  modelFallbackEnabled?: boolean;
-  fallbackRequiresDifferentProvider?: boolean;
   selectorModel: string;
   selectorInput: JsonObject;
   selectorRequest: JsonObject;

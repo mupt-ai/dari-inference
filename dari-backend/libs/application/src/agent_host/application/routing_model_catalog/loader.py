@@ -317,10 +317,6 @@ def initial_router_configuration() -> InitialRouterConfiguration:
         model_thinking_levels=MappingProxyType(dict(config.model_thinking_levels)),
         speculative_routing=config.speculative_routing,
         primary_retries=config.primary_retries,
-        model_fallback_enabled=config.model_fallback_enabled,
-        fallback_requires_different_provider=(
-            config.fallback_requires_different_provider
-        ),
         eval_score_imputation=config.eval_score_imputation,
     )
 

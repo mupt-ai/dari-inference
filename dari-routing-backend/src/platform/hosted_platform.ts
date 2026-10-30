@@ -122,8 +122,9 @@ async function writePendingLease(write: PendingLeaseWrite): Promise<void> {
 
 /**
  * Persist that a user's personal subscription is exhausted so the next
- * resolve serves their next connected subscription, or the router's fallback
- * when none is left.
+ * resolve serves their next connected subscription, or the model's API
+ * credential when none is left and the router allows subscription API
+ * fallback for it.
  */
 async function markSubscriptionUnavailable(hold: SubscriptionHold): Promise<boolean> {
   const response = await internalBackendFetch("/internal/routing/subscriptions/unavailable", {

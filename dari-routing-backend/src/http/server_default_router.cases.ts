@@ -46,7 +46,6 @@ test("standard /v1 uses the org-scoped default GRPO policy router", async () => 
       },
       routing_strategy: "dari",
       speculative_routing: true,
-      model_fallback_enabled: false,
       model_thinking_levels: defaultThinkingLevels,
       model_configs: Object.fromEntries(
         defaultModels.map((model) => [

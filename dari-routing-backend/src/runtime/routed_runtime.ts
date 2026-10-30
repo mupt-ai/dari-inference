@@ -62,15 +62,13 @@ export async function loadProductionRoutedRuntimeExperiment(
       "Eval score imputation needs the router resolution's public eval catalog to calibrate against",
     );
   }
-  // Every turn is served by exactly the model the policy chose: a fallback or
-  // speculative turn would credit the chosen action with another model's
-  // work, so a failing model fails the turn instead.
+  // Every turn is served by exactly the model the policy chose: a speculative
+  // turn would credit the chosen action with another model's work.
   const experimentCredentials: ResolvedRouter = {
     ...credentials,
     routing_strategy: "dari",
     custom_config: null,
     eval_score_imputation: args.evalScoreImputation,
-    model_fallback_enabled: false,
     speculative_routing: false,
   };
   const buildCredentials = (stateArgs: {

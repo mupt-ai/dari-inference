@@ -310,146 +310,6 @@ test("a soft-error speculative result is retried after selection", async () => {
   expect(testState.providerCalls.filter((call) => call.model === DEFAULT_SELECTOR_MODEL)).toHaveLength(1);
 });
 
-test("speculative recovery uses the selected route when the derived fallback is the failed incumbent", async () => {
-  testState.selectorNegotiatesLeases = true;
-  const payload = chatTurn();
-  testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
-  testState.selectorResponse = {
-    stopReason: "stop",
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify({
-          selected_model: "deepseek-ai/DeepSeek-V4-Pro-0813",
-          reasoning_effort: "high",
-          reason: "best current route",
-        }),
-      },
-    ],
-  };
-  globalThis.fetch = routerFetchMock({
-    resolveResponse: {
-      organization_id: "org_1",
-      enabled_models: [
-        "openai/gpt-4.1-mini",
-        "deepseek-ai/DeepSeek-V4-Pro-0813",
-        "anthropic/claude-sonnet-4-6",
-      ],
-      provider_keys: {
-        openai: "sk-managed-openai",
-        fireworks: "sk-managed-fireworks",
-        anthropic: "sk-managed-anthropic",
-      },
-      provider_key_sources: {
-        openai: "managed",
-        fireworks: "managed",
-        anthropic: "managed",
-      },
-      routing_strategy: "custom",
-      custom_config: {
-        rules: [
-          { when: "simple", use: "openai/gpt-4.1-mini", thinking_level: "off" },
-          {
-            when: "complex",
-            use: "deepseek-ai/DeepSeek-V4-Pro-0813",
-            thinking_level: "high",
-          },
-          {
-            when: "fallback",
-            use: "anthropic/claude-sonnet-4-6",
-            thinking_level: "medium",
-          },
-        ],
-      },
-      primary_retries: 0,
-      model_fallback_enabled: true,
-      fallback_requires_different_provider: true,
-      speculative_routing: true,
-      prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-ranked-fallback" })],
-      evals: [],
-    },
-  });
-
-  const response = await postChat(payload);
-  expect(response.status).toBe(200);
-  expect(response.headers.get("x-dari-selected-model")).toBe(
-    "deepseek-ai/DeepSeek-V4-Pro-0813",
-  );
-  expect(testState.providerCalls.map((call) => call.model)).toEqual([
-    "openai/gpt-4.1-mini",
-    DEFAULT_SELECTOR_MODEL,
-    "deepseek-ai/DeepSeek-V4-Pro-0813",
-  ]);
-});
-
-test("speculative recovery does not skip the selected route for a later same-provider candidate", async () => {
-  testState.selectorNegotiatesLeases = true;
-  const payload = chatTurn();
-  testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
-  testState.selectorResponse = {
-    stopReason: "stop",
-    content: [
-      {
-        type: "text",
-        text: JSON.stringify({
-          selected_model: "deepseek-ai/DeepSeek-V4-Pro-0813",
-          reasoning_effort: "high",
-          reason: "best current route",
-        }),
-      },
-    ],
-  };
-  globalThis.fetch = routerFetchMock({
-    resolveResponse: {
-      organization_id: "org_1",
-      enabled_models: [
-        "openai/gpt-4.1-mini",
-        "deepseek-ai/DeepSeek-V4-Pro-0813",
-        "openai/gpt-5.5",
-      ],
-      provider_keys: {
-        openai: "sk-managed-openai",
-        fireworks: "sk-managed-fireworks",
-      },
-      provider_key_sources: {
-        openai: "managed",
-        fireworks: "managed",
-      },
-      routing_strategy: "custom",
-      custom_config: {
-        rules: [
-          { when: "simple", use: "openai/gpt-4.1-mini", thinking_level: "off" },
-          {
-            when: "complex",
-            use: "deepseek-ai/DeepSeek-V4-Pro-0813",
-            thinking_level: "high",
-          },
-          { when: "fallback", use: "openai/gpt-5.5", thinking_level: "high" },
-        ],
-      },
-      primary_retries: 0,
-      model_fallback_enabled: true,
-      fallback_requires_different_provider: true,
-      speculative_routing: true,
-      prefix_hits: [
-        chatPrefixEntry(payload, { conversation_id: "c-same-provider-fallback" }),
-      ],
-      evals: [],
-    },
-  });
-
-  const response = await postChat(payload);
-  expect(response.status).toBe(200);
-  expect(response.headers.get("x-dari-selected-model")).toBe(
-    "deepseek-ai/DeepSeek-V4-Pro-0813",
-  );
-  expect(testState.providerCalls.map((call) => call.model)).toEqual([
-    "openai/gpt-4.1-mini",
-    DEFAULT_SELECTOR_MODEL,
-    "deepseek-ai/DeepSeek-V4-Pro-0813",
-  ]);
-});
-
 test("a speculative selector failure keeps the incumbent for non-streaming", async () => {
   testState.selectorNegotiatesLeases = true;
   const payload = chatTurn();
@@ -460,7 +320,7 @@ test("a speculative selector failure keeps the incumbent for non-streaming", asy
       routing_strategy: "custom",
       custom_config: { rules: [{ when: "all requests", use: "openai/gpt-4.1-mini", thinking_level: "off" }] },
       speculative_routing: true,
-      prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-selector-fallback" })],
+      prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-selector-failure" })],
     },
   });
 
@@ -515,7 +375,7 @@ test("speculative stream setup failure with zero retries reports the incumbent p
       custom_config: { rules: [{ when: "all requests", use: "openai/gpt-4.1-mini", thinking_level: "off" }] },
       speculative_routing: true,
       primary_retries: 0,
-      prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-setup-fallback" })],
+      prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-setup-failure" })],
     },
   });
 
@@ -725,12 +585,11 @@ test("speculative non-streaming persists the selector decision when the provider
   expect(testState.ingestPayloads[0].prefix_entry).toMatchObject(expected);
 });
 
-// When the speculative primary fails and a recovery route serves the turn,
-// the report — built after the selection barrier settles — must attribute
-// selected_model and the prefix entry's cache ownership to the model that
-// actually served, never the failed speculative pick, with next_model still
-// carrying the selector's choice. Guards the barrier-before-report ordering.
-test("speculative recovery attributes the report and prefix entry to the serving model", async () => {
+// A failed speculative incumbent fails the turn: it is never replaced by the
+// selector's different route mid-turn. The report, built after the selection
+// barrier settles, still carries the selector's choice for the next turn.
+test("a failed speculative incumbent fails the turn without serving the selected route", async () => {
+  testState.selectorNegotiatesLeases = true;
   const payload = chatTurn("attribution check");
   testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
   testState.selectorDelayMs = 120;
@@ -765,27 +624,30 @@ test("speculative recovery attributes the report and prefix entry to the serving
         ],
       },
       primary_retries: 0,
-      model_fallback_enabled: true,
-      fallback_requires_different_provider: true,
       speculative_routing: true,
-      prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-attribution" })],
+      prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-speculative-failure" })],
       evals: [],
     },
   });
 
   const response = await postChat(payload);
-  expect(response.status).toBe(200);
-  expect(response.headers.get("x-dari-selected-model")).toBe(
-    "deepseek-ai/DeepSeek-V4-Pro-0813",
-  );
+  await response.text();
   await Bun.sleep(0);
 
-  expect(testState.ingestPayloads[0].selected_model).toBe(
-    "deepseek-ai/DeepSeek-V4-Pro-0813",
-  );
-  const entry = testState.ingestPayloads[0].prefix_entry as Record<string, unknown>;
-  expect(entry.model).toBe("deepseek-ai/DeepSeek-V4-Pro-0813");
-  expect(entry.next_model).toBe("deepseek-ai/DeepSeek-V4-Pro-0813");
-  const fastEntry = testState.prefixStatePayloads[0].prefix_entry as Record<string, unknown>;
-  expect(fastEntry.model).toBe("deepseek-ai/DeepSeek-V4-Pro-0813");
+  expect(response.status).toBe(502);
+  expect(
+    testState.providerCalls
+      .map((call) => call.model)
+      .filter((model) => model !== DEFAULT_SELECTOR_MODEL),
+  ).toEqual(["openai/gpt-4.1-mini"]);
+  expect(testState.ingestPayloads[0]).toMatchObject({
+    status: "provider_error",
+    selected_model: "openai/gpt-4.1-mini",
+    decision_details: {
+      speculative_routing: {
+        serving_model: "openai/gpt-4.1-mini",
+        next_model: "deepseek-ai/DeepSeek-V4-Pro-0813",
+      },
+    },
+  });
 });

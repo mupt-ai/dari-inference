@@ -114,8 +114,6 @@ def _router_summary(*, deleted: bool = False) -> ModelRouterSummary:
         updated_at=NOW,
         deleted_at=NOW if deleted else None,
         primary_retries=3,
-        model_fallback_enabled=False,
-        fallback_requires_different_provider=False,
     )
 
 
@@ -303,11 +301,16 @@ async def test_router_views_translate_successes_and_errors() -> None:
         provider_key_sources={"openai": "managed"},
         subscription_providers=["openai"],
         subscription_api_fallback_models=["openai/gpt-5.6-sol"],
+        # Released CLIs still send the removed model fallback switches.
+        model_fallback_enabled=False,
+        fallback_requires_different_provider=False,
     )
     update_payload = UpdateRouterPayload(
         name="Router",
         enabled_models=["openai/gpt-5.6-sol"],
         provider_key_sources={"openai": "managed"},
+        model_fallback_enabled=True,
+        fallback_requires_different_provider=True,
     )
 
     response = Response()
@@ -330,12 +333,13 @@ async def test_router_views_translate_successes_and_errors() -> None:
         org=_org_context(),
         service=FakeRouterService(result=summary),
     )
+    update_service = FakeRouterService(result=summary)
     updated = await routing_views.update_router(
         "rtr_123",
         update_payload,
         session=object(),
         org=_org_context(),
-        service=FakeRouterService(result=summary),
+        service=update_service,
     )
     defaulted = await routing_views.set_default_router(
         "rtr_123",
@@ -378,9 +382,15 @@ async def test_router_views_translate_successes_and_errors() -> None:
     assert created.routing_strategy == "dari"
     assert created.speculative_routing is True
     assert created.primary_retries == 3
-    assert created.model_fallback_enabled is False
-    assert created.fallback_requires_different_provider is False
+    assert "model_fallback_enabled" not in created.model_dump()
+    assert "fallback_requires_different_provider" not in created.model_dump()
     create_kwargs = create_service.calls[0][1]
+    # The removed model fallback switches are accepted but never forwarded.
+    assert "model_fallback_enabled" not in create_kwargs
+    assert "fallback_requires_different_provider" not in create_kwargs
+    update_kwargs = update_service.calls[0][1]
+    assert "model_fallback_enabled" not in update_kwargs
+    assert "fallback_requires_different_provider" not in update_kwargs
     assert create_kwargs["subscription_providers"] == ["openai"]
     assert create_kwargs["subscription_api_fallback_models"] == ["openai/gpt-5.6-sol"]
     assert create_kwargs["personal_oauth_enabled"] is None
@@ -495,8 +505,6 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         provider_key_sources={"openai": "managed"},
         zdr=False,
         primary_retries=2,
-        model_fallback_enabled=False,
-        fallback_requires_different_provider=False,
         eval_score_imputation=False,
         routing_strategy="dari",
         model_prices={"openai/gpt-5.6-sol": RouterModelCost(input=0.4, output=1.6)},
@@ -557,8 +565,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     assert response.attributed_user_id == "usr_attributed"
     assert response.speculative_routing is True
     assert response.primary_retries == 2
-    assert response.model_fallback_enabled is False
-    assert response.fallback_requires_different_provider is False
+    assert "model_fallback_enabled" not in response.model_dump()
     assert response.credit_exhausted is False
     assert response.autorouting_enabled is True
     assert router_service.calls == [

@@ -101,8 +101,6 @@ class InitialRouterConfiguration:
     model_thinking_levels: Mapping[str, tuple[str, ...]]
     speculative_routing: bool
     primary_retries: int
-    model_fallback_enabled: bool
-    fallback_requires_different_provider: bool
     eval_score_imputation: bool
 
 

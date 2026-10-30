@@ -162,10 +162,6 @@ async def resolve_model_router(
         zdr=resolved.zdr,
         speculative_routing=resolved.speculative_routing,
         primary_retries=resolved.primary_retries,
-        model_fallback_enabled=resolved.model_fallback_enabled,
-        fallback_requires_different_provider=(
-            resolved.fallback_requires_different_provider
-        ),
         eval_score_imputation=resolved.eval_score_imputation,
         image_capability_filtering=resolved.image_capability_filtering,
         allow_long_context=resolved.allow_long_context,

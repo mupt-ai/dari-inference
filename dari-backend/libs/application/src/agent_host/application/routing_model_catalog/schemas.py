@@ -74,8 +74,6 @@ class InitialRouterSettingsFile(BaseModel):
     name: str
     speculative_routing: bool = False
     primary_retries: StrictInt = 1
-    model_fallback_enabled: bool = False
-    fallback_requires_different_provider: bool = True
     eval_score_imputation: bool = True
 
 

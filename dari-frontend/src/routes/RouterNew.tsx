@@ -55,9 +55,6 @@ export default function RouterNew() {
   const [fastModels, setFastModels] = useState<string[]>([]);
   const [modelProviders, setModelProviders] = useState<Record<string, string>>({});
   const [primaryRetries, setPrimaryRetries] = useState(1);
-  const [modelFallbackEnabled, setModelFallbackEnabled] = useState(true);
-  const [fallbackRequiresDifferentProvider, setFallbackRequiresDifferentProvider] =
-    useState(true);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
   const [allowLongContext, setAllowLongContext] = useState(false);
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
@@ -107,8 +104,6 @@ export default function RouterNew() {
     setFastModels([]);
     setModelProviders({});
     setPrimaryRetries(1);
-    setModelFallbackEnabled(true);
-    setFallbackRequiresDifferentProvider(true);
     setSpeculativeRouting(true);
     setEvalScoreImputation(true);
     setImageCapabilityFiltering(true);
@@ -205,9 +200,6 @@ export default function RouterNew() {
         ),
         fast_models: fastModels,
         primary_retries: primaryRetries,
-        model_fallback_enabled: modelFallbackEnabled,
-        fallback_requires_different_provider:
-          fallbackRequiresDifferentProvider,
         speculative_routing: speculativeRouting,
         subscription_providers: subscriptionProviders,
         subscription_api_fallback_models: subscriptionApiFallbackModels,
@@ -322,12 +314,6 @@ export default function RouterNew() {
             idPrefix="router-create"
             primaryRetries={primaryRetries}
             onPrimaryRetriesChange={setPrimaryRetries}
-            modelFallbackEnabled={modelFallbackEnabled}
-            onModelFallbackEnabledChange={setModelFallbackEnabled}
-            fallbackRequiresDifferentProvider={fallbackRequiresDifferentProvider}
-            onFallbackRequiresDifferentProviderChange={
-              setFallbackRequiresDifferentProvider
-            }
             speculativeRouting={speculativeRouting}
             onSpeculativeRoutingChange={setSpeculativeRouting}
             imageCapabilityFiltering={imageCapabilityFiltering}

@@ -281,8 +281,12 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
         ge=0,
         le=ROUTER_PRIMARY_RETRIES_MAX,
     )
-    model_fallback_enabled: bool = True
-    fallback_requires_different_provider: bool = True
+    # Ignored: model fallback was removed. Accepted only so released CLIs that
+    # still send it keep working.
+    model_fallback_enabled: bool | None = Field(default=None, deprecated=True)
+    fallback_requires_different_provider: bool | None = Field(
+        default=None, deprecated=True
+    )
     # Providers served by the attributed user's personal subscription. Their
     # provider key source is the API credential behind the subscription.
     subscription_providers: list[str] | None = None
@@ -335,8 +339,11 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
         ge=0,
         le=ROUTER_PRIMARY_RETRIES_MAX,
     )
-    model_fallback_enabled: bool | None = None
-    fallback_requires_different_provider: bool | None = None
+    # Ignored; see CreateRouterPayload.
+    model_fallback_enabled: bool | None = Field(default=None, deprecated=True)
+    fallback_requires_different_provider: bool | None = Field(
+        default=None, deprecated=True
+    )
     subscription_providers: list[str] | None = None
     subscription_api_fallback_models: list[str] | None = None
     # Deprecated; see CreateRouterPayload.
@@ -489,8 +496,6 @@ class RouterResponseBody(BaseModel):
     zdr: bool
     speculative_routing: bool
     primary_retries: int
-    model_fallback_enabled: bool
-    fallback_requires_different_provider: bool
     subscription_providers: list[str]
     subscription_api_fallback_models: list[str]
     # Deprecated: derived from the two fields above for released CLIs.
@@ -762,8 +767,6 @@ class ResolveRouterResponseBody(BaseModel):
     zdr: bool = False
     speculative_routing: bool = True
     primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT
-    model_fallback_enabled: bool = True
-    fallback_requires_different_provider: bool = True
     evals: list[ResolveRouterEvalBody]
     eval_score_imputation: bool = True
     image_capability_filtering: bool = True

@@ -41,10 +41,6 @@ test("advanced settings collapse runtime options", () => {
       idPrefix="router-test"
       primaryRetries={1}
       onPrimaryRetriesChange={() => {}}
-      modelFallbackEnabled={true}
-      onModelFallbackEnabledChange={() => {}}
-      fallbackRequiresDifferentProvider={true}
-      onFallbackRequiresDifferentProviderChange={() => {}}
       speculativeRouting={true}
       onSpeculativeRoutingChange={() => {}}
       imageCapabilityFiltering={true}

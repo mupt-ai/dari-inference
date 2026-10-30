@@ -3,7 +3,5 @@
   "name": "Dari Recommended Router",
   "speculative_routing": true,
   "primary_retries": 3,
-  "model_fallback_enabled": true,
-  "fallback_requires_different_provider": true,
   "eval_score_imputation": true
 }

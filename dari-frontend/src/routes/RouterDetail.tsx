@@ -72,9 +72,6 @@ export default function RouterDetail() {
   const [fastModels, setFastModels] = useState<string[]>([]);
   const [modelProviders, setModelProviders] = useState<Record<string, string>>({});
   const [primaryRetries, setPrimaryRetries] = useState(1);
-  const [modelFallbackEnabled, setModelFallbackEnabled] = useState(true);
-  const [fallbackRequiresDifferentProvider, setFallbackRequiresDifferentProvider] =
-    useState(true);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
   const [allowLongContext, setAllowLongContext] = useState(false);
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
@@ -118,10 +115,6 @@ export default function RouterDetail() {
         setFastModels(item.fast_models);
         setModelProviders(item.model_providers);
         setPrimaryRetries(item.primary_retries);
-        setModelFallbackEnabled(item.model_fallback_enabled);
-        setFallbackRequiresDifferentProvider(
-          item.fallback_requires_different_provider
-        );
         setSpeculativeRouting(item.speculative_routing);
         setEvalScoreImputation(item.eval_score_imputation);
         setImageCapabilityFiltering(item.image_capability_filtering);
@@ -227,9 +220,6 @@ export default function RouterDetail() {
       !sameIdSet(fastModels, router.fast_models) ||
       JSON.stringify(modelProviders) !== JSON.stringify(router.model_providers) ||
       primaryRetries !== router.primary_retries ||
-      modelFallbackEnabled !== router.model_fallback_enabled ||
-      fallbackRequiresDifferentProvider !==
-        router.fallback_requires_different_provider ||
       speculativeRouting !== router.speculative_routing ||
       evalScoreImputation !== router.eval_score_imputation ||
       imageCapabilityFiltering !== router.image_capability_filtering ||
@@ -308,9 +298,6 @@ export default function RouterDetail() {
         ),
         fast_models: fastModels,
         primary_retries: primaryRetries,
-        model_fallback_enabled: modelFallbackEnabled,
-        fallback_requires_different_provider:
-          fallbackRequiresDifferentProvider,
         speculative_routing: speculativeRouting,
         subscription_providers: subscriptionProviders,
         subscription_api_fallback_models: subscriptionApiFallbackModels,
@@ -327,10 +314,6 @@ export default function RouterDetail() {
       setImageCapabilityFiltering(updated.image_capability_filtering);
       setAllowLongContext(updated.allow_long_context ?? false);
       setPrimaryRetries(updated.primary_retries);
-      setModelFallbackEnabled(updated.model_fallback_enabled);
-      setFallbackRequiresDifferentProvider(
-        updated.fallback_requires_different_provider
-      );
       setSpeculativeRouting(updated.speculative_routing);
       setStrategy(updated.routing_strategy);
       setCustom(customFormStateFromConfig(updated.custom_config));
@@ -587,12 +570,6 @@ export default function RouterDetail() {
             idPrefix="router-detail"
             primaryRetries={primaryRetries}
             onPrimaryRetriesChange={setPrimaryRetries}
-            modelFallbackEnabled={modelFallbackEnabled}
-            onModelFallbackEnabledChange={setModelFallbackEnabled}
-            fallbackRequiresDifferentProvider={fallbackRequiresDifferentProvider}
-            onFallbackRequiresDifferentProviderChange={
-              setFallbackRequiresDifferentProvider
-            }
             speculativeRouting={speculativeRouting}
             onSpeculativeRoutingChange={setSpeculativeRouting}
             imageCapabilityFiltering={imageCapabilityFiltering}

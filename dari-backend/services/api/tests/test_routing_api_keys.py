@@ -148,8 +148,6 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "zdr": False,
         "speculative_routing": True,
         "primary_retries": 1,
-        "model_fallback_enabled": True,
-        "fallback_requires_different_provider": True,
         "eval_score_imputation": False,
         "image_capability_filtering": True,
         "allow_long_context": False,

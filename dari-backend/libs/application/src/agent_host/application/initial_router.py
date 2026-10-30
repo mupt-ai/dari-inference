@@ -38,10 +38,6 @@ async def create_initial_router(
         },
         speculative_routing=config.speculative_routing,
         primary_retries=config.primary_retries,
-        model_fallback_enabled=config.model_fallback_enabled,
-        fallback_requires_different_provider=(
-            config.fallback_requires_different_provider
-        ),
         eval_score_imputation=config.eval_score_imputation,
         zdr=False,
         created_by_user_id=created_by_user_id,

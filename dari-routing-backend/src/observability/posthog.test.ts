@@ -86,8 +86,6 @@ test("router outcome events contain only the explicit analytics schema", () => {
     selected_reasoning_effort: "high",
     next_model: "openai/gpt-5.4-mini",
     next_reasoning_effort: "medium",
-    fallback_model: null,
-    fallback_reasoning_effort: null,
     provider_key_source: "managed",
     message_count: 3,
     tool_count: 2,

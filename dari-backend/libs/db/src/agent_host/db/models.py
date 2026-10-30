@@ -554,18 +554,6 @@ class ModelRouter(Base):
         default=1,
         server_default=text("1"),
     )
-    model_fallback_enabled: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        default=True,
-        server_default=text("true"),
-    )
-    fallback_requires_different_provider: Mapped[bool] = mapped_column(
-        Boolean,
-        nullable=False,
-        default=True,
-        server_default=text("true"),
-    )
     eval_score_imputation: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,

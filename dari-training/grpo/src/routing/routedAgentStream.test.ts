@@ -66,7 +66,6 @@ describe("routed agent stream", () => {
           selectorInput: { candidate_pairs: [] },
           selectorRequest: { model: "selector", messages: [] },
           startedAt: Date.now(),
-          modelFallbackEnabled: false,
         });
         expect(selectorRun.decision.selectedModel).toBe("openai/gpt-4.1-mini");
         return result;

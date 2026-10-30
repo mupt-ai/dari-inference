@@ -74,7 +74,6 @@ function productionExperiment(
           messages: [{ role: "system", content: "production selector" }],
         },
         startedAt: Date.now(),
-        modelFallbackEnabled: false,
       });
       return productionRuntimeResult(
         selectorRun.decision.selectedModel,
@@ -356,7 +355,6 @@ describe("GRPO trajectory turn selector", () => {
         selectorInput: productionState().selectorInput,
         selectorRequest: { model: "production-selector", messages: [] },
         startedAt: Date.now(),
-        modelFallbackEnabled: false,
       });
       const result = productionRuntimeResult(
         selectorRun.decision.selectedModel,
@@ -440,7 +438,6 @@ describe("GRPO trajectory turn selector", () => {
         selectorInput: productionState().selectorInput,
         selectorRequest: { model: "production-selector", messages: [] },
         startedAt: Date.now(),
-        modelFallbackEnabled: false,
       });
       return productionRuntimeResult(selectorRun.decision.selectedModel, selectorRun.decision.reasoningEffort);
     });
@@ -514,7 +511,6 @@ describe("GRPO trajectory turn selector", () => {
           messages: [{ role: "system", content: "production selector" }],
         },
         startedAt: Date.now(),
-        modelFallbackEnabled: false,
       });
       return productionRuntimeResult(selectorRun.decision.selectedModel, selectorRun.decision.reasoningEffort);
     });
@@ -590,7 +586,6 @@ describe("GRPO trajectory turn selector", () => {
         },
         selectorRequest: { model: "production-selector", messages: [] },
         startedAt: Date.now(),
-        modelFallbackEnabled: false,
       });
       return productionRuntimeResult(selectorRun.decision.selectedModel, selectorRun.decision.reasoningEffort);
     });
@@ -673,7 +668,7 @@ describe("GRPO trajectory turn selector", () => {
     expect(serializedPolicyPrompt).not.toContain(`old-${"a".repeat(20_000)}`);
   });
 
-  it("returns only the trained primary action and leaves fallback ownership to production", async () => {
+  it("returns only the trained primary action", async () => {
     const root = await mkdtemp(join(tmpdir(), "grpo-turn-selector-"));
     roots.push(root);
     const sample = vi.fn(async () => ({
@@ -691,14 +686,14 @@ describe("GRPO trajectory turn selector", () => {
         messages: [],
         candidates: [
           { model: "openai/primary", reasoningEffort: "off" },
-          { model: "anthropic/fallback", reasoningEffort: "off" },
+          { model: "anthropic/secondary", reasoningEffort: "off" },
         ],
         evals: args.evals,
         selectorModel: "production-selector",
         selectorInput: {
           candidate_pairs: [
             { model: "openai/primary", thinking_level: "off" },
-            { model: "anthropic/fallback", thinking_level: "off" },
+            { model: "anthropic/secondary", thinking_level: "off" },
           ],
           imported_evals: [],
           previous_decision: null,
@@ -707,10 +702,8 @@ describe("GRPO trajectory turn selector", () => {
         },
         selectorRequest: { model: "production-selector", messages: [] },
         startedAt: Date.now(),
-        modelFallbackEnabled: true,
-        fallbackRequiresDifferentProvider: true,
       });
-      expect(selectorRun.fallbackDecision).toBeUndefined();
+      expect(selectorRun).not.toHaveProperty("fallbackDecision");
       return productionRuntimeResult("fireworks/deepseek-v4-flash", "high");
     });
     const selector = new GrpoTrajectoryTurnSelector({
@@ -755,7 +748,6 @@ describe("GRPO trajectory turn selector", () => {
       selectorInput: productionState().selectorInput,
       selectorRequest: { model: "production-selector", messages: [] },
       startedAt: Date.now(),
-      modelFallbackEnabled: false,
     };
     const runRoutedInteraction = vi.fn(async (args) => {
       await expect(args.selectorBackend.select(selectorArgs)).rejects.toThrow("policy unavailable");

@@ -11,6 +11,7 @@ from agent_host.contracts import (
     ResolveRouterResponseBody,
     RecordRoutingUsagePayload,
     ROUTING_PREFIX_HASHES_MAX_COUNT,
+    RouterResponseBody,
     RoutingPrefixEntryIngest,
     RoutingRequestIngestPayload,
     RoutingToolResultObservationIngest,
@@ -238,8 +239,6 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert default_strategy.routing_strategy == "dari"
     assert default_strategy.speculative_routing is True
     assert default_strategy.primary_retries == 1
-    assert default_strategy.model_fallback_enabled is True
-    assert default_strategy.fallback_requires_different_provider is True
     assert default_strategy.subscription_providers is None
     assert default_strategy.subscription_api_fallback_models is None
     assert default_strategy.personal_oauth_enabled is None
@@ -263,8 +262,6 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert update_default.routing_strategy is None
     assert update_default.speculative_routing is None
     assert update_default.primary_retries is None
-    assert update_default.model_fallback_enabled is None
-    assert update_default.fallback_requires_different_provider is None
     assert update_default.subscription_providers is None
     assert update_default.subscription_api_fallback_models is None
     assert update_default.personal_oauth_enabled is None
@@ -296,6 +293,24 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
         )
 
 
+def test_router_payloads_accept_removed_model_fallback_fields() -> None:
+    # Released CLIs still send the router-wide model fallback switches. Both
+    # payloads accept them; neither response carries them any more.
+    for payload_type in (CreateRouterPayload, UpdateRouterPayload):
+        payload_type.model_validate(
+            {
+                "name": "Router",
+                "enabled_models": ["openai/gpt-5.5"],
+                "provider_keys": {"openai": "sk-openai"},
+                "model_fallback_enabled": False,
+                "fallback_requires_different_provider": False,
+            }
+        )
+    for response_type in (RouterResponseBody, ResolveRouterResponseBody):
+        assert "model_fallback_enabled" not in response_type.model_fields
+        assert "fallback_requires_different_provider" not in response_type.model_fields
+
+
 def test_resolve_router_response_defaults_to_dari_routing() -> None:
     response = ResolveRouterResponseBody(
         router_id="rtr_1",
@@ -313,8 +328,6 @@ def test_resolve_router_response_defaults_to_dari_routing() -> None:
     assert response.attributed_user_id is None
     assert response.speculative_routing is True
     assert response.primary_retries == 1
-    assert response.model_fallback_enabled is True
-    assert response.fallback_requires_different_provider is True
     assert response.model_prices == {}
     assert response.public_eval_catalog is None
     assert "public_eval_catalog" not in response.model_dump()

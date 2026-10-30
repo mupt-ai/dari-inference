@@ -79,8 +79,6 @@ export function captureRouterOutcome(args: {
         selected_reasoning_effort: properties.selected_reasoning_effort,
         next_model: properties.next_model,
         next_reasoning_effort: properties.next_reasoning_effort,
-        fallback_model: properties.fallback_model,
-        fallback_reasoning_effort: properties.fallback_reasoning_effort,
         provider_key_source: properties.provider_key_source,
         message_count: properties.message_count,
         tool_count: properties.tool_count,

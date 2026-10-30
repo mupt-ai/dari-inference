@@ -184,7 +184,6 @@ def test_initial_router_configuration_uses_the_slm_policy_candidate_family() -> 
     }
     assert config.speculative_routing is True
     assert config.primary_retries == 3
-    assert config.model_fallback_enabled is True
     assert config.eval_score_imputation is True
 
 

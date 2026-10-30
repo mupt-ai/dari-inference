@@ -22,7 +22,7 @@ A request remains selector-first when it is the first turn, the previous route i
 
 ## Failures
 
-If the speculative provider call fails, Dari waits for selection and uses the router's normal retry and fallback settings. If selection fails after a valid speculative call has started, the current response can continue on that route.
+If the speculative provider call fails, Dari waits for selection and uses the router's normal retry settings. If selection fails after a valid speculative call has started, the current response can continue on that route.
 
 Usage and activity are always attributed to the model that actually served the request.
 

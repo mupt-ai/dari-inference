@@ -287,7 +287,7 @@ test("without the Autorouting plan a model with unlisted thinking levels is refu
   expect(testState.providerCalls).toHaveLength(0);
 });
 
-test("leased fallback becomes the next leased model after the primary fails", async () => {
+test("a failing leased primary fails the turn instead of switching models", async () => {
   const payload = {
     model: "dari/routing",
     messages: [
@@ -300,14 +300,10 @@ test("leased fallback becomes the next leased model after the primary fails", as
   testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
-      ...twoModelCredentials({
-        model_fallback_enabled: true,
-        fallback_requires_different_provider: true,
-        primary_retries: 0,
-      }),
+      ...twoModelCredentials({ primary_retries: 0 }),
       prefix_hits: [{
         hash: chain[1],
-        conversation_id: "c-leased-fallback",
+        conversation_id: "c-leased-failure",
         model: "openai/gpt-4.1-mini",
         reasoning_bucket: "off",
         message_depth: 2,
@@ -327,63 +323,13 @@ test("leased fallback becomes the next leased model after the primary fails", as
   });
 
   const response = await postChat(payload);
-  await Bun.sleep(0);
+  await response.text();
 
-  expect(response.status).toBe(200);
+  expect(response.status).toBe(502);
   expect(testState.selectorRequests).toEqual([]);
   expect(testState.providerCalls.map((call) => call.model)).toEqual([
     "openai/gpt-4.1-mini",
-    "anthropic/claude-sonnet-4-6",
   ]);
-  const fallbackPrefix = testState.prefixStatePayloads[0].prefix_entry as Record<string, unknown>;
-  expect(fallbackPrefix).toMatchObject({
-    model: "anthropic/claude-sonnet-4-6",
-    next_model: "anthropic/claude-sonnet-4-6",
-    next_reasoning_effort: "medium",
-    lease_turns_remaining: 7,
-  });
-
-  testState.providerCalls = [];
-  testState.ingestPayloads = [];
-  testState.prefixStatePayloads = [];
-  const nextPayload = {
-    ...payload,
-    messages: [
-      ...payload.messages,
-      { role: "assistant", content: "hello" },
-      { role: "user", content: "continue again" },
-    ],
-  };
-  globalThis.fetch = routerFetchMock({
-    resolveResponse: {
-      ...twoModelCredentials({
-        model_fallback_enabled: true,
-        fallback_requires_different_provider: true,
-        primary_retries: 0,
-      }),
-      prefix_hits: [{
-        ...fallbackPrefix,
-        hash: fallbackPrefix.prefix_hash,
-        updated_at: new Date().toISOString(),
-      }],
-    },
-  });
-
-  const nextResponse = await postChat(nextPayload);
-  await Bun.sleep(0);
-
-  expect(nextResponse.status).toBe(200);
-  expect(testState.selectorRequests).toEqual([]);
-  expect(testState.providerCalls.map((call) => call.model)).toEqual([
-    "anthropic/claude-sonnet-4-6",
-  ]);
-  expect(testState.ingestPayloads[0].decision_details).toMatchObject({
-    decision_source: "lease_hold",
-    lease_hold: {
-      model: "anthropic/claude-sonnet-4-6",
-      turns_remaining_after: 6,
-    },
-  });
 });
 
 test("injected selector drives the shared routed runtime and provider output normalization", async () => {
@@ -437,7 +383,7 @@ test("injected selector drives the shared routed runtime and provider output nor
       promptCacheKey: "grpo-cache-key",
       stream: false,
     },
-    credentials: twoModelCredentials({ model_fallback_enabled: false }),
+    credentials: twoModelCredentials(),
     selectorBackend: testSelectorBackend(selectorAdapter),
     reporter: createExperimentRoutedRuntimeReporter(),
   });
@@ -609,10 +555,7 @@ test("shared runtime speculatively serves the compatible previous decision while
       model: "dari/routing",
       messages: [{ role: "user", content: "hard follow-up" }],
     }),
-    credentials: twoModelCredentials({
-      model_fallback_enabled: false,
-      speculative_routing: true,
-    }),
+    credentials: twoModelCredentials({ speculative_routing: true }),
     previousDecision: {
       model: "openai/gpt-4.1-mini",
       reasoningEffort: "off",
@@ -638,58 +581,6 @@ test("shared runtime speculatively serves the compatible previous decision while
   });
 });
 
-test("speculative fallback inherits a newly granted lease", async () => {
-  testState.providerSoftErrorCountByModel["openai/gpt-4.1-mini"] = 1;
-  const selectorAdapter: SelectorAdapter = async (args) => ({
-    decision: {
-      selectedModel: "openai/gpt-4.1-mini",
-      reasoningEffort: "off",
-      reason: "keep the incumbent",
-      leaseTurnsRemaining: 4,
-    },
-    fallbackDecision: {
-      selectedModel: "anthropic/claude-sonnet-4-6",
-      reasoningEffort: "medium",
-      reason: "provider fallback",
-    },
-    selectorModel: "grpo-test-selector",
-    candidates: args.candidates,
-    selectorInput: args.selectorInput,
-    selectorRequest: args.selectorRequest,
-    outputText: '{"action":"A"}',
-    usage: null,
-    latencyMs: Date.now() - args.startedAt,
-  });
-
-  const result = await runExplicitRoutedInteraction({
-    routerId: "rtr_managed",
-    interaction: internalChatCompletionsToInteraction({
-      model: "dari/routing",
-      messages: [{ role: "user", content: "hard follow-up" }],
-    }),
-    credentials: twoModelCredentials({
-      primary_retries: 0,
-      model_fallback_enabled: true,
-      speculative_routing: true,
-    }),
-    previousDecision: {
-      model: "openai/gpt-4.1-mini",
-      reasoningEffort: "off",
-      reason: "prior turn",
-    },
-    selectorBackend: testSelectorBackend(selectorAdapter),
-  });
-
-  expect(testState.providerCalls.map((call) => call.model)).toEqual([
-    "openai/gpt-4.1-mini",
-    "anthropic/claude-sonnet-4-6",
-  ]);
-  expect(result.routing).toMatchObject({
-    selectedModel: "anthropic/claude-sonnet-4-6",
-    leaseTurnsRemaining: 4,
-  });
-});
-
 test("in-process speculative runtime surfaces injected selector failures", async () => {
   const reporter = createExperimentRoutedRuntimeReporter();
   const selectorAdapter: SelectorAdapter = async () => {
@@ -703,10 +594,7 @@ test("in-process speculative runtime surfaces injected selector failures", async
         model: "dari/routing",
         messages: [{ role: "user", content: "hard follow-up" }],
       }),
-      credentials: twoModelCredentials({
-        model_fallback_enabled: false,
-        speculative_routing: true,
-      }),
+      credentials: twoModelCredentials({ speculative_routing: true }),
       previousDecision: {
         model: "openai/gpt-4.1-mini",
         reasoningEffort: "off",
@@ -749,10 +637,7 @@ test("in-process speculative selector failures preserve settled provider usage",
         model: "dari/routing",
         messages: [{ role: "user", content: "hard follow-up" }],
       }),
-      credentials: twoModelCredentials({
-        model_fallback_enabled: false,
-        speculative_routing: true,
-      }),
+      credentials: twoModelCredentials({ speculative_routing: true }),
       previousDecision: {
         model: "openai/gpt-4.1-mini",
         reasoningEffort: "off",
@@ -914,17 +799,13 @@ test("runtime experiments show evals raw when imputation is off", async () => {
   expect(scores.some((score) => score["score"] === 60)).toBe(false);
 });
 
-test("runtime experiments never fall back to a model the policy did not choose", async () => {
+test("runtime experiments fail the turn when the chosen model fails", async () => {
   testState.providerSoftErrorCountByModel["anthropic/claude-sonnet-4-6"] = 1;
   const experiment = await loadProductionRoutedRuntimeExperiment({
     routerId: "rtr_managed",
     organizationId: "org_1",
     evalScoreImputation: false,
-    frozenCredentials: twoModelCredentials({
-      model_fallback_enabled: true,
-      fallback_requires_different_provider: true,
-      primary_retries: 0,
-    }),
+    frozenCredentials: twoModelCredentials({ primary_retries: 0 }),
   });
 
   await expect(experiment.runRoutedInteraction({

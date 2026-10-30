@@ -246,7 +246,6 @@ export function RouterPrimaryRetriesField({
         </span>
         <HelpTooltip label="Primary Retries Help">
           The number of additional attempts after a transient provider failure.
-          A fallback model receives the same retry budget.
         </HelpTooltip>
       </div>
       <DropdownSelect
@@ -259,80 +258,6 @@ export function RouterPrimaryRetriesField({
         ariaLabel="Primary Retries"
         disabled={disabled}
         className="h-8 w-36 px-2 text-xs font-normal"
-      />
-    </div>
-  );
-}
-
-export function RouterModelFallbackField({
-  checked,
-  onCheckedChange,
-  disabled,
-  id = "router-model-fallback",
-}: {
-  checked: boolean;
-  onCheckedChange: (next: boolean) => void;
-  disabled?: boolean;
-  id?: string;
-}) {
-  return (
-    <BooleanPickerField
-      checked={checked}
-      onCheckedChange={onCheckedChange}
-      disabled={disabled}
-      id={id}
-      label="Fallback Model"
-      helpLabel="Fallback Model Help"
-      helpContent={
-        <>
-          After the primary model exhausts its attempts, use the router&apos;s
-          second-best eligible model with the same retry budget.
-        </>
-      }
-    />
-  );
-}
-
-export function RouterFallbackProviderField({
-  requiresDifferentProvider,
-  onRequiresDifferentProviderChange,
-  disabled,
-  id = "router-fallback-provider",
-}: {
-  requiresDifferentProvider: boolean;
-  onRequiresDifferentProviderChange: (next: boolean) => void;
-  disabled?: boolean;
-  id?: string;
-}) {
-  const labelId = `${id}-label`;
-  return (
-    <div
-      className={`grid max-w-xl gap-2 sm:grid-cols-[minmax(0,1fr)_max-content] sm:items-center ${
-        disabled ? "opacity-60" : ""
-      }`}
-    >
-      <div id={labelId} className="inline-flex items-center gap-1.5">
-        <span className="text-sm font-medium text-foreground">
-          Fallback Provider
-        </span>
-        <HelpTooltip label="Fallback Provider Help">
-          Require the fallback model to use a different provider, or allow the
-          router&apos;s second-best model from any provider. If no eligible model
-          exists, the request fails after the primary attempts.
-        </HelpTooltip>
-      </div>
-      <DropdownSelect
-        value={requiresDifferentProvider ? "different" : "any"}
-        onValueChange={(next) =>
-          onRequiresDifferentProviderChange(next === "different")
-        }
-        options={[
-          { value: "different", label: "Different Provider" },
-          { value: "any", label: "Any Provider" },
-        ]}
-        ariaLabel="Fallback Provider"
-        disabled={disabled}
-        className="h-8 w-52 px-2 text-xs font-normal"
       />
     </div>
   );
@@ -495,10 +420,6 @@ export function RouterAdvancedSettings({
   idPrefix,
   primaryRetries,
   onPrimaryRetriesChange,
-  modelFallbackEnabled,
-  onModelFallbackEnabledChange,
-  fallbackRequiresDifferentProvider,
-  onFallbackRequiresDifferentProviderChange,
   speculativeRouting,
   onSpeculativeRoutingChange,
   imageCapabilityFiltering,
@@ -517,10 +438,6 @@ export function RouterAdvancedSettings({
   idPrefix: string;
   primaryRetries: number;
   onPrimaryRetriesChange: (next: number) => void;
-  modelFallbackEnabled: boolean;
-  onModelFallbackEnabledChange: (next: boolean) => void;
-  fallbackRequiresDifferentProvider: boolean;
-  onFallbackRequiresDifferentProviderChange: (next: boolean) => void;
   speculativeRouting: boolean;
   onSpeculativeRoutingChange: (next: boolean) => void;
   imageCapabilityFiltering: boolean;
@@ -553,22 +470,6 @@ export function RouterAdvancedSettings({
           disabled={disabled}
           id={`${idPrefix}-primary-retries`}
         />
-        <RouterModelFallbackField
-          checked={modelFallbackEnabled}
-          onCheckedChange={onModelFallbackEnabledChange}
-          disabled={disabled}
-          id={`${idPrefix}-model-fallback`}
-        />
-        {modelFallbackEnabled ? (
-          <RouterFallbackProviderField
-            requiresDifferentProvider={fallbackRequiresDifferentProvider}
-            onRequiresDifferentProviderChange={
-              onFallbackRequiresDifferentProviderChange
-            }
-            disabled={disabled}
-            id={`${idPrefix}-fallback-provider`}
-          />
-        ) : null}
         <RouterSpeculativeRoutingField
           checked={speculativeRouting}
           onCheckedChange={onSpeculativeRoutingChange}

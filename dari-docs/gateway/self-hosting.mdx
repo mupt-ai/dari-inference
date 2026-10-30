@@ -37,7 +37,6 @@ routers:
       - anthropic/claude-sonnet-5-5
       - id: openai/gpt-5.5
         thinking: [medium, high]
-    fallback: true         # retry the next model when a provider fails
     subscriptions: true    # prefer connected subscriptions over API keys
   local:                   # serves /local/v1/...
     models: [local/qwen3-coder]
