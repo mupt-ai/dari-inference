@@ -374,7 +374,7 @@ function ModelCard({
   onProviderCredentialChange?: (provider: string, credentialId: string) => void;
   onProviderKeyModeChange?: (provider: string, mode: ProviderKeyMode) => void;
   onProviderSubscriptionChange?: (provider: string, enabled: boolean) => void;
-  // Null hides the toggle: only models on a subscription provider fall back.
+  // Null hides None: only models on a subscription provider choose to fall back.
   apiFallbackEnabled: boolean | null;
   onApiFallbackChange: (next: boolean) => void;
   thinkingLabel: string;
@@ -476,6 +476,8 @@ function ModelCard({
             onProviderCredentialChange={onProviderCredentialChange}
             onProviderKeyModeChange={onProviderKeyModeChange}
             onProviderSubscriptionChange={onProviderSubscriptionChange}
+            apiFallbackEnabled={apiFallbackEnabled}
+            onApiFallbackChange={onApiFallbackChange}
             disabled={disabled}
           />
         ) : null}
@@ -495,37 +497,6 @@ function ModelCard({
             ) : (
               <span className="text-foreground">Unavailable: {requestedProvider ?? "Model"}</span>
             )}
-          </ControlGroup>
-        ) : null}
-
-        {apiFallbackEnabled !== null ? (
-          <ControlGroup
-            label={
-              <span className="inline-flex items-center gap-1.5">
-                API Fallback
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span
-                      tabIndex={0}
-                      aria-label={`API Fallback Help for ${row.displayName}`}
-                      className="inline-flex h-3.5 w-3.5 shrink-0 cursor-help items-center justify-center text-muted-foreground hover:text-foreground"
-                    >
-                      <CircleHelp className="h-3 w-3" aria-hidden="true" />
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent side="top" className="max-w-xs rounded-none shadow-none normal-case tracking-normal">
-                    When the subscription is unavailable, this model keeps running
-                    on the API credential. Otherwise it pauses until the
-                    subscription is back.
-                  </TooltipContent>
-                </Tooltip>
-              </span>
-            }
-          >
-            <label className="flex items-center gap-2 text-foreground">
-              <Checkbox checked={apiFallbackEnabled} onChange={() => onApiFallbackChange(!apiFallbackEnabled)} disabled={disabled} aria-label={`${apiFallbackEnabled ? "Disable" : "Enable"} API Fallback for ${row.displayName}`} />
-              Enabled
-            </label>
           </ControlGroup>
         ) : null}
 
@@ -590,6 +561,8 @@ function ModelCredentialSourceRows({
   onProviderCredentialChange,
   onProviderKeyModeChange,
   onProviderSubscriptionChange,
+  apiFallbackEnabled,
+  onApiFallbackChange,
   disabled,
 }: {
   row: CanonicalModelRow;
@@ -606,6 +579,9 @@ function ModelCredentialSourceRows({
   onProviderCredentialChange: (provider: string, credentialId: string) => void;
   onProviderKeyModeChange: (provider: string, mode: ProviderKeyMode) => void;
   onProviderSubscriptionChange: (provider: string, enabled: boolean) => void;
+  // Null hides None: the model always falls back on the API credential.
+  apiFallbackEnabled: boolean | null;
+  onApiFallbackChange: (next: boolean) => void;
   disabled?: boolean;
 }) {
   const providers = new Map(
@@ -814,25 +790,70 @@ function ModelCredentialSourceRows({
               </p>
             ) : null}
           </div>
-          <ControlGroup label="API Fallback Credential">
-            <SegmentedControl ariaLabel={`${row.displayName} API Fallback Credential`}>
+          <ControlGroup
+            label={
+              <span className="inline-flex items-center gap-1.5">
+                API Fallback
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <span
+                      tabIndex={0}
+                      aria-label={`API Fallback Help for ${row.displayName}`}
+                      className="inline-flex h-3.5 w-3.5 shrink-0 cursor-help items-center justify-center text-muted-foreground hover:text-foreground"
+                    >
+                      <CircleHelp className="h-3 w-3" aria-hidden="true" />
+                    </span>
+                  </TooltipTrigger>
+                  <TooltipContent side="top" className="max-w-xs rounded-none shadow-none normal-case tracking-normal">
+                    When the subscription is unavailable, this model keeps running
+                    on the chosen API credential. With None it pauses until the
+                    subscription is back.
+                  </TooltipContent>
+                </Tooltip>
+              </span>
+            }
+          >
+            <SegmentedControl ariaLabel={`${row.displayName} API Fallback`}>
+              {apiFallbackEnabled !== null ? (
+                <SegmentButton
+                  selected={!apiFallbackEnabled}
+                  onClick={() => {
+                    // A saved key left unchosen would keep blocking save.
+                    if (apiMode === "existing" && !currentValue && currentSupportsManaged) {
+                      onProviderKeyModeChange(currentProvider, "managed");
+                    }
+                    onApiFallbackChange(false);
+                  }}
+                  disabled={disabled}
+                >
+                  None
+                </SegmentButton>
+              ) : null}
               <SegmentButton
-                selected={apiMode === "managed"}
-                onClick={() => onProviderKeyModeChange(currentProvider, "managed")}
+                selected={apiFallbackEnabled !== false && apiMode === "managed"}
+                onClick={() => {
+                  onProviderKeyModeChange(currentProvider, "managed");
+                  if (apiFallbackEnabled === false) onApiFallbackChange(true);
+                }}
                 disabled={disabled || !currentSupportsManaged}
               >
                 Managed
               </SegmentButton>
               <SegmentButton
-                selected={apiMode === "existing"}
-                onClick={() => onProviderKeyModeChange(currentProvider, "existing")}
+                selected={apiFallbackEnabled !== false && apiMode === "existing"}
+                onClick={() => {
+                  onProviderKeyModeChange(currentProvider, "existing");
+                  if (apiFallbackEnabled === false) onApiFallbackChange(true);
+                }}
                 disabled={disabled}
               >
                 Saved
               </SegmentButton>
             </SegmentedControl>
           </ControlGroup>
-          {apiMode === "existing"
+          {/* Other clients still use this credential, so a saved key that is
+              required but unchosen stays visible even with None. */}
+          {apiMode === "existing" && (apiFallbackEnabled !== false || !currentValue)
             ? savedCredentialPicker(
                 savedOptions.filter((option) => option.provider === currentProvider),
               )

@@ -324,22 +324,21 @@ test("saves and selects Bedrock credentials", async ({ page, request }) => {
     name: "Claude Sonnet 5.5 Credential Source",
   });
   await credentialSource.getByRole("button", { name: "Subscription" }).click();
-  await expect(
-    page.getByRole("group", {
-      name: "Claude Sonnet 5.5 API Fallback Credential",
-    }),
-  ).toBeVisible();
+  const apiFallback = page.getByRole("group", {
+    name: "Claude Sonnet 5.5 API Fallback",
+  });
+  await expect(apiFallback.getByRole("button", { name: "None" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await expect(
     page.getByText("You have no Claude Code subscription connected."),
   ).toBeVisible();
-  await page
-    .getByRole("checkbox", { name: "Enable API Fallback for Claude Sonnet 5.5" })
-    .click();
-  await expect(
-    page.getByRole("checkbox", {
-      name: "Disable API Fallback for Claude Sonnet 5.5",
-    }),
-  ).toBeChecked();
+  await apiFallback.getByRole("button", { name: "Saved" }).click();
+  await expect(apiFallback.getByRole("button", { name: "Saved" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 
   await credentialSource.getByRole("button", { name: "Saved" }).click();
   await expect(
@@ -389,18 +388,14 @@ test("saves subscription credential sources and API fallback", async ({ page, re
     name: "Claude Sonnet 5.5 Credential Source",
   });
   await credentialSource.getByRole("button", { name: "Subscription" }).click();
-  await page
-    .getByRole("checkbox", { name: "Enable API Fallback for Claude Sonnet 5.5" })
-    .click();
-  await page
-    .getByRole("group", { name: "Claude Sonnet 5.5 API Fallback Credential" })
-    .getByRole("button", { name: "Saved" })
-    .click();
+  const apiFallback = page.getByRole("group", { name: "Claude Sonnet 5.5 API Fallback" });
+  await apiFallback.getByRole("button", { name: "Saved" }).click();
   await page.getByRole("button", { name: "Claude Sonnet 5.5 Saved Credential" }).click();
   await page.getByRole("menuitemradio", { name: /Browser Anthropic Key/ }).click();
-  await expect(
-    page.getByRole("checkbox", { name: "Disable API Fallback for Claude Sonnet 5.5" }),
-  ).toBeChecked();
+  await expect(apiFallback.getByRole("button", { name: "Saved" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByText("Step 2 of 3: Routing")).toBeVisible();
@@ -437,8 +432,10 @@ test("saves subscription credential sources and API fallback", async ({ page, re
     "true",
   );
   await expect(
-    page.getByRole("checkbox", { name: "Disable API Fallback for Claude Sonnet 5.5" }),
-  ).toBeChecked();
+    page
+      .getByRole("group", { name: "Claude Sonnet 5.5 API Fallback" })
+      .getByRole("button", { name: "Saved" }),
+  ).toHaveAttribute("aria-pressed", "true");
 });
 
 test("saves and selects Microsoft Azure credentials", async ({ page, request }) => {

@@ -210,6 +210,7 @@ function renderCredentialEditing(props: {
   connectedSubscriptionProviders?: Set<string> | null;
   apiFallbackModels?: string[];
   providerKeyModes?: Record<string, "managed" | "existing">;
+  providerCredentialIds?: Record<string, string>;
 }) {
   return import("../src/components/RouterModelChecklist").then(({ RouterModelChecklist }) =>
     renderToStaticMarkup(
@@ -221,7 +222,7 @@ function renderCredentialEditing(props: {
           modelProviders={props.modelProviders}
           onModelProvidersChange={() => undefined}
           credentials={[]}
-          providerCredentialIds={{}}
+          providerCredentialIds={props.providerCredentialIds ?? {}}
           providerKeyModes={props.providerKeyModes ?? { anthropic: "managed", fireworks: "managed" }}
           onProviderCredentialChange={() => undefined}
           onProviderKeyModeChange={() => undefined}
@@ -254,7 +255,7 @@ test("offers Subscription only for models with an OpenAI or Anthropic offering",
   expect(fireworks).toContain(">Managed<");
 });
 
-test("a subscription provider shows its API fallback credential and per-model API fallback", async () => {
+test("a subscription provider picks its per-model API fallback: None, Managed, or Saved", async () => {
   const subscribed = {
     value: { "anthropic/claude-opus-5": ["high"] as ("high")[] },
     modelProviders: { "anthropic/claude-opus-5": "anthropic" },
@@ -270,20 +271,40 @@ test("a subscription provider shows its API fallback credential and per-model AP
     apiFallbackModels: ["anthropic/claude-opus-5"],
     providerKeyModes: { anthropic: "existing" },
   });
+  const noFallbackMissingSavedKey = await renderCredentialEditing({
+    ...subscribed,
+    connectedSubscriptionProviders: new Set(["anthropic"]),
+    providerKeyModes: { anthropic: "existing" },
+  });
+  const noFallbackWithSavedKey = await renderCredentialEditing({
+    ...subscribed,
+    connectedSubscriptionProviders: new Set(["anthropic"]),
+    providerKeyModes: { anthropic: "existing" },
+    providerCredentialIds: { anthropic: "cred_anthropic" },
+  });
 
   expect(notConnected).toMatch(/aria-pressed="true"[^>]*>Subscription</);
-  expect(notConnected).toContain('aria-label="Claude Opus 5 API Fallback Credential"');
+  expect(notConnected).toContain('aria-label="Claude Opus 5 API Fallback"');
+  expect(notConnected).not.toContain("API Fallback Credential");
   expect(notConnected).toContain("Claude subscriptions only serve Claude Code");
   expect(notConnected).toContain("You have no Claude Code subscription connected.");
   expect(notConnected).toContain('href="/credentials"');
-  expect(notConnected).toContain('aria-label="Enable API Fallback for Claude Opus 5"');
+  expect(notConnected).toMatch(/aria-pressed="true"[^>]*>None</);
   expect(notConnected).toContain("pauses until the subscription is back");
   expect(notConnected).not.toContain("Saved Credential");
 
   expect(connected).not.toContain("subscription connected");
-  expect(connected).toContain('aria-label="Disable API Fallback for Claude Opus 5"');
+  expect(connected).toMatch(/aria-pressed="false"[^>]*>None</);
+  expect(connected).toMatch(/aria-pressed="true"[^>]*>Saved</);
   // The fallback credential is the subscription provider's own saved key.
   expect(connected).toContain('aria-label="Claude Opus 5 Saved Credential"');
+
+  // With None, a required saved key stays pickable until one is chosen, so
+  // save is never blocked by a hidden control.
+  expect(noFallbackMissingSavedKey).toMatch(/aria-pressed="true"[^>]*>None</);
+  expect(noFallbackMissingSavedKey).toContain('aria-label="Claude Opus 5 Saved Credential"');
+  expect(noFallbackWithSavedKey).toMatch(/aria-pressed="true"[^>]*>None</);
+  expect(noFallbackWithSavedKey).not.toContain("Saved Credential");
 });
 
 test("surfaces an unavailable saved provider binding with repair controls", async () => {
