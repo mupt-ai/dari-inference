@@ -28,6 +28,8 @@ export const AGENT_TOOLS = [
   { value: "claude-code", label: "Claude Code" },
   { value: "codex", label: "Codex" },
   { value: "pi", label: "Pi" },
+  { value: "claude-app", label: "Claude App" },
+  { value: "codex-app", label: "Codex App" },
 ] as const;
 
 export type AgentTool = (typeof AGENT_TOOLS)[number]["value"];
@@ -78,7 +80,15 @@ console.log(response.choices[0].message.content);`;
   }
 }
 
+const AGENT_COMMANDS: Record<AgentTool, string> = {
+  "claude-code": "dari claude",
+  codex: "dari codex",
+  pi: "dari pi",
+  // Desktop apps never run through the launcher; setup writes their config.
+  "claude-app": "dari claude --setup",
+  "codex-app": "dari codex --setup",
+};
+
 export function buildAgentSnippet(tool: AgentTool): string {
-  const command = tool === "claude-code" ? "claude" : tool;
-  return `${DARI_CLI_INSTALL_COMMAND}\ndari ${command}`;
+  return `${DARI_CLI_INSTALL_COMMAND}\n${AGENT_COMMANDS[tool]}`;
 }

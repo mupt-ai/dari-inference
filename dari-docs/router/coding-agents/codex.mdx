@@ -33,6 +33,20 @@ Codex sends Responses requests through your organization's default router at `/v
 
 Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key.
 
+## Desktop App
+
+The Codex desktop app does not run through the launcher. Configure it once:
+
+```bash
+dari codex --setup
+```
+
+Setup runs the same sign-in, router, and account onboarding as `dari codex`, then writes Dari into the app's configuration and exits. Restart the app to apply it. The app's model picker shows the same models as the launcher; run `dari codex --setup` again after changing the router's models. To undo it, run `dari codex --remove-setup`.
+
+Setup makes Dari the default provider in `~/.codex/config.toml`, which the Codex app shares with the `codex` CLI, and writes the router's model menu to `~/.codex/dari-models.json`. Top-level keys it replaces, such as `model`, are commented out and restored when you remove setup.
+
+The Routing key is stored in that configuration because desktop apps do not inherit shell environment variables.
+
 ## Manual Configuration
 
 If you do not want to use the launcher, create a [Routing API key](/api-keys#create-a-routing-key):

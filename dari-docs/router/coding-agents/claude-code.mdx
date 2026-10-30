@@ -37,6 +37,20 @@ Claude Code's own background calls—those client-side safety checks and convers
 
 Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key.
 
+## Desktop App
+
+The Claude desktop app does not run through the launcher. Configure it once:
+
+```bash
+dari claude --setup
+```
+
+Setup runs the same sign-in, router, and account onboarding as `dari claude`, then writes Dari into the app's configuration and exits. Restart the app to apply it. The app's model picker shows the same models as the launcher; run `dari claude --setup` again after changing the router's models. To undo it, run `dari claude --remove-setup`.
+
+Setup applies a Dari gateway entry in the app's third-party inference settings, so the app signs in through Dari instead of claude.ai, and sets `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` in `~/.claude/settings.json` so subagents get their own routing. The Claude app lists only Claude models: routing appears as **Dari Routing**, and explicit models from other families are left out.
+
+The Routing key is stored in that configuration because desktop apps do not inherit shell environment variables.
+
 ## Manual Configuration
 
 If you do not want to use the launcher, create a [Routing API key](/api-keys#create-a-routing-key) and configure the same environment yourself:

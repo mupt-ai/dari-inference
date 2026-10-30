@@ -26,7 +26,7 @@ export function WelcomeStep({ path, onPathChange }: {
       <h3 className="text-sm font-medium">How Will You Use Dari?</h3>
       <div role="group" aria-label="Setup Path" className="divide-y divide-border border border-border">
         {([
-          { value: "agents", title: "Coding Agents", detail: "Claude Code, Codex, or Pi" },
+          { value: "agents", title: "Coding Agents", detail: "Claude Code, Codex, Pi, or their desktop apps" },
           { value: "api", title: "API Integration", detail: "Connect your app with an API key" },
         ] as const).map((item) => (
           <button
@@ -241,7 +241,7 @@ export function CodingAgentsStep({
       <div className="border border-border">
         <div className="border-b border-border">
           <OnboardingPicker
-            className="flex border-0"
+            className="flex flex-wrap border-0"
             ariaLabel="Coding Agent"
             items={AGENT_TOOLS}
             value={agentTool}
