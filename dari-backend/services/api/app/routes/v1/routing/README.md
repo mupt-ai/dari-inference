@@ -210,6 +210,12 @@ Including `source_protocol` prevents identifiers from merging Chat Completions,
 OpenAI Responses, and Anthropic Messages traffic. Router, API-key, and
 attributed-user boundaries remain part of the identity for the same reason.
 
+The `dari pi` extension sends `x-pi-session-id` for Activity grouping and
+`x-pi-request-kind` (`turn` or `compaction`) for the Main and Compaction streams.
+The gateway leaves provider cache affinity unchanged; Pi summaries may use fresh
+cache IDs while remaining in the same Activity session. Missing or unrecognized
+request kinds remain Unknown, and existing stored requests are not reclassified.
+
 The detail URL uses any routing-request ID from the group as its stable
 `conversation_ref`. The backend derives that row's exact protocol-scoped group
 and returns its context runs and persisted model steps, ordered by

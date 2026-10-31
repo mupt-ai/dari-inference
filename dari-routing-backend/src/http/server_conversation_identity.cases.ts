@@ -354,6 +354,36 @@ test("Chat Completions session affinity separates divergent transcript prefixes"
   expect(firstIngest?.agent_session_id).toMatch(/^hconv_[0-9a-f]{58}$/);
 });
 
+test("Pi main and compaction requests retain their class and session without sharing cache affinity", async () => {
+  globalThis.fetch = routerFetchMock({ resolveResponse: {
+    ...routerBase,
+    model_prices: { "openai/gpt-4.1-mini": { input: 1, output: 2 } },
+    model_configs: { "openai/gpt-4.1-mini": testModelConfig("openai/gpt-4.1-mini", { input: 1, output: 2 }, ["off"]) },
+  } });
+  for (const [kind, requestClass] of [["turn", "main"], ["compaction", "compaction"], ["future", "unknown"]] as const) {
+    const response = await postChat({
+      model: "dari/routing",
+      messages: [{ role: "user", content: `Pi ${kind}` }],
+    }, {
+      "x-pi-session-id": PI_SESSION_ID,
+      "x-pi-request-kind": kind,
+      // Pi generates a fresh routing/cache id for each summarization call.
+      "x-session-affinity": `cache-${kind}`,
+    });
+    expect(response.status).toBe(200);
+    await response.json();
+    await drainBackgroundTelemetry();
+    expect(testState.ingestPayloads.at(-1)?.request_metadata).toMatchObject({
+      agent_context: { requestClass },
+    });
+  }
+  const reports = testState.ingestPayloads.slice(-3);
+  expect(new Set(reports.map(report => report.agent_session_id)).size).toBe(1);
+  expect(reports[0]?.agent_session_id).toMatch(/^hconv_[0-9a-f]{58}$/);
+  // Only ordinary/unknown work enters task selection, not compaction.
+  expect(testState.selectorRequests).toHaveLength(2);
+});
+
 test("Chat Completions prompt_cache_key separates divergent transcript prefixes", async () => {
   const promptCacheKey = "pi-prompt-cache-session";
   const first = await postChat({
