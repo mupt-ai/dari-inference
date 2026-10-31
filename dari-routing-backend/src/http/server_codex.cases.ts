@@ -216,6 +216,35 @@ test("codex responses let the router choose reasoning despite Codex's global eff
   expect(testState.providerCalls[1]?.request?.reasoning).toBeUndefined();
 });
 
+test("Codex direct model turns preserve changes to thinking effort", async () => {
+  const model = "openai/gpt-5.5";
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      ...routerBase,
+      evals: [],
+      enabled_models: [model],
+      model_thinking_levels: { [model]: ["low", "high"] },
+      model_configs: {
+        [model]: {
+          provider: "openai", native_model_id: "gpt-5.5", api: "openai-responses",
+          context_window: 128_000, supported_thinking_levels: ["low", "high"],
+          default_thinking_level: "high", cost: { input: 1, output: 2 },
+        },
+      },
+    },
+  });
+  for (const effort of ["high", "low"]) {
+    const response = await postResponses({
+      model: `dari/model/${model}`, input: "hello", reasoning: { effort },
+    }, CODEX_HEADERS);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-dari-thinking-level")).toBe(effort);
+    expect(await response.json()).toMatchObject({
+      dari_routing: { selected_model: model, reasoning_effort: effort },
+    });
+  }
+});
+
 test("codex responses still validate malformed reasoning controls", async () => {
   const response = await postResponses({
     model: "dari/routing",
