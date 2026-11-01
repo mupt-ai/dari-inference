@@ -42,7 +42,7 @@ _PROVIDER_DEFAULTS: Mapping[str, ProviderDefaults] = MappingProxyType(
             base_url="https://api.fireworks.ai/inference/v1",
             api="openai-completions",
         ),
-        "meta": ProviderDefaults(label="Meta", base_url=None, api="openai-completions"),
+        "meta": ProviderDefaults(label="Meta", base_url=None, api="openai-responses"),
         "xai": ProviderDefaults(
             label="xAI",
             base_url="https://api.x.ai/v1",

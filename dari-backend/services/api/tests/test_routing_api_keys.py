@@ -874,7 +874,7 @@ def test_meta_muse_spark_resolves_with_managed_key_and_execution_metadata() -> N
     assert resolved.json()["model_configs"]["meta/muse-spark-1.2"] == {
         "provider": "meta",
         "native_model_id": "muse-spark-1.2",
-        "api": "openai-completions",
+        "api": "openai-responses",
         "base_url": "https://api.meta.ai/v1",
         "context_window": 1_048_576,
         "standard_context_limit": None,

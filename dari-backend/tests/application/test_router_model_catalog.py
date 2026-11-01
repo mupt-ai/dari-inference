@@ -355,6 +355,22 @@ def test_microsoft_azure_offerings_are_byok_with_credential_endpoints() -> None:
     assert config.api == "azure-openai-responses"
 
 
+def test_meta_offerings_use_the_responses_api() -> None:
+    from agent_host.application.routing_model_catalog.loader import (
+        built_in_router_model_offerings,
+    )
+
+    # Meta denies Muse Code subscription keys on chat completions.
+    meta = [
+        entry
+        for entry in built_in_router_model_offerings()
+        if entry.provider == "meta"
+    ]
+
+    assert meta
+    assert {entry.api for entry in meta} == {"openai-responses"}
+
+
 def test_default_preset_is_the_only_source_of_initial_router_models() -> None:
     presets = routing_model_catalog_loader.router_model_suggestions_document()
     assert {item.id for item in presets.suggestions} == {"codex", "claude", "default", "muse"}

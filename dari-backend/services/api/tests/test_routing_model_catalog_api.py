@@ -155,7 +155,7 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
         "native_model_id": "muse-spark-1.3",
         "base_url": "https://api.meta.ai/v1",
         "credential_id": None,
-        "api": "openai-completions",
+        "api": "openai-responses",
         "context_window": 1_048_576,
         "standard_context_limit": None,
         "max_output_tokens": 131_072,
