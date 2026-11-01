@@ -276,6 +276,8 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     model_output_token_overrides: dict[str, dict[ReasoningEffort, int]] | None = None
     fast_models: list[str] = Field(default_factory=list)
     speculative_routing: bool = True
+    # Pins each session to the first routed turn's (model, reasoning effort).
+    session_pinning: bool = False
     primary_retries: int = Field(
         default=ROUTER_PRIMARY_RETRIES_DEFAULT,
         ge=0,
@@ -334,6 +336,7 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     model_output_token_overrides: dict[str, dict[ReasoningEffort, int]] | None = None
     fast_models: list[str] | None = None
     speculative_routing: bool | None = None
+    session_pinning: bool | None = None
     primary_retries: int | None = Field(
         default=None,
         ge=0,
@@ -495,6 +498,7 @@ class RouterResponseBody(BaseModel):
     provider_auth: dict[str, ProviderAuthSummaryBody]
     zdr: bool
     speculative_routing: bool
+    session_pinning: bool
     primary_retries: int
     subscription_providers: list[str]
     subscription_api_fallback_models: list[str]
@@ -766,6 +770,7 @@ class ResolveRouterResponseBody(BaseModel):
     subscription_credential_ids: dict[str, str] = Field(default_factory=dict)
     zdr: bool = False
     speculative_routing: bool = True
+    session_pinning: bool = False
     primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT
     evals: list[ResolveRouterEvalBody]
     eval_score_imputation: bool = True
@@ -1100,6 +1105,49 @@ class RoutingPrefixStateIngestPayload(BaseModel):
 
 class RoutingPrefixStateIngestResponseBody(BaseModel):
     """Acknowledgement for one applied prefix-state write."""
+
+    applied: bool
+
+
+ROUTING_SESSION_PIN_KEY_MAX_CHARS = 64
+ROUTING_SESSION_PIN_FIELD_MAX_CHARS = 200
+
+
+class RoutingSessionPinLookupPayload(BaseModel):
+    """Internal request for the session pin held under one pin key."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    router_id: str = Field(min_length=1, max_length=255)
+    pin_key: str = Field(min_length=1, max_length=ROUTING_SESSION_PIN_KEY_MAX_CHARS)
+
+
+class RoutingSessionPinBody(BaseModel):
+    """One pinned (model, reasoning effort) pair."""
+
+    model: str = Field(min_length=1, max_length=ROUTING_SESSION_PIN_FIELD_MAX_CHARS)
+    reasoning_effort: str = Field(
+        min_length=1, max_length=ROUTING_SESSION_PIN_FIELD_MAX_CHARS
+    )
+
+
+class RoutingSessionPinLookupResponseBody(BaseModel):
+    """The held pin, or null when the pin key has none."""
+
+    pin: RoutingSessionPinBody | None
+
+
+class RoutingSessionPinUpsertPayload(RoutingSessionPinBody):
+    """Set (or overwrite) the pin held under one pin key."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    router_id: str = Field(min_length=1, max_length=255)
+    pin_key: str = Field(min_length=1, max_length=ROUTING_SESSION_PIN_KEY_MAX_CHARS)
+
+
+class RoutingSessionPinUpsertResponseBody(BaseModel):
+    """Acknowledgement for one applied session pin write."""
 
     applied: bool
 

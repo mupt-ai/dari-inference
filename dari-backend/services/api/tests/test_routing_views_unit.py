@@ -294,6 +294,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
         _router_summary(),
         subscription_providers=("openai",),
         subscription_api_fallback_models=("openai/gpt-5.6-sol",),
+        session_pinning=True,
     )
     payload = CreateRouterPayload(
         name="Router",
@@ -304,6 +305,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
         # Released CLIs still send the removed model fallback switches.
         model_fallback_enabled=False,
         fallback_requires_different_provider=False,
+        session_pinning=True,
     )
     update_payload = UpdateRouterPayload(
         name="Router",
@@ -311,6 +313,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
         provider_key_sources={"openai": "managed"},
         model_fallback_enabled=True,
         fallback_requires_different_provider=True,
+        session_pinning=True,
     )
 
     response = Response()
@@ -381,6 +384,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
     assert "evals" not in created.model_dump()
     assert created.routing_strategy == "dari"
     assert created.speculative_routing is True
+    assert created.session_pinning is True
     assert created.primary_retries == 3
     assert "model_fallback_enabled" not in created.model_dump()
     assert "fallback_requires_different_provider" not in created.model_dump()
@@ -391,6 +395,7 @@ async def test_router_views_translate_successes_and_errors() -> None:
     update_kwargs = update_service.calls[0][1]
     assert "model_fallback_enabled" not in update_kwargs
     assert "fallback_requires_different_provider" not in update_kwargs
+    assert create_kwargs["session_pinning"] is True
     assert create_kwargs["subscription_providers"] == ["openai"]
     assert create_kwargs["subscription_api_fallback_models"] == ["openai/gpt-5.6-sol"]
     assert create_kwargs["personal_oauth_enabled"] is None
@@ -504,6 +509,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
         provider_auth={},
         provider_key_sources={"openai": "managed"},
         zdr=False,
+        session_pinning=True,
         primary_retries=2,
         eval_score_imputation=False,
         routing_strategy="dari",
@@ -564,6 +570,7 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     assert response.api_key_id == "oak_123"
     assert response.attributed_user_id == "usr_attributed"
     assert response.speculative_routing is True
+    assert response.session_pinning is True
     assert response.primary_retries == 2
     assert "model_fallback_enabled" not in response.model_dump()
     assert response.credit_exhausted is False

@@ -104,7 +104,7 @@ import presetConfig from "../../dari-backend/config/router-model-suggestions.jso
 
 test("every shared preset applies its exact models and reasoning levels", () => {
   expect(presetConfig.suggestions.map((item) => item.id).sort()).toEqual([
-    "claude", "codex", "default",
+    "claude", "codex", "default", "muse",
   ]);
   for (const preset of presetConfig.suggestions) {
     const catalog: RouterModelGroup[] = [{

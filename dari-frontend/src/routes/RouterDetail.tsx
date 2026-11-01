@@ -73,6 +73,7 @@ export default function RouterDetail() {
   const [modelProviders, setModelProviders] = useState<Record<string, string>>({});
   const [primaryRetries, setPrimaryRetries] = useState(1);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
+  const [sessionPinning, setSessionPinning] = useState(false);
   const [allowLongContext, setAllowLongContext] = useState(false);
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
   const [imageCapabilityFiltering, setImageCapabilityFiltering] =
@@ -116,6 +117,7 @@ export default function RouterDetail() {
         setModelProviders(item.model_providers);
         setPrimaryRetries(item.primary_retries);
         setSpeculativeRouting(item.speculative_routing);
+        setSessionPinning(item.session_pinning);
         setEvalScoreImputation(item.eval_score_imputation);
         setImageCapabilityFiltering(item.image_capability_filtering);
         setAllowLongContext(item.allow_long_context ?? false);
@@ -221,6 +223,7 @@ export default function RouterDetail() {
       JSON.stringify(modelProviders) !== JSON.stringify(router.model_providers) ||
       primaryRetries !== router.primary_retries ||
       speculativeRouting !== router.speculative_routing ||
+      sessionPinning !== router.session_pinning ||
       evalScoreImputation !== router.eval_score_imputation ||
       imageCapabilityFiltering !== router.image_capability_filtering ||
       allowLongContext !== (router.allow_long_context ?? false) ||
@@ -299,6 +302,7 @@ export default function RouterDetail() {
         fast_models: fastModels,
         primary_retries: primaryRetries,
         speculative_routing: speculativeRouting,
+        session_pinning: sessionPinning,
         subscription_providers: subscriptionProviders,
         subscription_api_fallback_models: subscriptionApiFallbackModels,
         eval_score_imputation: evalScoreImputation,
@@ -315,6 +319,7 @@ export default function RouterDetail() {
       setAllowLongContext(updated.allow_long_context ?? false);
       setPrimaryRetries(updated.primary_retries);
       setSpeculativeRouting(updated.speculative_routing);
+      setSessionPinning(updated.session_pinning);
       setStrategy(updated.routing_strategy);
       setCustom(customFormStateFromConfig(updated.custom_config));
       setOutputTokenOverrides(updated.model_output_token_overrides ?? {});
@@ -572,6 +577,8 @@ export default function RouterDetail() {
             onPrimaryRetriesChange={setPrimaryRetries}
             speculativeRouting={speculativeRouting}
             onSpeculativeRoutingChange={setSpeculativeRouting}
+            sessionPinning={sessionPinning}
+            onSessionPinningChange={setSessionPinning}
             imageCapabilityFiltering={imageCapabilityFiltering}
             allowLongContext={allowLongContext}
             onAllowLongContextChange={setAllowLongContext}

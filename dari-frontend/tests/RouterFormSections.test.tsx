@@ -43,6 +43,8 @@ test("advanced settings collapse runtime options", () => {
       onPrimaryRetriesChange={() => {}}
       speculativeRouting={true}
       onSpeculativeRoutingChange={() => {}}
+      sessionPinning={false}
+      onSessionPinningChange={() => {}}
       imageCapabilityFiltering={true}
       onImageCapabilityFilteringChange={() => {}}
       evalScoreImputation={true}
@@ -60,6 +62,8 @@ test("advanced settings collapse runtime options", () => {
   expect(markup).toContain("Advanced Settings");
   expect(markup).toContain("Primary Retries");
   expect(markup).toContain("Speculative Routing");
+  expect(markup).toContain("Pin Model Per Session");
+  expect(markup).toContain("Each subagent is routed on its own when it starts");
   expect(markup).toContain("Image Capability Filtering");
   expect(markup).toContain("Impute Missing Scores");
   expect(markup).toContain("Dari picks the relevant evals for each request automatically.");

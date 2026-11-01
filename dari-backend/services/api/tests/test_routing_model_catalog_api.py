@@ -357,7 +357,7 @@ def test_org_router_model_suggestions_are_shared_and_hide_deprecated() -> None:
 
     assert suggestions.status_code == 200
     by_id = {item["id"]: item for item in suggestions.json()["suggestions"]}
-    assert set(by_id) == {"default", "codex", "claude"}
+    assert set(by_id) == {"default", "codex", "claude", "muse"}
     default_ids = [
         "openai/gpt-6.1-sol",
         "openai/gpt-6-luna",

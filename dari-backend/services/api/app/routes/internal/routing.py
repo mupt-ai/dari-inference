@@ -32,6 +32,11 @@ from agent_host.contracts import (
     RoutingPrefixStateIngestResponseBody,
     RoutingRequestIngestPayload,
     RoutingRequestIngestResponseBody,
+    RoutingSessionPinBody,
+    RoutingSessionPinLookupPayload,
+    RoutingSessionPinLookupResponseBody,
+    RoutingSessionPinUpsertPayload,
+    RoutingSessionPinUpsertResponseBody,
     RoutingSubscriptionUnavailablePayload,
     RoutingSubscriptionUnavailableResponseBody,
     SubscriptionOAuthProvider,
@@ -57,6 +62,10 @@ from app.dependencies import (
 from app.settings import Settings
 from agent_host.application.organizations import OrganizationService
 from agent_host.application.routing_request_costs import request_costs
+from agent_host.application.routing_session_pins import (
+    lookup_session_pin,
+    upsert_session_pin,
+)
 from agent_host.contracts.routing_request_costs_api import (
     RoutingRequestCostsPayload,
     RoutingRequestCostsResponse,
@@ -161,6 +170,7 @@ async def resolve_model_router(
         subscription_credential_ids=resolved.subscription_credential_ids,
         zdr=resolved.zdr,
         speculative_routing=resolved.speculative_routing,
+        session_pinning=resolved.session_pinning,
         primary_retries=resolved.primary_retries,
         eval_score_imputation=resolved.eval_score_imputation,
         image_capability_filtering=resolved.image_capability_filtering,
@@ -398,6 +408,60 @@ async def ingest_routing_pending_lease(
         )
     updated = await service.record_pending_lease(session, payload)
     return RoutingPendingLeaseIngestResponseBody(updated_rows=updated)
+
+
+@router.post(
+    "/session-pins/lookup",
+    response_model=RoutingSessionPinLookupResponseBody,
+)
+async def lookup_routing_session_pin(
+    payload: RoutingSessionPinLookupPayload,
+    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_db_session),
+) -> RoutingSessionPinLookupResponseBody:
+    """Return the pin held under one pin key, or null when it has none."""
+    require_internal_token(settings, internal_token)
+    pin = await lookup_session_pin(
+        session,
+        router_id=payload.router_id,
+        pin_key=payload.pin_key,
+    )
+    return RoutingSessionPinLookupResponseBody(
+        pin=(
+            None
+            if pin is None
+            else RoutingSessionPinBody(
+                model=pin.model,
+                reasoning_effort=pin.reasoning_effort,
+            )
+        ),
+    )
+
+
+@router.post(
+    "/session-pins",
+    response_model=RoutingSessionPinUpsertResponseBody,
+)
+async def upsert_routing_session_pin(
+    payload: RoutingSessionPinUpsertPayload,
+    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_db_session),
+) -> RoutingSessionPinUpsertResponseBody:
+    """Set the pin held under one pin key; the last write wins."""
+    require_internal_token(settings, internal_token)
+    try:
+        await upsert_session_pin(
+            session,
+            router_id=payload.router_id,
+            pin_key=payload.pin_key,
+            model=payload.model,
+            reasoning_effort=payload.reasoning_effort,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return RoutingSessionPinUpsertResponseBody(applied=True)
 
 
 @router.post(

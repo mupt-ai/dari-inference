@@ -608,6 +608,28 @@
       }
     },
     {
+      "model_id": "meta/muse-wonder-1.0",
+      "gateway": "openrouter",
+      "native_model_id": "meta/muse-wonder",
+      "context_window": 1048576,
+      "max_output_tokens": 943718,
+      "supported_thinking_levels": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "medium",
+      "cost": {
+        "input": 4,
+        "output": 20,
+        "cached_input": 0.2,
+        "cache_write": 0
+      }
+    },
+    {
       "model_id": "openai/gpt-6-astra",
       "gateway": "vercel-ai-gateway",
       "native_model_id": "openai/gpt-6-astra",
@@ -1269,6 +1291,28 @@
         "input": 1.25,
         "output": 4.25,
         "cached_input": 0.15,
+        "cache_write": 0
+      }
+    },
+    {
+      "model_id": "meta/muse-wonder-1.0",
+      "gateway": "vercel-ai-gateway",
+      "native_model_id": "meta/muse-wonder-1.0",
+      "context_window": 1048576,
+      "max_output_tokens": 131072,
+      "supported_thinking_levels": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "medium",
+      "cost": {
+        "input": 4,
+        "output": 20,
+        "cached_input": 0.2,
         "cache_write": 0
       }
     }

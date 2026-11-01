@@ -548,6 +548,12 @@ class ModelRouter(Base):
         default=True,
         server_default=text("true"),
     )
+    session_pinning: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default=false(),
+    )
     primary_retries: Mapped[int] = mapped_column(
         Integer,
         nullable=False,
@@ -1339,6 +1345,40 @@ class RoutingPrefixEntry(Base):
         Integer, nullable=True
     )
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class RoutingSessionPin(Base):
+    """The (model, reasoning effort) a session-pinned router holds for one key.
+
+    A pin key is the harness session or agent identity, so each subagent holds
+    its own pin. Rows are removed opportunistically once idle past retention.
+    """
+
+    __tablename__ = "routing_session_pins"
+    __table_args__ = (Index("ix_routing_session_pins_updated_at", "updated_at"),)
+
+    router_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "model_routers.id",
+            name="fk_routing_session_pins_router_id_model_routers",
+            ondelete="CASCADE",
+        ),
+        primary_key=True,
+    )
+    pin_key: Mapped[str] = mapped_column(Text, primary_key=True)
+    model: Mapped[str] = mapped_column(Text, nullable=False)
+    reasoning_effort: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

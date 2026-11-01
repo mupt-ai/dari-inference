@@ -82,7 +82,8 @@ test("restored onboarding is compact and left aligned", async ({ page, request }
 
 test("creates and edits a router", async ({ page, request }) => {
   const session = await createSession(request, "router");
-  await bootstrapUser(request, session.access_token);
+  const bootstrapped = await bootstrapUser(request, session.access_token);
+  const organizationId = bootstrapped.organizations[0]!.id;
   await signIn(page, session);
 
   await page.goto("/routers/new");
@@ -111,6 +112,9 @@ test("creates and edits a router", async ({ page, request }) => {
   await expect(longContext.getByRole("button", { name: "Disabled", exact: true })).toHaveAttribute("aria-pressed", "true");
   await longContext.getByRole("button", { name: "Enabled", exact: true }).click();
   await page.screenshot({ path: "browser-test-results/long-context-opt-in.png" });
+  const sessionPinning = page.getByRole("group", { name: /^Pin Model Per Session/ });
+  await expect(sessionPinning.getByRole("button", { name: "Disabled", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await sessionPinning.getByRole("button", { name: "Enabled", exact: true }).click();
 
   await page.getByLabel("Router Name").fill("Browser Smoke Router");
   await page.getByRole("button", { name: "Create" }).click();
@@ -120,17 +124,30 @@ test("creates and edits a router", async ({ page, request }) => {
   ).toBeVisible();
 
   await expect(page.getByRole("button", { name: "Evals", exact: true })).toHaveCount(0);
+  const routerId = new URL(page.url()).pathname.split("/").pop()!;
+  const sessionPinningSetting = async () => {
+    const response = await request.get(
+      `${apiURL}/v1/organizations/${organizationId}/routers/${routerId}`,
+      { headers: authHeaders(session.access_token) },
+    );
+    expect(response.status()).toBe(200);
+    return ((await response.json()) as { session_pinning: boolean }).session_pinning;
+  };
+  expect(await sessionPinningSetting()).toBe(true);
 
   await page.getByPlaceholder("Router Name").fill("Browser Smoke Router Edited");
   await page.getByRole("button", { name: "Routing", exact: true }).click();
   await page.getByText("Advanced Settings", { exact: true }).click();
   await expect(longContext.getByRole("button", { name: "Enabled", exact: true })).toHaveAttribute("aria-pressed", "true");
   await longContext.getByRole("button", { name: "Disabled", exact: true }).click();
+  await expect(sessionPinning.getByRole("button", { name: "Enabled", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await sessionPinning.getByRole("button", { name: "Disabled", exact: true }).click();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(
     page.getByRole("heading", { name: "Browser Smoke Router Edited" }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
+  expect(await sessionPinningSetting()).toBe(false);
 });
 
 test("OpenAI subscription uses a device code without a localhost callback", async ({ page, request }) => {

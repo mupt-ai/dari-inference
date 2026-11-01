@@ -1,4 +1,4 @@
-import { isRecord } from "@mupt-ai/dari-router/policy-engine";
+import { isReasoningEffort, isRecord } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
 import type {
   GatewayPlatform,
@@ -6,6 +6,8 @@ import type {
   PrefixStateWrite,
   RequestRecord,
   ResolveRouterRequest,
+  SessionPin,
+  SessionPinKey,
   SubscriptionHold,
 } from "@mupt-ai/dari-gateway/platform/platform";
 import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "@mupt-ai/dari-gateway/platform/routing_contract";
@@ -24,6 +26,8 @@ export const hostedPlatform: GatewayPlatform = {
   resolveRouter,
   writePrefixState,
   writePendingLease,
+  readSessionPin,
+  writeSessionPin,
   markSubscriptionUnavailable,
   recordUsage,
   recordRequest,
@@ -117,6 +121,35 @@ async function writePendingLease(write: PendingLeaseWrite): Promise<void> {
   const response = await internalBackendFetch("/internal/routing/prefix-entries/pending-lease", write);
   if (!response.ok) {
     throw new Error(`pending-lease ingest failed with status ${response.status}`);
+  }
+}
+
+async function readSessionPin(key: SessionPinKey): Promise<SessionPin | null> {
+  const response = await internalBackendFetch("/internal/routing/session-pins/lookup", {
+    router_id: key.routerId,
+    pin_key: key.pinKey,
+  });
+  if (!response.ok) {
+    throw new Error(`session-pin lookup failed with status ${response.status}`);
+  }
+  const body: unknown = await response.json();
+  const pin = isRecord(body) ? body.pin : undefined;
+  if (pin === null) return null;
+  if (!isRecord(pin) || typeof pin.model !== "string" || !isReasoningEffort(pin.reasoning_effort)) {
+    throw new Error("session-pin lookup returned a malformed pin");
+  }
+  return { model: pin.model, reasoningEffort: pin.reasoning_effort };
+}
+
+async function writeSessionPin(write: SessionPinKey & SessionPin): Promise<void> {
+  const response = await internalBackendFetch("/internal/routing/session-pins", {
+    router_id: write.routerId,
+    pin_key: write.pinKey,
+    model: write.model,
+    reasoning_effort: write.reasoningEffort,
+  });
+  if (!response.ok) {
+    throw new Error(`session-pin write failed with status ${response.status}`);
   }
 }
 

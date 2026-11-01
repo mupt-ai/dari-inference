@@ -26,10 +26,16 @@ from agent_host.application import (
     OrganizationAccessError,
     OrganizationCredentialNotFoundError,
     OrganizationCredentialService,
+    OrganizationNotFoundError,
     PersonalSubscriptionUnavailableError,
     OrganizationService,
     RouterClientKeyConflictError,
     serialize_subscription_oauth_credential,
+)
+from agent_host.application.routing_session_pins import (
+    SessionPin,
+    lookup_session_pin,
+    upsert_session_pin,
 )
 from agent_host.application.routing import (
     ROUTER_OUTPUT_TOKEN_OVERRIDE_MAX,
@@ -89,6 +95,7 @@ from agent_host.db import (
     OrganizationCredential,
     RoutingPrefixEntry,
     RoutingModelCatalogEntry as RoutingModelCatalogRecord,
+    RoutingSessionPin,
     metadata,
 )
 from agent_host.execution import (
@@ -470,6 +477,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 model_thinking_levels={"deepseek-ai/DeepSeek-V4-Pro-0813": ["high"]},
                 provider_keys={"fireworks": "sk-fireworks", "openai": ""},
                 speculative_routing=False,
+                session_pinning=True,
                 primary_retries=2,
                 eval_score_imputation=True,
                 image_capability_filtering=False,
@@ -580,6 +588,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
         "anthropic/claude-sonnet-5",
     )
     assert router.providers == ("anthropic", "openai")
+    assert router.session_pinning is False
     assert router.primary_retries == 1
     assert router.image_capability_filtering is True
     assert router.allow_long_context is False
@@ -604,12 +613,14 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     }
     assert updated.providers == ("fireworks",)
     assert updated.speculative_routing is False
+    assert updated.session_pinning is True
     assert updated.primary_retries == 2
     assert updated.eval_score_imputation is True
     assert updated.image_capability_filtering is False
     assert updated.allow_long_context is True
     assert updated.lease_context_enabled is False
     assert updated.selector_image_input_enabled is False
+    assert preserved_imports.session_pinning is True
     assert preserved_imports.primary_retries == 2
     assert resolved is not None
     assert resolved.organization_id == organization_id
@@ -624,6 +635,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     }
     assert resolved.provider_keys == {"fireworks": "sk-fireworks"}
     assert resolved.speculative_routing is False
+    assert resolved.session_pinning is True
     assert resolved.primary_retries == 2
     assert resolved.eval_score_imputation is True
     assert resolved.image_capability_filtering is False
@@ -663,6 +675,122 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
 
 
 @pytest.mark.asyncio
+async def test_session_pins_lookup_upsert_and_cascade_on_router_delete() -> None:
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
+    event.listen(
+        engine.sync_engine,
+        "connect",
+        lambda connection, _record: connection.execute("PRAGMA foreign_keys=ON"),
+    )
+    async with engine.begin() as connection:
+        await connection.run_sync(metadata.create_all)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    organization_service, router_service = _services()
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_session_pins",
+                    email="session-pins@example.test",
+                    display_name="Session Pins",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Pinned Router",
+                enabled_models=["openai/gpt-5.6-sol"],
+                provider_keys={"openai": "sk-openai"},
+                session_pinning=True,
+            )
+            assert router.session_pinning is True
+            assert (
+                await lookup_session_pin(
+                    session, router_id=router.id, pin_key="sess_main"
+                )
+                is None
+            )
+
+            await upsert_session_pin(
+                session,
+                router_id=router.id,
+                pin_key="sess_main",
+                model="openai/gpt-5.6-sol",
+                reasoning_effort="medium",
+            )
+            assert await lookup_session_pin(
+                session, router_id=router.id, pin_key="sess_main"
+            ) == SessionPin(model="openai/gpt-5.6-sol", reasoning_effort="medium")
+            # Serving a pin refreshes it, so an active session keeps it past
+            # retention; one unused past retention is no longer served.
+            pin = await session.get(RoutingSessionPin, (router.id, "sess_main"))
+            pin.updated_at = datetime.now(tz=UTC) - timedelta(days=29)
+            await session.commit()
+            assert await lookup_session_pin(
+                session, router_id=router.id, pin_key="sess_main"
+            ) == SessionPin(model="openai/gpt-5.6-sol", reasoning_effort="medium")
+            await session.refresh(pin)
+            assert pin.updated_at.replace(tzinfo=UTC) > datetime.now(tz=UTC) - timedelta(days=1)
+            pin.updated_at = datetime.now(tz=UTC) - timedelta(days=31)
+            await session.commit()
+            assert (
+                await lookup_session_pin(
+                    session, router_id=router.id, pin_key="sess_main"
+                )
+                is None
+            )
+            pin.updated_at = datetime.now(tz=UTC)
+            await session.commit()
+            session.expunge(pin)
+            # Each pin key is its own pin: a subagent does not see the parent's.
+            assert (
+                await lookup_session_pin(
+                    session, router_id=router.id, pin_key="sess_subagent"
+                )
+                is None
+            )
+
+            await upsert_session_pin(
+                session,
+                router_id=router.id,
+                pin_key="sess_main",
+                model="anthropic/claude-sonnet-5",
+                reasoning_effort="high",
+            )
+            assert await lookup_session_pin(
+                session, router_id=router.id, pin_key="sess_main"
+            ) == SessionPin(model="anthropic/claude-sonnet-5", reasoning_effort="high")
+
+            with pytest.raises(OrganizationNotFoundError, match="Unknown router"):
+                await upsert_session_pin(
+                    session,
+                    router_id="rtr_missing",
+                    pin_key="sess_main",
+                    model="openai/gpt-5.6-sol",
+                    reasoning_effort="low",
+                )
+            assert (
+                await lookup_session_pin(
+                    session, router_id="rtr_missing", pin_key="sess_main"
+                )
+                is None
+            )
+
+            pins = (await session.execute(select(RoutingSessionPin))).scalars().all()
+            assert len(pins) == 1
+            await session.delete(await session.get(ModelRouter, router.id))
+            await session.commit()
+            remaining = (
+                (await session.execute(select(RoutingSessionPin))).scalars().all()
+            )
+            assert remaining == []
+    finally:
+        await engine.dispose()
+
+
 async def test_model_router_client_key_is_unique_per_active_organization() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, router_service = _services()

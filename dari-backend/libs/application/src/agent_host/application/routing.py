@@ -151,6 +151,7 @@ class ModelRouterSummary:
     )
     fast_models: tuple[str, ...] = ()
     speculative_routing: bool = True
+    session_pinning: bool = False
     primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT
     # Providers served by the attributed user's personal subscription; their
     # provider key source is the API credential behind it.
@@ -263,6 +264,7 @@ class ResolvedModelRouter:
     model_prices: dict[str, RouterModelCost] = field(default_factory=dict)
     model_configs: dict[str, RouterModelExecutionConfig] = field(default_factory=dict)
     speculative_routing: bool = True
+    session_pinning: bool = False
     primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT
     eval_score_imputation: bool = True
     image_capability_filtering: bool = True
@@ -660,6 +662,7 @@ class ModelRouterService:
         model_output_token_overrides: dict[str, dict[str, int]] | None = None,
         fast_models: list[str] | None = None,
         speculative_routing: bool | None = None,
+        session_pinning: bool | None = None,
         primary_retries: int | None = None,
         subscription_providers: list[str] | None = None,
         subscription_api_fallback_models: list[str] | None = None,
@@ -783,6 +786,7 @@ class ModelRouterService:
                 requested=speculative_routing,
                 current=None,
             ),
+            session_pinning=session_pinning is True,
             primary_retries=_normalize_primary_retries(primary_retries),
             eval_score_imputation=(
                 True if eval_score_imputation is None else eval_score_imputation
@@ -845,6 +849,7 @@ class ModelRouterService:
                 "provider_names": list(record.provider_names),
                 "has_custom_config": custom_config is not None,
                 "speculative_routing": record.speculative_routing,
+                "session_pinning": record.session_pinning,
                 "primary_retries": record.primary_retries,
                 "subscription_providers": list(normalized_subscription_providers),
                 "subscription_api_fallback_model_count": len(
@@ -879,6 +884,7 @@ class ModelRouterService:
         model_output_token_overrides: dict[str, dict[str, int]] | None = None,
         fast_models: list[str] | None = None,
         speculative_routing: bool | None = None,
+        session_pinning: bool | None = None,
         primary_retries: int | None = None,
         subscription_providers: list[str] | None = None,
         subscription_api_fallback_models: list[str] | None = None,
@@ -1047,6 +1053,8 @@ class ModelRouterService:
             requested=speculative_routing,
             current=record.speculative_routing,
         )
+        if session_pinning is not None:
+            record.session_pinning = session_pinning
         record.primary_retries = _normalize_primary_retries(
             primary_retries,
             current=record.primary_retries,
@@ -1350,6 +1358,7 @@ class ModelRouterService:
             },
             model_configs=resolved_model_configs,
             speculative_routing=router.speculative_routing,
+            session_pinning=router.session_pinning,
             primary_retries=router.primary_retries,
             eval_score_imputation=router.eval_score_imputation,
             image_capability_filtering=router.image_capability_filtering,
@@ -1593,6 +1602,7 @@ class ModelRouterService:
             model_output_token_overrides=model_output_token_overrides,
             fast_models=fast_models,
             speculative_routing=record.speculative_routing,
+            session_pinning=record.session_pinning,
             primary_retries=record.primary_retries,
             subscription_providers=subscription_providers,
             subscription_api_fallback_models=api_fallback_models,

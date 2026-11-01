@@ -60,6 +60,15 @@ test("keeps the decision label and thinking control for a policy run", () => {
   expect(selectorThinkingAvailable(step)).toBe(true);
 });
 
+test("labels a session pin hold as pinned", () => {
+  expect(
+    decisionSourceChipDetails({
+      decision_source: "session_pin",
+      selector_policy_bypassed: false,
+    })?.label,
+  ).toBe("Pinned");
+});
+
 test("preserves global step indexes for a partial conversation page", () => {
   const allSteps = conversationSteps(31);
   const entries = groupConversationTimelineSteps(allSteps.slice(-25), 31);

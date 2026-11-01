@@ -357,7 +357,7 @@ def test_microsoft_azure_offerings_are_byok_with_credential_endpoints() -> None:
 
 def test_default_preset_is_the_only_source_of_initial_router_models() -> None:
     presets = routing_model_catalog_loader.router_model_suggestions_document()
-    assert {item.id for item in presets.suggestions} == {"codex", "claude", "default"}
+    assert {item.id for item in presets.suggestions} == {"codex", "claude", "default", "muse"}
     default = next(item for item in presets.suggestions if item.id == "default")
     config = initial_router_configuration()
     assert config.enabled_models == tuple(default.models)
@@ -377,7 +377,7 @@ def test_default_preset_is_the_only_source_of_initial_router_models() -> None:
         ("general", "codex", "claude"),
     ],
 )
-def test_preset_config_requires_exactly_three_named_presets(
+def test_preset_config_requires_each_named_preset_once(
     ids: tuple[str, ...],
 ) -> None:
     from agent_host.application.routing_model_catalog.schemas import (

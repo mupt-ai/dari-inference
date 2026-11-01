@@ -48,6 +48,21 @@
           "low"
         ]
       }
+    },
+    {
+      "id": "muse",
+      "label": "Muse Code",
+      "description": "Muse Wonder 1.0 and Muse Spark 1.3.",
+      "models": {
+        "meta/muse-wonder-1.0": [
+          "high",
+          "low"
+        ],
+        "meta/muse-spark-1.3": [
+          "high",
+          "low"
+        ]
+      }
     }
   ]
 }

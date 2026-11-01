@@ -56,7 +56,8 @@
             "group": "How Routing Works",
             "pages": [
               "router/overview",
-              "router/speculative-routing"
+              "router/speculative-routing",
+              "router/session-pinning"
             ]
           },
           {

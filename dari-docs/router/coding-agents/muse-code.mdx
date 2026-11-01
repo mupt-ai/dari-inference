@@ -4,7 +4,7 @@ description: "Run Meta's Muse Code through a Dari Router."
 icon: "terminal"
 ---
 
-Install the [Dari CLI](/install-cli) and [Muse Code](https://dev.meta.ai/docs/muse-code), then launch Muse Code through your organization's default router:
+Install the [Dari CLI](/install-cli) and [Muse Code](https://dev.meta.ai/docs/muse-code), then launch Muse Code through its own Dari router:
 
 ```bash
 dari muse
@@ -12,7 +12,7 @@ dari muse
 
 On first use, Dari signs you in if needed, creates and privately caches a Routing key, and starts the installed `muse` executable pointed at your router. Your Muse Code settings and sign-in are left intact: the launcher passes the Routing key as `META_API_KEY` and sets the router's endpoint for that run only. Gateway serves any model enabled on your router: switch between them with `/model`, or request `dari/model/<model>` directly. Autorouting is the `dari/routing` option, which picks a model per request; it appears in `/model` only with the Autorouting plan.
 
-On first launch, setup offers to connect a Muse Code subscription. A Muse Code subscription serves only Muse Code, so the other launchers never use it. Later launches go straight to Muse Code; run `dari muse --connect` to connect another one, or use `dari credentials subscription connect muse-code`. When every connected subscription is at its usage limit, Meta models with **API Fallback** keep running on the router's Meta API credential; see [Personal Subscriptions](/router/configure-provider-keys#personal-subscriptions).
+On first launch, setup opens an **Accounts** page where you can connect a Muse Code subscription, connect an API key, or choose Dari managed billing. It then asks which models Muse Code can use, starting from Muse Wonder 1.0 and Muse Spark 1.3, and [when Dari picks the model](/router/session-pinning), and creates a **Dari Muse Code** router (**Dari Muse Code (Managed)** without a subscription). A Muse Code subscription serves only Muse Code, so the other launchers never use it, and it needs at least one selected model served directly by Meta. Later launches go straight to Muse Code; run `dari muse --connect` to connect another one, or use `dari credentials subscription connect muse-code`. When every connected subscription is at its usage limit, Meta models with **API Fallback** keep running on the router's Meta API credential; see [Personal Subscriptions](/router/configure-provider-keys#personal-subscriptions). In the model picker, each model shows what pays for it (a subscription, an API key, or Dari credits), preferring a subscription; press `s` to change it.
 
 Every following argument is forwarded to Muse Code:
 
@@ -21,7 +21,7 @@ dari muse "Review this repository"
 dari muse exec "Summarize the open TODOs"
 ```
 
-In Muse Code's interactive view, the launcher adds a status row under Muse Code's own: the model that served the turn, its thinking level when one is enabled, how many turns remain on the current routing lease, and a link to the turn's conversation in Activity. Routing values come from the `X-Dari-Selected-Model`, `X-Dari-Thinking-Level`, and `X-Dari-Lease-Turns-Remaining` response headers, and the link from `X-Request-Id`. The launcher reads them through a local proxy that forwards Muse Code's requests to your router, and reserves the terminal's last row for them. Headless runs such as `dari muse exec` get no status row.
+In Muse Code's interactive view, the launcher adds a status row under Muse Code's own: the model that served the turn, its thinking level when one is enabled, how many turns remain on the current routing lease (or `pinned` when [Session Pinning](/router/session-pinning) holds the model), and a link to the turn's conversation in Activity. Routing values come from the `X-Dari-Selected-Model`, `X-Dari-Thinking-Level`, `X-Dari-Lease-Turns-Remaining`, and `X-Dari-Session-Pinned` response headers, and the link from `X-Request-Id`. The launcher reads them through a local proxy that forwards Muse Code's requests to your router, and reserves the terminal's last row for them. Headless runs such as `dari muse exec` get no status row.
 
 Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key, or `DARI_MUSE_PATH` to launch a specific `muse` executable.
 
@@ -29,6 +29,4 @@ Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key inste
 
 The CLI loads your router configuration and subscription preferences from the server. A new computer reuses the existing models and thinking levels rather than applying launcher presets again. Subscription opt-outs are saved per organization, user, and launcher. Local files cache authentication and Routing keys, not setup completion.
 
-A connected Muse Code subscription needs a model served directly by Meta. If the default router has none, setup offers Meta models while preserving the existing models and thinking levels. This happens only while the server configuration is incomplete; new computers reuse it once configured.
-
-Use the dashboard or `dari router update` to change the shared model configuration. Run this launcher's `--connect` option to manage connected accounts explicitly.
+Use the dashboard or `dari router update` to change the Dari Muse Code router's models. Run this launcher's `--connect` option to manage connected accounts explicitly.

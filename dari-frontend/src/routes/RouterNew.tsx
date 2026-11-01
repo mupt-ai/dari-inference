@@ -56,6 +56,7 @@ export default function RouterNew() {
   const [modelProviders, setModelProviders] = useState<Record<string, string>>({});
   const [primaryRetries, setPrimaryRetries] = useState(1);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
+  const [sessionPinning, setSessionPinning] = useState(false);
   const [allowLongContext, setAllowLongContext] = useState(false);
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
   const [imageCapabilityFiltering, setImageCapabilityFiltering] =
@@ -105,6 +106,7 @@ export default function RouterNew() {
     setModelProviders({});
     setPrimaryRetries(1);
     setSpeculativeRouting(true);
+    setSessionPinning(false);
     setEvalScoreImputation(true);
     setImageCapabilityFiltering(true);
     setAllowLongContext(false);
@@ -201,6 +203,7 @@ export default function RouterNew() {
         fast_models: fastModels,
         primary_retries: primaryRetries,
         speculative_routing: speculativeRouting,
+        session_pinning: sessionPinning,
         subscription_providers: subscriptionProviders,
         subscription_api_fallback_models: subscriptionApiFallbackModels,
         eval_score_imputation: evalScoreImputation,
@@ -316,6 +319,8 @@ export default function RouterNew() {
             onPrimaryRetriesChange={setPrimaryRetries}
             speculativeRouting={speculativeRouting}
             onSpeculativeRoutingChange={setSpeculativeRouting}
+            sessionPinning={sessionPinning}
+            onSessionPinningChange={setSessionPinning}
             imageCapabilityFiltering={imageCapabilityFiltering}
             allowLongContext={allowLongContext}
             onAllowLongContextChange={setAllowLongContext}

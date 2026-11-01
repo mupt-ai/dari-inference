@@ -28,7 +28,7 @@ dari auth login
 dari router create ./router.yml
 ```
 
-`dari` enables automatic routing. For BYOK providers, first [save an organization provider credential](/router/configure-provider-keys), then reference its stable ID with `provider_credential_ids`. The CLI uses the platform default and enables speculative routing.
+`dari` enables automatic routing. For BYOK providers, first [save an organization provider credential](/router/configure-provider-keys), then reference its stable ID with `provider_credential_ids`. The CLI uses the platform default and enables speculative routing. Add `session_pinning: true` to keep one model per session; see [Session Pinning](/router/session-pinning).
 
 The command returns a router ID. Use it to retrieve the endpoint:
 
@@ -38,7 +38,7 @@ dari router get <router_id>
 
 ## Dashboard
 
-For a quick setup, open **Routers** in the [Dari Dashboard](https://app.dari.dev), select **Create Router**, choose your models and saved provider credentials, and copy the endpoint from the router detail page. The dashboard is also where you can disable speculative routing.
+For a quick setup, open **Routers** in the [Dari Dashboard](https://app.dari.dev), select **Create Router**, choose your models and saved provider credentials, and copy the endpoint from the router detail page. The dashboard is also where you can disable speculative routing or turn on session pinning under **Advanced Settings**.
 
 A router endpoint looks like this:
 
@@ -51,4 +51,5 @@ https://routing.dari.dev/rtr_123/chat/completions
 - [Configure Models](/router/configure-models)
 - [Configure Provider Credentials](/router/configure-provider-keys)
 - [Speculative Routing](/router/speculative-routing)
+- [Session Pinning](/router/session-pinning)
 - [Router Evals](/evals/overview)

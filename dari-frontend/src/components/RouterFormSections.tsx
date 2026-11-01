@@ -160,6 +160,37 @@ export function RouterSpeculativeRoutingField({
   );
 }
 
+export function RouterSessionPinningField({
+  checked,
+  onCheckedChange,
+  disabled,
+  id = "router-session-pinning",
+}: {
+  checked: boolean;
+  onCheckedChange: (next: boolean) => void;
+  disabled?: boolean;
+  id?: string;
+}) {
+  return (
+    <BooleanPickerField
+      checked={checked}
+      onCheckedChange={onCheckedChange}
+      disabled={disabled}
+      id={id}
+      label="Pin Model Per Session"
+      helpLabel="Pin Model Per Session Help"
+      helpContent={
+        <>
+          Route once when a session starts and keep that model for the whole
+          session. Each subagent is routed on its own when it starts, then keeps
+          its model. Speculative routing and leases don't apply while pinning is
+          on.
+        </>
+      }
+    />
+  );
+}
+
 export function RouterImageCapabilityFilteringField({
   checked,
   onCheckedChange,
@@ -422,6 +453,8 @@ export function RouterAdvancedSettings({
   onPrimaryRetriesChange,
   speculativeRouting,
   onSpeculativeRoutingChange,
+  sessionPinning,
+  onSessionPinningChange,
   imageCapabilityFiltering,
   onImageCapabilityFilteringChange,
   evalScoreImputation,
@@ -440,6 +473,8 @@ export function RouterAdvancedSettings({
   onPrimaryRetriesChange: (next: number) => void;
   speculativeRouting: boolean;
   onSpeculativeRoutingChange: (next: boolean) => void;
+  sessionPinning: boolean;
+  onSessionPinningChange: (next: boolean) => void;
   imageCapabilityFiltering: boolean;
   onImageCapabilityFilteringChange: (next: boolean) => void;
   evalScoreImputation: boolean;
@@ -475,6 +510,12 @@ export function RouterAdvancedSettings({
           onCheckedChange={onSpeculativeRoutingChange}
           disabled={disabled}
           id={`${idPrefix}-speculative-routing`}
+        />
+        <RouterSessionPinningField
+          checked={sessionPinning}
+          onCheckedChange={onSessionPinningChange}
+          disabled={disabled}
+          id={`${idPrefix}-session-pinning`}
         />
         <RouterImageCapabilityFilteringField
           checked={imageCapabilityFiltering}

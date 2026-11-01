@@ -24,7 +24,7 @@ Create another router when you need a different model set, provider keys, or rou
 
 A router first removes models that cannot handle the request—for example, models without the required tool, image, streaming, or reasoning support. Its routing policy then chooses among the remaining model and reasoning-level pairs.
 
-New routers use [Speculative Routing](/router/speculative-routing) by default to reduce latency on eligible follow-up turns.
+New routers use [Speculative Routing](/router/speculative-routing) by default to reduce latency on eligible follow-up turns. Turn on [Session Pinning](/router/session-pinning) to route once per session and keep that model for the whole session.
 
 ## Self-Hosting
 

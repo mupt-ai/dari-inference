@@ -13,6 +13,8 @@ from agent_host.contracts import (
     ROUTING_PREFIX_HASHES_MAX_COUNT,
     RouterResponseBody,
     RoutingPrefixEntryIngest,
+    RoutingSessionPinLookupPayload,
+    RoutingSessionPinUpsertPayload,
     RoutingRequestIngestPayload,
     RoutingToolResultObservationIngest,
     UpdateRouterPayload,
@@ -238,6 +240,7 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
 
     assert default_strategy.routing_strategy == "dari"
     assert default_strategy.speculative_routing is True
+    assert default_strategy.session_pinning is False
     assert default_strategy.primary_retries == 1
     assert default_strategy.subscription_providers is None
     assert default_strategy.subscription_api_fallback_models is None
@@ -261,6 +264,7 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert described.custom_config.rules[0].when == "planning and architecture"
     assert update_default.routing_strategy is None
     assert update_default.speculative_routing is None
+    assert update_default.session_pinning is None
     assert update_default.primary_retries is None
     assert update_default.subscription_providers is None
     assert update_default.subscription_api_fallback_models is None
@@ -327,10 +331,42 @@ def test_resolve_router_response_defaults_to_dari_routing() -> None:
     assert response.api_key_id is None
     assert response.attributed_user_id is None
     assert response.speculative_routing is True
+    assert response.session_pinning is False
     assert response.primary_retries == 1
     assert response.model_prices == {}
     assert response.public_eval_catalog is None
     assert "public_eval_catalog" not in response.model_dump()
+
+
+def test_session_pin_payloads_bound_keys_and_reject_unknown_fields() -> None:
+    upsert = RoutingSessionPinUpsertPayload(
+        router_id="rtr_1",
+        pin_key="sess_" + "k" * 59,
+        model="openai/gpt-5.6-sol",
+        reasoning_effort="medium",
+    )
+    assert len(upsert.pin_key) == 64
+    assert RoutingSessionPinLookupPayload(router_id="rtr_1", pin_key="sess_1").pin_key
+
+    with pytest.raises(ValidationError):
+        RoutingSessionPinLookupPayload(router_id="rtr_1", pin_key="k" * 65)
+    with pytest.raises(ValidationError):
+        RoutingSessionPinLookupPayload(router_id="rtr_1", pin_key="")
+    with pytest.raises(ValidationError):
+        RoutingSessionPinUpsertPayload(
+            router_id="rtr_1",
+            pin_key="sess_1",
+            model="m" * 201,
+            reasoning_effort="medium",
+        )
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        RoutingSessionPinUpsertPayload(
+            router_id="rtr_1",
+            pin_key="sess_1",
+            model="openai/gpt-5.6-sol",
+            reasoning_effort="medium",
+            retired_field=True,
+        )
 
 
 def test_resolve_router_response_accepts_bedrock_sigv4_authentication() -> None:

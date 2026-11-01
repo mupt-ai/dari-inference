@@ -14,6 +14,11 @@ const DECISION_SOURCE_CHIPS: Record<string, { label: string; title: string }> = 
     label: "Leased",
     title: "Served the committed lease pair; the policy was not consulted.",
   },
+  session_pin: {
+    label: "Pinned",
+    title:
+      "Served the session's pinned model and thinking level; the policy was not consulted.",
+  },
   prefetched_lease: {
     label: "Decided",
     title:

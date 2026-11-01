@@ -21,6 +21,7 @@ from agent_host.db import (
     OrganizationApiKey,
     RoutingPrefixEntry,
     RoutingRequest,
+    RoutingSessionPin,
     RoutingToolResultObservation,
     RoutingToolSkillEvent,
 )
@@ -711,6 +712,26 @@ async def test_record_request_touches_and_cleans_prefix_entries(
             updated_at=expired,
         )
     )
+    log_env.session.add_all(
+        [
+            RoutingSessionPin(
+                router_id=log_env.router_id,
+                pin_key="pin-idle",
+                model="openai/gpt-5.6-sol",
+                reasoning_effort="low",
+                created_at=expired,
+                updated_at=datetime.now(tz=UTC) - timedelta(days=31),
+            ),
+            RoutingSessionPin(
+                router_id=log_env.router_id,
+                pin_key="pin-recent",
+                model="openai/gpt-5.6-sol",
+                reasoning_effort="low",
+                created_at=expired,
+                updated_at=datetime.now(tz=UTC) - timedelta(days=29),
+            ),
+        ]
+    )
     await log_env.session.commit()
 
     await service.record_request(
@@ -734,6 +755,11 @@ async def test_record_request_touches_and_cleans_prefix_entries(
         refreshed_at = refreshed_at.replace(tzinfo=UTC)
     assert datetime.now(tz=UTC) - refreshed_at < timedelta(minutes=5)
     assert PREFIX_HASH in entries
+    # Session pins are pruned on the same sweep once idle past 30 days.
+    pin_keys = set(
+        (await log_env.session.execute(select(RoutingSessionPin.pin_key))).scalars()
+    )
+    assert pin_keys == {"pin-recent"}
 
 
 async def test_record_prefix_state_applies_entry_ahead_of_the_report(

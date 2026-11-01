@@ -147,6 +147,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "subscription_credential_ids": {},
         "zdr": False,
         "speculative_routing": True,
+        "session_pinning": False,
         "primary_retries": 1,
         "eval_score_imputation": False,
         "image_capability_filtering": True,

@@ -900,6 +900,98 @@ def test_prefix_state_endpoint_applies_entry_and_resolves_by_either_tier() -> No
         assert cross_org.status_code == 400
 
 
+def test_session_pin_lookup_upsert_and_router_scope() -> None:
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.ingest.pins",
+            subject="sup_ingest_pins",
+            email="ingest-pins@example.test",
+        )
+        router = _create_router(client, token=token, organization_id=organization_id)
+        lookup = {"router_id": router["id"], "pin_key": "sess_parent"}
+        pin = {
+            **lookup,
+            "model": "openai/gpt-test",
+            "reasoning_effort": "medium",
+        }
+
+        assert (
+            client.post(
+                "/internal/routing/session-pins/lookup", json=lookup
+            ).status_code
+            == 401
+        )
+        assert client.post(
+            "/internal/routing/session-pins/lookup",
+            headers=INTERNAL_HEADERS,
+            json=lookup,
+        ).json() == {"pin": None}
+
+        applied = client.post(
+            "/internal/routing/session-pins", headers=INTERNAL_HEADERS, json=pin
+        )
+        assert applied.status_code == 200
+        assert applied.json() == {"applied": True}
+        assert client.post(
+            "/internal/routing/session-pins/lookup",
+            headers=INTERNAL_HEADERS,
+            json=lookup,
+        ).json() == {"pin": {"model": "openai/gpt-test", "reasoning_effort": "medium"}}
+
+        overwritten = client.post(
+            "/internal/routing/session-pins",
+            headers=INTERNAL_HEADERS,
+            json={**pin, "model": "openai/gpt-other", "reasoning_effort": "high"},
+        )
+        assert overwritten.json() == {"applied": True}
+        assert client.post(
+            "/internal/routing/session-pins/lookup",
+            headers=INTERNAL_HEADERS,
+            json=lookup,
+        ).json() == {"pin": {"model": "openai/gpt-other", "reasoning_effort": "high"}}
+
+        unknown_router = client.post(
+            "/internal/routing/session-pins",
+            headers=INTERNAL_HEADERS,
+            json={**pin, "router_id": "rtr_missing"},
+        )
+        assert unknown_router.status_code == 404
+        oversized_key = client.post(
+            "/internal/routing/session-pins/lookup",
+            headers=INTERNAL_HEADERS,
+            json={**lookup, "pin_key": "k" * 65},
+        )
+        assert oversized_key.status_code == 422
+
+        resolve_url = f"/internal/routing/routers/{router['id']}/resolve"
+        resolve_body = {"api_key": router["_routing_api_key"]}
+        assert (
+            client.post(
+                resolve_url, headers=INTERNAL_HEADERS, json=resolve_body
+            ).json()["session_pinning"]
+            is False
+        )
+        updated = client.put(
+            f"/v1/organizations/{organization_id}/routers/{router['id']}",
+            headers=_auth_headers(token),
+            json={
+                "name": "Ingest Router",
+                "enabled_models": ["openai/gpt-5.6-sol"],
+                "provider_keys": {"openai": "sk-openai"},
+                "session_pinning": True,
+            },
+        )
+        assert updated.status_code == 200
+        assert updated.json()["session_pinning"] is True
+        assert (
+            client.post(
+                resolve_url, headers=INTERNAL_HEADERS, json=resolve_body
+            ).json()["session_pinning"]
+            is True
+        )
+
+
 def test_pending_lease_stamp_clear_and_auth() -> None:
     with build_test_client(routing_log_bucket="test-routing-logs") as client:
         token, organization_id = _bootstrap_org(

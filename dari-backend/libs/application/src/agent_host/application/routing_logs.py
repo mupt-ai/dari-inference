@@ -24,6 +24,7 @@ from agent_host.db import (
     OrganizationApiKey,
     RoutingPrefixEntry,
     RoutingRequest,
+    RoutingSessionPin,
     RoutingToolResultObservation,
     RoutingToolSkillEvent,
 )
@@ -45,6 +46,7 @@ from .routing_log_projection import (
 from .routing_log_projection import (
     _bounded_json as _bounded_json,
 )
+from .routing_session_pins import SESSION_PIN_RETENTION
 
 ROUTING_BLOB_CONTENT_TYPE = "application/json"
 # Prefix entries are useless for warmth prediction after ~5 minutes and for
@@ -510,6 +512,11 @@ class RoutingRequestLogService:
             await session.execute(
                 delete(RoutingPrefixEntry)
                 .where(RoutingPrefixEntry.updated_at < now - ROUTING_PREFIX_RETENTION)
+                .execution_options(synchronize_session="fetch")
+            )
+            await session.execute(
+                delete(RoutingSessionPin)
+                .where(RoutingSessionPin.updated_at < now - SESSION_PIN_RETENTION)
                 .execution_options(synchronize_session="fetch")
             )
 

@@ -4,7 +4,7 @@ description: "Run Codex through a Dari Router."
 icon: "terminal"
 ---
 
-Install the [Dari CLI](/install-cli), then launch Codex through your organization's default router:
+Install the [Dari CLI](/install-cli), then launch Codex through its own Dari router:
 
 ```bash
 dari codex
@@ -14,7 +14,7 @@ On first use, Dari signs you in if needed, creates and privately caches a Routin
 
 A personal OpenAI subscription connected under **Credentials** is available through Gateway. Autorouting is a separate $20/month plan for individuals that unlocks the `dari/routing` router; teams and enterprise should contact us. Gateway serves any model enabled on your router: switch between them with `/model`, or request `dari/model/<model>` directly. Autorouting is the `dari/routing` option, which picks a model per request; it appears in `/model` only with the Autorouting plan, and the launcher starts on your router's first model without it. To subscribe, run `dari codex --connect` and choose **Get Autorouting** (or press `a` in the setup model picker); it opens the Usage page and picks up the plan once it is active.
 
-On first launch, setup opens an **Accounts** page where you can connect one or more ChatGPT subscriptions or choose Dari managed billing. Later launches go straight to the agent; run `dari codex --connect` to open the page again.
+On first launch, setup opens an **Accounts** page where you can connect one or more ChatGPT subscriptions, connect an API key (Vercel AI Gateway, OpenRouter, or direct provider keys), or choose Dari managed billing. It then asks which models Codex can use and [when Dari picks the model](/router/session-pinning), and creates a **Dari Codex** router (**Dari Codex (Managed)** without a ChatGPT subscription). Later launches go straight to the agent; run `dari codex --connect` to open the Accounts page again. In the model picker, each model shows what pays for it (a subscription, an API key, or Dari credits), preferring a subscription; press `s` to change it.
 
 When your ChatGPT subscription hits its usage limit, Dari records the reset time OpenAI reports and stops sending it requests until then. OpenAI models with **API Fallback** turned on keep running on the router's OpenAI API fallback credential; the others pause until the subscription is available again, and if none remain the request is refused. Turn on **API Fallback** per model on the router's **Models & Keys** tab or with `dari router update <router_id> --api-fallback <model>`; see [Personal Subscriptions](/router/configure-provider-keys#personal-subscriptions). The **Credentials** page shows the hold, and **Mark Available** in the subscription's menu (or `dari credentials subscription mark-available codex`) clears it early.
 
@@ -29,7 +29,7 @@ dari codex exec "Fix the failing tests"
 dari codex --sandbox workspace-write
 ```
 
-Codex sends Responses requests through your organization's default router at `/v1`. The launcher selects `dari/routing` and disables unsupported reasoning summaries. Codex may still copy a global reasoning-effort preference into the request, but Dari treats that model-specific preference as automatic so the router can choose the reasoning level per request. Check **Activity** in the dashboard to see each selection.
+Codex sends Responses requests through its Dari Codex router at `/{router_id}/v1`. The launcher selects `dari/routing` and disables unsupported reasoning summaries. Codex may still copy a global reasoning-effort preference into the request, but Dari treats that model-specific preference as automatic so the router can choose the reasoning level per request. Check **Activity** in the dashboard to see each selection.
 
 Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key.
 
@@ -73,7 +73,7 @@ wire_api = "responses"
 codex --profile dari
 ```
 
-To use a different model set, edit the default router or [Create A Router](/router/create-a-router) with public or [Custom Models](/router/configure-models#custom-models). Set that router as the default to keep this same launcher, or use the manual configuration and point `base_url` at `https://routing.dari.dev/{router_id}/v1`.
+To use a different model set, edit the Dari Codex router, or [Create A Router](/router/create-a-router) with public or [Custom Models](/router/configure-models#custom-models) and use the manual configuration with `base_url` at `https://routing.dari.dev/{router_id}/v1`.
 
 ## Setup Across Computers
 

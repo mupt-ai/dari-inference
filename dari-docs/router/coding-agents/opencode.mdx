@@ -10,9 +10,9 @@ Install the [Dari CLI](/install-cli), then launch OpenCode through your organiza
 dari opencode
 ```
 
-On first use, Dari signs you in if needed, creates and privately caches a Routing key, and offers to connect a ChatGPT or Claude Code subscription or use Dari managed billing. It then starts the installed `opencode` executable with session-local configuration. Your OpenCode config files are left intact.
+On first use, Dari signs you in if needed, creates and privately caches a Routing key, and offers to connect a ChatGPT subscription or use Dari managed billing. It then starts the installed `opencode` executable with session-local configuration. Your OpenCode config files are left intact.
 
-On first launch, setup opens an **Accounts** page where you can connect one or more ChatGPT or Claude Code subscriptions or choose Dari managed billing. Later launches go straight to the agent; run `dari opencode --connect` to open the page again. Without the Autorouting plan, OpenCode starts on your router's first model and `/models` switches between them; run `dari opencode --connect` and choose **Get Autorouting** to subscribe so Dari picks for you.
+On first launch, setup opens an **Accounts** page where you can connect one or more ChatGPT subscriptions, connect an API key (Vercel AI Gateway, OpenRouter, or direct provider keys), or choose Dari managed billing. Later launches go straight to the agent; run `dari opencode --connect` to open the page again. Without the Autorouting plan, OpenCode starts on your router's first model and `/models` switches between them; run `dari opencode --connect` and choose **Get Autorouting** to subscribe so Dari picks for you. In the model picker, each model shows what pays for it (a subscription, an API key, or Dari credits), preferring a subscription; press `s` to change it.
 
 Every following argument is forwarded to OpenCode:
 
@@ -26,7 +26,7 @@ The launcher supplies its configuration through `OPENCODE_CONFIG_CONTENT`, repla
 
 OpenCode normally connects to a shared background service, which would not see session-local configuration. Interactive, `run`, `mini`, `api`, `models`, and `stats` launches therefore add `--standalone` to start a private server. `--server` and `pair` are rejected because they use a server Dari cannot configure; run `dari opencode serve` to connect other clients. Management commands such as `service`, `session`, and `auth` run without Dari's configuration, so OpenCode's long-lived background service never picks it up. `--help` and `--version` skip sign-in and onboarding.
 
-A launcher plugin shows the routing state in OpenCode's prompt footer: the model that served the turn, its thinking level when one is enabled, how many turns remain on the current routing lease, and a link to the turn's conversation in Activity. Routing values come from the `X-Dari-Selected-Model`, `X-Dari-Thinking-Level`, and `X-Dari-Lease-Turns-Remaining` response headers, and the link from `X-Request-Id`.
+A launcher plugin shows the routing state in OpenCode's prompt footer: the model that served the turn, its thinking level when one is enabled, how many turns remain on the current routing lease (or `pinned` when [Session Pinning](/router/session-pinning) holds the model), and a link to the turn's conversation in Activity. Routing values come from the `X-Dari-Selected-Model`, `X-Dari-Thinking-Level`, `X-Dari-Lease-Turns-Remaining`, and `X-Dari-Session-Pinned` response headers, and the link from `X-Request-Id`.
 
 Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key. Set `DARI_OPENCODE_PATH` when `opencode` is not on `PATH`.
 

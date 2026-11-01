@@ -197,6 +197,19 @@
       }
     },
     {
+      "id": "meta/muse-wonder-1.0",
+      "display_name": "Muse Wonder 1.0",
+      "default_provider": "meta",
+      "average_output_tokens": {
+        "minimal": 193,
+        "low": 300,
+        "medium": 400,
+        "high": 578,
+        "xhigh": 771,
+        "max": 1028
+      }
+    },
+    {
       "id": "meta/muse-spark-1.3",
       "display_name": "Muse Spark 1.3",
       "default_provider": "meta",

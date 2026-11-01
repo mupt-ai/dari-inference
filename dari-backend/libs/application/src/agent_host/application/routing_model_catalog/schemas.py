@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, StrictInt, model_validator
 
@@ -89,10 +89,14 @@ class CatalogFile(BaseModel):
     models: tuple[CatalogCanonicalModel, ...]
 
 
+# One preset per coding-agent setup, plus the default router's.
+RouterModelSuggestionId = Literal["default", "codex", "claude", "muse"]
+
+
 class RouterModelSuggestionConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    id: Literal["codex", "claude", "default"]
+    id: RouterModelSuggestionId
     label: str
     description: str
     # Ordered model id -> recommended thinking levels for the CLI pickers.
@@ -105,11 +109,14 @@ class RouterModelSuggestionsFile(BaseModel):
     suggestions: tuple[RouterModelSuggestionConfig, ...]
 
     @model_validator(mode="after")
-    def require_three_presets(self) -> RouterModelSuggestionsFile:
+    def require_every_preset_once(self) -> RouterModelSuggestionsFile:
         ids = [suggestion.id for suggestion in self.suggestions]
-        if len(ids) != 3 or set(ids) != {"codex", "claude", "default"}:
+        expected = get_args(RouterModelSuggestionId)
+        if len(ids) != len(expected) or set(ids) != set(expected):
             raise ValueError(
-                "Router presets must contain exactly codex, claude, and default."
+                "Router presets must contain each of "
+                + ", ".join(expected)
+                + " exactly once."
             )
         if any(not suggestion.models for suggestion in self.suggestions):
             raise ValueError("Router presets must contain at least one model.")
