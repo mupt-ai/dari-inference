@@ -338,6 +338,9 @@ jobs:
       - name: bun install
         run: bun install --frozen-lockfile
 
+      - name: link local router
+        run: ../scripts/link-gateway-router.sh
+
       - name: typecheck
         run: bun run typecheck
 
@@ -371,6 +374,10 @@ jobs:
       - name: install gateway deps
         working-directory: dari-gateway
         run: bun install --frozen-lockfile
+
+      - name: link local router into gateway
+        working-directory: dari-gateway
+        run: ../scripts/link-gateway-router.sh
 
       - name: bun install
         run: bun install --frozen-lockfile
@@ -413,7 +420,7 @@ jobs:
       # resolves the gateway through its built dist.
       - name: build gateway
         working-directory: dari-gateway
-        run: bun install --frozen-lockfile && bun run build
+        run: bun install --frozen-lockfile && ../scripts/link-gateway-router.sh && bun run build
 
       - name: install routing backend deps
         working-directory: dari-routing-backend

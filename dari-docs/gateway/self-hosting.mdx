@@ -25,6 +25,7 @@ bun run start
 | `DARI_GATEWAY_DB` | SQLite database for subscriptions and conversation state. Default `dari-gateway.db`. It stores subscription tokens; protect it like a secret. |
 | `DARI_AUTO_ROUTING_API_KEY` | Optional. A Dari API key; lets `dari/routing` choose among a router's models with Dari Auto Routing. |
 | `PORT` | Listen port. Default `8080`. |
+| `DARI_GATEWAY_HOST` | Listen address. Default `127.0.0.1`, so only this machine can connect. Set `0.0.0.0` to accept connections from your network. |
 
 Provider API keys use each provider's standard variable, such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY`.
 

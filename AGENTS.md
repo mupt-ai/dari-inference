@@ -23,7 +23,7 @@ This is the sole repository-owned `AGENTS.md` for the Dari monorepo. Root `CLAUD
 
 `dari-cli/`, `dari-router/`, and `dari-pareto/` are mirrored publicly with rewritten history. Never place secrets, internal documentation, or private control-plane details there.
 
-Build `dari-router` before validating `dari-gateway`, `dari-routing-backend`, or `dari-training`; they consume its compiled `dist/` through a `file:` dependency. Install `dari-gateway` dependencies before `dari-routing-backend` or `dari-training`: gateway sources resolve them from `dari-gateway/node_modules`. Build `dari-gateway` before validating `dari-training`: Node resolves it through `dist/`, while Bun uses its sources.
+Build `dari-router` before validating `dari-gateway`, `dari-routing-backend`, or `dari-training`. `dari-gateway` pins the published `@mupt-ai/dari-router` so the public mirror installs unchanged; run `scripts/link-gateway-router.sh` after installing `dari-gateway` to test against the local router checkout (CI does this in every job). `dari-routing-backend` consumes the local router and `dari-gateway` through `file:` dependencies. Install `dari-gateway` dependencies and link the router before `dari-routing-backend` or `dari-training`: gateway sources resolve them from `dari-gateway/node_modules`. Build `dari-gateway` before validating `dari-training`: Node resolves it through `dist/`, while Bun uses its sources.
 
 ## Subproject hazards
 
@@ -69,7 +69,7 @@ Run commands from the relevant subproject:
 (cd dari-business-landing-page && bun install --frozen-lockfile && bun run typecheck && bun run build)
 (cd dari-router && bun install --frozen-lockfile && bun run typecheck && bun test && bun run build)
 (cd dari-pareto && bun install --frozen-lockfile && bun run typecheck && bun test && bun run test:package)
-(cd dari-gateway && bun install --frozen-lockfile && bun run typecheck && bun test)
+(cd dari-gateway && bun install --frozen-lockfile && ../scripts/link-gateway-router.sh && bun run typecheck && bun test)
 (cd dari-routing-backend && bun install --frozen-lockfile && bun run typecheck && bun test)
 (cd dari-training && bun install --frozen-lockfile && bun run typecheck && bun run test:coverage && bun run build)
 ```

@@ -245,6 +245,7 @@ jobs:
         working-directory: dari-gateway
         run: |
           bun install --frozen-lockfile
+          ../scripts/link-gateway-router.sh
           bun run typecheck
           bun test
 
