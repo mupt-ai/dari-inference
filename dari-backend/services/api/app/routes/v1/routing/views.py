@@ -21,6 +21,7 @@ from agent_host.application import (
     RouterClientKeyConflictError,
 )
 from agent_host.contracts import (
+    CodingAgent,
     CreateCustomRouterModelPayload,
     CreateRouterPayload,
     RouterModelCatalogResponseBody,
@@ -81,6 +82,7 @@ async def create_router(
             enabled_models=payload.enabled_models,
             provider_keys=payload.provider_keys,
             client_key=payload.client_key,
+            coding_agent=payload.coding_agent,
             provider_credential_ids=payload.provider_credential_ids,
             provider_auth={
                 provider: auth.model_dump()
@@ -466,6 +468,31 @@ async def set_default_router(
     return _router_response_body(updated)
 
 
+@router.put(
+    "/{router_id}/coding-agents/{coding_agent}", response_model=RouterResponseBody
+)
+async def assign_coding_agent(
+    router_id: str,
+    coding_agent: CodingAgent,
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    service: ModelRouterService = Depends(get_model_router_service),
+) -> RouterResponseBody:
+    try:
+        updated = await service.assign_coding_agent(
+            session,
+            org.organization_id,
+            router_id,
+            coding_agent,
+            user_id=org.user_id,
+        )
+    except OrganizationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    return _router_response_body(updated)
+
+
 @router.delete("/{router_id}", response_model=RouterResponseBody)
 async def delete_router(
     router_id: str,
@@ -496,6 +523,7 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             "name": item.name,
             "client_key": item.client_key,
             "is_default": item.is_default,
+            "coding_agents": list(item.coding_agents),
             "enabled_models": list(item.enabled_models),
             "model_providers": item.model_providers,
             "providers": list(item.providers),

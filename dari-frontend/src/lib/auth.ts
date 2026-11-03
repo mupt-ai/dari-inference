@@ -325,6 +325,8 @@ export type Router = {
   name: string;
   client_key: string | null;
   is_default: boolean;
+  // Coding agents assigned to this router.
+  coding_agents: CodingAgent[];
   enabled_models: string[];
   model_providers: Record<string, string>;
   providers: string[];
@@ -847,6 +849,20 @@ export async function setDefaultRouter(
   return apiFetch<Router>(
     `/v1/organizations/${organizationId}/routers/${routerId}/set-default`,
     { method: "POST" },
+  );
+}
+
+export type CodingAgent = "claude_code" | "codex" | "muse_code" | "opencode" | "pi";
+
+// Moves a coding agent onto this router, off any router it used before.
+export async function assignRouterCodingAgent(
+  organizationId: string,
+  routerId: string,
+  codingAgent: CodingAgent,
+): Promise<Router> {
+  return apiFetch<Router>(
+    `/v1/organizations/${organizationId}/routers/${routerId}/coding-agents/${codingAgent}`,
+    { method: "PUT" },
   );
 }
 

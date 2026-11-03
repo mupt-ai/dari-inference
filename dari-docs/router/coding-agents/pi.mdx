@@ -67,7 +67,7 @@ pi --provider dari --model dari/routing
 
 `"reasoning": false` keeps Pi from sending a fixed reasoning level; Dari still chooses one per request. `"contextWindow": 1000000` matches the window shared by every model in the default router. `"sendSessionAffinityHeaders": true` gives Dari a stable session identifier even after compaction rewrites message history.
 
-To use a different model set, edit the default router or [Create A Router](/router/create-a-router) with public or [Custom Models](/router/configure-models#custom-models). For a specific router, use manual configuration, point `baseUrl` at `https://routing.dari.dev/{router_id}/v1`, and set `contextWindow` to the smallest window among its enabled models. Query its reported value with:
+To use a different model set, edit the default router or [Create A Router](/router/create-a-router) with public or [Custom Models](/router/configure-models#custom-models). To launch `dari pi` on that router, add **Pi** to its card on the **Routers** page or run `dari router assign-agent <router_id> pi`; the **X** on the card moves it back to the default router. With manual configuration instead, point `baseUrl` at `https://routing.dari.dev/{router_id}/v1`, and set `contextWindow` to the smallest window among its enabled models. Query its reported value with:
 
 ```bash
 curl -H "Authorization: Bearer $DARI_ROUTING_API_KEY" \

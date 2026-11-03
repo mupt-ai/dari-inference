@@ -150,6 +150,43 @@ test("creates and edits a router", async ({ page, request }) => {
   expect(await sessionPinningSetting()).toBe(false);
 });
 
+test("assigns coding agents from the router cards", async ({ page, request }) => {
+  const session = await createSession(request, "coding-agents");
+  const bootstrapped = await bootstrapUser(request, session.access_token);
+  const organizationId = bootstrapped.organizations[0]!.id;
+  await signIn(page, session);
+  const router = await createRouterFixture(request, session.access_token, organizationId);
+  const routersResponse = await request.get(
+    `${apiURL}/v1/organizations/${organizationId}/routers`,
+    { headers: authHeaders(session.access_token) },
+  );
+  const { routers } = (await routersResponse.json()) as {
+    routers: Array<Router & { is_default: boolean }>;
+  };
+  const defaultRouter = routers.find((candidate) => candidate.is_default)!;
+
+  await page.goto("/routers");
+  const routerAgents = page.getByRole("list", { name: `${router.name} Coding Agents` });
+  const defaultAgents = page.getByRole("list", { name: `${defaultRouter.name} Coding Agents` });
+  await expect(defaultAgents.getByRole("listitem").filter({ hasText: "Pi" })).toHaveCount(1);
+  await expect(defaultAgents.getByRole("listitem").filter({ hasText: "Codex" })).toHaveCount(0);
+  await expect(routerAgents.getByRole("listitem").filter({ hasText: "Codex" })).toHaveCount(0);
+
+  await routerAgents.getByRole("button", { name: `Assign a coding agent to ${router.name}` }).click();
+  await page.getByRole("menuitem", { name: "Codex" }).click();
+  await expect(routerAgents.getByRole("listitem").filter({ hasText: "Codex" })).toHaveCount(1);
+  await expect(defaultAgents.getByRole("listitem").filter({ hasText: "Codex" })).toHaveCount(0);
+  const assigned = await request.get(
+    `${apiURL}/v1/organizations/${organizationId}/routers/${router.id}`,
+    { headers: authHeaders(session.access_token) },
+  );
+  expect(((await assigned.json()) as { coding_agents: string[] }).coding_agents).toEqual(["codex"]);
+
+  await routerAgents.getByRole("button", { name: "Move Codex to the default router" }).click();
+  await expect(defaultAgents.getByRole("listitem").filter({ hasText: "Codex" })).toHaveCount(1);
+  await expect(routerAgents.getByRole("listitem").filter({ hasText: "Codex" })).toHaveCount(0);
+});
+
 test("OpenAI subscription uses a device code without a localhost callback", async ({ page, request }) => {
   const session = await createSession(request, "codex-device-code");
   await bootstrapUser(request, session.access_token);

@@ -1352,6 +1352,42 @@ class RoutingPrefixEntry(Base):
     )
 
 
+class CodingAgentRouter(Base):
+    """The router one coding agent launched by `dari` uses in an organization.
+
+    OpenCode and Pi use the default router without a row; the other agents
+    have a row once `dari` sets them up.
+    """
+
+    __tablename__ = "coding_agent_routers"
+
+    organization_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_coding_agent_routers_organization_id_organizations",
+            ondelete="CASCADE",
+        ),
+        primary_key=True,
+    )
+    coding_agent: Mapped[str] = mapped_column(Text, primary_key=True)
+    router_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "model_routers.id",
+            name="fk_coding_agent_routers_router_id_model_routers",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+        index=True,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
 class RoutingSessionPin(Base):
     """The (model, reasoning effort) a session-pinned router holds for one key.
 

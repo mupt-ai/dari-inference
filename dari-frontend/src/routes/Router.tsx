@@ -5,6 +5,7 @@ import {
   ArrowRight,
   BookOpen,
   Plus,
+  X,
 } from "lucide-react";
 
 import {
@@ -20,9 +21,18 @@ import {
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  assignRouterCodingAgent,
   listRouters,
+  type CodingAgent,
   type Router as ModelRouter,
 } from "@/lib/auth";
+import { CODING_AGENTS, routerCodingAgents } from "@/lib/routerCodingAgents";
 import {
   formatRouterMessageCount,
   formatRouterUsd,
@@ -134,6 +144,18 @@ export default function Router() {
     };
   }, [ctx.currentOrg.id, ctx.currentOrg.role]);
 
+  async function handleAssignCodingAgent(
+    routerId: string,
+    codingAgent: CodingAgent,
+  ) {
+    try {
+      await assignRouterCodingAgent(ctx.currentOrg.id, routerId, codingAgent);
+      setRouters(await listRouters(ctx.currentOrg.id));
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+
   const visibleRouters = useMemo(() => {
     if (!routers) return [];
 
@@ -222,6 +244,8 @@ export default function Router() {
                   }
                   activityFromAt={routerActivity?.from_at}
                   activityBucketSeconds={routerActivity?.bucket_seconds}
+                  routers={routers}
+                  onAssignCodingAgent={handleAssignCodingAgent}
                 />
               ))}
             </div>
@@ -240,18 +264,97 @@ export default function Router() {
   );
 }
 
+function RouterAgentPills({
+  router,
+  routers,
+  onAssign,
+}: {
+  router: ModelRouter;
+  routers: readonly ModelRouter[];
+  onAssign: (routerId: string, codingAgent: CodingAgent) => void;
+}) {
+  const agents = routerCodingAgents(router, routers);
+  const defaultRouter = routers.find((candidate) => candidate.is_default);
+  const addable = CODING_AGENTS.filter(
+    (agent) => !agents.some((candidate) => candidate.value === agent.value),
+  );
+  // The default router serves every agent assigned nowhere, so its agents have
+  // no X; elsewhere the X moves the agent back to the default router.
+  const removable = !router.is_default && defaultRouter !== undefined;
+
+  return (
+    <ul
+      aria-label={`${router.name} Coding Agents`}
+      className="pointer-events-auto mt-2 flex flex-wrap items-center gap-1.5"
+    >
+      {agents.map((agent) => (
+        <li
+          key={agent.value}
+          className={cn(
+            "inline-flex h-5 items-center gap-0.5 rounded-full border border-border pl-2 text-[10px] text-muted-foreground",
+            removable ? "pr-0.5" : "pr-2",
+          )}
+        >
+          {agent.label}
+          {removable ? (
+            <button
+              type="button"
+              onClick={() => onAssign(defaultRouter.id, agent.value)}
+              aria-label={`Move ${agent.label} to the default router`}
+              title="Move to the default router"
+              className="inline-flex size-4 items-center justify-center rounded-full hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              <X className="size-2.5" />
+            </button>
+          ) : null}
+        </li>
+      ))}
+      {addable.length > 0 ? (
+        <li>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                aria-label={`Assign a coding agent to ${router.name}`}
+                className="inline-flex h-5 items-center gap-0.5 rounded-full border border-dashed border-border px-2 text-[10px] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              >
+                <Plus className="size-2.5" />
+                Agent
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              {addable.map((agent) => (
+                <DropdownMenuItem
+                  key={agent.value}
+                  onSelect={() => onAssign(router.id, agent.value)}
+                >
+                  {agent.label}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </li>
+      ) : null}
+    </ul>
+  );
+}
+
 function RouterSignalCard({
   router,
   activity,
   activityState,
   activityFromAt,
   activityBucketSeconds,
+  routers,
+  onAssignCodingAgent,
 }: {
   router: ModelRouter;
   activity: RoutingActivityRouterSummary | null;
   activityState: "loading" | "loaded" | "error";
   activityFromAt?: string;
   activityBucketSeconds?: number;
+  routers: readonly ModelRouter[];
+  onAssignCodingAgent: (routerId: string, codingAgent: CodingAgent) => void;
 }) {
   const volume =
     activity && activityFromAt && activityBucketSeconds
@@ -299,6 +402,11 @@ function RouterSignalCard({
             >
               {router.name}
             </h3>
+            <RouterAgentPills
+              router={router}
+              routers={routers}
+              onAssign={onAssignCodingAgent}
+            />
           </div>
           <span className="ml-auto shrink-0 text-[9px] text-muted-foreground">
             24H

@@ -102,6 +102,7 @@ def _router_summary(*, deleted: bool = False) -> ModelRouterSummary:
         name="Router",
         client_key=None,
         is_default=False,
+        coding_agents=(),
         enabled_models=("openai/gpt-5.6-sol",),
         model_providers={"openai/gpt-5.6-sol": "openai"},
         providers=("openai",),

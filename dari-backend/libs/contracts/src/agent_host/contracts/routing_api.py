@@ -30,6 +30,8 @@ from .routing_observability_api import sanitize_routing_request_metadata
 
 
 ClientHarness = Literal["claude_code", "muse_code"]
+# Coding agents `dari` launches; each uses its assigned router or the default.
+CodingAgent = Literal["claude_code", "codex", "muse_code", "opencode", "pi"]
 ProviderKeySource = Literal["user", "managed"]
 ProviderKeys = dict[str, str]
 ProviderCredentialIds = dict[str, str]
@@ -262,6 +264,8 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
         max_length=120,
         pattern=r"^[a-z0-9]+(?:[._:-][a-z0-9]+)*$",
     )
+    # Moves this coding agent onto the new router.
+    coding_agent: CodingAgent | None = None
     enabled_models: list[str] = Field(
         min_length=1, max_length=ROUTER_ENABLED_MODELS_MAX_COUNT
     )
@@ -490,6 +494,8 @@ class RouterResponseBody(BaseModel):
     name: str
     client_key: str | None
     is_default: bool
+    # Coding agents assigned to this router.
+    coding_agents: list[CodingAgent]
     enabled_models: list[str]
     model_providers: dict[str, str]
     providers: list[str]

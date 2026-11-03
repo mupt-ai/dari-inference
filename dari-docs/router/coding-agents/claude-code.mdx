@@ -85,7 +85,7 @@ dari activity conversations get rreq_... --request-class main
 dari activity conversations get rreq_... --request-class subagent --agent-id agent_...
 ```
 
-To use a different model set, edit the default router or [Create A Router](/router/create-a-router) with public or [Custom Models](/router/configure-models#custom-models). Set that router as the default to keep this same launcher, or use the manual configuration and point `ANTHROPIC_BASE_URL` at `https://routing.dari.dev/{router_id}`.
+To use a different model set, edit the default router or [Create A Router](/router/create-a-router) with public or [Custom Models](/router/configure-models#custom-models). To launch `dari claude` on that router, add **Claude Code** to its card on the **Routers** page or run `dari router assign-agent <router_id> claude`; the **X** on the card, or assigning it to the default router, moves it back. You can also use the manual configuration and point `ANTHROPIC_BASE_URL` at `https://routing.dari.dev/{router_id}`.
 
 ## Setup Across Computers
 

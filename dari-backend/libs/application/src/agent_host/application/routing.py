@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
     ClientHarness,
+    CodingAgent,
     DEFAULT_ROUTER_ALIAS,
     REASONING_EFFORT_VALUES,
     ROUTER_PRIMARY_RETRIES_DEFAULT,
@@ -27,6 +28,7 @@ from agent_host.contracts import (
 )
 from agent_host.contracts.managed_llm import managed_llm_credential_for_provider
 from agent_host.db import (
+    CodingAgentRouter,
     Eval,
     EvalScore,
     ModelRouter,
@@ -132,6 +134,7 @@ class ModelRouterSummary:
     name: str
     client_key: str | None
     is_default: bool
+    coding_agents: tuple[str, ...]
     enabled_models: tuple[str, ...]
     model_providers: dict[str, str]
     providers: tuple[str, ...]
@@ -652,6 +655,7 @@ class ModelRouterService:
         enabled_models: list[str],
         provider_keys: dict[str, object],
         client_key: str | None = None,
+        coding_agent: CodingAgent | None = None,
         provider_credential_ids: dict[str, object] | None = None,
         provider_auth: dict[str, object] | None = None,
         provider_key_sources: dict[str, object] | None = None,
@@ -834,6 +838,14 @@ class ModelRouterService:
             fast_model_ids=normalized_fast_models,
             api_fallback_model_ids=normalized_api_fallback_models,
         )
+        if coding_agent is not None:
+            await _assign_coding_agent(
+                session,
+                organization_id=organization_id,
+                coding_agent=coding_agent,
+                router_id=record.id,
+                now=now,
+            )
         await session.commit()
         await capture_event(
             "router.created",
@@ -1099,6 +1111,44 @@ class ModelRouterService:
             )
         record.deleted_at = datetime.now(tz=UTC)
         record.updated_at = record.deleted_at
+        # Its agents fall back to the default router.
+        await session.execute(
+            delete(CodingAgentRouter).where(CodingAgentRouter.router_id == record.id)
+        )
+        await session.commit()
+        return await self._summary(session, record)
+
+    async def assign_coding_agent(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        router_id: str,
+        coding_agent: CodingAgent,
+        *,
+        user_id: str,
+    ) -> ModelRouterSummary:
+        """Move one coding agent onto a router, off any router it used before."""
+        await _require_admin_membership(
+            session, organization_id=organization_id, user_id=user_id
+        )
+        record = await self._get_active_router(session, organization_id, router_id)
+        if record.is_default and coding_agent in SHARED_DEFAULT_CODING_AGENTS:
+            # These follow whichever router is the default, so clear the row
+            # instead of pinning them to this one.
+            await session.execute(
+                delete(CodingAgentRouter).where(
+                    CodingAgentRouter.organization_id == organization_id,
+                    CodingAgentRouter.coding_agent == coding_agent,
+                )
+            )
+        else:
+            await _assign_coding_agent(
+                session,
+                organization_id=organization_id,
+                coding_agent=coding_agent,
+                router_id=record.id,
+                now=datetime.now(tz=UTC),
+            )
         await session.commit()
         return await self._summary(session, record)
 
@@ -1571,11 +1621,19 @@ class ModelRouterService:
             model_configs=model_configs,
             current=stored_fast_models,
         )
+        coding_agents = (
+            await session.scalars(
+                select(CodingAgentRouter.coding_agent)
+                .where(CodingAgentRouter.router_id == record.id)
+                .order_by(CodingAgentRouter.coding_agent)
+            )
+        ).all()
         return ModelRouterSummary(
             id=record.id,
             name=record.name,
             client_key=record.client_key,
             is_default=record.is_default,
+            coding_agents=tuple(coding_agents),
             enabled_models=enabled_models,
             model_providers=model_providers,
             providers=tuple(sorted(active_credentials)),
@@ -2879,6 +2937,34 @@ def _normalize_name(value: str) -> str:
     if not normalized:
         raise ValueError("Router name must be non-empty.")
     return normalized
+
+
+# Coding agents that use the organization's default router while unassigned.
+SHARED_DEFAULT_CODING_AGENTS = frozenset({"opencode", "pi"})
+
+
+async def _assign_coding_agent(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+    coding_agent: str,
+    router_id: str,
+    now: datetime,
+) -> None:
+    assignment = await session.get(CodingAgentRouter, (organization_id, coding_agent))
+    if assignment is None:
+        session.add(
+            CodingAgentRouter(
+                organization_id=organization_id,
+                coding_agent=coding_agent,
+                router_id=router_id,
+                updated_at=now,
+            )
+        )
+    else:
+        assignment.router_id = router_id
+        assignment.updated_at = now
+    await session.flush()
 
 
 def _normalize_client_key(value: str | None) -> str | None:

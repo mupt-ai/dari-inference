@@ -71,7 +71,7 @@ Add this provider to `~/.config/opencode/opencode.json`:
 
 `"reasoning": false` keeps OpenCode from sending a fixed reasoning level; Dari still chooses one per request. The routing status footer is available only through the launcher.
 
-To use a different model set, edit the default router or [Create A Router](/router/create-a-router). For a specific router, point `baseURL` at `https://routing.dari.dev/{router_id}/v1` and set `limit.context` to the smallest window among its enabled models.
+To use a different model set, edit the default router or [Create A Router](/router/create-a-router). To launch `dari opencode` on that router, add **OpenCode** to its card on the **Routers** page or run `dari router assign-agent <router_id> opencode`; the **X** on the card moves it back to the default router. With manual configuration instead, point `baseURL` at `https://routing.dari.dev/{router_id}/v1` and set `limit.context` to the smallest window among its enabled models.
 
 ## Setup Across Computers
 
