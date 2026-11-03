@@ -51,7 +51,13 @@ export async function resolveRouter(args: ResolveRouterRequest): Promise<Resolve
 
   let response: Response;
   try {
-    response = await internalBackendFetch(`/internal/routing/routers/${encodeURIComponent(args.routerId)}/resolve`, body);
+    // Resolve is a read on the client's critical path: one more attempt
+    // turns a single slow or dropped control-plane call into a slow success.
+    response = await internalBackendFetch(
+      `/internal/routing/routers/${encodeURIComponent(args.routerId)}/resolve`,
+      body,
+      { attempts: 2 },
+    );
   } catch (error) {
     if (error instanceof HttpError) throw error;
     throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
@@ -245,7 +251,12 @@ export function boundedIngestBody(
 }
 
 function reportRoutingRequest(payload: Record<string, unknown>): Promise<string | null> {
-  return internalBackendFetch("/internal/routing/requests", boundedIngestBody(payload))
+  // The ingest returns the existing row for a repeated request id, so a retry
+  // after a timed-out attempt cannot duplicate the record or its fee.
+  return internalBackendFetch("/internal/routing/requests", boundedIngestBody(payload), {
+    attempts: 2,
+    retryDelayMs: 250,
+  })
     .then(async (response) => {
       if (!response.ok) {
         console.error(`routing log ingest failed with status ${response.status}`);

@@ -10,16 +10,22 @@ import { CLAUDE_CODE_CLIENT_HEADERS } from "./server_anthropic_test_support";
 
 test("internal backend timeout returns before any selector or completion provider starts", async () => {
   const originalTimeout = AbortSignal.timeout;
-  const timeout = new AbortController();
-  AbortSignal.timeout = (() => timeout.signal) as typeof AbortSignal.timeout;
+  const timeouts: AbortController[] = [];
+  AbortSignal.timeout = (() => {
+    const timeout = new AbortController();
+    timeouts.push(timeout);
+    return timeout.signal;
+  }) as typeof AbortSignal.timeout;
   globalThis.fetch = (async (_input, init) => {
     return await new Promise<Response>((_resolve, reject) => {
       init?.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
-      timeout.abort(new DOMException("timed out", "TimeoutError"));
+      timeouts.at(-1)?.abort(new DOMException("timed out", "TimeoutError"));
     });
   }) as typeof fetch;
   try {
     const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
+    // Resolve gets one retry, each attempt under its own deadline.
+    expect(timeouts).toHaveLength(2);
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ error: { code: "internal_backend_timeout" } });
     expect(testState.providerCalls).toHaveLength(0);

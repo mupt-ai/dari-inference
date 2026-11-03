@@ -2,26 +2,60 @@ import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
 
 export const INTERNAL_BACKEND_TIMEOUT_MS = 5_000;
 
+export interface InternalBackendFetchOptions {
+  /**
+   * Attempts before giving up. Each attempt gets its own deadline, so the
+   * worst case is attempts x INTERNAL_BACKEND_TIMEOUT_MS. Only a timed-out
+   * or failed transport is retried; any HTTP response, including 5xx, is
+   * returned as-is. Ask for more than one only when the endpoint dedupes by
+   * request id, because the abandoned attempt may still land on the API.
+   */
+  attempts?: number;
+  /** Pause before a retry, for background reports that can afford to wait. */
+  retryDelayMs?: number;
+}
+
 /**
  * POST a JSON payload to the Dari control plane's internal API. String
  * bodies are sent as-is for callers that pre-serialize (size-bounded
  * reports); everything else is JSON-stringified.
  */
-export async function internalBackendFetch(path: string, body: unknown): Promise<Response> {
+export async function internalBackendFetch(
+  path: string,
+  body: unknown,
+  options: InternalBackendFetchOptions = {},
+): Promise<Response> {
   const baseUrl = process.env.DARI_BACKEND_INTERNAL_URL;
   const internalToken = process.env.DARI_ROUTING_INTERNAL_TOKEN;
   if (!baseUrl) throw new HttpError(500, "DARI_BACKEND_INTERNAL_URL is not configured.", "configuration_error");
   if (!internalToken) throw new HttpError(500, "DARI_ROUTING_INTERNAL_TOKEN is not configured.", "configuration_error");
+  const url = `${baseUrl.replace(/\/$/, "")}${path}`;
+  const serialized = typeof body === "string" ? body : JSON.stringify(body);
+  const attempts = Math.max(1, Math.floor(options.attempts ?? 1));
+  const retryDelayMs = Math.max(0, options.retryDelayMs ?? 0);
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await fetchOnce(url, serialized, internalToken);
+    } catch (error) {
+      if (attempt >= attempts || !isRetryableFailure(error)) throw error;
+      if (retryDelayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+      }
+    }
+  }
+}
+
+async function fetchOnce(url: string, body: string, internalToken: string): Promise<Response> {
   const timeoutSignal = AbortSignal.timeout(INTERNAL_BACKEND_TIMEOUT_MS);
   try {
-    const response = await fetch(`${baseUrl.replace(/\/$/, "")}${path}`, {
+    const response = await fetch(url, {
       method: "POST",
       headers: {
         "Accept": "application/json",
         "Content-Type": "application/json",
         "X-Dari-Internal-Token": internalToken,
       },
-      body: typeof body === "string" ? body : JSON.stringify(body),
+      body,
       signal: timeoutSignal,
     });
     // All internal endpoints return small JSON acknowledgements. Buffer before
@@ -47,4 +81,10 @@ export async function internalBackendFetch(path: string, body: unknown): Promise
     }
     throw error;
   }
+}
+
+/** A deadline or a transport failure; an HTTP response never throws here. */
+function isRetryableFailure(error: unknown): boolean {
+  if (error instanceof HttpError) return error.code === "internal_backend_timeout";
+  return true;
 }

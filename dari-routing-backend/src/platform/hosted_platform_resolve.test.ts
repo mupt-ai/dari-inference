@@ -100,6 +100,30 @@ test("requires canonical router and explicit key attribution", async () => {
   expect(resolved.attributed_user_id).toBeNull();
 });
 
+test("retries one dropped resolve call and gives up after the second", async () => {
+  configureInternalBackend();
+  let attempts = 0;
+  globalThis.fetch = (async () => {
+    attempts += 1;
+    if (attempts === 1) throw new TypeError("connection reset");
+    return Response.json(resolvedRouterBody());
+  }) as unknown as typeof fetch;
+  const resolved = await resolveRouter({ routerId: "rtr_1", apiKey: "dak_1" });
+  expect(resolved.router_id).toBe("rtr_1");
+  expect(attempts).toBe(2);
+
+  attempts = 0;
+  globalThis.fetch = (async () => {
+    attempts += 1;
+    throw new TypeError("connection reset");
+  }) as unknown as typeof fetch;
+  await expect(resolveRouter({ routerId: "rtr_1", apiKey: "dak_1" })).rejects.toMatchObject({
+    status: 502,
+    code: "routing_key_resolution_failed",
+  });
+  expect(attempts).toBe(2);
+});
+
 test("caps router prefix lookups to the internal contract limit", async () => {
   configureInternalBackend();
   const hashes = Array.from(
