@@ -14,7 +14,7 @@ from app.dependencies import (
     get_organization_route_auth_context,
 )
 
-Agent = Literal["claude", "codex", "opencode", "pi", "muse"]
+Agent = Literal["claude", "codex", "opencode", "pi", "muse", "openclaw", "hermes"]
 router = APIRouter(
     prefix="/organizations/{organization_id}/agent-preferences", tags=["organizations"]
 )

@@ -18,12 +18,21 @@ function agentLabels(router: Router, routers: Router[]): string[] {
   return routerCodingAgents(router, routers).map((agent) => agent.label);
 }
 
-test("the default router serves OpenCode and Pi until they are assigned elsewhere", () => {
+test("the default router serves the shared agents until they are assigned elsewhere", () => {
   const defaultRouter = routerFixture({ id: "rtr_default", is_default: true });
-  expect(agentLabels(defaultRouter, [defaultRouter])).toEqual(["OpenCode", "Pi"]);
+  expect(agentLabels(defaultRouter, [defaultRouter])).toEqual([
+    "OpenCode",
+    "Pi",
+    "OpenClaw",
+    "Hermes Agent",
+  ]);
 
   const elsewhere = routerFixture({ id: "rtr_other", coding_agents: ["opencode"] });
-  expect(agentLabels(defaultRouter, [defaultRouter, elsewhere])).toEqual(["Pi"]);
+  expect(agentLabels(defaultRouter, [defaultRouter, elsewhere])).toEqual([
+    "Pi",
+    "OpenClaw",
+    "Hermes Agent",
+  ]);
   expect(agentLabels(elsewhere, [defaultRouter, elsewhere])).toEqual(["OpenCode"]);
 });
 
@@ -33,7 +42,12 @@ test("Claude Code, Codex, and Muse Code appear only on the router they are set u
   const routers = [defaultRouter, claude];
 
   expect(agentLabels(claude, routers)).toEqual(["Claude Code"]);
-  expect(agentLabels(defaultRouter, routers)).toEqual(["OpenCode", "Pi"]);
+  expect(agentLabels(defaultRouter, routers)).toEqual([
+    "OpenCode",
+    "Pi",
+    "OpenClaw",
+    "Hermes Agent",
+  ]);
   expect(
     routerCodingAgents(
       routerFixture({ id: "rtr_unset" }),
@@ -48,5 +62,11 @@ test("an agent assigned to the default router shows there", () => {
     is_default: true,
     coding_agents: ["codex"],
   });
-  expect(agentLabels(defaultRouter, [defaultRouter])).toEqual(["Codex", "OpenCode", "Pi"]);
+  expect(agentLabels(defaultRouter, [defaultRouter])).toEqual([
+    "Codex",
+    "OpenCode",
+    "Pi",
+    "OpenClaw",
+    "Hermes Agent",
+  ]);
 });

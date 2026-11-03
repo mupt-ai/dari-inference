@@ -1355,8 +1355,8 @@ class RoutingPrefixEntry(Base):
 class CodingAgentRouter(Base):
     """The router one coding agent launched by `dari` uses in an organization.
 
-    OpenCode and Pi use the default router without a row; the other agents
-    have a row once `dari` sets them up.
+    OpenCode, Pi, OpenClaw, and Hermes Agent use the default router without a
+    row; the other agents have a row once `dari` sets them up.
     """
 
     __tablename__ = "coding_agent_routers"

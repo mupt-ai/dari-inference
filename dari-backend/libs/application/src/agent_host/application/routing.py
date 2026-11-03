@@ -2940,7 +2940,7 @@ def _normalize_name(value: str) -> str:
 
 
 # Coding agents that use the organization's default router while unassigned.
-SHARED_DEFAULT_CODING_AGENTS = frozenset({"opencode", "pi"})
+SHARED_DEFAULT_CODING_AGENTS = frozenset({"opencode", "pi", "openclaw", "hermes"})
 
 
 async def _assign_coding_agent(

@@ -852,7 +852,14 @@ export async function setDefaultRouter(
   );
 }
 
-export type CodingAgent = "claude_code" | "codex" | "muse_code" | "opencode" | "pi";
+export type CodingAgent =
+  | "claude_code"
+  | "codex"
+  | "muse_code"
+  | "opencode"
+  | "pi"
+  | "openclaw"
+  | "hermes";
 
 // Moves a coding agent onto this router, off any router it used before.
 export async function assignRouterCodingAgent(

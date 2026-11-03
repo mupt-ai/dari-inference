@@ -41,7 +41,9 @@
               "router/coding-agents/codex",
               "router/coding-agents/opencode",
               "router/coding-agents/pi",
-              "router/coding-agents/muse-code"
+              "router/coding-agents/muse-code",
+              "router/coding-agents/openclaw",
+              "router/coding-agents/hermes"
             ]
           },
           {

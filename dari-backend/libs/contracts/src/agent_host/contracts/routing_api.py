@@ -31,7 +31,7 @@ from .routing_observability_api import sanitize_routing_request_metadata
 
 ClientHarness = Literal["claude_code", "muse_code"]
 # Coding agents `dari` launches; each uses its assigned router or the default.
-CodingAgent = Literal["claude_code", "codex", "muse_code", "opencode", "pi"]
+CodingAgent = Literal["claude_code", "codex", "muse_code", "opencode", "pi", "openclaw", "hermes"]
 ProviderKeySource = Literal["user", "managed"]
 ProviderKeys = dict[str, str]
 ProviderCredentialIds = dict[str, str]

@@ -6,12 +6,20 @@ export const CODING_AGENTS: readonly { value: CodingAgent; label: string }[] = [
   { value: "muse_code", label: "Muse Code" },
   { value: "opencode", label: "OpenCode" },
   { value: "pi", label: "Pi" },
+  { value: "openclaw", label: "OpenClaw" },
+  { value: "hermes", label: "Hermes Agent" },
 ];
 
-// OpenCode and Pi share the default router until they are assigned elsewhere.
+// OpenCode, Pi, OpenClaw, and Hermes Agent share the default router until they
+// are assigned elsewhere.
 // The other agents get a router when `dari` sets them up, so until then they
 // appear on no router.
-const SHARED_DEFAULT_AGENTS: ReadonlySet<CodingAgent> = new Set(["opencode", "pi"]);
+const SHARED_DEFAULT_AGENTS: ReadonlySet<CodingAgent> = new Set([
+  "opencode",
+  "pi",
+  "openclaw",
+  "hermes",
+]);
 
 // The coding agents a router serves: those assigned to it, plus, on the
 // default router, the shared agents assigned nowhere.
