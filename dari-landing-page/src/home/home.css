@@ -257,6 +257,9 @@
 .dc .dc-plot svg { display: block; }
 /* The compared run stays a ring when hovered or focused: it grows, but its middle stays the page's colour, still hiding what is behind it. */
 .dc .dc-plot .pareto-point.colored:not(.efficient) circle { fill: var(--pareto-background); }
+/* While another run is inspected, the ring steps back and stops hiding what is behind it, so a
+   run under it shows whole rather than with the ring's middle cut out of it. */
+.dc .dc-plot:has(.pareto-point.selected:not(.colored)) .pareto-point.colored:not(.efficient) circle { fill: none; opacity: 0.35; }
 
 
 /* Points glide to their new places; new ones fade in; labels wait until the points land. */
