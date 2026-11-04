@@ -23,10 +23,16 @@ export function SiteHeader({ home = false }: { home?: boolean }) {
         dari.dev
       </a>
       <nav>
-        <a href={LINKS.docs}>Docs</a>
+        <a className="dc-nav-docs" href={LINKS.docs}>
+          Docs
+        </a>
         <a href="/pricing">Pricing</a>
-        <a href="/blog">Blog</a>
-        <a href={LINKS.app}>Sign In</a>
+        <a className="dc-nav-blog" href="/blog">
+          Blog
+        </a>
+        <a className="dc-nav-cta" href={LINKS.app}>
+          Get Started
+        </a>
       </nav>
     </header>
   );
