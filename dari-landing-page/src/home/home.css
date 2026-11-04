@@ -42,9 +42,10 @@
 @media (max-width: 800px) { .dc-top[data-plain], .dc-foot[data-plain] { --gutter: 24px; } }
 .dc-brand { display: inline-flex; align-items: center; gap: 10px; font: 500 18px/1 "JetBrains Mono", monospace; letter-spacing: -0.01em; }
 .dc-top nav { display: flex; align-items: center; gap: 24px; color: var(--dim); }
-/* The one action in the header, as a small outline button beside the plain links. */
-.dc .dc-top nav .dc-nav-cta { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid rgb(var(--fg) / 0.28); border-radius: 6px; color: var(--ink); transition: border-color 0.15s; }
-.dc .dc-top nav .dc-nav-cta:hover { border-color: var(--ink); }
+/* The one action in the header, as a small outline button beside the plain links. The header is
+   its own .dc on other pages, not inside one, so these selectors don't go through .dc. */
+.dc-top nav .dc-nav-cta { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid rgb(var(--fg) / 0.28); border-radius: 6px; color: var(--ink); transition: border-color 0.15s; }
+.dc-top nav .dc-nav-cta:hover { border-color: var(--ink); }
 .dc-top nav a:hover { color: var(--ink); }
 
 /* Two halves, in two rows: the headline beside the install, then the facts beside the chart. */
