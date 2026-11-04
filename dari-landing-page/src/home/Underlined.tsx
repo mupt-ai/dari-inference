@@ -24,6 +24,8 @@ export function Underlined({ text }: { text: string }) {
   useLayoutEffect(() => {
     const el = mark.current!;
     const measure = () => {
+      // Measured against the page's font, never a fallback it is about to swap out.
+      if (document.fonts.status !== "loaded") return;
       const style = getComputedStyle(el);
       const size = parseFloat(style.fontSize);
       const box = el.getBoundingClientRect();
