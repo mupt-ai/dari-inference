@@ -19,6 +19,11 @@
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="https://dari.dev/landing/og-image.png" />
+    <!-- The fonts load with the page, not once the app first draws text, so it draws in them
+         rather than in a fallback that then swaps. -->
+    <link rel="preload" href="/landing/fonts/geist.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/landing/fonts/geist-mono.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/landing/fonts/jetbrains-mono-500.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="icon" type="image/svg+xml" href="/landing/logo-mark.svg" />
     <link rel="alternate icon" type="image/png" href="/landing/favicon.png" />
     <link rel="apple-touch-icon" href="/landing/favicon.png" />

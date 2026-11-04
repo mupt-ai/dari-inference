@@ -41,7 +41,11 @@
 @media (max-width: 999px) { .dc-top[data-plain], .dc-foot[data-plain] { --gutter: 48px; } }
 @media (max-width: 800px) { .dc-top[data-plain], .dc-foot[data-plain] { --gutter: 24px; } }
 .dc-brand { display: inline-flex; align-items: center; gap: 10px; font: 500 18px/1 "JetBrains Mono", monospace; letter-spacing: -0.01em; }
-.dc-top nav { display: flex; gap: 24px; color: var(--dim); }
+.dc-top nav { display: flex; align-items: center; gap: 24px; color: var(--dim); }
+/* The one action in the header, as a small outline button beside the plain links. The header is
+   its own .dc on other pages, not inside one, so these selectors don't go through .dc. */
+.dc-top nav .dc-nav-cta { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid rgb(var(--fg) / 0.28); border-radius: 6px; color: var(--ink); transition: border-color 0.15s; }
+.dc-top nav .dc-nav-cta:hover { border-color: var(--ink); }
 .dc-top nav a:hover { color: var(--ink); }
 
 /* Two halves, in two rows: the headline beside the install, then the facts beside the chart. */
@@ -206,8 +210,9 @@
 .dc-result { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 14px; margin-bottom: 22px; }
 .dc .dc-result strong { color: var(--ink); font-size: 20px; font-weight: 500; line-height: 1.35; letter-spacing: -0.015em; white-space: nowrap; }
 .dc .dc-result p, .dc .dc-result a { text-align: right; color: var(--dim); font-size: 13px; white-space: nowrap; }
-.dc .dc-result p { display: flex; align-items: center; }
-.dc-leader { flex: 1; min-width: 32px; height: 4px; margin-right: 12px; background: radial-gradient(circle, rgb(var(--fg) / 0.4) 1px, transparent 1.3px) 0 50% / 7px 4px repeat-x; }
+/* The note lines up with the line beside it by its text, not by the dotted leader in front of it. */
+.dc .dc-result p { display: flex; align-items: baseline; }
+.dc-leader { align-self: center; flex: 1; min-width: 32px; height: 4px; margin-right: 12px; background: radial-gradient(circle, rgb(var(--fg) / 0.4) 1px, transparent 1.3px) 0 50% / 7px 4px repeat-x; }
 .dc .dc-result p { color: var(--ink); }
 .dc .dc-result a { color: var(--head); }
 .dc .dc-result a:hover { color: var(--ink); }
@@ -287,7 +292,8 @@
  * and the request travelling them need the two halves, so they go; the full-width rules stay.
  */
 @media (max-width: 999px) {
-  .dc { --gutter: max(24px, calc(50vw - 340px)); }
+  /* A 560px column, the width of the right half on desktop, centred with equal margins; text stays left-aligned. */
+  .dc { --gutter: max(24px, calc(50vw - 280px)); }
   .dc-top { height: 88px; }
   .dc-brand { font-size: 16px; }
   .dc-top nav { gap: 16px; }
@@ -305,7 +311,7 @@
   .dc-body > .dc-left { contain: none; }
   .dc-facts { gap: 36px; font-size: 17px; }
   .dc-facts strong { font-size: 20px; }
-  .dc-spec { margin-top: 48px; }
+  .dc-spec { max-width: none; margin-top: 48px; }
   .dc .dc-panel { position: static; margin-top: 16px; }
   .dc-body > .dc-right { margin-top: 80px; }
   .dc-proof h2 { font-size: 20px; line-height: 1.4; }
@@ -323,4 +329,15 @@
    from the edge. Wider, it stays inside the column like everything else. */
 @media (max-width: 600px) {
   .dc-wheel { margin-left: calc(-1 * var(--gutter)); margin-right: calc(-1 * var(--gutter)); }
+  /* The ways to start stack full width, as Pricing's closing buttons do. */
+  .dc-buttons { flex-direction: column; }
+  .dc .dc-buttons .dc-button { justify-content: center; }
 }
+
+/* On narrow phones the header keeps the name, Pricing, and Get Started: Blog goes first, then Docs. */
+@media (max-width: 440px) { .dc-top .dc-nav-blog { display: none; } }
+@media (max-width: 370px) { .dc-top .dc-nav-docs { display: none; } }
+/* With Blog in the footer too, its links sit closer together on narrow phones so they clear the name. */
+@media (max-width: 400px) { .dc-foot nav { gap: 16px; } }
+/* On the narrowest phones the links go on a line of their own, under the name. */
+@media (max-width: 340px) { .dc-foot { flex-direction: column; gap: 12px; } }

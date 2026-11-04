@@ -23,10 +23,16 @@ export function SiteHeader({ home = false }: { home?: boolean }) {
         dari.dev
       </a>
       <nav>
-        <a href={LINKS.docs}>Docs</a>
+        <a className="dc-nav-docs" href={LINKS.docs}>
+          Docs
+        </a>
         <a href="/pricing">Pricing</a>
-        <a href="/blog">Blog</a>
-        <a href={LINKS.app}>Sign In</a>
+        <a className="dc-nav-blog" href="/blog">
+          Blog
+        </a>
+        <a className="dc-nav-cta" href={LINKS.app}>
+          Get Started
+        </a>
       </nav>
     </header>
   );
@@ -37,6 +43,7 @@ export function SiteFooter({ home = false }: { home?: boolean }) {
     <footer className="dc dc-foot" data-plain={!home || undefined}>
       <span>© 2026 dari.dev</span>
       <nav>
+        <a href="/blog">Blog</a>
         <a href={LINKS.selfbench}>self-bench</a>
         <a href={LINKS.github}>GitHub</a>
         <a href={LINKS.x}>X</a>

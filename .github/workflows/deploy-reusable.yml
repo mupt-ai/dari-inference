@@ -857,6 +857,15 @@ jobs:
           gcloud storage cp dari-landing-page/dist/index.html "gs://${BUCKET}/index.html" \
             --cache-control="no-cache, must-revalidate"
 
+          # The site's other pages answer 200 at their own paths instead of falling through to
+          # the bucket's not-found page: each is the same index.html, which draws the page for
+          # its path. An unknown path still gets the not-found page and its 404.
+          for page in pricing blog $(jq -r '.[] | "blog/" + .slug' dari-landing-page/src/blog/posts/index.json); do
+            gcloud storage cp dari-landing-page/dist/index.html "gs://${BUCKET}/${page}" \
+              --content-type="text/html" \
+              --cache-control="no-cache, must-revalidate"
+          done
+
       - name: Install business landing page dependencies
         if: inputs.target_environment == 'prod'
         working-directory: dari-business-landing-page
