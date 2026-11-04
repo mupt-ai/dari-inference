@@ -2,8 +2,7 @@ import { useEffect } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import { Footer } from "./App";
-import { Nav } from "./components/SiteNav";
+import { SiteFooter, SiteHeader } from "./home/Chrome";
 import postIndex from "./blog/posts/index.json";
 
 export type BlogPost = {
@@ -170,7 +169,7 @@ export function BlogNotFoundPage() {
 
   return (
     <main className="linear-page min-h-screen bg-background text-foreground">
-      <Nav />
+      <SiteHeader />
       <div className="mx-auto w-full max-w-4xl border-x border-border px-4 py-24 sm:px-8 sm:py-32">
         <div className="text-center">
           <p className="text-4xl font-medium text-muted-foreground">404</p>
@@ -188,7 +187,7 @@ export function BlogNotFoundPage() {
           </a>
         </div>
       </div>
-      <Footer />
+      <SiteFooter />
     </main>
   );
 }
@@ -200,7 +199,7 @@ export function BlogIndexPage() {
 
   return (
     <main className="linear-page min-h-screen bg-background text-foreground">
-      <Nav />
+      <SiteHeader />
       <div className="linear-blog-shell linear-blog-index">
         <header className="linear-blog-header">
           <h1>
@@ -245,7 +244,7 @@ export function BlogIndexPage() {
           ))}
         </ol>
       </div>
-      <Footer />
+      <SiteFooter />
     </main>
   );
 }
@@ -257,7 +256,7 @@ export function BlogPostPage({ post }: { post: BlogPost }) {
 
   return (
     <main className="linear-page min-h-screen bg-background text-foreground">
-      <Nav />
+      <SiteHeader />
       <article className="linear-blog-article">
         <a
           href="/blog"
@@ -275,7 +274,7 @@ export function BlogPostPage({ post }: { post: BlogPost }) {
           <Markdown>{post.content}</Markdown>
         </div>
       </article>
-      <Footer />
+      <SiteFooter />
     </main>
   );
 }

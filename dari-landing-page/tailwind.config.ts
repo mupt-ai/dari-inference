@@ -5,16 +5,16 @@ export default {
   theme: {
     extend: {
       colors: {
-        background: "#09100f",
-        foreground: "#eef4ed",
-        card: "#111d1a",
-        muted: { DEFAULT: "#16231f", foreground: "#9caca5" },
-        border: "#263631",
+        background: "#141415",
+        foreground: "#ededed",
+        card: "#19191a",
+        muted: { DEFAULT: "#1d1d1f", foreground: "#b9b9bd" },
+        border: "#2a2a2c",
         brand: { DEFAULT: "#8ee6bd", dark: "#3e6d59" },
       },
       fontFamily: {
-        sans: ["Manrope", "ui-sans-serif", "system-ui", "sans-serif"],
-        mono: ["DM Mono", "ui-monospace", "monospace"],
+        sans: ["Geist", "ui-sans-serif", "system-ui", "sans-serif"],
+        mono: ["Geist Mono", "ui-monospace", "monospace"],
       },
     },
   },

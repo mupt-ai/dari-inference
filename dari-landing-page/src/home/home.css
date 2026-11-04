@@ -1,0 +1,326 @@
+/* The fonts are declared once for the whole site, in styles.css. */
+
+.dc {
+  --sans: "Geist", sans-serif;
+  --mono: "Geist Mono", monospace;
+  --size: 14px;
+  --h1: 44px;
+  --mint: #8ee6bd;
+  background: var(--bg);
+  color: var(--dim);
+  font: var(--size) / 1.8 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+/*
+ * The colours: a grey, untinted black, with secondary text kept bright. --fg is the ink as an RGB
+ * triple, for tints.
+ */
+.dc { --fg: 237 237 237; --bg: #141415; --ink: #ededed; --dim: #b9b9bd; --faint: #808087; --rule: rgb(255 255 255 / 0.12); --tip: #202022; --head: #7f8c7f; }
+.dc * { box-sizing: border-box; }
+.dc a { color: inherit; text-decoration: none; }
+.dc button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+.dc p, .dc ul, .dc dl, .dc dd, .dc h1, .dc h2 { margin: 0; padding: 0; }
+.dc i { font-style: normal; }
+.dc strong { color: var(--ink); font-weight: 600; }
+
+.dc-top {
+  height: 180px;
+  padding: 0 var(--gutter);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--ink);
+  font-size: 13px;
+}
+/* Off the home page the header has no line down into a headline band, and a rule under it instead. */
+.dc-top[data-plain] { border-bottom: 1px solid var(--rule); }
+.dc-top[data-plain]::after { display: none; }
+.dc-foot[data-plain] { border-top: 1px solid var(--rule); }
+/* Off the home page, the header and footer keep to the page's own side margins at every width:
+   below 1000px the home page centres a narrow column, which other pages don't. */
+@media (max-width: 999px) { .dc-top[data-plain], .dc-foot[data-plain] { --gutter: 48px; } }
+@media (max-width: 800px) { .dc-top[data-plain], .dc-foot[data-plain] { --gutter: 24px; } }
+.dc-brand { display: inline-flex; align-items: center; gap: 10px; font: 500 18px/1 "JetBrains Mono", monospace; letter-spacing: -0.01em; }
+.dc-top nav { display: flex; gap: 24px; color: var(--dim); }
+.dc-top nav a:hover { color: var(--ink); }
+
+/* Two halves, in two rows: the headline beside the install, then the facts beside the chart. */
+.dc { position: relative; }
+.dc-hero, .dc-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+/* The headline row is a band between two full-width rules; the facts and the chart hang below it. */
+.dc-hero { padding: 150px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); align-items: center; }
+.dc-body { --drop: 140px; margin-top: var(--drop); padding-bottom: 72px; }
+/* The side margin matches what the right column leaves at the right edge, so both sides sit the same distance in. */
+.dc { --gutter: max(48px, calc(50vw - 48px - min(560px, 50vw - 96px))); }
+.dc-left { margin-left: var(--gutter); padding-right: 48px; }
+.dc-right { width: min(560px, calc(100% - 96px)); margin-left: 48px; }
+
+/* The line down the middle of the right half: through the top bar and the headline band, then
+   down to the chart. Anything marked dc-cut paints the page over it, with room above and below. */
+.dc-top, .dc-hero, .dc-body > .dc-right { position: relative; }
+.dc-top::after, .dc-hero::after, .dc-body > .dc-right::before { content: ""; position: absolute; width: 1px; background: var(--rule); pointer-events: none; }
+.dc-top::after, .dc-hero::after { top: 0; bottom: 0; left: calc(50% + 48px + min(280px, 25% - 48px)); }
+.dc-body > .dc-right::before { left: 50%; top: calc(-1 * var(--drop)); height: calc(var(--drop) - 44px); }
+/* On the left, a shorter line drops from the lower rule to the facts, down the middle of their column. */
+/* The left column adds no height to its row, so the chart sets it and opening a dropdown never
+   moves anything below: the details grow into the space above the next rule. A line drops from
+   the rule above to the facts, down the middle of the column. */
+.dc-body > .dc-left { position: relative; contain: size; }
+.dc-body > .dc-left::before { content: ""; position: absolute; left: 250px; top: calc(-1 * var(--drop)); height: calc(var(--drop) - 44px); width: 1px; background: var(--rule); }
+
+.dc-cut { position: relative; z-index: 1; }
+.dc-cut::before { content: ""; position: absolute; z-index: -1; inset: -24px 0; background: var(--bg); }
+
+/* Joints where the lines meet: a cross where the right line passes a rule, a T where the left line leaves one. */
+.dc-hero { position: relative; }
+/* Each joint is 13px with its strokes on its middle pixel, placed in whole pixels so the strokes
+   land exactly on the 1px rule and line they cross: never between pixels, so they stay crisp and
+   don't change weight as they light and fade. The band's rules are its borders, just outside it. */
+.dc-joint { position: absolute; z-index: 2; width: 13px; height: 13px; margin-left: -6px; }
+.dc-joint::before, .dc-joint::after { content: ""; position: absolute; background: rgb(var(--fg) / 0.6); }
+.dc-joint::before { left: 0; right: 0; top: 6px; height: 1px; }
+.dc-joint::after { top: 0; bottom: 0; left: 6px; width: 1px; }
+.dc-cross { left: calc(50% + 48px + min(280px, 25% - 48px)); }
+.dc-cross[data-at="top"] { top: -7px; }
+.dc-cross[data-at="bottom"], .dc-tee { top: calc(100% - 6px); }
+.dc-tee { left: calc(var(--gutter) + 250px); }
+.dc-tee::after { top: 6px; }
+
+.dc-hero h1 { color: var(--ink); font-size: min(var(--h1), calc((50vw - 96px) * 0.085)); font-weight: 500; line-height: 1.15; letter-spacing: -0.03em; white-space: nowrap; }
+/* "Done Right" underlined in the page's green, the colour of selected text, close under the letters
+   so the words sit on the line rather than float above it. The line is drawn (Underlined.tsx). */
+.dc-underlined { position: relative; white-space: nowrap; }
+.dc-baseline { display: inline-block; width: 0; height: 0; }
+.dc-underline { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.dc-underline > rect { fill: var(--mint); }
+.dc-domain { font: 500 0.94em "JetBrains Mono", monospace; color: var(--ink); letter-spacing: -0.01em; }
+.dc .dc-lead { margin-top: 10px; font-size: calc(var(--size) + 3px); }
+
+.dc-facts { max-width: 520px; display: grid; gap: 48px; font-size: 18px; line-height: 1.6; color: var(--ink); text-wrap: pretty; }
+.dc-facts strong { display: block; margin-bottom: 8px; color: var(--head); font-size: 22px; font-weight: 500; letter-spacing: -0.015em; }
+
+/* Details: each row is just its label until opened, then the full list under it. */
+.dc-spec { max-width: 520px; margin-top: 64px; border-top: 1px solid var(--rule); }
+.dc-row { border-bottom: 1px solid var(--rule); }
+.dc .dc-row button { display: flex; width: 100%; align-items: center; justify-content: space-between; padding: 12px 0; color: var(--dim); text-align: left; }
+.dc .dc-row button:hover, .dc .dc-row button[aria-expanded="true"] { color: var(--ink); }
+.dc-chevron { color: var(--faint); transition: transform 0.15s; }
+.dc-row [aria-expanded="true"] .dc-chevron { transform: rotate(180deg); }
+.dc-spec { position: relative; }
+.dc .dc-panel { position: absolute; top: calc(100% + 16px); left: 0; right: 0; line-height: 1.8; color: var(--dim); animation: dc-appear 0.2s ease-out; }
+.dc-panel b { font-weight: 400; }
+.dc-plus { margin: 0 2px 0 6px; color: var(--faint); }
+.dc-name { white-space: nowrap; }
+.dc-panel u { white-space: nowrap; color: var(--ink); text-decoration-color: var(--mint); text-decoration-thickness: 1px; text-underline-offset: 4px; }
+
+/* The open-source stack and the ways to start: the same heading and rows, side by side. */
+.dc-oss h3 { margin: 0; color: var(--head); font-size: 16px; font-weight: 500; }
+.dc-oss ul { margin: 14px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: auto max-content 1fr; column-gap: 10px; row-gap: 10px; font-size: 16px; }
+.dc-oss li { display: contents; }
+.dc-oss li::before { content: "*"; color: var(--faint); font-family: var(--mono); }
+.dc-oss a { color: var(--ink); text-decoration: underline; text-decoration-color: rgb(var(--fg) / 0.35); text-underline-offset: 4px; }
+.dc-oss a:hover { text-decoration-color: var(--ink); }
+.dc-oss span { color: var(--dim); }
+.dc-oss span::before { content: "–"; margin-right: 10px; color: var(--faint); }
+/* Too narrow for each name and description on one line: each item flows as a sentence instead,
+   wrapping under its name rather than down a narrow column. */
+.dc-next > .dc-left { container-type: inline-size; }
+@container (max-width: 549px) {
+  .dc-oss ul { grid-template-columns: minmax(0, 1fr); row-gap: 12px; line-height: 1.6; }
+  .dc-oss li { display: block; padding-left: 18px; text-indent: -18px; }
+  .dc-oss li::before { display: inline-block; width: 18px; text-indent: 0; }
+  .dc-oss span::before { margin: 0 8px; }
+}
+
+
+/* The install: one quiet line under the headline; click anywhere on it to copy. */
+.dc-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.dc-install { width: 100%; container-type: inline-size; }
+.dc .dc-command {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 11px 12px 11px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: rgb(var(--fg) / 0.025);
+  font: 13px/1.5 var(--mono);
+  color: var(--ink);
+  white-space: nowrap;
+  transition: border-color 0.3s ease, background-color 0.3s ease;
+}
+/* On hover the box's edge eases into the page's green. */
+.dc .dc-command:hover { border-color: rgb(142 230 189 / 0.45); background: rgb(var(--fg) / 0.05); }
+.dc .dc-command i { margin-right: 10px; color: var(--faint); }
+.dc-url { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dc .dc-command em { display: grid; place-items: center; margin-left: auto; padding-left: 14px; color: var(--faint); }
+.dc .dc-command:hover em { color: var(--ink); }
+/* Too narrow for the command on one line, even with the host cut short: it wraps after a slash
+   instead, and the copy mark stays top right. */
+@container (max-width: 539px) {
+  .dc .dc-command { display: block; position: relative; padding-right: 44px; white-space: normal; text-align: left; }
+  .dc .dc-command em { position: absolute; top: 13px; right: 12px; padding: 0; }
+  .dc .dc-nowrap { white-space: nowrap; }
+  .dc .dc-part { display: inline-block; }
+}
+.dc .dc-then { margin-top: 12px; text-align: center; font-size: 13px; color: var(--faint); }
+/* Chips sit 0.12em low so their middle lines up with the middle of "Then run". */
+.dc .dc-chip { vertical-align: -0.12em; display: inline-flex; align-items: center; gap: 6px; padding: 1px 7px 1px 6px; border-radius: 4px; background: rgb(var(--fg) / 0.06); font: 12.5px/1.6 var(--mono); color: var(--dim); transition: background-color 0.15s, color 0.15s; }
+.dc .dc-chip svg { flex: none; user-select: none; }
+.dc-agent { white-space: nowrap; }
+.dc-gap { display: inline-block; width: 8px; }
+.dc .dc-chip[data-copied="true"] { background: rgba(142, 230, 189, 0.16); color: var(--ink); }
+.dc .dc-chip:hover { background: rgb(var(--fg) / 0.12); color: var(--ink); }
+
+.dc-proof h2 { color: var(--head); font-size: 22px; font-weight: 500; line-height: 1.6; letter-spacing: -0.015em; text-wrap: balance; }
+.dc .dc-proof-note { margin-top: 6px; font-size: 16px; line-height: 1.65; }
+
+/* The repository picker: a flat row of cards that slides to bring the chosen one to the middle.
+   Three cards fill the column; where they can't, the outer two are cut at its edges. */
+.dc-wheel { position: relative; height: 64px; margin-top: 40px; overflow: hidden; }
+.dc .dc-wheel button {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: clamp(180px, calc((100% - 24px) / 3), 210px);
+  height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 0 14px;
+  border: 1px solid var(--rule);
+  background: var(--bg);
+  color: var(--dim);
+  text-align: left;
+  opacity: 0.7;
+  transform: translateX(calc(-50% + var(--d) * (100% + 12px)));
+  transition: transform 0.6s cubic-bezier(0.22, 0.8, 0.24, 1), opacity 0.4s, border-color 0.4s;
+}
+.dc .dc-wheel button[data-far="true"] { opacity: 0; pointer-events: none; }
+.dc .dc-wheel button:hover { opacity: 0.9; }
+.dc .dc-wheel button[aria-selected="true"] { opacity: 1; border-color: rgb(var(--fg) / 0.22); color: var(--ink); }
+.dc-wheel img { flex: none; }
+.dc-wheel span { display: grid; min-width: 0; font-size: 13.5px; line-height: 1.35; white-space: nowrap; }
+.dc-wheel span, .dc-wheel small { overflow: hidden; text-overflow: ellipsis; }
+.dc-wheel small { font-size: 12px; color: var(--faint); }
+.dc-result { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 14px; margin-bottom: 22px; }
+.dc .dc-result strong { color: var(--ink); font-size: 20px; font-weight: 500; line-height: 1.35; letter-spacing: -0.015em; white-space: nowrap; }
+.dc .dc-result p, .dc .dc-result a { text-align: right; color: var(--dim); font-size: 13px; white-space: nowrap; }
+.dc .dc-result p { display: flex; align-items: center; }
+.dc-leader { flex: 1; min-width: 32px; height: 4px; margin-right: 12px; background: radial-gradient(circle, rgb(var(--fg) / 0.4) 1px, transparent 1.3px) 0 50% / 7px 4px repeat-x; }
+.dc .dc-result p { color: var(--ink); }
+.dc .dc-result a { color: var(--head); }
+.dc .dc-result a:hover { color: var(--ink); }
+
+.dc-graph { margin-top: 48px; container-type: inline-size; }
+@container (max-width: 559px) {
+  .dc-result { display: flex; flex-wrap: wrap; column-gap: 16px; }
+  .dc .dc-result strong { flex-basis: 100%; }
+  .dc .dc-result p { order: 1; margin-top: 8px; }
+  .dc .dc-result a { order: 2; margin-top: 8px; }
+  .dc-leader { display: none; }
+}
+
+/* The last rule, full width, then links on the left and the open-source stack on the right.
+   It paints over the right line, which ends in a cross on the rule. */
+/* Under the facts and chart: a rule only as wide as the content, the threads ending on it, then
+   the open-source stack beside the ways to start. It paints over the right line. */
+.dc-next { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 64px 0 56px; background: var(--bg); }
+.dc-next::before { content: ""; position: absolute; top: 0; left: var(--gutter); right: var(--gutter); height: 1px; background: var(--rule); }
+
+.dc-buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
+.dc .dc-button { display: inline-flex; align-items: center; height: 44px; padding: 0 18px; border: 1px solid rgb(var(--fg) / 0.28); border-radius: 6px; color: var(--ink); font-size: 15px; font-weight: 500; transition: border-color 0.15s, background-color 0.15s; }
+.dc .dc-button:hover { border-color: var(--ink); }
+.dc .dc-oss .dc-button { text-decoration: none; }
+.dc .dc-button[data-primary="true"] { border-color: var(--ink); background: var(--ink); color: var(--bg); }
+.dc .dc-button[data-primary="true"]:hover { background: #fff; }
+
+/* The footer: the name, and the places to find us. */
+.dc-foot { position: relative; z-index: 1; display: flex; justify-content: space-between; padding: 28px var(--gutter) 40px; background: var(--bg); font-size: 13px; color: var(--dim); }
+.dc-foot nav { display: flex; gap: 24px; }
+/* In the open-source stack's secondary grey, with a faint underline that comes up to the text's colour on hover. */
+.dc-foot nav a { text-decoration: underline; text-decoration-color: rgb(var(--fg) / 0.35); text-underline-offset: 4px; }
+.dc-foot nav a:hover { text-decoration-color: currentColor; }
+
+/* The benchmark plot (dari-pareto), in the page's colours. */
+.dc .dc-plot {
+  --pareto-background: var(--bg);
+  --pareto-tooltip-background: var(--tip);
+  --pareto-foreground: var(--ink);
+  --pareto-muted: rgb(var(--fg) / 0.45);
+  --pareto-grid: rgb(var(--fg) / 0.06);
+  --pareto-point: rgb(var(--fg) / 0.34);
+  --pareto-frontier: rgb(var(--fg) / 0.7);
+  --pareto-frontier-line: rgb(var(--fg) / 0.22);
+  --pareto-frontier-dash: none;
+  --pareto-frontier-width: 1.25px;
+  --pareto-glow: transparent;
+  --pareto-font-family: var(--sans);
+  --pareto-label-font-family: var(--sans);
+}
+.dc .dc-plot svg { display: block; }
+/* The compared run stays a ring when hovered or focused: it grows, but its middle stays the page's colour, still hiding what is behind it. */
+.dc .dc-plot .pareto-point.colored:not(.efficient) circle { fill: var(--pareto-background); }
+/* While another run is inspected, the ring steps back and stops hiding what is behind it, so a
+   run under it shows whole rather than with the ring's middle cut out of it. */
+.dc .dc-plot:has(.pareto-point.selected:not(.colored)) .pareto-point.colored:not(.efficient) circle { fill: none; opacity: 0.35; }
+
+
+/* Points glide to their new places; new ones fade in; labels wait until the points land. */
+.dc .dc-plot .pareto-point circle { transition: cx 0.75s cubic-bezier(0.3, 0.7, 0.2, 1), cy 0.75s cubic-bezier(0.3, 0.7, 0.2, 1), r 0.2s, fill 0.2s, stroke 0.2s; }
+.dc .dc-plot .pareto-point { animation: dc-appear 0.5s ease-out 0.25s both; }
+@keyframes dc-appear { from { opacity: 0; } }
+.dc .dc-plot .pareto-point-label, .dc .dc-plot .pareto-tooltip { transition: opacity 0.3s; }
+.dc .dc-plot.is-moving .pareto-point-label, .dc .dc-plot.is-moving .pareto-tooltip { opacity: 0; transition: none; }
+
+/* The request that travels the lines, and the joints it lights. */
+.dc-pulses { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+.dc-pulses path { fill: none; stroke: var(--mint); stroke-dasharray: 0 1; }
+.dc-pulse-tail { stroke-width: 1; opacity: 0.35; }
+.dc-pulse-head { stroke-width: 1.5; }
+.dc-joint::before, .dc-joint::after { transition: background-color 0.5s; }
+.dc-joint.is-lit::before, .dc-joint.is-lit::after { background: var(--mint); transition: none; }
+
+/*
+ * Narrow screens: one column, centred, each half under the other. The headline, then the install;
+ * the facts and details, then the chart; the open-source stack, then the ways to start. The lines
+ * and the request travelling them need the two halves, so they go; the full-width rules stay.
+ */
+@media (max-width: 999px) {
+  .dc { --gutter: max(24px, calc(50vw - 340px)); }
+  .dc-top { height: 88px; }
+  .dc-brand { font-size: 16px; }
+  .dc-top nav { gap: 16px; }
+  .dc-top::after, .dc-hero::after, .dc-body > .dc-right::before, .dc-body > .dc-left::before, .dc-joint, .dc-pulses { display: none; }
+
+  .dc-hero, .dc-body, .dc-next { grid-template-columns: minmax(0, 1fr); }
+  .dc-left, .dc-right { width: auto; margin: 0 var(--gutter); padding: 0; }
+
+  .dc-hero { padding: 72px 0; }
+  .dc-hero h1 { font-size: clamp(34px, 8vw + 6px, 44px); white-space: normal; text-wrap: balance; }
+  .dc-hero .dc-right { margin-top: 36px; }
+  .dc .dc-then { text-align: left; line-height: 2; }
+
+  .dc-body { margin-top: 72px; padding-bottom: 72px; }
+  .dc-body > .dc-left { contain: none; }
+  .dc-facts { gap: 36px; font-size: 17px; }
+  .dc-facts strong { font-size: 20px; }
+  .dc-spec { margin-top: 48px; }
+  .dc .dc-panel { position: static; margin-top: 16px; }
+  .dc-body > .dc-right { margin-top: 80px; }
+  .dc-proof h2 { font-size: 20px; line-height: 1.4; }
+  .dc .dc-wheel button { width: 200px; }
+  /* The chart needs 320px; on the narrowest phones it borrows from the side margins. */
+  .dc-plot { margin: 0 calc(-1 * min(var(--gutter), 16px)); }
+
+  .dc-next { padding: 56px 0 48px; }
+  .dc-next > .dc-right { margin-top: 48px; }
+
+  .dc-foot { padding: 24px var(--gutter) 32px; }
+}
+
+/* On phones the repository picker runs to the screen's edges, so the cards either side peek in
+   from the edge. Wider, it stays inside the column like everything else. */
+@media (max-width: 600px) {
+  .dc-wheel { margin-left: calc(-1 * var(--gutter)); margin-right: calc(-1 * var(--gutter)); }
+}

@@ -8,8 +8,8 @@ import {
 
 const buttonVariantClasses = {
   primary: "bg-foreground text-background hover:bg-foreground/90",
-  outline:
-    "border border-border text-foreground hover:border-brand-dark hover:text-brand",
+  // As the home page's outline buttons: a soft gray edge that brightens to white, the text staying white.
+  outline: "border border-foreground/[.28] text-foreground hover:border-foreground",
 } as const;
 
 type LinkButtonProps = Omit<
@@ -82,45 +82,5 @@ export function Reveal({
     >
       {children}
     </div>
-  );
-}
-
-export function SectionHeading({
-  kicker,
-  children,
-}: {
-  kicker?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div>
-      {kicker ? (
-        <p className="text-xs uppercase tracking-widest text-brand">{kicker}</p>
-      ) : null}
-      <h2
-        className={[
-          kicker ? "mt-3" : "",
-          "text-2xl font-medium tracking-tight sm:text-3xl",
-        ].join(" ")}
-      >
-        {children}
-      </h2>
-    </div>
-  );
-}
-
-export function SectionMarks() {
-  return (
-    <span
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-x-0 top-0 hidden select-none min-[1200px]:block"
-    >
-      <span className="absolute left-0 top-0 -translate-x-1/2 -translate-y-1/2 text-sm leading-none text-muted-foreground/50">
-        +
-      </span>
-      <span className="absolute right-0 top-0 -translate-y-1/2 translate-x-1/2 text-sm leading-none text-muted-foreground/50">
-        +
-      </span>
-    </span>
   );
 }
