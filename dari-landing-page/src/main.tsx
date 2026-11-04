@@ -1,10 +1,9 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 
-import { PricingPage } from "./App";
-import BenchmarkConcepts from "./BenchmarkConcepts";
-import LinearLanding from "./LandingDirections";
 import { BlogIndexPage, BlogNotFoundPage, BlogPostPage, getPost } from "./blog";
+import Home from "./home/Home";
+import { PricingPage } from "./Pricing";
 import "./styles.css";
 
 const APP_ORIGIN = "https://app.dari.dev";
@@ -36,10 +35,6 @@ function renderPage(): React.ReactNode {
     return <PricingPage />;
   }
 
-  if (pathname === "/benchmark-concepts") {
-    return <BenchmarkConcepts />;
-  }
-
   if (pathname === "/blog") {
     return <BlogIndexPage />;
   }
@@ -53,7 +48,7 @@ function renderPage(): React.ReactNode {
     return <BlogNotFoundPage />;
   }
 
-  return <LinearLanding />;
+  return <Home />;
 }
 
 // The page is client-rendered, so the browser's own fragment scroll runs
