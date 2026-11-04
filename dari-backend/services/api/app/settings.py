@@ -188,6 +188,11 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="DARI_ROUTING_INTERNAL_TOKEN",
     )
+    # The routing service, which checks provider API keys before they are saved.
+    routing_url: str | None = Field(
+        default=None,
+        validation_alias="DARI_ROUTING_URL",
+    )
     # ARN of the AWS principal the routing service uses for STS AssumeRole.
     # Customers add it to their role trust policy; None disables the type.
     aws_assume_role_principal_arn: str | None = Field(
@@ -246,7 +251,7 @@ class Settings(BaseSettings):
             raise ValueError(msg)
         return normalized
 
-    @field_validator("supabase_url", "web_app_url", mode="before")
+    @field_validator("supabase_url", "web_app_url", "routing_url", mode="before")
     @classmethod
     def normalize_origin_url(cls, value: object) -> object:
         """Normalize a configured absolute URL origin."""

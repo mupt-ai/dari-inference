@@ -37,7 +37,7 @@ The source is at [github.com/mupt-ai/dari-gateway](https://github.com/mupt-ai/da
 | `PORT` | Listen port. Default `8080`. |
 | `DARI_GATEWAY_HOST` | Listen address. Default `127.0.0.1`, so only this machine can connect. Set `0.0.0.0` to accept connections from your network. |
 
-Provider API keys use each provider's standard variable, such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY`.
+Provider API keys use each provider's standard variable, such as `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, or `OPENROUTER_API_KEY`. At startup the gateway checks each key with its provider and refuses to start if a provider rejects one. A key it cannot check, for example during a provider outage, is logged and used anyway.
 
 ## Configure Routers
 

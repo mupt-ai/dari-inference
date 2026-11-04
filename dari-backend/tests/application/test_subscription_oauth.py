@@ -35,6 +35,7 @@ from agent_host.execution import (
     InsecureTestCredentialCipher,
     OrganizationCredentialResolver,
 )
+from credential_test_support import StaticProviderKeyChecker
 
 
 class FakeOAuthClient:
@@ -153,7 +154,9 @@ async def test_oauth_service_starts_completes_and_replaces_subscription() -> Non
     fake_client = FakeOAuthClient()
     service = OrganizationCredentialOAuthService(
         cipher=cipher,
-        credential_service=OrganizationCredentialService(cipher=cipher),
+        credential_service=OrganizationCredentialService(
+            cipher=cipher, key_checker=StaticProviderKeyChecker()
+        ),
         oauth_client=fake_client,
     )
     async with session_factory() as session:
@@ -210,7 +213,9 @@ async def test_oauth_service_connects_another_subscription_per_account() -> None
     engine, session_factory = await build_database()
     cipher = InsecureTestCredentialCipher()
     fake_client = FakeOAuthClient()
-    credentials = OrganizationCredentialService(cipher=cipher)
+    credentials = OrganizationCredentialService(
+        cipher=cipher, key_checker=StaticProviderKeyChecker()
+    )
     service = OrganizationCredentialOAuthService(
         cipher=cipher,
         credential_service=credentials,
@@ -279,7 +284,9 @@ async def test_oauth_session_names_a_credential_only_when_reconnecting() -> None
     cipher = InsecureTestCredentialCipher()
     service = OrganizationCredentialOAuthService(
         cipher=cipher,
-        credential_service=OrganizationCredentialService(cipher=cipher),
+        credential_service=OrganizationCredentialService(
+            cipher=cipher, key_checker=StaticProviderKeyChecker()
+        ),
         oauth_client=FakeOAuthClient(),
     )
     async with session_factory() as session:
@@ -313,7 +320,9 @@ async def test_oauth_reconnect_requires_an_existing_subscription() -> None:
     cipher = InsecureTestCredentialCipher()
     service = OrganizationCredentialOAuthService(
         cipher=cipher,
-        credential_service=OrganizationCredentialService(cipher=cipher),
+        credential_service=OrganizationCredentialService(
+            cipher=cipher, key_checker=StaticProviderKeyChecker()
+        ),
         oauth_client=FakeOAuthClient(),
     )
     async with session_factory() as session:
@@ -341,7 +350,9 @@ async def test_oauth_service_rejects_invalid_bound_and_expired_sessions() -> Non
     cipher = InsecureTestCredentialCipher()
     service = OrganizationCredentialOAuthService(
         cipher=cipher,
-        credential_service=OrganizationCredentialService(cipher=cipher),
+        credential_service=OrganizationCredentialService(
+            cipher=cipher, key_checker=StaticProviderKeyChecker()
+        ),
         oauth_client=FakeOAuthClient(),
     )
     async with session_factory() as session:
@@ -394,7 +405,9 @@ async def test_oauth_service_rejects_malformed_state_and_mismatched_credential()
     cipher = InsecureTestCredentialCipher()
     service = OrganizationCredentialOAuthService(
         cipher=cipher,
-        credential_service=OrganizationCredentialService(cipher=cipher),
+        credential_service=OrganizationCredentialService(
+            cipher=cipher, key_checker=StaticProviderKeyChecker()
+        ),
         oauth_client=FakeOAuthClient(),
     )
     malformed_states = [
@@ -449,7 +462,9 @@ async def test_oauth_service_rejects_malformed_state_and_mismatched_credential()
     engine, session_factory = await build_database()
     service = OrganizationCredentialOAuthService(
         cipher=cipher,
-        credential_service=OrganizationCredentialService(cipher=cipher),
+        credential_service=OrganizationCredentialService(
+            cipher=cipher, key_checker=StaticProviderKeyChecker()
+        ),
         oauth_client=MismatchedOAuthClient(),
     )
     async with session_factory() as session:
@@ -510,7 +525,9 @@ async def test_resolver_does_not_commit_unrelated_caller_changes() -> None:
     credential = subscription_credential(SubscriptionOAuthProvider.OPENAI_CODEX)
     try:
         async with factory() as session:
-            await OrganizationCredentialService(cipher=cipher).upsert_oauth_credential(
+            await OrganizationCredentialService(
+                cipher=cipher, key_checker=StaticProviderKeyChecker()
+            ).upsert_oauth_credential(
                 session,
                 "org_123",
                 name="OPENAI_CODEX_OAUTH_TOKEN",
@@ -547,7 +564,9 @@ async def test_resolver_refreshes_and_persists_oauth_credentials_without_touch(
     engine, session_factory = await build_database()
     cipher = InsecureTestCredentialCipher()
     fake_client = FakeOAuthClient()
-    credential_service = OrganizationCredentialService(cipher=cipher)
+    credential_service = OrganizationCredentialService(
+        cipher=cipher, key_checker=StaticProviderKeyChecker()
+    )
     expired = subscription_credential(
         SubscriptionOAuthProvider.OPENAI_CODEX,
         expired=True,
@@ -734,7 +753,9 @@ async def test_resolver_requires_oauth_client_and_matching_metadata() -> None:
     engine, session_factory = await build_database()
     cipher = InsecureTestCredentialCipher()
     credential = subscription_credential(SubscriptionOAuthProvider.OPENAI_CODEX)
-    service = OrganizationCredentialService(cipher=cipher)
+    service = OrganizationCredentialService(
+        cipher=cipher, key_checker=StaticProviderKeyChecker()
+    )
     async with session_factory() as session:
         stored = await service.upsert_oauth_credential(
             session,
@@ -776,7 +797,9 @@ async def test_resolver_requires_oauth_client_and_matching_metadata() -> None:
 async def test_resolver_sticks_to_one_subscription_until_it_is_exhausted() -> None:
     engine, factory = await build_database()
     cipher = InsecureTestCredentialCipher()
-    credentials = OrganizationCredentialService(cipher=cipher)
+    credentials = OrganizationCredentialService(
+        cipher=cipher, key_checker=StaticProviderKeyChecker()
+    )
     resolver = OrganizationCredentialResolver(
         cipher=cipher, oauth_client=FakeOAuthClient()
     )
@@ -876,7 +899,9 @@ async def test_resolver_sticks_to_one_subscription_until_it_is_exhausted() -> No
 async def test_auto_redeem_resets_is_a_chatgpt_subscription_setting() -> None:
     engine, factory = await build_database()
     cipher = InsecureTestCredentialCipher()
-    credentials = OrganizationCredentialService(cipher=cipher)
+    credentials = OrganizationCredentialService(
+        cipher=cipher, key_checker=StaticProviderKeyChecker()
+    )
     try:
         async with factory() as session:
             for provider in SubscriptionOAuthProvider:
@@ -924,7 +949,9 @@ async def test_auto_redeem_resets_is_a_chatgpt_subscription_setting() -> None:
 async def test_reconnecting_another_account_clears_the_previous_hold() -> None:
     engine, factory = await build_database()
     cipher = InsecureTestCredentialCipher()
-    credentials = OrganizationCredentialService(cipher=cipher)
+    credentials = OrganizationCredentialService(
+        cipher=cipher, key_checker=StaticProviderKeyChecker()
+    )
     provider = SubscriptionOAuthProvider.OPENAI_CODEX
     name = "OPENAI_CODEX_OAUTH_TOKEN"
     try:
@@ -979,7 +1006,9 @@ async def test_reconnecting_another_account_clears_the_previous_hold() -> None:
 async def test_subscriptions_take_a_user_chosen_name() -> None:
     engine, factory = await build_database()
     cipher = InsecureTestCredentialCipher()
-    credentials = OrganizationCredentialService(cipher=cipher)
+    credentials = OrganizationCredentialService(
+        cipher=cipher, key_checker=StaticProviderKeyChecker()
+    )
     provider = SubscriptionOAuthProvider.OPENAI_CODEX
     name = "OPENAI_CODEX_OAUTH_TOKEN"
     credential = replace(
@@ -1028,7 +1057,9 @@ async def test_subscriptions_take_a_user_chosen_name() -> None:
 async def test_a_later_report_never_shortens_a_hold() -> None:
     engine, factory = await build_database()
     cipher = InsecureTestCredentialCipher()
-    credentials = OrganizationCredentialService(cipher=cipher)
+    credentials = OrganizationCredentialService(
+        cipher=cipher, key_checker=StaticProviderKeyChecker()
+    )
     provider = SubscriptionOAuthProvider.OPENAI_CODEX
     credential = subscription_credential(provider)
     try:

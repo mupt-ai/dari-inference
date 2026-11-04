@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 import json
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -35,6 +36,7 @@ from agent_host.db import (
 )
 from agent_host.domain import OrganizationRole
 from agent_host.execution import InsecureTestCredentialCipher
+from credential_test_support import StaticProviderKeyChecker
 
 
 async def build_session() -> tuple[AsyncSession, AsyncEngine]:
@@ -95,7 +97,8 @@ async def test_provider_credentials_create_rotate_and_delete_by_stable_id() -> N
     session, engine = await build_session()
     await seed_org(session)
     cipher = InsecureTestCredentialCipher()
-    service = OrganizationCredentialService(cipher=cipher)
+    key_checker = StaticProviderKeyChecker()
+    service = OrganizationCredentialService(cipher=cipher, key_checker=key_checker)
 
     created = await service.create_provider_credential(
         session,
@@ -168,6 +171,11 @@ async def test_provider_credentials_create_rotate_and_delete_by_stable_id() -> N
     assert aws.auth_scheme == "aws_sigv4"
     assert aws.safe_metadata == {"region": "us-east-1"}
     assert aws_region_updated.safe_metadata == {"region": "us-west-2"}
+    # Only new API key values are checked: not AWS material or metadata edits.
+    assert key_checker.checked == [
+        ("openrouter", "or-initial"),
+        ("openrouter", "or-rotated"),
+    ]
     assert json.loads(
         await cipher.decrypt(
             aws_record.ciphertext,
@@ -210,11 +218,63 @@ async def test_provider_credentials_create_rotate_and_delete_by_stable_id() -> N
 
 
 @pytest.mark.asyncio
+async def test_provider_credentials_refuse_keys_the_provider_rejects() -> None:
+    session, engine = await build_session()
+    await seed_org(session)
+    cipher = InsecureTestCredentialCipher()
+    service = OrganizationCredentialService(
+        cipher=cipher,
+        key_checker=StaticProviderKeyChecker(rejected=frozenset({"sk-revoked"})),
+    )
+
+    with pytest.raises(ValueError, match="openai rejected this API key"):
+        await service.create_provider_credential(
+            session,
+            "org_123",
+            CreateProviderCredentialRequest(
+                label="OpenAI",
+                provider="openai",
+                auth_scheme="api_key",
+                value="sk-revoked",
+            ),
+            user_id="usr_owner",
+        )
+    created = await service.create_provider_credential(
+        session,
+        "org_123",
+        CreateProviderCredentialRequest(
+            label="OpenAI", provider="openai", auth_scheme="api_key", value="sk-good"
+        ),
+        user_id="usr_owner",
+    )
+    with pytest.raises(ValueError, match="openai rejected this API key"):
+        await service.update_provider_credential(
+            session,
+            "org_123",
+            created.id,
+            UpdateProviderCredentialRequest(label="OpenAI", value="sk-revoked"),
+            user_id="usr_owner",
+        )
+
+    records = (await session.execute(select(OrganizationCredential))).scalars().all()
+    assert [record.id for record in records] == [created.id]
+    assert (
+        await cipher.decrypt(records[0].ciphertext, key_name=records[0].kms_key_name)
+        == "sk-good"
+    )
+
+    await session.close()
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_provider_credentials_store_aws_assume_role_without_secrets() -> None:
     session, engine = await build_session()
     await seed_org(session)
     cipher = InsecureTestCredentialCipher()
-    service = OrganizationCredentialService(cipher=cipher)
+    service = OrganizationCredentialService(
+        cipher=cipher, key_checker=StaticProviderKeyChecker()
+    )
 
     role_value = json.dumps(
         {
@@ -293,7 +353,9 @@ async def test_provider_credentials_store_aws_assume_role_without_secrets() -> N
 async def test_credential_service_rejects_deleting_router_bound_credential() -> None:
     session, engine = await build_session()
     await seed_org(session)
-    service = OrganizationCredentialService(cipher=InsecureTestCredentialCipher())
+    service = OrganizationCredentialService(
+        cipher=InsecureTestCredentialCipher(), key_checker=StaticProviderKeyChecker()
+    )
     created = await service.create_provider_credential(
         session,
         "org_123",
@@ -347,7 +409,9 @@ async def test_credential_service_rejects_deleting_router_bound_credential() -> 
 async def test_non_admin_members_manage_only_their_personal_oauth() -> None:
     session, engine = await build_session()
     await seed_org(session)
-    service = OrganizationCredentialService(cipher=InsecureTestCredentialCipher())
+    service = OrganizationCredentialService(
+        cipher=InsecureTestCredentialCipher(), key_checker=StaticProviderKeyChecker()
+    )
 
     credential = SubscriptionOAuthCredential(
         provider=SubscriptionOAuthProvider.OPENAI_CODEX,
@@ -427,7 +491,9 @@ async def test_personal_oauth_is_global_but_private_to_its_owner() -> None:
     )
     await session.commit()
     cipher = InsecureTestCredentialCipher()
-    service = OrganizationCredentialService(cipher=cipher)
+    service = OrganizationCredentialService(
+        cipher=cipher, key_checker=StaticProviderKeyChecker()
+    )
     credential = SubscriptionOAuthCredential(
         provider=SubscriptionOAuthProvider.OPENAI_CODEX,
         access_token="owner-access",
@@ -470,7 +536,9 @@ async def test_personal_oauth_is_global_but_private_to_its_owner() -> None:
 async def test_credential_service_reports_unknown_deletes() -> None:
     session, engine = await build_session()
     await seed_org(session)
-    service = OrganizationCredentialService(cipher=InsecureTestCredentialCipher())
+    service = OrganizationCredentialService(
+        cipher=InsecureTestCredentialCipher(), key_checker=StaticProviderKeyChecker()
+    )
 
     with pytest.raises(OrganizationCredentialNotFoundError):
         await service.delete_user_credential(
@@ -489,7 +557,9 @@ async def test_provider_credentials_store_azure_endpoints_as_safe_metadata() -> 
     session, engine = await build_session()
     await seed_org(session)
     cipher = InsecureTestCredentialCipher()
-    service = OrganizationCredentialService(cipher=cipher)
+    service = OrganizationCredentialService(
+        cipher=cipher, key_checker=StaticProviderKeyChecker()
+    )
 
     azure_value = json.dumps(
         {

@@ -62,11 +62,31 @@ class CredentialCipher(Protocol):
     async def decrypt(self, ciphertext: str, *, key_name: str) -> str: ...
 
 
+class ProviderKeyChecker(Protocol):
+    """Ask a model provider whether it accepts an API key."""
+
+    async def rejects(self, *, provider: str, key: str) -> bool: ...
+
+
 class OrganizationCredentialService:
     """Store and manage encrypted organization credentials."""
 
-    def __init__(self, *, cipher: CredentialCipher) -> None:
+    def __init__(
+        self, *, cipher: CredentialCipher, key_checker: ProviderKeyChecker
+    ) -> None:
         self._cipher = cipher
+        self._key_checker = key_checker
+
+    async def _require_accepted_key(
+        self, *, provider: str, auth_scheme: str, value: str
+    ) -> None:
+        # Only plain API keys are checked; AWS and Azure credentials are not.
+        if auth_scheme == "api_key" and await self._key_checker.rejects(
+            provider=provider, key=value
+        ):
+            raise ValueError(
+                f"{provider} rejected this API key. Check the key and try again."
+            )
 
     async def list_credentials(
         self,
@@ -142,6 +162,9 @@ class OrganizationCredentialService:
             provider=request.provider,
             auth_scheme=request.auth_scheme,
             value=request.value,
+        )
+        await self._require_accepted_key(
+            provider=provider, auth_scheme=request.auth_scheme, value=request.value
         )
         now = datetime.now(tz=UTC)
         credential_id = generate_prefixed_id("cred")
@@ -222,12 +245,16 @@ class OrganizationCredentialService:
                         "Only Microsoft Azure credentials have an endpoint."
                     )
                 value = _with_metadata_field(value, "endpoint", request.endpoint)
-        label, _provider, safe_metadata = _normalize_provider_credential_request(
+        label, provider, safe_metadata = _normalize_provider_credential_request(
             label=request.label,
             provider=record.provider or "",
             auth_scheme=auth_scheme,
             value=value,
         )
+        if request.value is not None:
+            await self._require_accepted_key(
+                provider=provider, auth_scheme=auth_scheme, value=request.value
+            )
         now = datetime.now(tz=UTC)
         record.label = label
         record.safe_metadata = safe_metadata

@@ -72,6 +72,9 @@ def build_settings(**overrides: Any) -> Settings:
         "meta_ai_api_key": "test-managed-meta-ai-key",
         "xai_api_key": "test-managed-xai-key",
         "routing_internal_token": "test-routing-internal-token",
+        # Nothing listens on the discard port, so key checks fail fast and the
+        # key saves as unchecked; no test reaches a real provider.
+        "routing_url": "http://127.0.0.1:9",
     }
     defaults.update(overrides)
     return TestSettings(**defaults)

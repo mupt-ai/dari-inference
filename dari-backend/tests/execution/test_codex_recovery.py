@@ -29,6 +29,7 @@ from agent_host.execution import (
     OrganizationCredentialResolver,
 )
 from agent_host.execution import codex_recovery
+from credential_test_support import StaticProviderKeyChecker
 
 CODEX = SubscriptionOAuthProvider.OPENAI_CODEX
 NOW = datetime.now(tz=UTC)
@@ -132,7 +133,7 @@ async def setup(count: int):
                 account_email=f"user{index}@example.test",
             )
             stored = await OrganizationCredentialService(
-                cipher=cipher
+                cipher=cipher, key_checker=StaticProviderKeyChecker()
             ).upsert_oauth_credential(
                 session,
                 "org_123",
@@ -161,7 +162,8 @@ async def setup(count: int):
 async def hold(factory, credential_id: str, *, hours: float = 1) -> None:
     async with factory() as session:
         await OrganizationCredentialService(
-            cipher=InsecureTestCredentialCipher()
+            cipher=InsecureTestCredentialCipher(),
+            key_checker=StaticProviderKeyChecker(),
         ).mark_user_oauth_unavailable(
             session,
             user_id="usr_owner",
@@ -202,7 +204,9 @@ def test_natural_recovery_waits_for_the_latest_exhausted_window() -> None:
 
 
 @pytest.mark.asyncio
-async def test_usage_report_extends_a_hold_to_the_weekly_reset_but_never_shortens() -> None:
+async def test_usage_report_extends_a_hold_to_the_weekly_reset_but_never_shortens() -> (
+    None
+):
     engine, factory, ids, client, recovery = await setup(2)
     try:
         weekly = epoch(timedelta(days=3))
@@ -211,12 +215,16 @@ async def test_usage_report_extends_a_hold_to_the_weekly_reset_but_never_shorten
         )
         await hold(factory, ids[0])
         assert await reconcile(factory, recovery, ids[0]) is True
-        assert await held_until(factory, ids[0]) == datetime.fromtimestamp(weekly, tz=UTC)
+        assert await held_until(factory, ids[0]) == datetime.fromtimestamp(
+            weekly, tz=UTC
+        )
 
         # An earlier report leaves the longer hold alone.
         client.usages["token-0"] = blocked((100.0, epoch(timedelta(minutes=5))))
         assert await reconcile(factory, recovery, ids[0]) is True
-        assert await held_until(factory, ids[0]) == datetime.fromtimestamp(weekly, tz=UTC)
+        assert await held_until(factory, ids[0]) == datetime.fromtimestamp(
+            weekly, tz=UTC
+        )
     finally:
         await engine.dispose()
 
@@ -314,11 +322,19 @@ async def test_http_client_reads_usage_credits_and_consumes(monkeypatch) -> None
         },
         "/wham/rate-limit-reset-credits": {
             "credits": [
-                {"id": "late", "reset_type": "codex_rate_limits", "status": "available",
-                 "expires_at": "2027-01-01T00:00:00Z"},
+                {
+                    "id": "late",
+                    "reset_type": "codex_rate_limits",
+                    "status": "available",
+                    "expires_at": "2027-01-01T00:00:00Z",
+                },
                 {"id": "used", "reset_type": "codex_rate_limits", "status": "redeemed"},
-                {"id": "soon", "reset_type": "codex_rate_limits", "status": "available",
-                 "expires_at": "2026-11-01T00:00:00Z"},
+                {
+                    "id": "soon",
+                    "reset_type": "codex_rate_limits",
+                    "status": "available",
+                    "expires_at": "2026-11-01T00:00:00Z",
+                },
             ]
         },
         "/wham/rate-limit-reset-credits/consume": {"code": "reset"},
@@ -327,7 +343,9 @@ async def test_http_client_reads_usage_credits_and_consumes(monkeypatch) -> None
     def fake_read_json(request):
         path = request.full_url.removeprefix("https://codex.example.test")
         body = json.loads(request.data) if request.data else None
-        requests.append((request.get_method(), path, dict(request.header_items()), body))
+        requests.append(
+            (request.get_method(), path, dict(request.header_items()), body)
+        )
         return responses[path]
 
     monkeypatch.setattr(codex_recovery, "_read_json", fake_read_json)
@@ -342,7 +360,9 @@ async def test_http_client_reads_usage_credits_and_consumes(monkeypatch) -> None
     )
     assert await client.reset_credit_ids("tok", "acct-1") == ["soon", "late"]
     assert (
-        await client.consume_reset("tok", "acct-1", request_id="req-1", credit_id="soon")
+        await client.consume_reset(
+            "tok", "acct-1", request_id="req-1", credit_id="soon"
+        )
         == "reset"
     )
     method, path, headers, body = requests[-1]

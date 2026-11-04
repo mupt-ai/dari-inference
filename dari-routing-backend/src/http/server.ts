@@ -6,6 +6,7 @@ import {
 import type { SelectorBackend } from "@mupt-ai/dari-gateway/strategies/routing";
 import { handleRequestCosts } from "../ingress/request_costs";
 import { handleAutoRouterSelect } from "../ingress/auto_router";
+import { handleProviderKeyCheck } from "../ingress/provider_key_check";
 import { initPostHog, shutdownPostHog } from "../observability/posthog";
 import { initSentry, shutdownSentry } from "../observability/sentry";
 import { hostedPlatform } from "../platform/hosted_platform";
@@ -15,7 +16,8 @@ const port = Number(process.env.PORT ?? "8080");
 
 /**
  * The hosted routing service: the gateway's routed surface on the hosted
- * platform, plus the hosted-only request-cost lookup and Auto Router API.
+ * platform, plus the hosted-only request-cost lookup, Auto Router API, and
+ * the control plane's provider key check.
  */
 export function createRequestHandler(selectorBackend: SelectorBackend) {
   const gateway = createGatewayHandler({ platform: hostedPlatform, selectorBackend });
@@ -23,6 +25,9 @@ export function createRequestHandler(selectorBackend: SelectorBackend) {
     const url = new URL(request.url);
     if (url.pathname === "/v1/request-costs" && request.method === "POST") {
       return await handleRequestCosts(request);
+    }
+    if (url.pathname === "/internal/provider-keys/check" && request.method === "POST") {
+      return await handleProviderKeyCheck(request);
     }
     if (url.pathname === "/v1/auto-router/select" && request.method === "POST") {
       return await handleAutoRouterSelect(request, selectorBackend);

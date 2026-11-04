@@ -18,6 +18,7 @@ from agent_host.application import (
     OrganizationCredentialService,
     OrganizationService,
     ModelRouterService,
+    RoutingProviderKeyChecker,
     RoutingActivityService,
     RoutingConversationService,
     RoutingConversationTitleService,
@@ -86,7 +87,11 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         )
     )
     organization_credential_service = OrganizationCredentialService(
-        cipher=credential_cipher
+        cipher=credential_cipher,
+        key_checker=RoutingProviderKeyChecker(
+            routing_url=settings.routing_url,
+            internal_token=settings.routing_internal_token,
+        ),
     )
     organization_credential_resolver = OrganizationCredentialResolver(
         cipher=credential_cipher,

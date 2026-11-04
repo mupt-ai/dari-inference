@@ -85,6 +85,7 @@ from agent_host.contracts import (
     SubscriptionOAuthCredential,
     SubscriptionOAuthProvider,
 )
+from credential_test_support import StaticProviderKeyChecker
 from agent_host.db import (
     Eval,
     EvalScore,
@@ -162,7 +163,9 @@ async def test_parallel_router_resolves_use_one_connection_per_request(
                 refresh_token="test-refresh",
                 expires_at=datetime.now(tz=UTC) + timedelta(hours=1),
             )
-            await OrganizationCredentialService(cipher=cipher).upsert_oauth_credential(
+            await OrganizationCredentialService(
+                cipher=cipher, key_checker=StaticProviderKeyChecker()
+            ).upsert_oauth_credential(
                 session,
                 org,
                 name="OPENAI_CODEX_OAUTH_TOKEN",
@@ -733,7 +736,9 @@ async def test_session_pins_lookup_upsert_and_cascade_on_router_delete() -> None
                 session, router_id=router.id, pin_key="sess_main"
             ) == SessionPin(model="openai/gpt-5.6-sol", reasoning_effort="medium")
             await session.refresh(pin)
-            assert pin.updated_at.replace(tzinfo=UTC) > datetime.now(tz=UTC) - timedelta(days=1)
+            assert pin.updated_at.replace(tzinfo=UTC) > datetime.now(
+                tz=UTC
+            ) - timedelta(days=1)
             pin.updated_at = datetime.now(tz=UTC) - timedelta(days=31)
             await session.commit()
             assert (
@@ -1860,7 +1865,9 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 refresh_token="personal-oauth-refresh",
                 expires_at=datetime.now(tz=UTC) + timedelta(hours=1),
             )
-            credential_service = OrganizationCredentialService(cipher=cipher)
+            credential_service = OrganizationCredentialService(
+                cipher=cipher, key_checker=StaticProviderKeyChecker()
+            )
             stored = await credential_service.upsert_oauth_credential(
                 session,
                 organization_id,
@@ -2060,7 +2067,7 @@ async def test_claude_code_harness_scopes_anthropic_personal_oauth() -> None:
                 expires_at=datetime.now(tz=UTC) + timedelta(hours=1),
             )
             stored = await OrganizationCredentialService(
-                cipher=cipher
+                cipher=cipher, key_checker=StaticProviderKeyChecker()
             ).upsert_oauth_credential(
                 session,
                 organization_id,
@@ -2151,7 +2158,7 @@ async def test_muse_code_harness_scopes_meta_personal_oauth() -> None:
                 expires_at=datetime.now(tz=UTC) + timedelta(hours=1),
             )
             stored = await OrganizationCredentialService(
-                cipher=cipher
+                cipher=cipher, key_checker=StaticProviderKeyChecker()
             ).upsert_oauth_credential(
                 session,
                 organization_id,
@@ -2240,7 +2247,9 @@ async def test_personal_subscriptions_serve_without_a_paid_plan() -> None:
                 refresh_token="anthropic-refresh",
                 expires_at=datetime.now(tz=UTC) + timedelta(hours=1),
             )
-            await OrganizationCredentialService(cipher=cipher).upsert_oauth_credential(
+            await OrganizationCredentialService(
+                cipher=cipher, key_checker=StaticProviderKeyChecker()
+            ).upsert_oauth_credential(
                 session,
                 organization_id,
                 name="ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
@@ -2369,7 +2378,9 @@ async def test_personal_oauth_refresh_failure_uses_only_configured_fallback() ->
                 refresh_token="expired-oauth-refresh",
                 expires_at=datetime.now(tz=UTC) - timedelta(minutes=1),
             )
-            credential_service = OrganizationCredentialService(cipher=cipher)
+            credential_service = OrganizationCredentialService(
+                cipher=cipher, key_checker=StaticProviderKeyChecker()
+            )
             await credential_service.upsert_oauth_credential(
                 session,
                 organization_id,
@@ -4425,7 +4436,9 @@ async def test_unavailable_subscription_keeps_only_models_with_api_fallback() ->
                 CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
                 user_id=bootstrapped.user_id,
             )
-            credential_service = OrganizationCredentialService(cipher=cipher)
+            credential_service = OrganizationCredentialService(
+                cipher=cipher, key_checker=StaticProviderKeyChecker()
+            )
             credential = SubscriptionOAuthCredential(
                 provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
                 access_token="sk-ant-oat-personal",

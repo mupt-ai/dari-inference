@@ -812,6 +812,16 @@ resource "google_cloud_run_v2_service" "api" {
         value = random_password.routing_internal_token.result
       }
 
+      # The routing service checks provider API keys before the API saves them.
+      dynamic "env" {
+        for_each = local.public_routing_base_url == null ? [] : [local.public_routing_base_url]
+
+        content {
+          name  = "DARI_ROUTING_URL"
+          value = env.value
+        }
+      }
+
       dynamic "env" {
         for_each = local.aws_assume_role_principal_configured ? [var.aws_assume_role_principal_arn] : []
 
