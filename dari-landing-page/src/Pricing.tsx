@@ -13,7 +13,6 @@ function CTA() {
       <Reveal>
         <p className="eyebrow">Get Started</p>
         <h2>Route Your Agents Through dari.dev.</h2>
-        <p>Connect your workload, choose your models, and start routing requests.</p>
         <div className="hero-actions centered">
           <LinkButton href={appHref} variant="primary">Get Started</LinkButton>
           <LinkButton href={demoHref} target="_blank" rel="noreferrer">Book a Call</LinkButton>
@@ -55,12 +54,6 @@ const plans = [
     cta: { label: "Contact Us", href: demoHref, external: true },
     featured: false,
   },
-] as const;
-
-const billingModes = [
-  { label: "Gateway", detail: "Use personal subscriptions, Dari managed billing, or your own provider keys. Managed usage is billed as you use it; there is no monthly Gateway fee." },
-  { label: "Autorouting", detail: "$20 per month for individuals unlocks the dari/routing router, which chooses a model for each request." },
-  { label: "Teams And Enterprise", detail: "Contact us for team plans, private routing, and dedicated support." },
 ] as const;
 
 const faqs = [
@@ -123,7 +116,7 @@ export function PricingPage() {
           <p className="eyebrow">Pricing</p>
           <h1>Gateway Or Autorouting.</h1>
           <p className="linear-pricing-intro">
-            Gateway gives you subscriptions, managed billing, and BYOK. Autorouting unlocks the dari/routing router for $20 per month for individuals.
+            Start free on Gateway. Add autorouting for $20 a month.
           </p>
         </Reveal>
       </section>
@@ -141,36 +134,13 @@ export function PricingPage() {
         </div>
       </section>
 
-      <section className="linear-pricing-billing" aria-labelledby="billing-heading">
-        <div className="page-shell">
-          <Reveal>
-            <div className="billing-statement">
-              <p className="eyebrow">Two Ways To Route</p>
-              <p className="billing-figure">Gateway</p>
-              <h2 id="billing-heading">Or Autorouting.</h2>
-              <p className="section-lead">Gateway gives you subscriptions, Dari managed billing, and your own provider keys. Autorouting adds the dari/routing router for $20 per month for individuals.</p>
-            </div>
-          </Reveal>
-          <div className="billing-modes">
-            {billingModes.map((mode, index) => (
-              <Reveal key={mode.label} delay={70 + index * 55}>
-                <div className="billing-mode">
-                  <h3>{mode.label}</h3>
-                  <p>{mode.detail}</p>
-                </div>
-              </Reveal>
-            ))}
-          </div>
-        </div>
-      </section>
-
       <section className="linear-pricing-enterprise" aria-labelledby="enterprise-heading">
         <div className="page-shell enterprise-grid">
           <Reveal>
             <div>
               <p className="eyebrow">Enterprise</p>
               <h2 id="enterprise-heading">Train a Router on Your Workload.</h2>
-              <p className="section-lead">Our SLM router is trained on coding-agent traces. If your traffic looks different, enterprise teams can train a private one on their own workload and evals.</p>
+              <p className="section-lead">Enterprise teams can train a private router on their own workload and evals.</p>
               <div className="hero-actions">
                 <LinkButton href={demoHref} target="_blank" rel="noreferrer">Talk To Us</LinkButton>
               </div>
@@ -185,7 +155,6 @@ export function PricingPage() {
             <div>
               <p className="eyebrow">Questions</p>
               <h2 id="faq-heading">Before You Route.</h2>
-              <p className="section-lead">What gets billed, what does not, and how provider keys change the answer.</p>
               <a className="text-link" href={docsHref} target="_blank" rel="noreferrer">Read the Docs <span aria-hidden="true">→</span></a>
             </div>
           </Reveal>

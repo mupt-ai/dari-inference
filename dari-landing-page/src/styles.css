@@ -54,15 +54,6 @@ h2 { margin:16px 0 0; max-width:650px; font-size:clamp(26px,3vw,32px); line-heig
 .faq-grid { display:grid; grid-template-columns:.9fr 1.1fr; gap:88px; align-items:start; }
 .faq-grid>div { min-width:0; }
 .faq-grid h2 + .section-lead { margin-top:18px; }
-.billing-statement { max-width:860px; }
-.billing-figure { margin:30px 0 0; color:var(--mint-bright); font:500 clamp(40px,5vw,56px)/1 "Geist",sans-serif; letter-spacing:-.03em; }
-.billing-statement h2 { max-width:none; margin:20px 0 0; font-size:clamp(26px,2.9vw,36px); letter-spacing:-.035em; }
-.billing-statement h2 + .section-lead { margin-top:24px; }
-.billing-modes { display:grid; grid-template-columns:repeat(3,1fr); margin-top:44px; border-block:1px solid var(--line); }
-.billing-mode { height:100%; padding:22px 30px 24px; border-right:1px solid var(--line); }
-.billing-modes>div:last-child .billing-mode { border-right:0; }
-.billing-mode h3 { margin:0; color:var(--muted); font:500 10px/1 "Geist Mono",monospace; letter-spacing:.14em; text-transform:uppercase; }
-.billing-mode p { margin:11px 0 0; font-size:14px; line-height:1.6; }
 .enterprise-grid>div { max-width:720px; }
 .enterprise-grid h2 + .section-lead { margin-top:18px; }
 .faq-list { border-top:1px solid var(--line); }
@@ -84,10 +75,9 @@ h2 { margin:16px 0 0; max-width:650px; font-size:clamp(26px,3vw,32px); line-heig
 .linear-page .plan-card { border-color:rgba(255,255,255,.12); background:#141415; }
 .linear-page .plan-card.featured { border-top-color:#8ee6bd; background:#19191a; }
 .linear-page .plan-card.featured .plan-name { color:var(--sage); }
-.linear-page .plan-price strong,.linear-page .billing-figure { color:#ededed; }
-.linear-page .plan-summary,.linear-page .plan-price span,.linear-page .plan-features li,.linear-page .billing-mode p { color:#b9b9bd; }
-.linear-page .billing-modes,.linear-page .billing-mode,.linear-page .faq-list,.linear-page .faq-list details { border-color:rgba(255,255,255,.12); }
-.linear-page .billing-figure { color:#ededed; }
+.linear-page .plan-price strong { color:#ededed; }
+.linear-page .plan-summary,.linear-page .plan-price span,.linear-page .plan-features li { color:#b9b9bd; }
+.linear-page .faq-list,.linear-page .faq-list details { border-color:rgba(255,255,255,.12); }
 .linear-page .faq-list summary:hover,.linear-page .faq-list details[open] summary { color:#ededed; }
 .linear-page .linear-pricing-hero { padding-block:150px 120px; }
 .linear-page .linear-pricing-hero h1 { max-width:none; font-size:clamp(36px,5vw,48px); letter-spacing:-.03em; }
@@ -103,12 +93,11 @@ h2 { margin:16px 0 0; max-width:650px; font-size:clamp(26px,3vw,32px); line-heig
   .linear-page .linear-pricing-plans .plan-card { min-height:0; border-right:0; border-bottom:1px solid rgba(255,255,255,.12); }
   .linear-page .linear-pricing-plans .plan-card:last-child { border-bottom:0; }
 }
-.linear-page .linear-pricing-billing,.linear-page .linear-pricing-enterprise,.linear-page .linear-pricing-faq { padding-block:104px; border-top:1px solid rgba(255,255,255,.12); }
-.linear-page .linear-pricing-billing { background:#19191a; }
+.linear-page .linear-pricing-enterprise,.linear-page .linear-pricing-faq { padding-block:104px; border-top:1px solid rgba(255,255,255,.12); }
 .linear-page .linear-pricing-enterprise { background:#141415; }
 /* The closing call to action brings its own space above and below, so it sits centred between the questions and the footer. */
 .linear-page .linear-pricing-faq { padding-bottom:0; }
-.linear-page .linear-pricing-billing .billing-statement h2,.linear-page .linear-pricing-enterprise h2,.linear-page .linear-pricing-faq h2 { font-size:clamp(26px,3vw,32px); letter-spacing:-.025em; }
+.linear-page .linear-pricing-enterprise h2,.linear-page .linear-pricing-faq h2 { font-size:clamp(26px,3vw,32px); letter-spacing:-.025em; }
 .linear-page .linear-blog-shell { width:min(1216px,calc(100% - 96px)); margin:0 auto; }
 .linear-page .linear-blog-index { padding:96px 0 120px; }
 .linear-page .linear-blog-header { padding-bottom:32px; border-bottom:1px solid rgba(255,255,255,.12); }
@@ -156,11 +145,6 @@ h2 { margin:16px 0 0; max-width:650px; font-size:clamp(26px,3vw,32px); line-heig
   .linear-page .linear-blog-index,.linear-page .linear-blog-article { padding-block:64px 80px; }
   .linear-page .linear-post-card { grid-template-columns:1fr; gap:22px; }
   .linear-page .linear-post-card img { order:0; }
-  .billing-figure { margin-top:24px; font-size:clamp(46px,13vw,66px); }
-  .billing-statement h2 { font-size:clamp(24px,6vw,30px); }
-  .billing-modes { grid-template-columns:minmax(0,1fr); margin-top:32px; }
-  .billing-mode { height:auto; padding:20px 0; border-right:0; border-bottom:1px solid var(--line); }
-  .billing-modes>div:last-child .billing-mode { border-bottom:0; }
 }
 @media (max-width:540px) {
   .hero-actions { flex-direction:column; align-items:stretch; }
