@@ -23,14 +23,15 @@ function CTA() {
   );
 }
 
+// The same tiers, prices, and wording as the app's plans (app.dari.dev/usage).
 const plans = [
   {
     id: "gateway",
     name: "Gateway",
-    price: "Usage-based",
-    per: null,
-    summary: "Connect AI subscriptions, use Dari managed billing, or bring your own provider keys.",
-    features: ["Personal Subscriptions", "Dari Managed Billing", "Bring Your Own Keys", "No Autorouting"],
+    price: "$0",
+    per: "/mo",
+    summary: "Use your AI subscriptions, Dari managed billing, or your own provider keys on routers with one model.",
+    features: ["Personal Subscriptions", "Managed Billing", "Your Provider Keys", "No Autorouting"],
     cta: { label: "Get Started", href: appHref, external: false },
     featured: false,
   },
@@ -38,11 +39,21 @@ const plans = [
     id: "autorouting",
     name: "Autorouting",
     price: "$20",
-    per: "/month for individuals",
-    summary: "Use the dari/routing router to automatically choose a model for every request.",
-    features: ["Everything In Gateway", "The dari/routing Router", "One Flat Monthly Price"],
+    per: "/mo for individuals",
+    summary: "The dari/routing router picks a model and thinking level for every request.",
+    features: ["Everything In Gateway", "Routers With Many Models", "Flat Monthly Price"],
     cta: { label: "Start Routing", href: appHref, external: false },
     featured: true,
+  },
+  {
+    id: "teams",
+    name: "Teams And Enterprise",
+    price: "Custom",
+    per: null,
+    summary: "Plans for teams, private routing, and dedicated support.",
+    features: ["Private Router", "Volume Pricing", "Dedicated Support"],
+    cta: { label: "Contact Us", href: demoHref, external: true },
+    featured: false,
   },
 ] as const;
 
