@@ -206,8 +206,9 @@
 .dc-result { display: grid; grid-template-columns: auto 1fr; align-items: baseline; column-gap: 14px; margin-bottom: 22px; }
 .dc .dc-result strong { color: var(--ink); font-size: 20px; font-weight: 500; line-height: 1.35; letter-spacing: -0.015em; white-space: nowrap; }
 .dc .dc-result p, .dc .dc-result a { text-align: right; color: var(--dim); font-size: 13px; white-space: nowrap; }
-.dc .dc-result p { display: flex; align-items: center; }
-.dc-leader { flex: 1; min-width: 32px; height: 4px; margin-right: 12px; background: radial-gradient(circle, rgb(var(--fg) / 0.4) 1px, transparent 1.3px) 0 50% / 7px 4px repeat-x; }
+/* The note lines up with the line beside it by its text, not by the dotted leader in front of it. */
+.dc .dc-result p { display: flex; align-items: baseline; }
+.dc-leader { align-self: center; flex: 1; min-width: 32px; height: 4px; margin-right: 12px; background: radial-gradient(circle, rgb(var(--fg) / 0.4) 1px, transparent 1.3px) 0 50% / 7px 4px repeat-x; }
 .dc .dc-result p { color: var(--ink); }
 .dc .dc-result a { color: var(--head); }
 .dc .dc-result a:hover { color: var(--ink); }
