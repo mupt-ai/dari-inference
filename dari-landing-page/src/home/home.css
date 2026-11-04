@@ -36,6 +36,10 @@
 .dc-top[data-plain] { border-bottom: 1px solid var(--rule); }
 .dc-top[data-plain]::after { display: none; }
 .dc-foot[data-plain] { border-top: 1px solid var(--rule); }
+/* Off the home page, the header and footer keep to the page's own side margins at every width:
+   below 1000px the home page centres a narrow column, which other pages don't. */
+@media (max-width: 999px) { .dc-top[data-plain], .dc-foot[data-plain] { --gutter: 48px; } }
+@media (max-width: 800px) { .dc-top[data-plain], .dc-foot[data-plain] { --gutter: 24px; } }
 .dc-brand { display: inline-flex; align-items: center; gap: 10px; font: 500 18px/1 "JetBrains Mono", monospace; letter-spacing: -0.01em; }
 .dc-top nav { display: flex; gap: 24px; color: var(--dim); }
 .dc-top nav a:hover { color: var(--ink); }

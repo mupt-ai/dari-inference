@@ -1,4 +1,4 @@
-import { type CSSProperties, Fragment, type ReactNode, useState } from "react";
+import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { BENCHMARKS, type Benchmark } from "../benchmarks/data";
 import { settingName, settingOf } from "../benchmarks/format";
 import { SiteFooter, SiteHeader } from "./Chrome";
@@ -120,14 +120,24 @@ const mod = (k: number, n: number) => ((k % n) + n) % n;
  */
 function Wheel({ pos, onChange }: { pos: number; onChange: (pos: number) => void }) {
   const slots = [-2, -1, 0, 1, 2].map((d) => pos + d);
+  const row = useRef<HTMLDivElement>(null);
+  // When the keys turn the row, focus follows the chosen card, as tabs do.
+  useEffect(() => {
+    const el = row.current;
+    if (el?.contains(document.activeElement)) el.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true });
+  }, [pos]);
   return (
     <div
+      ref={row}
       className="dc-wheel"
       role="tablist"
       aria-label="Repository"
       onKeyDown={(e) => {
-        if (e.key === "ArrowRight") onChange(pos + 1);
-        if (e.key === "ArrowLeft") onChange(pos - 1);
+        const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+        if (!step) return;
+        // The arrows turn the row; they don't scroll the page.
+        e.preventDefault();
+        onChange(pos + step);
       }}
     >
       {slots.map((k) => {
@@ -157,14 +167,36 @@ function Wheel({ pos, onChange }: { pos: number; onChange: (pos: number) => void
   );
 }
 
+/**
+ * Copies text, and marks it copied only once the copy has worked: through the clipboard, or where
+ * that is missing or refused, the older select-and-copy.
+ */
 function useCopy() {
   const [copied, setCopied] = useState<string | null>(null);
-  const copy = (text: string) => {
-    void navigator.clipboard?.writeText(text);
+  const copy = async (text: string) => {
+    const done = await navigator.clipboard?.writeText(text).then(() => true, () => false);
+    if (!done && !copyBySelecting(text)) return;
     setCopied(text);
     window.setTimeout(() => setCopied((c) => (c === text ? null : c)), 1400);
   };
   return { copied, copy };
+}
+
+function copyBySelecting(text: string): boolean {
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.setAttribute("readonly", "");
+  field.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+  document.body.append(field);
+  field.select();
+  let done = false;
+  try {
+    done = document.execCommand("copy");
+  } catch {
+    done = false;
+  }
+  field.remove();
+  return done;
 }
 
 /**
@@ -175,7 +207,7 @@ function Install() {
   const { copied, copy } = useCopy();
   return (
     <div className="dc-install dc-cut">
-      <button type="button" className="dc-command" title={INSTALL} onClick={() => copy(INSTALL)}>
+      <button type="button" className="dc-command" title={INSTALL} onClick={() => void copy(INSTALL)}>
         <i aria-hidden="true">$</i>
         <span className="dc-nowrap">curl -fsSL&nbsp;</span>
         <span className="dc-url">{breakable(SCRIPT_HOST)}</span>
@@ -196,7 +228,7 @@ function Install() {
           <Fragment key={a.id}>
             <wbr />
             <span className="dc-agent">
-            <button type="button" className="dc-chip" title={`Copy dari ${a.id}`} data-copied={copied === `dari ${a.id}`} onClick={() => copy(`dari ${a.id}`)}>
+            <button type="button" className="dc-chip" title={`Copy dari ${a.id}`} data-copied={copied === `dari ${a.id}`} onClick={() => void copy(`dari ${a.id}`)}>
               <svg viewBox={a.box} width="12" height="12" aria-label={a.name} role="img">
                 {a.id === "codex" && (
                   <linearGradient id="dc-codex" gradientUnits="userSpaceOnUse" x1="12" x2="12" y1="3" y2="21">
