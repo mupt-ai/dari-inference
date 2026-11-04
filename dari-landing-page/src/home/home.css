@@ -42,6 +42,14 @@
 @media (max-width: 800px) { .dc-top[data-plain], .dc-foot[data-plain] { --gutter: 24px; } }
 .dc-brand { display: inline-flex; align-items: center; gap: 10px; font: 500 18px/1 "JetBrains Mono", monospace; letter-spacing: -0.01em; }
 .dc-top nav { display: flex; align-items: center; gap: 24px; color: var(--dim); }
+/*
+ * The header on the page's grid: the links spread evenly across the middle band, from where the
+ * left line would meet the header to the right line, and Get Started has the space right of the
+ * line to itself. Narrow, where there are no lines, they close up into one row on the right.
+ */
+.dc-nav-links, .dc-nav-start { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; }
+.dc-nav-links { left: calc(var(--gutter) + 250px); right: calc(50% - 48px - min(280px, 25% - 48px)); justify-content: space-evenly; }
+.dc-nav-start { left: calc(50% + 48px + min(280px, 25% - 48px)); right: var(--gutter); justify-content: center; }
 /* The one action in the header, as a small outline button beside the plain links. The header is
    its own .dc on other pages, not inside one, so these selectors don't go through .dc. */
 .dc-top nav .dc-nav-cta { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid rgb(var(--fg) / 0.28); border-radius: 6px; color: var(--ink); transition: border-color 0.15s; }
@@ -230,6 +238,26 @@
    It paints over the right line, which ends in a cross on the rule. */
 /* Under the facts and chart: a rule only as wide as the content, the threads ending on it, then
    the open-source stack beside the ways to start. It paints over the right line. */
+/* Bring your own subscriptions: the claim on the left, an example of connected credentials on the
+   right, under the same partial rule as the section after it. */
+.dc-subs { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 64px 0 72px; background: var(--bg); }
+.dc-subs::before { content: ""; position: absolute; top: 0; left: var(--gutter); right: var(--gutter); height: 1px; background: var(--rule); }
+.dc-subs h2 { color: var(--head); font-size: 22px; font-weight: 500; line-height: 1.6; letter-spacing: -0.015em; }
+.dc .dc-subs-lead { max-width: 520px; margin-top: 8px; color: var(--ink); font-size: 18px; line-height: 1.6; text-wrap: pretty; }
+.dc .dc-subs-note { margin-top: 16px; font-size: 14px; }
+.dc-creds { border: 1px solid var(--rule); border-radius: 8px; background: rgb(var(--fg) / 0.025); font: 13px/1.5 var(--mono); }
+.dc .dc-creds-title { padding: 12px 16px; color: var(--faint); font-size: 12px; }
+.dc-creds ul { list-style: none; }
+.dc-creds li { display: grid; grid-template-columns: 7px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 13px 16px; border-top: 1px solid var(--rule); color: var(--ink); }
+.dc-creds li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-creds li em { color: var(--dim); font-style: normal; white-space: nowrap; }
+.dc-creds li i { width: 7px; height: 7px; border-radius: 50%; }
+/* Active in the page's green, where requests go now; held hollow and faint; the fallback a quiet dot. */
+.dc-creds li[data-state="active"] i { background: var(--mint); }
+.dc-creds li[data-state="held"] i { border: 1px solid var(--faint); }
+.dc-creds li[data-state="held"] span, .dc-creds li[data-state="held"] em { color: var(--faint); }
+.dc-creds li[data-state="fallback"] i { background: var(--faint); }
+
 .dc-next { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 64px 0 56px; background: var(--bg); }
 .dc-next::before { content: ""; position: absolute; top: 0; left: var(--gutter); right: var(--gutter); height: 1px; background: var(--rule); }
 
@@ -297,9 +325,12 @@
   .dc-top { height: 88px; }
   .dc-brand { font-size: 16px; }
   .dc-top nav { gap: 16px; }
+  .dc-nav-links, .dc-nav-start { display: contents; }
   .dc-top::after, .dc-hero::after, .dc-body > .dc-right::before, .dc-body > .dc-left::before, .dc-joint, .dc-pulses { display: none; }
 
-  .dc-hero, .dc-body, .dc-next { grid-template-columns: minmax(0, 1fr); }
+  .dc-hero, .dc-body, .dc-subs, .dc-next { grid-template-columns: minmax(0, 1fr); }
+  .dc-subs { padding: 56px 0 64px; }
+  .dc-subs > .dc-right { margin-top: 32px; }
   .dc-left, .dc-right { width: auto; margin: 0 var(--gutter); padding: 0; }
 
   .dc-hero { padding: 72px 0; }

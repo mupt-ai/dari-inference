@@ -113,6 +113,18 @@ const AGENTS = [
 const mod = (k: number, n: number) => ((k % n) + n) % n;
 
 /**
+ * An example of connected credentials, showing how the router draws on them: one subscription per
+ * provider is active until it reaches its limit and is held until it resets, then the next takes
+ * over; an API key can stand behind them as the fallback.
+ */
+const CREDENTIALS = [
+  { name: "Claude Max · Work", state: "held", label: "Held Until 3:40 PM" },
+  { name: "Claude Max · Personal", state: "active", label: "Active" },
+  { name: "ChatGPT Pro", state: "active", label: "Active" },
+  { name: "Anthropic API Key", state: "fallback", label: "Fallback" },
+] as const;
+
+/**
  * The repository picker: a row of cards that slides to bring the chosen one to the middle, with
  * its neighbours either side. It never ends: `pos` counts steps, so the row keeps going the way you
  * click, and the repository shown is `pos` wrapped to the list. Each card's place comes from its
@@ -367,6 +379,30 @@ export default function Home() {
           </div>
         </div>
       </main>
+
+      <section className="dc-subs" aria-labelledby="dc-subs-title">
+        <div className="dc-left">
+          <h2 id="dc-subs-title">Bring Your Own Subscriptions</h2>
+          <p className="dc-subs-lead">
+            Connect several Claude and ChatGPT subscriptions alongside your API keys. The router uses one subscription until it reaches its limit, moves to the next, and can fall back to your keys once all of them are waiting to reset.
+          </p>
+          <p className="dc-subs-note">Included in Gateway, with no monthly fee.</p>
+        </div>
+        <div className="dc-right">
+          <div className="dc-creds">
+            <p className="dc-creds-title">Credentials</p>
+            <ul aria-label="An example of connected credentials">
+              {CREDENTIALS.map((c) => (
+                <li key={c.name} data-state={c.state}>
+                  <i aria-hidden="true" />
+                  <span>{c.name}</span>
+                  <em>{c.label}</em>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      </section>
 
       <section className="dc-next">
         <div className="dc-left">
