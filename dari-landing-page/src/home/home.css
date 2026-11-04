@@ -288,7 +288,8 @@
  * and the request travelling them need the two halves, so they go; the full-width rules stay.
  */
 @media (max-width: 999px) {
-  .dc { --gutter: max(24px, calc(50vw - 340px)); }
+  /* A 560px column, the width of the right half on desktop, centred with equal margins; text stays left-aligned. */
+  .dc { --gutter: max(24px, calc(50vw - 280px)); }
   .dc-top { height: 88px; }
   .dc-brand { font-size: 16px; }
   .dc-top nav { gap: 16px; }
@@ -306,7 +307,7 @@
   .dc-body > .dc-left { contain: none; }
   .dc-facts { gap: 36px; font-size: 17px; }
   .dc-facts strong { font-size: 20px; }
-  .dc-spec { margin-top: 48px; }
+  .dc-spec { max-width: none; margin-top: 48px; }
   .dc .dc-panel { position: static; margin-top: 16px; }
   .dc-body > .dc-right { margin-top: 80px; }
   .dc-proof h2 { font-size: 20px; line-height: 1.4; }
@@ -324,4 +325,7 @@
    from the edge. Wider, it stays inside the column like everything else. */
 @media (max-width: 600px) {
   .dc-wheel { margin-left: calc(-1 * var(--gutter)); margin-right: calc(-1 * var(--gutter)); }
+  /* The ways to start stack full width, as Pricing's closing buttons do. */
+  .dc-buttons { flex-direction: column; }
+  .dc .dc-buttons .dc-button { justify-content: center; }
 }
