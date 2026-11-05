@@ -51,6 +51,21 @@ export function Pulses() {
       };
     };
 
+    /** Runs a green dash once around the header's Get Started, as a request sets off. */
+    const ring = () => {
+      const button = page.querySelector(".dc-nav-cta");
+      const edge = button?.querySelector("rect");
+      if (!button || !edge) return;
+      // Sized to the button as it is now, on its 1px border.
+      const box = button.getBoundingClientRect();
+      edge.setAttribute("width", String(box.width - 1));
+      edge.setAttribute("height", String(box.height - 1));
+      button.classList.remove("is-pulsing");
+      void (button as HTMLElement).offsetWidth;
+      button.classList.add("is-pulsing");
+      button.addEventListener("animationend", () => button.classList.remove("is-pulsing"), { once: true });
+    };
+
     /** Lights a joint for a moment. */
     const flash = (selector: string) => {
       const joint = page.querySelector(selector);
@@ -91,6 +106,8 @@ export function Pulses() {
       while (!stopped) {
         const g = measure();
         const bottom = g.hero.bottom - 0.5;
+        // Only where the lines are drawn (wide screens); otherwise the request has nowhere to go.
+        if (getComputedStyle(svg.current!).display !== "none") ring();
         // The top cross is partway down the first run, on the band's top rule; the bottom cross and
         // the tee are where their runs end.
         await travel([[g.x, 0], [g.x, g.install.top - 24]], [{ at: g.hero.top, joint: '.dc-cross[data-at="top"]' }]);

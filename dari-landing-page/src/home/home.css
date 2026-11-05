@@ -41,19 +41,22 @@
 @media (max-width: 999px) { .dc-top[data-plain], .dc-foot[data-plain] { --gutter: 48px; } }
 @media (max-width: 800px) { .dc-top[data-plain], .dc-foot[data-plain] { --gutter: 24px; } }
 .dc-brand { display: inline-flex; align-items: center; gap: 10px; font: 500 18px/1 "JetBrains Mono", monospace; letter-spacing: -0.01em; }
-.dc-top nav { display: flex; color: var(--dim); }
 /*
- * The header's links stacked in its right corner, Get Started at the foot of the stack, leaving
- * the middle of the header to the page. Narrow, they close up into one row instead.
+ * The header's links as a 2×2 block of same-sized buttons in its right corner, Get Started at the
+ * bottom right, leaving the middle of the header to the page. Narrow, they
+ * close up into one row of plain links beside a Get Started outline. The header is its own .dc on
+ * other pages, not inside one, so these selectors don't go through .dc.
  */
-.dc-top nav { flex-direction: column; align-items: flex-end; }
-.dc-nav-links { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.7; }
-.dc-nav-start { margin-top: 10px; }
-/* The one action in the header, as a small outline button beside the plain links. The header is
-   its own .dc on other pages, not inside one, so these selectors don't go through .dc. */
-.dc-top nav .dc-nav-cta { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid rgb(var(--fg) / 0.28); border-radius: 6px; color: var(--ink); transition: border-color 0.15s; }
-.dc-top nav .dc-nav-cta:hover { border-color: var(--ink); }
-.dc-top nav a:hover { color: var(--ink); }
+.dc-top nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; color: var(--dim); }
+.dc-nav-links, .dc-nav-start { display: contents; }
+.dc-top nav a { display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 14px; border: 1px solid rgb(var(--fg) / 0.28); border-radius: 6px; transition: border-color 0.15s, background-color 0.15s, color 0.15s; }
+.dc-top nav a:hover { border-color: var(--ink); color: var(--ink); }
+.dc-top nav .dc-nav-cta { position: relative; color: var(--ink); }
+/* Each time a request starts down the line, a short green dash runs once around Get Started's edge. */
+.dc-cta-ring { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); overflow: visible; pointer-events: none; }
+.dc-cta-ring rect { fill: none; stroke: var(--mint); stroke-width: 1.5; stroke-dasharray: 0 100; }
+.dc-nav-cta.is-pulsing .dc-cta-ring rect { animation: dc-ring 1.6s linear; }
+@keyframes dc-ring { from { stroke-dasharray: 16 100; stroke-dashoffset: 16; } to { stroke-dasharray: 16 100; stroke-dashoffset: -100; } }
 
 /* Two halves, in two rows: the headline beside the install, then the facts beside the chart. */
 .dc { position: relative; }
@@ -330,8 +333,10 @@
   .dc { --gutter: max(24px, calc(50vw - 280px)); }
   .dc-top { height: 88px; }
   .dc-brand { font-size: 16px; }
-  .dc-top nav { flex-direction: row; align-items: center; gap: 16px; }
-  .dc-nav-links, .dc-nav-start { display: contents; }
+  .dc-top nav { display: flex; align-items: center; gap: 16px; }
+  .dc-top nav a { height: auto; padding: 0; border: 0; }
+  .dc-top nav .dc-nav-cta { height: 32px; padding: 0 12px; border: 1px solid rgb(var(--fg) / 0.28); }
+  .dc-top nav .dc-nav-cta:hover { border-color: var(--ink); }
   .dc-top::after, .dc-hero::after, .dc-body > .dc-right::before, .dc-body > .dc-left::before, .dc-joint, .dc-pulses { display: none; }
 
   .dc-hero, .dc-body, .dc-subs, .dc-next { grid-template-columns: minmax(0, 1fr); }

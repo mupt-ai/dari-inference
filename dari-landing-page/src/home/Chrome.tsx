@@ -35,6 +35,10 @@ export function SiteHeader({ home = false }: { home?: boolean }) {
         <span className="dc-nav-start">
           <a className="dc-nav-cta" href={LINKS.app}>
             Get Started
+            {/* Traced once around the edge each time the home page sends a request down its line. */}
+            <svg className="dc-cta-ring" aria-hidden="true">
+              <rect x={0.5} y={0.5} rx={6} pathLength={100} />
+            </svg>
           </a>
         </span>
       </nav>
