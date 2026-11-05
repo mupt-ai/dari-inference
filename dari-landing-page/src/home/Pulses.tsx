@@ -5,9 +5,9 @@ import { ROUTES } from "./Tanks";
  * The page's lines as a route. Now and then a request comes down the right line from the top,
  * goes into the install (your agent), comes out under it, and at the lower rule is routed: either
  * straight down to the benchmark, or along the rule and down the left line to the facts. As it
- * sets off, one of the subscription tanks sends one through its pipes and out down the line from
- * their outlet to the rule above the open-source stack, then along the rule and down into one of
- * the two columns. The joints they pass light up. The line from the outlet is drawn here, as it
+ * sets off, the subscription tank in use glows and sends one through its pipes and down the wire
+ * from their outlet into the rule above the open-source stack, then along the rule and down into
+ * one of the two columns, in turn. The joints they pass light up. The wire is drawn here, as it
  * runs from the drawing to the rule wherever the layout puts them.
  */
 
@@ -55,9 +55,9 @@ export function Pulses() {
       // A joint's lines are on its middle pixel, 6px in, so a line through it is centred 6.5px in.
       const joint = (at: string) => box(`.dc-next > .dc-joint[data-at="${at}"]`).left + 6.5;
       const next = box(".dc-next");
+      const rule = next.top + 0.5;
       const routes = ROUTES.map((route) => route.map(toPage));
       const port = routes[0][routes[0].length - 1];
-      const centre = joint("centre");
       return {
         // The right line runs down the middle of the right column, through the install.
         x: box(".dc-install").x + 0.5,
@@ -67,11 +67,9 @@ export function Pulses() {
         facts: box(".dc-facts"),
         proof: box(".dc-proof"),
         routes,
-        // On from the outlet the way it leaves the drawing, down and to the left, until it is over
-        // the page's centre; then straight down to the joint on the rule above the stack.
-        link: [port, [centre, port[1] + (port[0] - centre) * (0.5 / 0.866)], [centre, next.top - 6]] as Pt[],
-        rule: next.top + 0.5,
-        centre,
+        // On from the outlet the way it leaves the drawing, down and to the left, into the rule.
+        link: [port, [port[0] - (rule - port[1]) * (0.866 / 0.5), rule]] as Pt[],
+        rule,
         columns: [joint("oss"), joint("start")],
         stack: box(".dc-next .dc-oss").top,
       };
@@ -85,6 +83,17 @@ export function Pulses() {
     const resize = new ResizeObserver(() => draw());
     resize.observe(page);
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return () => resize.disconnect();
+
+    /** Glows the tank in use as it sends a request, and says which it is. */
+    const send = () => {
+      const tanks = page.querySelector<HTMLElement>(".dc-tanks")!;
+      const tank = tanks.querySelector(`[data-tank="${tanks.dataset.active}"]`)!;
+      tank.classList.remove("is-sending");
+      void tanks.offsetWidth;
+      tank.classList.add("is-sending");
+      tank.addEventListener("animationend", () => tank.classList.remove("is-sending"), { once: true });
+      return Number(tanks.dataset.active);
+    };
 
     /** Lights a joint for a moment. */
     const flash = (selector: string) => {
@@ -125,21 +134,20 @@ export function Pulses() {
 
     const loop = async () => {
       let down = true;
-      let tank = 0;
       let column = 0;
       await sleep(1200);
       while (!stopped) {
         const g = draw();
         const bottom = g.hero.bottom - 0.5;
-        // From one tank, in turn, down to the stack's rule and along it into one column, in turn.
+        // The tank glows a moment before both requests set off. Its one runs into the rule and
+        // along it into one column, in turn.
+        const tank = send();
+        await sleep(450);
         const x = g.columns[column];
-        const toRule: Pt[] = [...g.routes[tank], g.link[1], [g.centre, g.rule]];
-        const at = length(toRule);
-        void travel(feed, [...toRule, [x, g.rule], [x, g.stack - STACK_GAP]], [
-          { at, joint: '.dc-next > .dc-joint[data-at="centre"]' },
-          { at: at + Math.abs(x - g.centre), joint: `.dc-next > .dc-joint[data-at="${column ? "start" : "oss"}"]` },
+        const toRule: Pt[] = [...g.routes[tank], g.link[1], [x, g.rule]];
+        void travel(feed, [...toRule, [x, g.stack - STACK_GAP]], [
+          { at: length(toRule), joint: `.dc-next > .dc-joint[data-at="${column ? "start" : "oss"}"]` },
         ]);
-        tank = (tank + 1) % g.routes.length;
         column = 1 - column;
         // The top cross is partway down the first run, on the band's top rule; the bottom cross and
         // the tee are where their runs end.

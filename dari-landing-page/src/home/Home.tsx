@@ -385,7 +385,6 @@ export default function Home() {
       </section>
 
       <section className="dc-next">
-        <i className="dc-joint" data-at="centre" aria-hidden="true" />
         <i className="dc-joint" data-at="oss" aria-hidden="true" />
         <i className="dc-joint" data-at="start" aria-hidden="true" />
         <div className="dc-left">

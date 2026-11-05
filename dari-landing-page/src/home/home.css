@@ -118,7 +118,7 @@
 .dc-panel u { white-space: nowrap; color: var(--ink); text-decoration-color: var(--mint); text-decoration-thickness: 1px; text-underline-offset: 4px; }
 
 /* The open-source stack and the ways to start: the same heading and rows, side by side. */
-.dc-oss h3 { margin: 0; color: var(--head); font-size: 16px; font-weight: 500; }
+.dc-oss h3 { margin: 0; color: var(--head); font-size: 22px; font-weight: 500; line-height: 1.6; letter-spacing: -0.015em; }
 .dc-oss ul { margin: 14px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: auto max-content 1fr; column-gap: 10px; row-gap: 10px; font-size: 16px; }
 .dc-oss li { display: contents; }
 .dc-oss li::before { content: "*"; color: var(--faint); font-family: var(--mono); }
@@ -239,6 +239,12 @@
 .dc .dc-subs-note { margin-top: 16px; font-size: 14px; }
 .dc .dc-subs-lead + .dc-subs-lead { margin-top: 14px; }
 /* The tanks (Tanks.tsx): engraved line work in the page's greys, the liquid in its green. */
+/* The drawing sits at the foot of its column against its right edge. Its outlet's wire runs on at
+   the drawing's angle, from 48px right of the page's centre and down the section's 72px bottom
+   padding to the rule's middle, so at this width (--fit is the rest, from the drawing's shape) it
+   meets the rule at the centre. */
+.dc-subs > .dc-right { align-self: end; }
+.dc-tanks { width: calc((100% + 48px - 72.5px * 1.732) * var(--fit)); margin-left: auto; }
 .dc-tanks svg { display: block; width: 100%; height: auto; overflow: visible; }
 .dc-t-ground { fill: var(--bg); }
 .dc-t-hatch { stroke: rgb(var(--fg) / 0.3); stroke-width: 0.8; }
@@ -249,7 +255,7 @@
 .dc-t-dot-faint { fill: rgb(var(--fg) / 0.11); }
 .dc-t-plate { fill: url(#dc-t-plate); stroke: rgb(var(--fg) / 0.2); stroke-width: 0.8; }
 .dc-t-plinth { fill: url(#dc-t-plinth); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
-.dc-t-top, .dc-t-joint { fill: var(--bg); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
+.dc-t-top { fill: var(--bg); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
 .dc-t-back { stroke: rgb(var(--fg) / 0.2); stroke-width: 0.8; }
 .dc-t-floor { fill: var(--bg); stroke: rgb(var(--fg) / 0.2); stroke-width: 0.8; }
 .dc-t-liquid { fill: url(#dc-t-liq); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
@@ -258,17 +264,26 @@
 .dc-t-cap { fill: url(#dc-t-cap); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
 .dc-t-chamfer { fill: url(#dc-t-cap); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.6; }
 .dc-t-lid { fill: url(#dc-t-lid); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
-.dc-t-pipe-edge, .dc-t-pipe { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+/* Pipes: all the edges, then the bores over them, so where pipes join their insides run together. */
+.dc-t-pipe-edge, .dc-t-pipe { fill: none; stroke-linecap: round; }
 .dc-t-pipe-edge { stroke: rgb(var(--fg) / 0.62); stroke-width: 9; }
 .dc-t-pipe { stroke: var(--bg); stroke-width: 7.4; }
+.dc-t-outlet, .dc-t-pipe-fill { fill: var(--bg); }
+.dc-t-pipe-edge-fill { fill: rgb(var(--fg) / 0.62); }
+.dc-t-outlet-edge { fill: url(#dc-t-fade); }
+.dc-t-fade-pipe { stop-color: rgb(var(--fg) / 0.62); }
+.dc-t-fade-wire { stop-color: var(--rule); }
+.dc-t-seam { fill: none; stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
+.dc-t-glow { opacity: 0; pointer-events: none; }
+.dc-t-glow polygon { fill: var(--mint); }
+[data-tank].is-sending .dc-t-glow { animation: dc-send 1s ease-in-out; }
+@keyframes dc-send { 0% { opacity: 0; } 40% { opacity: 0.1; } 100% { opacity: 0; } }
 
 .dc-next { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 64px 0 56px; background: var(--bg); }
 .dc-next::before { content: ""; position: absolute; top: 0; left: var(--gutter); right: var(--gutter); height: 1px; background: var(--rule); }
-/* The line from the tanks' outlet meets the rule at the page's centre, and leaves it again down the
-   middle of each column, where the lines above run: the facts' and the install's. */
+/* The wire from the tanks' outlet runs into the rule, and leaves it again down the middle of each
+   column, where the lines above run: the facts' and the install's. */
 .dc-next > .dc-joint { top: -6px; }
-.dc-next > .dc-joint[data-at="centre"] { left: 50%; }
-.dc-next > .dc-joint[data-at="centre"]::after { bottom: 6px; }
 .dc-next > .dc-joint[data-at="oss"] { left: calc(var(--gutter) + 250px); }
 .dc-next > .dc-joint[data-at="start"] { left: calc(50% + 48px + min(280px, 25% - 48px)); }
 .dc-next > .dc-joint[data-at="oss"]::after, .dc-next > .dc-joint[data-at="start"]::after { top: 6px; }
@@ -277,8 +292,9 @@
 .dc-next > .dc-left::before { left: 250px; }
 .dc-next > .dc-right::before { left: 50%; }
 
-.dc-buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
-.dc .dc-button { display: inline-flex; align-items: center; height: 44px; padding: 0 18px; border: 1px solid rgb(var(--fg) / 0.28); border-radius: 6px; color: var(--ink); font-size: 15px; font-weight: 500; transition: border-color 0.15s, background-color 0.15s; }
+/* Three buttons of one width across the column. */
+.dc-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.dc .dc-button { display: inline-flex; align-items: center; justify-content: center; height: 44px; padding: 0 12px; white-space: nowrap; border: 1px solid rgb(var(--fg) / 0.28); border-radius: 6px; color: var(--ink); font-size: 15px; font-weight: 500; transition: border-color 0.15s, background-color 0.15s; }
 .dc .dc-button:hover { border-color: var(--ink); }
 .dc .dc-oss .dc-button { text-decoration: none; }
 .dc .dc-button[data-primary="true"] { border-color: var(--ink); background: var(--ink); color: var(--bg); }
@@ -347,7 +363,8 @@
 
   .dc-hero, .dc-body, .dc-subs, .dc-next { grid-template-columns: minmax(0, 1fr); }
   .dc-subs { padding: 56px 0 64px; }
-  .dc-subs > .dc-right { margin-top: 32px; }
+  .dc-subs > .dc-right { align-self: auto; margin-top: 32px; }
+  .dc-tanks { width: auto; margin-left: 0; }
   .dc-left, .dc-right { width: auto; margin: 0 var(--gutter); padding: 0; }
 
   .dc-hero { padding: 72px 0; }
@@ -362,7 +379,7 @@
   .dc-spec { max-width: none; margin-top: 48px; }
   .dc .dc-panel { position: static; margin-top: 16px; }
   .dc-body > .dc-right { margin-top: 80px; }
-  .dc-proof h2 { font-size: 20px; line-height: 1.4; }
+  .dc-proof h2, .dc-subs h2, .dc-oss h3 { font-size: 20px; line-height: 1.4; }
   .dc .dc-wheel button { width: 200px; }
   /* The chart needs 320px; on the narrowest phones it borrows from the side margins. */
   .dc-plot { margin: 0 calc(-1 * min(var(--gutter), 16px)); }
@@ -378,8 +395,7 @@
 @media (max-width: 600px) {
   .dc-wheel { margin-left: calc(-1 * var(--gutter)); margin-right: calc(-1 * var(--gutter)); }
   /* The ways to start stack full width, as Pricing's closing buttons do. */
-  .dc-buttons { flex-direction: column; }
-  .dc .dc-buttons .dc-button { justify-content: center; }
+  .dc-buttons { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* On narrow phones the header keeps the name, Pricing, and Get Started: Blog goes first, then Docs. */
