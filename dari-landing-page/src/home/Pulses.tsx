@@ -112,19 +112,21 @@ export function Pulses() {
      */
     /**
      * With `fade`, the pulse fades out as its head runs between those two distances along the path.
+     * `speed` is in pixels a millisecond.
      */
     const travel = async (
       { tail, head }: Pulse,
       route: Pt[] | string,
       joints: { at: number; joint: string }[] = [],
       fade?: readonly [number, number],
+      speed = SPEED,
     ) => {
       if (stopped) return;
       const d = typeof route === "string" ? route : path(route);
       tail.setAttribute("d", d);
       head.setAttribute("d", d);
       const total = tail.getTotalLength();
-      const duration = (total + TAIL) / SPEED;
+      const duration = (total + TAIL) / speed;
       // Both dashes start just before the path and end just past it, fronts together.
       const run = (el: SVGPathElement, dash: number) =>
         el.animate([{ strokeDashoffset: dash }, { strokeDashoffset: dash - total - TAIL }], { duration, easing: "linear" });
@@ -133,14 +135,14 @@ export function Pulses() {
       const a = run(tail, TAIL);
       run(head, HEAD);
       if (fade) {
-        const at = (d: number) => Math.min(1, d / SPEED / duration);
+        const at = (d: number) => Math.min(1, d / speed / duration);
         for (const el of [tail, head]) {
           const full = Number(getComputedStyle(el).opacity);
           el.animate([{ opacity: full }, { opacity: full, offset: at(fade[0]) }, { opacity: 0, offset: at(fade[1]) }, { opacity: 0 }], { duration });
         }
       }
-      // The head's front moves at SPEED from the start of the path.
-      joints.forEach(({ at, joint }) => window.setTimeout(() => flash(joint), at / SPEED));
+      // The head's front moves at that speed from the start of the path.
+      joints.forEach(({ at, joint }) => window.setTimeout(() => flash(joint), at / speed));
       await a.finished.catch(() => undefined);
       // Hidden again until the next run, so nothing is left on the line.
       tail.style.strokeDasharray = "0 1";
@@ -164,9 +166,11 @@ export function Pulses() {
         const x = g.columns[column];
         const toRule: Pt[] = [...g.routes[tank], g.link[1], [x, g.rule]];
         if (window.matchMedia("(max-width: 999px)").matches) {
-          // Narrow, there's no wire: the request fades out down the outlet as it narrows.
+          // Narrow, there's no wire: the request fades out down the outlet as it narrows. It keeps the
+          // pace it has through the drawing at its full width, 560px, however small it's drawn.
           const route = g.routes[tank];
-          void travel(feed, route, [], [length(route.slice(0, -1)), length(route)]);
+          const drawn = page.querySelector(".dc-tanks svg")!.getBoundingClientRect().width;
+          void travel(feed, route, [], [length(route.slice(0, -1)), length(route)], SPEED * Math.min(1, drawn / 560));
         } else {
           void travel(feed, [...toRule, [x, g.stack - STACK_GAP]], [
             { at: length(toRule), joint: `.dc-next > .dc-joint[data-at="${column ? "start" : "oss"}"]` },

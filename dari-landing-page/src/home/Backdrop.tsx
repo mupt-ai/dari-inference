@@ -88,11 +88,11 @@ export function Backdrop() {
         return;
       }
       // Wide, the calm strip is the right line's gap round the install; narrow, where the band has no
-      // line and its words stack, it's the words, with a little room.
+      // line and its words stack, it's the words, less a little at each end, which the fade clears.
       const install = band.querySelector(".dc-install")!.getBoundingClientRect();
       const narrow = window.matchMedia("(max-width: 999px)").matches;
-      const first = narrow ? band.querySelector(".dc-left")!.getBoundingClientRect().top - 16 : install.top - 24;
-      const last = narrow ? band.querySelector(".dc-right")!.getBoundingClientRect().bottom + 16 : install.bottom + 24;
+      const first = narrow ? band.querySelector(".dc-left")!.getBoundingClientRect().top + 12 : install.top - 24;
+      const last = narrow ? band.querySelector(".dc-right")!.getBoundingClientRect().bottom - 12 : install.bottom + 24;
       const gap = [first - box.top, last - box.top] as const;
       // The line leaves this stretch open itself, so the treads show through it (home.css).
       band.style.setProperty("--cut-top", `${gap[0]}px`);
