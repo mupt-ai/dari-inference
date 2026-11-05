@@ -80,6 +80,16 @@
 
 /* Joints where the lines meet: a cross where the right line passes a rule, a T where the left line leaves one. */
 .dc-hero { position: relative; }
+/* The treads (Backdrop.tsx) sit behind the band's words. Once they've measured it, the line's gap
+   round the install is cut from the line itself rather than painted over, so the treads show
+   through it; the command's box is solid so they don't show through that. */
+.dc-hero { isolation: isolate; }
+.dc-backdrop { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.dc-hero[data-cut] .dc-install.dc-cut::before { display: none; }
+.dc-hero[data-cut]::after { mask-image: linear-gradient(#000 var(--cut-top), transparent var(--cut-top), transparent var(--cut-bottom), #000 var(--cut-bottom)); }
+.dc-hero .dc-command { background: color-mix(in srgb, rgb(var(--fg)) 2.5%, var(--bg)); }
+.dc-hero .dc-command:hover { background: color-mix(in srgb, rgb(var(--fg)) 5%, var(--bg)); }
+@media (max-width: 999px) { .dc-backdrop { display: none; } }
 /* Each joint is 13px with its strokes on its middle pixel, placed in whole pixels so the strokes
    land exactly on the 1px rule and line they cross: never between pixels, so they stay crisp and
    don't change weight as they light and fade. The band's rules are its borders, just outside it. */

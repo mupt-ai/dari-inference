@@ -2,6 +2,7 @@ import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useSta
 import { BENCHMARKS, type Benchmark } from "../benchmarks/data";
 import { settingName, settingOf } from "../benchmarks/format";
 import { SiteFooter, SiteHeader } from "./Chrome";
+import { Backdrop } from "./Backdrop";
 import { CLAUDE_MARK, CODEX_MARK } from "./logos";
 import { Plot } from "./Plot";
 import { Tanks } from "./Tanks";
@@ -294,6 +295,7 @@ export default function Home() {
       <main className="dc-page">
         <Pulses />
         <section className="dc-hero">
+          <Backdrop />
           <i className="dc-joint dc-cross" data-at="top" aria-hidden="true" />
           <i className="dc-joint dc-cross" data-at="bottom" aria-hidden="true" />
           <i className="dc-joint dc-tee" aria-hidden="true" />
