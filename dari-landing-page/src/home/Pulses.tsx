@@ -110,7 +110,15 @@ export function Pulses() {
      * Runs a pulse along a polyline once. Each joint given lights the moment the pulse's head
      * reaches it, `at` pixels along the path, not when the run (and its trailing tail) ends.
      */
-    const travel = async ({ tail, head }: Pulse, route: Pt[] | string, joints: { at: number; joint: string }[] = []) => {
+    /**
+     * With `fade`, the pulse fades out as its head runs between those two distances along the path.
+     */
+    const travel = async (
+      { tail, head }: Pulse,
+      route: Pt[] | string,
+      joints: { at: number; joint: string }[] = [],
+      fade?: readonly [number, number],
+    ) => {
       if (stopped) return;
       const d = typeof route === "string" ? route : path(route);
       tail.setAttribute("d", d);
@@ -124,6 +132,13 @@ export function Pulses() {
       head.style.strokeDasharray = `${HEAD} ${total + TAIL}`;
       const a = run(tail, TAIL);
       run(head, HEAD);
+      if (fade) {
+        const at = (d: number) => Math.min(1, d / SPEED / duration);
+        for (const el of [tail, head]) {
+          const full = Number(getComputedStyle(el).opacity);
+          el.animate([{ opacity: full }, { opacity: full, offset: at(fade[0]) }, { opacity: 0, offset: at(fade[1]) }, { opacity: 0 }], { duration });
+        }
+      }
       // The head's front moves at SPEED from the start of the path.
       joints.forEach(({ at, joint }) => window.setTimeout(() => flash(joint), at / SPEED));
       await a.finished.catch(() => undefined);
@@ -148,9 +163,15 @@ export function Pulses() {
         await sleep(450);
         const x = g.columns[column];
         const toRule: Pt[] = [...g.routes[tank], g.link[1], [x, g.rule]];
-        void travel(feed, [...toRule, [x, g.stack - STACK_GAP]], [
-          { at: length(toRule), joint: `.dc-next > .dc-joint[data-at="${column ? "start" : "oss"}"]` },
-        ]);
+        if (window.matchMedia("(max-width: 999px)").matches) {
+          // Narrow, there's no wire: the request fades out down the outlet as it narrows.
+          const route = g.routes[tank];
+          void travel(feed, route, [], [length(route.slice(0, -1)), length(route)]);
+        } else {
+          void travel(feed, [...toRule, [x, g.stack - STACK_GAP]], [
+            { at: length(toRule), joint: `.dc-next > .dc-joint[data-at="${column ? "start" : "oss"}"]` },
+          ]);
+        }
         column = 1 - column;
         // The top cross is partway down the first run, on the band's top rule; the bottom cross and
         // the tee are where their runs end.
@@ -195,7 +216,7 @@ export function Pulses() {
           ref={(el) => {
             if (el) strokes.current[i] = el;
           }}
-          className={name}
+          className={i >= 6 ? `${name} dc-pulse-feed` : name}
         />
       ))}
     </svg>

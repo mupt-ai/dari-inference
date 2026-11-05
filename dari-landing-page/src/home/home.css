@@ -89,7 +89,6 @@
 .dc-hero[data-cut]::after { mask-image: linear-gradient(#000 var(--cut-top), transparent var(--cut-top), transparent var(--cut-bottom), #000 var(--cut-bottom)); }
 .dc-hero .dc-command { background: color-mix(in srgb, rgb(var(--fg)) 2.5%, var(--bg)); }
 .dc-hero .dc-command:hover { background: color-mix(in srgb, rgb(var(--fg)) 5%, var(--bg)); }
-@media (max-width: 999px) { .dc-backdrop { display: none; } }
 /* Each joint is 13px with its strokes on its middle pixel, placed in whole pixels so the strokes
    land exactly on the 1px rule and line they cross: never between pixels, so they stay crisp and
    don't change weight as they light and fade. The band's rules are its borders, just outside it. */
@@ -376,7 +375,9 @@
   .dc-top { height: 88px; }
   .dc-brand { font-size: 16px; }
   .dc-top nav { gap: 16px; }
-  .dc-top::after, .dc-hero::after, .dc-body > .dc-right::before, .dc-body > .dc-left::before, .dc-next > .dc-left::before, .dc-next > .dc-right::before, .dc-joint, .dc-pulses { display: none; }
+  .dc-top::after, .dc-hero::after, .dc-body > .dc-right::before, .dc-body > .dc-left::before, .dc-next > .dc-left::before, .dc-next > .dc-right::before, .dc-joint { display: none; }
+  /* No lines to run along: only the tanks' requests, through their pipes. */
+  .dc-pulses > :not(.dc-pulse-feed) { display: none; }
 
   .dc-hero, .dc-body, .dc-subs, .dc-next { grid-template-columns: minmax(0, 1fr); }
   .dc-subs { padding: 56px 0 64px; }

@@ -6,7 +6,8 @@ import { useEffect, useRef } from "react";
  * the stretch of the right line beside it, from the band's rule to the gap round the install, so
  * the strip between them, with the headline and the install, is left calm; each fades from its
  * rule in toward that strip. A brighter stretch sweeps through both now and then, left to right,
- * like a boost pad. Only on wide screens, where the band has its line; still when motion is reduced.
+ * like a boost pad. Narrow, where the band has no line, the treads run above and below its words.
+ * Still when motion is reduced.
  */
 
 /**
@@ -86,8 +87,13 @@ export function Backdrop() {
         paint = undefined;
         return;
       }
+      // Wide, the calm strip is the right line's gap round the install; narrow, where the band has no
+      // line and its words stack, it's the words, with a little room.
       const install = band.querySelector(".dc-install")!.getBoundingClientRect();
-      const gap = [install.top - box.top - 24, install.bottom - box.top + 24] as const;
+      const narrow = window.matchMedia("(max-width: 999px)").matches;
+      const first = narrow ? band.querySelector(".dc-left")!.getBoundingClientRect().top - 16 : install.top - 24;
+      const last = narrow ? band.querySelector(".dc-right")!.getBoundingClientRect().bottom + 16 : install.bottom + 24;
+      const gap = [first - box.top, last - box.top] as const;
       // The line leaves this stretch open itself, so the treads show through it (home.css).
       band.style.setProperty("--cut-top", `${gap[0]}px`);
       band.style.setProperty("--cut-bottom", `${gap[1]}px`);
