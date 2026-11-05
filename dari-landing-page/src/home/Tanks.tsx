@@ -65,7 +65,7 @@ const TANKS = [
  * over, and the empty one waits WAIT milliseconds, then refills at REFILL a second up to FULL.
  */
 const FIRST = 2;
-const DRAIN = 0.025;
+const DRAIN = 0.05;
 const EMPTY = 0.08;
 const WAIT = 5000;
 const REFILL = 0.08;
@@ -314,7 +314,6 @@ export function Tanks() {
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const el = root.current!;
-    const svg = el.querySelector("svg")!;
     const parts = TANKS.map((_, i) => ({
       sides: [...el.querySelectorAll(`[data-tank="${i}"] [data-liquid="side"]`)],
       surfaces: [...el.querySelectorAll(`[data-tank="${i}"] [data-liquid="surface"]`)],
@@ -337,16 +336,13 @@ export function Tanks() {
         refill[active] = undefined;
         el.dataset.active = String(active);
       }
-      // Levels move in whole screen pixels, so the liquid's edges step cleanly instead of
-      // shimmering between pixels.
-      const pixel = 1 / (svg.getScreenCTM()!.d * window.devicePixelRatio);
       TANKS.forEach((t, i) => {
         const start = refill[i];
         if (start !== undefined && now >= start) {
           levels[i] = Math.min(FULL, levels[i] + REFILL * seconds);
           if (levels[i] === FULL) refill[i] = undefined;
         }
-        const height = Math.round((levels[i] * GLASS_H) / pixel) * pixel;
+        const height = levels[i] * GLASS_H;
         if (height === drawn[i]) return;
         drawn[i] = height;
         const shape = sides(t.x, height);
