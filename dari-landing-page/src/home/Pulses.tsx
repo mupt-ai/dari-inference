@@ -20,8 +20,8 @@ const SPEED = 0.55;
 const REST = 2600;
 const HEAD = 26;
 const TAIL = 110;
-/** How far above the columns the lines down from the stack's rule stop (home.css). */
-const STACK_GAP = 24;
+/** How far above the content the lines down from a rule stop (home.css). */
+const STACK_GAP = 44;
 
 const sleep = (ms: number) => new Promise((done) => window.setTimeout(done, ms));
 const path = (pts: Pt[]) => `M${pts.map((p) => p.join(" ")).join("L")}`;

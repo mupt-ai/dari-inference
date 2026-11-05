@@ -53,9 +53,10 @@
 .dc-hero, .dc-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 /* The headline row is a band between two full-width rules; the facts and the chart hang below it. */
 .dc-hero { padding: 150px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); align-items: center; }
-.dc-body { --drop: 140px; margin-top: var(--drop); padding-bottom: 72px; }
+.dc-body { margin-top: var(--drop); padding-bottom: 72px; }
 /* The side margin matches what the right column leaves at the right edge, so both sides sit the same distance in. */
-.dc { --gutter: max(48px, calc(50vw - 48px - min(560px, 50vw - 96px))); }
+/* --drop: how far below a rule the content starts, where lines drop from the rule to stop 44px above it. */
+.dc { --gutter: max(48px, calc(50vw - 48px - min(560px, 50vw - 96px))); --drop: 140px; }
 .dc-left { margin-left: var(--gutter); padding-right: 48px; }
 .dc-right { width: min(560px, calc(100% - 96px)); margin-left: 48px; }
 
@@ -244,6 +245,8 @@
    drawing's left edge is placed (--lean and --run from Tanks.tsx) for the wire to meet the rule at
    the page's centre: here, a little into the gap between the columns. */
 .dc-subs > .dc-right { align-self: end; }
+/* The copy is centred between the rules above and below: the bottom padding is 8px the smaller. */
+.dc-subs > .dc-left { align-self: center; margin-bottom: 8px; }
 .dc-tanks { width: 100%; margin-left: calc(100% * var(--lean) + 56.5px * var(--run) - 48px); }
 .dc-tanks svg { display: block; width: 100%; height: auto; overflow: visible; }
 .dc-t-ground { fill: var(--bg); }
@@ -279,7 +282,7 @@
 [data-tank].is-sending .dc-t-glow { animation: dc-send 1s ease-in-out; }
 @keyframes dc-send { 0% { opacity: 0; } 40% { opacity: 0.1; } 100% { opacity: 0; } }
 
-.dc-next { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 64px 0 56px; background: var(--bg); }
+.dc-next { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: var(--drop) 0 56px; background: var(--bg); }
 .dc-next::before { content: ""; position: absolute; top: 0; left: var(--gutter); right: var(--gutter); height: 1px; background: var(--rule); }
 /* The wire from the tanks' outlet runs into the rule, and leaves it again down the middle of each
    column, where the lines above run: the facts' and the install's. */
@@ -288,7 +291,7 @@
 .dc-next > .dc-joint[data-at="start"] { left: calc(50% + 48px + min(280px, 25% - 48px)); }
 .dc-next > .dc-joint[data-at="oss"]::after, .dc-next > .dc-joint[data-at="start"]::after { top: 6px; }
 .dc-next > .dc-left, .dc-next > .dc-right { position: relative; }
-.dc-next > .dc-left::before, .dc-next > .dc-right::before { content: ""; position: absolute; top: -64px; height: 40px; width: 1px; background: var(--rule); }
+.dc-next > .dc-left::before, .dc-next > .dc-right::before { content: ""; position: absolute; top: calc(-1 * var(--drop)); height: calc(var(--drop) - 44px); width: 1px; background: var(--rule); }
 .dc-next > .dc-left::before { left: 250px; }
 .dc-next > .dc-right::before { left: 50%; }
 
@@ -363,6 +366,7 @@
 
   .dc-hero, .dc-body, .dc-subs, .dc-next { grid-template-columns: minmax(0, 1fr); }
   .dc-subs { padding: 56px 0 64px; }
+  .dc-subs > .dc-left { align-self: auto; margin-bottom: 0; }
   .dc-subs > .dc-right { align-self: auto; margin-top: 32px; }
   .dc-tanks { margin-left: 0; }
   .dc-left, .dc-right { width: auto; margin: 0 var(--gutter); padding: 0; }
