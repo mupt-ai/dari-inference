@@ -23,24 +23,13 @@ export function SiteHeader({ home = false }: { home?: boolean }) {
         dari.dev
       </a>
       <nav>
-        <span className="dc-nav-links">
-          <a className="dc-nav-docs" href={LINKS.docs}>
-            Docs
-          </a>
-          <a href="/pricing">Pricing</a>
-          <a className="dc-nav-blog" href="/blog">
-            Blog
-          </a>
-        </span>
-        <span className="dc-nav-start">
-          <a className="dc-nav-cta" href={LINKS.app}>
-            Get Started
-            {/* Traced once around the edge each time the home page sends a request down its line. */}
-            <svg className="dc-cta-ring" aria-hidden="true">
-              <rect x={0.5} y={0.5} rx={6} pathLength={100} />
-            </svg>
-          </a>
-        </span>
+        <a className="dc-nav-docs" href={LINKS.docs}>
+          Docs
+        </a>
+        <a href="/pricing">Pricing</a>
+        <a className="dc-nav-cta" href={LINKS.app}>
+          Get Started
+        </a>
       </nav>
     </header>
   );

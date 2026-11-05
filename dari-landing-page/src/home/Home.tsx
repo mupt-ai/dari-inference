@@ -2,7 +2,9 @@ import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useSta
 import { BENCHMARKS, type Benchmark } from "../benchmarks/data";
 import { settingName, settingOf } from "../benchmarks/format";
 import { SiteFooter, SiteHeader } from "./Chrome";
+import { CLAUDE_MARK, CODEX_MARK } from "./logos";
 import { Plot } from "./Plot";
+import { Tanks } from "./Tanks";
 import { Underlined } from "./Underlined";
 import { Pulses } from "./Pulses";
 import "./home.css";
@@ -91,8 +93,8 @@ const breakable = (url: string) =>
   ));
 /** Each agent's mark: Claude and Codex from Lobe Icons (MIT), OpenCode's from opencode.ai, Pi's from pi.dev. */
 const AGENTS = [
-  { id: "claude", name: "Claude Code", box: "0 0 24 24", fills: ["#D97757"], paths: ["M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"] },
-  { id: "codex", name: "Codex", box: "0 0 24 24", fills: ["url(#dc-codex)"], paths: ["M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"] },
+  { id: "claude", name: "Claude Code", box: "0 0 24 24", fills: ["#D97757"], paths: [CLAUDE_MARK] },
+  { id: "codex", name: "Codex", box: "0 0 24 24", fills: ["url(#dc-codex)"], paths: [CODEX_MARK] },
   {
     id: "opencode",
     name: "OpenCode",
@@ -111,72 +113,6 @@ const AGENTS = [
 
 
 const mod = (k: number, n: number) => ((k % n) + n) % n;
-
-/**
- * A day on two subscriptions and a key, as the subscriptions section draws it. Times are hours
- * after the day starts (9 AM) out of nine. Requests run on Work until it reaches its limit, then
- * on Personal; once both are held they fall back to the key, and they return to Work when it
- * resets.
- */
-const LANES = ["Claude Max · Work", "Claude Max · Personal", "Anthropic API Key"] as const;
-const DAY = 9;
-const LIMIT_WORK = 3;
-const LIMIT_PERSONAL = 6;
-const RESET_WORK = 7.5;
-/** Lane height and the rail's place in it, in pixels. */
-const LANE = 52;
-const RAIL = 34;
-const at = (hours: number) => (hours / DAY) * 100;
-const rail = (lane: number) => lane * LANE + RAIL;
-const HOURS = [
-  { label: "9 AM", hours: 0 },
-  { label: "12 PM", hours: 3 },
-  { label: "3 PM", hours: 6 },
-  { label: "6 PM", hours: 9 },
-];
-
-/** Where requests went over the day, drawn as one line across the lanes. */
-function Rotation() {
-  const route = [
-    `M0 ${rail(0)}H${at(LIMIT_WORK)}V${rail(1)}`,
-    `H${at(LIMIT_PERSONAL)}V${rail(2)}`,
-    `H${at(RESET_WORK)}V${rail(0)}H100`,
-  ].join("");
-  // Held from its limit until its reset; Personal is still held at the end of the day.
-  const held = [`M${at(LIMIT_WORK)} ${rail(0)}H${at(RESET_WORK)}`, `M${at(LIMIT_PERSONAL)} ${rail(1)}H100`].join("");
-  const height = LANES.length * LANE;
-  return (
-    <figure className="dc-rotation">
-      <div className="dc-lanes" style={{ height }}>
-        {LANES.map((name, i) => (
-          <p key={name} className="dc-lane" style={{ top: i * LANE }}>
-            {name}
-          </p>
-        ))}
-        <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" width="100%" height={height} aria-hidden="true">
-          {LANES.map((name, i) => (
-            <path key={name} className="dc-rail" d={`M0 ${rail(i)}H100`} />
-          ))}
-          <path className="dc-held" d={held} />
-          <path className="dc-route" d={route} />
-        </svg>
-        <i className="dc-mark" style={{ left: `${at(LIMIT_WORK)}%`, top: rail(0) }}>limit</i>
-        <i className="dc-mark" style={{ left: `${at(LIMIT_PERSONAL)}%`, top: rail(1) }}>limit</i>
-        <i className="dc-mark" style={{ left: `${at(RESET_WORK)}%`, top: rail(0) }}>reset</i>
-      </div>
-      <div className="dc-hours" aria-hidden="true">
-        {HOURS.map((h) => (
-          <span key={h.label} style={{ left: `${at(h.hours)}%` }}>
-            {h.label}
-          </span>
-        ))}
-      </div>
-      <figcaption>
-        Where requests go over a day: one subscription until its limit, the next, then the key while both reset.
-      </figcaption>
-    </figure>
-  );
-}
 
 /**
  * The repository picker: a row of cards that slides to bring the chosen one to the middle, with
@@ -444,11 +380,14 @@ export default function Home() {
           <p className="dc-subs-note">Included in the free Gateway plan.</p>
         </div>
         <div className="dc-right">
-          <Rotation />
+          <Tanks />
         </div>
       </section>
 
       <section className="dc-next">
+        <i className="dc-joint" data-at="centre" aria-hidden="true" />
+        <i className="dc-joint" data-at="oss" aria-hidden="true" />
+        <i className="dc-joint" data-at="start" aria-hidden="true" />
         <div className="dc-left">
         <div className="dc-oss">
           <h3>Open Source Stack</h3>

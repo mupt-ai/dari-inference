@@ -41,22 +41,12 @@
 @media (max-width: 999px) { .dc-top[data-plain], .dc-foot[data-plain] { --gutter: 48px; } }
 @media (max-width: 800px) { .dc-top[data-plain], .dc-foot[data-plain] { --gutter: 24px; } }
 .dc-brand { display: inline-flex; align-items: center; gap: 10px; font: 500 18px/1 "JetBrains Mono", monospace; letter-spacing: -0.01em; }
-/*
- * The header's links as a 2×2 block of same-sized buttons in its right corner, Get Started at the
- * bottom right, leaving the middle of the header to the page. Narrow, they
- * close up into one row of plain links beside a Get Started outline. The header is its own .dc on
- * other pages, not inside one, so these selectors don't go through .dc.
- */
-.dc-top nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; color: var(--dim); }
-.dc-nav-links, .dc-nav-start { display: contents; }
-.dc-top nav a { display: inline-flex; align-items: center; justify-content: center; height: 32px; padding: 0 14px; border: 1px solid rgb(var(--fg) / 0.28); border-radius: 6px; transition: border-color 0.15s, background-color 0.15s, color 0.15s; }
-.dc-top nav a:hover { border-color: var(--ink); color: var(--ink); }
-.dc-top nav .dc-nav-cta { position: relative; color: var(--ink); }
-/* Each time a request starts down the line, a short green dash runs once around Get Started's edge. */
-.dc-cta-ring { position: absolute; inset: -1px; width: calc(100% + 2px); height: calc(100% + 2px); overflow: visible; pointer-events: none; }
-.dc-cta-ring rect { fill: none; stroke: var(--mint); stroke-width: 1.5; stroke-dasharray: 0 100; }
-.dc-nav-cta.is-pulsing .dc-cta-ring rect { animation: dc-ring 1.6s linear; }
-@keyframes dc-ring { from { stroke-dasharray: 16 100; stroke-dashoffset: 16; } to { stroke-dasharray: 16 100; stroke-dashoffset: -100; } }
+.dc-top nav { display: flex; align-items: center; gap: 24px; color: var(--dim); }
+/* The one action in the header, as a small outline button beside the plain links. The header is
+   its own .dc on other pages, not inside one, so these selectors don't go through .dc. */
+.dc-top nav .dc-nav-cta { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid rgb(var(--fg) / 0.28); border-radius: 6px; color: var(--ink); transition: border-color 0.15s; }
+.dc-top nav .dc-nav-cta:hover { border-color: var(--ink); }
+.dc-top nav a:hover { color: var(--ink); }
 
 /* Two halves, in two rows: the headline beside the install, then the facts beside the chart. */
 .dc { position: relative; }
@@ -248,27 +238,44 @@
 .dc .dc-subs-lead { max-width: 520px; margin-top: 8px; color: var(--ink); font-size: 18px; line-height: 1.6; text-wrap: pretty; }
 .dc .dc-subs-note { margin-top: 16px; font-size: 14px; }
 .dc .dc-subs-lead + .dc-subs-lead { margin-top: 14px; }
-/* The day on three lanes: each credential a rail, requests one mint line across them, held
-   stretches dashed. The drawing stretches with the column; its strokes don't. */
-.dc-rotation { margin: 0; }
-.dc-lanes { position: relative; }
-/* A lane's name sits over the drawing on the page's colour, so where the line passes behind it
-   (on a narrow column) it is cut around the name, as the page's line is around the install. */
-.dc .dc-lane { position: absolute; z-index: 1; left: 0; padding-right: 8px; background: var(--bg); font: 12px/1.5 var(--mono); color: var(--dim); }
-.dc-lanes svg { position: absolute; inset: 0; overflow: visible; }
-.dc-lanes path { fill: none; vector-effect: non-scaling-stroke; }
-.dc-rail { stroke: var(--rule); stroke-width: 1; }
-.dc-held { stroke: rgb(var(--fg) / 0.3); stroke-width: 1; stroke-dasharray: 3 4; }
-.dc-route { stroke: var(--mint); stroke-width: 1.5; stroke-linejoin: round; }
-.dc .dc-mark { position: absolute; transform: translate(-50%, -150%); font: 11px/1 var(--mono); color: var(--faint); }
-.dc-hours { position: relative; height: 16px; margin-top: 14px; font: 11px/16px var(--mono); color: var(--faint); }
-.dc-hours span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
-.dc-hours span:first-child { transform: none; }
-.dc-hours span:last-child { transform: translateX(-100%); }
-.dc-rotation figcaption { margin-top: 18px; font-size: 13px; color: var(--faint); }
+/* The tanks (Tanks.tsx): engraved line work in the page's greys, the liquid in its green. */
+.dc-tanks svg { display: block; width: 100%; height: auto; overflow: visible; }
+.dc-t-ground { fill: var(--bg); }
+.dc-t-hatch { stroke: rgb(var(--fg) / 0.3); stroke-width: 0.8; }
+.dc-t-hatch-faint { stroke: rgb(var(--fg) / 0.18); stroke-width: 0.6; fill: none; }
+.dc-t-hatch-mint { stroke: rgb(142 230 189 / 0.62); stroke-width: 1; }
+.dc-t-hatch-mint-faint { stroke: rgb(142 230 189 / 0.45); stroke-width: 0.8; }
+.dc-t-dot { fill: rgb(var(--fg) / 0.16); }
+.dc-t-dot-faint { fill: rgb(var(--fg) / 0.11); }
+.dc-t-plate { fill: url(#dc-t-plate); stroke: rgb(var(--fg) / 0.2); stroke-width: 0.8; }
+.dc-t-plinth { fill: url(#dc-t-plinth); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
+.dc-t-top, .dc-t-joint { fill: var(--bg); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
+.dc-t-back { stroke: rgb(var(--fg) / 0.2); stroke-width: 0.8; }
+.dc-t-floor { fill: var(--bg); stroke: rgb(var(--fg) / 0.2); stroke-width: 0.8; }
+.dc-t-liquid { fill: url(#dc-t-liq); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
+.dc-t-surface { fill: url(#dc-t-surf); stroke: var(--mint); stroke-width: 1; }
+.dc-t-glass { fill: url(#dc-t-glass); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
+.dc-t-cap { fill: url(#dc-t-cap); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
+.dc-t-chamfer { fill: url(#dc-t-cap); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.6; }
+.dc-t-lid { fill: url(#dc-t-lid); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
+.dc-t-pipe-edge, .dc-t-pipe { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.dc-t-pipe-edge { stroke: rgb(var(--fg) / 0.62); stroke-width: 9; }
+.dc-t-pipe { stroke: var(--bg); stroke-width: 7.4; }
 
 .dc-next { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 64px 0 56px; background: var(--bg); }
 .dc-next::before { content: ""; position: absolute; top: 0; left: var(--gutter); right: var(--gutter); height: 1px; background: var(--rule); }
+/* The line from the tanks' outlet meets the rule at the page's centre, and leaves it again down the
+   middle of each column, where the lines above run: the facts' and the install's. */
+.dc-next > .dc-joint { top: -6px; }
+.dc-next > .dc-joint[data-at="centre"] { left: 50%; }
+.dc-next > .dc-joint[data-at="centre"]::after { bottom: 6px; }
+.dc-next > .dc-joint[data-at="oss"] { left: calc(var(--gutter) + 250px); }
+.dc-next > .dc-joint[data-at="start"] { left: calc(50% + 48px + min(280px, 25% - 48px)); }
+.dc-next > .dc-joint[data-at="oss"]::after, .dc-next > .dc-joint[data-at="start"]::after { top: 6px; }
+.dc-next > .dc-left, .dc-next > .dc-right { position: relative; }
+.dc-next > .dc-left::before, .dc-next > .dc-right::before { content: ""; position: absolute; top: -64px; height: 40px; width: 1px; background: var(--rule); }
+.dc-next > .dc-left::before { left: 250px; }
+.dc-next > .dc-right::before { left: 50%; }
 
 .dc-buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
 .dc .dc-button { display: inline-flex; align-items: center; height: 44px; padding: 0 18px; border: 1px solid rgb(var(--fg) / 0.28); border-radius: 6px; color: var(--ink); font-size: 15px; font-weight: 500; transition: border-color 0.15s, background-color 0.15s; }
@@ -316,8 +323,10 @@
 .dc .dc-plot.is-moving .pareto-point-label, .dc .dc-plot.is-moving .pareto-tooltip { opacity: 0; transition: none; }
 
 /* The request that travels the lines, and the joints it lights. */
-.dc-pulses { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+/* Over the sections below the band, which have their own background, so it shows across them. */
+.dc-pulses { position: absolute; z-index: 2; top: 0; left: 0; overflow: visible; pointer-events: none; }
 .dc-pulses path { fill: none; stroke: var(--mint); stroke-dasharray: 0 1; }
+.dc-pulses .dc-link { stroke: var(--rule); stroke-width: 1; stroke-dasharray: none; }
 .dc-pulse-tail { stroke-width: 1; opacity: 0.35; }
 .dc-pulse-head { stroke-width: 1.5; }
 .dc-joint::before, .dc-joint::after { transition: background-color 0.5s; }
@@ -333,11 +342,8 @@
   .dc { --gutter: max(24px, calc(50vw - 280px)); }
   .dc-top { height: 88px; }
   .dc-brand { font-size: 16px; }
-  .dc-top nav { display: flex; align-items: center; gap: 16px; }
-  .dc-top nav a { height: auto; padding: 0; border: 0; }
-  .dc-top nav .dc-nav-cta { height: 32px; padding: 0 12px; border: 1px solid rgb(var(--fg) / 0.28); }
-  .dc-top nav .dc-nav-cta:hover { border-color: var(--ink); }
-  .dc-top::after, .dc-hero::after, .dc-body > .dc-right::before, .dc-body > .dc-left::before, .dc-joint, .dc-pulses { display: none; }
+  .dc-top nav { gap: 16px; }
+  .dc-top::after, .dc-hero::after, .dc-body > .dc-right::before, .dc-body > .dc-left::before, .dc-next > .dc-left::before, .dc-next > .dc-right::before, .dc-joint, .dc-pulses { display: none; }
 
   .dc-hero, .dc-body, .dc-subs, .dc-next { grid-template-columns: minmax(0, 1fr); }
   .dc-subs { padding: 56px 0 64px; }
@@ -377,7 +383,6 @@
 }
 
 /* On narrow phones the header keeps the name, Pricing, and Get Started: Blog goes first, then Docs. */
-@media (max-width: 440px) { .dc-top .dc-nav-blog { display: none; } }
 @media (max-width: 370px) { .dc-top .dc-nav-docs { display: none; } }
 /* With Blog in the footer too, its links sit closer together on narrow phones so they clear the name. */
 @media (max-width: 400px) { .dc-foot nav { gap: 16px; } }
