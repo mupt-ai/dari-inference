@@ -41,15 +41,14 @@
 @media (max-width: 999px) { .dc-top[data-plain], .dc-foot[data-plain] { --gutter: 48px; } }
 @media (max-width: 800px) { .dc-top[data-plain], .dc-foot[data-plain] { --gutter: 24px; } }
 .dc-brand { display: inline-flex; align-items: center; gap: 10px; font: 500 18px/1 "JetBrains Mono", monospace; letter-spacing: -0.01em; }
-.dc-top nav { display: flex; align-items: center; gap: 24px; color: var(--dim); }
+.dc-top nav { display: flex; color: var(--dim); }
 /*
- * The header on the page's grid: the links spread evenly across the middle band, from where the
- * left line would meet the header to the right line, and Get Started has the space right of the
- * line to itself. Narrow, where there are no lines, they close up into one row on the right.
+ * The header's links stacked in its right corner, Get Started at the foot of the stack, leaving
+ * the middle of the header to the page. Narrow, they close up into one row instead.
  */
-.dc-nav-links, .dc-nav-start { position: absolute; top: 0; bottom: 0; display: flex; align-items: center; }
-.dc-nav-links { left: calc(var(--gutter) + 250px); right: calc(50% - 48px - min(280px, 25% - 48px)); justify-content: space-evenly; }
-.dc-nav-start { left: calc(50% + 48px + min(280px, 25% - 48px)); right: var(--gutter); justify-content: center; }
+.dc-top nav { flex-direction: column; align-items: flex-end; }
+.dc-nav-links { display: flex; flex-direction: column; align-items: flex-end; line-height: 1.7; }
+.dc-nav-start { margin-top: 10px; }
 /* The one action in the header, as a small outline button beside the plain links. The header is
    its own .dc on other pages, not inside one, so these selectors don't go through .dc. */
 .dc-top nav .dc-nav-cta { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid rgb(var(--fg) / 0.28); border-radius: 6px; color: var(--ink); transition: border-color 0.15s; }
@@ -245,18 +244,25 @@
 .dc-subs h2 { color: var(--head); font-size: 22px; font-weight: 500; line-height: 1.6; letter-spacing: -0.015em; }
 .dc .dc-subs-lead { max-width: 520px; margin-top: 8px; color: var(--ink); font-size: 18px; line-height: 1.6; text-wrap: pretty; }
 .dc .dc-subs-note { margin-top: 16px; font-size: 14px; }
-.dc-creds { border: 1px solid var(--rule); border-radius: 8px; background: rgb(var(--fg) / 0.025); font: 13px/1.5 var(--mono); }
-.dc .dc-creds-title { padding: 12px 16px; color: var(--faint); font-size: 12px; }
-.dc-creds ul { list-style: none; }
-.dc-creds li { display: grid; grid-template-columns: 7px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 13px 16px; border-top: 1px solid var(--rule); color: var(--ink); }
-.dc-creds li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dc-creds li em { color: var(--dim); font-style: normal; white-space: nowrap; }
-.dc-creds li i { width: 7px; height: 7px; border-radius: 50%; }
-/* Active in the page's green, where requests go now; held hollow and faint; the fallback a quiet dot. */
-.dc-creds li[data-state="active"] i { background: var(--mint); }
-.dc-creds li[data-state="held"] i { border: 1px solid var(--faint); }
-.dc-creds li[data-state="held"] span, .dc-creds li[data-state="held"] em { color: var(--faint); }
-.dc-creds li[data-state="fallback"] i { background: var(--faint); }
+.dc .dc-subs-lead + .dc-subs-lead { margin-top: 14px; }
+/* The day on three lanes: each credential a rail, requests one mint line across them, held
+   stretches dashed. The drawing stretches with the column; its strokes don't. */
+.dc-rotation { margin: 0; }
+.dc-lanes { position: relative; }
+/* A lane's name sits over the drawing on the page's colour, so where the line passes behind it
+   (on a narrow column) it is cut around the name, as the page's line is around the install. */
+.dc .dc-lane { position: absolute; z-index: 1; left: 0; padding-right: 8px; background: var(--bg); font: 12px/1.5 var(--mono); color: var(--dim); }
+.dc-lanes svg { position: absolute; inset: 0; overflow: visible; }
+.dc-lanes path { fill: none; vector-effect: non-scaling-stroke; }
+.dc-rail { stroke: var(--rule); stroke-width: 1; }
+.dc-held { stroke: rgb(var(--fg) / 0.3); stroke-width: 1; stroke-dasharray: 3 4; }
+.dc-route { stroke: var(--mint); stroke-width: 1.5; stroke-linejoin: round; }
+.dc .dc-mark { position: absolute; transform: translate(-50%, -150%); font: 11px/1 var(--mono); color: var(--faint); }
+.dc-hours { position: relative; height: 16px; margin-top: 14px; font: 11px/16px var(--mono); color: var(--faint); }
+.dc-hours span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
+.dc-hours span:first-child { transform: none; }
+.dc-hours span:last-child { transform: translateX(-100%); }
+.dc-rotation figcaption { margin-top: 18px; font-size: 13px; color: var(--faint); }
 
 .dc-next { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 64px 0 56px; background: var(--bg); }
 .dc-next::before { content: ""; position: absolute; top: 0; left: var(--gutter); right: var(--gutter); height: 1px; background: var(--rule); }
@@ -324,7 +330,7 @@
   .dc { --gutter: max(24px, calc(50vw - 280px)); }
   .dc-top { height: 88px; }
   .dc-brand { font-size: 16px; }
-  .dc-top nav { gap: 16px; }
+  .dc-top nav { flex-direction: row; align-items: center; gap: 16px; }
   .dc-nav-links, .dc-nav-start { display: contents; }
   .dc-top::after, .dc-hero::after, .dc-body > .dc-right::before, .dc-body > .dc-left::before, .dc-joint, .dc-pulses { display: none; }
 

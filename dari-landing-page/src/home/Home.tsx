@@ -113,16 +113,70 @@ const AGENTS = [
 const mod = (k: number, n: number) => ((k % n) + n) % n;
 
 /**
- * An example of connected credentials, showing how the router draws on them: one subscription per
- * provider is active until it reaches its limit and is held until it resets, then the next takes
- * over; an API key can stand behind them as the fallback.
+ * A day on two subscriptions and a key, as the subscriptions section draws it. Times are hours
+ * after the day starts (9 AM) out of nine. Requests run on Work until it reaches its limit, then
+ * on Personal; once both are held they fall back to the key, and they return to Work when it
+ * resets.
  */
-const CREDENTIALS = [
-  { name: "Claude Max · Work", state: "held", label: "Held Until 3:40 PM" },
-  { name: "Claude Max · Personal", state: "active", label: "Active" },
-  { name: "ChatGPT Pro", state: "active", label: "Active" },
-  { name: "Anthropic API Key", state: "fallback", label: "Fallback" },
-] as const;
+const LANES = ["Claude Max · Work", "Claude Max · Personal", "Anthropic API Key"] as const;
+const DAY = 9;
+const LIMIT_WORK = 3;
+const LIMIT_PERSONAL = 6;
+const RESET_WORK = 7.5;
+/** Lane height and the rail's place in it, in pixels. */
+const LANE = 52;
+const RAIL = 34;
+const at = (hours: number) => (hours / DAY) * 100;
+const rail = (lane: number) => lane * LANE + RAIL;
+const HOURS = [
+  { label: "9 AM", hours: 0 },
+  { label: "12 PM", hours: 3 },
+  { label: "3 PM", hours: 6 },
+  { label: "6 PM", hours: 9 },
+];
+
+/** Where requests went over the day, drawn as one line across the lanes. */
+function Rotation() {
+  const route = [
+    `M0 ${rail(0)}H${at(LIMIT_WORK)}V${rail(1)}`,
+    `H${at(LIMIT_PERSONAL)}V${rail(2)}`,
+    `H${at(RESET_WORK)}V${rail(0)}H100`,
+  ].join("");
+  // Held from its limit until its reset; Personal is still held at the end of the day.
+  const held = [`M${at(LIMIT_WORK)} ${rail(0)}H${at(RESET_WORK)}`, `M${at(LIMIT_PERSONAL)} ${rail(1)}H100`].join("");
+  const height = LANES.length * LANE;
+  return (
+    <figure className="dc-rotation">
+      <div className="dc-lanes" style={{ height }}>
+        {LANES.map((name, i) => (
+          <p key={name} className="dc-lane" style={{ top: i * LANE }}>
+            {name}
+          </p>
+        ))}
+        <svg viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" width="100%" height={height} aria-hidden="true">
+          {LANES.map((name, i) => (
+            <path key={name} className="dc-rail" d={`M0 ${rail(i)}H100`} />
+          ))}
+          <path className="dc-held" d={held} />
+          <path className="dc-route" d={route} />
+        </svg>
+        <i className="dc-mark" style={{ left: `${at(LIMIT_WORK)}%`, top: rail(0) }}>limit</i>
+        <i className="dc-mark" style={{ left: `${at(LIMIT_PERSONAL)}%`, top: rail(1) }}>limit</i>
+        <i className="dc-mark" style={{ left: `${at(RESET_WORK)}%`, top: rail(0) }}>reset</i>
+      </div>
+      <div className="dc-hours" aria-hidden="true">
+        {HOURS.map((h) => (
+          <span key={h.label} style={{ left: `${at(h.hours)}%` }}>
+            {h.label}
+          </span>
+        ))}
+      </div>
+      <figcaption>
+        Where requests go over a day: one subscription until its limit, the next, then the key while both reset.
+      </figcaption>
+    </figure>
+  );
+}
 
 /**
  * The repository picker: a row of cards that slides to bring the chosen one to the middle, with
@@ -382,25 +436,15 @@ export default function Home() {
 
       <section className="dc-subs" aria-labelledby="dc-subs-title">
         <div className="dc-left">
-          <h2 id="dc-subs-title">Bring Your Own Subscriptions</h2>
+          <h2 id="dc-subs-title">Bring Your Own Keys and Subscriptions</h2>
+          <p className="dc-subs-lead">Connect several Claude and ChatGPT subscriptions alongside your API keys, and mix them freely.</p>
           <p className="dc-subs-lead">
-            Connect several Claude and ChatGPT subscriptions alongside your API keys. The router uses one subscription until it reaches its limit, moves to the next, and can fall back to your keys once all of them are waiting to reset.
+            Requests use one subscription until it reaches its limit, then the next. Once every subscription is waiting to reset, they can fall back to your keys.
           </p>
-          <p className="dc-subs-note">Included in Gateway, with no monthly fee.</p>
+          <p className="dc-subs-note">Included in the free Gateway plan.</p>
         </div>
         <div className="dc-right">
-          <div className="dc-creds">
-            <p className="dc-creds-title">Credentials</p>
-            <ul aria-label="An example of connected credentials">
-              {CREDENTIALS.map((c) => (
-                <li key={c.name} data-state={c.state}>
-                  <i aria-hidden="true" />
-                  <span>{c.name}</span>
-                  <em>{c.label}</em>
-                </li>
-              ))}
-            </ul>
-          </div>
+          <Rotation />
         </div>
       </section>
 
