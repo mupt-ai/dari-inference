@@ -57,6 +57,6 @@ openclaw config patch --stdin --replace-path models.providers.dari <<'EOF'
 EOF
 ```
 
-`"reasoning": false` keeps OpenClaw from sending a fixed reasoning level; Dari still chooses one per request.
+`"reasoning": false` keeps OpenClaw from sending a fixed reasoning level; Dari still chooses one per request. Explicit `dari/model/<id>` entries set `"reasoning": true` and `compat.supportsReasoningEffort`, so the thinking level chosen in OpenClaw is used.
 
 To use a different model set, edit the default router or [Create A Router](/router/create-a-router). To launch `dari openclaw` on that router, add **OpenClaw** to its card on the **Routers** page or run `dari router assign-agent <router_id> openclaw`; the **X** on the card moves it back to the default router. With manual configuration instead, point `baseUrl` at `https://routing.dari.dev/{router_id}/v1`.

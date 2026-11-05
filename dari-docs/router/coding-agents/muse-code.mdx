@@ -23,6 +23,8 @@ dari muse exec "Summarize the open TODOs"
 
 In Muse Code's interactive view, the launcher adds a status row under Muse Code's own: the model that served the turn, its thinking level when one is enabled, how many turns remain on the current routing lease (or `pinned` when [Session Pinning](/router/session-pinning) holds the model), and a link to the turn's conversation in Activity. Routing values come from the `X-Dari-Selected-Model`, `X-Dari-Thinking-Level`, `X-Dari-Lease-Turns-Remaining`, and `X-Dari-Session-Pinned` response headers, and the link from `X-Request-Id`. The launcher reads them through a local proxy that forwards Muse Code's requests to your router, and reserves the terminal's last row for them. Headless runs such as `dari muse exec` get no status row.
 
+Muse Code sends its reasoning effort on every request. On `dari/routing`, Dari ignores it so the router chooses the reasoning level; on an explicit `dari/model/<id>`, the chosen effort is used.
+
 Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key, or `DARI_MUSE_PATH` to launch a specific `muse` executable.
 
 ## Setup Across Computers
