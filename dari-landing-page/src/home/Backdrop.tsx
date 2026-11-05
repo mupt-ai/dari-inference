@@ -88,11 +88,11 @@ export function Backdrop() {
         return;
       }
       // Wide, the calm strip is the right line's gap round the install. Narrow, where the band has no
-      // line and its words stack, it's the words, with two thirds of an agent chip's height clear
+      // line and its words stack, it's the words, with half an agent chip's height clear
       // above the headline and below the chips.
       const install = band.querySelector(".dc-install")!.getBoundingClientRect();
       const narrow = window.matchMedia("(max-width: 999px)").matches;
-      const clear = (band.querySelector(".dc-chip")!.getBoundingClientRect().height * 2) / 3;
+      const clear = band.querySelector(".dc-chip")!.getBoundingClientRect().height / 2;
       const first = narrow ? band.querySelector(".dc-left")!.getBoundingClientRect().top - clear : install.top - 24;
       const last = narrow ? band.querySelector(".dc-right")!.getBoundingClientRect().bottom + clear : install.bottom + 24;
       const gap = [first - box.top, last - box.top] as const;

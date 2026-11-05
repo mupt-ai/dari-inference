@@ -387,7 +387,7 @@
   .dc-left, .dc-right { width: auto; margin: 0 var(--gutter); padding: 0; }
 
   /* Room in the band's padding for the treads, which stop short of the words. */
-  .dc-hero { padding: 88px 0; }
+  .dc-hero { padding: 84px 0; }
   .dc-hero h1 { font-size: clamp(34px, 8vw + 6px, 44px); white-space: normal; text-wrap: balance; }
   .dc-hero .dc-right { margin-top: 36px; }
   .dc .dc-then { text-align: left; line-height: 2; }
