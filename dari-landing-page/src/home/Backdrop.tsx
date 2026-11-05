@@ -17,7 +17,7 @@ const GAP = 16;
 const SPEED = 0.025;
 const SHEEN = 190;
 const SWEEP = 4200;
-const EVERY = 6500;
+const EVERY = 6700;
 /** How far across a chevron reaches for its height: the same angle in either tread. */
 const LEAN = 0.28;
 /** How much of a tread, from its rule, stays at full strength before fading toward the middle. */
