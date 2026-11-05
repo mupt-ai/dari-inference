@@ -277,10 +277,11 @@
 .dc-t-fade-pipe { stop-color: rgb(var(--fg) / 0.62); }
 .dc-t-fade-wire { stop-color: var(--rule); }
 .dc-t-seam { fill: none; stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
-.dc-t-glow { opacity: 0; pointer-events: none; }
-.dc-t-glow polygon { fill: var(--mint); }
-[data-tank].is-sending .dc-t-glow { animation: dc-send 1s ease-in-out; }
-@keyframes dc-send { 0% { opacity: 0; } 40% { opacity: 0.1; } 100% { opacity: 0; } }
+/* The glow fades its fill, not its opacity: an opacity animation gets its own compositing layer,
+   which splits off everything drawn after it (the tank's cap and lid) and blurs it meanwhile. */
+.dc-t-glow polygon { fill: var(--mint); fill-opacity: 0; }
+[data-tank].is-sending .dc-t-glow polygon { animation: dc-send 1s ease-in-out; }
+@keyframes dc-send { 40% { fill-opacity: 0.1; } }
 
 .dc-next { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: var(--drop) 0 56px; background: var(--bg); }
 .dc-next::before { content: ""; position: absolute; top: 0; left: var(--gutter); right: var(--gutter); height: 1px; background: var(--rule); }
@@ -345,7 +346,8 @@
 /* Over the sections below the band, which have their own background, so it shows across them. */
 .dc-pulses { position: absolute; z-index: 2; top: 0; left: 0; overflow: visible; pointer-events: none; }
 .dc-pulses path { fill: none; stroke: var(--mint); stroke-dasharray: 0 1; }
-.dc-pulses .dc-link { stroke: var(--rule); stroke-width: 1; stroke-dasharray: none; }
+/* The wire is the colour the rule shows, but solid, so where they meet the two don't add up. */
+.dc-pulses .dc-link { stroke: color-mix(in srgb, #fff 12%, var(--bg)); stroke-width: 1; stroke-dasharray: none; }
 .dc-pulse-tail { stroke-width: 1; opacity: 0.35; }
 .dc-pulse-head { stroke-width: 1.5; }
 .dc-joint::before, .dc-joint::after { transition: background-color 0.5s; }
