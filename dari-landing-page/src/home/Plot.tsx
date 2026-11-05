@@ -87,6 +87,7 @@ export function Plot({ benchmark }: { benchmark: Benchmark }) {
         showTooltip
         tooltipStyle="label"
         tooltipPlacement="auto"
+        pinSelectedTooltip
         showGroups={false}
         selectedId={benchmark.dari}
         width={width}
