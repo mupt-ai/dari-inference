@@ -232,19 +232,19 @@
    the open-source stack beside the ways to start. It paints over the right line. */
 /* Bring your own subscriptions: the claim on the left, an example of connected credentials on the
    right, under the same partial rule as the section after it. */
-.dc-subs { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 64px 0 72px; background: var(--bg); }
+.dc-subs { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 64px 0 56px; background: var(--bg); }
 .dc-subs::before { content: ""; position: absolute; top: 0; left: var(--gutter); right: var(--gutter); height: 1px; background: var(--rule); }
 .dc-subs h2 { color: var(--head); font-size: 22px; font-weight: 500; line-height: 1.6; letter-spacing: -0.015em; }
 .dc .dc-subs-lead { max-width: 520px; margin-top: 8px; color: var(--ink); font-size: 18px; line-height: 1.6; text-wrap: pretty; }
 .dc .dc-subs-note { margin-top: 16px; font-size: 14px; }
 .dc .dc-subs-lead + .dc-subs-lead { margin-top: 14px; }
 /* The tanks (Tanks.tsx): engraved line work in the page's greys, the liquid in its green. */
-/* The drawing sits at the foot of its column against its right edge. Its outlet's wire runs on at
-   the drawing's angle, from 48px right of the page's centre and down the section's 72px bottom
-   padding to the rule's middle, so at this width (--fit is the rest, from the drawing's shape) it
-   meets the rule at the centre. */
+/* The drawing sits at the foot of its column, at the column's width. Its outlet's wire carries on
+   at the drawing's angle down the section's 56px bottom padding to the rule's middle, so the
+   drawing's left edge is placed (--lean and --run from Tanks.tsx) for the wire to meet the rule at
+   the page's centre: here, a little into the gap between the columns. */
 .dc-subs > .dc-right { align-self: end; }
-.dc-tanks { width: calc((100% + 48px - 72.5px * 1.732) * var(--fit)); margin-left: auto; }
+.dc-tanks { width: 100%; margin-left: calc(100% * var(--lean) + 56.5px * var(--run) - 48px); }
 .dc-tanks svg { display: block; width: 100%; height: auto; overflow: visible; }
 .dc-t-ground { fill: var(--bg); }
 .dc-t-hatch { stroke: rgb(var(--fg) / 0.3); stroke-width: 0.8; }
@@ -364,7 +364,7 @@
   .dc-hero, .dc-body, .dc-subs, .dc-next { grid-template-columns: minmax(0, 1fr); }
   .dc-subs { padding: 56px 0 64px; }
   .dc-subs > .dc-right { align-self: auto; margin-top: 32px; }
-  .dc-tanks { width: auto; margin-left: 0; }
+  .dc-tanks { margin-left: 0; }
   .dc-left, .dc-right { width: auto; margin: 0 var(--gutter); padding: 0; }
 
   .dc-hero { padding: 72px 0; }

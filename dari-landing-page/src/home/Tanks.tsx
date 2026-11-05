@@ -2,7 +2,7 @@ import { type CSSProperties, useEffect, useRef } from "react";
 import { CLAUDE_MARK, CODEX_MARK } from "./logos";
 
 /*
- * Three subscriptions drawn as glass tanks on an isometric plate, in engraved line work: hatched
+ * Three subscriptions drawn as glass tanks on a plate, in engraved line work: hatched
  * liquid, a logo lying on each lid, and pipes from all three into one manifold. One tank at a time
  * is in use and slowly drains; when it runs low the next takes over and the low one, after a wait,
  * refills, as subscriptions reach their limits and reset. The manifold's outlet narrows to a wire
@@ -12,13 +12,31 @@ import { CLAUDE_MARK, CODEX_MARK } from "./logos";
 
 type Pt = readonly [number, number];
 
-/** World to screen, isometric: x runs down and right, y down and left, z up. */
-const P = (x: number, y: number, z = 0): Pt => [(x - y) * 0.866, (x + y) * 0.5 - z];
+/**
+ * World to screen: x runs down and right, y down and left, z up. It's an isometric view (seen from
+ * 35° up) turned 5° off the corner, so the y axis, which the outlet and its wire follow, falls more
+ * steeply. Lengths across the view are scaled by √1.5, as in an isometric drawing, so an upright
+ * keeps its length.
+ */
+const TURN = (40 * Math.PI) / 180;
+const LIFT = Math.asin(1 / Math.sqrt(3));
+const SCALE = Math.sqrt(1.5);
+const P = (x: number, y: number, z = 0): Pt => [
+  SCALE * (x * Math.cos(TURN) - y * Math.sin(TURN)),
+  SCALE * ((x * Math.sin(TURN) + y * Math.cos(TURN)) * Math.sin(LIFT) - z * Math.cos(LIFT)),
+];
+/** Toward the viewer. */
+const VIEW = [Math.sin(TURN) * Math.cos(LIFT), Math.cos(TURN) * Math.cos(LIFT), Math.sin(LIFT)] as const;
+/** How far the wire runs across for each pixel it falls, along the y axis. */
+export const RUN = Math.tan(TURN) / Math.sin(LIFT);
 const pts = (a: readonly Pt[]) => a.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
-/** A hexagon around (cx, cy) at height z. */
+/**
+ * A hexagon around (cx, cy) at height z. It turns with the view, so each tank (and the logo on its
+ * lid) looks as it would in a true isometric view; only their arrangement turns.
+ */
 const hex = (cx: number, cy: number, r: number, z: number): Pt[] =>
   Array.from({ length: 6 }, (_, i) => {
-    const a = ((60 * i + 15) * Math.PI) / 180;
+    const a = (Math.PI / 3) * (i + 1) - TURN;
     return P(cx + r * Math.cos(a), cy + r * Math.sin(a), z);
   });
 /** The sides facing the viewer, by index of their first corner. */
@@ -126,30 +144,26 @@ function Tank({ x, level, logo, index }: (typeof TANKS)[number] & { index: numbe
 const line = (a: readonly Pt[]) => `M${a.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L")}`;
 const unit = ([x, y]: Pt): Pt => [x / Math.hypot(x, y), y / Math.hypot(x, y)];
 
-/*
- * Bends are mitred, and where the two pipes meet there's a seam, in the diagonal plane between them.
- * At the front bend that plane is seen edge on, so the seam is a straight line from the bend's
- * inner corner to its outer point. At the back bend it faces us: the seam is an ellipse, which
- * rounds off the bend's point and shows as an arc over the pipe. A pipe drawn w wide has radius
- * w / 2.449 in the drawing (it scales lengths across the view by 1.2247), so that ellipse is
- * √3 radii wide and one radius high.
+/** A point on the pipes' level, in the world. */
+type Flat = readonly [number, number];
+
+/**
+ * A bend is mitred: its two pipes meet at a seam, a ring in the upright plane halfway between them.
+ * Filled, the ring rounds off the bend's outer point; its half nearer the viewer shows across the
+ * pipe. A pipe drawn w wide has radius w / 2 / √1.5 in the world.
  */
-const radius = (w: number) => w / 2.449;
-
-/** The seam at a bend seen edge on, at b, coming from a and going on to c. */
-function seam(a: Pt, b: Pt, c: Pt): Pt[] {
-  const u = unit([b[0] - a[0], b[1] - a[1]]);
-  const v = unit([c[0] - b[0], c[1] - b[1]]);
-  const along = unit([v[0] - u[0], v[1] - u[1]]);
-  const reach = PIPE_W / 2 / Math.sin(Math.acos(-(u[0] * v[0] + u[1] * v[1])) / 2);
-  return [
-    [b[0] - along[0] * reach, b[1] - along[1] * reach],
-    [b[0] + along[0] * reach, b[1] + along[1] * reach],
-  ];
+function mitre([a, b, c]: readonly Flat[], w: number) {
+  const r = w / 2 / SCALE;
+  const toward = ([x, y]: Flat): Flat => [(x - b[0]) / Math.hypot(x - b[0], y - b[1]), (y - b[1]) / Math.hypot(x - b[0], y - b[1])];
+  const [u, v] = [toward(a), toward(c)];
+  // Across the bend toward its inside, as far as the ring reaches that way.
+  const reach = r / Math.sin(Math.acos(u[0] * v[0] + u[1] * v[1]) / 2);
+  const inward: Flat = [(u[0] + v[0]) / Math.hypot(u[0] + v[0], u[1] + v[1]), (u[1] + v[1]) / Math.hypot(u[0] + v[0], u[1] + v[1])];
+  const point = (t: number) => P(b[0] + inward[0] * reach * Math.cos(t), b[1] + inward[1] * reach * Math.cos(t), PIPE_Z + r * Math.sin(t));
+  const near = Math.atan2(r * VIEW[2], reach * (inward[0] * VIEW[0] + inward[1] * VIEW[1]));
+  const arc = (from: number, to: number, steps: number) => Array.from({ length: steps + 1 }, (_, i) => point(from + ((to - from) * i) / steps));
+  return { ring: arc(0, 2 * Math.PI, 48), seam: arc(near - Math.PI / 2, near + Math.PI / 2, 24) };
 }
-
-/** The seam at a bend that faces us, at c: an ellipse w wide around the pipe. */
-const nose = ([x, y]: Pt, w: number) => ({ cx: x, cy: y, rx: radius(w) * Math.sqrt(3), ry: radius(w) });
 
 /** A band from a to b, `from` wide at a and `to` wide at b. */
 function taper(a: Pt, b: Pt, from: number, to: number): Pt[] {
@@ -159,44 +173,41 @@ function taper(a: Pt, b: Pt, from: number, to: number): Pt[] {
   return [edge(a, from, 1), edge(b, to, 1), edge(b, to, -1), edge(a, from, -1)];
 }
 
-const at = (x: number, y: number) => P(x, y, PIPE_Z);
-const JUNCTION = at(JOINT, MANIFOLD_Y);
-const PORT = at(JOINT, EDGE_Y);
+const at = ([x, y]: Flat) => P(x, y, PIPE_Z);
+const JUNCTION = at([JOINT, MANIFOLD_Y]);
+const PORT = at([JOINT, EDGE_Y]);
 /** The back and front tanks bend into the manifold; the middle one runs straight through. */
-const BACK = [at(TANKS[0].x + JOINT, PLINTH - 6), at(TANKS[0].x + JOINT, MANIFOLD_Y), JUNCTION];
-const FRONT_BEND = [at(TANKS[2].x + JOINT, PLINTH - 6), at(TANKS[2].x + JOINT, MANIFOLD_Y), JUNCTION];
-const MIDDLE = [at(TANKS[1].x + JOINT, PLINTH - 6), JUNCTION];
-/** The pipes, with how each bend's edges join: the back bend's point is rounded off by its seam. */
-const PIPES = [
-  { path: BACK, join: "round" },
-  { path: FRONT_BEND, join: "miter" },
-  { path: MIDDLE, join: "miter" },
-] as const;
-
-/** The back seam's visible arc: from the bend's rounded point, over the pipe, to its inner edge. */
-const BACK_SEAM = (() => {
-  const { cx, cy, rx, ry } = nose(BACK[1], PIPE_W);
-  return `M${cx - rx} ${cy}A${rx} ${ry} 0 0 1 ${cx + rx * Math.SQRT1_2} ${cy - ry * Math.SQRT1_2}`;
-})();
+const tank = (i: number): Flat => [TANKS[i].x + JOINT, PLINTH - 6];
+const corner = (i: number): Flat => [TANKS[i].x + JOINT, MANIFOLD_Y];
+const BENDS: readonly (readonly Flat[])[] = [0, 2].map((i) => [tank(i), corner(i), [JOINT, MANIFOLD_Y]]);
+const MIDDLE: readonly Flat[] = [tank(1), [JOINT, MANIFOLD_Y]];
+const PIPES = [...BENDS, MIDDLE].map((path) => path.map(at));
+const EDGES = BENDS.map((bend) => mitre(bend, PIPE_W));
+const BORES = BENDS.map((bend) => mitre(bend, BORE_W));
 
 /** Each tank's way to the outlet, in the drawing's coordinates, for a request to travel. */
-export const ROUTES: readonly (readonly Pt[])[] = [BACK, MIDDLE, FRONT_BEND].map((path) => [...path, PORT]);
+export const ROUTES: readonly (readonly Pt[])[] = [PIPES[0], PIPES[2], PIPES[1]].map((path) => [...path, PORT]);
 
 function Pipes() {
   return (
     <>
-      {PIPES.map(({ path, join }, i) => (
-        <path key={`e${i}`} d={line(path)} strokeLinejoin={join} className="dc-t-pipe-edge" />
+      {PIPES.map((path, i) => (
+        <path key={`e${i}`} d={line(path)} className="dc-t-pipe-edge" />
       ))}
-      <ellipse {...nose(BACK[1], PIPE_W)} className="dc-t-pipe-edge-fill" />
+      {EDGES.map(({ ring }, i) => (
+        <polygon key={`r${i}`} points={pts(ring)} className="dc-t-pipe-edge-fill" />
+      ))}
       <polygon points={pts(taper(JUNCTION, PORT, PIPE_W, WIRE_W))} className="dc-t-outlet-edge" />
-      {PIPES.map(({ path, join }, i) => (
-        <path key={`b${i}`} d={line(path)} strokeLinejoin={join} className="dc-t-pipe" />
+      {PIPES.map((path, i) => (
+        <path key={`b${i}`} d={line(path)} className="dc-t-pipe" />
       ))}
-      <ellipse {...nose(BACK[1], BORE_W)} className="dc-t-pipe-fill" />
+      {BORES.map(({ ring }, i) => (
+        <polygon key={`r${i}`} points={pts(ring)} className="dc-t-pipe-fill" />
+      ))}
       <polygon points={pts(taper(JUNCTION, PORT, BORE_W, 0))} className="dc-t-outlet" />
-      <path d={line(seam(FRONT_BEND[0], FRONT_BEND[1], FRONT_BEND[2]))} className="dc-t-seam" />
-      <path d={BACK_SEAM} className="dc-t-seam" />
+      {EDGES.map(({ seam }, i) => (
+        <path key={`s${i}`} d={line(seam)} className="dc-t-seam" />
+      ))}
     </>
   );
 }
@@ -211,12 +222,12 @@ const EXTENT = (() => {
 })();
 
 /**
- * The drawing's width against its column's, for home.css: the width at which the wire, carried on
- * from the outlet at the drawing's own angle, meets the rule below at the page's centre.
+ * Where the drawing sits, for home.css: its left edge moves --lean times its width, plus the run of
+ * the wire's fall below it, from the centre, so the wire meets the rule there.
  */
-const FIT = (() => {
+const LEAN = (() => {
   const [x, y, w, h] = EXTENT;
-  return w / (x + w - PORT[0] + (y + h - PORT[1]) * (0.866 / 0.5));
+  return ((y + h - PORT[1]) * RUN - (PORT[0] - x)) / w;
 })();
 
 export function Tanks() {
@@ -271,7 +282,7 @@ export function Tanks() {
   }, []);
 
   return (
-    <div ref={root} className="dc-tanks" data-active={FIRST} style={{ "--fit": FIT } as CSSProperties}>
+    <div ref={root} className="dc-tanks" data-active={FIRST} style={{ "--lean": LEAN, "--run": RUN } as CSSProperties}>
       <svg viewBox={EXTENT.map((v) => v.toFixed(1)).join(" ")} role="img" aria-label="Three subscriptions as tanks, used one at a time and refilled as they reset, piped into one outlet">
         <defs>
           <linearGradient id="dc-t-cx" gradientUnits="userSpaceOnUse" x1="12" x2="12" y1="3" y2="21">

@@ -372,11 +372,9 @@ export default function Home() {
 
       <section className="dc-subs" aria-labelledby="dc-subs-title">
         <div className="dc-left">
-          <h2 id="dc-subs-title">Bring Your Own Keys and Subscriptions</h2>
-          <p className="dc-subs-lead">Connect several Claude and ChatGPT subscriptions alongside your API keys, and mix them freely.</p>
-          <p className="dc-subs-lead">
-            Requests use one subscription until it reaches its limit, then the next. Once every subscription is waiting to reset, they can fall back to your keys.
-          </p>
+          <h2 id="dc-subs-title">BYOK and Subscriptions</h2>
+          <p className="dc-subs-lead">Mix several Claude and ChatGPT subscriptions with your API keys.</p>
+          <p className="dc-subs-lead">Requests use each subscription until its limit, then the next, and can fall back to your keys once all are waiting to reset.</p>
           <p className="dc-subs-note">Included in the free Gateway plan.</p>
         </div>
         <div className="dc-right">

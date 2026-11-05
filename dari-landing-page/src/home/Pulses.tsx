@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { ROUTES } from "./Tanks";
+import { ROUTES, RUN } from "./Tanks";
 
 /*
  * The page's lines as a route. Now and then a request comes down the right line from the top,
@@ -68,7 +68,7 @@ export function Pulses() {
         proof: box(".dc-proof"),
         routes,
         // On from the outlet the way it leaves the drawing, down and to the left, into the rule.
-        link: [port, [port[0] - (rule - port[1]) * (0.866 / 0.5), rule]] as Pt[],
+        link: [port, [port[0] - (rule - port[1]) * RUN, rule]] as Pt[],
         rule,
         columns: [joint("oss"), joint("start")],
         stack: box(".dc-next .dc-oss").top,
