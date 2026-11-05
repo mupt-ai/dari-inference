@@ -9,11 +9,15 @@ import { useEffect, useRef } from "react";
  * like a boost pad. Only on wide screens, where the band has its line; still when motion is reduced.
  */
 
-/** Chevrons' spacing, and their speed, in pixels a millisecond; how long the sweep takes to cross, and how often it comes. */
+/**
+ * Chevrons' spacing, and their speed, in pixels a millisecond; the sweep's width, how long it
+ * takes to cross, and how often it comes.
+ */
 const GAP = 16;
 const SPEED = 0.025;
+const SHEEN = 190;
 const SWEEP = 4200;
-const EVERY = 7000;
+const EVERY = 6500;
 /** How far across a chevron reaches for its height: the same angle in either tread. */
 const LEAN = 0.28;
 /** How much of a tread, from its rule, stays at full strength before fading toward the middle. */
@@ -31,15 +35,15 @@ function treads({ w, h, gap }: Band) {
   return (ctx: CanvasRenderingContext2D, t: number) => {
     ctx.clearRect(0, 0, w, h);
     ctx.lineWidth = 1;
-    // The sweep crosses the band from off its left to off its right, then waits for the next.
-    const sweep = ((t % EVERY) / SWEEP) * (w + 600) - 300;
+    // The sweep crosses the band from wholly off its left to wholly off its right, then waits.
+    const sweep = ((t % EVERY) / SWEEP) * (w + 5 * SHEEN) - 2.5 * SHEEN;
     for (const { top, bottom, way } of rows) {
       const depth = (bottom - top) * LEAN;
       const middle = (top + bottom) / 2;
       const shift = ((t * SPEED) % GAP) * way;
       for (let x = -GAP - depth + shift; x < w + depth + GAP; x += GAP) {
         const tip = Math.round(x) + 0.5;
-        const glow = Math.exp(-(((tip - sweep) / 140) ** 2));
+        const glow = Math.exp(-(((tip - sweep) / SHEEN) ** 2));
         ctx.strokeStyle = `rgb(237 237 237 / ${0.06 + 0.08 * glow})`;
         ctx.beginPath();
         ctx.moveTo(tip - depth * way, top);
