@@ -31,12 +31,12 @@ const VIEW = [Math.sin(TURN) * Math.cos(LIFT), Math.cos(TURN) * Math.cos(LIFT), 
 export const RUN = Math.tan(TURN) / Math.sin(LIFT);
 const pts = (a: readonly Pt[]) => a.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
 /**
- * A hexagon around (cx, cy) at height z. It turns with the view, so each tank (and the logo on its
- * lid) looks as it would in a true isometric view; only their arrangement turns.
+ * A hexagon around (cx, cy) at height z, squared to the plate: two of its sides run parallel to the
+ * plate's short edges, and a corner points straight at the manifold.
  */
 const hex = (cx: number, cy: number, r: number, z: number): Pt[] =>
   Array.from({ length: 6 }, (_, i) => {
-    const a = (Math.PI / 3) * (i + 1) - TURN;
+    const a = (Math.PI / 3) * i + Math.PI / 6;
     return P(cx + r * Math.cos(a), cy + r * Math.sin(a), z);
   });
 /** The sides facing the viewer, by index of their first corner. */
@@ -74,9 +74,8 @@ const FULL = 0.85;
 /** The manifold runs in front of the tanks; the outlet leaves its middle for the plate's edge. */
 const PIPE_Z = 7;
 const MANIFOLD_Y = 136;
-/** Each tank's pipe leaves the corner of its plinth nearest the manifold, centred on it. */
-const SPOUT = (2 * Math.PI) / 3 - TURN;
-const JOINT = PLINTH * Math.cos(SPOUT);
+/** Each tank's pipe leaves the corner of its plinth that points at the manifold, centred on it. */
+const JOINT = 0;
 const EDGE_Y = 185;
 /** A pipe's width, its edges' width, and the outlet's wire at the plate's edge. */
 const PIPE_W = 9;
@@ -137,8 +136,8 @@ function Tank({ x, level, logo, index }: (typeof TANKS)[number] & { index: numbe
         <polygon key={`h${i}`} points={pts([c1[i], c1[(i + 1) % 6], c2[(i + 1) % 6], c2[i]])} className="dc-t-chamfer" />
       ))}
       <polygon points={pts(c2)} className="dc-t-lid" />
-      {/* The logo lies on the lid: its across runs along x, its down along y. */}
-      <use href={`#dc-t-${logo}`} x={-12} y={-12} width={24} height={24} transform={`matrix(${0.866 * 1.5} ${0.5 * 1.5} ${-0.866 * 1.5} ${0.5 * 1.5} ${lx} ${ly})`} />
+      {/* The logo lies on the lid, square to the plate: its across runs along x, its down along y. */}
+      <use href={`#dc-t-${logo}`} x={-12} y={-12} width={24} height={24} transform={`matrix(${[...P(1.5, 0), ...P(0, 1.5)].join(" ")} ${lx} ${ly})`} />
     </g>
   );
 }
@@ -212,7 +211,7 @@ function mitre([a, b, c]: readonly Flat[], w: number) {
 const JUNCTION = at([JOINT, MANIFOLD_Y]);
 const PORT = at([JOINT, EDGE_Y]);
 /** The back and front tanks bend into the manifold; the middle one runs straight through. */
-const spout = (i: number): Flat => [TANKS[i].x + JOINT, PLINTH * Math.sin(SPOUT)];
+const spout = (i: number): Flat => [TANKS[i].x + JOINT, PLINTH];
 const BENDS: readonly (readonly Flat[])[] = [0, 2].map((i) => [spout(i), [TANKS[i].x + JOINT, MANIFOLD_Y], [JOINT, MANIFOLD_Y]]);
 const MIDDLE: readonly Flat[] = [spout(1), [JOINT, MANIFOLD_Y]];
 const PIPES = [...BENDS, MIDDLE].map((path) => path.map(at));
