@@ -11,27 +11,21 @@ icon: "sparkles"
 ## Setup
 
 ```ts
-import { createAutoRouter, createPiRuntime, createRouter } from "@mupt-ai/dari-router";
+import { createAutoRouter, createRouter, type RouterExecutor } from "@mupt-ai/dari-router";
 
-const pi = await createPiRuntime({
-  apiKey: ({ provider }) => {
-    const key = process.env[`${provider.toUpperCase()}_API_KEY`];
-    if (!key) throw new Error(`Missing ${provider.toUpperCase()}_API_KEY`);
-    return key;
-  },
-});
+declare const executor: RouterExecutor; // your provider call, see Custom Executors
 
 const router = createRouter({
   models: [
-    pi.model("openai/gpt-5.6-sol"),
-    pi.model("anthropic/claude-sonnet-5"),
+    { id: "openai/gpt-6-luna", executor: "provider" },
+    { id: "anthropic/claude-fable-5-1", executor: "provider" },
   ],
   policy: createAutoRouter({ apiKey: process.env.DARI_API_KEY! }),
-  executor: pi,
+  executors: { provider: executor },
 });
 ```
 
-Auto Router supplies a default selector endpoint and selector model. You can override the endpoint for testing. `createAutoRouter` does not accept a custom selector, selector runtime, selector model, or custom-rule strategy; those belong to `createDariRoutingPolicy` under `/policy-engine`.
+Auto Router supplies a default selector endpoint and selector model. You can override the endpoint for testing. `createAutoRouter` does not accept a custom selector, selector model, or custom-rule strategy; those belong to `createDariRoutingPolicy` under `/policy-engine`.
 
 ## What leaves your process
 

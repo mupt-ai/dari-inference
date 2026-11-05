@@ -19,7 +19,6 @@ Your organization needs access to the providers and models used by an example. F
 - [`dari/`](dari) — automatic selection with managed provider credentials.
 - [`byok-router/`](byok-router) — automatic selection with a provider key from your environment.
 - [`custom-rules-router/`](custom-rules-router) — natural-language rules with explicit model and reasoning-level constraints.
-- [`eval-router/`](eval-router) — automatic selection informed by an organization eval scorecard.
 
 ## Create And Call A Router
 
@@ -47,4 +46,4 @@ Run `dari router models` before editing a manifest. Model IDs and reasoning leve
 
 ## Adding An Example
 
-Each example is a self-contained directory containing a `README.md` and `router.yml`. Keep one managed-router concept per example. Use `provider_key_envs` for BYOK examples, never commit provider credentials or organization-specific eval IDs, and validate changes against a test organization with `dari router create <example>/router.yml`.
+Each example is a self-contained directory containing a `README.md` and `router.yml`. Keep one managed-router concept per example. Use `provider_key_envs` for BYOK examples, never commit provider credentials, and validate changes against a test organization with `dari router create <example>/router.yml`.

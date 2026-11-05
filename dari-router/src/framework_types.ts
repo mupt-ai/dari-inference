@@ -191,9 +191,23 @@ export type RoutingPolicy<Metadata = unknown> =
       select(input: RoutingPolicyInput<Metadata>): RoutingPolicyDecision | Promise<RoutingPolicyDecision>;
     };
 
+// Where a served decision came from. "fallback" replaces the primary's source
+// after a successful executor fallback.
+export type RouterDecisionSource =
+  | "policy"
+  | "explicit_model"
+  | "strict_model"
+  | "auxiliary"
+  | "session_pin"
+  | "lease_hold"
+  | "prefetched_lease"
+  | "speculative"
+  | "fallback";
+
 export type RouterSelection<Metadata = unknown> = {
   decision: RoutingDecision;
   candidates: readonly RouterCandidate<Metadata>[];
+  source: RouterDecisionSource;
   policyDetails?: unknown;
 };
 
@@ -314,6 +328,32 @@ export type CreateRouterOptions<Metadata = unknown> = {
   // Fallback configuration. When the primary executor fails, createRouter
   // retries on a fallback model if one is available and eligible.
   fallback?: RouterFallbackConfig;
+  // Speculative routing (default: false). For requests with a cacheKey, the
+  // router serves the conversation's previous decision immediately and runs
+  // the policy in the background; the policy's answer serves the next turn.
+  // The first turn, and any turn whose previous model is ineligible, waits
+  // for the policy. A failed background selection keeps the previous model.
+  // Committed leases take precedence. The previous decision is kept in the
+  // lease store under the key `speculation:<cacheKey>`.
+  speculative?: boolean;
+  // Strict routers serve only requests naming `dari/model/<id>`, never the
+  // policy. Any router serves such a request as named.
+  strict?: boolean;
+  // Auxiliary requests (a harness's background work, such as titles or
+  // summaries) are served outside conversation routing: when this returns a
+  // decision, it is served without the policy, session pins, leases, or
+  // speculation, and nothing is recorded for later turns.
+  auxiliary?: (
+    input: RoutingPolicyInput<Metadata>,
+  ) => RoutingPolicyDecision | undefined | Promise<RoutingPolicyDecision | undefined>;
+  // Session pinning: requests with a key route once and keep that model and
+  // reasoning level for the session, bypassing leases and speculation. Pins
+  // are kept in the lease store under `pin:<key>`.
+  sessionPinKey?: (request: RouterRequest) => string | undefined;
+  // Lease prefetch: when a committed lease has this many turns left, select
+  // its successor in the background; the next turn after the lease ends
+  // serves it without waiting for the policy. Kept under `pending:<cacheKey>`.
+  leasePrefetchTurns?: number;
 };
 
 export type Router<Metadata = unknown> = {
@@ -327,10 +367,18 @@ export type Router<Metadata = unknown> = {
 };
 
 // A lease commitment: the router serves the same model for subsequent
-// requests sharing the cacheKey without calling the policy again.
+// requests sharing the cacheKey without calling the policy again. Turns are
+// the conversation's completed assistant turns, counted from the request's
+// history, so a lease holds by conversation position: retries do not use a
+// turn, and the position survives restarts and other router instances.
 export type RouterLease = {
   model: string;
   reasoningEffort: ReasoningEffort;
+  // The conversation turn the value was recorded at.
+  startTurn: number;
+  // A committed lease holds through turn startTurn + turnsRemaining; a
+  // prefetched successor commits this many turns when adopted. Unused by
+  // pins and speculative previous decisions.
   turnsRemaining: number;
   expiresAt: number;
 };
@@ -378,6 +426,12 @@ export type RouterHooks<Metadata = unknown> = {
   onError?(
     error: RouterFrameworkError,
     selection: RouterSelection<Metadata>,
+  ): RouterHookResult;
+  // Fires when a background selection settles: a speculative turn's
+  // selection for the next turn, or a lease's prefetched successor.
+  onSpeculativeSelection?(
+    selection: RouterSelection<Metadata>,
+    request: RouterRequest,
   ): RouterHookResult;
 };
 

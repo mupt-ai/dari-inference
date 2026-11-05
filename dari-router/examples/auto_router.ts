@@ -4,25 +4,30 @@
 // drop createAutoRouter in as the policy, and Dari's routing model picks
 // the best model for each request. You're billed per selection call.
 //
-// Requires DARI_API_KEY, OPENAI_API_KEY, and ANTHROPIC_API_KEY.
+// Requires DARI_API_KEY. The executor below is a local stub: replace it with
+// a call to your provider to serve real traffic.
 
-import { createAutoRouter, createPiRuntime, createRouter } from "../src/index.js";
+import { createAutoRouter, createRouter, type RouterExecutor } from "../src/index.js";
 
-const pi = await createPiRuntime({
-  apiKey: ({ provider }) => {
-    const key = process.env[`${provider.toUpperCase()}_API_KEY`];
-    if (!key) throw new Error(`Missing ${provider.toUpperCase()}_API_KEY`);
-    return key;
+const stub: RouterExecutor = {
+  execute({ model }) {
+    return {
+      type: "complete",
+      output: {
+        content: [{ type: "text", text: `Served by ${model.id}` }],
+        finishReason: "stop",
+      },
+    };
   },
-});
+};
 
 const router = createRouter({
   models: [
-    pi.model("openai/gpt-6-luna"),
-    pi.model("anthropic/claude-fable-5-1"),
+    { id: "openai/gpt-6-luna", executor: "stub" },
+    { id: "anthropic/claude-fable-5-1", executor: "stub" },
   ],
   policy: createAutoRouter({ apiKey: process.env.DARI_API_KEY! }),
-  executor: pi,
+  executors: { stub },
 });
 
 const response = await router.fetch(

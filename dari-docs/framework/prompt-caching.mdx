@@ -11,14 +11,15 @@ Cache-aware routing stops a policy from switching away from a warm model for a t
 Use `createDariRoutingPolicy`, not a plain inline `RoutingPolicy`:
 
 ```ts
-import { createPiRuntime, createRouter } from "@mupt-ai/dari-router";
+import { createRouter, type RouterExecutor } from "@mupt-ai/dari-router";
 import { createDariRoutingPolicy } from "@mupt-ai/dari-router/policy-engine";
 
-const pi = await createPiRuntime({ apiKey: process.env.OPENAI_API_KEY! });
+declare const executor: RouterExecutor; // your provider call, see Custom Executors
+declare function askSelectorModel(request: unknown, signal: AbortSignal): Promise<string>;
 
 const policy = createDariRoutingPolicy({
-  runtime: pi,
-  selectorModel: "openai/gpt-5.4-mini",
+  selector: askSelectorModel,
+  selectorModel: "openai/gpt-6-luna",
   selectorContextWindowChars: 400_000,
 
   // Your per-million-token provider prices, including cached-input prices.
@@ -33,9 +34,12 @@ const policy = createDariRoutingPolicy({
 });
 
 const router = createRouter({
-  models: [pi.model("openai/gpt-5.4-mini"), pi.model("openai/gpt-5.4")],
+  models: [
+    { id: "openai/gpt-6-luna", executor: "provider" },
+    { id: "openai/gpt-6.1-sol", executor: "provider" },
+  ],
   policy,
-  executor: pi,
+  executors: { provider: executor },
 });
 ```
 
@@ -77,7 +81,7 @@ Send `prompt_cache_key` on every request in one conversation:
 }
 ```
 
-Both the OpenAI Chat Completions and Anthropic Messages adapters accept this field. They normalize it to `request.cacheKey`; `createPiRuntime()` passes it to Pi as the provider session ID. Custom executors receive `request.cacheKey` and should map it to the cache or session field supported by their provider.
+Both the OpenAI Chat Completions and Anthropic Messages adapters accept this field. They normalize it to `request.cacheKey`. Executors receive `request.cacheKey` and should map it to the cache or session field supported by their provider.
 
 Provider cache hits remain the provider's decision. Executors return observed usage as `cacheReadTokens` and `cacheWriteTokens`; the protocol adapters serialize those values in the caller's native usage format.
 

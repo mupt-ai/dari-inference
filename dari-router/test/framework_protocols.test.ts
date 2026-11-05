@@ -165,6 +165,7 @@ test("OpenAI Chat Completions emits readable and encrypted reasoning output", ()
     selection: {
       decision: { selectedModel: "openai/gpt-5.4", reasoningEffort: "high", reason: "test" },
       candidates: [],
+      source: "policy",
     },
   });
   expect(response.dari_routing).toEqual({
@@ -198,6 +199,7 @@ test("OpenAI plain reasoning round-trips its provenance through a portable envel
     selection: {
       decision: { selectedModel: "moonshot/kimi-k2.5", reasoningEffort: "high", reason: "test" },
       candidates: [],
+      source: "policy",
     },
   });
   const message = (response.choices as Array<Record<string, unknown>>)[0]!.message as Record<string, unknown>;
@@ -533,7 +535,7 @@ test("OpenAI Chat round-trips hosted web_search tool calls", () => {
       }],
       finishReason: "tool_calls",
     },
-    selection: { decision: { selectedModel: "openai/gpt-5.4", reasoningEffort: "high", reason: "r" }, candidates: [] },
+    selection: { decision: { selectedModel: "openai/gpt-5.4", reasoningEffort: "high", reason: "r" }, candidates: [], source: "policy" },
   });
   const message = (response.choices as Array<Record<string, unknown>>)[0]?.message as Record<string, unknown> | undefined;
   const calls = message?.tool_calls as Array<Record<string, unknown>> | undefined;
@@ -611,6 +613,7 @@ test("OpenAI reasoning detail ids number emitted details identically in response
     selection: {
       decision: { selectedModel: "openai/gpt-5.4", reasoningEffort: "high", reason: "test" },
       candidates: [],
+      source: "policy",
     },
   });
   const message = (response.choices as Array<Record<string, unknown>>)[0]!.message as Record<string, unknown>;
@@ -752,6 +755,7 @@ test("OpenAI completion ids sanitize and truncate like Anthropic message ids", (
     selection: {
       decision: { selectedModel: "openai/gpt-5.4", reasoningEffort: "high", reason: "test" },
       candidates: [],
+      source: "policy",
     },
   });
   const id = response.id as string;

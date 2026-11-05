@@ -18,6 +18,15 @@ import {
   textExecutor,
 } from "./framework_router.fixtures.js";
 
+// A conversation body after `turns` completed assistant turns.
+function turnBody(turns: number, cacheKey: string): Record<string, unknown> {
+  const messages: Array<{ role: string; content: string }> = [{ role: "user", content: "hello" }];
+  for (let turn = 1; turn <= turns; turn += 1) {
+    messages.push({ role: "assistant", content: `reply ${turn}` }, { role: "user", content: `follow-up ${turn}` });
+  }
+  return { model: "my-router", messages, prompt_cache_key: cacheKey };
+}
+
 test("lease short-circuit serves the same model without calling the policy", async () => {
   let policyCalls = 0;
   const router = createRouter({
@@ -29,27 +38,63 @@ test("lease short-circuit serves the same model without calling the policy", asy
     executors: { mock: textExecutor("hi") },
   });
 
-  const baseBody = { model: "my-router", messages: [{ role: "user", content: "hello" }], prompt_cache_key: "conversation-1" };
-
   // Turn 1: policy is called and commits a 2-turn lease.
-  const first = await router.fetch(jsonRequest("/v1/chat/completions", baseBody));
+  const first = await router.fetch(jsonRequest("/v1/chat/completions", turnBody(0, "conversation-1")));
   expect(policyCalls).toBe(1);
   expect(servedModel(first)).toBe(RICH);
 
   // Turn 2: lease short-circuits, policy is NOT called.
-  const second = await router.fetch(jsonRequest("/v1/chat/completions", baseBody));
+  const second = await router.fetch(jsonRequest("/v1/chat/completions", turnBody(1, "conversation-1")));
   expect(policyCalls).toBe(1);
   expect(servedModel(second)).toBe(RICH);
 
-  // Turn 3: lease still has 1 remaining (served, then expired).
-  const third = await router.fetch(jsonRequest("/v1/chat/completions", baseBody));
+  // Turn 3: the lease's final turn.
+  const third = await router.fetch(jsonRequest("/v1/chat/completions", turnBody(2, "conversation-1")));
   expect(policyCalls).toBe(1);
   expect(servedModel(third)).toBe(RICH);
 
-  // Turn 4: lease expired, policy is called again.
-  const fourth = await router.fetch(jsonRequest("/v1/chat/completions", baseBody));
+  // Turn 4: past the lease, policy is called again.
+  const fourth = await router.fetch(jsonRequest("/v1/chat/completions", turnBody(3, "conversation-1")));
   expect(policyCalls).toBe(2);
   expect(servedModel(fourth)).toBe(RICH);
+});
+
+test("leases hold by conversation turn, not by request count", async () => {
+  let policyCalls = 0;
+  const selections: string[] = [];
+  const router = createRouter({
+    models: [RICH_MODEL, BASIC_MODEL],
+    policy: () => {
+      policyCalls += 1;
+      return { model: RICH, reasoningEffort: "high", leaseTurnsRemaining: 2 };
+    },
+    executors: { mock: textExecutor("hi") },
+    hooks: { onSelection: (selection) => { selections.push(selection.source); } },
+  });
+  const select = (turns: number) => router.select(openAIChatRequest(turnBody(turns, "positions")));
+
+  // First seen mid-conversation: the lease holds relative to turn 5.
+  await select(5);
+  // Retries of a turn do not use it up.
+  await select(6);
+  await select(6);
+  await select(6);
+  expect((await select(7)).decision.leaseTurnsRemaining).toBeUndefined();
+  expect(policyCalls).toBe(1);
+  // Past the lease, and a shorter (edited) history, both select again.
+  await select(8);
+  expect(policyCalls).toBe(2);
+  await select(3);
+  expect(policyCalls).toBe(3);
+  expect(selections).toEqual([
+    "policy",
+    "lease_hold",
+    "lease_hold",
+    "lease_hold",
+    "lease_hold",
+    "policy",
+    "policy",
+  ]);
 });
 
 test("select is the same lease-aware selection primitive used by fetch", async () => {
@@ -224,15 +269,14 @@ test("custom LeaseStore is used instead of the in-memory default", async () => {
     leaseStore: store,
   });
 
-  const body = { model: "my-router", messages: [{ role: "user", content: "hello" }], prompt_cache_key: "custom-store" };
-  await router.fetch(jsonRequest("/v1/chat/completions", body));
+  await router.fetch(jsonRequest("/v1/chat/completions", turnBody(0, "custom-store")));
   expect(policyCalls).toBe(1);
-  expect(leases.get("custom-store")?.turnsRemaining).toBe(3);
+  expect(leases.get("custom-store")).toMatchObject({ startTurn: 0, turnsRemaining: 3 });
 
-  // Second call should be served from the custom store without calling the policy.
-  await router.fetch(jsonRequest("/v1/chat/completions", body));
+  // The next turn is served from the custom store without calling the policy.
+  await router.fetch(jsonRequest("/v1/chat/completions", turnBody(1, "custom-store")));
   expect(policyCalls).toBe(1);
-  expect(leases.get("custom-store")?.turnsRemaining).toBe(2);
+  expect(leases.get("custom-store")).toMatchObject({ startTurn: 0, turnsRemaining: 3 });
 });
 
 test("async LeaseStore methods are awaited and expired leases are never honored", async () => {
@@ -259,26 +303,25 @@ test("async LeaseStore methods are awaited and expired leases are never honored"
     leaseStore: store,
   });
 
-  const body = { model: "my-router", messages: [{ role: "user", content: "hello" }], prompt_cache_key: "async-store" };
-  const first = await router.fetch(jsonRequest("/v1/chat/completions", body));
+  const first = await router.fetch(jsonRequest("/v1/chat/completions", turnBody(0, "async-store")));
   expect(first.status).toBe(200);
   expect(policyCalls).toBe(1);
-  expect(leases.get("async-store")?.turnsRemaining).toBe(3);
+  expect(leases.get("async-store")).toMatchObject({ startTurn: 0, turnsRemaining: 3 });
 
-  const second = await router.fetch(jsonRequest("/v1/chat/completions", body));
+  const second = await router.fetch(jsonRequest("/v1/chat/completions", turnBody(1, "async-store")));
   expect(second.status).toBe(200);
   expect(policyCalls).toBe(1);
-  expect(leases.get("async-store")?.turnsRemaining).toBe(2);
 
   // An expired lease must fall through to fresh selection even though
   // pruneExpired left it in place.
   leases.set("async-store", {
     model: RICH,
     reasoningEffort: "high",
+    startTurn: 0,
     turnsRemaining: 5,
     expiresAt: Date.now() - 1,
   });
-  const third = await router.fetch(jsonRequest("/v1/chat/completions", body));
+  const third = await router.fetch(jsonRequest("/v1/chat/completions", turnBody(2, "async-store")));
   expect(third.status).toBe(200);
   expect(policyCalls).toBe(2);
 });

@@ -125,11 +125,20 @@ export function createRouter<Metadata = unknown>(
   ): Promise<RouterSelection<Metadata>> => {
     throwIfAborted(signal);
     const candidates = eligibleRouterModels(request, models);
-    let chosen: RoutingPolicyDecision;
-    try {
-      chosen = await (typeof options.policy === "function"
+    const chosen = await decide(
+      () => typeof options.policy === "function"
         ? options.policy({ request, candidates, signal })
-        : options.policy.select({ request, candidates, signal }));
+        : options.policy.select({ request, candidates, signal }),
+      signal,
+    );
+    return validatePolicyDecision(chosen, candidates);
+  };
+
+  // Runs a policy-like callback, classifying its failures as policy errors.
+  async function decide<T>(run: () => T | Promise<T>, signal: AbortSignal): Promise<T> {
+    let chosen: T;
+    try {
+      chosen = await run();
     } catch (error) {
       if (signal.aborted) throw cancelled(signal.reason);
       if (error instanceof RouterFrameworkError) throw error;
@@ -142,82 +151,256 @@ export function createRouter<Metadata = unknown>(
       );
     }
     throwIfAborted(signal);
-    return validatePolicyDecision(chosen, candidates);
-  };
+    return chosen;
+  }
 
-  // Authoritative serving selection: consumes and commits leases keyed by
-  // cacheKey. Stateless inspection uses evaluatePolicy/selectWithoutLeases.
+  const leasePrefetchTurns = options.leasePrefetchTurns;
+  if (
+    leasePrefetchTurns !== undefined &&
+    (!Number.isSafeInteger(leasePrefetchTurns) || leasePrefetchTurns <= 0)
+  ) {
+    throw new RouterFrameworkError(
+      "configuration",
+      "leasePrefetchTurns must be a positive integer.",
+      "lease_prefetch_turns_invalid",
+    );
+  }
+
+  // A stored decision still applies only while its model and effort can serve
+  // this request. Expiry is re-checked: pruneExpired is advisory and injected
+  // stores may not implement it strictly.
+  const storedCandidate = (
+    stored: RouterLease | undefined,
+    candidates: readonly RouterCandidate<Metadata>[],
+  ): RouterCandidate<Metadata> | undefined =>
+    stored !== undefined && stored.expiresAt > Date.now()
+      ? candidates.find(
+          (item) => item.id === stored.model && item.reasoningEfforts.includes(stored.reasoningEffort),
+        )
+      : undefined;
+
+  // Authoritative serving selection. Decision sources, in order: a requested
+  // `dari/model/<id>` (the only source on strict routers), a session pin, a
+  // committed lease, a prefetched lease, the previous decision under
+  // speculative routing, and the policy. Stateless inspection uses
+  // evaluatePolicy/selectWithoutLeases.
   const select = async (
     request: RouterRequest,
     signal: AbortSignal = new AbortController().signal,
   ): Promise<RouterSelection<Metadata>> => {
     throwIfAborted(signal);
-    const candidates = eligibleRouterModels(request, models);
+    // A requested dari/model/<id> reports why that model cannot serve, even
+    // when no model is eligible at all.
+    let candidates: RouterCandidate<Metadata>[];
+    try {
+      candidates = eligibleRouterModels(request, models);
+    } catch (error) {
+      if (!request.requestedModel.startsWith(EXPLICIT_MODEL_PREFIX)) throw error;
+      candidates = [];
+    }
+    const serve = (selection: RouterSelection<Metadata>): RouterSelection<Metadata> => {
+      safeHook(() => hooks.onSelection?.(selection, request));
+      return selection;
+    };
 
-    // Lease short-circuit: if a prior decision committed turns to a model that
-    // is still eligible for this request, serve it without calling the policy.
+    const explicit = explicitModelSelection(request, candidates, models, options.strict === true);
+    if (explicit !== null) return serve(explicit);
+
+    if (options.auxiliary !== undefined) {
+      const auxiliary = await decide(() => options.auxiliary!({ request, candidates, signal }), signal);
+      if (auxiliary !== undefined) {
+        const { leaseTurnsRemaining: _lease, ...decision } = validatePolicyDecision(auxiliary, candidates).decision;
+        return serve({ decision, candidates, source: "auxiliary" });
+      }
+    }
+
+    // A pinned session routes once and keeps that pair; leases and
+    // speculation never apply to it.
+    const pinKey = sessionPinKeyFor(request);
+    if (pinKey !== undefined) {
+      const pin = await tryLeaseStore(() => leaseStore.get(pinKey));
+      const pinned = storedCandidate(pin, candidates);
+      const expiresAt = Date.now() + LEASE_TTL_MS;
+      if (pinned !== undefined) {
+        await tryLeaseStore(() => leaseStore.set(pinKey, { ...pin!, expiresAt }));
+        return serve({
+          decision: {
+            selectedModel: pinned.id,
+            reasoningEffort: pin!.reasoningEffort,
+            reason: "Serving the session's pinned model.",
+          },
+          candidates,
+          source: "session_pin",
+        });
+      }
+      const selection = await selectWithoutLeases(request, signal);
+      const { selectedModel, reasoningEffort } = selection.decision;
+      await tryLeaseStore(() =>
+        leaseStore.set(pinKey, {
+          model: selectedModel,
+          reasoningEffort,
+          startTurn: conversationTurn(request),
+          turnsRemaining: 0,
+          expiresAt,
+        })
+      );
+      return serve(selection);
+    }
+
     const leaseKey = leaseKeyFor(request);
+    const speculationKey = options.speculative === true && leaseKey !== undefined
+      ? speculationKeyFor(leaseKey)
+      : undefined;
     if (leaseKey !== undefined) {
       const now = Date.now();
       await tryLeaseStore(() => leaseStore.pruneExpired(now));
+
+      // Lease short-circuit: serve a committed model without the policy
+      // while the conversation is within the lease's turns. A shorter history
+      // (an edited or restarted conversation) falls outside it.
       const lease = await tryLeaseStore(() => leaseStore.get(leaseKey));
-      if (lease !== undefined) {
-        // Defensive expiry check: pruneExpired is advisory and injected
-        // stores may not implement it strictly.
-        const candidate = lease.expiresAt > now
-          ? candidates.find(
-              (item) => item.id === lease.model && item.reasoningEfforts.includes(lease.reasoningEffort),
-            )
-          : undefined;
-        if (candidate !== undefined) {
-          const turnsRemaining = lease.turnsRemaining - 1;
-          if (turnsRemaining <= 0) await tryLeaseStore(() => leaseStore.delete(leaseKey));
-          else {
-            await tryLeaseStore(() =>
-              leaseStore.set(leaseKey, {
-                ...lease,
-                turnsRemaining,
-                expiresAt: now + LEASE_TTL_MS,
-              })
-            );
-          }
-          const selection = {
+      const turn = conversationTurn(request);
+      const leased = lease !== undefined &&
+          turn >= lease.startTurn &&
+          turn <= lease.startTurn + lease.turnsRemaining
+        ? storedCandidate(lease, candidates)
+        : undefined;
+      if (leased !== undefined) {
+        const turnsRemaining = lease!.startTurn + lease!.turnsRemaining - turn;
+        await tryLeaseStore(() => leaseStore.set(leaseKey, { ...lease!, expiresAt: now + LEASE_TTL_MS }));
+        // Select the lease's successor in the background so its expiry does
+        // not wait on the policy.
+        if (turnsRemaining === leasePrefetchTurns) void prefetchNextLease(request, leaseKey);
+        return serve({
+          decision: {
+            selectedModel: leased.id,
+            reasoningEffort: lease!.reasoningEffort,
+            reason: `Serving committed lease (${turnsRemaining <= 0 ? "final" : `${turnsRemaining} left`}).`,
+            ...(turnsRemaining <= 0 ? {} : { leaseTurnsRemaining: turnsRemaining }),
+          },
+          candidates,
+          source: "lease_hold",
+        });
+      }
+      if (lease !== undefined) await tryLeaseStore(() => leaseStore.delete(leaseKey));
+
+      // An expired lease adopts the successor prefetched during its last turns.
+      const pendingKey = pendingLeaseKeyFor(leaseKey);
+      const pending = await tryLeaseStore(() => leaseStore.get(pendingKey));
+      if (pending !== undefined) {
+        await tryLeaseStore(() => leaseStore.delete(pendingKey));
+        const adopted = storedCandidate(pending, candidates);
+        if (adopted !== undefined) {
+          const selection: RouterSelection<Metadata> = {
             decision: {
-              selectedModel: candidate.id,
-              reasoningEffort: lease.reasoningEffort,
-              reason: `Serving committed lease (${turnsRemaining <= 0 ? "final" : `${turnsRemaining} left`}).`,
-              ...(turnsRemaining <= 0 ? {} : { leaseTurnsRemaining: turnsRemaining }),
+              selectedModel: adopted.id,
+              reasoningEffort: pending.reasoningEffort,
+              reason: "Adopting the lease selected before the previous lease expired.",
+              ...(pending.turnsRemaining > 0 ? { leaseTurnsRemaining: pending.turnsRemaining } : {}),
             },
             candidates,
+            source: "prefetched_lease",
           };
-          safeHook(() => hooks.onSelection?.(selection, request));
-          return selection;
+          await commitDecision(leaseKey, speculationKey, selection, conversationTurn(request));
+          return serve(selection);
         }
-        await tryLeaseStore(() => leaseStore.delete(leaseKey));
+      }
+    }
+
+    // Speculative routing: serve the conversation's previous decision now and
+    // select the next turn's model in the background.
+    if (speculationKey !== undefined) {
+      const previous = await tryLeaseStore(() => leaseStore.get(speculationKey));
+      const continuing = storedCandidate(previous, candidates);
+      if (continuing !== undefined) {
+        void selectNextTurn(request, leaseKey!, speculationKey);
+        return serve({
+          decision: {
+            selectedModel: continuing.id,
+            reasoningEffort: previous!.reasoningEffort,
+            reason: "Continuing the previous model while selecting the next route.",
+          },
+          candidates,
+          source: "speculative",
+        });
       }
     }
 
     const selection = await selectWithoutLeases(request, signal);
+    if (leaseKey !== undefined) {
+      await commitDecision(leaseKey, speculationKey, selection, conversationTurn(request));
+    }
+    return serve(selection);
+  };
 
-    // Record a new lease when the policy committed turns and the request
-    // carries a cacheKey to correlate subsequent turns.
-    if (
-      leaseKey !== undefined &&
-      selection.decision.leaseTurnsRemaining !== undefined &&
-      selection.decision.leaseTurnsRemaining > 0
-    ) {
+  const sessionPinKeyFor = (request: RouterRequest): string | undefined => {
+    const key = options.sessionPinKey?.(request);
+    return typeof key === "string" && key.trim() ? `pin:${key}` : undefined;
+  };
+
+  const prefetchNextLease = async (request: RouterRequest, leaseKey: string): Promise<void> => {
+    let next: RouterSelection<Metadata>;
+    try {
+      next = await selectWithoutLeases(request);
+    } catch {
+      return;
+    }
+    const { selectedModel, reasoningEffort, leaseTurnsRemaining } = next.decision;
+    await tryLeaseStore(() =>
+      leaseStore.set(pendingLeaseKeyFor(leaseKey), {
+        model: selectedModel,
+        reasoningEffort,
+        startTurn: conversationTurn(request),
+        turnsRemaining: leaseTurnsRemaining ?? 0,
+        expiresAt: Date.now() + LEASE_TTL_MS,
+      })
+    );
+    safeHook(() => hooks.onSpeculativeSelection?.(next, request));
+  };
+
+  // Records a selection for the conversation's later turns: a lease when the
+  // policy committed turns, and the previous decision for speculative routing.
+  const commitDecision = async (
+    leaseKey: string,
+    speculationKey: string | undefined,
+    selection: RouterSelection<Metadata>,
+    startTurn: number,
+  ): Promise<void> => {
+    const { selectedModel, reasoningEffort, leaseTurnsRemaining } = selection.decision;
+    const expiresAt = Date.now() + LEASE_TTL_MS;
+    if (leaseTurnsRemaining !== undefined && leaseTurnsRemaining > 0) {
       await tryLeaseStore(() =>
         leaseStore.set(leaseKey, {
-          model: selection.decision.selectedModel,
-          reasoningEffort: selection.decision.reasoningEffort,
-          turnsRemaining: selection.decision.leaseTurnsRemaining!,
-          expiresAt: Date.now() + LEASE_TTL_MS,
+          model: selectedModel,
+          reasoningEffort,
+          startTurn,
+          turnsRemaining: leaseTurnsRemaining,
+          expiresAt,
         })
       );
     }
+    if (speculationKey !== undefined) {
+      await tryLeaseStore(() =>
+        leaseStore.set(speculationKey, { model: selectedModel, reasoningEffort, startTurn, turnsRemaining: 0, expiresAt })
+      );
+    }
+  };
 
-    safeHook(() => hooks.onSelection?.(selection, request));
-    return selection;
+  // The background selection is independent of the client request: a client
+  // that disconnects still leaves the next turn's decision in place.
+  const selectNextTurn = async (
+    request: RouterRequest,
+    leaseKey: string,
+    speculationKey: string,
+  ): Promise<void> => {
+    let next: RouterSelection<Metadata>;
+    try {
+      next = await selectWithoutLeases(request);
+    } catch {
+      return;
+    }
+    await commitDecision(leaseKey, speculationKey, next, conversationTurn(request));
+    safeHook(() => hooks.onSpeculativeSelection?.(next, request));
   };
 
   const fetch = async (request: Request): Promise<Response> => {
@@ -316,8 +499,14 @@ export function createRouter<Metadata = unknown>(
         // Pure cancellation keeps the lease: the user aborted, the model did
         // not fail.
         if (startError.kind === "cancelled") throw startError;
-        // Drop before the fallback attempt: any lease pins the failing primary.
-        if (leaseKey !== undefined) await tryLeaseStore(() => leaseStore.delete(leaseKey));
+        // Drop before the fallback attempt: any lease or previous decision
+        // pins the failing primary.
+        if (leaseKey !== undefined) {
+          await tryLeaseStore(() => leaseStore.delete(leaseKey));
+          if (options.speculative === true) {
+            await tryLeaseStore(() => leaseStore.delete(speculationKeyFor(leaseKey)));
+          }
+        }
         // Fallback: try a different model if configured and available.
         const fallback = fallbackCandidate(selection, model, fallbackConfig);
         if (fallback === undefined) throw startError;
@@ -330,6 +519,7 @@ export function createRouter<Metadata = unknown>(
         executedModel = fallback;
         effectiveSelection = {
           ...selection,
+          source: "fallback",
           decision: {
             selectedModel: fallback.id,
             reasoningEffort: effectiveEffort(fallback),
@@ -485,6 +675,91 @@ function leaseKeyFor(request: RouterRequest): string | undefined {
   return request.cacheKey !== undefined && request.cacheKey.trim()
     ? request.cacheKey
     : undefined;
+}
+
+// The conversation's position: its completed assistant turns, each a run of
+// assistant output items (reasoning, message, tool calls) in the history.
+export function conversationTurn(request: RouterRequest): number {
+  let turns = 0;
+  let inAssistantTurn = false;
+  for (const item of request.items) {
+    const assistantOutput = item.type === "reasoning" ||
+      item.type === "tool_call" ||
+      item.type === "hosted_tool_call" ||
+      (item.type === "message" && item.role === "assistant");
+    if (assistantOutput && !inAssistantTurn) turns += 1;
+    inAssistantTurn = assistantOutput;
+  }
+  return turns;
+}
+
+function speculationKeyFor(leaseKey: string): string {
+  return `speculation:${leaseKey}`;
+}
+
+function pendingLeaseKeyFor(leaseKey: string): string {
+  return `pending:${leaseKey}`;
+}
+
+const EXPLICIT_MODEL_PREFIX = "dari/model/";
+
+// A request for `dari/model/<id>` is served by exactly that model at the
+// request's reasoning level (or the model's default), without the policy,
+// leases, or speculation. Strict routers serve nothing else.
+function explicitModelSelection<Metadata>(
+  request: RouterRequest,
+  candidates: readonly RouterCandidate<Metadata>[],
+  models: readonly RouterCandidate<Metadata>[],
+  strict: boolean,
+): RouterSelection<Metadata> | null {
+  const modelId = request.requestedModel.startsWith(EXPLICIT_MODEL_PREFIX)
+    ? request.requestedModel.slice(EXPLICIT_MODEL_PREFIX.length)
+    : "";
+  if (!modelId) {
+    if (!strict) return null;
+    throw new RouterFrameworkError(
+      "invalid_request",
+      `This router is strict: request a pinned model as '${EXPLICIT_MODEL_PREFIX}<id>'.`,
+      "strict_model_required",
+      "model",
+    );
+  }
+  const declared = models.find((model) => model.id === modelId);
+  if (declared === undefined) {
+    throw new RouterFrameworkError(
+      "invalid_request",
+      `Model '${modelId}' is not enabled on this router.`,
+      "model_not_enabled",
+      "model",
+    );
+  }
+  const candidate = candidates.find((item) => item.id === modelId);
+  if (candidate === undefined) {
+    const effort = request.reasoning?.effort;
+    if (effort !== undefined && !declared.reasoningEfforts.includes(effort)) {
+      throw new RouterFrameworkError(
+        "invalid_request",
+        `Model '${modelId}' cannot serve thinking level '${effort}' on this router.`,
+        "thinking_level_unavailable",
+        "reasoning_effort",
+      );
+    }
+    throw new RouterFrameworkError(
+      "invalid_request",
+      `Model '${modelId}' cannot serve this request.`,
+      "model_unavailable",
+      "model",
+    );
+  }
+  return {
+    decision: {
+      selectedModel: candidate.id,
+      reasoningEffort: candidate.defaultReasoningEffort,
+      reason: `Requested model ${modelId} served without selection.`,
+    },
+    candidates,
+    source: strict ? "strict_model" : "explicit_model",
+  };
 }
 
 function inMemoryLeaseStore(): LeaseStore {

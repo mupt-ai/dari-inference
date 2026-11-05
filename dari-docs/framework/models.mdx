@@ -6,26 +6,22 @@ icon: "cube"
 
 A model declaration is a candidate, not necessarily the model that will serve a request. Before calling your policy, the router filters out candidates that cannot satisfy the request.
 
-## Models from Pi
+## Declaring models
 
-`pi.model()` reads the Pi model catalog and supplies provider, API, reasoning, and capability metadata:
+The simplest declaration names the model and the executor that serves it:
 
 ```ts
-import { createPiRuntime } from "@mupt-ai/dari-router";
-
-const pi = await createPiRuntime({ apiKey: process.env.OPENAI_API_KEY! });
-
 const models = [
-  pi.model("openai/gpt-5.4-mini"),
-  pi.model("openai/gpt-5.4", { defaultReasoningEffort: "high" }),
+  { id: "openai/gpt-6-luna", executor: "openai" },
+  { id: "openai/gpt-6.1-sol", executor: "openai", defaultReasoningEffort: "high" },
 ];
 ```
 
-Use the model's full `provider/model-id` name. See [Pi Runtime](/framework/pi-runtime) for credentials and execution.
+The `executor` name must match a key in `createRouter({ executors })`. See [Custom Executors](/framework/custom-executors) for the executor contract.
 
-## Custom declarations
+## Metadata
 
-For a model outside Pi's catalog, declare the metadata your policy and executor need:
+When a policy or executor needs more than the ID, declare the metadata it uses:
 
 ```ts
 import type { RouterModel } from "@mupt-ai/dari-router";

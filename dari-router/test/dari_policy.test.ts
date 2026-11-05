@@ -250,19 +250,17 @@ test("Dari policy keeps interleaved Anthropic assistant blocks in one chat turn"
   ]);
 });
 
-test("Dari policy classifies Pi selector execution failures as policy failures", async () => {
+test("Dari policy classifies selector execution failures as policy failures", async () => {
   const router = createRouter({
     models: [MODELS[0]!],
     policy: createDariRoutingPolicy({
       ...COST_OPTIONS,
-      runtime: {
-        select: async () => {
-          throw new RouterFrameworkError(
-            "executor",
-            "selector provider unavailable",
-            "pi_provider_error",
-          );
-        },
+      selector: async () => {
+        throw new RouterFrameworkError(
+          "executor",
+          "selector provider unavailable",
+          "selector_provider_error",
+        );
       },
       selectorModel: "selector/model",
       selectorContextWindowChars: 100_000,
@@ -276,7 +274,7 @@ test("Dari policy classifies Pi selector execution failures as policy failures",
     reasoning_effort: "high",
   }))).rejects.toMatchObject({
     kind: "policy",
-    code: "pi_provider_error",
+    code: "selector_provider_error",
     message: "selector provider unavailable",
     status: 502,
   });

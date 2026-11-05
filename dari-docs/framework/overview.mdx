@@ -29,7 +29,7 @@ Bun.serve({ port: 3000, fetch: router.fetch });
 
 **Policies** choose one eligible model. A policy can be a local function, a service you own, the self-hosted deterministic policy from `/policy-engine`, or Dari's hosted Auto Router.
 
-**Executors** run the selected model. The package includes `createPiRuntime()`, which calls models through the Pi model catalog with your credentials; you can also connect any SDK with a `RouterExecutor`.
+**Executors** run the selected model. Implement a `RouterExecutor` to call your provider's SDK or API with credentials your application holds.
 
 ## Framework or managed router?
 
@@ -40,7 +40,7 @@ Use this package when your application should own the HTTP endpoint, provider cr
 The root package is the end-to-end framework:
 
 ```ts
-import { createRouter, createPiRuntime, createAutoRouter } from "@mupt-ai/dari-router";
+import { createRouter, createAutoRouter } from "@mupt-ai/dari-router";
 ```
 
 Advanced deterministic routing is intentionally explicit:
@@ -55,7 +55,7 @@ Pure protocol adapters and continuation helpers are available from `@mupt-ai/dar
 
 <CardGroup cols={2}>
   <Card title="Quickstart" icon="bolt" href="/framework/quickstart">Run a local router in a few minutes.</Card>
-  <Card title="Models" icon="cube" href="/framework/models">Declare Pi or custom candidates.</Card>
+  <Card title="Models" icon="cube" href="/framework/models">Declare candidates and their executors.</Card>
   <Card title="Policies" icon="brain" href="/framework/policies">Choose a routing strategy.</Card>
   <Card title="Operations" icon="gear" href="/framework/operations">Handle leases, hooks, and fallback.</Card>
 </CardGroup>

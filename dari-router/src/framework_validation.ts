@@ -230,6 +230,7 @@ export function validatePolicyDecision<Metadata>(
       ...(leaseTurnsRemaining === undefined ? {} : { leaseTurnsRemaining }),
     },
     candidates,
+    source: "policy",
     ...(value.details === undefined ? {} : { policyDetails: value.details }),
   };
 }

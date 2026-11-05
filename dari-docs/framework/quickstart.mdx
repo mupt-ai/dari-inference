@@ -92,4 +92,4 @@ The same handler accepts `POST /v1/messages` for Anthropic Messages. Add `stream
 
 ## Use real models next
 
-Replace the local executor with [`createPiRuntime`](/framework/pi-runtime), or keep your own transport and read [`Custom Executors`](/framework/custom-executors). Then choose a more capable policy from [`Policies`](/framework/policies).
+Replace the local executor with a call to your provider, following [`Custom Executors`](/framework/custom-executors). Then choose a more capable policy from [`Policies`](/framework/policies).

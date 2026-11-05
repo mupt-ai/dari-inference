@@ -45,7 +45,7 @@ const result = finalizeRoute(prepared, selectorOutput);
 console.log(result.decision);
 ```
 
-The input is deliberately explicit. The policy engine does not read credentials, environment variables, databases, or a clock. Supply model metadata, pricing, conversation state, and timestamps from your host. `route(input, selector)` composes the two phases when you do not need an interleaving point.
+The input is deliberately explicit. `prepareRoute` and `finalizeRoute` do not read credentials, environment variables, databases, or a clock. Supply model metadata, pricing, conversation state, and timestamps from your host. (`createDariRoutingPolicy`, which wraps them, uses `Date.now()` when your `state` callback supplies no `nowMs`.) `route(input, selector)` composes the two phases when you do not need an interleaving point.
 
 Most fields have straightforward meanings. `chainsByModel` and `prefixHits` describe the conversation's prompt-cache history: which provider-cache blocks are already warm, so cost estimates can price a cached read instead of a full write. `toolChoiceFp` and `responseFormatFp` are fingerprints of the last tool-choice and response-format settings; a change there invalidates prompt-cache continuity, so the engine prices the tail differently.
 

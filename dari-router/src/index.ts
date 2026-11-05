@@ -4,11 +4,11 @@ export {
   createRouter,
 } from "./framework_router.js";
 export {
-  createPiRuntime,
-} from "./pi_runtime.js";
-export {
   createAutoRouter,
 } from "./auto_router.js";
+export {
+  createGatewayExecutor,
+} from "./gateway_executor.js";
 
 export type {
   RouterProtocol,
@@ -53,15 +53,8 @@ export type {
   RouterHooks,
   RouterFallbackConfig,
 } from "./framework_types.js";
-export type {
-  CreatePiRuntimeOptions,
-  PiApiKey,
-  PiCredentialInput,
-  PiModelRegistry,
-  PiRouterModelOptions,
-  PiRuntime,
-} from "./pi_runtime.js";
 export type { CreateAutoRouterOptions } from "./auto_router.js";
+export type { CreateGatewayExecutorOptions } from "./gateway_executor.js";
 export type { ReasoningEffort } from "./types.js";
 export { RouterFrameworkError } from "./framework_error.js";
 export type { RouterFrameworkErrorKind } from "./framework_error.js";

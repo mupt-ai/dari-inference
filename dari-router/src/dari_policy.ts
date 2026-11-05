@@ -38,9 +38,6 @@ export type DariPolicyState = {
 
 export type DariRoutingPolicyOptions<Metadata = unknown> = {
   selector?: Selector | ((request: ChatCompletionRequest, signal: AbortSignal) => Promise<string>);
-  runtime?: {
-    select(request: ChatCompletionRequest, signal?: AbortSignal): Promise<string>;
-  };
   selectorModel: string;
   selectorContextWindowChars: number;
   metadata?: (model: RouterCandidate<Metadata>) => CandidateModelMetadata;
@@ -78,11 +75,11 @@ export function createDariRoutingPolicyInternal<Metadata = unknown>(
   options: InternalDariRoutingPolicyOptions<Metadata>,
   requireAccounting: boolean,
 ): RoutingPolicy<Metadata> {
-  const selector = options.selector ?? options.runtime;
+  const selector = options.selector;
   if (selector === undefined) {
     throw new RouterFrameworkError(
       "configuration",
-      "Dari routing requires a selector or Pi runtime.",
+      "Dari routing requires a selector.",
       "selector_missing",
     );
   }

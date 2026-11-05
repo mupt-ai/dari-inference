@@ -18,7 +18,7 @@ const policy: RoutingPolicy = ({ candidates }) => ({
 });
 ```
 
-A lease is used only when the request has a `cacheKey` (OpenAI or Anthropic `prompt_cache_key`). The default in-memory store expires leases after 30 minutes. `createRouter` calls `pruneExpired()` before each cacheKey-bearing selection, and every served turn refreshes the TTL, so leases serve while they still have turns and have not expired. `router.select()` and `router.fetch()` honor leases; `router.evaluatePolicy()` does not.
+A lease is used only when the request has a `cacheKey` (OpenAI or Anthropic `prompt_cache_key`). Leases count conversation turns, not requests: a turn is a completed assistant reply in the request's history (tool-call continuations included). A lease committed at turn `n` with `leaseTurnsRemaining: 3` serves turns `n` through `n + 3`, so retries do not use a turn, an edited (shorter) history ends the lease, and the position survives restarts and other replicas. The default in-memory store expires leases after 30 minutes. `createRouter` calls `pruneExpired()` before each cacheKey-bearing selection, and every served turn refreshes the TTL. `router.select()` and `router.fetch()` honor leases; `router.evaluatePolicy()` does not.
 
 A selection lease and a provider prompt cache are related but different: the lease keeps routing on one model, while the provider decides whether the prompt prefix is cached. See [Prompt Caching](/framework/prompt-caching) for the complete responsibility boundary.
 
@@ -35,7 +35,7 @@ const leaseStore: LeaseStore = {
 };
 ```
 
-The store owns atomic read-modify-write behavior under concurrent requests. Store failures are advisory: a failed operation does not fail the request, but a lease may not be honored or persisted.
+Because the router reads the conversation turn from each request, holding a lease needs no read-modify-write; the store only persists what the router writes. Store failures are advisory: a failed operation does not fail the request, but a lease may not be honored or persisted.
 
 ## Hooks
 
@@ -70,7 +70,45 @@ const router = createRouter({
 });
 ```
 
-The router tries another eligible candidate if execution fails. Same-model retry budgets and provider error classification belong to the executor. A failed leased primary is released before the next turn.
+Fallback is off by default. When enabled, the router tries one other eligible candidate if the primary executor fails before any output reaches the client: a failed start, or a stream that fails before its first event. Once output has been sent, a failure ends the stream with an error. Same-model retry budgets and provider error classification belong to the executor. A failed leased primary is released before the next turn.
+
+## Speculative routing
+
+Start the provider call without waiting for the policy:
+
+```ts
+const router = createRouter({ models, policy, executor, speculative: true });
+```
+
+For a request with a `cacheKey`, the router serves the conversation's previous decision immediately and runs the policy in the background. The policy's answer serves the next turn, and `onSpeculativeSelection` reports it. The first turn, and any turn whose previous model cannot serve the request, waits for the policy. Leases take precedence. A failed background selection keeps the previous model, and a failed speculative primary is released before the next turn. The previous decision is kept in the lease store under `speculation:<cacheKey>`.
+
+## Lease prefetch
+
+With `leasePrefetchTurns: n`, when a committed lease has `n` turns left the router selects its successor in the background. The first turn after the lease ends serves that successor, and its lease, without waiting for the policy. The successor is kept under `pending:<cacheKey>`.
+
+## Auxiliary requests
+
+`auxiliary` serves a harness's background work, such as titles or summaries, outside conversation routing. When it returns a decision for a request, that decision is served without the policy, session pins, leases, or speculation, and nothing is recorded for later turns:
+
+```ts
+const router = createRouter({
+  models,
+  policy,
+  executor,
+  auxiliary: ({ request, candidates }) =>
+    request.metadata?.request_class === "title" ? { model: cheapest(candidates) } : undefined,
+});
+```
+
+## Pinned models and sessions
+
+A request whose model is `dari/model/<id>` is served by that model at the requested reasoning level (or the model's default), without the policy, leases, or speculation. It fails with `model_not_enabled`, `model_unavailable`, or `thinking_level_unavailable` when the router cannot serve it. With `strict: true`, the router serves nothing else and rejects other requests with `strict_model_required`.
+
+`sessionPinKey` maps a request to a session. Each session's first request runs the policy; later requests in the session keep that model and reasoning level, bypassing leases and speculation. Pins are kept under `pin:<key>`.
+
+## Decision sources
+
+Every selection reports where it came from as `selection.source`: `policy`, `explicit_model`, `strict_model`, `auxiliary`, `session_pin`, `lease_hold`, `prefetched_lease`, `speculative`, or `fallback`. Hooks receive it for telemetry. Sources are checked in this order: named model, auxiliary, session pin, lease, prefetched lease, speculation, policy.
 
 ## IDs and deployment
 

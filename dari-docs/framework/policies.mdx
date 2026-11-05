@@ -13,7 +13,7 @@ import type { RoutingPolicy } from "@mupt-ai/dari-router";
 
 const policy: RoutingPolicy = ({ request, candidates }) => {
   const wantsTools = request.tools.length > 0;
-  const preferred = wantsTools ? "anthropic/claude-sonnet-4-6" : "openai/gpt-5.4-mini";
+  const preferred = wantsTools ? "anthropic/claude-fable-5-1" : "openai/gpt-6-luna";
   const selected = candidates.find((candidate) => candidate.id === preferred)
     ?? candidates[0]!;
 
@@ -51,26 +51,31 @@ console.log(preview.decision, servingSelection.decision);
 The advanced `createDariRoutingPolicy` uses a selector model (an LLM that answers routing questions) and the deterministic policy engine to assemble evidence, ask the selector, and validate its answer. It is public from `/policy-engine` because it is more opinionated than the core policy interface.
 
 ```ts
-import { createPiRuntime, createRouter } from "@mupt-ai/dari-router";
+import { createRouter, type RouterExecutor } from "@mupt-ai/dari-router";
 import { createDariRoutingPolicy } from "@mupt-ai/dari-router/policy-engine";
 
-const pi = await createPiRuntime({ apiKey: process.env.OPENAI_API_KEY! });
+declare const executor: RouterExecutor; // your provider call, see Custom Executors
+declare function askSelectorModel(request: unknown, signal: AbortSignal): Promise<string>;
+
 const policy = createDariRoutingPolicy({
-  runtime: pi,
-  selectorModel: "openai/gpt-5.4-mini",
+  selector: askSelectorModel, // calls your selector model and returns its JSON answer
+  selectorModel: "openai/gpt-6-luna",
   selectorContextWindowChars: 400_000,
   pricing: (model) => myPricing[model] ?? null,
   averageOutputTokensByModel: myAverageOutputTokensByModel,
 });
 
 const router = createRouter({
-  models: [pi.model("openai/gpt-5.4-mini"), pi.model("openai/gpt-5.4")],
+  models: [
+    { id: "openai/gpt-6-luna", executor: "provider" },
+    { id: "openai/gpt-6.1-sol", executor: "provider" },
+  ],
   policy,
-  executor: pi,
+  executors: { provider: executor },
 });
 ```
 
-`runtime: pi` is valid here: it configures the selector used by `createDariRoutingPolicy`. It is not a `createRouter` option.
+`selector` is the only place the selector model is called. It is an option of `createDariRoutingPolicy`, not of `createRouter`.
 
 For self-hosted `createDariRoutingPolicy`, provide your own pricing and observed output-token averages. Router Core does not ship or infer them. Cache state and model metadata remain optional; unknown cache state means the engine makes no cache-savings claim.
 
@@ -108,17 +113,17 @@ const policy = createDariRoutingPolicy({
 
 ```ts
 const policy = createDariRoutingPolicy({
-  runtime: pi,
-  selectorModel: "openai/gpt-5.4-mini",
+  selector: askSelectorModel,
+  selectorModel: "openai/gpt-6-luna",
   pricing: (model) => myPricing[model] ?? null,
   averageOutputTokensByModel: myAverageOutputTokensByModel,
   strategy: "custom",
   customConfig: {
     rules: [
-      { when: "architecture or difficult debugging", use: "openai/gpt-5.4", thinking_level: "high" },
-      { when: "simple factual questions", use: "openai/gpt-5.4-mini" },
+      { when: "architecture or difficult debugging", use: "openai/gpt-6.1-sol", thinking_level: "high" },
+      { when: "simple factual questions", use: "openai/gpt-6-luna" },
     ],
-    default: "openai/gpt-5.4-mini",
+    default: "openai/gpt-6-luna",
   },
 });
 ```

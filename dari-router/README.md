@@ -27,7 +27,7 @@ A router is three pieces you supply, plus the HTTP surface that ties them togeth
 
 - **Models** declare candidates: an ID, the reasoning levels they accept, and capabilities such as image input, tool use, structured output, and streaming.
 - **Policies** choose one eligible model per request. A policy can be a local function, a service you run, the deterministic policy in `/policy-engine`, or Dari's hosted [Auto Router](#hosted-auto-router).
-- **Executors** call the chosen model. Use the built-in [Pi AI runtime](#use-pi-ai-models) for models in its catalog, or implement `RouterExecutor` for any SDK.
+- **Executors** call the chosen model. Use [`createGatewayExecutor`](#execute-on-a-dari-gateway) to run it on a Dari gateway, or implement `RouterExecutor` for your provider's SDK or API; see [Connecting a provider](#connecting-a-provider).
 
 `router.fetch` accepts `POST /v1/chat/completions` and `POST /v1/messages` and responds in the same protocol as the request. Each response reports the routing decision in two places: the `dari_routing` field of the body, and the `X-Router-Selected-Model` and `X-Router-Reasoning-Effort` headers.
 
@@ -39,13 +39,7 @@ Your application keeps its own provider credentials, persistence, and infrastruc
 npm install @mupt-ai/dari-router
 ```
 
-Requires Node.js 22.19 or later, or Bun. The package is ESM.
-
-`@mupt-ai/pi-ai` is an optional peer dependency. Install it only if you use `createPiRuntime`:
-
-```bash
-npm install @mupt-ai/pi-ai
-```
+Requires Node.js 22.19 or later, or Bun. The package is ESM and has no provider SDK dependencies.
 
 ## Quick start
 
@@ -97,71 +91,71 @@ To see the routing and executor path without a server, run the offline example f
 bun run example
 ```
 
-## Use Pi AI models
+## Execute on a Dari gateway
 
-`createPiRuntime` executes models from the [`@mupt-ai/pi-ai`](https://www.npmjs.com/package/@mupt-ai/pi-ai) catalog. The catalog available to you depends on the installed `@mupt-ai/pi-ai` version, so check that a model ID resolves before relying on it.
+`createGatewayExecutor` runs each selection on a Dari gateway (`@mupt-ai/dari-gateway`). The router chooses the model; the gateway holds provider credentials and subscriptions and makes the provider call. Each request is sent as a pinned `dari/model/<id>` call, so the gateway serves exactly the router's choice without selecting again.
 
 ```ts
-import { createPiRuntime, createRouter } from "@mupt-ai/dari-router";
+import { createGatewayExecutor, createRouter } from "@mupt-ai/dari-router";
 
-const pi = await createPiRuntime({ apiKey: process.env.OPENAI_API_KEY! });
+const gateway = createGatewayExecutor({
+  baseUrl: "http://localhost:8080",
+  apiKey: process.env.DARI_GATEWAY_KEY!,
+  defaultMaxOutputTokens: 8192,
+});
 
 const router = createRouter({
-  executor: pi,
-  models: [pi.model("openai/gpt-6-luna"), pi.model("openai/gpt-6.1-sol")],
+  models: [
+    { id: "openai/gpt-6-luna", executor: "gateway" },
+    { id: "anthropic/claude-fable-5-1", executor: "gateway" },
+  ],
+  executors: { gateway },
+  policy: ({ candidates }) => ({ model: candidates[0]!.id }),
+  fallback: { enabled: true },
+});
+```
+
+Declare only models the gateway router enables, with the reasoning levels it serves. The gateway retries a failing provider call within the pinned model; switching to another model is the router's `fallback`.
+
+The executor speaks the gateway's Anthropic Messages wire, so reasoning continuations round-trip on every turn and stream in order. That wire cannot express a few requests, which fail with a `gateway_unrepresentable_request` error instead of being changed silently: `minimal` reasoning effort, `json_object` response formats (use `json_schema`), temperatures above 1, system messages after the conversation starts, and provider-hosted tool calls. Requests without an output limit use `defaultMaxOutputTokens`, and fail when it is unset.
+
+## Connecting a provider
+
+An executor receives the routed request, the selected model, and the routing decision. It returns either a complete response or a stream of events. The quick start above returns a canned reply; a real executor calls your provider's SDK or HTTP API with credentials your application holds.
+
+Each model names the executor that serves it, so one router can mix providers:
+
+```ts
+declare const openAIExecutor: RouterExecutor;
+declare const anthropicExecutor: RouterExecutor;
+
+const router = createRouter({
+  models: [
+    { id: "openai/gpt-6-luna", executor: "openai" },
+    { id: "anthropic/claude-fable-5-1", executor: "anthropic" },
+  ],
+  executors: { openai: openAIExecutor, anthropic: anthropicExecutor },
   policy: ({ candidates }) => ({ model: candidates[0]!.id }),
 });
-
-Bun.serve({ port: 3000, fetch: router.fetch });
 ```
 
-The runtime does not read environment variables. Your application supplies credentials, either as a string or as a callback that receives the provider and model being called:
-
-```ts
-const pi = await createPiRuntime({
-  apiKey: ({ provider }) => {
-    const key = provider === "fireworks"
-      ? process.env.FIREWORKS_API_KEY
-      : process.env.OPENAI_API_KEY;
-    if (!key) throw new Error(`Missing API key for ${provider}`);
-    return key;
-  },
-});
-```
-
-The callback also receives `model`, `api`, and `purpose` (`"execution"` or `"selector"`).
-
-### Models served by a different provider
-
-A canonical model ID names the model's owner, such as `deepseek-ai/DeepSeek-V4.1-Flash-1017`. When a different service runs it, pass that service as `provider` and its Pi catalog ID as `providerModelId`:
-
-```ts
-const deepseek = pi.model("deepseek-ai/DeepSeek-V4.1-Flash-1017", {
-  provider: "fireworks",
-  providerModelId: "accounts/fireworks/models/deepseek-v4p1-flash-1017",
-});
-```
-
-Without explicit metadata, the provider is inferred from the ID prefix, so `openai/gpt-6-luna` runs on `openai`.
+The [custom executors guide](https://docs.dari.dev/framework/custom-executors) covers the full contract, including streaming and cache keys.
 
 ## Hosted Auto Router
 
 `createAutoRouter` is a hosted policy. You keep the router and executors; Dari makes the selection:
 
 ```ts
-import { createAutoRouter, createPiRuntime, createRouter } from "@mupt-ai/dari-router";
+import { createAutoRouter, createRouter, type RouterExecutor } from "@mupt-ai/dari-router";
 
-const pi = await createPiRuntime({
-  apiKey: ({ provider }) => {
-    const key = process.env[`${provider.toUpperCase()}_API_KEY`];
-    if (!key) throw new Error(`Missing ${provider.toUpperCase()}_API_KEY`);
-    return key;
-  },
-});
+declare const executor: RouterExecutor; // see "Connecting a provider"
 
 const router = createRouter({
-  executor: pi,
-  models: [pi.model("openai/gpt-6-luna"), pi.model("anthropic/claude-fable-5-1")],
+  models: [
+    { id: "openai/gpt-6-luna", executor: "provider" },
+    { id: "anthropic/claude-fable-5-1", executor: "provider" },
+  ],
+  executors: { provider: executor },
   policy: createAutoRouter({ apiKey: process.env.DARI_API_KEY! }),
 });
 ```
@@ -176,9 +170,13 @@ For a fully hosted endpoint, with Dari handling credentials and execution too, s
 
 `createRouter` accepts optional operational settings:
 
-- **`leaseStore`** keeps a policy's selection for a `cacheKey` (OpenAI `prompt_cache_key`) so later turns stay on the same model without calling the policy again. The default store is in memory with a 30-minute TTL. Inject a persistent store to share leases across processes.
-- **`fallback`** retries an eligible alternate model when the primary executor fails.
-- **`hooks`** receive selection and request events for telemetry, billing, or logging. They are fire-and-forget.
+- **`leaseStore`** keeps, per `cacheKey` (OpenAI `prompt_cache_key`), the leases a policy commits with `leaseTurnsRemaining` > 0, so the conversation's next turns stay on the same model without calling the policy again, plus session pins, speculative previous decisions, and prefetched successors when those options are on. Leases count completed assistant turns in the request's history, not requests, so retries do not use a turn and the position survives restarts. The default store is in memory with a 30-minute TTL. Inject a persistent store to share leases across processes.
+- **`fallback`** (off by default) retries one eligible alternate model when the primary executor fails before any output reaches the client. A stream that fails after its first event ends with an error instead.
+- **`speculative`** serves a conversation's previous decision immediately and runs the policy in the background; its answer serves the next turn. It applies to requests with a `cacheKey`, after the first turn. Leases take precedence, and a failed background selection keeps the previous model.
+- **`leasePrefetchTurns`** selects a lease's successor in the background when the lease has that many turns left, so the turn after the lease ends does not wait for the policy.
+- **`sessionPinKey`** returns a session key for a request. Each session routes once and keeps that model and reasoning level, bypassing leases and speculation.
+- **`strict`** serves only requests that name a model as `dari/model/<id>`. Any router serves such a request as named, without the policy.
+- **`hooks`** receive selection and request events for telemetry, billing, or logging. They are fire-and-forget. Each selection reports its `source`: `policy`, `explicit_model`, `strict_model`, `session_pin`, `lease_hold`, `prefetched_lease`, `speculative`, or `fallback`.
 
 `router.evaluatePolicy()` previews a decision without touching leases or hooks. `router.select()` makes the same lease-aware selection that `router.fetch()` uses. See the [operations guide](https://docs.dari.dev/framework/operations) for details.
 
@@ -186,7 +184,7 @@ For a fully hosted endpoint, with Dari handling credentials and execution too, s
 
 The root export is the framework. These subpaths expose the parts it is built from. Most applications do not need them.
 
-**`@mupt-ai/dari-router/policy-engine`** is deterministic and has no Pi dependency at runtime. It contains route preparation and finalization (`prepareRoute`, `finalizeRoute`), cache-aware evidence, selector parsing, anonymous actions, and the optional Dari policy:
+**`@mupt-ai/dari-router/policy-engine`** is deterministic and has no provider SDK dependencies. It contains route preparation and finalization (`prepareRoute`, `finalizeRoute`), cache-aware evidence, selector parsing, anonymous actions, and the optional Dari policy:
 
 ```ts
 import { prepareRoute, finalizeRoute } from "@mupt-ai/dari-router/policy-engine";
@@ -194,7 +192,7 @@ import { prepareRoute, finalizeRoute } from "@mupt-ai/dari-router/policy-engine"
 
 **`@mupt-ai/dari-router/protocols`** provides pure OpenAI Chat Completions and Anthropic Messages adapters (`openAIChatRequest`, `openAIChatResponse`, `anthropicRequest`, `anthropicResponse`), plus helpers for continuation and reasoning state.
 
-**`@mupt-ai/dari-router/eval-score-imputation`** is browser-safe and needs neither Pi AI nor provider SDKs. It estimates missing benchmark scores across reasoning levels:
+**`@mupt-ai/dari-router/eval-score-imputation`** is browser-safe and needs no provider SDKs. It estimates missing benchmark scores across reasoning levels:
 
 ```ts
 import {
@@ -217,9 +215,8 @@ The [`examples/`](examples/) directory holds runnable TypeScript examples:
 | `bun run example:decision-pipeline` | `examples/basic_route.ts` | Nothing. Scripted selector. |
 | `bun run example:dari-policy` | `examples/dari_policy.ts` | Nothing. Scripted selector and local executor. |
 | `bun run example:lease-stores` | `examples/lease_stores.ts` | Nothing. In-file fake stores. |
-| `bun run example:pi` | `examples/pi_runtime.ts` | `OPENAI_API_KEY` |
 
-`examples/auto_router.ts` shows the hosted Auto Router and needs a Dari API key.
+`examples/auto_router.ts` shows the hosted Auto Router. It needs a Dari API key and uses a local stub executor, which you replace with a provider call.
 
 ## Development
 

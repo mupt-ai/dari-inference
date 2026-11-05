@@ -4,7 +4,35 @@ description: "Connect models to your own SDK, service, or transport."
 icon: "code"
 ---
 
-An executor runs a selected candidate. Use one when your provider is not in Pi's catalog, your application has a private gateway, or you need a specialized SDK.
+An executor runs a selected candidate. Run models on a Dari gateway with `createGatewayExecutor`, or write your own executor for a specific SDK, service, or transport.
+
+## Gateway executor
+
+`createGatewayExecutor` sends each selection to a Dari gateway as a pinned `dari/model/<id>` request. The router chooses the model; the gateway holds provider credentials and subscriptions and makes the provider call.
+
+```ts
+import { createGatewayExecutor, createRouter } from "@mupt-ai/dari-router";
+
+const gateway = createGatewayExecutor({
+  baseUrl: "http://localhost:8080",
+  apiKey: process.env.DARI_GATEWAY_KEY!,
+  defaultMaxOutputTokens: 8192,
+});
+
+const router = createRouter({
+  models: [
+    { id: "openai/gpt-6-luna", executor: "gateway" },
+    { id: "anthropic/claude-fable-5-1", executor: "gateway" },
+  ],
+  executors: { gateway },
+  policy,
+  fallback: { enabled: true },
+});
+```
+
+Declare only models the gateway router enables. The gateway retries a failing provider call within the pinned model; switching models is the router's `fallback`.
+
+The executor uses the gateway's Anthropic Messages wire, so reasoning continuations round-trip and stream in order. Requests that wire cannot express fail with `gateway_unrepresentable_request`: `minimal` reasoning effort, `json_object` response formats (use `json_schema`), temperatures above 1, system messages after the conversation starts, and provider-hosted tool calls. Requests without an output limit use `defaultMaxOutputTokens` and fail when it is unset.
 
 ## Completion executor
 

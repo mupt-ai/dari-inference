@@ -1158,6 +1158,63 @@ class RoutingSessionPinUpsertResponseBody(BaseModel):
     applied: bool
 
 
+ROUTING_LEASE_KEY_MAX_CHARS = 512
+
+
+class RoutingLeaseKeyPayload(BaseModel):
+    """Internal request naming one router lease-store key."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    router_id: str = Field(min_length=1, max_length=255)
+    lease_key: str = Field(min_length=1, max_length=ROUTING_LEASE_KEY_MAX_CHARS)
+
+
+class RoutingLeaseBody(BaseModel):
+    """One stored router decision: a lease, pin, pending lease, or previous decision."""
+
+    model: str = Field(min_length=1, max_length=ROUTING_SESSION_PIN_FIELD_MAX_CHARS)
+    reasoning_effort: ReasoningEffort
+    start_turn: int = Field(default=0, ge=0)
+    turns_remaining: int = Field(ge=0)
+    expires_at: datetime
+
+
+class RoutingLeaseLookupResponseBody(BaseModel):
+    """The unexpired value under one key, or null."""
+
+    lease: RoutingLeaseBody | None
+
+
+class RoutingLeaseUpsertPayload(RoutingLeaseBody):
+    """Set (or overwrite) the value under one key."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    router_id: str = Field(min_length=1, max_length=255)
+    lease_key: str = Field(min_length=1, max_length=ROUTING_LEASE_KEY_MAX_CHARS)
+
+
+class RoutingLeaseAppliedResponseBody(BaseModel):
+    """Acknowledgement for one applied lease-store write or delete."""
+
+    applied: bool
+
+
+class RoutingLeasePrunePayload(BaseModel):
+    """Remove one router's expired lease-store values."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    router_id: str = Field(min_length=1, max_length=255)
+
+
+class RoutingLeasePruneResponseBody(BaseModel):
+    """How many expired values were removed."""
+
+    pruned: int
+
+
 class RoutingPendingLeaseBody(BaseModel):
     """One prefetched lease decision awaiting adoption at expiry."""
 

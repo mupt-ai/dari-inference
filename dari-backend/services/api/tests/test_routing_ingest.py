@@ -1080,3 +1080,110 @@ def test_pending_lease_stamp_clear_and_auth() -> None:
             },
         )
         assert stale.json() == {"updated_rows": 0}
+
+
+def test_router_lease_store_lookup_upsert_delete_and_prune() -> None:
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.ingest.leases",
+            subject="sup_ingest_leases",
+            email="ingest-leases@example.test",
+        )
+        router = _create_router(client, token=token, organization_id=organization_id)
+        key = {"router_id": router["id"], "lease_key": "speculation:conv-1"}
+        expired_key = {"router_id": router["id"], "lease_key": "pending:conv-1"}
+        now = datetime.now(tz=UTC)
+        value = {
+            "model": "openai/gpt-test",
+            "reasoning_effort": "medium",
+            "start_turn": 4,
+            "turns_remaining": 3,
+            "expires_at": (now + timedelta(minutes=30)).isoformat(),
+        }
+
+        def lookup(body: dict[str, Any]) -> dict[str, Any]:
+            response = client.post(
+                "/internal/routing/leases/lookup", headers=INTERNAL_HEADERS, json=body
+            )
+            assert response.status_code == 200
+            return response.json()
+
+        assert client.post("/internal/routing/leases/lookup", json=key).status_code == 401
+        assert lookup(key) == {"lease": None}
+
+        applied = client.post(
+            "/internal/routing/leases", headers=INTERNAL_HEADERS, json={**key, **value}
+        )
+        assert applied.status_code == 200
+        assert applied.json() == {"applied": True}
+        stored = lookup(key)["lease"]
+        assert stored["model"] == "openai/gpt-test"
+        assert stored["reasoning_effort"] == "medium"
+        assert stored["start_turn"] == 4
+        assert stored["turns_remaining"] == 3
+        assert datetime.fromisoformat(stored["expires_at"]) == datetime.fromisoformat(
+            value["expires_at"]
+        )
+
+        client.post(
+            "/internal/routing/leases",
+            headers=INTERNAL_HEADERS,
+            json={**key, **value, "model": "openai/gpt-other", "turns_remaining": 0},
+        )
+        overwritten = lookup(key)["lease"]
+        assert overwritten["model"] == "openai/gpt-other"
+        assert overwritten["turns_remaining"] == 0
+
+        # An expired value reads as absent and is removed by prune; the
+        # unexpired value survives.
+        client.post(
+            "/internal/routing/leases",
+            headers=INTERNAL_HEADERS,
+            json={
+                **expired_key,
+                **value,
+                "expires_at": (now - timedelta(minutes=1)).isoformat(),
+            },
+        )
+        assert lookup(expired_key) == {"lease": None}
+        pruned = client.post(
+            "/internal/routing/leases/prune",
+            headers=INTERNAL_HEADERS,
+            json={"router_id": router["id"]},
+        )
+        assert pruned.json() == {"pruned": 1}
+        assert lookup(key)["lease"]["model"] == "openai/gpt-other"
+
+        deleted = client.post(
+            "/internal/routing/leases/delete", headers=INTERNAL_HEADERS, json=key
+        )
+        assert deleted.json() == {"applied": True}
+        assert lookup(key) == {"lease": None}
+
+        unknown_router = client.post(
+            "/internal/routing/leases",
+            headers=INTERNAL_HEADERS,
+            json={**key, **value, "router_id": "rtr_missing"},
+        )
+        assert unknown_router.status_code == 404
+        for invalid in (
+            {**key, "lease_key": "k" * 513},
+        ):
+            assert (
+                client.post(
+                    "/internal/routing/leases/lookup", headers=INTERNAL_HEADERS, json=invalid
+                ).status_code
+                == 422
+            )
+        for invalid in (
+            {**key, **value, "reasoning_effort": "extreme"},
+            {**key, **value, "turns_remaining": -1},
+            {**key, **value, "start_turn": -1},
+        ):
+            assert (
+                client.post(
+                    "/internal/routing/leases", headers=INTERNAL_HEADERS, json=invalid
+                ).status_code
+                == 422
+            )

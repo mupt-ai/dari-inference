@@ -18,7 +18,6 @@ export type CreateAutoRouterOptions<Metadata = unknown> = {
 } & Omit<
   DariRoutingPolicyOptions<Metadata>,
   | "selector"
-  | "runtime"
   | "selectorModel"
   | "selectorContextWindowChars"
   | "strategy"

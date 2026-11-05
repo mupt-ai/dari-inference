@@ -536,8 +536,8 @@ test("switch-back uses per-model deepest hits", () => {
 });
 
 test("effort-keyed candidates ignore warm prefixes from other reasoning buckets", () => {
-  // Live validation: OpenAI reasoning models and Anthropic (via pi-ai's
-  // message-block cache_control) partition provider caches by effective
+  // Live validation: OpenAI reasoning models and Anthropic (via message-block
+  // cache_control) partition provider caches by effective
   // reasoning effort. A prefix warmed under "off" is cold for "high".
   const hits = [
     hit({ prompt_tokens: 2000, reasoning_bucket: "off" }),

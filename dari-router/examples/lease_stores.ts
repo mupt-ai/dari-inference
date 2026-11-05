@@ -47,13 +47,15 @@ export function redisLeaseStore(redis: RedisLike, keyPrefix = "router-lease:"): 
 //     cache_key text primary key,
 //     model text not null,
 //     reasoning_effort text not null,
+//     start_turn int not null,
 //     turns_remaining int not null,
 //     expires_at bigint not null
 //   );
 //
 // The router re-checks expiresAt itself before honoring a lease, so a lazy
-// pruneExpired (or a cron) is safe. If concurrent same-cacheKey requests
-// matter at your scale, do the turn decrement in SQL behind this interface.
+// pruneExpired (or a cron) is safe. Leases hold by conversation turn, which
+// the router reads from each request, so concurrent requests need no
+// read-modify-write.
 
 type SqlLike = {
   query(text: string, params: unknown[]): Promise<{ rows: Record<string, unknown>[] }>;
@@ -63,7 +65,7 @@ export function postgresLeaseStore(sql: SqlLike): LeaseStore {
   return {
     async get(cacheKey) {
       const { rows } = await sql.query(
-        "select model, reasoning_effort, turns_remaining, expires_at from router_leases where cache_key = $1",
+        "select model, reasoning_effort, start_turn, turns_remaining, expires_at from router_leases where cache_key = $1",
         [cacheKey],
       );
       const row = rows[0];
@@ -71,20 +73,22 @@ export function postgresLeaseStore(sql: SqlLike): LeaseStore {
       return {
         model: String(row.model),
         reasoningEffort: row.reasoning_effort as RouterLease["reasoningEffort"],
+        startTurn: Number(row.start_turn),
         turnsRemaining: Number(row.turns_remaining),
         expiresAt: Number(row.expires_at),
       };
     },
     async set(cacheKey, lease) {
       await sql.query(
-        `insert into router_leases (cache_key, model, reasoning_effort, turns_remaining, expires_at)
-         values ($1, $2, $3, $4, $5)
+        `insert into router_leases (cache_key, model, reasoning_effort, start_turn, turns_remaining, expires_at)
+         values ($1, $2, $3, $4, $5, $6)
          on conflict (cache_key) do update set
            model = excluded.model,
            reasoning_effort = excluded.reasoning_effort,
+           start_turn = excluded.start_turn,
            turns_remaining = excluded.turns_remaining,
            expires_at = excluded.expires_at`,
-        [cacheKey, lease.model, lease.reasoningEffort, lease.turnsRemaining, lease.expiresAt],
+        [cacheKey, lease.model, lease.reasoningEffort, lease.startTurn, lease.turnsRemaining, lease.expiresAt],
       );
     },
     async delete(cacheKey) {
@@ -136,24 +140,26 @@ const models = [{ id: "demo/model", executor: "demo", reasoningEfforts: ["off" a
 const sharedStore = redisLeaseStore(fakeRedis());
 const routerOptions = { models, policy, executors: { demo: executor }, leaseStore: sharedStore };
 
-const ask = (router: { fetch: (request: Request) => Promise<Response> }) =>
+const ask = (
+  router: { fetch: (request: Request) => Promise<Response> },
+  messages: Array<{ role: string; content: string }>,
+) =>
   router.fetch(
     new Request("https://example.test/v1/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: "dari/routing",
-        prompt_cache_key: "conversation-1",
-        messages: [{ role: "user", content: "hello" }],
-      }),
+      body: JSON.stringify({ model: "dari/routing", prompt_cache_key: "conversation-1", messages }),
     }),
   );
 
+const history = [{ role: "user", content: "hello" }];
 const first = createRouter(routerOptions);
-const turn1 = await (await ask(first)).json() as { dari_routing: { reason: string } };
+const turn1 = await (await ask(first, history)).json() as { dari_routing: { reason: string } };
 console.log("turn 1 (fresh process): ", turn1.dari_routing.reason);
 
-// "Restart": a brand-new router instance sharing only the external store.
+// "Restart": a brand-new router instance sharing only the external store
+// serves the conversation's next turn from the lease.
+history.push({ role: "assistant", content: turn1.dari_routing.reason }, { role: "user", content: "again" });
 const second = createRouter(routerOptions);
-const turn2 = await (await ask(second)).json() as { dari_routing: { reason: string } };
+const turn2 = await (await ask(second, history)).json() as { dari_routing: { reason: string } };
 console.log("turn 2 (new process):   ", turn2.dari_routing.reason);
