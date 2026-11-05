@@ -54,12 +54,13 @@ function treads({ w, h, gap }: Band) {
     }
     // Strong at each rule, gone by the calm strip.
     if (!fade) {
+      const at = (y: number) => Math.min(1, Math.max(0, y / h));
       fade = ctx.createLinearGradient(0, 0, 0, h);
       fade.addColorStop(0, "#000");
-      fade.addColorStop((gap[0] * HOLD) / h, "#000");
-      fade.addColorStop(gap[0] / h, "transparent");
-      fade.addColorStop(gap[1] / h, "transparent");
-      fade.addColorStop(1 - ((h - gap[1]) * HOLD) / h, "#000");
+      fade.addColorStop(at(gap[0] * HOLD), "#000");
+      fade.addColorStop(at(gap[0]), "transparent");
+      fade.addColorStop(at(gap[1]), "transparent");
+      fade.addColorStop(at(h - (h - gap[1]) * HOLD), "#000");
       fade.addColorStop(1, "#000");
     }
     ctx.globalCompositeOperation = "destination-in";
@@ -80,6 +81,11 @@ export function Backdrop() {
     let frame = 0;
     const start = () => {
       const box = canvas.getBoundingClientRect();
+      // Hidden on narrow screens: nothing to draw until the band is wide enough to show it.
+      if (!box.width || !box.height) {
+        paint = undefined;
+        return;
+      }
       const install = band.querySelector(".dc-install")!.getBoundingClientRect();
       const gap = [install.top - box.top - 24, install.bottom - box.top + 24] as const;
       // The line leaves this stretch open itself, so the treads show through it (home.css).
