@@ -12,9 +12,9 @@ import {
   type RouteInput,
 } from "../src/policy-engine.js";
 
-const FABLE = "anthropic/claude-fable-5";
-const SOL = "openai/gpt-5.6-sol";
-const GLM = "zai-org/GLM-5.2";
+const FABLE = "anthropic/claude-fable-5-1";
+const SOL = "openai/gpt-6.1-sol";
+const DEEPSEEK = "deepseek-ai/DeepSeek-V4.1-Flash-1017";
 
 const metadata: Record<string, CandidateModelMetadata> = {
   [FABLE]: {
@@ -23,7 +23,7 @@ const metadata: Record<string, CandidateModelMetadata> = {
     supportsImageInput: true,
     supportsHostedWebSearch: false,
     supportsStructuredOutput: false,
-    supportedThinkingLevels: ["medium", "high", "max"],
+    supportedThinkingLevels: ["low", "medium", "high", "xhigh", "max"],
   },
   [SOL]: {
     provider: "openai",
@@ -31,27 +31,27 @@ const metadata: Record<string, CandidateModelMetadata> = {
     supportsImageInput: true,
     supportsHostedWebSearch: true,
     supportsStructuredOutput: true,
-    supportedThinkingLevels: ["low", "medium", "high", "xhigh"],
+    supportedThinkingLevels: ["low", "medium", "high", "xhigh", "max"],
   },
-  [GLM]: {
+  [DEEPSEEK]: {
     provider: "fireworks",
-    api: "openai-completions",
+    api: "anthropic-messages",
     supportsImageInput: false,
     supportsHostedWebSearch: false,
     supportsStructuredOutput: true,
-    supportedThinkingLevels: ["off", "medium"],
+    supportedThinkingLevels: ["off", "high", "max"],
   },
 };
 
-// Illustrative $/MTok rates; supply your real catalog rates in production.
+// $/MTok rates from the provider model mappings; supply your own catalog in production.
 const pricing: Record<string, ModelPricing> = {
-  [FABLE]: { input: 5, output: 25, cacheRead: 0.5, cacheWrite: 6.25 },
-  [SOL]: { input: 1.25, output: 10, cacheRead: 0.125, cacheWrite: 1.25 },
-  [GLM]: { input: 0.6, output: 2.2, cacheRead: 0.15, cacheWrite: 0.6 },
+  [FABLE]: { input: 10, output: 50, cacheRead: 0.25, cacheWrite: 12.5 },
+  [SOL]: { input: 2, output: 10, cacheRead: 0.2, cacheWrite: 2.5 },
+  [DEEPSEEK]: { input: 0.3, output: 1.2, cacheRead: 0.006, cacheWrite: 0 },
 };
 
 const input: RouteInput = {
-  candidateModels: [FABLE, SOL, GLM],
+  candidateModels: [FABLE, SOL, DEEPSEEK],
   metadataLookup: (modelId) => {
     const entry = metadata[modelId];
     if (!entry) throw new Error(`unknown model ${modelId}`);
@@ -65,7 +65,7 @@ const input: RouteInput = {
   modelThinkingLevels: {
     [FABLE]: ["high"],
     [SOL]: ["medium", "high"],
-    [GLM]: ["off", "medium"],
+    [DEEPSEEK]: ["off", "high"],
   },
   messages: [
     { role: "system", content: "You are a helpful assistant." },
@@ -77,7 +77,7 @@ const input: RouteInput = {
   chainsByModel: new Map([
     [FABLE, []],
     [SOL, []],
-    [GLM, []],
+    [DEEPSEEK, []],
   ]),
   prefixHits: [],
   nowMs: Date.now(),
@@ -92,11 +92,11 @@ const input: RouteInput = {
       scores: [
         { model_id: FABLE, score: 87, notes: "high row", thinking_level: "high" },
         { model_id: SOL, score: 78, notes: "generic row" },
-        { model_id: GLM, score: 64, notes: "medium row", thinking_level: "medium" },
+        { model_id: DEEPSEEK, score: 64, notes: "high row", thinking_level: "high" },
       ],
     },
   ],
-  selectorModel: "openai/gpt-5.6-luna",
+  selectorModel: "openai/gpt-6-luna",
   selectorContextWindowChars: 400_000,
 };
 
@@ -117,8 +117,8 @@ console.log(
 // A real host would POST selectorRequest to an OpenAI-compatible endpoint.
 // This scripted selector always picks the cheapest viable pair.
 const selectorOutput = JSON.stringify({
-  selected_model: GLM,
-  reasoning_effort: "medium",
+  selected_model: DEEPSEEK,
+  reasoning_effort: "high",
   reason: "Simple summarization task; the cheapest candidate suffices.",
   fallback_model: SOL,
   fallback_reasoning_effort: "medium",

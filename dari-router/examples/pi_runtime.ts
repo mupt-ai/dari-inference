@@ -14,8 +14,8 @@ if (!apiKey) throw new Error("OPENAI_API_KEY is required.");
 
 const pi = await createPiRuntime({ apiKey });
 const models = [
-  pi.model("openai/gpt-5.4-mini"),
-  pi.model("openai/gpt-5.4"),
+  pi.model("openai/gpt-6-luna"),
+  pi.model("openai/gpt-6.1-sol"),
 ];
 const policy: RoutingPolicy = ({ request, candidates }) => {
   const promptLength = request.items.reduce((length, item) =>
@@ -27,8 +27,8 @@ const policy: RoutingPolicy = ({ request, candidates }) => {
       : length,
   0);
   const preferred = promptLength > 500
-    ? "openai/gpt-5.4"
-    : "openai/gpt-5.4-mini";
+    ? "openai/gpt-6.1-sol"
+    : "openai/gpt-6-luna";
   return {
     model: candidates.find((candidate) => candidate.id === preferred)?.id
       ?? candidates[0]!.id,

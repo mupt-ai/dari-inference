@@ -18,8 +18,8 @@ const pi = await createPiRuntime({
 
 const router = createRouter({
   models: [
-    pi.model("openai/gpt-5.6-sol"),
-    pi.model("anthropic/claude-sonnet-5"),
+    pi.model("openai/gpt-6-luna"),
+    pi.model("anthropic/claude-fable-5-1"),
   ],
   policy: createAutoRouter({ apiKey: process.env.DARI_API_KEY! }),
   executor: pi,

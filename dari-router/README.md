@@ -108,7 +108,7 @@ const pi = await createPiRuntime({ apiKey: process.env.OPENAI_API_KEY! });
 
 const router = createRouter({
   executor: pi,
-  models: [pi.model("openai/gpt-5.4-mini"), pi.model("openai/gpt-5.4")],
+  models: [pi.model("openai/gpt-6-luna"), pi.model("openai/gpt-6.1-sol")],
   policy: ({ candidates }) => ({ model: candidates[0]!.id }),
 });
 
@@ -133,16 +133,16 @@ The callback also receives `model`, `api`, and `purpose` (`"execution"` or `"sel
 
 ### Models served by a different provider
 
-A canonical model ID names the model's owner, such as `zai-org/GLM-5.3`. When a different service runs it, pass that service as `provider` and its Pi catalog ID as `providerModelId`:
+A canonical model ID names the model's owner, such as `deepseek-ai/DeepSeek-V4.1-Flash-1017`. When a different service runs it, pass that service as `provider` and its Pi catalog ID as `providerModelId`:
 
 ```ts
-const glm = pi.model("zai-org/GLM-5.3", {
+const deepseek = pi.model("deepseek-ai/DeepSeek-V4.1-Flash-1017", {
   provider: "fireworks",
-  providerModelId: "accounts/fireworks/models/glm-5p3",
+  providerModelId: "accounts/fireworks/models/deepseek-v4p1-flash-1017",
 });
 ```
 
-Without explicit metadata, the provider is inferred from the ID prefix, so `openai/gpt-5.4-mini` runs on `openai`.
+Without explicit metadata, the provider is inferred from the ID prefix, so `openai/gpt-6-luna` runs on `openai`.
 
 ## Hosted Auto Router
 
@@ -151,11 +151,17 @@ Without explicit metadata, the provider is inferred from the ID prefix, so `open
 ```ts
 import { createAutoRouter, createPiRuntime, createRouter } from "@mupt-ai/dari-router";
 
-const pi = await createPiRuntime({ apiKey: process.env.OPENAI_API_KEY! });
+const pi = await createPiRuntime({
+  apiKey: ({ provider }) => {
+    const key = process.env[`${provider.toUpperCase()}_API_KEY`];
+    if (!key) throw new Error(`Missing ${provider.toUpperCase()}_API_KEY`);
+    return key;
+  },
+});
 
 const router = createRouter({
   executor: pi,
-  models: [pi.model("openai/gpt-5.4-mini"), pi.model("openai/gpt-5.4")],
+  models: [pi.model("openai/gpt-6-luna"), pi.model("anthropic/claude-fable-5-1")],
   policy: createAutoRouter({ apiKey: process.env.DARI_API_KEY! }),
 });
 ```
@@ -199,7 +205,7 @@ import {
 
 Imputation learns a separate thinking-level graph for each model owner (the canonical ID namespace, such as `openai` or `anthropic`), not for each serving provider. Measured scores and calibration data are never changed. Estimated scores are made nondecreasing with reasoning effort. The graph algorithm lives in `src/thinking_level_graph.ts`, and eval parsing and normalization live in `src/eval_score_imputation.ts`.
 
-The `dari-gateway` package builds on the `/policy-engine` and `/protocols` subpaths. It does not use `createRouter`.
+The `dari-gateway` package builds on this package's `/policy-engine` and `/protocols` subpaths and imports `RouterFrameworkError` from the root entry. It does not use `createRouter`.
 
 ## Examples
 
