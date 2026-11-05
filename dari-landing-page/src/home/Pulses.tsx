@@ -110,22 +110,40 @@ export function Pulses() {
      * Runs a pulse along a polyline once. Each joint given lights the moment the pulse's head
      * reaches it, `at` pixels along the path, not when the run (and its trailing tail) ends.
      */
-    const travel = async ({ tail, head }: Pulse, route: Pt[] | string, joints: { at: number; joint: string }[] = []) => {
+    /**
+     * With `fade`, the pulse fades out as its head runs between those two distances along the path.
+     * With `size`, it's drawn that much shorter, and moves that much slower.
+     */
+    const travel = async (
+      { tail, head }: Pulse,
+      route: Pt[] | string,
+      joints: { at: number; joint: string }[] = [],
+      fade?: readonly [number, number],
+      size = 1,
+    ) => {
+      const [speed, front, trail] = [SPEED * size, HEAD * size, TAIL * size];
       if (stopped) return;
       const d = typeof route === "string" ? route : path(route);
       tail.setAttribute("d", d);
       head.setAttribute("d", d);
       const total = tail.getTotalLength();
-      const duration = (total + TAIL) / SPEED;
+      const duration = (total + trail) / speed;
       // Both dashes start just before the path and end just past it, fronts together.
       const run = (el: SVGPathElement, dash: number) =>
-        el.animate([{ strokeDashoffset: dash }, { strokeDashoffset: dash - total - TAIL }], { duration, easing: "linear" });
-      tail.style.strokeDasharray = `${TAIL} ${total + TAIL}`;
-      head.style.strokeDasharray = `${HEAD} ${total + TAIL}`;
-      const a = run(tail, TAIL);
-      run(head, HEAD);
-      // The head's front moves at SPEED from the start of the path.
-      joints.forEach(({ at, joint }) => window.setTimeout(() => flash(joint), at / SPEED));
+        el.animate([{ strokeDashoffset: dash }, { strokeDashoffset: dash - total - trail }], { duration, easing: "linear" });
+      tail.style.strokeDasharray = `${trail} ${total + trail}`;
+      head.style.strokeDasharray = `${front} ${total + trail}`;
+      const a = run(tail, trail);
+      run(head, front);
+      if (fade) {
+        const at = (d: number) => Math.min(1, d / speed / duration);
+        for (const el of [tail, head]) {
+          const full = Number(getComputedStyle(el).opacity);
+          el.animate([{ opacity: full }, { opacity: full, offset: at(fade[0]) }, { opacity: 0, offset: at(fade[1]) }, { opacity: 0 }], { duration });
+        }
+      }
+      // The head's front moves at that speed from the start of the path.
+      joints.forEach(({ at, joint }) => window.setTimeout(() => flash(joint), at / speed));
       await a.finished.catch(() => undefined);
       // Hidden again until the next run, so nothing is left on the line.
       tail.style.strokeDasharray = "0 1";
@@ -148,9 +166,17 @@ export function Pulses() {
         await sleep(450);
         const x = g.columns[column];
         const toRule: Pt[] = [...g.routes[tank], g.link[1], [x, g.rule]];
-        void travel(feed, [...toRule, [x, g.stack - STACK_GAP]], [
-          { at: length(toRule), joint: `.dc-next > .dc-joint[data-at="${column ? "start" : "oss"}"]` },
-        ]);
+        if (window.matchMedia("(max-width: 999px)").matches) {
+          // Narrow, there's no wire: the request fades out down the outlet as it narrows. It keeps the
+          // size and pace it has against the drawing at its full width, 560px, however small it's drawn.
+          const route = g.routes[tank];
+          const drawn = page.querySelector(".dc-tanks svg")!.getBoundingClientRect().width;
+          void travel(feed, route, [], [length(route.slice(0, -1)), length(route)], Math.min(1, drawn / 560));
+        } else {
+          void travel(feed, [...toRule, [x, g.stack - STACK_GAP]], [
+            { at: length(toRule), joint: `.dc-next > .dc-joint[data-at="${column ? "start" : "oss"}"]` },
+          ]);
+        }
         column = 1 - column;
         // The top cross is partway down the first run, on the band's top rule; the bottom cross and
         // the tee are where their runs end.
@@ -195,7 +221,7 @@ export function Pulses() {
           ref={(el) => {
             if (el) strokes.current[i] = el;
           }}
-          className={name}
+          className={i >= 6 ? `${name} dc-pulse-feed` : name}
         />
       ))}
     </svg>
