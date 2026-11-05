@@ -53,9 +53,12 @@
 .dc-hero, .dc-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 /* The headline row is a band between two full-width rules; the facts and the chart hang below it. */
 .dc-hero { padding: 150px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); align-items: center; }
-.dc-body { --drop: 140px; margin-top: var(--drop); padding-bottom: 72px; }
+.dc-body { margin-top: var(--drop); padding-bottom: 72px; }
 /* The side margin matches what the right column leaves at the right edge, so both sides sit the same distance in. */
-.dc { --gutter: max(48px, calc(50vw - 48px - min(560px, 50vw - 96px))); }
+/* --drop: how far below a rule the content starts, where lines drop from the rule to stop 44px above it. */
+.dc { --gutter: max(48px, calc(50vw - 48px - min(560px, 50vw - 96px))); --drop: 140px; }
+/* The colour a rule shows, solid: for a line that meets one without adding to it. */
+.dc { --wire: color-mix(in srgb, #fff 12%, var(--bg)); }
 .dc-left { margin-left: var(--gutter); padding-right: 48px; }
 .dc-right { width: min(560px, calc(100% - 96px)); margin-left: 48px; }
 
@@ -77,6 +80,16 @@
 
 /* Joints where the lines meet: a cross where the right line passes a rule, a T where the left line leaves one. */
 .dc-hero { position: relative; }
+/* The treads (Backdrop.tsx) sit behind the band's words. Once they've measured it, the line's gap
+   round the install is cut from the line itself rather than painted over, so the treads show
+   through it; the command's box is solid so they don't show through that. */
+.dc-hero { isolation: isolate; }
+.dc-backdrop { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.dc-hero[data-cut] .dc-install.dc-cut::before { display: none; }
+.dc-hero[data-cut]::after { mask-image: linear-gradient(#000 var(--cut-top), transparent var(--cut-top), transparent var(--cut-bottom), #000 var(--cut-bottom)); }
+.dc-hero .dc-command { background: color-mix(in srgb, rgb(var(--fg)) 2.5%, var(--bg)); }
+.dc-hero .dc-command:hover { background: color-mix(in srgb, rgb(var(--fg)) 5%, var(--bg)); }
+@media (max-width: 999px) { .dc-backdrop { display: none; } }
 /* Each joint is 13px with its strokes on its middle pixel, placed in whole pixels so the strokes
    land exactly on the 1px rule and line they cross: never between pixels, so they stay crisp and
    don't change weight as they light and fade. The band's rules are its borders, just outside it. */
@@ -118,7 +131,7 @@
 .dc-panel u { white-space: nowrap; color: var(--ink); text-decoration-color: var(--mint); text-decoration-thickness: 1px; text-underline-offset: 4px; }
 
 /* The open-source stack and the ways to start: the same heading and rows, side by side. */
-.dc-oss h3 { margin: 0; color: var(--head); font-size: 16px; font-weight: 500; }
+.dc-oss h3 { margin: 0; color: var(--head); font-size: 22px; font-weight: 500; line-height: 1.6; letter-spacing: -0.015em; }
 .dc-oss ul { margin: 14px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: auto max-content 1fr; column-gap: 10px; row-gap: 10px; font-size: 16px; }
 .dc-oss li { display: contents; }
 .dc-oss li::before { content: "*"; color: var(--faint); font-family: var(--mono); }
@@ -230,11 +243,74 @@
    It paints over the right line, which ends in a cross on the rule. */
 /* Under the facts and chart: a rule only as wide as the content, the threads ending on it, then
    the open-source stack beside the ways to start. It paints over the right line. */
-.dc-next { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 64px 0 56px; background: var(--bg); }
-.dc-next::before { content: ""; position: absolute; top: 0; left: var(--gutter); right: var(--gutter); height: 1px; background: var(--rule); }
+/* Bring your own subscriptions: the claim on the left, an example of connected credentials on the
+   right, under the same partial rule as the section after it. */
+.dc-subs { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 64px 0 56px; background: var(--bg); }
+.dc-subs::before { content: ""; position: absolute; top: 0; left: var(--gutter); right: var(--gutter); height: 1px; background: var(--rule); }
+.dc-subs h2 { color: var(--head); font-size: 22px; font-weight: 500; line-height: 1.6; letter-spacing: -0.015em; }
+.dc .dc-subs-lead { max-width: 520px; margin-top: 8px; color: var(--ink); font-size: 18px; line-height: 1.6; text-wrap: pretty; }
+.dc .dc-subs-note { margin-top: 16px; font-size: 14px; }
+.dc .dc-subs-lead + .dc-subs-lead { margin-top: 14px; }
+/* The tanks (Tanks.tsx): engraved line work in the page's greys, the liquid in its green. */
+/* The drawing sits at the foot of its column, at the column's width. Its outlet's wire carries on
+   at the drawing's angle down the section's 56px bottom padding to the rule's middle, so the
+   drawing's left edge is placed (--lean and --run from Tanks.tsx) for the wire to meet the rule at
+   the page's centre: here, a little into the gap between the columns. */
+.dc-subs > .dc-right { align-self: end; }
+/* The copy is centred between the rules above and below: the bottom padding is 8px the smaller. */
+.dc-subs > .dc-left { align-self: center; margin-bottom: 8px; }
+.dc-tanks { width: 100%; margin-left: calc(100% * var(--lean) + 56.5px * var(--run) - 48px); }
+.dc-tanks svg { display: block; width: 100%; height: auto; overflow: visible; }
+/* The drawing's lines are solid, mixed with the page's colour, so where two cross or meet they
+   don't add up into a brighter speck. */
+.dc-tanks { --t-line: color-mix(in srgb, rgb(var(--fg)) 62%, var(--bg)); --t-dim: color-mix(in srgb, rgb(var(--fg)) 20%, var(--bg)); }
+.dc-t-ground { fill: var(--bg); }
+.dc-t-hatch { stroke: rgb(var(--fg) / 0.3); stroke-width: 0.8; }
+.dc-t-hatch-faint { stroke: rgb(var(--fg) / 0.18); stroke-width: 0.6; fill: none; }
+.dc-t-hatch-mint { stroke: rgb(142 230 189 / 0.62); stroke-width: 1; }
+.dc-t-hatch-mint-faint { stroke: rgb(142 230 189 / 0.45); stroke-width: 0.8; }
+.dc-t-dot { fill: rgb(var(--fg) / 0.16); }
+.dc-t-dot-faint { fill: rgb(var(--fg) / 0.11); }
+.dc-t-plate { fill: url(#dc-t-plate); stroke: var(--t-dim); stroke-width: 0.8; }
+.dc-t-plinth { fill: url(#dc-t-plinth); stroke: var(--t-line); stroke-width: 0.8; }
+.dc-t-top { fill: var(--bg); stroke: var(--t-line); stroke-width: 0.8; }
+.dc-t-back { stroke: var(--t-dim); stroke-width: 0.8; }
+.dc-t-floor { fill: var(--bg); stroke: var(--t-dim); stroke-width: 0.8; }
+.dc-t-liquid { fill: url(#dc-t-liq); stroke: var(--t-line); stroke-width: 0.8; }
+.dc-t-surface { fill: url(#dc-t-surf); stroke: var(--mint); stroke-width: 1; }
+.dc-t-glass { fill: url(#dc-t-glass); stroke: var(--t-line); stroke-width: 0.8; }
+.dc-t-cap { fill: url(#dc-t-cap); stroke: var(--t-line); stroke-width: 0.8; }
+.dc-t-chamfer { fill: url(#dc-t-cap); stroke: var(--t-line); stroke-width: 0.6; }
+.dc-t-lid { fill: url(#dc-t-lid); stroke: var(--t-line); stroke-width: 0.8; }
+/* Pipes: their edges, then the bores that hide what lies behind them (Tanks.tsx). */
+.dc-t-pipe-edge, .dc-t-outlet-edge, .dc-t-seam { fill: none; stroke: var(--t-line); }
+.dc-t-outlet-edge { stroke: url(#dc-t-fade); }
+.dc-t-fade-pipe { stop-color: var(--t-line); }
+.dc-t-fade-wire { stop-color: var(--wire); }
+.dc-t-pipe { fill: none; stroke: var(--bg); stroke-linecap: round; stroke-linejoin: round; }
+.dc-t-bore { fill: var(--bg); }
+/* The glow fades its fill, not its opacity: an opacity animation gets its own compositing layer,
+   which splits off everything drawn after it (the tank's cap and lid) and blurs it meanwhile. */
+.dc-t-glow polygon { fill: var(--mint); fill-opacity: 0; }
+[data-tank].is-sending .dc-t-glow polygon { animation: dc-send 1s ease-in-out; }
+@keyframes dc-send { 40% { fill-opacity: 0.1; } }
 
-.dc-buttons { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
-.dc .dc-button { display: inline-flex; align-items: center; height: 44px; padding: 0 18px; border: 1px solid rgb(var(--fg) / 0.28); border-radius: 6px; color: var(--ink); font-size: 15px; font-weight: 500; transition: border-color 0.15s, background-color 0.15s; }
+.dc-next { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: var(--drop) 0 56px; background: var(--bg); }
+.dc-next::before { content: ""; position: absolute; top: 0; left: var(--gutter); right: var(--gutter); height: 1px; background: var(--rule); }
+/* The wire from the tanks' outlet runs into the rule, and leaves it again down the middle of each
+   column, where the lines above run: the facts' and the install's. */
+.dc-next > .dc-joint { top: -6px; }
+.dc-next > .dc-joint[data-at="oss"] { left: calc(var(--gutter) + 250px); }
+.dc-next > .dc-joint[data-at="start"] { left: calc(50% + 48px + min(280px, 25% - 48px)); }
+.dc-next > .dc-joint[data-at="oss"]::after, .dc-next > .dc-joint[data-at="start"]::after { top: 6px; }
+.dc-next > .dc-left, .dc-next > .dc-right { position: relative; }
+.dc-next > .dc-left::before, .dc-next > .dc-right::before { content: ""; position: absolute; top: calc(-1 * var(--drop)); height: calc(var(--drop) - 44px); width: 1px; background: var(--rule); }
+.dc-next > .dc-left::before { left: 250px; }
+.dc-next > .dc-right::before { left: 50%; }
+
+/* Three buttons of one width across the column. */
+.dc-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
+.dc .dc-button { display: inline-flex; align-items: center; justify-content: center; height: 44px; padding: 0 12px; white-space: nowrap; border: 1px solid rgb(var(--fg) / 0.28); border-radius: 6px; color: var(--ink); font-size: 15px; font-weight: 500; transition: border-color 0.15s, background-color 0.15s; }
 .dc .dc-button:hover { border-color: var(--ink); }
 .dc .dc-oss .dc-button { text-decoration: none; }
 .dc .dc-button[data-primary="true"] { border-color: var(--ink); background: var(--ink); color: var(--bg); }
@@ -279,8 +355,11 @@
 .dc .dc-plot.is-moving .pareto-point-label, .dc .dc-plot.is-moving .pareto-tooltip { opacity: 0; transition: none; }
 
 /* The request that travels the lines, and the joints it lights. */
-.dc-pulses { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+/* Over the sections below the band, which have their own background, so it shows across them. */
+.dc-pulses { position: absolute; z-index: 2; top: 0; left: 0; overflow: visible; pointer-events: none; }
 .dc-pulses path { fill: none; stroke: var(--mint); stroke-dasharray: 0 1; }
+/* The wire is the colour the rule shows, but solid, so where they meet the two don't add up. */
+.dc-pulses .dc-link { stroke: var(--wire); stroke-width: 1; stroke-dasharray: none; }
 .dc-pulse-tail { stroke-width: 1; opacity: 0.35; }
 .dc-pulse-head { stroke-width: 1.5; }
 .dc-joint::before, .dc-joint::after { transition: background-color 0.5s; }
@@ -297,9 +376,13 @@
   .dc-top { height: 88px; }
   .dc-brand { font-size: 16px; }
   .dc-top nav { gap: 16px; }
-  .dc-top::after, .dc-hero::after, .dc-body > .dc-right::before, .dc-body > .dc-left::before, .dc-joint, .dc-pulses { display: none; }
+  .dc-top::after, .dc-hero::after, .dc-body > .dc-right::before, .dc-body > .dc-left::before, .dc-next > .dc-left::before, .dc-next > .dc-right::before, .dc-joint, .dc-pulses { display: none; }
 
-  .dc-hero, .dc-body, .dc-next { grid-template-columns: minmax(0, 1fr); }
+  .dc-hero, .dc-body, .dc-subs, .dc-next { grid-template-columns: minmax(0, 1fr); }
+  .dc-subs { padding: 56px 0 64px; }
+  .dc-subs > .dc-left { align-self: auto; margin-bottom: 0; }
+  .dc-subs > .dc-right { align-self: auto; margin-top: 32px; }
+  .dc-tanks { margin-left: 0; }
   .dc-left, .dc-right { width: auto; margin: 0 var(--gutter); padding: 0; }
 
   .dc-hero { padding: 72px 0; }
@@ -314,7 +397,7 @@
   .dc-spec { max-width: none; margin-top: 48px; }
   .dc .dc-panel { position: static; margin-top: 16px; }
   .dc-body > .dc-right { margin-top: 80px; }
-  .dc-proof h2 { font-size: 20px; line-height: 1.4; }
+  .dc-proof h2, .dc-subs h2, .dc-oss h3 { font-size: 20px; line-height: 1.4; }
   .dc .dc-wheel button { width: 200px; }
   /* The chart needs 320px; on the narrowest phones it borrows from the side margins. */
   .dc-plot { margin: 0 calc(-1 * min(var(--gutter), 16px)); }
@@ -330,12 +413,10 @@
 @media (max-width: 600px) {
   .dc-wheel { margin-left: calc(-1 * var(--gutter)); margin-right: calc(-1 * var(--gutter)); }
   /* The ways to start stack full width, as Pricing's closing buttons do. */
-  .dc-buttons { flex-direction: column; }
-  .dc .dc-buttons .dc-button { justify-content: center; }
+  .dc-buttons { grid-template-columns: minmax(0, 1fr); }
 }
 
 /* On narrow phones the header keeps the name, Pricing, and Get Started: Blog goes first, then Docs. */
-@media (max-width: 440px) { .dc-top .dc-nav-blog { display: none; } }
 @media (max-width: 370px) { .dc-top .dc-nav-docs { display: none; } }
 /* With Blog in the footer too, its links sit closer together on narrow phones so they clear the name. */
 @media (max-width: 400px) { .dc-foot nav { gap: 16px; } }

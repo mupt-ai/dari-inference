@@ -27,9 +27,6 @@ export function SiteHeader({ home = false }: { home?: boolean }) {
           Docs
         </a>
         <a href="/pricing">Pricing</a>
-        <a className="dc-nav-blog" href="/blog">
-          Blog
-        </a>
         <a className="dc-nav-cta" href={LINKS.app}>
           Get Started
         </a>
