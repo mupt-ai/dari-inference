@@ -350,9 +350,7 @@ export default function Home() {
 
           <div className="dc-right">
             <section className="dc-proof dc-cut" aria-labelledby="dc-proof-title">
-              <h2 id="dc-proof-title">
-                How the Router Performs on <Underlined text="Real Coding Repositories" />
-              </h2>
+              <h2 id="dc-proof-title">How the Router Performs on Real Coding Repositories</h2>
               <p className="dc-proof-note">Run on tasks built from each repository's own merged pull requests.</p>
               <Wheel pos={pos} onChange={setPos} />
               <div className="dc-graph">
