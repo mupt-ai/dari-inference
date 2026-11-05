@@ -83,7 +83,7 @@ export const BENCHMARKS: Benchmark[] = [
     tasks: 39,
     source: "https://selfbench.dev/calcom/cal.diy",
     dari: "dari/routing|pi|default",
-    compareTo: "gpt-6.1-sol|codex|medium",
+    compareTo: "gpt-6.1-sol|codex|max",
     settings: [
       { id: "claude-opus-5-5|claude-code|max", label: "Claude Opus 5.5", note: "Max", vendor: "anthropic", harness: "Claude Code", accuracy: 74.359, costPerTask: 6.390314 },
       { id: "dari/routing|pi|default", label: "Dari Router", vendor: "dari", harness: "Pi", accuracy: 69.2308, costPerTask: 0.216771 },

@@ -74,11 +74,13 @@ const FULL = 0.85;
 /** The manifold runs in front of the tanks; the outlet leaves its middle for the plate's edge. */
 const PIPE_Z = 7;
 const MANIFOLD_Y = 136;
-const JOINT = 18;
+/** Each tank's pipe leaves the corner of its plinth nearest the manifold, centred on it. */
+const SPOUT = (2 * Math.PI) / 3 - TURN;
+const JOINT = PLINTH * Math.cos(SPOUT);
 const EDGE_Y = 185;
-/** A pipe's width, the width inside its edges, and the outlet's wire at the plate's edge. */
+/** A pipe's width, its edges' width, and the outlet's wire at the plate's edge. */
 const PIPE_W = 9;
-const BORE_W = 7.4;
+const RIM = 0.8;
 const WIRE_W = 1.2;
 
 const PLATE = [P(-280, -100), P(290, -100), P(290, EDGE_Y), P(-280, EDGE_Y)];
@@ -141,49 +143,126 @@ function Tank({ x, level, logo, index }: (typeof TANKS)[number] & { index: numbe
   );
 }
 
-const line = (a: readonly Pt[]) => `M${a.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join("L")}`;
-const unit = ([x, y]: Pt): Pt => [x / Math.hypot(x, y), y / Math.hypot(x, y)];
+const line = (a: readonly Pt[]) => `M${a.map(([x, y]) => `${x.toFixed(2)} ${y.toFixed(2)}`).join("L")}`;
+const add = (a: Pt, b: Pt): Pt => [a[0] + b[0], a[1] + b[1]];
+const sub = (a: Pt, b: Pt): Pt => [a[0] - b[0], a[1] - b[1]];
+const mul = (a: Pt, k: number): Pt => [a[0] * k, a[1] * k];
+const dot = (a: Pt, b: Pt) => a[0] * b[0] + a[1] * b[1];
+const cross = (a: Pt, b: Pt) => a[0] * b[1] - a[1] * b[0];
+const unit = (a: Pt): Pt => mul(a, 1 / Math.hypot(a[0], a[1]));
+/** Where the line through p along d crosses the line through q along e. */
+const meet = (p: Pt, d: Pt, q: Pt, e: Pt): Pt => add(p, mul(d, cross(sub(q, p), e) / cross(d, e)));
+/** Square to a line along d, toward the side that b points to. */
+const toward = (d: Pt, b: Pt): Pt => unit(sub(b, mul(d, dot(d, b))));
+const TAU = 2 * Math.PI;
+/** The angle to run to, from a round to b, so as to pass c on the way. */
+const via = (a: number, b: number, c: number) => {
+  const turn = (x: number) => ((x % TAU) + TAU) % TAU;
+  return turn(c - a) < turn(b - a) ? a + turn(b - a) : a + turn(b - a) - TAU;
+};
 
 /** A point on the pipes' level, in the world. */
 type Flat = readonly [number, number];
+const at = ([x, y]: Flat) => P(x, y, PIPE_Z);
+
+/*
+ * Pipes are drawn as their edges, lines RIM wide, over a bore of the page's colour that hides what
+ * lies behind them, and stops a little short of the edges: an edge drawn instead as the strip
+ * left between a wide stroke and a narrower one beads into specks along a diagonal, where both
+ * strokes' antialiasing falls in the same pixels. EDGE runs from a pipe's middle to its edges'.
+ */
+const EDGE = PIPE_W / 2 - RIM / 2;
+const BORE = PIPE_W - 2 * RIM - 0.6;
 
 /**
- * A bend is mitred: its two pipes meet at a seam, a ring in the upright plane halfway between them.
- * Filled, the ring rounds off the bend's outer point; its half nearer the viewer shows across the
- * pipe. A pipe drawn w wide has radius w / 2 / √1.5 in the world.
+ * A bend is mitred: its pipes meet at a seam, a ring in the upright plane halfway between them,
+ * which rounds off the bend's outer point. On screen the ring (here through the middle of the
+ * pipe's edges, or of its bore) is an ellipse, from the bend's inside (t = 0) over the top to its
+ * outside (t = π). A pipe drawn w wide has radius w / 2 / √1.5 in the world.
  */
 function mitre([a, b, c]: readonly Flat[], w: number) {
   const r = w / 2 / SCALE;
-  const toward = ([x, y]: Flat): Flat => [(x - b[0]) / Math.hypot(x - b[0], y - b[1]), (y - b[1]) / Math.hypot(x - b[0], y - b[1])];
-  const [u, v] = [toward(a), toward(c)];
-  // Across the bend toward its inside, as far as the ring reaches that way.
-  const reach = r / Math.sin(Math.acos(u[0] * v[0] + u[1] * v[1]) / 2);
-  const inward: Flat = [(u[0] + v[0]) / Math.hypot(u[0] + v[0], u[1] + v[1]), (u[1] + v[1]) / Math.hypot(u[0] + v[0], u[1] + v[1])];
-  const point = (t: number) => P(b[0] + inward[0] * reach * Math.cos(t), b[1] + inward[1] * reach * Math.cos(t), PIPE_Z + r * Math.sin(t));
-  const near = Math.atan2(r * VIEW[2], reach * (inward[0] * VIEW[0] + inward[1] * VIEW[1]));
-  const arc = (from: number, to: number, steps: number) => Array.from({ length: steps + 1 }, (_, i) => point(from + ((to - from) * i) / steps));
-  return { ring: arc(0, 2 * Math.PI, 48), seam: arc(near - Math.PI / 2, near + Math.PI / 2, 24) };
+  const u = unit(sub(a, b));
+  const v = unit(sub(c, b));
+  const reach = r / Math.sin(Math.acos(dot(u, v)) / 2);
+  const inward = unit(add(u, v));
+  const centre = at(b);
+  const across = P(inward[0] * reach, inward[1] * reach);
+  const up = P(0, 0, r);
+  const ring = (t: number): Pt => add(centre, add(mul(across, Math.cos(t)), mul(up, Math.sin(t))));
+  return {
+    ring,
+    /** The ring from angle a to b, the way that passes c. */
+    arc: (from: number, to: number, pass: number) => {
+      const end = via(from, to, pass);
+      return Array.from({ length: 25 }, (_, i) => ring(from + ((end - from) * i) / 24));
+    },
+    /** Where a line along d touches the ring, on the side that `side` points to. */
+    touch: (d: Pt, side: Pt) => {
+      const t = Math.atan2(cross(up, d), cross(across, d));
+      return dot(sub(ring(t), centre), side) > 0 ? t : t + Math.PI;
+    },
+    /** Its point nearest the viewer, and so the middle of the half that shows. */
+    near: Math.atan2(r * VIEW[2], reach * (inward[0] * VIEW[0] + inward[1] * VIEW[1])),
+    /** Whether the pipe toward c is the nearer of the two, the one whose edge runs on to the seam. */
+    cFront: v[0] * VIEW[0] + v[1] * VIEW[1] > u[0] * VIEW[0] + u[1] * VIEW[1],
+  };
 }
 
-/** A band from a to b, `from` wide at a and `to` wide at b. */
-function taper(a: Pt, b: Pt, from: number, to: number): Pt[] {
-  const [dx, dy] = unit([b[0] - a[0], b[1] - a[1]]);
-  const n: Pt = [-dy, dx];
-  const edge = (p: Pt, w: number, side: number): Pt => [p[0] + (n[0] * w * side) / 2, p[1] + (n[1] * w * side) / 2];
-  return [edge(a, from, 1), edge(b, to, 1), edge(b, to, -1), edge(a, from, -1)];
-}
-
-const at = ([x, y]: Flat) => P(x, y, PIPE_Z);
 const JUNCTION = at([JOINT, MANIFOLD_Y]);
 const PORT = at([JOINT, EDGE_Y]);
 /** The back and front tanks bend into the manifold; the middle one runs straight through. */
-const tank = (i: number): Flat => [TANKS[i].x + JOINT, PLINTH - 6];
-const corner = (i: number): Flat => [TANKS[i].x + JOINT, MANIFOLD_Y];
-const BENDS: readonly (readonly Flat[])[] = [0, 2].map((i) => [tank(i), corner(i), [JOINT, MANIFOLD_Y]]);
-const MIDDLE: readonly Flat[] = [tank(1), [JOINT, MANIFOLD_Y]];
+const spout = (i: number): Flat => [TANKS[i].x + JOINT, PLINTH * Math.sin(SPOUT)];
+const BENDS: readonly (readonly Flat[])[] = [0, 2].map((i) => [spout(i), [TANKS[i].x + JOINT, MANIFOLD_Y], [JOINT, MANIFOLD_Y]]);
+const MIDDLE: readonly Flat[] = [spout(1), [JOINT, MANIFOLD_Y]];
 const PIPES = [...BENDS, MIDDLE].map((path) => path.map(at));
-const EDGES = BENDS.map((bend) => mitre(bend, PIPE_W));
-const BORES = BENDS.map((bend) => mitre(bend, BORE_W));
+
+/** A pipe's round end at s: from its edge on the side n, out the way `out` points, to the other. */
+const end = (s: Pt, out: Pt, n: Pt) => {
+  const [x, y] = sub(s, mul(n, EDGE));
+  return `A${EDGE} ${EDGE} 0 0 ${dot([-n[1], n[0]], out) > 0 ? 1 : 0} ${x.toFixed(2)} ${y.toFixed(2)}`;
+};
+
+/**
+ * A bend's edges as one line, from the junction round the pipe's start and back, and its seam:
+ * from the bend's inner corner, along the nearer pipe's inner edge to the ring, then over the
+ * ring's near half to the bend's outer point.
+ */
+function bend(path: readonly Flat[]) {
+  const [s, b, j] = path.map(at);
+  const d1 = unit(sub(b, s));
+  const d2 = unit(sub(j, b));
+  const n1 = toward(d1, d2);
+  const n2 = toward(d2, mul(d1, -1));
+  const corner = meet(add(s, mul(n1, EDGE)), d1, add(j, mul(n2, EDGE)), d2);
+  const m = mitre(path, 2 * EDGE);
+  const nose = m.arc(m.touch(d1, mul(n1, -1)), m.touch(d2, mul(n2, -1)), Math.PI);
+  const [d, n] = m.cFront ? [d2, n2] : [d1, n1];
+  const seam = [corner, ...m.arc(m.touch(d, n), Math.PI, m.near)];
+  const inner = line([add(j, mul(n2, EDGE)), corner, add(s, mul(n1, EDGE))]);
+  return { edges: `${inner}${end(s, mul(d1, -1), n1)}${line([sub(s, mul(n1, EDGE)), ...nose, sub(j, mul(n2, EDGE))]).replace("M", "L")}`, seam: line(seam) };
+}
+
+/** A straight pipe's edges as one line, from the junction round its start and back. */
+function straight(path: readonly Flat[]) {
+  const [s, j] = path.map(at);
+  const d = unit(sub(j, s));
+  const n: Pt = [-d[1], d[0]];
+  return `${line([add(j, mul(n, EDGE)), add(s, mul(n, EDGE))])}${end(s, mul(d, -1), n)}${line([sub(s, mul(n, EDGE)), sub(j, mul(n, EDGE))]).replace("M", "L")}`;
+}
+
+const BEND_LINES = BENDS.map(bend);
+const MIDDLE_LINE = straight(MIDDLE);
+/** The outlet narrows from the pipe's width to the wire's, its edges closing in. */
+const OUTLET = (() => {
+  const d = unit(sub(PORT, JUNCTION));
+  const n: Pt = [-d[1], d[0]];
+  const tip = (WIRE_W - RIM) / 2;
+  return {
+    edges: [1, -1].map((k) => line([add(JUNCTION, mul(n, EDGE * k)), add(PORT, mul(n, tip * k))])),
+    bore: [add(JUNCTION, mul(n, BORE / 2)), PORT, sub(JUNCTION, mul(n, BORE / 2))],
+  };
+})();
 
 /** Each tank's way to the outlet, in the drawing's coordinates, for a request to travel. */
 export const ROUTES: readonly (readonly Pt[])[] = [PIPES[0], PIPES[2], PIPES[1]].map((path) => [...path, PORT]);
@@ -191,22 +270,21 @@ export const ROUTES: readonly (readonly Pt[])[] = [PIPES[0], PIPES[2], PIPES[1]]
 function Pipes() {
   return (
     <>
+      {[...BEND_LINES.map((b) => b.edges), MIDDLE_LINE].map((d, i) => (
+        <path key={`e${i}`} d={d} strokeWidth={RIM} className="dc-t-pipe-edge" />
+      ))}
+      {OUTLET.edges.map((d, i) => (
+        <path key={`o${i}`} d={d} strokeWidth={RIM} className="dc-t-outlet-edge" />
+      ))}
       {PIPES.map((path, i) => (
-        <path key={`e${i}`} d={line(path)} className="dc-t-pipe-edge" />
+        <path key={`b${i}`} d={line(path)} strokeWidth={BORE} className="dc-t-pipe" />
       ))}
-      {EDGES.map(({ ring }, i) => (
-        <polygon key={`r${i}`} points={pts(ring)} className="dc-t-pipe-edge-fill" />
+      {BENDS.map((path, i) => (
+        <polygon key={`n${i}`} points={pts(mitre(path, BORE).arc(0, TAU, Math.PI))} className="dc-t-bore" />
       ))}
-      <polygon points={pts(taper(JUNCTION, PORT, PIPE_W, WIRE_W))} className="dc-t-outlet-edge" />
-      {PIPES.map((path, i) => (
-        <path key={`b${i}`} d={line(path)} className="dc-t-pipe" />
-      ))}
-      {BORES.map(({ ring }, i) => (
-        <polygon key={`r${i}`} points={pts(ring)} className="dc-t-pipe-fill" />
-      ))}
-      <polygon points={pts(taper(JUNCTION, PORT, BORE_W, 0))} className="dc-t-outlet" />
-      {EDGES.map(({ seam }, i) => (
-        <path key={`s${i}`} d={line(seam)} className="dc-t-seam" />
+      <polygon points={pts(OUTLET.bore)} className="dc-t-bore" />
+      {BEND_LINES.map((b, i) => (
+        <path key={`s${i}`} d={b.seam} strokeWidth={RIM} className="dc-t-seam" />
       ))}
     </>
   );

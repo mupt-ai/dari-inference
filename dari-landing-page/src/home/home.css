@@ -57,6 +57,8 @@
 /* The side margin matches what the right column leaves at the right edge, so both sides sit the same distance in. */
 /* --drop: how far below a rule the content starts, where lines drop from the rule to stop 44px above it. */
 .dc { --gutter: max(48px, calc(50vw - 48px - min(560px, 50vw - 96px))); --drop: 140px; }
+/* The colour a rule shows, solid: for a line that meets one without adding to it. */
+.dc { --wire: color-mix(in srgb, #fff 12%, var(--bg)); }
 .dc-left { margin-left: var(--gutter); padding-right: 48px; }
 .dc-right { width: min(560px, calc(100% - 96px)); margin-left: 48px; }
 
@@ -249,6 +251,9 @@
 .dc-subs > .dc-left { align-self: center; margin-bottom: 8px; }
 .dc-tanks { width: 100%; margin-left: calc(100% * var(--lean) + 56.5px * var(--run) - 48px); }
 .dc-tanks svg { display: block; width: 100%; height: auto; overflow: visible; }
+/* The drawing's lines are solid, mixed with the page's colour, so where two cross or meet they
+   don't add up into a brighter speck. */
+.dc-tanks { --t-line: color-mix(in srgb, rgb(var(--fg)) 62%, var(--bg)); --t-dim: color-mix(in srgb, rgb(var(--fg)) 20%, var(--bg)); }
 .dc-t-ground { fill: var(--bg); }
 .dc-t-hatch { stroke: rgb(var(--fg) / 0.3); stroke-width: 0.8; }
 .dc-t-hatch-faint { stroke: rgb(var(--fg) / 0.18); stroke-width: 0.6; fill: none; }
@@ -256,27 +261,24 @@
 .dc-t-hatch-mint-faint { stroke: rgb(142 230 189 / 0.45); stroke-width: 0.8; }
 .dc-t-dot { fill: rgb(var(--fg) / 0.16); }
 .dc-t-dot-faint { fill: rgb(var(--fg) / 0.11); }
-.dc-t-plate { fill: url(#dc-t-plate); stroke: rgb(var(--fg) / 0.2); stroke-width: 0.8; }
-.dc-t-plinth { fill: url(#dc-t-plinth); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
-.dc-t-top { fill: var(--bg); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
-.dc-t-back { stroke: rgb(var(--fg) / 0.2); stroke-width: 0.8; }
-.dc-t-floor { fill: var(--bg); stroke: rgb(var(--fg) / 0.2); stroke-width: 0.8; }
-.dc-t-liquid { fill: url(#dc-t-liq); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
+.dc-t-plate { fill: url(#dc-t-plate); stroke: var(--t-dim); stroke-width: 0.8; }
+.dc-t-plinth { fill: url(#dc-t-plinth); stroke: var(--t-line); stroke-width: 0.8; }
+.dc-t-top { fill: var(--bg); stroke: var(--t-line); stroke-width: 0.8; }
+.dc-t-back { stroke: var(--t-dim); stroke-width: 0.8; }
+.dc-t-floor { fill: var(--bg); stroke: var(--t-dim); stroke-width: 0.8; }
+.dc-t-liquid { fill: url(#dc-t-liq); stroke: var(--t-line); stroke-width: 0.8; }
 .dc-t-surface { fill: url(#dc-t-surf); stroke: var(--mint); stroke-width: 1; }
-.dc-t-glass { fill: url(#dc-t-glass); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
-.dc-t-cap { fill: url(#dc-t-cap); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
-.dc-t-chamfer { fill: url(#dc-t-cap); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.6; }
-.dc-t-lid { fill: url(#dc-t-lid); stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
-/* Pipes: all the edges, then the bores over them, so where pipes join their insides run together. */
-.dc-t-pipe-edge, .dc-t-pipe { fill: none; stroke-linecap: round; }
-.dc-t-pipe-edge { stroke: rgb(var(--fg) / 0.62); stroke-width: 9; }
-.dc-t-pipe { stroke: var(--bg); stroke-width: 7.4; }
-.dc-t-outlet, .dc-t-pipe-fill { fill: var(--bg); }
-.dc-t-pipe-edge-fill { fill: rgb(var(--fg) / 0.62); }
-.dc-t-outlet-edge { fill: url(#dc-t-fade); }
-.dc-t-fade-pipe { stop-color: rgb(var(--fg) / 0.62); }
-.dc-t-fade-wire { stop-color: var(--rule); }
-.dc-t-seam { fill: none; stroke: rgb(var(--fg) / 0.62); stroke-width: 0.8; }
+.dc-t-glass { fill: url(#dc-t-glass); stroke: var(--t-line); stroke-width: 0.8; }
+.dc-t-cap { fill: url(#dc-t-cap); stroke: var(--t-line); stroke-width: 0.8; }
+.dc-t-chamfer { fill: url(#dc-t-cap); stroke: var(--t-line); stroke-width: 0.6; }
+.dc-t-lid { fill: url(#dc-t-lid); stroke: var(--t-line); stroke-width: 0.8; }
+/* Pipes: their edges, then the bores that hide what lies behind them (Tanks.tsx). */
+.dc-t-pipe-edge, .dc-t-outlet-edge, .dc-t-seam { fill: none; stroke: var(--t-line); }
+.dc-t-outlet-edge { stroke: url(#dc-t-fade); }
+.dc-t-fade-pipe { stop-color: var(--t-line); }
+.dc-t-fade-wire { stop-color: var(--wire); }
+.dc-t-pipe { fill: none; stroke: var(--bg); stroke-linecap: round; stroke-linejoin: round; }
+.dc-t-bore { fill: var(--bg); }
 /* The glow fades its fill, not its opacity: an opacity animation gets its own compositing layer,
    which splits off everything drawn after it (the tank's cap and lid) and blurs it meanwhile. */
 .dc-t-glow polygon { fill: var(--mint); fill-opacity: 0; }
@@ -347,7 +349,7 @@
 .dc-pulses { position: absolute; z-index: 2; top: 0; left: 0; overflow: visible; pointer-events: none; }
 .dc-pulses path { fill: none; stroke: var(--mint); stroke-dasharray: 0 1; }
 /* The wire is the colour the rule shows, but solid, so where they meet the two don't add up. */
-.dc-pulses .dc-link { stroke: color-mix(in srgb, #fff 12%, var(--bg)); stroke-width: 1; stroke-dasharray: none; }
+.dc-pulses .dc-link { stroke: var(--wire); stroke-width: 1; stroke-dasharray: none; }
 .dc-pulse-tail { stroke-width: 1; opacity: 0.35; }
 .dc-pulse-head { stroke-width: 1.5; }
 .dc-joint::before, .dc-joint::after { transition: background-color 0.5s; }
