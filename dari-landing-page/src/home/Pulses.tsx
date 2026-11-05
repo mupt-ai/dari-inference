@@ -3,7 +3,8 @@ import { ROUTES, RUN } from "./Tanks";
 
 /*
  * The page's lines as a route. Now and then a request comes down the right line from the top,
- * goes into the install (your agent), comes out under it, and at the lower rule is routed: either
+ * jumps the gap to the install's command (your agent), splits round both sides of its box and
+ * meets again under it, jumps on down to the line, and at the lower rule is routed: either
  * straight down to the benchmark, or along the rule and down the left line to the facts. As it
  * sets off, the subscription tank in use glows and sends one through its pipes and down the wire
  * from their outlet into the rule above the open-source stack, then along the rule and down into
@@ -42,7 +43,7 @@ export function Pulses() {
       const origin = page.getBoundingClientRect();
       const box = (selector: string) => {
         const r = page.querySelector(selector)!.getBoundingClientRect();
-        return { top: r.top - origin.top, bottom: r.bottom - origin.top, left: r.left - origin.left, x: r.left - origin.left + r.width / 2 };
+        return { top: r.top - origin.top, bottom: r.bottom - origin.top, left: r.left - origin.left, right: r.right - origin.left, x: r.left - origin.left + r.width / 2 };
       };
       svg.current!.setAttribute("width", String(origin.width));
       svg.current!.setAttribute("height", String(origin.height));
@@ -64,6 +65,8 @@ export function Pulses() {
         hero: box(".dc-hero"),
         tee: box(".dc-tee").x,
         install: box(".dc-install"),
+        command: box(".dc-command"),
+        corner: parseFloat(getComputedStyle(page.querySelector(".dc-command")!).borderTopLeftRadius),
         facts: box(".dc-facts"),
         proof: box(".dc-proof"),
         routes,
@@ -107,10 +110,11 @@ export function Pulses() {
      * Runs a pulse along a polyline once. Each joint given lights the moment the pulse's head
      * reaches it, `at` pixels along the path, not when the run (and its trailing tail) ends.
      */
-    const travel = async ({ tail, head }: Pulse, pts: Pt[], joints: { at: number; joint: string }[] = []) => {
+    const travel = async ({ tail, head }: Pulse, route: Pt[] | string, joints: { at: number; joint: string }[] = []) => {
       if (stopped) return;
-      tail.setAttribute("d", path(pts));
-      head.setAttribute("d", path(pts));
+      const d = typeof route === "string" ? route : path(route);
+      tail.setAttribute("d", d);
+      head.setAttribute("d", d);
       const total = tail.getTotalLength();
       const duration = (total + TAIL) / SPEED;
       // Both dashes start just before the path and end just past it, fronts together.
@@ -128,9 +132,8 @@ export function Pulses() {
       head.style.strokeDasharray = "0 1";
     };
 
-    const [tail, head, feedTail, feedHead] = strokes.current;
-    const main = { tail, head };
-    const feed = { tail: feedTail, head: feedHead };
+    // The request, its other half round the command, and the tank's.
+    const [main, round, other, feed] = [0, 2, 4, 6].map((i) => ({ tail: strokes.current[i], head: strokes.current[i + 1] }));
 
     const loop = async () => {
       let down = true;
@@ -151,8 +154,19 @@ export function Pulses() {
         column = 1 - column;
         // The top cross is partway down the first run, on the band's top rule; the bottom cross and
         // the tee are where their runs end.
-        await travel(main, [[g.x, 0], [g.x, g.install.top - 24]], [{ at: g.hero.top, joint: '.dc-cross[data-at="top"]' }]);
-        await sleep(260);
+        // Each leg sets off as the one before arrives, after the time it would take to cross the gap
+        // between them, so the request seems to jump it.
+        const first: Pt[] = [[g.x, 0], [g.x, g.install.top - 24]];
+        void travel(main, first, [{ at: g.hero.top, joint: '.dc-cross[data-at="top"]' }]);
+        await sleep((length(first) + g.command.top - first[1][1]) / SPEED);
+        // Round the command's box on its border, one half each way, from top middle to bottom middle.
+        const r = g.corner - 0.5;
+        const [x0, x1, y0, y1] = [g.command.left + 0.5, g.command.right - 0.5, g.command.top + 0.5, g.command.bottom - 0.5];
+        const half = (edge: number, side: 1 | -1) =>
+          `M${g.x} ${y0}H${edge - side * r}A${r} ${r} 0 0 ${side > 0 ? 1 : 0} ${edge} ${y0 + r}V${y1 - r}A${r} ${r} 0 0 ${side > 0 ? 1 : 0} ${edge - side * r} ${y1}H${g.x}`;
+        void travel(round, half(x1, 1));
+        void travel(other, half(x0, -1));
+        await sleep((2 * (x1 - r - g.x) + Math.PI * r + (y1 - y0 - 2 * r) + g.install.bottom + 24 - g.command.bottom) / SPEED);
         const second = bottom - (g.install.bottom + 24);
         await travel(main, [[g.x, g.install.bottom + 24], [g.x, bottom]], [{ at: second, joint: '.dc-cross[data-at="bottom"]' }]);
         if (down) {
@@ -175,7 +189,7 @@ export function Pulses() {
   return (
     <svg ref={svg} className="dc-pulses" aria-hidden="true">
       <path ref={link} className="dc-link" />
-      {["dc-pulse-tail", "dc-pulse-head", "dc-pulse-tail", "dc-pulse-head"].map((name, i) => (
+      {[0, 1, 2, 3].flatMap(() => ["dc-pulse-tail", "dc-pulse-head"]).map((name, i) => (
         <path
           key={i}
           ref={(el) => {
