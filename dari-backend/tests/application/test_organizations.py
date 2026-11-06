@@ -1019,6 +1019,24 @@ async def test_organization_service_delete_managed_key_and_email_failure_paths()
                 EnsureManagedCliApiKeyRequest(device_name=None),
                 user_id=owner.user_id,
             )
+            desktop_key = await service.ensure_managed_cli_api_key(
+                session,
+                owner.organizations[0].id,
+                EnsureManagedCliApiKeyRequest(device_name="desktop"),
+                user_id=owner.user_id,
+            )
+            relogin_laptop_key = await service.ensure_managed_cli_api_key(
+                session,
+                owner.organizations[0].id,
+                EnsureManagedCliApiKeyRequest(device_name="laptop"),
+                user_id=owner.user_id,
+            )
+            key_states = {
+                record.id: record.revoked_at
+                for record in (
+                    await session.execute(select(OrganizationApiKey))
+                ).scalars()
+            }
             revoked = await service.revoke_api_key(
                 session,
                 owner.organizations[0].id,
@@ -1034,6 +1052,12 @@ async def test_organization_service_delete_managed_key_and_email_failure_paths()
         assert second_key.metadata.created_for_user_id == owner.user_id
         assert second_key.metadata.attributed_to_user_id is None
         assert revoked.revoked_at is not None
+        # Logging in on another device keeps existing devices signed in;
+        # logging in again on the same device rotates only that device's key.
+        assert key_states[first_key.metadata.id] is not None
+        assert key_states[second_key.metadata.id] is None
+        assert key_states[desktop_key.metadata.id] is None
+        assert key_states[relogin_laptop_key.metadata.id] is None
     finally:
         await engine.dispose()
 

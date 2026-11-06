@@ -648,7 +648,7 @@ def test_invite_member_returns_503_when_invitation_email_fails() -> None:
     assert invitation_count == 0
 
 
-def test_managed_cli_key_ensure_rotates_across_device_names() -> None:
+def test_managed_cli_key_ensure_rotates_per_device() -> None:
     with build_test_client() as client:
         user_token = install_test_supabase_user(
             client.app,
@@ -670,6 +670,11 @@ def test_managed_cli_key_ensure_rotates_across_device_names() -> None:
             headers=_auth_headers(user_token),
             json={"device_name": "machine-b"},
         )
+        third = client.post(
+            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
+            headers=_auth_headers(user_token),
+            json={"device_name": "machine-a"},
+        )
         listed = client.get(
             f"/v1/organizations/{organization_id}/api-keys",
             headers=_auth_headers(user_token),
@@ -680,8 +685,11 @@ def test_managed_cli_key_ensure_rotates_across_device_names() -> None:
     assert listed.status_code == 200
 
     keyed = {item["id"]: item for item in listed.json()["api_keys"]}
+    # Logging in on machine-b leaves machine-a signed in; logging in again
+    # on machine-a rotates only machine-a's key.
     assert keyed[first.json()["id"]]["revoked_at"] is not None
     assert keyed[second.json()["id"]]["revoked_at"] is None
+    assert keyed[third.json()["id"]]["revoked_at"] is None
 
 
 def test_owner_can_rename_organization_without_changing_slug() -> None:

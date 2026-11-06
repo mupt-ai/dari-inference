@@ -633,7 +633,11 @@ class OrganizationService:
         *,
         user_id: str,
     ) -> IssuedOrganizationApiKey:
-        """Rotate the caller's per-org managed CLI key and return the new secret."""
+        """Rotate the caller's managed CLI key for one device and return it.
+
+        Only the key previously issued to the same device is revoked, so
+        logging in on a second machine leaves the first one signed in.
+        """
         await self.require_membership(
             session,
             organization_id=organization_id,
@@ -647,6 +651,9 @@ class OrganizationService:
                 OrganizationApiKey.created_for_user_id == user_id,
                 OrganizationApiKey.key_kind == OrganizationApiKeyKind.MANAGED_CLI,
                 OrganizationApiKey.revoked_at.is_(None),
+                OrganizationApiKey.device_name.is_(None)
+                if device_name is None
+                else OrganizationApiKey.device_name == device_name,
             )
         )
         for existing in result.scalars():
