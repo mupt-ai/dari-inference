@@ -36,7 +36,9 @@ function renderPage(): React.ReactNode {
     return <PricingPage />;
   }
 
-  if (pathname === "/blog") {
+  // /blog/index.html is served as a static file, so it must show the index
+  // rather than being read as a post slug.
+  if (pathname === "/blog" || pathname === "/blog/index.html") {
     return <BlogIndexPage />;
   }
 
