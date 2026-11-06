@@ -860,7 +860,7 @@ jobs:
           # The site's other pages answer 200 at their own paths instead of falling through to
           # the bucket's not-found page: each is the same index.html, which draws the page for
           # its path. An unknown path still gets the not-found page and its 404.
-          for page in pricing blog $(jq -r '.[] | "blog/" + .slug' dari-landing-page/src/blog/posts/index.json); do
+          for page in pricing privacy terms blog $(jq -r '.[] | "blog/" + .slug' dari-landing-page/src/blog/posts/index.json); do
             gcloud storage cp dari-landing-page/dist/index.html "gs://${BUCKET}/${page}" \
               --content-type="text/html" \
               --cache-control="no-cache, must-revalidate"

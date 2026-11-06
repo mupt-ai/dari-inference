@@ -41,6 +41,8 @@ export function SiteFooter({ home = false }: { home?: boolean }) {
       <span>© 2026 dari.dev</span>
       <nav>
         <a href="/blog">Blog</a>
+        <a href="/privacy">Privacy</a>
+        <a href="/terms">Terms</a>
         <a href={LINKS.selfbench}>self-bench</a>
         <a href={LINKS.github}>GitHub</a>
         <a href={LINKS.x}>X</a>

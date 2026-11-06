@@ -1,0 +1,108 @@
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+
+// The site's Markdown renderer, shared by the blog and the legal pages.
+export function Markdown({ children }: { children: string }) {
+  return (
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      components={{
+        h1: ({ children }) => (
+          <h2 className="mt-12 text-2xl font-medium tracking-tight sm:text-3xl">
+            {children}
+          </h2>
+        ),
+        h2: ({ children }) => (
+          <h2 className="mt-12 text-2xl font-medium tracking-tight sm:text-3xl">
+            {children}
+          </h2>
+        ),
+        h3: ({ children }) => (
+          <h3 className="mt-10 text-xl font-medium tracking-tight">
+            {children}
+          </h3>
+        ),
+        p: ({ children }) => (
+          <p className="mt-5 text-base leading-7 text-foreground/90">
+            {children}
+          </p>
+        ),
+        a: ({ href, children }) => {
+          const external =
+            href?.startsWith("http") &&
+            !href.startsWith(window.location.origin);
+          return (
+            <a
+              href={href}
+              {...(external ? { target: "_blank", rel: "noreferrer" } : {})}
+              className="text-brand underline decoration-brand-dark underline-offset-4 hover:decoration-brand"
+            >
+              {children}
+            </a>
+          );
+        },
+        strong: ({ children }) => (
+          <strong className="font-semibold text-foreground">{children}</strong>
+        ),
+        em: ({ children }) => <em className="italic">{children}</em>,
+        blockquote: ({ children }) => (
+          <blockquote className="mt-6 border-l-2 border-brand/60 bg-card px-4 py-1 text-foreground/80 [&>p:first-child]:mt-3 [&>p:last-child]:mb-3">
+            {children}
+          </blockquote>
+        ),
+        ul: ({ children }) => (
+          <ul className="mt-5 list-disc space-y-2 pl-6 text-base leading-7 text-foreground/90 marker:text-brand">
+            {children}
+          </ul>
+        ),
+        ol: ({ children }) => (
+          <ol className="mt-5 list-decimal space-y-2 pl-6 text-base leading-7 text-foreground/90 marker:text-brand">
+            {children}
+          </ol>
+        ),
+        pre: ({ children }) => (
+          <pre className="mt-5 overflow-x-auto border border-border bg-card p-4 text-xs leading-6 text-foreground/90 [&_code]:border-0 [&_code]:p-0">
+            {children}
+          </pre>
+        ),
+        code: ({ children, className }) => (
+          <code
+            className={
+              className ??
+              "border border-border bg-card px-1.5 py-0.5 text-[0.9em] text-foreground"
+            }
+          >
+            {children}
+          </code>
+        ),
+        img: ({ src, alt }) => (
+          <img
+            src={src}
+            alt={alt ?? ""}
+            className="mt-7 w-full border border-border"
+          />
+        ),
+        table: ({ children }) => (
+          <div className="mt-6 overflow-x-auto border border-border">
+            <table className="w-full border-collapse text-left text-sm">
+              {children}
+            </table>
+          </div>
+        ),
+        th: ({ children }) => (
+          <th className="border-b border-border bg-card px-4 py-3 font-medium text-foreground">
+            {children}
+          </th>
+        ),
+        td: ({ children }) => (
+          <td className="border-b border-border px-4 py-3 text-foreground/80 last:border-b-0">
+            {children}
+          </td>
+        ),
+        hr: () => <hr className="my-10 border-border" />,
+      }}
+    >
+      {children}
+    </ReactMarkdown>
+  );
+}

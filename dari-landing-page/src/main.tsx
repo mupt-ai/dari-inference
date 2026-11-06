@@ -3,6 +3,7 @@ import ReactDOM from "react-dom/client";
 
 import { BlogIndexPage, BlogNotFoundPage, BlogPostPage, getPost } from "./blog";
 import Home from "./home/Home";
+import { PrivacyPolicyPage, TermsOfServicePage } from "./legal";
 import { PricingPage } from "./Pricing";
 import "./styles.css";
 
@@ -37,6 +38,14 @@ function renderPage(): React.ReactNode {
 
   if (pathname === "/blog") {
     return <BlogIndexPage />;
+  }
+
+  if (pathname === "/privacy") {
+    return <PrivacyPolicyPage />;
+  }
+
+  if (pathname === "/terms") {
+    return <TermsOfServicePage />;
   }
 
   if (pathname.startsWith("/blog/")) {
