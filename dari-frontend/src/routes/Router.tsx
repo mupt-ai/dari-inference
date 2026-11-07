@@ -285,7 +285,7 @@ function RouterAgentPills({
   return (
     <ul
       aria-label={`${router.name} Coding Agents`}
-      className="pointer-events-auto mt-2 flex flex-wrap items-center gap-1.5"
+      className="pointer-events-auto mt-1 flex flex-wrap items-center gap-1.5"
     >
       {agents.map((agent) => (
         <li
