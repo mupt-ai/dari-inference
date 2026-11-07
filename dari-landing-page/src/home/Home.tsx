@@ -1,7 +1,7 @@
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
 import { BENCHMARKS, type Benchmark } from "../benchmarks/data";
 import { settingName, settingOf } from "../benchmarks/format";
-import { SiteFooter, SiteHeader } from "./Chrome";
+import { FooterLinks, SiteHeader } from "./Chrome";
 import { Backdrop } from "./Backdrop";
 import { CLAUDE_MARK, CODEX_MARK } from "./logos";
 import { Plot } from "./Plot";
@@ -11,10 +11,11 @@ import { Pulses } from "./Pulses";
 import "./home.css";
 
 /*
- * The dari.dev home page, in two halves. The headline shares its row with the install; the facts and details share theirs
- * with the chart; under a shorter rule, the open-source stack beside the ways to start; then a
- * footer.
- * Thin lines run down the middle of each half, from the top down to the facts and the chart.
+ * The dari.dev home page. A band with the headline beside the install; under it, the facts in a box
+ * of three cells; the chart's row; bring your own subscriptions; the open-source stack and the
+ * providers and formats in a second box; then the copyright and links beside the ways to start.
+ * Thin lines run from the rules down onto each box, and from each box down to the rule under it,
+ * and a request travels them.
  */
 
 const LINKS = {
@@ -33,8 +34,9 @@ const HOSTS = ["Amazon Bedrock", "Microsoft Azure", "OpenRouter", "Vercel AI Gat
 const APIS = ["OpenAI Chat Completions", "OpenAI Responses", "Anthropic Messages"];
 
 /**
- * The details rows. One opens at a time, and its list appears in the empty space under both rows
- * rather than between them, so the rows never move and nothing else on the page shifts.
+ * The details rows. One opens at a time, and its list appears under both rows rather than between
+ * them, so the rows never move; on desktop it opens into empty space, so the box around it keeps
+ * its height. Where the box stacks on narrow screens, the box grows to fit it (home.css).
  */
 function Details({ rows }: { rows: { id: string; label: string; body: ReactNode }[] }) {
   const [open, setOpen] = useState<string | null>(null);
@@ -48,13 +50,13 @@ function Details({ rows }: { rows: { id: string; label: string; body: ReactNode 
           </button>
         </div>
       ))}
-      {rows.map((row) =>
-        open === row.id ? (
-          <p className="dc-panel" id={`dc-${row.id}`} key={row.id}>
+      <div className="dc-panels">
+        {rows.map((row) => (
+          <p className="dc-panel" id={`dc-${row.id}`} key={row.id} data-open={open === row.id}>
             {row.body}
           </p>
-        ) : null,
-      )}
+        ))}
+      </div>
     </div>
   );
 }
@@ -313,48 +315,37 @@ export default function Home() {
         </section>
 
         <div className="dc-body">
-          <article className="dc-left">
+          <i className="dc-joint" data-at="tee" aria-hidden="true" />
+          <i className="dc-joint" data-at="right" aria-hidden="true" />
+          <article className="dc-box">
+            <i className="dc-joint" data-at="out" aria-hidden="true" />
             <div className="dc-stack">
               <div className="dc-facts">
                 <p>
-                  <strong>Keep the harness you use</strong>
-                  Drops in behind Claude Code, Codex, OpenCode, Pi and others as one endpoint.
-                </p>
-                <p>
                   <strong>Routing without overhead</strong>
                   Model selection runs in parallel with the current turn, so it stays out of your agent's way.
+                </p>
+                <p>
+                  <strong>Keep the harness you use</strong>
+                  Drops in behind Claude Code, Codex, OpenCode, Pi and others as one endpoint.
                 </p>
                 <p>
                   <strong>Cache-aware selection</strong>
                   Each provider's cache is factored into every decision, alongside the agent's context and benchmark scores.
                 </p>
               </div>
-
-              <Details
-                rows={[
-                  {
-                    id: "providers",
-                    label: "Providers Supported",
-                    body: (
-                      <>
-                        <Names items={[...LABS, ...HOSTS]} />{" "}
-                        <span className="dc-name">
-                          <b className="dc-plus">+</b> <u>Custom providers on request</u>
-                        </span>
-                      </>
-                    ),
-                  },
-                  { id: "apis", label: "API Formats", body: <Names items={APIS} /> },
-                ]}
-              />
             </div>
           </article>
+        </div>
 
+        <section className="dc-proof" aria-labelledby="dc-proof-title">
+          <i className="dc-joint" aria-hidden="true" />
+          <div className="dc-left">
+            <h2 id="dc-proof-title">How the Router Performs on Real Coding Repositories</h2>
+            <p className="dc-proof-note">Run on tasks built from each repository's own merged pull requests.</p>
+            <Wheel pos={pos} onChange={setPos} />
+          </div>
           <div className="dc-right">
-            <section className="dc-proof dc-cut" aria-labelledby="dc-proof-title">
-              <h2 id="dc-proof-title">How the Router Performs on Real Coding Repositories</h2>
-              <p className="dc-proof-note">Run on tasks built from each repository's own merged pull requests.</p>
-              <Wheel pos={pos} onChange={setPos} />
               <div className="dc-graph">
                 <div className="dc-result">
                   <strong>{r.cost}</strong>
@@ -367,9 +358,8 @@ export default function Home() {
                 </div>
                 <Plot benchmark={b} />
               </div>
-            </section>
           </div>
-        </div>
+        </section>
       </main>
 
       <section className="dc-subs" aria-labelledby="dc-subs-title">
@@ -387,8 +377,13 @@ export default function Home() {
       <section className="dc-next">
         <i className="dc-joint" data-at="oss" aria-hidden="true" />
         <i className="dc-joint" data-at="start" aria-hidden="true" />
-        <div className="dc-left">
-        <div className="dc-oss">
+        <i className="dc-drop" data-at="oss" aria-hidden="true" />
+        <i className="dc-drop" data-at="start" aria-hidden="true" />
+        <i className="dc-joint" data-at="oss-in" aria-hidden="true" />
+        <i className="dc-joint" data-at="start-in" aria-hidden="true" />
+        <div className="dc-box dc-oss-box">
+          <i className="dc-joint" data-at="out" aria-hidden="true" />
+          <div className="dc-oss">
           <h3>Open Source Stack</h3>
           <ul>
             <li>
@@ -404,27 +399,51 @@ export default function Home() {
               <span>the runtime behind our hosted router, to self-host</span>
             </li>
           </ul>
-        </div>
-        </div>
-        <div className="dc-right">
-          <div className="dc-oss">
-            <h3>Start Routing</h3>
-            <div className="dc-buttons">
-              <a className="dc-button" data-primary="true" href={LINKS.app}>
-                Get Started →
-              </a>
-              <a className="dc-button" href={LINKS.docs}>
-                Read the Docs
-              </a>
-              <a className="dc-button" href={LINKS.call}>
-                Book a Call
-              </a>
-            </div>
           </div>
+          <Details
+            rows={[
+              {
+                id: "providers",
+                label: "Providers Supported",
+                body: (
+                  <>
+                    <Names items={[...LABS, ...HOSTS]} />{" "}
+                    <span className="dc-name">
+                      <b className="dc-plus">+</b> <u>Custom providers on request</u>
+                    </span>
+                  </>
+                ),
+              },
+              { id: "apis", label: "API Formats", body: <Names items={APIS} /> },
+            ]}
+          />
         </div>
       </section>
 
-      <SiteFooter home />
+      <section className="dc-close">
+        <i className="dc-joint" aria-hidden="true" />
+        {/* The copyright and links sit before the buttons on one line and after them where they
+            stack: a copy in each place, only one shown (home.css), so the order a keyboard or a
+            screen reader takes is the order on screen. */}
+        <footer className="dc-foot" data-at="wide">
+          <FooterLinks />
+        </footer>
+        <div className="dc-buttons">
+          <a className="dc-button" data-start="true" href={LINKS.app}>
+            Start Routing →
+          </a>
+          <a className="dc-button" href={LINKS.docs}>
+            Read the Docs
+          </a>
+          <a className="dc-button" href={LINKS.call}>
+            Book a Call
+          </a>
+        </div>
+        <footer className="dc-foot" data-at="narrow">
+          <FooterLinks />
+        </footer>
+      </section>
+
 
     </div>
   );
