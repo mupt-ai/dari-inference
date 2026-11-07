@@ -48,15 +48,46 @@
 .dc-top nav .dc-nav-cta:hover { border-color: var(--ink); }
 .dc-top nav a:hover { color: var(--ink); }
 
-/* Two halves, in two rows: the headline beside the install, then the facts beside the chart. */
+/* The headline band is two halves: the headline beside the install. */
 .dc { position: relative; }
-.dc-hero, .dc-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-/* The headline row is a band between two full-width rules; the facts and the chart hang below it. */
+.dc-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+/* The band sits between two full-width rules; the facts' box hangs below it. */
 .dc-hero { padding: 150px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); align-items: center; }
-.dc-body { margin-top: var(--drop); padding-bottom: 72px; }
+/* Tall enough that the headline sits in the middle of the screen as the page opens: the band starts
+   under the 180px header, and its middle is 20px below the headline's (half the lead and its gap).
+   The treads (Backdrop.tsx) grow with it. */
+.dc-hero { min-height: calc(100svh - 320px); }
+/* Under the band, the facts in one box across the page, the two lines dropping onto its top edge;
+   a line from its bottom edge down to the rule over the chart's row. */
+.dc-body { position: relative; padding: var(--drop) var(--gutter); }
+.dc-box { position: relative; padding: 64px 48px 56px; border: 1px solid var(--rule); }
+/* The facts: three equal cells across the box, divided by 1px lines, each fact filling its cell. */
+.dc-body .dc-box { padding: 0; }
+.dc-box .dc-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dc-box .dc-facts p { padding: 36px 40px 40px; }
+.dc-box .dc-facts p + p { border-left: 1px solid var(--rule); }
+.dc-body::before, .dc-body::after, .dc-box::after { content: ""; position: absolute; width: 1px; background: var(--rule); pointer-events: none; }
+.dc-body::before, .dc-body::after { top: 0; height: var(--drop); }
+.dc-body::before { left: calc(var(--gutter) + var(--tee)); }
+.dc-body::after { left: calc(50% + 48px + min(280px, 25% - 48px)); }
+.dc-box::after { left: 50%; top: 100%; height: calc(var(--drop) + 1px); }
+/* T joints where that line leaves the box's bottom edge and where it meets the rule below. */
+.dc-box > .dc-joint[data-at="out"] { top: calc(100% - 6px); left: 50%; }
+.dc-box > .dc-joint[data-at="out"]::after { top: 6px; }
+.dc-proof > .dc-joint, .dc-close > .dc-joint { top: -6px; left: 50%; }
+.dc-proof > .dc-joint::after, .dc-close > .dc-joint::after { top: 0; bottom: 6px; }
+.dc-body > .dc-joint { top: calc(var(--drop) - 6px); }
+.dc-body > .dc-joint[data-at="tee"] { left: calc(var(--gutter) + var(--tee)); }
+.dc-body > .dc-joint[data-at="right"] { left: calc(50% + 48px + min(280px, 25% - 48px)); }
+.dc-body > .dc-joint::after { top: 0; bottom: 6px; }
+/* The chart's row: the heading and the picker on the left, the chart on the right. */
+.dc-proof { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; padding: 72px 0 80px; }
+.dc-proof::before { content: ""; position: absolute; top: 0; left: var(--gutter); right: var(--gutter); height: 1px; background: var(--rule); }
 /* The side margin matches what the right column leaves at the right edge, so both sides sit the same distance in. */
-/* --drop: how far below a rule the content starts, where lines drop from the rule to stop 44px above it. */
-.dc { --gutter: max(48px, calc(50vw - 48px - min(560px, 50vw - 96px))); --drop: 140px; }
+/* --drop: the length of every line between a rule and a box, above the box or below it. */
+.dc { --gutter: max(48px, calc(50vw - 48px - min(560px, 50vw - 96px))); --drop: 112px; }
+/* --tee: where the left line runs, from the content's left edge. */
+.dc { --tee: 250px; }
 /* The colour a rule shows, solid: for a line that meets one without adding to it. */
 .dc { --wire: color-mix(in srgb, #fff 12%, var(--bg)); }
 .dc-left { margin-left: var(--gutter); padding-right: 48px; }
@@ -64,16 +95,15 @@
 
 /* The line down the middle of the right half: through the top bar and the headline band, then
    down to the chart. Anything marked dc-cut paints the page over it, with room above and below. */
-.dc-top, .dc-hero, .dc-body > .dc-right { position: relative; }
-.dc-top::after, .dc-hero::after, .dc-body > .dc-right::before { content: ""; position: absolute; width: 1px; background: var(--rule); pointer-events: none; }
+.dc-top, .dc-hero { position: relative; }
+.dc-top::after, .dc-hero::after { content: ""; position: absolute; width: 1px; background: var(--rule); pointer-events: none; }
 .dc-top::after, .dc-hero::after { top: 0; bottom: 0; left: calc(50% + 48px + min(280px, 25% - 48px)); }
-.dc-body > .dc-right::before { left: 50%; top: calc(-1 * var(--drop)); height: calc(var(--drop) - 44px); }
+
 /* On the left, a shorter line drops from the lower rule to the facts, down the middle of their column. */
 /* The left column adds no height to its row, so the chart sets it and opening a dropdown never
    moves anything below: the details grow into the space above the next rule. A line drops from
    the rule above to the facts, down the middle of the column. */
-.dc-body > .dc-left { position: relative; contain: size; }
-.dc-body > .dc-left::before { content: ""; position: absolute; left: 250px; top: calc(-1 * var(--drop)); height: calc(var(--drop) - 44px); width: 1px; background: var(--rule); }
+
 
 .dc-cut { position: relative; z-index: 1; }
 .dc-cut::before { content: ""; position: absolute; z-index: -1; inset: -24px 0; background: var(--bg); }
@@ -99,7 +129,7 @@
 .dc-cross { left: calc(50% + 48px + min(280px, 25% - 48px)); }
 .dc-cross[data-at="top"] { top: -7px; }
 .dc-cross[data-at="bottom"], .dc-tee { top: calc(100% - 6px); }
-.dc-tee { left: calc(var(--gutter) + 250px); }
+.dc-tee { left: calc(var(--gutter) + var(--tee)); }
 .dc-tee::after { top: 6px; }
 
 .dc-hero h1 { color: var(--ink); font-size: min(var(--h1), calc((50vw - 96px) * 0.085)); font-weight: 500; line-height: 1.15; letter-spacing: -0.03em; white-space: nowrap; }
@@ -112,8 +142,8 @@
 .dc-domain { font: 500 0.94em "JetBrains Mono", monospace; color: var(--ink); letter-spacing: -0.01em; }
 .dc .dc-lead { margin-top: 10px; font-size: calc(var(--size) + 3px); }
 
-.dc-facts { max-width: 520px; display: grid; gap: 48px; font-size: 18px; line-height: 1.6; color: var(--ink); text-wrap: pretty; }
-.dc-facts strong { display: block; margin-bottom: 8px; color: var(--head); font-size: 22px; font-weight: 500; letter-spacing: -0.015em; }
+.dc-facts { display: grid; font-size: 16px; line-height: 1.6; color: var(--ink); text-wrap: pretty; }
+.dc-facts strong { display: block; margin-bottom: 8px; color: var(--head); font-size: 20px; font-weight: 500; letter-spacing: -0.015em; }
 
 /* Details: each row is just its label until opened, then the full list under it. */
 .dc-spec { max-width: 520px; margin-top: 64px; border-top: 1px solid var(--rule); }
@@ -123,7 +153,9 @@
 .dc-chevron { color: var(--faint); transition: transform 0.15s; }
 .dc-row [aria-expanded="true"] .dc-chevron { transform: rotate(180deg); }
 .dc-spec { position: relative; }
-.dc .dc-panel { position: absolute; top: calc(100% + 16px); left: 0; right: 0; line-height: 1.8; color: var(--dim); animation: dc-appear 0.2s ease-out; }
+.dc-panels { display: grid; margin-top: 16px; }
+.dc .dc-panel { grid-area: 1 / 1; visibility: hidden; line-height: 1.8; color: var(--dim); }
+.dc .dc-panel[data-open="true"] { visibility: visible; animation: dc-appear 0.2s ease-out; }
 .dc-panel b { font-weight: 400; }
 .dc-plus { margin: 0 2px 0 6px; color: var(--faint); }
 .dc-name { white-space: nowrap; }
@@ -140,7 +172,7 @@
 .dc-oss span::before { content: "–"; margin-right: 10px; color: var(--faint); }
 /* Too narrow for each name and description on one line: each item flows as a sentence instead,
    wrapping under its name rather than down a narrow column. */
-.dc-next > .dc-left { container-type: inline-size; }
+
 @container (max-width: 549px) {
   .dc-oss ul { grid-template-columns: minmax(0, 1fr); row-gap: 12px; line-height: 1.6; }
   .dc-oss li { display: block; padding-left: 18px; text-indent: -18px; }
@@ -229,7 +261,7 @@
 .dc .dc-result a { color: var(--head); }
 .dc .dc-result a:hover { color: var(--ink); }
 
-.dc-graph { margin-top: 48px; container-type: inline-size; }
+.dc-graph { container-type: inline-size; }
 @container (max-width: 559px) {
   .dc-result { display: flex; flex-wrap: wrap; column-gap: 16px; }
   .dc .dc-result strong { flex-basis: 100%; }
@@ -294,18 +326,50 @@
 [data-tank].is-sending .dc-t-glow polygon { animation: dc-send 1s ease-in-out; }
 @keyframes dc-send { 40% { fill-opacity: 0.1; } }
 
-.dc-next { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: var(--drop) 0 56px; background: var(--bg); }
+.dc-next { position: relative; z-index: 1; padding: var(--drop) var(--gutter); background: var(--bg); }
 .dc-next::before { content: ""; position: absolute; top: 0; left: var(--gutter); right: var(--gutter); height: 1px; background: var(--rule); }
 /* The wire from the tanks' outlet runs into the rule, and leaves it again down the middle of each
    column, where the lines above run: the facts' and the install's. */
 .dc-next > .dc-joint { top: -6px; }
-.dc-next > .dc-joint[data-at="oss"] { left: calc(var(--gutter) + 250px); }
+.dc-next > .dc-joint[data-at="oss"] { left: calc(var(--gutter) + var(--tee)); }
 .dc-next > .dc-joint[data-at="start"] { left: calc(50% + 48px + min(280px, 25% - 48px)); }
 .dc-next > .dc-joint[data-at="oss"]::after, .dc-next > .dc-joint[data-at="start"]::after { top: 6px; }
-.dc-next > .dc-left, .dc-next > .dc-right { position: relative; }
-.dc-next > .dc-left::before, .dc-next > .dc-right::before { content: ""; position: absolute; top: calc(-1 * var(--drop)); height: calc(var(--drop) - 44px); width: 1px; background: var(--rule); }
-.dc-next > .dc-left::before { left: 250px; }
-.dc-next > .dc-right::before { left: 50%; }
+/* The two lines run from the rule onto the stack's box, with a T where each meets it. */
+.dc-drop { position: absolute; top: 0; height: var(--drop); width: 1px; background: var(--rule); }
+.dc-next > .dc-joint[data-at$="-in"] { top: calc(var(--drop) - 6px); }
+.dc-next > .dc-joint[data-at="oss-in"] { left: calc(var(--gutter) + var(--tee)); }
+.dc-next > .dc-joint[data-at="start-in"] { left: calc(50% + 48px + min(280px, 25% - 48px)); }
+.dc-next > .dc-joint[data-at$="-in"]::after { top: 0; bottom: 6px; }
+.dc-drop[data-at="oss"] { left: calc(var(--gutter) + var(--tee)); }
+.dc-drop[data-at="start"] { left: calc(50% + 48px + min(280px, 25% - 48px)); }
+/* The open-source stack in a box like the facts', its list on the left and the providers and
+   formats on the right. */
+.dc-oss-box { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 64px; padding: 56px 48px; }
+.dc-oss-box > .dc-oss { container-type: inline-size; }
+/* The rows start level with the heading: "Providers Supported" beside "Open Source Stack", "API
+   Formats" beside "Routing Model" (a row is the 44.4px from the heading to the first item). Either
+   list opens under both rows, into the space beside the rest of the stack, so the box's height
+   never changes. */
+.dc-oss-box .dc-spec { max-width: none; margin-top: -5.1px; align-self: start; }
+.dc .dc-oss-box .dc-row button { padding: 9.1px 0; }
+.dc-oss-box .dc-panels { margin: 0; }
+.dc-oss-box .dc-panel { position: absolute; left: 0; right: 0; top: calc(100% + 12px); }
+/* Closed, the chevrons point right; open, down to the list. */
+.dc-oss-box .dc-chevron { transform: rotate(-90deg); }
+.dc-oss-box [aria-expanded="true"] .dc-chevron { transform: none; }
+/* Last, the ways to start, on the right as before, under a rule as wide as the content. */
+/* The space between the rule and the buttons is the space between the buttons and the page's foot (the rule's own pixel aside). */
+.dc-close { position: relative; z-index: 1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 61px var(--gutter) 60px; background: var(--bg); }
+.dc-close::before { content: ""; position: absolute; top: 0; left: var(--gutter); right: var(--gutter); height: 1px; background: var(--rule); }
+/* One line, one group in the middle of each half of the rule above, both the same width: the
+   copyright, then the links, spread across the left one; the three buttons across the right. */
+.dc-close { align-items: center; }
+.dc-close > .dc-foot, .dc-close > .dc-buttons { width: min(480px, 100%); justify-self: center; margin: 0; }
+.dc-close > .dc-foot { align-items: center; flex-direction: row; justify-content: space-between; gap: 24px; padding: 0; background: none; z-index: auto; }
+.dc-close > .dc-foot nav { flex: 1; justify-content: space-between; gap: 12px; }
+/* Start Routing: the page's green, in outline, with its arrow. */
+.dc .dc-button[data-start="true"] { color: var(--mint); border-color: rgb(142 230 189 / 0.45); }
+.dc .dc-button[data-start="true"]:hover { border-color: var(--mint); background: rgb(142 230 189 / 0.06); }
 
 /* Three buttons of one width across the column. */
 .dc-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
@@ -375,11 +439,24 @@
   .dc-top { height: 88px; }
   .dc-brand { font-size: 16px; }
   .dc-top nav { gap: 16px; }
-  .dc-top::after, .dc-hero::after, .dc-body > .dc-right::before, .dc-body > .dc-left::before, .dc-next > .dc-left::before, .dc-next > .dc-right::before, .dc-joint { display: none; }
+  .dc-top::after, .dc-hero::after, .dc-body::before, .dc-body::after, .dc-box::after, .dc-drop, .dc-joint { display: none; }
   /* No lines to run along: only the tanks' requests, through their pipes. */
   .dc-pulses > :not(.dc-pulse-feed) { display: none; }
 
-  .dc-hero, .dc-body, .dc-subs, .dc-next { grid-template-columns: minmax(0, 1fr); }
+  .dc-hero, .dc-proof, .dc-subs, .dc-close { grid-template-columns: minmax(0, 1fr); }
+  .dc-oss-box { grid-template-columns: minmax(0, 1fr); row-gap: 40px; }
+  .dc-oss-box .dc-spec { margin-top: 0; }
+  /* Stacked, there's no room beside the heading: the open list goes under the rows and the box
+     grows to fit it, rather than keeping room for the longest one. */
+  .dc-oss-box .dc-panels { margin-top: 0; }
+  .dc-oss-box .dc-panel { position: static; }
+  .dc-oss-box .dc-panel:not([data-open="true"]) { display: none; }
+  .dc-oss-box .dc-panel[data-open="true"] { margin-top: 16px; }
+  .dc-close > .dc-foot, .dc-close > .dc-buttons { width: auto; justify-self: stretch; }
+  /* Under the buttons and as wide: the copyright on the left, the links on the right, on one line
+     while they fit; on narrow phones the links wrap under the copyright. */
+  .dc-close > .dc-foot { order: 1; height: auto; margin-top: 40px; padding: 0; flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; column-gap: 24px; row-gap: 12px; }
+  .dc-close > .dc-foot nav { flex: none; flex-wrap: wrap; justify-content: flex-start; column-gap: 16px; row-gap: 8px; } .dc-close > .dc-foot nav a { white-space: nowrap; }
   .dc-subs { padding: 56px 0 64px; }
   .dc-subs > .dc-left { align-self: auto; margin-bottom: 0; }
   .dc-subs > .dc-right { align-self: auto; margin-top: 32px; }
@@ -387,25 +464,30 @@
   .dc-left, .dc-right { width: auto; margin: 0 var(--gutter); padding: 0; }
 
   /* Room in the band's padding for the treads, which stop short of the words. */
-  .dc-hero { padding: 84px 0; }
+  .dc-hero { padding: 84px 0; min-height: 0; }
   .dc-hero h1 { font-size: clamp(34px, 8vw + 6px, 44px); white-space: normal; text-wrap: balance; }
   .dc-hero .dc-right { margin-top: 36px; }
   .dc .dc-then { text-align: left; line-height: 2; }
 
-  .dc-body { margin-top: 72px; padding-bottom: 72px; }
-  .dc-body > .dc-left { contain: none; }
-  .dc-facts { gap: 36px; font-size: 17px; }
-  .dc-facts strong { font-size: 20px; }
+  .dc-body { padding: 72px var(--gutter) 56px; }
+  /* No frames: the lines they're for are gone, so they would only be borders. */
+  .dc-box, .dc-body .dc-box { padding: 0; border: 0; }
+  /* The facts stack, a rule between each. */
+  .dc-box .dc-facts { grid-template-columns: minmax(0, 1fr); }
+  .dc-box .dc-facts p { padding: 24px 0; }
+  .dc-box .dc-facts p:first-child { padding-top: 0; }
+  .dc-box .dc-facts p:last-child { padding-bottom: 0; }
+  .dc-box .dc-facts p + p { border-left: 0; border-top: 1px solid var(--rule); }
+  .dc-proof { padding: 56px 0 72px; }
   .dc-spec { max-width: none; margin-top: 48px; }
-  .dc .dc-panel { position: static; margin-top: 16px; }
-  .dc-body > .dc-right { margin-top: 80px; }
+  .dc-proof > .dc-right { margin-top: 48px; }
   .dc-proof h2, .dc-subs h2, .dc-oss h3 { font-size: 20px; line-height: 1.4; }
   .dc .dc-wheel button { width: 200px; }
   /* The chart needs 320px; on the narrowest phones it borrows from the side margins. */
   .dc-plot { margin: 0 calc(-1 * min(var(--gutter), 16px)); }
 
-  .dc-next { padding: 56px 0 48px; }
-  .dc-next > .dc-right { margin-top: 48px; }
+  .dc-next { padding: 56px var(--gutter) 48px; }
+  .dc-close { padding: 48px var(--gutter); }
 
   .dc-foot { padding: 24px var(--gutter) 32px; }
 }

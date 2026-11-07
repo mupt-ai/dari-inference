@@ -5,6 +5,7 @@ import { BlogIndexPage, BlogNotFoundPage, BlogPostPage, getPost } from "./blog";
 import Home from "./home/Home";
 import { PrivacyPolicyPage, TermsOfServicePage } from "./legal";
 import { PricingPage } from "./Pricing";
+import { Scrollbar } from "./Scrollbar";
 import "./styles.css";
 
 const APP_ORIGIN = "https://app.dari.dev";
@@ -90,7 +91,10 @@ if (isAppPath(window.location.pathname)) {
   );
 } else {
   ReactDOM.createRoot(document.getElementById("root")!).render(
-    <React.StrictMode>{renderPage()}</React.StrictMode>
+    <React.StrictMode>
+      {renderPage()}
+      <Scrollbar />
+    </React.StrictMode>
   );
   scrollToLocationHash();
 }

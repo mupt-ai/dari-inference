@@ -21,9 +21,6 @@ const SPEED = 0.55;
 const REST = 2600;
 const HEAD = 26;
 const TAIL = 110;
-/** How far above the content the lines down from a rule stop (home.css). */
-const STACK_GAP = 44;
-
 const sleep = (ms: number) => new Promise((done) => window.setTimeout(done, ms));
 const path = (pts: Pt[]) => `M${pts.map((p) => p.join(" ")).join("L")}`;
 const length = (pts: Pt[]) => pts.slice(1).reduce((sum, [x, y], i) => sum + Math.hypot(x - pts[i][0], y - pts[i][1]), 0);
@@ -67,14 +64,18 @@ export function Pulses() {
         install: box(".dc-install"),
         command: box(".dc-command"),
         corner: parseFloat(getComputedStyle(page.querySelector(".dc-command")!).borderTopLeftRadius),
-        facts: box(".dc-facts"),
-        proof: box(".dc-proof"),
+        // The two boxes the requests go round, and the rules under them their lines run down to.
+        first: box(".dc-body .dc-box"),
+        firstMid: box('.dc-body .dc-box > .dc-joint[data-at="out"]').left + 6.5,
+        firstRule: box(".dc-proof").top + 0.5,
+        oss: box(".dc-next .dc-box"),
+        ossMid: box('.dc-next .dc-box > .dc-joint[data-at="out"]').left + 6.5,
+        ossRule: box(".dc-close").top + 0.5,
         routes,
         // On from the outlet the way it leaves the drawing, down and to the left, into the rule.
         link: [port, [port[0] - (rule - port[1]) * RUN, rule]] as Pt[],
         rule,
         columns: [joint("oss"), joint("start")],
-        stack: box(".dc-next .dc-oss").top,
       };
     };
 
@@ -153,6 +154,17 @@ export function Pulses() {
     // The request, its other half round the command, and the tank's.
     const [main, round, other, feed] = [0, 2, 4, 6].map((i) => ({ tail: strokes.current[i], head: strokes.current[i + 1] }));
 
+    type Box = ReturnType<typeof measure>["first"];
+    /**
+     * From where a line meets a box's top edge, one way round the box, toward the side the line is
+     * on, to the middle of its bottom edge; then down the line from there to the rule below.
+     */
+    const roundBox = (b: Box, x: number, mid: number, rule: number): Pt[] => {
+      const [l, r, t, bottom] = [b.left + 0.5, b.right - 0.5, b.top + 0.5, b.bottom - 0.5];
+      const side = x < mid ? l : r;
+      return [[x, t], [side, t], [side, bottom], [mid, bottom], [mid, rule]];
+    };
+
     const loop = async () => {
       let down = true;
       let column = 0;
@@ -173,8 +185,14 @@ export function Pulses() {
           const drawn = page.querySelector(".dc-tanks svg")!.getBoundingClientRect().width;
           void travel(feed, route, [], [length(route.slice(0, -1)), length(route)], Math.min(1, drawn / 560));
         } else {
-          void travel(feed, [...toRule, [x, g.stack - STACK_GAP]], [
+          // Into the open-source box's top edge, round it, and down the line under it.
+          const ring = roundBox(g.oss, x, g.ossMid, g.ossRule);
+          const route = [...toRule, ...ring];
+          void travel(feed, route, [
             { at: length(toRule), joint: `.dc-next > .dc-joint[data-at="${column ? "start" : "oss"}"]` },
+            { at: length([...toRule, ring[0]]), joint: `.dc-next > .dc-joint[data-at="${column ? "start-in" : "oss-in"}"]` },
+            { at: length([...toRule, ...ring.slice(0, 4)]), joint: '.dc-next .dc-box > .dc-joint[data-at="out"]' },
+            { at: length(route), joint: ".dc-close > .dc-joint" },
           ]);
         }
         column = 1 - column;
@@ -195,12 +213,16 @@ export function Pulses() {
         await sleep((2 * (x1 - r - g.x) + Math.PI * r + (y1 - y0 - 2 * r) + g.install.bottom + 24 - g.command.bottom) / SPEED);
         const second = bottom - (g.install.bottom + 24);
         await travel(main, [[g.x, g.install.bottom + 24], [g.x, bottom]], [{ at: second, joint: '.dc-cross[data-at="bottom"]' }]);
-        if (down) {
-          await travel(main, [[g.x, bottom], [g.x, g.proof.top - 44]]);
-        } else {
-          await travel(main, [[g.x, bottom], [g.tee, bottom]], [{ at: g.x - g.tee, joint: ".dc-tee" }]);
-          await travel(main, [[g.tee, bottom], [g.tee, g.facts.top - 44]]);
-        }
+        // Down one line or the other onto the first box, round it, and down the line under it.
+        if (!down) await travel(main, [[g.x, bottom], [g.tee, bottom]], [{ at: g.x - g.tee, joint: ".dc-tee" }]);
+        const at = down ? g.x : g.tee;
+        const ring = roundBox(g.first, at, g.firstMid, g.firstRule);
+        const route: Pt[] = [[at, bottom], ...ring];
+        await travel(main, route, [
+          { at: length(route.slice(0, 2)), joint: `.dc-body > .dc-joint[data-at="${down ? "right" : "tee"}"]` },
+          { at: length(route.slice(0, 5)), joint: '.dc-body .dc-box > .dc-joint[data-at="out"]' },
+          { at: length(route), joint: ".dc-proof > .dc-joint" },
+        ]);
         down = !down;
         await sleep(REST);
       }

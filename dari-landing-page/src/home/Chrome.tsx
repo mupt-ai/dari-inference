@@ -35,9 +35,10 @@ export function SiteHeader({ home = false }: { home?: boolean }) {
   );
 }
 
-export function SiteFooter({ home = false }: { home?: boolean }) {
+/** The copyright and the links. The home page puts them beside Start Routing; other pages, in SiteFooter. */
+export function FooterLinks() {
   return (
-    <footer className="dc dc-foot" data-plain={!home || undefined}>
+    <>
       <span>© 2026 dari.dev</span>
       <nav>
         <a href="/blog">Blog</a>
@@ -47,6 +48,14 @@ export function SiteFooter({ home = false }: { home?: boolean }) {
         <a href={LINKS.github}>GitHub</a>
         <a href={LINKS.x}>X</a>
       </nav>
+    </>
+  );
+}
+
+export function SiteFooter({ home = false }: { home?: boolean }) {
+  return (
+    <footer className="dc dc-foot" data-plain={!home || undefined}>
+      <FooterLinks />
     </footer>
   );
 }
