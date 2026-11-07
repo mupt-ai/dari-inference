@@ -422,7 +422,10 @@ export default function Home() {
 
       <section className="dc-close">
         <i className="dc-joint" aria-hidden="true" />
-        <footer className="dc-foot">
+        {/* The copyright and links sit before the buttons on one line and after them where they
+            stack: a copy in each place, only one shown (home.css), so the order a keyboard or a
+            screen reader takes is the order on screen. */}
+        <footer className="dc-foot" data-at="wide">
           <FooterLinks />
         </footer>
         <div className="dc-buttons">
@@ -436,6 +439,9 @@ export default function Home() {
             Book a Call
           </a>
         </div>
+        <footer className="dc-foot" data-at="narrow">
+          <FooterLinks />
+        </footer>
       </section>
 
 

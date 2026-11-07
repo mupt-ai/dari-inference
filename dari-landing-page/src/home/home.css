@@ -367,6 +367,8 @@
 .dc-close > .dc-foot, .dc-close > .dc-buttons { width: min(480px, 100%); justify-self: center; margin: 0; }
 .dc-close > .dc-foot { align-items: center; flex-direction: row; justify-content: space-between; gap: 24px; padding: 0; background: none; z-index: auto; }
 .dc-close > .dc-foot nav { flex: 1; justify-content: space-between; gap: 12px; }
+/* One copy of the copyright and links before the buttons, one after (Home.tsx): the first here. */
+.dc-close > .dc-foot[data-at="narrow"] { display: none; }
 /* Start Routing: the page's green, in outline, with its arrow. */
 .dc .dc-button[data-start="true"] { color: var(--mint); border-color: rgb(142 230 189 / 0.45); }
 .dc .dc-button[data-start="true"]:hover { border-color: var(--mint); background: rgb(142 230 189 / 0.06); }
@@ -455,7 +457,9 @@
   .dc-close > .dc-foot, .dc-close > .dc-buttons { width: auto; justify-self: stretch; }
   /* Under the buttons and as wide: the copyright on the left, the links on the right, on one line
      while they fit; on narrow phones the links wrap under the copyright. */
-  .dc-close > .dc-foot { order: 1; height: auto; margin-top: 40px; padding: 0; flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; column-gap: 24px; row-gap: 12px; }
+  .dc-close > .dc-foot[data-at="wide"] { display: none; }
+  .dc-close > .dc-foot[data-at="narrow"] { display: flex; }
+  .dc-close > .dc-foot { height: auto; margin-top: 40px; padding: 0; flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: center; column-gap: 24px; row-gap: 12px; }
   .dc-close > .dc-foot nav { flex: none; flex-wrap: wrap; justify-content: flex-start; column-gap: 16px; row-gap: 8px; } .dc-close > .dc-foot nav a { white-space: nowrap; }
   .dc-subs { padding: 56px 0 64px; }
   .dc-subs > .dc-left { align-self: auto; margin-bottom: 0; }

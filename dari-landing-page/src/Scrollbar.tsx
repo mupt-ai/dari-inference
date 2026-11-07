@@ -4,7 +4,8 @@ import { type PointerEvent, useEffect, useRef, useState } from "react";
  * The page's own scrollbar, in place of the browser's (hidden in styles.css): a thin bar on the
  * right edge in the site's grey, which widens under the pointer and turns green while dragged.
  * Drag it, or click above or below it to jump there; the wheel, keys and touch scroll the page as
- * usual. It hides when the page fits the window.
+ * usual. On touch screens it only shows the position (styles.css), and a touch that lands on it
+ * anyway never jumps the page. It hides when the page fits the window.
  */
 export function Scrollbar() {
   const track = useRef<HTMLDivElement>(null);
@@ -46,6 +47,7 @@ export function Scrollbar() {
 
   /** Drags the thumb: the page follows the pointer, at the page's scale. */
   const grab = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
     const el = e.currentTarget;
@@ -65,8 +67,10 @@ export function Scrollbar() {
     el.addEventListener("pointercancel", drop);
   };
 
-  /** A click on the track brings the thumb's middle to it. */
+  /** A click on the track brings the thumb's middle to it. Only a mouse's main button: a touch there is the page's. */
   const jump = (e: PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== "mouse" || e.button !== 0) return;
+    e.preventDefault();
     const { size, range, travel } = sizes();
     window.scrollTo({ top: ((e.clientY - size / 2) / travel) * range, behavior: "smooth" });
   };

@@ -16,6 +16,8 @@ html::-webkit-scrollbar { display:none; }
 .sb-thumb { position:absolute; top:0; right:4px; width:2px; border-radius:2px; background:rgb(237 237 237 / 0.28); touch-action:none; transition:width .15s, right .15s, background-color .15s; }
 .sb:hover .sb-thumb { right:3px; width:4px; background:rgb(237 237 237 / 0.5); }
 .sb[data-dragging] .sb-thumb { right:3px; width:4px; background:var(--mint); }
+/* On touch screens it only shows where you are: taps and swipes along the edge go to the page. */
+@media (hover: none), (pointer: coarse) { .sb { pointer-events:none; } }
 body { margin:0; overflow-x:clip; background:var(--bg); color:var(--ink); font-family:"Geist",sans-serif; -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility; }
 a { color:inherit; text-decoration:none; }
 button { font:inherit; }
