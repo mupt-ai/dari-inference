@@ -8,32 +8,32 @@ Add models with `enabled_models`:
 
 ```yaml
 enabled_models:
-  - openai/gpt-5.6-sol
-  - anthropic/claude-sonnet-5
+  - openai/gpt-6.1-sol
+  - anthropic/claude-sonnet-5-5
 ```
 
-Run `dari router models` or use the dashboard picker to see the current catalog. Each canonical model ID (e.g. `openai/gpt-5.6-sol`, `deepseek-ai/DeepSeek-V4.1-Flash`) is provider-independent. By default Dari uses each model's default provider from the catalog (`dari router models` shows it), but you can bind a model to an alternate provider, including the OpenRouter (`openrouter`) and Vercel AI Gateway (`vercel-ai-gateway`) gateways, with `model_providers`:
+Run `dari router models` or use the dashboard picker to see the current catalog. Each canonical model ID (e.g. `openai/gpt-6.1-sol`, `deepseek-ai/DeepSeek-V4.1-Flash-1017`) is provider-independent. By default Dari uses each model's default provider from the catalog (`dari router models` shows it), but you can bind a model to an alternate provider, including the OpenRouter (`openrouter`) and Vercel AI Gateway (`vercel-ai-gateway`) gateways, with `model_providers`:
 
 ```yaml
 enabled_models:
-  - openai/gpt-5.6-sol
+  - openai/gpt-6-astra
   - xai/grok-4.7
 model_providers:
-  openai/gpt-5.6-sol: openrouter
+  openai/gpt-6-astra: openrouter
   xai/grok-4.7: vercel-ai-gateway
 ```
 
 The resolved provider determines which [Provider Credential](/router/configure-provider-keys) Dari uses. Gateways, Amazon Bedrock, and Microsoft Azure are BYOK-only.
 
-Supported OpenAI and Claude models can also be served through Amazon Bedrock:
+Supported Claude models can also be served through Amazon Bedrock:
 
 ```yaml
 enabled_models:
-  - openai/gpt-5.6-sol
-  - anthropic/claude-sonnet-5
+  - anthropic/claude-sonnet-5-5
+  - anthropic/claude-opus-5-5
 model_providers:
-  openai/gpt-5.6-sol: amazon-bedrock
-  anthropic/claude-sonnet-5: amazon-bedrock
+  anthropic/claude-sonnet-5-5: amazon-bedrock
+  anthropic/claude-opus-5-5: amazon-bedrock
 ```
 
 Bedrock mappings use `global.` cross-region inference profiles by default. With [AWS Role or AWS IAM authentication](/router/configure-provider-keys#amazon-bedrock), the configured AWS Region selects the Bedrock endpoint and SigV4 signing region. A region embedded in an inference-profile ARN takes precedence. Custom models can bind a regional profile or ARN when you need a specific inference profile.
@@ -42,11 +42,11 @@ The same models can be served from your own Microsoft Foundry or Azure OpenAI re
 
 ```yaml
 enabled_models:
-  - openai/gpt-5.6-sol
-  - anthropic/claude-sonnet-5
+  - openai/gpt-6-astra
+  - anthropic/claude-sonnet-5-5
 model_providers:
-  openai/gpt-5.6-sol: azure
-  anthropic/claude-sonnet-5: azure
+  openai/gpt-6-astra: azure
+  anthropic/claude-sonnet-5-5: azure
 ```
 
 Azure mappings send the model name as the deployment name and take the resource endpoint from the selected [Microsoft Azure credential](/router/configure-provider-keys#microsoft-azure), so keep Foundry's default deployment names.
@@ -57,8 +57,8 @@ A router may use every reasoning level supported by a model unless you restrict 
 
 ```yaml
 model_thinking_levels:
-  openai/gpt-5.6-sol: [low, medium, high]
-  anthropic/claude-sonnet-5: [low, medium, high]
+  openai/gpt-6.1-sol: [low, medium, high]
+  anthropic/claude-sonnet-5-5: [low, medium, high]
 ```
 
 Supported levels are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`.

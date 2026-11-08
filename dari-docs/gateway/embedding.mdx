@@ -1,0 +1,56 @@
+---
+title: "Embed The Runtime"
+description: "Compose the gateway runtime with your own storage, accounting, and credentials through GatewayPlatform."
+icon: "cube"
+---
+
+The gateway is a request handler. Run it as the self-hosted server, or compose it into your own service with a platform that supplies storage, accounting, and credentials. The `src/self_host/` directory in the [gateway repository](https://github.com/mupt-ai/dari-gateway) is the reference platform, and the self-hosted server is built on it.
+
+## Serve The Handler
+
+The root entry point needs no Bun APIs, so any runtime with web-standard `fetch`, `Request`, and `Response` can serve it:
+
+```ts
+import { createPrioritySelectorBackend, createRequestHandler } from "@mupt-ai/dari-gateway";
+
+const handler = createRequestHandler({ platform, selectorBackend: createPrioritySelectorBackend() });
+Bun.serve({ port: 8080, fetch: handler, idleTimeout: 0 });
+```
+
+`idleTimeout: 0` keeps long streams open while a model thinks. The Bun entry point (`@mupt-ai/dari-gateway/bun`) adds `startServer` for the same setup, and `startSelfHostedGateway` for the full self-hosted server with SQLite.
+
+## The Platform
+
+A `GatewayPlatform` is the seam between the runtime and your deployment. It provides:
+
+- **Router resolution.** Turn a router id and the caller's gateway key into the router's models, thinking levels, and settings.
+- **Conversation state.** Read and write the prefix state that keeps a conversation on one model and its provider caches warm.
+- **Session pins.** Read and write pins for routers with `session_pinning: true`, keyed by router and an opaque pin key.
+- **Subscription holds.** Usage-limit holds on connected plans, so a held plan is skipped until its reset.
+- **Request records.** Receive the usage summary of each request, including input, output, cache-read, and cache-write tokens and `total_cost_usd`.
+- **Error reporting.** Receive request and operational errors.
+
+Each request record also carries the router's non-secret settings, such as enabled models, thinking levels, and the strict, speculative-routing, and session-pinning flags. Failed and aborted requests are recorded too.
+
+## Credentials
+
+Implement `resolveProviderCredential` to supply a per-request credential in place of the router's own key. Return `{ apiKey, baseUrl?, headers?, subscription? }`:
+
+- Pass a tenant's own key for that request.
+- Set `subscription` to `"openai_codex"`, `"anthropic_claude_code"`, or `"meta_muse"` to serve from a plan. The `apiKey` is then that plan's access token, and the platform keeps it fresh.
+
+A supplied Claude Code plan serves only Claude Code clients, and a Muse Code plan only Muse Code clients, recognized by their `x-client-id`.
+
+## Strict Routers
+
+A router resolved with `strict: true` serves only the requested `dari/model/<id>`, at the requested thinking level. It uses no selector, lease, or personal subscription, and it refuses anything else instead of substituting a model.
+
+Set `strict_providers: ["openai"]` on the resolved router to allow any bundled-catalog model from that provider without listing each one. Use the full form, such as `dari/model/openai/gpt-6.1-sol`. Bare ids and models outside the catalog are still refused. The grant applies only to strict routers.
+
+## Session Pinning
+
+With `session_pinning: true`, the runtime routes each session once and serves that model and level for the rest of the session. Each subagent is routed once on its own, identified by a Claude Code agent id, a Codex subagent thread, or an OpenCode child session. Background requests and `dari/model/<id>` requests never use pins.
+
+## Cost Attribution
+
+A client can tag requests with `X-Dari-Tags: run=r1,trial=3`. The runtime parses the tags into the request record's `tags` and into the `recordUsage` payload, so you can group spend by run or experiment.

@@ -20,21 +20,21 @@ import {
 } from "@mupt-ai/dari-router/policy-engine";
 
 const input: RouteInput = {
-  candidateModels: ["openai/gpt-5.4-mini", "anthropic/claude-sonnet-4-6"],
+  candidateModels: ["openai/gpt-6-luna", "anthropic/claude-sonnet-5-5"],
   metadataLookup: (model) => modelMetadata[model]!,
   pricing: (model) => pricing[model] ?? null,
   requiredCapabilities: [],
   strategy: "dari",
   messages: conversation,
   chainsByModel: new Map([
-    ["openai/gpt-5.4-mini", []],
-    ["anthropic/claude-sonnet-4-6", []],
+    ["openai/gpt-6-luna", []],
+    ["anthropic/claude-sonnet-5-5", []],
   ]),
   prefixHits: [],
   nowMs: Date.now(),
   toolChoiceFp: "",
   responseFormatFp: "",
-  selectorModel: "openai/gpt-5.4-mini",
+  selectorModel: "openai/gpt-6-luna",
   selectorContextWindowChars: 400_000,
 };
 

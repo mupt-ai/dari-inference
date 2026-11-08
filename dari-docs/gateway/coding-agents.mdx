@@ -1,0 +1,72 @@
+---
+title: "Coding Agents"
+description: "Launch Claude Code, Codex, OpenCode, Pi, OpenClaw, and Hermes against your self-hosted gateway."
+icon: "terminal"
+---
+
+The [Dari CLI](/install-cli) launchers work the same against a self-hosted gateway as against the hosted service. When `DARI_GATEWAY_URL` is set, the launchers send the agent to your gateway and make no calls to Dari's hosted API.
+
+## Launch An Agent
+
+```bash
+export DARI_GATEWAY_URL=http://127.0.0.1:8080
+export DARI_GATEWAY_KEY=<one of DARI_GATEWAY_KEYS>
+
+dari claude
+dari codex
+dari opencode
+dari pi
+dari openclaw
+dari hermes
+```
+
+Arguments after the agent name go to the agent, as they do for the hosted launchers:
+
+```bash
+dari claude --print "Review this diff"
+```
+
+## What You See
+
+- **Model picker.** The agent lists the models of the gateway's router, starting on `dari/routing`. Pick a model to pin it with `dari/model/<id>`.
+- **Status line.** Shows the model that served the turn and its thinking level, as it does with the hosted service.
+- **Activity link.** Omitted, because the hosted dashboard does not show self-hosted traffic.
+
+The launchers use the gateway's `default` router. To use another router, point the agent at its path, as described below.
+
+## Point Claude Code At The Gateway Yourself
+
+If you run Claude Code without the launcher, set the same variables the launcher sets. Claude Code appends `/v1/messages` to the base URL itself:
+
+```bash
+ANTHROPIC_BASE_URL="http://127.0.0.1:8080" \
+ANTHROPIC_AUTH_TOKEN="$DARI_GATEWAY_KEY" \
+ANTHROPIC_API_KEY="" \
+CLAUDE_CODE_GATEWAY_HINT_HEADERS="1" \
+CLAUDE_CODE_SUBAGENT_MODEL="dari/routing" \
+claude --model dari/routing
+```
+
+`CLAUDE_CODE_GATEWAY_HINT_HEADERS` lets the gateway tell the main session, subagents, and background requests apart. `CLAUDE_CODE_SUBAGENT_MODEL` keeps subagents on the router.
+
+To use a router other than `default`, append its name to the base URL. For a router named `local`:
+
+```bash
+ANTHROPIC_BASE_URL="http://127.0.0.1:8080/local" ...
+```
+
+## Other Clients
+
+Any client that speaks one of the gateway's protocols can use it. Point the client at the gateway's `/v1` path, or `/<router>/v1` for another router, and use a gateway key as its API key:
+
+| Protocol | Path |
+| --- | --- |
+| Anthropic Messages | `/v1/messages` |
+| OpenAI Chat Completions | `/v1/chat/completions` |
+| OpenAI Responses | `/v1/responses` |
+
+Send `model: "dari/routing"` to let the router choose, or `model: "dari/model/<id>"` to pin a model from the router. See [HTTP API](/gateway/api) for the full request and response contract.
+
+## Hosted-Only Commands
+
+`dari router request-costs` reads costs from the hosted service and does not apply to a self-hosted gateway.

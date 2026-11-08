@@ -1,0 +1,75 @@
+---
+title: "Subscriptions"
+description: "Serve requests from your Claude Code, ChatGPT, or Muse Code plans, pooled across accounts."
+icon: "id-card"
+---
+
+Instead of an API key, the gateway can serve requests from a personal Claude Code, ChatGPT, or Muse Code subscription. You connect each plan once; the gateway stores it in its database and uses it for routers with `subscriptions: true`.
+
+## Connect A Plan
+
+Point the [Dari CLI](/install-cli) at your gateway, then connect each plan:
+
+```bash
+export DARI_GATEWAY_URL=http://127.0.0.1:8080
+export DARI_GATEWAY_KEY=<one of DARI_GATEWAY_KEYS>
+
+dari credentials subscription connect claude-code
+dari credentials subscription connect codex
+dari credentials subscription connect muse-code
+```
+
+Each provider signs in differently:
+
+- **Claude Code.** Sign in with Anthropic in your browser, then paste the code it shows back into the terminal.
+- **ChatGPT (`codex`).** Enter the device code shown in the terminal on OpenAI's page. The gateway waits for you to approve it.
+- **Muse Code.** Enter the device code shown in the terminal on Meta's page. The gateway then mints a Model API key for the subscription.
+
+The CLI names each connection in connection order. Reconnect a plan that has expired with `--reconnect <name>`.
+
+## Manage Plans
+
+```bash
+dari credentials subscription list                       # order, active plan, and holds
+dari credentials subscription rename claude-code work    # give a connection your own name
+dari credentials subscription mark-available codex       # clear a usage-limit hold early
+dari credentials subscription disconnect codex           # remove a connection
+```
+
+Commands that take a plan accept `claude-code` or `codex`, or the name of a specific connection from `list`.
+
+## Pooling
+
+Connect more than one account per provider to pool them. The gateway uses one connection at a time, in connection order:
+
+1. The active connection serves requests until the provider reports a usage limit.
+2. The gateway holds that connection until the provider's reset time.
+3. The next connection becomes active and serves.
+
+A held connection returns to the pool when its reset passes, or when you run `mark-available`.
+
+If every connection for a provider is held, that provider's API key serves, if one is set. Otherwise the request returns `424 personal_subscription_unavailable`.
+
+## Who Can Use Which Plan
+
+Each plan serves only the clients its terms allow:
+
+| Plan | Serves | For clients |
+| --- | --- | --- |
+| Claude Code | Anthropic models | Claude Code only |
+| ChatGPT (`codex`) | OpenAI models | Every client |
+| Muse Code | Meta models | Muse Code only |
+
+The gateway recognizes Muse Code by the `x-client-id` header it sends. Requests from other clients fall through to the provider's API key, or are refused if none is set.
+
+## Turn Subscriptions Off
+
+A router with `subscriptions: false` never uses a connected plan. Its requests use API keys only. See [Configure Routers](/gateway/configure-routers#routers).
+
+## Storage
+
+Connected plans are stored in the gateway database, set by `DARI_GATEWAY_DB`. The database holds each plan's access tokens in plaintext, so protect it like a secret. See [Operations](/gateway/operations).
+
+## Hosted-Only Commands
+
+`dari credentials subscription auto-reset` applies to the hosted service and is not available against a gateway.
