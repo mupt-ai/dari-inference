@@ -119,6 +119,18 @@ const AGENTS = [
 const mod = (k: number, n: number) => ((k % n) + n) % n;
 
 /**
+ * `pos` moved so that the benchmark it chose in `before` is still the one chosen in `after`, or, if
+ * that one has gone, the one that followed it. The list changes when selfbench.dev answers: a
+ * benchmark it has withdrawn drops out, and `pos` wrapped to a shorter list would land elsewhere.
+ */
+function kept(pos: number, before: Benchmark[], after: Benchmark[]): number {
+  if (!before.length || !after.length) return pos;
+  const was = mod(pos, before.length);
+  const at = after.findIndex((x) => x.id === before[was].id);
+  return pos - mod(pos, after.length) + (at >= 0 ? at : was % after.length);
+}
+
+/**
  * The benchmark picker: a row of cards that slides to bring the chosen one to the middle, with
  * its neighbours either side. It never ends: `pos` counts steps, so the row keeps going the way you
  * click, and the benchmark shown is `pos` wrapped to the list. Each card's place comes from its
@@ -301,6 +313,12 @@ const TASKS_FROM: Record<Benchmark["kind"], string> = {
 export default function Home() {
   const [pos, setPos] = useState(0);
   const benchmarks = useBenchmarks();
+  // The list `pos` was last read against: when it changes, `pos` moves with the chosen benchmark.
+  const [listed, setListed] = useState(benchmarks);
+  if (listed !== benchmarks) {
+    setListed(benchmarks);
+    setPos(kept(pos, listed, benchmarks));
+  }
   // Undefined only if selfbench.dev has withdrawn every benchmark: the section then keeps its
   // heading, with a link to the site in place of the picker and the chart.
   const b: Benchmark | undefined = benchmarks[mod(pos, benchmarks.length)];
