@@ -18,9 +18,13 @@
     {
       "id": "codex",
       "label": "Codex",
-      "description": "GPT-6.1 Sol and GPT-6 Luna.",
+      "description": "GPT-6.1 Sol, GPT-6.1 Terra, and GPT-6 Luna.",
       "models": {
         "openai/gpt-6.1-sol": [
+          "high",
+          "low"
+        ],
+        "openai/gpt-6.1-terra": [
           "high",
           "low"
         ],
@@ -33,8 +37,12 @@
     {
       "id": "claude",
       "label": "Claude",
-      "description": "Claude Opus 5.5, Sonnet 5.5, and Haiku 5.5.",
+      "description": "Claude Fable 5.2, Opus 5.5, Sonnet 5.5, and Haiku 5.5.",
       "models": {
+        "anthropic/claude-fable-5-2": [
+          "high",
+          "low"
+        ],
         "anthropic/claude-opus-5-5": [
           "high",
           "low"
@@ -52,13 +60,17 @@
     {
       "id": "muse",
       "label": "Muse Code",
-      "description": "Muse Wonder 1.0 and Muse Spark 1.3.",
+      "description": "Muse Wonder 1.0, Muse Spark 1.3, and Muse Ember.",
       "models": {
         "meta/muse-wonder-1.0": [
           "high",
           "low"
         ],
         "meta/muse-spark-1.3": [
+          "high",
+          "low"
+        ],
+        "meta/muse-ember": [
           "high",
           "low"
         ]

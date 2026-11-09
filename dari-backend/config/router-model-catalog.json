@@ -13,6 +13,19 @@
       }
     },
     {
+      "id": "openai/gpt-6.1-terra",
+      "display_name": "GPT-6.1 Terra",
+      "default_provider": "openai",
+      "average_output_tokens": {
+        "off": 99,
+        "low": 240,
+        "medium": 380,
+        "high": 560,
+        "xhigh": 800,
+        "max": 950
+      }
+    },
+    {
       "id": "openai/gpt-6.1-sol",
       "display_name": "GPT-6.1 Sol",
       "default_provider": "openai",
@@ -148,6 +161,18 @@
       }
     },
     {
+      "id": "anthropic/claude-fable-5-2",
+      "display_name": "Claude Fable 5.2",
+      "default_provider": "anthropic",
+      "average_output_tokens": {
+        "low": 465,
+        "medium": 465,
+        "high": 465,
+        "xhigh": 465,
+        "max": 465
+      }
+    },
+    {
       "id": "anthropic/claude-fable-5-1",
       "display_name": "Claude Fable 5.1",
       "default_provider": "anthropic",
@@ -212,6 +237,19 @@
     {
       "id": "meta/muse-spark-1.3",
       "display_name": "Muse Spark 1.3",
+      "default_provider": "meta",
+      "average_output_tokens": {
+        "minimal": 193,
+        "low": 300,
+        "medium": 400,
+        "high": 578,
+        "xhigh": 771,
+        "max": 1028
+      }
+    },
+    {
+      "id": "meta/muse-ember",
+      "display_name": "Muse Ember",
       "default_provider": "meta",
       "average_output_tokens": {
         "minimal": 193,

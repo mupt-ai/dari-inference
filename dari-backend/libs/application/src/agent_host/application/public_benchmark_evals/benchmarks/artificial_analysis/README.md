@@ -96,6 +96,15 @@ Caveats:
 - Settings rows such as `xhigh`, `high`, `medium`, `max`, `adaptive`,
   `reasoning`, and `non-reasoning` are mapped only after review, with a distinct
   score row for each mapped reasoning level.
+- GPT-6.1 Sol has reviewed slugs for every effort from `low` through `xhigh`,
+  plus the dateless `gpt-6-1-sol` row, titled `GPT-6.1 Sol (Max)`, which maps
+  to `max`. Artificial Analysis publishes no non-reasoning row, so none is
+  mapped.
+- Muse Ember has two reviewed rows: the dateless `muse-ember` slug, titled
+  `Muse Ember (max)`, maps to `max`, and `muse-ember-xhigh`, titled
+  `Muse Ember (xhigh)`, maps to `xhigh`. Artificial Analysis publishes no
+  separate non-reasoning row; its page says one "may also exist", so none is
+  mapped.
 - Use the exact setting in the model page title. For example, the current bare
   GPT-5.5 slug is titled `GPT-5.5 (xhigh)`, while the current Fable, Opus,
   adaptive Sonnet, DeepSeek, and GLM slugs are titled `max` variants.

@@ -29,6 +29,10 @@ const MODEL_COMPAT_OVERRIDES: Record<string, Record<string, unknown>> = {
     forceAdaptiveThinking: true,
     supportsTemperature: false,
   },
+  "anthropic/claude-fable-5-2": {
+    forceAdaptiveThinking: true,
+    supportsTemperature: false,
+  },
   "anthropic/claude-opus-5-5": {
     forceAdaptiveThinking: true,
     supportsTemperature: false,
@@ -61,6 +65,14 @@ const MODEL_COMPAT_OVERRIDES: Record<string, Record<string, unknown>> = {
   // the GPT-5.6 Responses feature set, including explicit prompt caching and
   // deferred tool loading. Keep this local until Pi ships their metadata.
   "openai/gpt-6.1-sol": {
+    supportsStrictMode: true,
+    supportsOpenAIGrammarTools: true,
+    supportsAdditionalTools: true,
+    supportsToolSearch: true,
+    supportsExplicitPromptCacheMode: true,
+    supportsReasoningConfigurationUpdate: true,
+  },
+  "openai/gpt-6.1-terra": {
     supportsStrictMode: true,
     supportsOpenAIGrammarTools: true,
     supportsAdditionalTools: true,
@@ -144,7 +156,9 @@ const NATIVE_REASONING_COMPAT_KEYS: ReadonlySet<string> = new Set([
 const MODEL_INPUT_OVERRIDES: Record<string, string[]> = {
   "anthropic/claude-haiku-5-5": ["text", "image"],
   "anthropic/claude-sonnet-5-5": ["text", "image"],
+  "meta/muse-ember": ["text", "image"],
   "openai/gpt-6.1-sol": ["text", "image"],
+  "openai/gpt-6.1-terra": ["text", "image"],
   "openai/gpt-6-sol": ["text", "image"],
   "openai/gpt-6-luna": ["text", "image"],
   "openai/gpt-5.6-luna": ["text", "image"],

@@ -25,11 +25,13 @@ export type EvalForImputation = {
 // benchmark sources catch up. Never infer a predecessor from a slug.
 const PREVIOUS_GENERATION: Readonly<Record<string, string>> = {
   "openai/gpt-6.1-sol": "openai/gpt-6-sol",
+  "openai/gpt-6.1-terra": "openai/gpt-5.6-terra",
   "openai/gpt-6-sol": "openai/gpt-5.6-sol",
   "openai/gpt-6-luna": "openai/gpt-5.6-luna",
   "anthropic/claude-opus-5-5": "anthropic/claude-opus-5",
   "anthropic/claude-sonnet-5-5": "anthropic/claude-sonnet-5",
   "anthropic/claude-fable-5-1": "anthropic/claude-fable-5",
+  "anthropic/claude-fable-5-2": "anthropic/claude-fable-5-1",
   "meta/muse-spark-1.3": "meta/muse-spark-1.2",
   "zai-org/GLM-5.3": "zai-org/GLM-5.2",
   "xai/grok-4.7": "xai/grok-4.6",

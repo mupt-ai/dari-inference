@@ -566,6 +566,27 @@
       }
     },
     {
+      "model_id": "meta/muse-ember",
+      "gateway": "openrouter",
+      "native_model_id": "meta/muse-ember",
+      "context_window": 1048576,
+      "supported_thinking_levels": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "max",
+      "cost": {
+        "input": 0.1,
+        "output": 0.5,
+        "cached_input": 0.004,
+        "cache_write": 0
+      }
+    },
+    {
       "model_id": "meta/muse-spark-1.2",
       "gateway": "openrouter",
       "native_model_id": "meta/muse-spark-1.2",
@@ -656,6 +677,102 @@
             "output": 75,
             "cached_input": 2,
             "cache_write": 25
+          }
+        ]
+      }
+    },
+    {
+      "model_id": "openai/gpt-6.1-terra",
+      "gateway": "openrouter",
+      "native_model_id": "openai/gpt-6.1-terra",
+      "context_window": 1050000,
+      "standard_context_limit": 272000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "medium",
+      "cost": {
+        "input": 1,
+        "output": 5,
+        "cached_input": 0.05,
+        "cache_write": 1.25,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 2,
+            "output": 7.5,
+            "cached_input": 0.1,
+            "cache_write": 2.5
+          }
+        ]
+      }
+    },
+    {
+      "model_id": "openai/gpt-6.1-terra",
+      "gateway": "vercel-ai-gateway",
+      "native_model_id": "openai/gpt-6.1-terra",
+      "context_window": 1050000,
+      "standard_context_limit": 272000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "medium",
+      "cost": {
+        "input": 1,
+        "output": 5,
+        "cached_input": 0.05,
+        "cache_write": 1.25,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 2,
+            "output": 7.5,
+            "cached_input": 0.1,
+            "cache_write": 2.5
+          }
+        ]
+      }
+    },
+    {
+      "model_id": "openai/gpt-6.1-sol",
+      "gateway": "openrouter",
+      "native_model_id": "openai/gpt-6.1-sol",
+      "context_window": 1050000,
+      "standard_context_limit": 272000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "medium",
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cached_input": 0.1,
+        "cache_write": 2.5,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 4,
+            "output": 15,
+            "cached_input": 0.2,
+            "cache_write": 5
           }
         ]
       }
@@ -937,6 +1054,69 @@
         "output": 10,
         "cached_input": 0.2,
         "cache_write": 2.5
+      }
+    },
+    {
+      "model_id": "anthropic/claude-fable-5-2",
+      "gateway": "openrouter",
+      "native_model_id": "anthropic/claude-fable-5.2",
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "cost": {
+        "input": 8,
+        "output": 40,
+        "cached_input": 0.2,
+        "cache_write": 10
+      }
+    },
+    {
+      "model_id": "anthropic/claude-fable-5-2",
+      "gateway": "vercel-ai-gateway",
+      "native_model_id": "anthropic/claude-fable-5.2",
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "cost": {
+        "input": 8,
+        "output": 40,
+        "cached_input": 0.2,
+        "cache_write": 10
+      }
+    },
+    {
+      "model_id": "anthropic/claude-fable-5-1",
+      "gateway": "openrouter",
+      "native_model_id": "anthropic/claude-fable-5.1",
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "cost": {
+        "input": 10,
+        "output": 50,
+        "cached_input": 0.25,
+        "cache_write": 12.5
       }
     },
     {
@@ -1249,6 +1429,28 @@
             "cache_write": 0
           }
         ]
+      }
+    },
+    {
+      "model_id": "meta/muse-ember",
+      "gateway": "vercel-ai-gateway",
+      "native_model_id": "meta/muse-ember",
+      "context_window": 1048576,
+      "max_output_tokens": 524288,
+      "supported_thinking_levels": [
+        "minimal",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "max",
+      "cost": {
+        "input": 0.1,
+        "output": 0.5,
+        "cached_input": 0.004,
+        "cache_write": 0
       }
     },
     {
