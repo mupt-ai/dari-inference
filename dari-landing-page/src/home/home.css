@@ -53,10 +53,6 @@
 .dc-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 /* The band sits between two full-width rules; the facts' box hangs below it. */
 .dc-hero { padding: 150px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); align-items: center; }
-/* Tall enough that the headline sits in the middle of the screen as the page opens: the band starts
-   under the 180px header, and its middle is 20px below the headline's (half the lead and its gap).
-   The treads (Backdrop.tsx) grow with it. */
-.dc-hero { min-height: calc(100svh - 320px); }
 /* Under the band, the facts in one box across the page, the two lines dropping onto its top edge;
    a line from its bottom edge down to the rule over the chart's row. */
 .dc-body { position: relative; padding: var(--drop) var(--gutter); }
@@ -468,7 +464,7 @@
   .dc-left, .dc-right { width: auto; margin: 0 var(--gutter); padding: 0; }
 
   /* Room in the band's padding for the treads, which stop short of the words. */
-  .dc-hero { padding: 84px 0; min-height: 0; }
+  .dc-hero { padding: 84px 0; }
   .dc-hero h1 { font-size: clamp(34px, 8vw + 6px, 44px); white-space: normal; text-wrap: balance; }
   .dc-hero .dc-right { margin-top: 36px; }
   .dc .dc-then { text-align: left; line-height: 2; }
