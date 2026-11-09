@@ -83,7 +83,7 @@ export const apiUrl = (source: Source) => `${API}/api/public/${source.kind === "
 
 /** Custom endpoints carry the name they were typed in as; these are who runs them. */
 const LABELS: Record<string, string> = {
-  "custom/switchyard": "switchyard (Ramp)",
+  "custom/switchyard": "switchyard (Ramp/NVIDIA)",
   "custom/shift-1": "shift-1 (Applied Compute)",
   "custom/accounts/fireworks/routers/kimi-fast-latest": "kimi-fast-latest (Fireworks)",
 };
