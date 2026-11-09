@@ -67,7 +67,14 @@ export const SOURCES: Source[] = [
     avatar: "/benchmarks/terminal-bench.png",
     compareTo: "custom/switchyard|codex|default",
   },
-  { id: "deep-swe", kind: "benchmark", path: "evals/datacurve/deep-swe-1-1", title: "DeepSWE 1.1", avatar: "/benchmarks/deep-swe.png" },
+  {
+    id: "deep-swe",
+    kind: "benchmark",
+    path: "evals/datacurve/deep-swe-1-1",
+    title: "DeepSWE 1.1",
+    avatar: "/benchmarks/deep-swe.png",
+    compareTo: "custom/shift-1|codex|default",
+  },
 ];
 
 /** Where a source's results are read from: selfbench.dev, or in development another copy of its API. */
