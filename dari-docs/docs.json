@@ -87,7 +87,36 @@
           {
             "group": "Get Started",
             "pages": [
-              "gateway/self-hosting"
+              "gateway/self-hosting",
+              "gateway/quickstart"
+            ]
+          },
+          {
+            "group": "Configure",
+            "pages": [
+              "gateway/configure-routers",
+              "gateway/provider-keys",
+              "gateway/subscriptions",
+              "gateway/models"
+            ]
+          },
+          {
+            "group": "Use It",
+            "pages": [
+              "gateway/coding-agents",
+              "gateway/api"
+            ]
+          },
+          {
+            "group": "Operate",
+            "pages": [
+              "gateway/operations"
+            ]
+          },
+          {
+            "group": "Advanced",
+            "pages": [
+              "gateway/embedding"
             ]
           }
         ]

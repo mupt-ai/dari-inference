@@ -22,6 +22,7 @@ export type FingerprintContent =
           url: string;
           detail?: "auto" | "low" | "high" | "original";
         }
+      | { type: "document"; mimeType: "application/pdf"; data: string }
       | { type: "tool_reference"; toolName: string }
     >
   | null;
@@ -149,6 +150,9 @@ export function interactionFingerprintContent(
         type: "tool_reference" as const,
         toolName: part.toolName,
       };
+    }
+    if (part.type === "document") {
+      return { type: "document" as const, mimeType: part.mimeType, data: part.data };
     }
     return {
       type: "image" as const,

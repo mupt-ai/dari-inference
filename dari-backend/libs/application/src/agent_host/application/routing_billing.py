@@ -224,7 +224,12 @@ def _attempt_cost_known(attempt: RoutingBillingProviderAttemptPayload) -> bool:
 def _canonical_provider_costs(
     attempt: RoutingBillingProviderAttemptPayload,
 ) -> tuple[Decimal, ...]:
-    """Return (input, cache read, cache write, output, total) for one attempt."""
+    """Return (input, cache read, cache write, output, total) for one attempt.
+
+    The total is the billed amount and need not equal the component sum: a
+    gateway such as OpenRouter reports what it billed as the total, while the
+    components stay priced from model rates.
+    """
     supplied = (
         attempt.provider_input_cost_usd,
         attempt.provider_cache_read_cost_usd,
@@ -245,8 +250,6 @@ def _canonical_provider_costs(
     )
     if any(value < 0 for value in costs):
         raise ValueError("Provider costs must be non-negative.")
-    if costs[4] != quantize_routing_money(sum(costs[:4], _ZERO)):
-        raise ValueError("Provider total must equal its quantized component sum.")
     return costs
 
 

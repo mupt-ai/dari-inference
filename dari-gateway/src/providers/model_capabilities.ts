@@ -14,6 +14,24 @@ export function modelSupportsImageInput(metadata: ModelCapabilityMetadata): bool
   return Array.isArray(metadata.model.input) && metadata.model.input.includes("image");
 }
 
+/* PDFs are sent natively only where the model owner documents PDF input on
+   that API. The same API can serve other owners (xAI and Meta on Responses,
+   GPT on Bedrock) whose PDF support is unverified, so both must match. */
+const DOCUMENT_INPUT_APIS_BY_OWNER: Readonly<Record<string, ReadonlySet<string>>> = {
+  anthropic: new Set(["anthropic-messages", "bedrock-converse-stream"]),
+  openai: new Set(["openai-responses", "azure-openai-responses", "openai-codex-responses"]),
+};
+
+export function apiSupportsDocumentInput(api: string): boolean {
+  return Object.values(DOCUMENT_INPUT_APIS_BY_OWNER).some((apis) => apis.has(api));
+}
+
+export function modelSupportsDocumentInput(modelId: string, metadata: ModelCapabilityMetadata): boolean {
+  const owner = modelId.split("/", 1)[0] ?? "";
+  const api = metadata.model.api;
+  return typeof api === "string" && DOCUMENT_INPUT_APIS_BY_OWNER[owner]?.has(api) === true;
+}
+
 export function providerApiCanSerializeResponseFormat(metadata: ModelCapabilityMetadata): boolean {
   return (
     metadata.model.api === "openai-responses" ||

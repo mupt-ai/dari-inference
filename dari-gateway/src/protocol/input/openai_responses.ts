@@ -21,6 +21,7 @@ import type {
   InteractionToolChoice,
   ToolKind,
 } from "../../interaction/types.js";
+import { parsePdfDataUrl } from "../../interaction/document.js";
 
 const UNSUPPORTED_INPUT_ITEM_TYPES = new Set([
   "additional_tools",
@@ -469,6 +470,18 @@ function responseContent(value: unknown, param: string): InteractionContent[] {
         url: requiredImageUrl(part, `${param}.${index}.image_url`),
         ...(detail !== undefined ? { detail } : {}),
       };
+    }
+    if (part.type === "input_file") {
+      const data = typeof part.file_data === "string" ? parsePdfDataUrl(part.file_data) : undefined;
+      if (data === undefined) {
+        throw new HttpError(
+          400,
+          "Responses input_file parts must carry a base64 PDF data URL in file_data; file_id and file_url are not supported.",
+          "unsupported_file_source",
+          `${param}.${index}`
+        );
+      }
+      return { type: "document", mimeType: "application/pdf", data };
     }
     throw new HttpError(400, `Responses content part type '${String(part.type ?? "unknown")}' is not supported.`, "unsupported_response_content", `${param}.${index}.type`);
   });

@@ -1,0 +1,100 @@
+---
+title: "Configure Routers"
+description: "Reference for dari-gateway.yaml: routers, their models and thinking levels, and custom provider endpoints."
+icon: "sliders"
+---
+
+The gateway reads one YAML (or JSON) file that defines its routers and any custom provider endpoints. Each router is an endpoint with its own list of models. The file holds no secrets: gateway keys, provider keys, and subscriptions live in the environment and the gateway database.
+
+## A Complete Example
+
+```yaml
+routers:
+  default:                       # serves /v1/...
+    models:
+      - anthropic/claude-sonnet-5-5
+      - anthropic/claude-opus-5-5
+      - id: openai/gpt-6.1-sol
+        thinking: [medium, high]
+    subscriptions: true          # serve from connected plans before API keys
+    sessionPinning: false        # route each session once, then keep its model
+    retries: 1                   # same-model retries before failing over
+    zdr: false                   # zero data retention
+
+  local:                         # serves /local/v1/...
+    models: [local/qwen3-coder]
+
+providers:                       # endpoints outside the built-in catalog
+  local:
+    baseUrl: http://localhost:8000/v1
+    apiKeyEnv: LOCAL_API_KEY
+```
+
+## Routers
+
+Each key under `routers` is a router id. The `default` router serves `/v1/...`. Any other router serves `/<id>/v1/...`, so `local` above serves `/local/v1/...`. Router ids may use letters, digits, `-`, and `_`.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `models` | Required | Non-empty list of models the router serves. Each entry is a model id, or an object with `id` and `thinking`. |
+| `subscriptions` | `true` | Serve with connected Claude Code, ChatGPT, and Muse Code subscriptions before API keys. Set `false` to use only API keys. |
+| `sessionPinning` | `false` | Route each session's first turn, then keep that model for the whole session. Each subagent is routed once on its own. |
+| `retries` | `1` | Same-model retries on a failing provider call, from `0` to `5`. After the retries, the router moves to its next model. |
+| `zdr` | `false` | Zero data retention. See [Data Handling](/gateway/operations#data-handling). |
+
+### Models And Thinking Levels
+
+A model id is `provider/model`, the same form that `dari/model/<id>` uses. The [Models](/gateway/models) page lists the ids the gateway serves.
+
+```yaml
+models:
+  - anthropic/claude-sonnet-5-5          # every thinking level the model supports
+  - id: openai/gpt-6.1-sol
+    thinking: [medium, high]             # only these levels are offered
+```
+
+`thinking` restricts the levels the router offers for that model. Valid levels are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`. Leave it out to offer every level the model supports. Each model's accepted levels are listed by `GET /v1/models?detail=1`; `medium` and `high` work for every model on the [Models](/gateway/models) page.
+
+A model may appear once per router. To offer the same model at different levels, list it once with the levels you want.
+
+## Choosing A Model Per Request
+
+Clients choose how a router picks a model by sending one of two values in the `model` field:
+
+- **`dari/routing`** lets the router choose. With `DARI_AUTO_ROUTING_API_KEY` set, Dari Auto Routing picks among the router's models for each request. Without it, the router serves its first model that has a credential, and moves down the list when a provider fails.
+- **`dari/model/<id>`** serves exactly that model, with no selection. The model must be in the router's `models` list, or the request fails with `model_not_enabled`. The client's thinking level is used when the model supports it.
+
+Auto Routing sends the conversation context to Dari for each selection. See [Data Handling](/gateway/operations#data-handling).
+
+## Custom Provider Endpoints
+
+Built-in providers need no entry in `providers`: their endpoints and API keys come from the model catalog and each provider's standard variable. Add an entry for any other server, such as vLLM, Ollama, or another OpenAI-compatible endpoint:
+
+```yaml
+providers:
+  local:
+    baseUrl: http://localhost:8000/v1    # required
+    api: openai-completions              # optional; the default
+    apiKeyEnv: LOCAL_API_KEY             # optional; names the variable holding the key
+```
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `baseUrl` | Required | The endpoint's base URL. |
+| `api` | `openai-completions` | The wire API the endpoint speaks: `openai-completions`, `anthropic-messages`, or `openai-responses`. |
+| `apiKeyEnv` | None | The environment variable that holds the endpoint's API key. Omit it for an endpoint that takes no key. |
+
+Every model with the provider's prefix uses the endpoint. The provider id is the part before the first slash, so `local/qwen3-coder` above uses this endpoint. Provider ids may use lowercase letters, digits, `.`, and `-`.
+
+## Validation
+
+The gateway refuses to start if the file is invalid. It reports the first problem it finds, for example:
+
+- No `routers` map, or no routers in it.
+- A router with an empty or missing `models` list.
+- A model id that is not `provider/model`, or a model listed twice in one router.
+- A `thinking` level outside the list above.
+- `retries` outside `0` to `5`, or a boolean setting that is not `true` or `false`.
+- A `providers` entry without a `baseUrl`.
+
+When a router lists a provider with no credential, the gateway logs a warning at startup. Those models are not served until a key or subscription for their provider is set.

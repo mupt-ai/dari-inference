@@ -30,7 +30,7 @@ The response includes a stable credential ID such as `cred_...`. Select it in a 
 ```yaml
 name: Production Router
 enabled_models:
-  - openrouter/openai/gpt-5.6-sol
+  - openrouter/openai/gpt-6-astra
 provider_credential_ids:
   openrouter: cred_...
 routing_strategy: dari
@@ -40,7 +40,7 @@ Or pass it directly:
 
 ```bash
 dari router create "Production Router" \
-  --model openrouter/openai/gpt-5.6-sol \
+  --model openrouter/openai/gpt-6-astra \
   --provider-credential openrouter=cred_...
 ```
 
@@ -61,8 +61,8 @@ Users connect subscriptions under **Credentials** or with `dari credentials subs
 ```yaml
 name: Team Router
 enabled_models:
-  - openai/gpt-5.6-sol
-  - anthropic/claude-sonnet-4-6
+  - openai/gpt-6.1-sol
+  - anthropic/claude-sonnet-5-5
 provider_key_sources:
   openai: managed
   anthropic: managed
@@ -70,7 +70,7 @@ subscription_providers:
   - openai
   - anthropic
 subscription_api_fallback_models:
-  - openai/gpt-5.6-sol
+  - openai/gpt-6.1-sol
 routing_strategy: dari
 ```
 
@@ -80,7 +80,7 @@ Or with flags, where `--managed-key` or `--provider-credential` chooses the API 
 dari router update <router_id> \
   --subscription openai \
   --subscription anthropic \
-  --api-fallback openai/gpt-5.6-sol
+  --api-fallback openai/gpt-6.1-sol
 ```
 
 On update, `--subscription` and `--api-fallback` each replace their list, an empty value (`--api-fallback ""`) clears it, and omitting the flag keeps the current list.

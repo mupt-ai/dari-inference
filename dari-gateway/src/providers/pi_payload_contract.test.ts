@@ -933,3 +933,90 @@ function codexToken(): string {
   const claims = { "https://api.openai.com/auth": { chatgpt_account_id: "acct_payload_contract" } };
   return `${segment({ alg: "none" })}.${segment(claims)}.signature`;
 }
+
+// The request Claude Code sends after reading a PDF, which the gateway used
+// to reject: a tool_result carrying text plus a base64 PDF document block.
+function claudeCodePdfRead(): InteractionRequest {
+  return anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 1024,
+    tools: [{ name: "Read", input_schema: { type: "object", properties: { file_path: { type: "string" } } } }],
+    messages: [
+      { role: "user", content: "Summarize report.pdf" },
+      { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "Read", input: { file_path: "report.pdf" } }] },
+      {
+        role: "user",
+        content: [{
+          type: "tool_result",
+          tool_use_id: "toolu_1",
+          content: [
+            { type: "text", text: "PDF file read: report.pdf" },
+            { type: "document", source: { type: "base64", media_type: "application/pdf", data: "JVBERi0xLjQK" } },
+          ],
+        }],
+      },
+    ],
+  });
+}
+
+test("Claude Code PDF tool results reach Anthropic as native document blocks", async () => {
+  const config = modelConfig("anthropic", "claude-sonnet-5-5", "anthropic-messages", 1_000_000, ["off", "high"], "off");
+  const payload = await captureInteractionPayload(claudeCodePdfRead(), "anthropic/claude-sonnet-5-5", config);
+
+  const messages = payload.messages as Array<{ role: string; content: Array<Record<string, unknown>> }>;
+  const toolResult = messages.at(-1)!.content.find((block) => block.type === "tool_result")!;
+  expect(toolResult.content).toEqual([
+    { type: "text", text: "PDF file read: report.pdf" },
+    { type: "document", source: { type: "base64", media_type: "application/pdf", data: "JVBERi0xLjQK" } },
+  ]);
+});
+
+test("Claude Code PDF tool results reach OpenAI Responses as input_file", async () => {
+  const config = modelConfig("openai", "gpt-5.5", "openai-responses", 1_050_000, ["off", "medium"], "medium");
+  const payload = await captureInteractionPayload(claudeCodePdfRead(), "openai/gpt-5.5", config);
+
+  const output = (payload.input as Array<Record<string, unknown>>).find((item) => item.type === "function_call_output");
+  expect(output?.output).toEqual([
+    { type: "input_text", text: "PDF file read: report.pdf" },
+    { type: "input_file", filename: "document.pdf", file_data: "data:application/pdf;base64,JVBERi0xLjQK" },
+  ]);
+});
+
+test("Claude Code text documents and search results reach any model as text", async () => {
+  const request = anthropicMessagesToInteraction({
+    model: "dari/routing",
+    max_tokens: 1024,
+    tools: [{ name: "Search", input_schema: { type: "object", properties: {} } }],
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "document", source: { type: "text", media_type: "text/plain", data: "Use tabs." }, title: "STYLE.md", context: "A doc of this project." },
+          { type: "text", text: "Search the docs" },
+        ],
+      },
+      { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "Search", input: {} }] },
+      {
+        role: "user",
+        content: [{
+          type: "tool_result",
+          tool_use_id: "toolu_1",
+          content: [{
+            type: "search_result",
+            source: "https://docs.example/tabs",
+            title: "Tabs",
+            content: [{ type: "text", text: "Tabs are four columns." }],
+            citations: { enabled: true },
+          }],
+        }],
+      },
+    ],
+  });
+  const config = modelConfig("fireworks", "glm-5p3", "openai-completions", 200_000, ["off"], "off");
+  const payload = await captureInteractionPayload(request, "zai-org/GLM-5.3", config);
+
+  const serialized = JSON.stringify(payload.messages);
+  expect(serialized).toContain("Document: STYLE.md\\nA doc of this project.");
+  expect(serialized).toContain("Use tabs.");
+  expect(serialized).toContain("Search result: Tabs\\nSource: https://docs.example/tabs\\n\\nTabs are four columns.");
+});

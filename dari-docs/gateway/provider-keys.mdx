@@ -1,0 +1,53 @@
+---
+title: "Provider Keys"
+description: "Supply provider API keys through environment variables, and check them at startup."
+icon: "key"
+---
+
+The gateway reads provider API keys from its own environment. Each provider uses its standard variable name, and the gateway never stores those keys in its config file or database.
+
+## Variable Names
+
+| Provider | Variable |
+| --- | --- |
+| Anthropic | `ANTHROPIC_API_KEY` |
+| OpenAI | `OPENAI_API_KEY` |
+| Meta (Muse models) | `META_API_KEY` |
+| xAI | `XAI_API_KEY` |
+| Fireworks | `FIREWORKS_API_KEY` |
+| OpenRouter | `OPENROUTER_API_KEY` |
+| Vercel AI Gateway | `AI_GATEWAY_API_KEY` |
+
+Any other provider in the bundled catalog uses the standard variable for that provider, such as `DEEPSEEK_API_KEY`. Models whose provider has no key and no subscription are not served.
+
+```bash
+export ANTHROPIC_API_KEY=sk-ant-...
+export OPENAI_API_KEY=sk-...
+```
+
+## Startup Check
+
+Before it serves traffic, the gateway sends each configured provider key to its provider to confirm the key works:
+
+- **Rejected.** The gateway refuses to start and names each provider whose key was rejected, for example `anthropic (401)`. Fix or unset the key and start again.
+- **Could not be checked.** A provider outage or a network failure leaves the key unconfirmed. The gateway logs that provider and uses the key anyway, so requests may still fail until the provider recovers.
+- **Missing.** A provider with no key gets a startup warning listing it. Its models are not served until a key or a subscription for it is set. A request that no credential on the router can serve returns `424 provider_credentials_missing`.
+
+Only providers that a router actually lists are checked.
+
+## Custom Endpoints
+
+Keys for a custom endpoint come from the variable named in its `apiKeyEnv` setting. An endpoint with no `apiKeyEnv` is called without a key. The endpoint's `baseUrl` and `api` are set in `dari-gateway.yaml`; see [Custom Provider Endpoints](/gateway/configure-routers#custom-provider-endpoints).
+
+```yaml
+providers:
+  local:
+    baseUrl: http://localhost:8000/v1
+    apiKeyEnv: LOCAL_API_KEY    # export LOCAL_API_KEY before starting the gateway
+```
+
+A custom endpoint is checked at startup in the same way as a built-in provider, unless it has no `apiKeyEnv`.
+
+## Subscriptions Instead Of Keys
+
+A connected Claude Code, ChatGPT, or Muse Code subscription can serve its provider's models without an API key. Subscriptions are connected through the CLI and stored in the gateway database. See [Subscriptions](/gateway/subscriptions).

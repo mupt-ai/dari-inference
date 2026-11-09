@@ -20,13 +20,14 @@ import { randomUUID } from "node:crypto";
 import { HttpError } from "../http/errors.js";
 import { effectiveContextWindow } from "../models/context_limits.js";
 import { keySourceForModel } from "../models/execution_provider.js";
-import { requiredCapabilitiesFor } from "../interaction/capabilities.js";
+import { requestHasDocument, requiredCapabilitiesFor } from "../interaction/capabilities.js";
 import { providerIdentityFromModel } from "../interaction/provider_continuation_state.js";
 import { isBackgroundRequest, type InteractionRequest, type ProviderIdentity } from "../interaction/types.js";
 import { requireCandidateModels } from "../models/ids.js";
 import { explicitModelId } from "../protocol/input/router_model.js";
 import { modelMetadataLookup } from "../providers/pi.js";
 import {
+  modelSupportsDocumentInput,
   modelSupportsImageInput,
   modelSupportsHostedWebSearch,
   modelSupportsReasoningConfigurationUpdate,
@@ -155,6 +156,11 @@ export async function buildRoutingContext(args: {
     enabled: args.credentials.image_capability_filtering !== false,
     supportsImageInput: (model) => capabilityLookup(model).supportsImageInput,
   });
+  const documentCapableModels = documentCapableCandidates(
+    imageFilter.candidateModels,
+    requestHasDocument(args.interaction),
+    (model) => modelSupportsDocumentInput(model, metadataLookup(model)),
+  );
   const prefix = derivePrefixContext({
     routerId: args.routerId,
     interaction: args.interaction,
@@ -174,7 +180,7 @@ export async function buildRoutingContext(args: {
       || hit.conversation_id === args.explicitConversationId,
   );
   const prepared = prepareCandidates({
-    candidateModels: imageFilter.candidateModels,
+    candidateModels: documentCapableModels,
     metadataLookup: capabilityLookup,
     requiredCapabilities: imageFilter.requiredCapabilities,
     requestedReasoningEffort: args.interaction.reasoning?.effort,
@@ -309,6 +315,25 @@ function resolveImageCapableCandidates(args: {
       .filter((model) => !args.supportsImageInput(model))
       .map((model) => ({ model, reason: "image_input_unsupported" as const })),
   };
+}
+
+// A PDF can only be sent natively, so a conversation carrying one must not
+// route (or hold a lease) to a model that cannot read it.
+function documentCapableCandidates(
+  candidateModels: string[],
+  hasDocument: boolean,
+  supportsDocumentInput: (model: string) => boolean,
+): string[] {
+  if (!hasDocument) return candidateModels;
+  const capable = candidateModels.filter(supportsDocumentInput);
+  if (capable.length === 0) {
+    throw new HttpError(
+      400,
+      "This conversation contains a PDF document, but no enabled model on this router accepts PDF input.",
+      "no_document_capable_candidates",
+    );
+  }
+  return capable;
 }
 
 function derivePrefixContext(args: {

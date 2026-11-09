@@ -59,7 +59,7 @@ After each provider call, save the updated prompt chain, provider-prefix observa
 
 For a conversation with a warm incumbent, the policy engine compares each switch's cold-prefix cost with its expected savings. It automatically removes a switch unless it saves at least **10%** on the fixed-turn cost.
 
-So when `gpt-5.4-mini` looks a little cheaper but switching would reprocess a large warm prefix, it is removed before the selector chooses. A genuinely cheaper switch stays available.
+So when `gpt-6-luna` looks a little cheaper but switching would reprocess a large warm prefix, it is removed before the selector chooses. A genuinely cheaper switch stays available.
 
 This protection works only when all of these are true:
 
