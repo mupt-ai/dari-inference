@@ -14,8 +14,6 @@ export function settingName(setting: Setting): string {
   return setting.note ? `${setting.label} (${setting.note})` : setting.label;
 }
 
-export function settingOf(benchmark: Benchmark, id: string): Setting {
-  const setting = benchmark.settings.find((entry) => entry.id === id);
-  if (!setting) throw new Error(`${benchmark.id} has no setting ${id}`);
-  return setting;
+export function settingOf(benchmark: Benchmark, id: string | undefined): Setting | undefined {
+  return benchmark.settings.find((entry) => entry.id === id);
 }
