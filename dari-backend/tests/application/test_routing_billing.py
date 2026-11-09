@@ -150,6 +150,12 @@ def _charge_input(
             ),
             ("1.0000000000", "2.0000000000", "0.0000000000", "1.0000000000"),
         ),
+        # A gateway-billed total (OpenRouter, Vercel) differs from the
+        # rate-priced components; the fee follows the billed total.
+        (
+            _charge_input(provider_cost="1.5", components=("1", "0", "0", "0")),
+            ("1.5000000000", "1.5000000000", "0.1500000000", "1.6500000000"),
+        ),
         (
             _charge_input(provider_cost=None),
             ("0.0000000000", "0.0000000000", "0.0000000000", "0.0000000000"),
