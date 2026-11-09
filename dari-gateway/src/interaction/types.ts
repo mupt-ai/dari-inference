@@ -53,12 +53,19 @@ export type InteractionImage = {
   detail?: "auto" | "low" | "high" | "original";
 };
 
+/** A base64-encoded PDF. Only Anthropic Messages targets accept documents. */
+export type InteractionDocument = {
+  type: "document";
+  mimeType: "application/pdf";
+  data: string;
+};
+
 export type InteractionToolReference = {
   type: "tool_reference";
   toolName: string;
 };
 
-export type InteractionContent = InteractionText | InteractionImage | InteractionToolReference;
+export type InteractionContent = InteractionText | InteractionImage | InteractionDocument | InteractionToolReference;
 
 export type InteractionMessage = {
   type: "message";

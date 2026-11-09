@@ -5,6 +5,7 @@ import {
   chatPrefixEvidence,
   interactionMessageText,
   originalFetch,
+  postAnthropic,
   postChat,
   postResponses,
   routerBase,
@@ -862,6 +863,87 @@ test("rejects image requests when no enabled model accepts image input", async (
   expect(response.status).toBe(400);
   expect(await response.json()).toMatchObject({
     error: { code: "no_image_capable_candidates" },
+  });
+  expect(testState.providerCalls).toHaveLength(0);
+  expect(testState.selectorRequests).toHaveLength(0);
+});
+
+const PDF_BASE64 = Buffer.from("%PDF-1.4\n1 0 obj << /Type /Page >> endobj\n").toString("base64");
+
+test("routes a Claude Code PDF tool result only to PDF-capable candidates", async () => {
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reasoning_effort: "off", reason: "reads PDFs" }),
+      },
+    ],
+  };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["openai/gpt-4.1-mini", "deepseek-ai/DeepSeek-V4-Pro-0813"],
+      provider_keys: { openai: "sk-managed-openai", fireworks: "sk-fireworks" },
+      provider_key_sources: { openai: "managed", fireworks: "user" },
+      evals: [],
+    },
+  });
+
+  const response = await postAnthropic({
+    model: "dari/routing",
+    max_tokens: 1024,
+    tools: [{ name: "Read", input_schema: { type: "object", properties: { file_path: { type: "string" } } } }],
+    messages: [
+      { role: "user", content: "Summarize report.pdf" },
+      { role: "assistant", content: [{ type: "tool_use", id: "toolu_1", name: "Read", input: { file_path: "report.pdf" } }] },
+      {
+        role: "user",
+        content: [{
+          type: "tool_result",
+          tool_use_id: "toolu_1",
+          content: [
+            { type: "text", text: "PDF file read: report.pdf" },
+            { type: "document", source: { type: "base64", media_type: "application/pdf", data: PDF_BASE64 } },
+          ],
+        }],
+      },
+    ],
+  });
+
+  expect(response.status).toBe(200);
+  const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
+  expect(selectorPayload.candidate_pairs).toEqual([
+    { model: "openai/gpt-4.1-mini", thinking_level: "off" },
+  ]);
+  expect(testState.providerCalls[1]).toMatchObject({ model: "openai/gpt-4.1-mini", apiKey: "sk-managed-openai" });
+});
+
+test("rejects PDF requests when no enabled model accepts PDF input", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["deepseek-ai/DeepSeek-V4-Pro-0813"],
+      provider_keys: { fireworks: "sk-fireworks" },
+      provider_key_sources: { fireworks: "user" },
+      evals: [],
+    },
+  });
+
+  const response = await postAnthropic({
+    model: "dari/routing",
+    max_tokens: 1024,
+    messages: [{
+      role: "user",
+      content: [{ type: "document", source: { type: "base64", media_type: "application/pdf", data: PDF_BASE64 } }],
+    }],
+  });
+
+  expect(response.status).toBe(400);
+  // Anthropic-shaped errors carry the type and message, not the code.
+  expect(await response.json()).toMatchObject({
+    type: "error",
+    error: { type: "invalid_request_error", message: expect.stringContaining("no enabled model on this router accepts PDF input") },
   });
   expect(testState.providerCalls).toHaveLength(0);
   expect(testState.selectorRequests).toHaveLength(0);

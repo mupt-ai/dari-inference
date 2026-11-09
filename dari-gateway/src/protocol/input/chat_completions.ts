@@ -18,6 +18,7 @@ import type {
 import { toolsByWireName } from "../../interaction/tool_identity.js";
 import { decodeUntrustedProviderContinuationState } from "../../interaction/provider_continuation_state.js";
 import { validateChatCompletionsRequest } from "./chat_completions_validation.js";
+import { parsePdfDataUrl } from "../../interaction/document.js";
 
 export function chatCompletionsToInteraction(request: ChatCompletionRequest): InteractionRequest {
   validateChatCompletionsRequest(request);
@@ -219,6 +220,11 @@ function messageContent(content: ChatMessage["content"]): InteractionContent[] {
     if (part.type === "text") return { type: "text", text: String(part.text) };
     if (part.type === "tool_reference") {
       return { type: "text", text: `Referenced tool: ${String(part.tool_name)}` };
+    }
+    if (part.type === "file") {
+      // Validation guarantees a base64 PDF data URL.
+      const fileData = String((part.file as Record<string, unknown>).file_data);
+      return { type: "document", mimeType: "application/pdf", data: parsePdfDataUrl(fileData)! };
     }
     const imageUrl = part.image_url as Record<string, unknown>;
     const detail = imageUrl.detail;

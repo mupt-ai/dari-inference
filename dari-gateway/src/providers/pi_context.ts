@@ -17,6 +17,7 @@ import {
   sameProviderIdentity,
 } from "../interaction/provider_continuation_state.js";
 import { isOpenAIResponsesApi } from "./model_capabilities.js";
+import { apiSupportsDocumentInput } from "./model_capabilities.js";
 
 const UNKNOWN_SOURCE: ProviderIdentity = {
   provider: "dari",
@@ -104,7 +105,7 @@ export function buildContext(
     sawConversationItem = true;
     if (item.type === "message" && item.role === "user") {
       flushAssistant();
-      appendUserMessage(messages, userContent(item.content, item.contentShape), timestamp);
+      appendUserMessage(messages, userContent(item.content, item.contentShape, target), timestamp);
       continue;
     }
     if (item.type === "tool_result") {
@@ -297,10 +298,11 @@ function thinkingContent(
 
 function userContent(
   content: InteractionContent[],
-  shape: "string" | "parts" | "null" | "absent"
+  shape: "string" | "parts" | "null" | "absent",
+  target: ProviderIdentity,
 ): string | Array<Record<string, unknown>> {
   if (shape !== "parts") return content.filter((part) => part.type === "text").map((part) => part.text).join("");
-  return content.map(contentToPi);
+  return content.map((part) => contentToPi(part, target));
 }
 
 function appendPositionalNote(
@@ -347,12 +349,19 @@ function toolResultContent(
   const filtered = target.api === "anthropic-messages"
     ? content.filter((part) => part.type !== "tool_reference")
     : content;
-  return filtered.map(contentToPi);
+  return filtered.map((part) => contentToPi(part, target));
 }
 
-function contentToPi(content: InteractionContent): Record<string, unknown> {
+function contentToPi(content: InteractionContent, target: ProviderIdentity): Record<string, unknown> {
   if (content.type === "text") return { type: "text", text: content.text };
   if (content.type === "tool_reference") return { type: "text", text: `Referenced tool: ${content.toolName}` };
+  if (content.type === "document") {
+    // Routing keeps PDFs on document-capable models; this guards direct callers.
+    if (!apiSupportsDocumentInput(target.api)) {
+      throw new HttpError(400, `PDF document input is not supported by the ${target.api} API.`, "unsupported_input_modality", "input.document");
+    }
+    return { type: "document", mimeType: content.mimeType, data: content.data };
+  }
   const image = parseDataImageUrl(content.url);
   if (!image) {
     throw new HttpError(400, "Only base64 data URLs are supported for routed image input.", "invalid_request_error", "input.image_url");

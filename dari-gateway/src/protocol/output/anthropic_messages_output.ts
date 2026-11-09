@@ -54,6 +54,13 @@ export function anthropicContent(output: InteractionOutput): Array<Record<string
         content.push({ type: "text", text: `Referenced tool: ${part.toolName}` });
         continue;
       }
+      if (part.type === "document") {
+        content.push({
+          type: "document",
+          source: { type: "base64", media_type: part.mimeType, data: part.data },
+        });
+        continue;
+      }
       const image = parseDataImageUrl(part.url);
       if (!image) throw new Error("Anthropic output images must use base64 data URLs.");
       content.push({

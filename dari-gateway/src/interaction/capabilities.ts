@@ -24,6 +24,13 @@ function requiresWebSearch(item: InteractionItem): boolean {
   return item.type === "hosted_tool_call" && item.tool === "web_search";
 }
 
+export function requestHasDocument(request: Pick<InteractionRequest, "items">): boolean {
+  return request.items.some((item) => {
+    const parts = item.type === "message" ? item.content : item.type === "tool_result" ? item.output : null;
+    return Array.isArray(parts) && parts.some((part) => part.type === "document");
+  });
+}
+
 function itemHasImage(item: InteractionItem): boolean {
   if (item.type === "message") return item.content.some((part) => part.type === "image");
   return item.type === "tool_result" && Array.isArray(item.output) && item.output.some((part) => part.type === "image");

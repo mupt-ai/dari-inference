@@ -7,6 +7,7 @@ import {
   isProtocolToolCallId,
   TOOL_CALL_ID_MAX_LENGTH,
 } from "../../interaction/tool_identity.js";
+import { parsePdfDataUrl } from "../../interaction/document.js";
 
 export function validateChatCompletionsRequest(request: ChatCompletionRequest): void {
   if (request.model !== CANONICAL_ROUTER_MODEL && explicitModelId(request.model) === null) {
@@ -121,6 +122,13 @@ function validateMessageContent(content: unknown, messageIndex: number, role: st
       }
       if (typeof part.tool_name !== "string" || !part.tool_name) {
         throw new HttpError(400, `messages[${messageIndex}].content[${partIndex}].tool_name must be a non-empty string.`, "invalid_request_error", `messages.${messageIndex}.content.${partIndex}.tool_name`);
+      }
+      return;
+    }
+    if (part.type === "file") {
+      const fileData = isRecord(part.file) ? part.file.file_data : undefined;
+      if (typeof fileData !== "string" || parsePdfDataUrl(fileData) === undefined) {
+        throw new HttpError(400, `Unsupported file at messages[${messageIndex}].content[${partIndex}]; use a base64 PDF data URL in file.file_data.`, "unsupported_file_source", `messages.${messageIndex}.content.${partIndex}.file`);
       }
       return;
     }

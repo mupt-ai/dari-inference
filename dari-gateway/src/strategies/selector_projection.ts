@@ -190,6 +190,8 @@ function selectorContentField(
       if (part.type === "tool_reference") {
         return { type: "text", text: `Referenced tool: ${part.toolName}` };
       }
+      // The selector model is text-only; it sees a marker, not the document bytes.
+      if (part.type === "document") return { type: "text", text: "(PDF document omitted from selector input)" };
       return imagePart(part.url, part.detail);
     }),
   };

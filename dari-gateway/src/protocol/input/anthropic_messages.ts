@@ -9,6 +9,7 @@ import { explicitModelId, isAnthropicRouterModel, unsupportedModelMessage } from
 import type {
   ClientTool,
   InteractionContent,
+  InteractionDocument,
   InteractionItem,
   InteractionRequest,
   InteractionResponseFormat,
@@ -134,6 +135,16 @@ function appendAnthropicMessage(
       buffered.push(anthropicImage(rawBlock.source, `${param}.source`));
       continue;
     }
+    if (type === "document") {
+      if (role !== "user") throw invalidRequest("Anthropic document blocks are only supported on user messages.", param);
+      buffered.push(...anthropicDocument(rawBlock, param));
+      continue;
+    }
+    if (type === "search_result") {
+      if (role !== "user") throw invalidRequest("Anthropic search_result blocks are only supported on user messages.", param);
+      buffered.push(anthropicSearchResult(rawBlock, param));
+      continue;
+    }
     if (type === "thinking" || type === "redacted_thinking") {
       if (role !== "assistant") throw invalidRequest(`${type} blocks require the assistant role.`, param);
       flushMessage();
@@ -240,6 +251,63 @@ function appendAnthropicMessage(
   flushMessage();
 }
 
+/* PDFs stay native documents; they route only to models that read PDFs.
+   Text and content documents become ordinary parts so every model can read
+   them. Title and context travel as a leading text part. Citations are not
+   requested from the provider, so the citations setting is dropped. */
+function anthropicDocument(block: Record<string, unknown>, param: string): InteractionContent[] {
+  const source = block.source;
+  const sourceParam = `${param}.source`;
+  if (!isRecord(source)) throw invalidRequest(`${sourceParam} must be an object.`, sourceParam);
+  const header = [optionalString(block.title, `${param}.title`), optionalString(block.context, `${param}.context`)]
+    .filter((line): line is string => line !== undefined && line.length > 0)
+    .join("\n");
+  const withHeader = (body: InteractionContent[]): InteractionContent[] =>
+    header ? [{ type: "text", text: `Document: ${header}` }, ...body] : body;
+  const type = requiredString(source.type, `${sourceParam}.type`);
+  if (type === "base64") {
+    const mediaType = requiredString(source.media_type, `${sourceParam}.media_type`);
+    if (mediaType !== "application/pdf") {
+      throw new HttpError(400, "Base64 document sources must be application/pdf.", "unsupported_document_source", `${sourceParam}.media_type`);
+    }
+    const document: InteractionDocument = { type: "document", mimeType: "application/pdf", data: requiredString(source.data, `${sourceParam}.data`) };
+    return withHeader([document]);
+  }
+  if (type === "text") {
+    return withHeader([{ type: "text", text: requiredStringAllowEmpty(source.data, `${sourceParam}.data`) }]);
+  }
+  if (type === "content") {
+    if (typeof source.content === "string") return withHeader([{ type: "text", text: source.content }]);
+    if (!Array.isArray(source.content)) throw invalidRequest(`${sourceParam}.content must be a string or an array.`, `${sourceParam}.content`);
+    return withHeader(source.content.map((part, index): InteractionContent => {
+      const partParam = `${sourceParam}.content.${index}`;
+      if (!isRecord(part)) throw invalidRequest(`${partParam} must be an object.`, partParam);
+      if (part.type === "text") return { type: "text", text: requiredStringAllowEmpty(part.text, `${partParam}.text`) };
+      if (part.type === "image") return anthropicImage(part.source, `${partParam}.source`);
+      throw new HttpError(400, `Document content block type '${String(part.type ?? "unknown")}' is not supported.`, "unsupported_content_block", partParam);
+    }));
+  }
+  throw new HttpError(
+    400,
+    `Anthropic document source type '${type}' is not supported; use a base64 PDF, text, or content source.`,
+    "unsupported_document_source",
+    `${sourceParam}.type`
+  );
+}
+
+// Search results are text with provenance; they reach every model as text.
+function anthropicSearchResult(block: Record<string, unknown>, param: string): InteractionContent {
+  const title = requiredStringAllowEmpty(block.title, `${param}.title`);
+  const source = requiredStringAllowEmpty(block.source, `${param}.source`);
+  if (!Array.isArray(block.content)) throw invalidRequest(`${param}.content must be an array.`, `${param}.content`);
+  const body = block.content.map((part, index) => {
+    const partParam = `${param}.content.${index}`;
+    if (!isRecord(part) || part.type !== "text") throw invalidRequest(`${partParam} must be a text block.`, partParam);
+    return requiredStringAllowEmpty(part.text, `${partParam}.text`);
+  });
+  return { type: "text", text: [`Search result: ${title}`, `Source: ${source}`, "", ...body].join("\n") };
+}
+
 function anthropicImage(value: unknown, param: string): InteractionContent {
   if (!isRecord(value)) throw invalidRequest(`${param} must be an object.`, param);
   const type = requiredString(value.type, `${param}.type`);
@@ -306,13 +374,15 @@ function anthropicToolResultContent(
   if (typeof value === "string") return { output: value, shape: "string" };
   if (!Array.isArray(value)) throw invalidRequest(`${param} must be a string or an array.`, param);
   return {
-    output: value.map((rawBlock, index) => {
+    output: value.flatMap((rawBlock, index): InteractionContent | InteractionContent[] => {
       const blockParam = `${param}.${index}`;
       if (!isRecord(rawBlock)) throw invalidRequest(`${blockParam} must be an object.`, blockParam);
       if (rawBlock.type === "text") {
         return { type: "text", text: requiredStringAllowEmpty(rawBlock.text, `${blockParam}.text`) };
       }
       if (rawBlock.type === "image") return anthropicImage(rawBlock.source, `${blockParam}.source`);
+      if (rawBlock.type === "document") return anthropicDocument(rawBlock, blockParam);
+      if (rawBlock.type === "search_result") return [anthropicSearchResult(rawBlock, blockParam)];
       if (rawBlock.type === "tool_reference") {
         return {
           type: "tool_reference",

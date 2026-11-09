@@ -632,9 +632,9 @@ test("Responses ingress rejects unknown content parts instead of dropping them",
   expect(() =>
     openAIResponsesToInteraction({
       model: "dari/routing",
-      input: [{ type: "message", role: "user", content: [{ type: "input_file", file_id: "file_1" }] }],
+      input: [{ type: "message", role: "user", content: [{ type: "input_audio", audio_url: "data:audio/wav;base64,AA==" }] }],
     })
-  ).toThrow("Responses content part type 'input_file' is not supported");
+  ).toThrow("Responses content part type 'input_audio' is not supported");
 });
 
 test("Responses ingress rejects raw reasoning state without provider provenance", () => {

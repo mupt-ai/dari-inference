@@ -1,3 +1,5 @@
+import { constants as zlibConstants, inflateSync } from "node:zlib";
+
 import {
   isRecord,
   stableStringify,
@@ -27,6 +29,42 @@ const IMAGE_ESTIMATED_TOKENS = {
   original: 2048,
 } as const;
 const CHARS_PER_ESTIMATED_TOKEN = 4;
+// Anthropic bills each PDF page as its text plus a page image: 1,500-3,000
+// tokens. Use the top of that range so a long PDF cannot look like it fits.
+const PDF_ESTIMATED_TOKENS_PER_PAGE = 3000;
+const PDF_PAGE_PATTERN = /\/Type\s*\/Page(?![a-zA-Z])/g;
+const PDF_OBJECT_STREAM_START = /\/Type\s*\/ObjStm[\s\S]*?stream\r?\n/g;
+// Object streams hold small dictionaries. The cap is total inflated bytes per
+// PDF, so a compression bomb in a request costs at most this much memory.
+const PDF_OBJECT_STREAM_INFLATE_BUDGET = 4 * 1024 * 1024;
+
+function estimatedPdfPages(base64: string): number {
+  const bytes = Buffer.from(base64, "base64");
+  // latin1 maps each byte to one character, so string offsets are byte offsets.
+  const pdf = bytes.toString("latin1");
+  const visible = pdf.match(PDF_PAGE_PATTERN)?.length ?? 0;
+  if (visible > 0) return visible;
+  // PDF 1.5+ may keep every page dictionary in compressed object streams.
+  let hidden = 0;
+  let budget = PDF_OBJECT_STREAM_INFLATE_BUDGET;
+  for (const match of pdf.matchAll(PDF_OBJECT_STREAM_START)) {
+    const start = match.index + match[0].length;
+    const end = pdf.indexOf("endstream", start);
+    if (end === -1 || budget <= 0) break;
+    try {
+      const objects = inflateSync(bytes.subarray(start, end), {
+        finishFlush: zlibConstants.Z_SYNC_FLUSH,
+        maxOutputLength: budget,
+      });
+      budget -= objects.length;
+      hidden += objects.toString("latin1").match(PDF_PAGE_PATTERN)?.length ?? 0;
+    } catch (error) {
+      // Over budget: stop. Another filter or bad data: count what is readable.
+      if (error instanceof RangeError) break;
+    }
+  }
+  return Math.max(1, hidden);
+}
 
 // Cost and cache-lookback estimates are candidate-specific because compatible
 // continuation state and provider serialization can change what each model
@@ -130,7 +168,7 @@ export function promptMetrics(
       0,
     ),
     serializedChars:
-      stableStringify(prompt).length + accountingInput.imageEstimatedChars,
+      stableStringify(prompt).length + accountingInput.attachmentEstimatedChars,
   };
 }
 
@@ -214,14 +252,22 @@ function providerVisibleTools(
 
 function promptAccountingInput(request: InteractionRequest): {
   request: InteractionRequest;
-  imageEstimatedChars: number;
+  attachmentEstimatedChars: number;
 } {
-  let imageEstimatedChars = 0;
-  const sanitizeContent = (parts: InteractionContent[]) =>
+  let attachmentEstimatedChars = 0;
+  // Attachments are estimated rather than serialized: their base64 is not
+  // what the provider bills, and a PDF must not reach the serializer of a
+  // model that cannot carry it.
+  const sanitizeContent = (parts: InteractionContent[]): InteractionContent[] =>
     parts.map((part) => {
+      if (part.type === "document") {
+        attachmentEstimatedChars +=
+          estimatedPdfPages(part.data) * PDF_ESTIMATED_TOKENS_PER_PAGE * CHARS_PER_ESTIMATED_TOKEN;
+        return { type: "text", text: "" };
+      }
       if (part.type !== "image") return part;
       const detail = part.detail ?? "auto";
-      imageEstimatedChars +=
+      attachmentEstimatedChars +=
         IMAGE_ESTIMATED_TOKENS[detail] * CHARS_PER_ESTIMATED_TOKEN;
       return { ...part, url: ACCOUNTING_IMAGE_URL };
     });
@@ -236,6 +282,6 @@ function promptAccountingInput(request: InteractionRequest): {
   });
   return {
     request: { ...request, items },
-    imageEstimatedChars,
+    attachmentEstimatedChars,
   };
 }
