@@ -1,7 +1,12 @@
 /**
- * The benchmarks on the home page, copied by hand from three SelfBench releases (selfbench.dev,
- * released 2026-10-28 to 2026-11-02). Each is a repository's own merged pull requests, run as tasks.
+ * The benchmarks on the home page: SelfBench releases, read live from selfbench.dev's public API
+ * (live.ts), with a bundled copy of each (snapshot.json) to draw before the answer comes and
+ * whenever it doesn't. `bun run sync:benchmarks` refreshes the copy.
+ *
+ * SOURCES chooses what is shown and what each headline compares Dari with. The numbers are never
+ * written here: both the live answer and the bundled copy go through `benchmarkOf`.
  */
+import snapshot from "./snapshot.json";
 
 export type Setting = {
   id: string;
@@ -17,82 +22,147 @@ export type Setting = {
 
 export type Benchmark = {
   id: string;
+  /** A repository's own merged pull requests, several repositories' together, or a public benchmark. */
+  kind: Source["kind"];
   title: string;
-  /** The repository the tasks come from. */
-  repo: { fullName: string; avatar: string };
+  avatar: string;
   tasks: number;
   /** The benchmark's page on SelfBench. */
   source: string;
-  /** The Dari Router's setting, and the setting the headline compares it with. */
+  /** The Dari Router's setting. */
   dari: string;
-  compareTo: string;
+  /** The setting the headline compares it with, when there is one and the release has it. */
+  compareTo?: string;
   settings: Setting[];
 };
 
-export const BENCHMARKS: Benchmark[] = [
+export const SELFBENCH = "https://selfbench.dev";
+/** Whose releases the page shows: a repository's page may carry other publishers' lines too. */
+const PUBLISHER = "mupt-ai";
+/** The Dari Router's setting on every release. */
+const DARI = "dari/routing|pi|default";
+
+export type Source = {
+  id: string;
+  kind: "repository" | "group" | "benchmark";
+  /** Its results page on selfbench.dev, which is also its path under /api/public. */
+  path: string;
+  /** Its name on the page, where the release's own would not read well. */
+  title?: string;
+  /** Its mark, where the release carries none. */
+  avatar?: string;
+  /** The setting the headline compares Dari with; without one, the headline is Dari's own result. */
+  compareTo?: string;
+};
+
+export const SOURCES: Source[] = [
+  // The group is "Next.js Framework Work" on the site, which is too long for its card here.
+  { id: "next-js", kind: "group", path: "groups/mupt-ai/next-js-work", title: "Next.js Work", compareTo: "claude-opus-5-5|claude-code|high" },
+  { id: "pi", kind: "repository", path: "earendil-works/pi", compareTo: "custom/shift-1|codex|default" },
   {
-    id: "pi",
-    title: "earendil-works/pi",
-    repo: { fullName: "earendil-works/pi", avatar: "https://avatars.githubusercontent.com/u/207902832?v=4" },
-    tasks: 43,
-    source: "https://selfbench.dev/earendil-works/pi",
-    dari: "dari/routing|pi|default",
-    compareTo: "claude-opus-5-5|claude-code|high",
-    settings: [
-      { id: "gpt-6.1-sol|pi|high", label: "GPT-6.1 Sol (Pi)", note: "High", vendor: "openai", harness: "Pi", accuracy: 88.3721, costPerTask: 0.525654 },
-      { id: "dari/routing|pi|default", label: "Dari Router", vendor: "dari", harness: "Pi", accuracy: 86.0465, costPerTask: 0.402225 },
-      { id: "gpt-6.1-sol|codex|low", label: "GPT-6.1 Sol (Codex)", note: "Low", vendor: "openai", harness: "Codex", accuracy: 83.7209, costPerTask: 0.355019 },
-      { id: "gpt-6.1-sol|codex|high", label: "GPT-6.1 Sol (Codex)", note: "High", vendor: "openai", harness: "Codex", accuracy: 83.7209, costPerTask: 0.553773 },
-      { id: "typesafe/jev-router|pi|default", label: "Jev Router", vendor: "typesafe", harness: "Pi", accuracy: 83.7209, costPerTask: 0.804651 },
-      { id: "gpt-6-sol|codex|high", label: "GPT-6 Sol", note: "High", vendor: "openai", harness: "Codex", accuracy: 83.7209, costPerTask: 1.023063 },
-      { id: "claude-opus-5-5|claude-code|high", label: "Claude Opus 5.5", note: "High", vendor: "anthropic", harness: "Claude Code", accuracy: 83.7209, costPerTask: 1.444503 },
-      { id: "mistralai/mistral-large-4-0|pi|high", label: "Mistral Large 4", note: "High", vendor: "mistralai", harness: "Pi", accuracy: 83.7209, costPerTask: 1.477154 },
-      { id: "claude-haiku-5-5|claude-code|low", label: "Claude Haiku 5.5", note: "Low", vendor: "anthropic", harness: "Claude Code", accuracy: 79.0698, costPerTask: 0.133801 },
-      { id: "claude-opus-5-5|claude-code|low", label: "Claude Opus 5.5", note: "Low", vendor: "anthropic", harness: "Claude Code", accuracy: 79.0698, costPerTask: 0.61016 },
-      { id: "glm-5.3|pi|high", label: "GLM 5.3", note: "High", vendor: "z-ai", harness: "Pi", accuracy: 79.0698, costPerTask: 1.32014 },
-      { id: "gpt-6-sol|codex|low", label: "GPT-6 Sol", note: "Low", vendor: "openai", harness: "Codex", accuracy: 76.7442, costPerTask: 0.40075 },
-      { id: "kimi-k3|pi|high", label: "Kimi K3", note: "High", vendor: "moonshotai", harness: "Pi", accuracy: 76.7442, costPerTask: 1.292128 },
-      { id: "claude-haiku-5-5|claude-code|high", label: "Claude Haiku 5.5", note: "High", vendor: "anthropic", harness: "Claude Code", accuracy: 74.4186, costPerTask: 0.34343 },
-      { id: "gpt-6-luna|codex|high", label: "GPT-6 Luna", note: "High", vendor: "openai", harness: "Codex", accuracy: 65.1163, costPerTask: 0.028264 },
-      { id: "gpt-6-luna|codex|low", label: "GPT-6 Luna", note: "Low", vendor: "openai", harness: "Codex", accuracy: 55.814, costPerTask: 0.024339 },
-    ],
+    id: "terminal-bench",
+    kind: "benchmark",
+    path: "evals/terminal-bench/terminal-bench-2-1",
+    title: "Terminal-Bench 2.1",
+    avatar: "/benchmarks/terminal-bench.png",
+    compareTo: "custom/switchyard|codex|default",
   },
-  {
-    id: "dub-link",
-    title: "dubinc/dub.link",
-    repo: { fullName: "dubinc/dub.link", avatar: "https://avatars.githubusercontent.com/u/153106492?v=4" },
-    tasks: 21,
-    source: "https://selfbench.dev/dubinc/dub.link",
-    dari: "dari/routing|pi|default",
-    compareTo: "gpt-6.1-sol|codex|high",
-    settings: [
-      { id: "claude-opus-5-5|claude-code|high", label: "Claude Opus 5.5", note: "High", vendor: "anthropic", harness: "Claude Code", accuracy: 80.9524, costPerTask: 2.460062 },
-      { id: "dari/routing|pi|default", label: "Dari Router", vendor: "dari", harness: "Pi", accuracy: 76.1905, costPerTask: 0.656976 },
-      { id: "gpt-6.1-sol|codex|high", label: "GPT-6.1 Sol", note: "High", vendor: "openai", harness: "Codex", accuracy: 76.1905, costPerTask: 0.862079 },
-      { id: "claude-opus-5-5|claude-code|low", label: "Claude Opus 5.5", note: "Low", vendor: "anthropic", harness: "Claude Code", accuracy: 71.4286, costPerTask: 0.902619 },
-      { id: "claude-haiku-5-5|claude-code|high", label: "Claude Haiku 5.5", note: "High", vendor: "anthropic", harness: "Claude Code", accuracy: 66.6667, costPerTask: 0.547708 },
-      { id: "claude-haiku-5-5|claude-code|low", label: "Claude Haiku 5.5", note: "Low", vendor: "anthropic", harness: "Claude Code", accuracy: 57.1429, costPerTask: 0.152532 },
-      { id: "gpt-6-luna|codex|high", label: "GPT-6 Luna", note: "High", vendor: "openai", harness: "Codex", accuracy: 42.8571, costPerTask: 0.065998 },
-      { id: "gpt-6-luna|codex|low", label: "GPT-6 Luna", note: "Low", vendor: "openai", harness: "Codex", accuracy: 4.7619, costPerTask: 0.013 },
-    ],
-  },
-  {
-    id: "cal-diy",
-    title: "calcom/cal.diy",
-    repo: { fullName: "calcom/cal.diy", avatar: "https://avatars.githubusercontent.com/u/79145102?v=4" },
-    tasks: 39,
-    source: "https://selfbench.dev/calcom/cal.diy",
-    dari: "dari/routing|pi|default",
-    compareTo: "gpt-6.1-sol|codex|max",
-    settings: [
-      { id: "claude-opus-5-5|claude-code|max", label: "Claude Opus 5.5", note: "Max", vendor: "anthropic", harness: "Claude Code", accuracy: 74.359, costPerTask: 6.390314 },
-      { id: "dari/routing|pi|default", label: "Dari Router", vendor: "dari", harness: "Pi", accuracy: 69.2308, costPerTask: 0.216771 },
-      { id: "gpt-6.1-sol|codex|medium", label: "GPT-6.1 Sol", note: "Medium", vendor: "openai", harness: "Codex", accuracy: 69.2308, costPerTask: 0.326608 },
-      { id: "gpt-6.1-sol|codex|max", label: "GPT-6.1 Sol", note: "Max", vendor: "openai", harness: "Codex", accuracy: 69.2308, costPerTask: 0.55653 },
-      { id: "typesafe/jev-router|pi|high", label: "Jev Router", note: "High", vendor: "typesafe", harness: "Pi", accuracy: 66.6667, costPerTask: 2.123102 },
-      { id: "deepseek/deepseek-v4.1-flash-1017|pi|high", label: "DeepSeek V4.1 Flash 1017", note: "High", vendor: "deepseek", harness: "Pi", accuracy: 61.5385, costPerTask: 0.071818 },
-      { id: "gpt-6-luna|codex|max", label: "GPT-6 Luna", note: "Max", vendor: "openai", harness: "Codex", accuracy: 53.8462, costPerTask: 0.047151 },
-      { id: "gpt-6-luna|codex|medium", label: "GPT-6 Luna", note: "Medium", vendor: "openai", harness: "Codex", accuracy: 48.7179, costPerTask: 0.014534 },
-    ],
-  },
+  { id: "deep-swe", kind: "benchmark", path: "evals/datacurve/deep-swe-1-1", title: "DeepSWE 1.1", avatar: "/benchmarks/deep-swe.png" },
 ];
+
+/** Where a source's results are read from: selfbench.dev, or in development another copy of its API. */
+const API = (import.meta.env.VITE_SELFBENCH_API as string | undefined) ?? SELFBENCH;
+export const apiUrl = (source: Source) => `${API}/api/public/${source.kind === "group" ? source.path : `results/${source.path}`}`;
+
+/** Custom endpoints carry the name they were typed in as; these are who runs them. */
+const LABELS: Record<string, string> = {
+  "custom/switchyard": "switchyard (Ramp)",
+  "custom/shift-1": "shift-1 (Applied Compute)",
+  "custom/accounts/fireworks/routers/kimi-fast-latest": "kimi-fast-latest (Fireworks)",
+};
+const HARNESSES: Record<string, string> = { codex: "Codex", pi: "Pi", "claude-code": "Claude Code", opencode: "OpenCode" };
+
+/** A setting as the API gives it: the fields the page reads. */
+type RawSetting = {
+  id: string;
+  model: { name: string; label: string };
+  harness: string;
+  reasoningLevel?: string;
+  custom?: boolean;
+  accuracy: number;
+  costPerTaskUsd?: number | null;
+};
+type RawRelease = { tasks: number; settings: RawSetting[] };
+type RawLine = { release: RawRelease & { publisher: { login: string }; repository: { fullName: string; ownerAvatarUrl?: string } } };
+type RawGroup = RawRelease & { name: string; logo?: string };
+
+function note(level: string | undefined): string | undefined {
+  if (!level || level === "default") return undefined;
+  return level === "xhigh" ? "XHigh" : level[0].toUpperCase() + level.slice(1);
+}
+
+/** The vendor a model's name carries: its first part, or after a gateway's own name, its second. */
+function vendor(raw: RawSetting): string {
+  if (raw.custom) return "custom";
+  const parts = raw.model.name.split("/");
+  return parts.length > 2 ? parts[parts.length - 2] : parts[0];
+}
+
+function settingsOf(raw: RawSetting[]): Setting[] {
+  // A model run on two harnesses names its harness, so its two points can be told apart.
+  const harnesses = new Map<string, Set<string>>();
+  for (const s of raw) harnesses.set(s.model.label, (harnesses.get(s.model.label) ?? new Set()).add(s.harness));
+  return raw.map((s) => {
+    const harness = HARNESSES[s.harness] ?? s.harness;
+    const label = LABELS[s.id.split("|")[0]] ?? s.model.label;
+    const level = note(s.reasoningLevel);
+    return {
+      id: s.id,
+      label: (harnesses.get(s.model.label)?.size ?? 0) > 1 ? `${label} (${harness})` : label,
+      ...(level ? { note: level } : {}),
+      vendor: vendor(s),
+      harness,
+      accuracy: s.accuracy,
+      costPerTask: s.costPerTaskUsd ?? 0,
+    };
+  });
+}
+
+/**
+ * The benchmark in an API answer, or null when the answer has nothing the page can show: no release
+ * of ours, or one without a priced Dari Router result. Throws when the answer is not the shape the
+ * API gives today, so the caller can keep the bundled copy instead of drawing half of something.
+ */
+export function benchmarkOf(source: Source, body: unknown): Benchmark | null {
+  const answer = body as { lines?: RawLine[]; group?: RawGroup };
+  const line = answer.lines?.find((entry) => entry.release.publisher.login === PUBLISHER);
+  const release: RawRelease | undefined = source.kind === "group" ? answer.group : line?.release;
+  if (source.kind === "group" ? !("group" in answer) : !Array.isArray(answer.lines)) throw new Error(`${source.id}: not a results answer`);
+  if (!release) return null;
+  const settings = settingsOf(release.settings);
+  if (!settings.some((s) => s.id === DARI && s.costPerTask > 0)) return null;
+  const compareTo = settings.find((s) => s.id === source.compareTo && s.costPerTask > 0)?.id;
+  const logo = answer.group?.logo;
+  return {
+    id: source.id,
+    kind: source.kind,
+    title: source.title ?? answer.group?.name ?? line?.release.repository.fullName ?? source.path,
+    avatar: source.avatar ?? (logo ? new URL(logo, SELFBENCH).href : line?.release.repository.ownerAvatarUrl) ?? "/landing/logo-mark.svg",
+    tasks: release.tasks,
+    source: `${SELFBENCH}/${source.path}`,
+    dari: DARI,
+    ...(compareTo ? { compareTo } : {}),
+    settings,
+  };
+}
+
+/** The bundled copy of each source, by its id; a source with none shows only once the API answers. */
+export const BUNDLED: Record<string, Benchmark | null> = Object.fromEntries(
+  SOURCES.map((source) => {
+    const body = (snapshot.sources as Record<string, unknown>)[source.id];
+    return [source.id, body ? benchmarkOf(source, body) : null];
+  }),
+);
+
+/** Every setting some headline may compare Dari with, whichever benchmark is showing. */
+export const COMPARED = new Set(SOURCES.flatMap((source) => (source.compareTo ? [source.compareTo] : [])));

@@ -1,6 +1,7 @@
 import { type CSSProperties, Fragment, type ReactNode, useEffect, useRef, useState } from "react";
-import { BENCHMARKS, type Benchmark } from "../benchmarks/data";
-import { settingName, settingOf } from "../benchmarks/format";
+import type { Benchmark } from "../benchmarks/data";
+import { dollars, settingName, settingOf } from "../benchmarks/format";
+import { useBenchmarks } from "../benchmarks/live";
 import { FooterLinks, SiteHeader } from "./Chrome";
 import { Backdrop } from "./Backdrop";
 import { CLAUDE_MARK, CODEX_MARK } from "./logos";
@@ -118,12 +119,12 @@ const AGENTS = [
 const mod = (k: number, n: number) => ((k % n) + n) % n;
 
 /**
- * The repository picker: a row of cards that slides to bring the chosen one to the middle, with
+ * The benchmark picker: a row of cards that slides to bring the chosen one to the middle, with
  * its neighbours either side. It never ends: `pos` counts steps, so the row keeps going the way you
- * click, and the repository shown is `pos` wrapped to the list. Each card's place comes from its
+ * click, and the benchmark shown is `pos` wrapped to the list. Each card's place comes from its
  * distance to the middle, `--d`, so moving `pos` slides every card at once.
  */
-function Wheel({ pos, onChange }: { pos: number; onChange: (pos: number) => void }) {
+function Wheel({ benchmarks, pos, onChange }: { benchmarks: Benchmark[]; pos: number; onChange: (pos: number) => void }) {
   const slots = [-2, -1, 0, 1, 2].map((d) => pos + d);
   const row = useRef<HTMLDivElement>(null);
   // When the keys turn the row, focus follows the chosen card, as tabs do.
@@ -136,7 +137,7 @@ function Wheel({ pos, onChange }: { pos: number; onChange: (pos: number) => void
       ref={row}
       className="dc-wheel"
       role="tablist"
-      aria-label="Repository"
+      aria-label="Benchmark"
       onKeyDown={(e) => {
         const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
         if (!step) return;
@@ -146,7 +147,7 @@ function Wheel({ pos, onChange }: { pos: number; onChange: (pos: number) => void
       }}
     >
       {slots.map((k) => {
-        const x = BENCHMARKS[mod(k, BENCHMARKS.length)];
+        const x = benchmarks[mod(k, benchmarks.length)];
         const near = Math.abs(k - pos) <= 1;
         return (
           <button
@@ -160,9 +161,9 @@ function Wheel({ pos, onChange }: { pos: number; onChange: (pos: number) => void
             style={{ "--d": k - pos } as CSSProperties}
             onClick={() => onChange(k)}
           >
-            <img src={x.repo.avatar} width={28} height={28} alt="" />
+            <img src={x.avatar} width={28} height={28} alt="" />
             <span>
-              {x.repo.fullName}
+              {x.title}
               <small>{x.tasks} tasks</small>
             </span>
           </button>
@@ -274,10 +275,15 @@ function Check() {
   );
 }
 
-/** What Dari saved against the setting the benchmark compares it with, and how its accuracy compares. */
+/**
+ * The headline over the chart: what Dari saved against the setting the benchmark compares it with,
+ * and how its accuracy compares. A benchmark with no such setting, or whose release has dropped
+ * it, gets Dari's own result instead, in the same two lines, so the chart under it doesn't move.
+ */
 function result(b: Benchmark) {
-  const dari = settingOf(b, b.dari);
+  const dari = settingOf(b, b.dari)!;
   const other = settingOf(b, b.compareTo);
+  if (!other) return { cost: `${dari.accuracy.toFixed(1)}% accuracy`, accuracy: `at ${dollars(dari.costPerTask)} per task` };
   const saved = (1 - dari.costPerTask / other.costPerTask) * 100;
   const points = dari.accuracy - other.accuracy;
   const accuracy =
@@ -285,10 +291,20 @@ function result(b: Benchmark) {
   return { cost: `${saved.toFixed(0)}% lower cost per task`, accuracy, against: settingName(other) };
 }
 
+/** Where a benchmark's tasks come from, under the section's heading. */
+const TASKS_FROM: Record<Benchmark["kind"], string> = {
+  repository: "Run on tasks built from the repository's own merged pull requests.",
+  group: "Run on tasks built from each repository's own merged pull requests.",
+  benchmark: "Run on the public benchmark's own tasks.",
+};
+
 export default function Home() {
   const [pos, setPos] = useState(0);
-  const b = BENCHMARKS[mod(pos, BENCHMARKS.length)];
-  const r = result(b);
+  const benchmarks = useBenchmarks();
+  // Undefined only if selfbench.dev has withdrawn every benchmark: the section then keeps its
+  // heading, with a link to the site in place of the picker and the chart.
+  const b: Benchmark | undefined = benchmarks[mod(pos, benchmarks.length)];
+  const r = b && result(b);
 
   return (
     <div className="dc">
@@ -342,22 +358,34 @@ export default function Home() {
           <i className="dc-joint" aria-hidden="true" />
           <div className="dc-left">
             <h2 id="dc-proof-title">How the Router Performs on Real Coding Repositories</h2>
-            <p className="dc-proof-note">Run on tasks built from each repository's own merged pull requests.</p>
-            <Wheel pos={pos} onChange={setPos} />
+            {b && r ? (
+              <>
+                <p className="dc-proof-note">{TASKS_FROM[b.kind]}</p>
+                <Wheel benchmarks={benchmarks} pos={pos} onChange={setPos} />
+              </>
+            ) : (
+              <p className="dc-proof-note">
+                The results are on <a href="https://selfbench.dev">selfbench.dev</a>.
+              </p>
+            )}
           </div>
           <div className="dc-right">
+            {b && r && (
               <div className="dc-graph">
                 <div className="dc-result">
                   <strong>{r.cost}</strong>
                   <a href={b.source}>view on selfbench.dev →</a>
                   <strong>{r.accuracy}</strong>
-                  <p>
-                    <i className="dc-leader" aria-hidden="true" />
-                    compared to {r.against}
-                  </p>
+                  {r.against && (
+                    <p>
+                      <i className="dc-leader" aria-hidden="true" />
+                      compared to {r.against}
+                    </p>
+                  )}
                 </div>
                 <Plot benchmark={b} />
               </div>
+            )}
           </div>
         </section>
       </main>

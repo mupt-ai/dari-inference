@@ -1,6 +1,6 @@
 import { ParetoPlot } from "@mupt-ai/dari-pareto";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { BENCHMARKS, type Benchmark } from "../benchmarks/data";
+import { type Benchmark, COMPARED } from "../benchmarks/data";
 import { accuracyTick, dollars } from "../benchmarks/format";
 import { vendorName } from "../benchmarks/vendors";
 
@@ -9,7 +9,6 @@ import { vendorName } from "../benchmarks/vendors";
  * is last, over everything; just under it, the runs any headline compares against. The order is
  * the same on every benchmark, so switching never reshuffles the points and breaks their glide.
  */
-const COMPARED = new Set(BENCHMARKS.map((b) => b.compareTo));
 const layer = (b: Benchmark, id: string) => (id === b.dari ? 2 : COMPARED.has(id) ? 1 : 0);
 
 /** How long points take to move to a new benchmark, in milliseconds. */
