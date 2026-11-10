@@ -307,7 +307,8 @@ def test_org_router_model_catalog_hides_deprecated_by_default() -> None:
     assert "deepseek-ai/DeepSeek-V4-Flash-0731" not in model_ids
     assert "deepseek-ai/DeepSeek-V4-Pro-0813" not in model_ids
     assert "xai/grok-4.6" not in model_ids
-    assert "anthropic/claude-fable-5-1" in model_ids
+    assert "anthropic/claude-fable-5-1" not in model_ids
+    assert "anthropic/claude-fable-5-2" in model_ids
     assert "deepseek-ai/DeepSeek-V4.1-Flash" not in model_ids
     assert "deepseek-ai/DeepSeek-V4.1-Flash-1017" in model_ids
     assert "xai/grok-4.7" in model_ids
@@ -329,6 +330,7 @@ def test_org_router_model_catalog_hides_deprecated_by_default() -> None:
         for model in group["models"]
     }
     assert "anthropic/claude-fable-5" in model_ids_with_deprecated
+    assert "anthropic/claude-fable-5-1" in model_ids_with_deprecated
     assert "anthropic/claude-opus-5" in model_ids_with_deprecated
     assert "openai/gpt-5.6-sol" in model_ids_with_deprecated
     assert "openai/gpt-6-sol" in model_ids_with_deprecated

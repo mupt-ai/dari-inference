@@ -10,7 +10,7 @@ The [Dari CLI](/install-cli) launchers work the same against a self-hosted gatew
 
 The first launch on a machine that has not signed in asks where agents route, and `dari gateway setup` asks again:
 
-- **Hosted.** Dari runs the gateway, with team sharing, Activity analytics, and Dari billing.
+- **Hosted.** Dari runs the gateway, with team sharing, Activity analytics, and Dari billing. This is the only mode with observability.
 - **Fully local.** The CLI installs this gateway's standalone binary and runs it in the background on `127.0.0.1:7340`, with no config file. Only that machine can use it. Manage it with `dari gateway status`, `start`, `stop`, `restart`, `models`, and `auto-routing`.
 - **Self-hosted.** Enter the URL of a gateway your team runs and one of its `DARI_GATEWAY_KEYS`.
 
@@ -42,7 +42,7 @@ dari claude --print "Review this diff"
 
 - **Model picker.** The agent lists the models of the gateway's router, starting on `dari/routing`. Pick a model to pin it with `dari/model/<id>`.
 - **Status line.** Shows the model that served the turn and its thinking level, as it does with the hosted service.
-- **Activity link.** Omitted, because the hosted dashboard does not show self-hosted traffic.
+- **Activity link.** Omitted. Activity only covers hosted routing, so use hosted mode if you need usage observability.
 
 The launchers use the gateway's `default` router. To use another router, point the agent at its path, as described below.
 
@@ -81,4 +81,4 @@ Send `model: "dari/routing"` to let the router choose, or `model: "dari/model/<i
 
 ## Hosted-Only Commands
 
-`dari router request-costs` reads costs from the hosted service and does not apply to a self-hosted gateway.
+These need hosted Dari and are unavailable with a local or self-hosted gateway: `dari activity` (the usage and observability reports), `dari router request-costs`, and subscription `auto-reset`.

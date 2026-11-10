@@ -24,13 +24,17 @@ Dari Gateway is the open-source runtime behind Dari's hosted routing service, pa
 
 ## Hosted Or Self-Hosted
 
+<Note>
+**Observability needs hosted Dari.** Requests served by a self-hosted gateway never reach Dari, so there is no Activity dashboard, per-request cost, or usage analytics for them. If you need those, use hosted routing.
+</Note>
+
 | | Hosted routing | Self-hosted gateway |
 | --- | --- | --- |
 | Account | Dari account | None |
 | Provider keys and plans | Saved in Dari | Your environment variables and gateway database |
 | Router configuration | Dashboard and CLI | `dari-gateway.yaml` |
 | Model selection | Dari routing policy, on your plan | First-listed model, or Dari Auto Routing with a Dari API key |
-| Activity dashboard | Yes | No |
+| Activity, request costs, usage analytics | Yes | No |
 | Coding agent launchers | `dari claude`, `dari codex`, and others | Same launchers, pointed at your gateway |
 
 ## Start Here

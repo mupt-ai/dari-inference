@@ -175,6 +175,7 @@
     {
       "id": "anthropic/claude-fable-5-1",
       "display_name": "Claude Fable 5.1",
+      "deprecated": true,
       "default_provider": "anthropic",
       "average_output_tokens": {
         "low": 465,
