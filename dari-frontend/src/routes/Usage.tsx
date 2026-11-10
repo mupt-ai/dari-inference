@@ -304,7 +304,7 @@ export default function Usage() {
                     The dari/routing router picks a model and thinking level for
                     every request.
                   </p>
-                  <PlanFeatures items={["Everything In Gateway", "Routers With Many Models", "Flat Monthly Price"]} />
+                  <PlanFeatures items={["Everything In Gateway", "Routers With Many Models", "1¢ Per Routing Decision"]} />
                   <div className="mt-4 flex flex-col gap-3">
                     {subscriptionError && (
                       <div className="border border-destructive/50 bg-destructive/10 p-2 text-xs text-destructive-foreground">

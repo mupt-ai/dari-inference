@@ -192,7 +192,7 @@ class RoutingRequestLogService:
                 model_switched=model_switched,
             )
         )
-        # Dari's savings fee is taken here, in the same transaction as the
+        # Dari's router fee is taken here, in the same transaction as the
         # request row, so a replayed report can never charge it twice.
         fee = router_fee_event(payload)
         if fee is not None:

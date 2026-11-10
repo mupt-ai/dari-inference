@@ -175,6 +175,7 @@ test("auto-router select returns its request id and bills the selection with it"
   expect(testState.usageCalls).toHaveLength(1);
   expect(testState.usageCalls[0]?.body).toMatchObject({
     provider_request_id: `auto-router-${requestId}`,
+    total_cost_usd: "0.01",
   });
   expect(testState.usageCalls[0]?.body).not.toHaveProperty("billing_policy_version");
 });

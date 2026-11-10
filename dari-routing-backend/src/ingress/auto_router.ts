@@ -19,7 +19,8 @@ import { parseJsonRequest } from "@mupt-ai/dari-gateway/ingress/json";
 
 const AUTO_ROUTER_MODEL = "dari/auto-router";
 const AUTO_ROUTER_PROVIDER = "dari";
-const AUTO_ROUTER_COST_PER_CALL_USD = 0.001;
+// One selection is one routing decision, priced like a managed-router decision.
+const AUTO_ROUTER_COST_PER_CALL_USD = 0.01;
 
 export async function handleAutoRouterSelect(
   request: Request,

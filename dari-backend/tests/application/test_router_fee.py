@@ -1,4 +1,4 @@
-"""Ingest charges Dari's savings fee from the routing report."""
+"""Ingest charges Dari's flat per-decision router fee from the routing report."""
 
 from __future__ import annotations
 
@@ -18,17 +18,24 @@ RECEIVED_AT = datetime(2026, 9, 8, 12, tzinfo=UTC)
 COMPLETED_AT = RECEIVED_AT + timedelta(seconds=4)
 
 
-def _report(env: LogEnv, **overrides: object):
+def _report(env: LogEnv, *, key_source: str = "user", **overrides: object):
     values: dict[str, object] = {
         "billing_terminal_outcome": "completed",
         "received_at": RECEIVED_AT,
         "completed_at": COMPLETED_AT,
-        # The builder's attempt costs $0.40 on the customer's own key; a $1.40
-        # benchmark replay leaves $1.00 of savings and a ten percent fee.
-        "benchmark_replay_cost_usd": Decimal("1.40"),
     }
     values.update(overrides)
-    return env_payload(env, **values)
+    report = env_payload(env, **values)
+    if report.billing_provider_attempts:
+        report = report.model_copy(
+            update={
+                "billing_provider_attempts": [
+                    attempt.model_copy(update={"provider_key_source": key_source})
+                    for attempt in report.billing_provider_attempts
+                ]
+            }
+        )
+    return report
 
 
 async def _fee_rows(env: LogEnv) -> list[CostEvent]:
@@ -44,8 +51,8 @@ async def _fee_rows(env: LogEnv) -> list[CostEvent]:
 
 
 @pytest.mark.asyncio
-async def test_user_key_request_pays_the_savings_fee_once(log_env: LogEnv) -> None:
-    report = _report(log_env, request_id="fee-user-key")
+async def test_a_routing_decision_pays_one_cent_once(log_env: LogEnv) -> None:
+    report = _report(log_env, request_id="fee-decision")
 
     stored = await log_env.service.record_request(log_env.session, report)
     replay = await log_env.service.record_request(log_env.session, report)
@@ -57,87 +64,86 @@ async def test_user_key_request_pays_the_savings_fee_once(log_env: LogEnv) -> No
     assert fee.organization_id == log_env.organization_id
     assert fee.managed is True
     assert fee.provider == "dari"
-    assert fee.provider_request_id == "fee-user-key"
+    assert fee.provider_request_id == "fee-decision"
     assert fee.model == "anthropic/claude-fable-5"
-    assert Decimal(fee.total_cost_usd) == Decimal("0.10")
+    assert Decimal(fee.total_cost_usd) == Decimal("0.01")
     assert fee.metadata_json is not None
-    assert fee.metadata_json["provider_key_source"] == "user"
-    assert Decimal(fee.metadata_json["positive_savings_usd"]) == Decimal("1")
     assert fee.metadata_json["router_id"] == log_env.router_id
+    assert fee.metadata_json["selector_model"] == "openai/gpt-5.4-nano"
 
 
 @pytest.mark.asyncio
-async def test_managed_key_request_pays_the_fee_on_top_of_provider_cost(
-    log_env: LogEnv,
+@pytest.mark.parametrize("key_source", ["user", "managed"])
+async def test_the_fee_ignores_cost_and_savings(
+    log_env: LogEnv, key_source: str
 ) -> None:
-    attempts = env_payload(
-        log_env, billing_terminal_outcome="completed"
-    ).billing_provider_attempts
-    assert attempts is not None
-    managed = [
-        attempt.model_copy(update={"provider_key_source": "managed"})
-        for attempt in attempts
-    ]
+    # A benchmark cheaper than the served model saved nothing; the decision
+    # still costs the same flat fee on either paid key source.
     report = _report(
-        log_env, request_id="fee-managed", billing_provider_attempts=managed
+        log_env,
+        key_source=key_source,
+        request_id=f"fee-{key_source}",
+        benchmark_replay_cost_usd=Decimal("0.0001"),
     )
 
     await log_env.service.record_request(log_env.session, report)
 
-    # The provider cost itself keeps arriving through the usage post; the fee
-    # is the same ten percent of the same savings.
-    rows = await _fee_rows(log_env)
-    assert [Decimal(row.total_cost_usd) for row in rows] == [Decimal("0.10")]
-    assert rows[0].metadata_json is not None
-    assert Decimal(rows[0].metadata_json["provider_cost_usd"]) == Decimal("0.4")
+    assert [Decimal(row.total_cost_usd) for row in await _fee_rows(log_env)] == [
+        Decimal("0.01")
+    ]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "overrides",
-    [
-        # No benchmark pricing means no savings to share.
-        {"benchmark_replay_cost_usd": None},
-        # The benchmark was cheaper: nothing was saved.
-        {"benchmark_replay_cost_usd": Decimal("0.05")},
-        # A failed request carries no billable work.
-        {"billing_terminal_outcome": "provider_failed"},
-        # Reports without billing facts carry nothing to price.
-        {"billing_terminal_outcome": None, "billing_provider_attempts": None},
-    ],
-)
-async def test_no_fee_row_when_there_is_nothing_to_charge(
-    log_env: LogEnv, overrides: dict[str, object]
-) -> None:
-    report = _report(log_env, request_id="fee-none", **overrides)
-
-    await log_env.service.record_request(log_env.session, report)
-
-    assert await _fee_rows(log_env) == []
-
-
-@pytest.mark.asyncio
-async def test_canceled_request_with_estimated_usage_still_pays_the_fee(
+async def test_a_canceled_request_still_pays_for_its_decision(
     log_env: LogEnv,
 ) -> None:
-    attempts = env_payload(
-        log_env, billing_terminal_outcome="customer_canceled"
-    ).billing_provider_attempts
-    assert attempts is not None
-    estimated = [
-        attempt.model_copy(update={"usage_estimated": True}) for attempt in attempts
-    ]
     report = _report(
         log_env,
         request_id="fee-canceled",
         billing_terminal_outcome="customer_canceled",
-        billing_provider_attempts=estimated,
     )
 
     await log_env.service.record_request(log_env.session, report)
 
-    rows = await _fee_rows(log_env)
-    assert len(rows) == 1
-    assert Decimal(rows[0].total_cost_usd) == Decimal("0.10")
-    assert rows[0].metadata_json is not None
-    assert rows[0].metadata_json["usage_estimated"] is True
+    assert [Decimal(row.total_cost_usd) for row in await _fee_rows(log_env)] == [
+        Decimal("0.01")
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("key_source", "overrides", "update"),
+    [
+        # A held lease or pin reuses an earlier decision: no selector ran.
+        ("user", {}, {"selector": None}),
+        # Only one model/thinking-level pair fit, so the policy chose nothing.
+        (
+            "user",
+            {},
+            {"decision_details": {"selector_policy_bypass": "single_candidate"}},
+        ),
+        # Personal subscriptions owe no credits.
+        ("subscription", {}, {}),
+        # A failed request carries no billable work.
+        ("user", {"billing_terminal_outcome": "provider_failed"}, {}),
+        # Reports without billing facts carry nothing to price.
+        (
+            "user",
+            {"billing_terminal_outcome": None, "billing_provider_attempts": None},
+            {},
+        ),
+    ],
+)
+async def test_no_fee_row_without_a_billable_decision(
+    log_env: LogEnv,
+    key_source: str,
+    overrides: dict[str, object],
+    update: dict[str, object],
+) -> None:
+    report = _report(
+        log_env, key_source=key_source, request_id="fee-none", **overrides
+    ).model_copy(update=update)
+
+    await log_env.service.record_request(log_env.session, report)
+
+    assert await _fee_rows(log_env) == []

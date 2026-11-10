@@ -175,10 +175,7 @@ from .stripe_client import (
     StripeSdkCheckoutClient,
     StripeSubscription,
 )
-from .routing_billing import (
-    AUTO_ROUTER_SELECTION_FEE_USD,
-    calculate_routing_charge,
-)
+from .routing_billing import ROUTER_DECISION_FEE_USD
 from .routing_model_catalog import (
     RouterModelCatalogEntry,
     RouterModelCatalogGroup,
@@ -248,8 +245,7 @@ __all__ = [
     "RouterRequestUsageSummary",
     "RoutingRequestLogResult",
     "RoutingRequestLogService",
-    "AUTO_ROUTER_SELECTION_FEE_USD",
-    "calculate_routing_charge",
+    "ROUTER_DECISION_FEE_USD",
     "RoutingConversationTitleService",
     "UserErasureResult",
     "UserErasureService",

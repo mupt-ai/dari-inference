@@ -85,10 +85,7 @@ from .reasoning_api import (
     REASONING_EFFORT_VALUES,
     ReasoningEffort,
 )
-from .routing_billing_api import (
-    RoutingBillingFinalizationPayload,
-    RoutingBillingProviderAttemptPayload,
-)
+from .routing_billing_api import RoutingBillingProviderAttemptPayload
 from .routing_activity_api import (
     RoutingActivityActivePeoplePointResponseBody,
     RoutingActivityApiKeyOptionResponseBody,
@@ -413,7 +410,6 @@ __all__ = [
     "RouterRequestProviderResponseBody",
     "RouterRequestResponseBody",
     "RouterRequestsResponseBody",
-    "RoutingBillingFinalizationPayload",
     "RoutingBillingProviderAttemptPayload",
     "RoutingActivityActivePeoplePointResponseBody",
     "RoutingActivityApiKeyOptionResponseBody",

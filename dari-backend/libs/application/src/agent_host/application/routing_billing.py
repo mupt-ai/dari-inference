@@ -1,183 +1,29 @@
-"""Routing charge calculation and the ingest-time router fee."""
+"""Dari's router fee: a flat charge for each routing decision."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from decimal import Context, Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal
 
-from agent_host.observability import capture_exception
-from agent_host.contracts import (
-    RoutingBillingFinalizationPayload,
-    RoutingRequestIngestPayload,
-)
-from agent_host.contracts.routing_billing_api import (
-    RoutingBillingProviderAttemptPayload,
-)
+from agent_host.contracts import RoutingRequestIngestPayload
 from agent_host.db import (
     COST_EVENT_KIND_ROUTER_FEE,
     CostEvent,
 )
-from agent_host.domain import (
-    BILLING_MONEY_SCALE,
-    generate_prefixed_id,
-)
+from agent_host.domain import generate_prefixed_id
 
-MONEY_QUANTUM = Decimal(1).scaleb(-BILLING_MONEY_SCALE)
-ROUTER_FEE_RATE = Decimal("0.10")
-# One Auto Router selection. The caller runs the provider call itself, so there
-# is no provider cost and no savings to share; Dari charges a flat fee.
-AUTO_ROUTER_SELECTION_FEE_USD = Decimal("0.001")
-_ZERO = Decimal(0).scaleb(-BILLING_MONEY_SCALE)
-# Forty significant digits cover any amount the 20-digit ledger column can
-# hold, with room for intermediate sums; anything larger is rejected.
-_MONEY_CONTEXT = Context(prec=40, rounding=ROUND_HALF_UP)
-
-
-@dataclass(frozen=True, slots=True)
-class RoutingChargeCalculation:
-    provider_input_cost_usd: Decimal
-    provider_cache_read_cost_usd: Decimal
-    provider_cache_write_cost_usd: Decimal
-    provider_output_cost_usd: Decimal
-    provider_cost_usd: Decimal
-    provider_pricing_known: bool
-    billable_provider_cost_usd: Decimal
-    benchmark_replay_cost_usd: Decimal
-    raw_savings_usd: Decimal
-    positive_savings_usd: Decimal
-    router_fee_usd: Decimal
-    customer_charge_usd: Decimal
-    usage_estimated: bool
-
-
-def quantize_routing_money(value: Decimal) -> Decimal:
-    """Canonicalize one finite money amount to the database precision."""
-    amount = Decimal(value)
-    if not amount.is_finite():
-        raise ValueError("Routing money must be finite.")
-    try:
-        return amount.quantize(MONEY_QUANTUM, context=_MONEY_CONTEXT)
-    except InvalidOperation as exc:
-        raise ValueError("Routing money is outside the supported range.") from exc
-
-
-def calculate_routing_charge(
-    payload: RoutingBillingFinalizationPayload,
-) -> RoutingChargeCalculation:
-    """Calculate the immutable V1 charge from authoritative terminal facts."""
-    attempts = payload.provider_attempts
-    costs = [_canonical_provider_costs(attempt) for attempt in attempts]
-    input_cost, cache_read_cost, cache_write_cost, output_cost, provider_cost = (
-        [quantize_routing_money(sum(column, _ZERO)) for column in zip(*costs)]
-        if costs
-        else [_ZERO] * 5
-    )
-    benchmark_cost = _canonical_benchmark_cost(payload)
-    provider_pricing_complete = bool(attempts) and all(
-        _attempt_cost_known(attempt) for attempt in attempts
-    )
-    raw_savings = (
-        quantize_routing_money(benchmark_cost - provider_cost)
-        if provider_pricing_complete and payload.benchmark_pricing_known
-        else _ZERO
-    )
-    positive_savings = max(raw_savings, _ZERO)
-
-    terminal_attempt = attempts[-1] if attempts else None
-    # Completed and cancelled terminals both carry usage, exact or estimated
-    # from what was delivered before the abort. The fee applies to either once
-    # pricing is known; a failed terminal carries no billable work.
-    terminal_has_usage = terminal_attempt is not None and (
-        (
-            payload.terminal_outcome == "completed"
-            and terminal_attempt.outcome == "completed"
-        )
-        or (
-            payload.terminal_outcome == "customer_canceled"
-            and terminal_attempt.outcome == "customer_canceled"
-        )
-    )
-    usage_estimated = any(attempt.usage_estimated for attempt in attempts)
-    billable_provider_cost = quantize_routing_money(
-        sum(
-            (
-                total
-                for attempt, (*_, total) in zip(attempts, costs)
-                if attempt.provider_key_source == "managed"
-                and attempt.provider_pricing_known
-            ),
-            _ZERO,
-        )
-    )
-    if payload.terminal_outcome == "selection":
-        router_fee = quantize_routing_money(AUTO_ROUTER_SELECTION_FEE_USD)
-    elif (
-        terminal_has_usage
-        and terminal_attempt is not None
-        and terminal_attempt.provider_key_source in {"managed", "user"}
-        and provider_pricing_complete
-        and payload.benchmark_pricing_known
-    ):
-        router_fee = quantize_routing_money(positive_savings * ROUTER_FEE_RATE)
-    else:
-        router_fee = _ZERO
-    customer_charge = quantize_routing_money(billable_provider_cost + router_fee)
-    return RoutingChargeCalculation(
-        provider_input_cost_usd=input_cost,
-        provider_cache_read_cost_usd=cache_read_cost,
-        provider_cache_write_cost_usd=cache_write_cost,
-        provider_output_cost_usd=output_cost,
-        provider_cost_usd=provider_cost,
-        provider_pricing_known=provider_pricing_complete,
-        billable_provider_cost_usd=billable_provider_cost,
-        benchmark_replay_cost_usd=benchmark_cost,
-        raw_savings_usd=raw_savings,
-        positive_savings_usd=positive_savings,
-        router_fee_usd=router_fee,
-        customer_charge_usd=customer_charge,
-        usage_estimated=usage_estimated,
-    )
+# One selector decision on a managed router. Turns that keep a leased or
+# pinned model make no decision and pay nothing.
+ROUTER_DECISION_FEE_USD = Decimal("0.01")
 
 
 def router_fee_event(report: RoutingRequestIngestPayload) -> CostEvent | None:
-    """Dari's savings fee for one request, as a credit-consuming cost event.
+    """Dari's fee for one request, as a credit-consuming cost event.
 
-    The routing report already carries the attempt facts and the benchmark
-    replay cost, so the shared calculator prices the fee here. A request with
-    nothing to charge writes no row.
+    A request owes the fee when the selector chose its model and the request
+    was served on a managed or own provider key. Requests served by a personal
+    subscription, failed requests, and turns without a decision write no row.
     """
-    if (
-        report.billing_terminal_outcome is None
-        or report.billing_provider_attempts is None
-    ):
-        return None
-    try:
-        payload = RoutingBillingFinalizationPayload(
-            request_id=report.request_id,
-            organization_id=report.organization_id,
-            event_schema_version=1,
-            provider_attempts=report.billing_provider_attempts,
-            benchmark_replay_cost_usd=(
-                None
-                if report.benchmark_replay_cost_usd is None
-                else str(report.benchmark_replay_cost_usd)
-            ),
-            benchmark_pricing_known=report.benchmark_replay_cost_usd is not None,
-            terminal_outcome=report.billing_terminal_outcome,
-            finalized_at=report.completed_at or report.received_at,
-        )
-        charge = calculate_routing_charge(payload)
-    except ValueError as exc:
-        capture_exception(
-            exc,
-            operation="billing.router_fee_skipped",
-            context={
-                "request_id": report.request_id,
-                "organization_id": report.organization_id,
-            },
-        )
-        return None
-    if charge.router_fee_usd <= 0:
+    if not _is_billable_decision(report):
         return None
     return CostEvent(
         id=generate_prefixed_id("cost"),
@@ -187,7 +33,7 @@ def router_fee_event(report: RoutingRequestIngestPayload) -> CostEvent | None:
         managed=True,
         provider_request_id=report.request_id,
         model=report.selected_model,
-        total_cost_usd=charge.router_fee_usd,
+        total_cost_usd=ROUTER_DECISION_FEE_USD,
         started_at=report.received_at,
         ended_at=report.completed_at,
         metadata_json={
@@ -195,77 +41,26 @@ def router_fee_event(report: RoutingRequestIngestPayload) -> CostEvent | None:
             "router_id": report.router_id,
             "request_id": report.request_id,
             "provider_key_source": report.provider_key_source,
-            "provider_cost_usd": str(charge.provider_cost_usd),
-            "benchmark_replay_cost_usd": str(charge.benchmark_replay_cost_usd),
-            "positive_savings_usd": str(charge.positive_savings_usd),
-            "usage_estimated": charge.usage_estimated,
+            "selector_model": (
+                report.selector.selector_model if report.selector is not None else None
+            ),
+            "decision_source": (report.decision_details or {}).get("decision_source"),
         },
     )
 
 
-def _attempt_cost_known(attempt: RoutingBillingProviderAttemptPayload) -> bool:
-    """Known pricing, or a failed attempt that produced no usage and so cost nothing.
-
-    A retry that fails before the provider returns anything must not erase the
-    savings of the attempt that then completed.
-    """
-    if attempt.provider_pricing_known:
-        return True
-    return attempt.outcome == "provider_failed" and not any(
-        (
-            attempt.provider_input_tokens,
-            attempt.provider_cache_read_tokens,
-            attempt.provider_cache_write_tokens,
-            attempt.provider_output_tokens,
-        )
-    )
-
-
-def _canonical_provider_costs(
-    attempt: RoutingBillingProviderAttemptPayload,
-) -> tuple[Decimal, ...]:
-    """Return (input, cache read, cache write, output, total) for one attempt.
-
-    The total is the billed amount and need not equal the component sum: a
-    gateway such as OpenRouter reports what it billed as the total, while the
-    components stay priced from model rates.
-    """
-    supplied = (
-        attempt.provider_input_cost_usd,
-        attempt.provider_cache_read_cost_usd,
-        attempt.provider_cache_write_cost_usd,
-        attempt.provider_output_cost_usd,
-        attempt.provider_cost_usd,
-    )
-    if not attempt.provider_pricing_known:
-        if any(value is not None for value in supplied):
-            raise ValueError("Unknown provider pricing requires null costs.")
-        return (_ZERO,) * 5
-    if any(value is None for value in supplied):
-        raise ValueError("Known provider pricing requires every cost component.")
-    costs = tuple(
-        quantize_routing_money(Decimal(value))
-        for value in supplied
-        if value is not None
-    )
-    if any(value < 0 for value in costs):
-        raise ValueError("Provider costs must be non-negative.")
-    return costs
-
-
-def _canonical_benchmark_cost(payload: RoutingBillingFinalizationPayload) -> Decimal:
-    cost = (
-        None
-        if payload.benchmark_replay_cost_usd is None
-        else Decimal(payload.benchmark_replay_cost_usd)
-    )
-    if not payload.benchmark_pricing_known:
-        if cost is not None:
-            raise ValueError("Unknown benchmark pricing requires a null cost.")
-        return _ZERO
-    if cost is None:
-        raise ValueError("Known benchmark pricing requires a cost.")
-    benchmark = quantize_routing_money(cost)
-    if benchmark < 0:
-        raise ValueError("Benchmark replay cost must be non-negative.")
-    return benchmark
+def _is_billable_decision(report: RoutingRequestIngestPayload) -> bool:
+    if report.selector is None:
+        return False
+    # The policy skips selection when only one model/thinking-level pair fits.
+    if (report.decision_details or {}).get("selector_policy_bypass") == "single_candidate":
+        return False
+    attempts = report.billing_provider_attempts
+    outcome = report.billing_terminal_outcome
+    if not attempts or outcome not in ("completed", "customer_canceled"):
+        return False
+    terminal = attempts[-1]
+    return terminal.outcome == outcome and terminal.provider_key_source in {
+        "managed",
+        "user",
+    }

@@ -40,7 +40,7 @@ const plans = [
     price: "$20",
     per: "/mo for individuals",
     summary: "The dari/routing router picks a model and thinking level for every request.",
-    features: ["Everything In Gateway", "Routers With Many Models", "Flat Monthly Price"],
+    features: ["Everything In Gateway", "Routers With Many Models", "1¢ Per Routing Decision"],
     cta: { label: "Start Routing", href: appHref, external: false },
     featured: true,
   },
@@ -63,7 +63,7 @@ const faqs = [
   },
   {
     q: "What Does Autorouting Cost?",
-    a: "$20 per month for individuals. Autorouting unlocks the dari/routing router, which chooses a model for each request.",
+    a: "$20 per month for individuals, plus 1¢ each time the router chooses a model. Turns that keep the chosen model and requests served by your personal subscriptions are free.",
   },
   {
     q: "Does Gateway Have A Monthly Fee?",

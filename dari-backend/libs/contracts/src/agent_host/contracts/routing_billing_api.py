@@ -1,4 +1,4 @@
-"""Contracts for routing billing facts and the charge calculator."""
+"""Contracts for the provider-attempt billing facts a routing report carries."""
 
 from __future__ import annotations
 
@@ -7,7 +7,6 @@ from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
-    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -141,34 +140,3 @@ def validate_routing_billing_provider_attempt_sequence(
             raise ValueError(
                 "Provider identity and key source must be stable within a role."
             )
-
-
-class RoutingBillingFinalizationPayload(BaseModel):
-    """Immutable terminal facts used by the canonical Python calculator."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    request_id: str = Field(min_length=1, max_length=200)
-    organization_id: str = Field(min_length=1)
-    event_schema_version: Literal[1]
-    provider_attempts: list[RoutingBillingProviderAttemptPayload] = Field(
-        default_factory=list,
-        max_length=20,
-    )
-    benchmark_replay_cost_usd: NonNegativeDecimalString | None = None
-    benchmark_pricing_known: StrictBool
-    terminal_outcome: RoutingBillingTerminalOutcome
-    finalized_at: AwareDatetime
-
-    @model_validator(mode="after")
-    def validate_terminal_facts(self) -> RoutingBillingFinalizationPayload:
-        if self.benchmark_pricing_known != (self.benchmark_replay_cost_usd is not None):
-            raise ValueError(
-                "Known benchmark pricing requires a cost; unknown pricing requires null."
-            )
-        if self.terminal_outcome == "selection" and self.benchmark_pricing_known:
-            raise ValueError("Auto Router selections carry no benchmark replay.")
-        validate_routing_billing_provider_attempt_sequence(
-            self.provider_attempts, self.terminal_outcome
-        )
-        return self
