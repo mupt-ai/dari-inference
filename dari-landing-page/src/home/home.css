@@ -164,16 +164,17 @@
 .dc-oss li::before { content: "*"; color: var(--faint); font-family: var(--mono); }
 .dc-oss a { color: var(--ink); text-decoration: underline; text-decoration-color: rgb(var(--fg) / 0.35); text-underline-offset: 4px; }
 .dc-oss a:hover { text-decoration-color: var(--ink); }
-.dc-oss span { color: var(--dim); }
-.dc-oss span::before { content: "–"; margin-right: 10px; color: var(--faint); }
-/* Too narrow for each name and description on one line: each item flows as a sentence instead,
-   wrapping under its name rather than down a narrow column. */
+/* The dash is a column of its own, so a description that wraps starts each line under its first
+   word, not under the dash. */
+.dc-oss span { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; color: var(--dim); }
+.dc-oss span::before { content: "–"; color: var(--faint); }
+/* Too narrow for the descriptions to share a column: each item is its own row, its description
+   starting right after its name and wrapping under its own first word. */
 
 @container (max-width: 549px) {
   .dc-oss ul { grid-template-columns: minmax(0, 1fr); row-gap: 12px; line-height: 1.6; }
-  .dc-oss li { display: block; padding-left: 18px; text-indent: -18px; }
-  .dc-oss li::before { display: inline-block; width: 18px; text-indent: 0; }
-  .dc-oss span::before { margin: 0 8px; }
+  .dc-oss li { display: grid; grid-template-columns: 18px max-content minmax(0, 1fr); }
+  .dc-oss span { column-gap: 8px; padding-left: 8px; }
 }
 
 
