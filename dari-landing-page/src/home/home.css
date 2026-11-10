@@ -168,12 +168,11 @@
    word, not under the dash. */
 .dc-oss span { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; color: var(--dim); }
 .dc-oss span::before { content: "–"; color: var(--faint); }
-/* Too narrow for the descriptions to share a column: each item is its own row, its description
-   starting right after its name and wrapping under its own first word. */
+/* Narrow: the same three columns, set closer, so the dashes still line up down the list and each
+   description wraps under its own first word. */
 
 @container (max-width: 549px) {
-  .dc-oss ul { grid-template-columns: minmax(0, 1fr); row-gap: 12px; line-height: 1.6; }
-  .dc-oss li { display: grid; grid-template-columns: 18px max-content minmax(0, 1fr); }
+  .dc-oss ul { grid-template-columns: 18px max-content minmax(0, 1fr); column-gap: 0; row-gap: 12px; line-height: 1.6; }
   .dc-oss span { column-gap: 8px; padding-left: 8px; }
 }
 
