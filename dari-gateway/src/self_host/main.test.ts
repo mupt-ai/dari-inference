@@ -198,6 +198,45 @@ test("a provider key the provider rejects stops the gateway from starting", asyn
   expect(stderr).not.toContain("revoked");
 });
 
+test("without a config file the gateway serves the default router", async () => {
+  const printConfig = async (env: Record<string, string>, flag = "--print-config") => {
+    const child = Bun.spawn(["bun", join(import.meta.dir, "main.ts"), flag], {
+      cwd: mkdtempSync(join(tmpdir(), "dari-gateway-empty-")),
+      env: { PATH: process.env.PATH ?? "", ...env },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(await child.exited).toBe(0);
+    return JSON.parse(await new Response(child.stdout as ReadableStream).text());
+  };
+
+  const defaults = await printConfig({});
+  expect(Object.keys(defaults.routers)).toEqual(["default"]);
+  expect(defaults.routers.default.models[0]).toEqual({ id: "anthropic/claude-sonnet-5-5" });
+  expect(defaults.routers.default.subscriptions).toBe(true);
+
+  const configured = await printConfig({ DARI_GATEWAY_CONFIG: configPath });
+  expect(Object.keys(configured.routers)).toEqual(["default", "solo"]);
+  // The built-in default prints whatever config is set.
+  expect(await printConfig({ DARI_GATEWAY_CONFIG: configPath }, "--print-default-config")).toEqual(defaults);
+});
+
+test("a config path that does not exist stops the gateway from starting", async () => {
+  const missing = Bun.spawn(["bun", join(import.meta.dir, "main.ts")], {
+    env: {
+      PATH: process.env.PATH ?? "",
+      DARI_GATEWAY_KEYS: "gw-key-1",
+      DARI_GATEWAY_CONFIG: join(dir, "missing.yaml"),
+      DARI_GATEWAY_DB: ":memory:",
+      PORT: String(await freePort()),
+    },
+    stdout: "ignore",
+    stderr: "pipe",
+  });
+  expect(await missing.exited).toBe(1);
+  expect(await new Response(missing.stderr as ReadableStream).text()).toContain("Gateway config not found");
+});
+
 async function freePort(): Promise<number> {
   const probe = Bun.serve({ port: 0, fetch: () => new Response() });
   const port = probe.port;

@@ -36,7 +36,9 @@ The gateway is the same runtime that serves Dari's hosted routing service. Choos
 
 ## Run
 
-Requires [Bun](https://bun.sh) 1.3 or later. Write a `dari-gateway.yaml` (start from [`dari-gateway.example.yaml`](dari-gateway.example.yaml)), then:
+The easiest way to run it on your own machine is the [Dari CLI](https://github.com/mupt-ai/dari-cli): choose **Fully local** in `dari gateway setup` (or on your first `dari claude`), and it installs this gateway's standalone binary, runs it in the background, and connects your agents.
+
+To run it yourself, use [Bun](https://bun.sh) 1.3 or later, or the standalone binary for your platform from the [releases](https://github.com/mupt-ai/dari-gateway/releases). A config file is optional: without `DARI_GATEWAY_CONFIG` or a `dari-gateway.yaml` in the working directory, the gateway serves a default router of current Anthropic and OpenAI models, each once its provider has a subscription or API key. To choose models, write a `dari-gateway.yaml` (start from [`dari-gateway.example.yaml`](dari-gateway.example.yaml)). Then:
 
 ```bash
 export DARI_GATEWAY_KEYS="$(openssl rand -hex 24)" # keys your clients send

@@ -62,12 +62,42 @@ const ROUTER_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
 const PROVIDER_ID_PATTERN = /^[a-z0-9][a-z0-9.-]*$/;
 const MODEL_ID_PATTERN = /^[a-z0-9][a-z0-9.-]*\/\S+$/;
 
-export async function loadGatewayConfig(path: string): Promise<GatewayConfig> {
+// Served when no config file is set or found. A model is served once its
+// provider has a credential (a connected subscription or the provider's API
+// key); dari/routing without Auto Routing serves the first available one.
+export const DEFAULT_GATEWAY_CONFIG: GatewayConfig = parseGatewayConfig({
+  routers: {
+    default: {
+      models: [
+        "anthropic/claude-sonnet-5-5",
+        "anthropic/claude-opus-5-5",
+        "anthropic/claude-fable-5-2",
+        "anthropic/claude-haiku-5-5",
+        "openai/gpt-6.1-sol",
+        "openai/gpt-6.1-terra",
+      ],
+    },
+  },
+});
+
+const DEFAULT_CONFIG_PATH = "dari-gateway.yaml";
+
+/**
+ * Load the config at `path`, which must exist. Without a path, load
+ * `dari-gateway.yaml` from the working directory when present, and otherwise
+ * serve DEFAULT_GATEWAY_CONFIG.
+ */
+export async function loadGatewayConfig(path: string | undefined): Promise<GatewayConfig> {
+  if (path === undefined) {
+    if (!(await Bun.file(DEFAULT_CONFIG_PATH).exists())) return DEFAULT_GATEWAY_CONFIG;
+    path = DEFAULT_CONFIG_PATH;
+  }
   const file = Bun.file(path);
   if (!(await file.exists())) {
     throw new Error(
       `Gateway config not found at ${path}. Write one from dari-gateway.example.yaml, `
-        + "or set DARI_GATEWAY_CONFIG (in the container image, mount it at /config/dari-gateway.yaml).",
+        + "or unset DARI_GATEWAY_CONFIG to serve the default router "
+        + "(in the container image, mount it at /config/dari-gateway.yaml).",
     );
   }
   const text = await file.text();
