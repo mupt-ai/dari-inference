@@ -40,13 +40,14 @@ Commands that take a plan accept `claude-code` or `codex`, or the name of a spec
 
 ## Pooling
 
-Connect more than one account per provider to pool them. The gateway uses one connection at a time, in connection order:
+Connect more than one account per provider to pool them. The gateway chooses a connection per conversation:
 
-1. The active connection serves requests until the provider reports a usage limit.
-2. The gateway holds that connection until the provider's reset time.
-3. The next connection becomes active and serves.
+1. **A conversation stays on its connection**, so its prompt cache stays warm.
+2. **Claude Code plans report their usage on every response**: how much of each window (five hours, seven days) is used and when it resets. Once a connection has used 95% of a window, its conversations move to another connection at their next turn, before the provider starts refusing requests.
+3. **New conversations start on the connection whose quota resets soonest**, so quota about to reset is spent before fresh quota. Ties go to the connection used last, then connection order. When every connection is past 95%, the least used serves.
+4. **A connection that reports a usage limit is held** until the provider's reset time, and the request it refused is sent to the next connection at once: the client gets the answer, not the error. ChatGPT plans report usage only in their response stream, which the gateway does not read yet, so they switch on the usage limit alone.
 
-A held connection returns to the pool when its reset passes, or when you run `mark-available`.
+A held connection returns to the pool when its reset passes, or when you run `mark-available`. `dari credentials subscription list` shows each connection's reported `usage`.
 
 If every connection for a provider is held, that provider's API key serves, if one is set. Otherwise the request returns `424 personal_subscription_unavailable`.
 
