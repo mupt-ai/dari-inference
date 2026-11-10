@@ -1,6 +1,6 @@
 ### TLDR: Our model router is SOTA on the Pareto frontier. 
 
-Here is a list of commonly used public benchmarks (DeepSWE & Terminal-Bench 2.1) as well as benchmarks created from PRs on real repositories (Next.js repos like Cal.com / Dub, the Pi coding harness). We compare to FireRouter, Applied Compute's Shift-1, and NVIDIA Switchyard (on Ramp).
+We ran our router on commonly used public benchmarks (DeepSWE & Terminal-Bench 2.1) as well as benchmarks created from PRs on real repositories (Next.js repos like Cal.com / Dub, the Pi coding harness). We compare to FireRouter, Applied Compute's Shift-1, and NVIDIA Switchyard (on Ramp).
 
 {{benchmarks}}
 
@@ -14,8 +14,10 @@ The objective function, however, for all these routers is roughly the same - we 
 
 If you want a lot of likes on Twitter, ask "what about cache busts" under every router launch. This is a fair question, as the cache is the single most important factor in reducing model cost. For two Pareto-frontier models:
 
-- **GPT-6.1 Sol costs**: Uncached $2.00/M, Cache Writes $2.50/M, Cache Reads $0.10/M
-- **DeepSeek V4.1 Flash 1017 costs**: Uncached $0.30/M, Cache Reads $0.006/M
+| Model | Uncached | Cache Writes | Cache Reads |
+| --- | --- | --- | --- |
+| GPT-6.1 Sol | $2.00/M | $2.50/M | $0.10/M |
+| DeepSeek V4.1 Flash 1017 | $0.30/M | No write fee | $0.006/M |
 
 Concretely, if you start an agent session with GPT-6.1 Sol and switch to DeepSeek V4.1 Flash for a single turn, you are burning money for no reason. If you can't manage this properly, you are better off using the smarter model.
 
@@ -41,7 +43,7 @@ Our router is a post-trained Qwen-3.8 27B Thinking model. We train our router to
 
 ### Why an SLM?
 
-At first glance, this appears stupid - doesn't this add a ton of latency? Almost every other router uses a decision model or something even lighter-weight (embeddings). With our architecture, however, we only notice added latency on our first turn (see: Speculative Routing). 
+At first glance, this appears stupid - doesn't this add a ton of latency? Almost every other router uses a decision model or something even lighter-weight (embeddings). With our architecture, however, we only notice added latency on our first turn (see: [Speculative Routing](#speculative-routing-how-is-there-no-slm-overhead)). 
 
 We are making the bet that building a performant router requires high levels of intelligence and must truly understand the context of the conversation. It also needs to understand when a cache bust is worth it.
 
@@ -55,7 +57,13 @@ As a result, we built [self-bench](https://selfbench.dev) to understand where mo
 
 Unlike almost every other router, **we anonymize the name of the model before feeding it into the router SLM**. 
 
-For every routing decision, we start from a large catalog of evals (model × thinking level × harness) and use [Jev](https://docs.typesafe.ai/introduction), TypeSafe's judge model, to keep only the evals that measure the kind of work the agent is doing. We then anonymize each model and tell the router three things about it: its cold-start cost, how token-efficient it is (cost per task on those evals), and how well it performs (eval scores). The router decides on those numbers alone, never on the model's name.
+For every routing decision, we start from a large catalog of evals (model × thinking level × harness) and use [Jev](https://docs.typesafe.ai/introduction), TypeSafe's judge model, to keep only the evals that measure the kind of work the agent is doing. We then anonymize each model and tell the router three things about it:
+
+- **Cold-start cost:** what switching to it costs before its cache is warm.
+- **Token efficiency:** its cost per task on those evals.
+- **Performance:** its eval scores.
+
+The router decides on those numbers alone, never on the model's name.
 
 ![The routing pipeline: an eval catalog, filtered by Jev, with models anonymized and described by cold start, cost per task, and scores, then a decision](/blog/routing-pipeline.svg)
 
@@ -164,6 +172,6 @@ There's more work to be done here, but for now, we encourage you to try our rout
 If you use our hosted router with Claude Code, Codex, Pi, or OpenCode, we give you full observability into which models / thinking levels are being chosen and how long the leases are going for. You can quickly change the model in the model picker, and we're working on using this feedback to improve the router. 
 
 ## Try us out
-You can get started at [dari.dev](https://dari.dev). You can connect and pool your Claude and OpenAI subscriptions and use our router to make your subscriptions last ~~forever~~ much longer. Our router, gateway, and [model weights](https://huggingface.co/dari-ai/router-slm) are open-source too! 
+You can get started at [dari.dev](https://dari.dev). You can connect and pool your Claude and OpenAI subscriptions and use our router to make your subscriptions last ~~forever~~ much longer. Our [router and gateway](https://github.com/mupt-ai/dari) and [model weights](https://huggingface.co/dari-ai/router-slm-v2) are open-source too! 
 
 

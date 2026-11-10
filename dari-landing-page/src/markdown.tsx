@@ -3,24 +3,33 @@ import remarkGfm from "remark-gfm";
 import { CacheCurve } from "./blog/CacheCurve";
 import { BenchmarkExplorer } from "./home/Home";
 
+type HastNode = { type: string; value?: string; children?: HastNode[] };
+
+// A heading's id comes from its text, so a post can link to its own sections.
+function headingId(node: HastNode | undefined): string | undefined {
+  if (!node) return undefined;
+  const text = (n: HastNode): string => (n.type === "text" ? n.value ?? "" : (n.children ?? []).map(text).join(""));
+  return text(node).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
 // The site's Markdown renderer, shared by the blog and the legal pages.
 export function Markdown({ children }: { children: string }) {
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm]}
       components={{
-        h1: ({ children }) => (
-          <h2 className="mt-12 text-2xl font-medium tracking-tight sm:text-3xl">
+        h1: ({ children, node }) => (
+          <h2 id={headingId(node)} className="mt-12 scroll-mt-24 text-2xl font-medium tracking-tight sm:text-3xl">
             {children}
           </h2>
         ),
-        h2: ({ children }) => (
-          <h2 className="mt-12 text-2xl font-medium tracking-tight sm:text-3xl">
+        h2: ({ children, node }) => (
+          <h2 id={headingId(node)} className="mt-12 scroll-mt-24 text-2xl font-medium tracking-tight sm:text-3xl">
             {children}
           </h2>
         ),
-        h3: ({ children }) => (
-          <h3 className="mt-10 text-xl font-medium tracking-tight">
+        h3: ({ children, node }) => (
+          <h3 id={headingId(node)} className="mt-10 scroll-mt-24 text-xl font-medium tracking-tight">
             {children}
           </h3>
         ),
