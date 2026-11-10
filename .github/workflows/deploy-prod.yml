@@ -33,7 +33,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
-          git fetch origin main --depth=1
+          git fetch origin main
           TAG_SHA="$(git rev-list -n 1 "refs/tags/${RELEASE_TAG}")"
 
           if ! git merge-base --is-ancestor "${TAG_SHA}" "origin/main"; then
