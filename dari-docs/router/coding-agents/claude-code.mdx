@@ -12,7 +12,7 @@ dari claude
 
 On first use, Dari signs you in if needed, creates and privately caches a Routing key, and starts the installed `claude` executable with the Dari endpoint and `dari/routing` model. Your existing Claude Code configuration is left intact.
 
-The launcher can use your Claude Code personal subscription through Gateway, which is available without a monthly plan fee. Autorouting is a separate $20/month plan for individuals that unlocks the `dari/routing` router; teams and enterprise should contact us. Gateway serves any model enabled on your router: switch between them with `/model`, or request `dari/model/<model>` directly. Autorouting is the `dari/routing` option, which picks a model per request; it appears in `/model` only with the Autorouting plan, and the launcher starts on your router's first model without it. To subscribe, run `dari claude --connect` and choose **Get Autorouting** (or press `a` in the setup model picker); it opens the Usage page and picks up the plan once it is active.
+The launcher can use your Claude Code personal subscription through Gateway, which is available without a monthly plan fee. Autorouting is a separate $20/month plan for individuals that unlocks the `dari/routing` router; teams and enterprise should contact us. Gateway serves any model enabled on your router: switch between them with `/model`, or request `dari/model/<model>` directly. Autorouting is the `dari/routing` option, which picks a model per request; it appears in `/model` only with the Autorouting plan, and the launcher starts on your router's first model without it. To subscribe, run `dari claude --connect` and choose **Get auto-routing** (or press `a` in the setup model picker); it opens the Usage page and picks up the plan once it is active.
 
 On first launch, setup opens an **Accounts** page where you can connect one or more Claude Code or ChatGPT subscriptions (a ChatGPT subscription serves OpenAI models), connect an API key (Vercel AI Gateway, OpenRouter, or direct provider keys), or choose Dari managed billing. Later launches go straight to the agent; run `dari claude --connect` to open the page again. In the model picker, each model shows what pays for it (a subscription, an API key, or Dari credits), preferring a subscription; press `s` to change it.
 
@@ -33,7 +33,7 @@ The launcher also shows the routing state in Claude Code's status line: the mode
 
 Auto mode's safety checks run server-side at no charge when a turn is served by an Anthropic model through the Anthropic API: Dari forwards Claude Code's `safeguards` request and returns Anthropic's `safeguard_results` unchanged. When the router serves a turn on another provider, Claude Code checks that turn's actions itself.
 
-Claude Code's own background calls—those client-side safety checks and conversation titles—skip selection entirely and run on the cheapest model your router has enabled. They are short classifications, so routing them would cost more than it saves.
+Claude Code's own background calls—those client-side safety checks and conversation titles—skip selection entirely and run on the cheapest routable model with known pricing; if none is available, the request fails with 503 `background_model_unavailable`. They are short classifications, so routing them would cost more than it saves.
 
 Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key.
 

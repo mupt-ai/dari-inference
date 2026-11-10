@@ -19,7 +19,7 @@ description: "List routed conversations and inspect their model steps."
 <ParamField query="search" type="string">Search conversation identifiers and titles.</ParamField>
 <ParamField query="sort_by" type="string" default="last_active">`last_active`, `messages`, `model_steps`, `model_switches`, `spend`, or `tokens`.</ParamField>
 <ParamField query="sort_direction" type="string" default="desc">`asc` or `desc`.</ParamField>
-<ParamField query="limit" type="integer" default="50">Maximum conversations.</ParamField>
+<ParamField query="limit" type="integer" default="20">Maximum conversations.</ParamField>
 <ParamField query="offset" type="integer" default="0">Conversations to skip.</ParamField>
 
 <RequestExample>
@@ -38,7 +38,7 @@ GET /v1/organizations/{org}/routing/activity/conversations/{conversation_ref}
 ```
 
 <ParamField path="conversation_ref" type="string" required>Conversation identity from the list response.</ParamField>
-<ParamField query="limit" type="integer" default="100">Maximum model steps.</ParamField>
+<ParamField query="limit" type="integer" default="25">Maximum model steps.</ParamField>
 <ParamField query="offset" type="integer" default="0">Steps to skip from the newest end.</ParamField>
 
 ```bash

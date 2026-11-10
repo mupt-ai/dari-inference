@@ -37,7 +37,7 @@ If you send both, the header wins. Use a unique value for each run or session. T
 
 If you send neither, the router matches the request's message history against earlier requests. Identical runs, such as retries of the same task, can then match each other, and the most recently active run wins. Rewriting earlier messages starts a new conversation.
 
-The conversation is keyed on the first user message, so compaction that keeps the original task message stays in the same conversation. Lease position is counted from the assistant messages in each request, so removing assistant turns moves when the next routing decision happens.
+The conversation is keyed on the system and tools head plus the message prefix, so compaction that keeps the earlier messages intact stays in the same conversation. Lease position is counted from the assistant messages in each request, so removing assistant turns moves when the next routing decision happens.
 
 ```bash
 curl "https://routing.dari.dev/v1/chat/completions" \

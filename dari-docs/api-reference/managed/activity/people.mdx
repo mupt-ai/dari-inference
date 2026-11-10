@@ -20,7 +20,7 @@ description: "List routed activity attributed to people and API keys."
 <ParamField query="identity_scope" type="string" default="all">`all`, `people`, or `keys`.</ParamField>
 <ParamField query="sort_by" type="string" default="last_active">`identity`, `keys`, `conversations`, `messages`, `tokens`, `spend`, or `last_active`.</ParamField>
 <ParamField query="sort_direction" type="string" default="desc">`asc` or `desc`.</ParamField>
-<ParamField query="limit" type="integer" default="50">Maximum identities.</ParamField>
+<ParamField query="limit" type="integer" default="20">Maximum identities.</ParamField>
 <ParamField query="offset" type="integer" default="0">Identities to skip.</ParamField>
 
 <RequestExample>
@@ -38,7 +38,7 @@ The response contains `identities`, `identity_count`, `limit`, `offset`, and `ne
 GET /v1/organizations/{org}/routing/activity/people-series
 ```
 
-<ParamField query="bucket_seconds" type="integer" required>Use `60`, `300`, `900`, `1800`, `86400`, `604800`, or `2592000`.</ParamField>
+<ParamField query="bucket_seconds" type="integer" required>Use `60`, `300`, `900`, `1800`, `3600`, `86400`, `604800`, or `2592000`.</ParamField>
 <ParamField query="comparison_user_id" type="array">Person to compare. Repeatable.</ParamField>
 
 ```bash
