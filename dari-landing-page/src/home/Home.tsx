@@ -25,8 +25,6 @@ const LINKS = {
   call: "https://calendly.com/avyay-dari/30min",
   github: "https://github.com/mupt-ai/dari",
   hf: "https://huggingface.co/dari-ai/router-slm-v2",
-  router: "https://github.com/mupt-ai/dari/tree/main/packages/router",
-  gateway: "https://github.com/mupt-ai/dari/tree/main/packages/gateway",
   x: "https://x.com/daridotdev",
   selfbench: "https://selfbench.dev",
 };
@@ -438,12 +436,8 @@ export default function Home() {
               <span>open weights for the router</span>
             </li>
             <li>
-              <a href={LINKS.router}>Router Framework</a>
-              <span>one TypeScript endpoint for many models</span>
-            </li>
-            <li>
-              <a href={LINKS.gateway}>Gateway</a>
-              <span>the runtime behind our hosted router, to self-host</span>
+              <a href={LINKS.github}>Routing CLI</a>
+              <span>the router and gateway behind our hosted router, to run yourself</span>
             </li>
           </ul>
           </div>
