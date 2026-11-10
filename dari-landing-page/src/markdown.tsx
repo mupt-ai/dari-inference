@@ -1,5 +1,7 @@
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { CacheCurve } from "./blog/CacheCurve";
+import { BenchmarkExplorer } from "./home/Home";
 
 // The site's Markdown renderer, shared by the blog and the legal pages.
 export function Markdown({ children }: { children: string }) {
@@ -22,11 +24,19 @@ export function Markdown({ children }: { children: string }) {
             {children}
           </h3>
         ),
-        p: ({ children }) => (
-          <p className="mt-5 text-base leading-7 text-foreground/90">
-            {children}
-          </p>
-        ),
+        p: ({ children }) =>
+          // A paragraph holding only one of these tokens is replaced by an interactive embed.
+          children === "{{benchmarks}}" ? (
+            <div className="dc dc-proof dc-embed">
+              <BenchmarkExplorer />
+            </div>
+          ) : children === "{{cache-curve}}" ? (
+            <CacheCurve />
+          ) : (
+            <p className="mt-5 text-base leading-7 text-foreground/90">
+              {children}
+            </p>
+          ),
         a: ({ href, children }) => {
           const external =
             href?.startsWith("http") &&
@@ -60,11 +70,31 @@ export function Markdown({ children }: { children: string }) {
             {children}
           </ol>
         ),
-        pre: ({ children }) => (
-          <pre className="mt-5 overflow-x-auto border border-border bg-card p-4 text-xs leading-6 text-foreground/90 [&_code]:border-0 [&_code]:p-0">
-            {children}
-          </pre>
-        ),
+        pre: ({ children, node }) => {
+          // A fence opened as ```collapsed <summary> renders closed, under its summary.
+          const code = node?.children[0];
+          const collapsed =
+            code?.type === "element" &&
+            (code.properties.className as string[] | undefined)?.includes("language-collapsed");
+          const summary = collapsed ? (code.data as { meta?: string } | undefined)?.meta : undefined;
+          if (!collapsed) {
+            return (
+              <pre className="mt-5 overflow-x-auto border border-border bg-card p-4 text-xs leading-6 text-foreground/90 [&_code]:border-0 [&_code]:p-0">
+                {children}
+              </pre>
+            );
+          }
+          return (
+            <details className="blog-collapsed mt-5 border border-border bg-card">
+              <summary className="cursor-pointer px-4 py-3 text-base text-foreground">
+                {summary ?? "Show"}
+              </summary>
+              <pre className="overflow-x-auto border-t border-border p-4 text-xs leading-6 text-foreground/90 [&_code]:border-0 [&_code]:p-0">
+                {children}
+              </pre>
+            </details>
+          );
+        },
         code: ({ children, className }) => (
           <code
             className={

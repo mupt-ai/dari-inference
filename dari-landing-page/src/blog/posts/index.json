@@ -2,10 +2,10 @@
   {
     "slug": "auto-routing-models",
     "file": "auto-routing-models.md",
-    "title": "Auto-Routing Models",
-    "date": "2026-07-23",
+    "title": "Building a Model Router",
+    "date": "2026-11-10",
     "author": "Avyay Varadarajan",
-    "excerpt": "dari.dev's open-weight SLM router, built for agents: how it works, why an SLM, the cache tradeoff, and speculative routing without added latency.",
+    "excerpt": "How we built dari.dev's open-weight SLM router: cache-aware switching, mid-session thinking levels, anonymized evals, and speculative routing with no added latency.",
     "cover": {
       "src": "/blog/dari-terminal-bench.png",
       "alt": "dari.dev Router accuracy versus total cost on Terminal-Bench 2.1"

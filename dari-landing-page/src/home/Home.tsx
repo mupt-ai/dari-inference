@@ -309,7 +309,11 @@ const TASKS_FROM: Record<Benchmark["kind"], string> = {
   benchmark: "Run on the public benchmark's own tasks.",
 };
 
-export default function Home() {
+/**
+ * The benchmark picker and its chart, shared by the home page and blog posts. `heading` sits
+ * above the picker when given.
+ */
+export function BenchmarkExplorer({ heading }: { heading?: ReactNode }) {
   const [pos, setPos] = useState(0);
   const benchmarks = useBenchmarks();
   // The list `pos` was last read against: when it changes, `pos` moves with the chosen benchmark.
@@ -323,6 +327,44 @@ export default function Home() {
   const b: Benchmark | undefined = benchmarks[mod(pos, benchmarks.length)];
   const r = b && result(b);
 
+  return (
+    <>
+      <div className="dc-left">
+        {heading}
+        {b && r ? (
+          <>
+            <p className="dc-proof-note">{TASKS_FROM[b.kind]}</p>
+            <Wheel benchmarks={benchmarks} pos={pos} onChange={setPos} />
+          </>
+        ) : (
+          <p className="dc-proof-note">
+            The results are on <a href="https://selfbench.dev">selfbench.dev</a>.
+          </p>
+        )}
+      </div>
+      <div className="dc-right">
+        {b && r && (
+          <div className="dc-graph">
+            <div className="dc-result">
+              <strong>{r.cost}</strong>
+              <a href={b.source}>view on selfbench.dev →</a>
+              <strong>{r.accuracy}</strong>
+              {r.against && (
+                <p>
+                  <i className="dc-leader" aria-hidden="true" />
+                  compared to {r.against}
+                </p>
+              )}
+            </div>
+            <Plot benchmark={b} />
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+export default function Home() {
   return (
     <div className="dc">
       <SiteHeader home />
@@ -373,37 +415,7 @@ export default function Home() {
 
         <section className="dc-proof" aria-labelledby="dc-proof-title">
           <i className="dc-joint" aria-hidden="true" />
-          <div className="dc-left">
-            <h2 id="dc-proof-title">How the Router Performs on Real Coding Repositories</h2>
-            {b && r ? (
-              <>
-                <p className="dc-proof-note">{TASKS_FROM[b.kind]}</p>
-                <Wheel benchmarks={benchmarks} pos={pos} onChange={setPos} />
-              </>
-            ) : (
-              <p className="dc-proof-note">
-                The results are on <a href="https://selfbench.dev">selfbench.dev</a>.
-              </p>
-            )}
-          </div>
-          <div className="dc-right">
-            {b && r && (
-              <div className="dc-graph">
-                <div className="dc-result">
-                  <strong>{r.cost}</strong>
-                  <a href={b.source}>view on selfbench.dev →</a>
-                  <strong>{r.accuracy}</strong>
-                  {r.against && (
-                    <p>
-                      <i className="dc-leader" aria-hidden="true" />
-                      compared to {r.against}
-                    </p>
-                  )}
-                </div>
-                <Plot benchmark={b} />
-              </div>
-            )}
-          </div>
+          <BenchmarkExplorer heading={<h2 id="dc-proof-title">How the Router Performs on Real Coding Repositories</h2>} />
         </section>
       </main>
 

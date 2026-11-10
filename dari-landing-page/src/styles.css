@@ -132,11 +132,11 @@ h2 { margin:16px 0 0; max-width:650px; font-size:clamp(26px,3vw,32px); line-heig
 .linear-page .linear-blog-content { margin-top:64px; }
 .linear-page .linear-blog-content h2 { margin-top:64px; color:#ededed; font-size:26px; letter-spacing:-.02em; }
 .linear-page .linear-blog-content h3 { margin-top:42px; color:#ededed; font-size:21px; }
-.linear-page .linear-blog-content p,.linear-page .linear-blog-content li { color:#d0d0d4; font-size:17px; line-height:1.8; }
-.linear-page .linear-blog-content a { color:#8ee6bd; }
+.linear-page .linear-blog-content p:not(.dc *),.linear-page .linear-blog-content li:not(.dc *) { color:#d0d0d4; font-size:17px; line-height:1.8; }
+.linear-page .linear-blog-content a:not(.dc *) { color:#8ee6bd; }
 .linear-page .linear-blog-content blockquote { border-left-color:#8ee6bd; background:#19191a; color:#d0d0d4; }
 .linear-page .linear-blog-content pre,.linear-page .linear-blog-content code,.linear-page .linear-blog-content th { background:#19191a; border-color:rgba(255,255,255,.12); color:#ededed; }
-.linear-page .linear-blog-content img { border-color:rgba(255,255,255,.12); }
+.linear-page .linear-blog-content img:not(.dc *) { border-color:rgba(255,255,255,.12); }
 @media (prefers-reduced-motion:no-preference) {
   .reveal { visibility:hidden; opacity:0; pointer-events:none; transform:translateY(12px); transition:visibility 0s linear .5s,opacity .5s ease,transform .5s ease; }
   .reveal.is-visible { visibility:visible; opacity:1; pointer-events:auto; transform:none; transition-delay:0s; }
@@ -165,3 +165,16 @@ h2 { margin:16px 0 0; max-width:650px; font-size:clamp(26px,3vw,32px); line-heig
   *,*::before,*::after { animation-duration:.01ms!important; transition-duration:.01ms!important; }
 }
 /* Keep the Linear install flow together as one readable panel. */
+
+/* The cache-cost curve embedded in a blog post. */
+.cache-curve { margin:40px 0 0; }
+.cache-curve-controls { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 20px; margin-bottom:16px; }
+.cache-curve-field { display:grid; gap:6px; min-width:0; }
+.cache-curve-field > span { color:#808087; font:12px/1.4 "Geist Mono",monospace; }
+.cache-curve select { width:100%; padding:8px 10px; border:1px solid rgba(255,255,255,.12); background:#19191a; color:#ededed; font:14px/1.4 "Geist",sans-serif; }
+.cache-curve-segmented { display:flex; border:1px solid rgba(255,255,255,.12); }
+.cache-curve-segmented button { flex:1; padding:8px 0; border:0; background:none; color:#b9b9bd; font:13px/1.4 "Geist Mono",monospace; cursor:pointer; }
+.cache-curve-segmented button + button { border-left:1px solid rgba(255,255,255,.12); }
+.cache-curve-segmented button[aria-pressed="true"] { background:#ededed; color:#141415; }
+.cache-curve figcaption,.linear-page .linear-blog-content .cache-curve-fallback { margin-top:12px; color:#808087; font-size:14px; line-height:1.6; }
+@media (max-width:600px) { .cache-curve-controls { grid-template-columns:minmax(0,1fr); } }

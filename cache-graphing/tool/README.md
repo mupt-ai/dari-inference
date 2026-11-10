@@ -107,6 +107,8 @@ The benchmark uses growing multi-turn conversations. The default `conversation-k
 
 ## Embed Shape
 
+The widget's frame colors and font can be set from the host page with `--dcc-ink`, `--dcc-muted`, `--dcc-faint`, `--dcc-bg`, `--dcc-panel`, `--dcc-rule`, `--dcc-rule-strong`, `--dcc-accent`, and `--dcc-font`.
+
 ```html
 <script type="module" src="/assets/dari-cache-cost-widget.js"></script>
 <dari-cache-cost-curve

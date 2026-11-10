@@ -389,14 +389,15 @@ function escapeHtml(value: string): string {
 
 function widgetStyles(): string {
   return `
+    /* Hosts can restyle the frame through the --dcc-* custom properties. */
     :host {
       display: block;
-      color: #f0eeeb;
-      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      color: var(--dcc-ink, #f0eeeb);
+      font-family: var(--dcc-font, "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace);
     }
     .widget {
-      border: 1px solid #2a2620;
-      background: #11100e;
+      border: 1px solid var(--dcc-rule, #2a2620);
+      background: var(--dcc-bg, #11100e);
       padding: 18px;
       container-type: inline-size;
     }
@@ -415,23 +416,23 @@ function widgetStyles(): string {
     }
     p {
       margin: 0 0 4px;
-      color: #a9a29a;
+      color: var(--dcc-muted, #a9a29a);
       font-size: 11px;
       letter-spacing: 0.06em;
       text-transform: uppercase;
     }
     .error-message {
       margin: 0;
-      color: #f0eeeb;
+      color: var(--dcc-ink, #f0eeeb);
       font-size: 12px;
       letter-spacing: 0;
       line-height: 1.5;
       text-transform: none;
     }
     header > span {
-      border: 1px solid #423b33;
+      border: 1px solid var(--dcc-rule-strong, #423b33);
       padding: 5px 8px;
-      color: #f6b342;
+      color: var(--dcc-accent, #f6b342);
       font-size: 12px;
       white-space: nowrap;
     }
@@ -441,20 +442,20 @@ function widgetStyles(): string {
       gap: 8px;
     }
     .metric-panel {
-      background: #171512;
+      background: var(--dcc-panel, #171512);
       padding: 11px 12px;
       min-width: 0;
     }
     .metric-panel span {
       display: block;
-      color: #7d756d;
+      color: var(--dcc-faint, #7d756d);
       font-size: 10px;
       letter-spacing: 0.04em;
       text-transform: uppercase;
     }
     .metric-panel p {
       margin: 0;
-      color: #a9a29a;
+      color: var(--dcc-muted, #a9a29a);
       font-size: 11px;
     }
     .metric-panel strong {
@@ -478,17 +479,17 @@ function widgetStyles(): string {
       pointer-events: none;
       max-width: 260px;
       padding: 8px 10px;
-      background: #171512;
-      border: 1px solid #423b33;
+      background: var(--dcc-panel, #171512);
+      border: 1px solid var(--dcc-rule-strong, #423b33);
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
       font-size: 11px;
       line-height: 1.45;
-      color: #a9a29a;
+      color: var(--dcc-muted, #a9a29a);
     }
     .legend-tip strong {
       display: block;
       margin-bottom: 3px;
-      color: #f0eeeb;
+      color: var(--dcc-ink, #f0eeeb);
       font-size: 12px;
     }
     .zoom-rect {
@@ -496,7 +497,7 @@ function widgetStyles(): string {
       z-index: 15;
       pointer-events: none;
       background: rgba(169, 162, 154, 0.1);
-      border: 1px solid #a9a29a;
+      border: 1px solid var(--dcc-muted, #a9a29a);
     }
     .chart-tooltip {
       position: absolute;
@@ -506,18 +507,18 @@ function widgetStyles(): string {
       flex-direction: column;
       gap: 2px;
       padding: 6px 9px;
-      background: #171512;
-      border: 1px solid #423b33;
+      background: var(--dcc-panel, #171512);
+      border: 1px solid var(--dcc-rule-strong, #423b33);
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
       font-size: 11px;
-      color: #a9a29a;
+      color: var(--dcc-muted, #a9a29a);
       white-space: nowrap;
     }
     .chart-tooltip-row {
       display: flex;
       align-items: center;
       gap: 6px;
-      color: #f0eeeb;
+      color: var(--dcc-ink, #f0eeeb);
     }
     .chart-tooltip-dot {
       display: inline-block;
@@ -526,18 +527,18 @@ function widgetStyles(): string {
       flex: none;
     }
     .chart-tooltip-meta {
-      color: #7d756d;
+      color: var(--dcc-faint, #7d756d);
     }
     .chart-tooltip strong {
-      color: #f0eeeb;
+      color: var(--dcc-ink, #f0eeeb);
       font-size: 12px;
       font-variant-numeric: tabular-nums;
     }
     .u-legend {
       margin-top: 10px;
-      font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-family: var(--dcc-font, "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace);
       font-size: 12px;
-      color: #a9a29a;
+      color: var(--dcc-muted, #a9a29a);
       text-align: left;
     }
     .u-legend .u-series {
@@ -558,7 +559,7 @@ function widgetStyles(): string {
     .u-legend .u-value {
       display: inline-block;
       min-width: 56px;
-      color: #f0eeeb;
+      color: var(--dcc-ink, #f0eeeb);
       margin-left: 4px;
     }
     .u-legend .u-series:first-child .u-value {
