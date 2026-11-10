@@ -30,19 +30,19 @@ The response includes a stable credential ID such as `cred_...`. Select it in a 
 ```yaml
 name: Production Router
 enabled_models:
-  - openrouter/openai/gpt-6-astra
+  - openai/gpt-6-astra
+model_providers:
+  openai/gpt-6-astra: openrouter
 provider_credential_ids:
   openrouter: cred_...
 routing_strategy: dari
 ```
 
-Or pass it directly:
-
 ```bash
-dari router create "Production Router" \
-  --model openrouter/openai/gpt-6-astra \
-  --provider-credential openrouter=cred_...
+dari router create ./router.yml
 ```
+
+Model IDs stay in the model owner's namespace (`openai/...`), and `model_providers` picks the gateway that serves them. The CLI has no flag for this, so use a manifest.
 
 ## Personal Subscriptions
 

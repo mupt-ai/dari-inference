@@ -4,8 +4,7 @@ description: Look up model reference costs for your routed requests without perf
 ---
 
 `POST https://routing.dari.dev/v1/request-costs` returns content-free pricing records
-for requests made with the same API key. Use the request UUID from your response ID
-(remove the `chatcmpl-` prefix for Chat Completions).
+for requests made with the same API key. Use `dari_routing.request_id` from the response, or strip the `chatcmpl-`, `resp_`, or `msg_` prefix from the response ID.
 
 ```bash
 curl https://routing.dari.dev/v1/request-costs \

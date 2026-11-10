@@ -36,7 +36,7 @@ model_providers:
   anthropic/claude-opus-5-5: amazon-bedrock
 ```
 
-Bedrock mappings use `global.` cross-region inference profiles by default. With [AWS Role or AWS IAM authentication](/router/configure-provider-keys#amazon-bedrock), the configured AWS Region selects the Bedrock endpoint and SigV4 signing region. A region embedded in an inference-profile ARN takes precedence. Custom models can bind a regional profile or ARN when you need a specific inference profile.
+Bedrock mappings use `us.` cross-region inference profiles by default. With [AWS Role or AWS IAM authentication](/router/configure-provider-keys#amazon-bedrock), the configured AWS Region selects the Bedrock endpoint and SigV4 signing region. A region embedded in an inference-profile ARN takes precedence. Custom models can bind a regional profile or ARN when you need a specific inference profile.
 
 The same models can be served from your own Microsoft Foundry or Azure OpenAI resource:
 

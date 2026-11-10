@@ -189,7 +189,7 @@
     },
     {
       "source": "/router/api-reference",
-      "destination": "/api-reference/overview"
+      "destination": "/api-reference/router/overview"
     },
     {
       "source": "/router/use-coding-agents",

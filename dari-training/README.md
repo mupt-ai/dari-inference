@@ -14,9 +14,9 @@ policy server (GPU or Tinker) <─ /sample per decision, /update per task group
 ```
 
 The reward is the verifier's score (`1 if tests pass else 0` for pass/fail
-verifiers) times `1 − 0.05 × cost / (cost of the priciest scoring rollout)`:
-for pass/fail tasks, `passed − 0.05 × cost / max passing cost`, with failures
-unpriced. Advantages are standardized within each task's group.
+verifiers) times `1 − 0.25 × cost / (cost of the priciest scoring rollout)`:
+for pass/fail tasks, `passed − 0.25 × cost / max passing cost`, with failures
+unpriced. Advantages are each rollout's reward minus its task group's mean, without dividing by the spread.
 
 ## One run = one config file
 
@@ -145,7 +145,7 @@ at once, and a new one starts as soon as a slot frees up, so one slow task
 never holds the rest back. Every `groupsPerUpdate` finished groups (default 4)
 become one policy update, which trains while rollouts continue on the current
 weights. Updates take the earliest-started finished groups first, so groups
-sampled from the oldest policy are used before they fall too far behind. Advantages stay standardized within each task's own group, and each
+sampled from the oldest policy are used before they fall too far behind. Advantages stay centered on each task's own group mean, and each
 trajectory carries equal weight in its update.
 
 A trajectory can therefore span an update: each decision records the policy

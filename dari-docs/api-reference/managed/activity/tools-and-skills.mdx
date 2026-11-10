@@ -17,7 +17,7 @@ description: "Read observed tool and skill usage, inventories, and capability de
 <ParamField query="key_source" type="string">`user`, `managed`, or `subscription`.</ParamField>
 <ParamField query="source_scope" type="string">`openai_chat`, `openai_responses`, `anthropic_messages`, comma-separated, `all`, or `none`.</ParamField>
 <ParamField query="mode" type="string" required>`tools` or `skills`.</ParamField>
-<ParamField query="bucket_seconds" type="integer" required>Use `60`, `300`, `900`, `1800`, `86400`, `604800`, or `2592000`.</ParamField>
+<ParamField query="bucket_seconds" type="integer" required>Use `60`, `300`, `900`, `1800`, `3600`, `86400`, `604800`, or `2592000`.</ParamField>
 <ParamField query="series_id" type="array">Capability to include in the time series. Repeatable.</ParamField>
 
 <RequestExample>
@@ -36,9 +36,9 @@ GET /v1/organizations/{org}/routing/activity/tools-skills/inventory
 ```
 
 <ParamField query="search" type="string">Search capability names and IDs.</ParamField>
-<ParamField query="sort_by" type="string" default="uses">`name`, `uses`, or `latest`.</ParamField>
+<ParamField query="sort_by" type="string" default="uses">`name`, `uses`, `latest`, or `file_reads`.</ParamField>
 <ParamField query="sort_direction" type="string" default="desc">`asc` or `desc`.</ParamField>
-<ParamField query="limit" type="integer" default="50">Maximum capabilities.</ParamField>
+<ParamField query="limit" type="integer" default="20">Maximum capabilities.</ParamField>
 <ParamField query="offset" type="integer" default="0">Capabilities to skip.</ParamField>
 
 ```bash
@@ -51,6 +51,8 @@ dari activity tools list --from 2026-07-01T00:00:00Z --to 2026-07-08T00:00:00Z -
 GET /v1/organizations/{org}/routing/activity/tools-skills/detail
 ```
 
+<ParamField query="mode" type="string" required>`tools` or `skills`.</ParamField>
+<ParamField query="bucket_seconds" type="integer" required>Use `60`, `300`, `900`, `1800`, `3600`, `86400`, `604800`, or `2592000`.</ParamField>
 <ParamField query="capability_id" type="string" required>Exact capability identity from inventory.</ParamField>
 
 ```bash

@@ -287,9 +287,9 @@
 .tm-tools mark { background: none; color: #d5ded7; }
 .tm-tools p span { display: block; margin-top: 4px; color: #b8dd98; }
 .tm-tools p .tm-payoff-emphasis { color: #fbf8f0; }
-.tm-tools ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, 72px); grid-auto-flow: column; column-gap: clamp(36px, 4vw, 64px); width: 100%; margin: 0; padding: 0; list-style: none; }
+.tm-tools ul { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: 72px; grid-auto-flow: column; column-gap: clamp(36px, 4vw, 64px); width: 100%; margin: 0; padding: 0; list-style: none; }
 .tm-tools li { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 18px; align-items: center; min-height: 64px; border-bottom: 1px solid var(--line); font-size: 16px; }
-.tm-tools li:nth-child(odd) { border-top: 1px solid var(--line-strong); }
+.tm-tools li { border-top: 1px solid var(--line-strong); }
 .tm-tools li > strong { display: flex; align-items: center; gap: 13px; font-weight: 750; }
 .tm-tools li > strong svg { width: 22px; height: 22px; flex: 0 0 22px; fill: currentColor; color: #f2eee4; }
 .tm-tools li > span { display: flex; justify-self: end; align-items: center; gap: 9px; color: #d5ded7; font-size: 11px; font-weight: 700; }
@@ -298,7 +298,7 @@
 .tm-policy { padding-block: 72px; }
 .tm-policy .tm-section-copy { grid-template-columns: auto 1fr; align-items: end; }
 .tm-policy .tm-section-copy > p { max-width: none; justify-self: end; color: var(--ink); font-weight: 500; white-space: nowrap; }
-.tm-policy-cards { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 2px solid var(--line-strong); border-left: 2px solid var(--line-strong); }
+.tm-policy-cards { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 2px solid var(--line-strong); border-left: 2px solid var(--line-strong); }
 .tm-policy-cards article { display: grid; grid-template-rows: 164px 1fr; min-height: 0; border-right: 2px solid var(--line-strong); border-bottom: 2px solid var(--line-strong); background: var(--surface-2); }
 .tm-policy-cards .tm-policy-visual { display: grid; place-items: center; border-bottom: 1px solid var(--line-strong); background: #f7f2e8; color: #131813; }
 .tm-policy-graphic { display: block; width: 100%; height: 100%; object-fit: cover; }

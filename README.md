@@ -3,7 +3,7 @@
 Dari gives applications and coding agents one OpenAI-compatible endpoint that selects a model and reasoning effort (`off`, `minimal`, `low`, `medium`, `high`, `xhigh`, or `max`) for each request.
 
 Dari has two related product surfaces:
-- **Managed Dari Router** selects a model and reasoning effort for each OpenAI-compatible request. Every organization gets a default router at `/v1`; you can edit its model set, add benchmark scorecards ("evals"), bring provider keys, or define additional routers in YAML with custom rules.
+- **Managed Dari Router** selects a model and reasoning effort for each OpenAI-compatible request. Every organization gets a default router at `/v1`; you can edit its model set, record benchmark scorecards ("evals") that routing draws on automatically, bring provider keys, or define additional routers in YAML with custom rules.
 - **Router Core framework** lets you self-host the routing boundary with `@mupt-ai/dari-router`, your own policy, and Pi AI or custom executors.
 
 This monorepo contains the router platform along with the web app, CLI, public docs, and reusable routing core.
@@ -87,7 +87,7 @@ This is the platform monorepo. Projects are kept side by side with their own bui
 | Path | Purpose | Distribution |
 | --- | --- | --- |
 | `dari/` | The public open-source repository: the Go CLI at its root (router, credential, organization, and coding-agent workflows, plus the local gateway), `packages/router` (the TypeScript model-selection and cache-aware cost pipeline, with managed-router YAML examples), and `packages/gateway` (the self-hostable gateway runtime). Released together at one version | Mirrored to [`mupt-ai/dari`](https://github.com/mupt-ai/dari); the CLI and gateway binaries ship in its releases, and the packages publish to npm as [`@mupt-ai/dari-router`](https://www.npmjs.com/package/@mupt-ai/dari-router) and [`@mupt-ai/dari-gateway`](https://www.npmjs.com/package/@mupt-ai/dari-gateway) |
-| `dari-pareto/` | Static and interactive React Pareto frontier plots for eval results | Apache-2.0 package prepared as `@mupt-ai/dari-pareto` and mirrored to [`mupt-ai/dari-pareto`](https://github.com/mupt-ai/dari-pareto) |
+| `dari-pareto/` | Static and interactive React Pareto frontier plots for eval results | Apache-2.0 package published as [`@mupt-ai/dari-pareto`](https://www.npmjs.com/package/@mupt-ai/dari-pareto) and mirrored to [`mupt-ai/dari-pareto`](https://github.com/mupt-ai/dari-pareto) |
 | `dari-docs/` | Mintlify source for [docs.dari.dev](https://docs.dari.dev) | Public documentation source in this monorepo |
 | `dari-backend/` | Control plane API | Hosted platform code; not mirrored as a standalone public repository |
 | `dari-routing-backend/` | OpenAI-compatible routing runtime | Hosted platform code; not mirrored as a standalone public repository |

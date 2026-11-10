@@ -118,7 +118,7 @@ function TechnicalHeroCurrent() {
 
 function BenchmarkProof() {
   const highlights = [
-    ["2.6×", "Cheaper", "Than the lowest-cost comparison run on the full suite."],
+    ["3.2×", "Cheaper", "Than the lowest-cost comparison run on the full suite."],
     ["4.7%", "Higher Accuracy", "Than that lower-performing, higher-cost comparison run."],
     ["7×", "Cheaper", "Than Fable 5 + Claude Code, within roughly four accuracy points."],
   ] as const;
@@ -198,9 +198,7 @@ function PracticeSpread() {
 }
 
 const connectedTools = [
-  ["Claude Cowork", "claude"],
-  ["ChatGPT Work", "openai"],
-  ["Claude Code", "claude"],
+    ["Claude Code", "claude"],
   ["Codex", "openai"],
 ] as const;
 
@@ -212,10 +210,9 @@ function ToolIcon({ type }: { type: (typeof connectedTools)[number][1] }) {
 }
 
 const policies = [
-  ["quality", "Your Evals Set The Bar", "Every route must clear your standard."],
-  ["budget", "Control Spend By Team", "Apply team caps before spend occurs."],
+  ["quality", "Your Evals Inform Routing", "Routing draws on your evals for every request."],
+  ["budget", "See Spend By Model", "Track cost and usage per model across your routers."],
   ["provider", "Keep Vendor Choice Open", "Use OpenAI, Anthropic, or Fireworks."],
-  ["data", "Zero Data Retention", "Set Retention By Router."],
 ] as const;
 
 function PolicyGraphic({ type }: { type: (typeof policies)[number][0] }) {
@@ -240,7 +237,7 @@ export default function Threshold() {
               <span className="tm-title-line" aria-hidden="true">The Cost.</span>
             </h1>
             <p>
-              <span className="tm-tool-payoff">Save on your <strong className="tm-tool-emphasis">Claude Cowork</strong> and <strong className="tm-tool-emphasis">ChatGPT Work</strong> spend.</span>
+              <span className="tm-tool-payoff">Save on your <strong className="tm-tool-emphasis">Claude Code</strong> and <strong className="tm-tool-emphasis">Codex</strong> spend.</span>
               <span className="tm-routing-payoff">With <strong className="tm-dari-emphasis">Dari</strong>, routine work moves to less expensive models<br />when it clears the quality bar you set.</span>
             </p>
             <div className="tm-actions"><DemoLink className="tm-demo-primary tm-demo-hero" /></div>
@@ -272,7 +269,7 @@ export default function Threshold() {
       </section>
 
       <section className="tm-policy tm-shell" id="policy">
-        <Reveal className="tm-section-copy"><h2>Set Rules Once.</h2><p>Control quality, budgets, providers, and retention across every tool.</p></Reveal>
+        <Reveal className="tm-section-copy"><h2>Set Rules Once.</h2><p>Set routing rules once and apply them across every tool.</p></Reveal>
         <Reveal className="tm-policy-cards" delay={80}>
           {policies.map(([type, title, description]) => <article key={type}><div className="tm-policy-visual"><PolicyGraphic type={type} /></div><div className="tm-policy-copy"><h3>{title}</h3><p>{description}</p></div></article>)}
         </Reveal>

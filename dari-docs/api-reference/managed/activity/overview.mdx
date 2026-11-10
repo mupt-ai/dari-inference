@@ -19,7 +19,7 @@ description: "Usage, spend, savings, tokens, cache, model mix, key sources, and 
 <ParamField query="status" type="string">`completed`, `provider_error`, `selector_error`, or `aborted`.</ParamField>
 <ParamField query="key_source" type="string">`user`, `managed`, or `subscription`.</ParamField>
 <ParamField query="source_scope" type="string">`openai_chat`, `openai_responses`, `anthropic_messages`, comma-separated, `all`, or `none`.</ParamField>
-<ParamField query="bucket_seconds" type="integer">`60`, `300`, `900`, `1800`, `86400`, `604800`, or `2592000`.</ParamField>
+<ParamField query="bucket_seconds" type="integer" required>`60`, `300`, `900`, `1800`, `3600`, `86400`, `604800`, or `2592000`.</ParamField>
 
 <RequestExample>
 ```bash cURL
