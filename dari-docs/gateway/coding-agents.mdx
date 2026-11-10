@@ -14,7 +14,7 @@ The first launch on a machine that has not signed in asks where agents route, an
 - **Fully local.** The CLI installs this gateway's standalone binary and runs it in the background on `127.0.0.1:7340`, with no config file. Only that machine can use it. Manage it with `dari gateway status`, `start`, `stop`, `restart`, `models`, and `auto-routing`.
 - **Self-hosted.** Enter the URL of a gateway your team runs and one of its `DARI_GATEWAY_KEYS`.
 
-`dari claude --connect` opens the gateway's Accounts page to connect subscriptions; on a local gateway it also saves provider API keys and the Dari API key auto-routing uses. A local gateway serves only the API keys saved there, never provider keys exported in your shell.
+`dari gateway accounts` opens the gateway's Accounts page to connect subscriptions; on a local gateway it also saves provider API keys (Anthropic, OpenAI, DeepSeek, xAI, Meta, and Fireworks) and the Dari API key auto-routing uses. `dari <agent> --connect` opens the same page before launching. A local gateway serves only the API keys saved there, never provider keys exported in your shell.
 
 ## Launch An Agent
 
