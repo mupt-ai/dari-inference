@@ -14,6 +14,7 @@ type CatalogModel = {
   id: string;
   display_name: string;
   default_provider: string;
+  deprecated?: boolean;
   average_output_tokens: Record<string, number | undefined>;
 };
 
@@ -45,10 +46,10 @@ const DEFAULT_CACHE_HIT_PROBABILITY: Record<Provider, number> = {
 };
 
 const DEFAULT_MODEL_BY_PROVIDER: Record<Provider, string> = {
-  openai: "openai/gpt-5.6-sol",
-  anthropic: "anthropic/claude-fable-5",
-  fireworks: "zai-org/GLM-5.2",
-  meta: "meta/muse-spark-1.2"
+  openai: "openai/gpt-6.1-sol",
+  anthropic: "anthropic/claude-fable-5-2",
+  fireworks: "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  meta: "meta/muse-spark-1.3"
 };
 
 const PROVIDER_LABELS: Record<Provider, string> = {
@@ -65,9 +66,16 @@ const CACHE_POLICY_BY_PROVIDER: Record<Provider, CachePolicy> = {
   meta: "meta-unknown"
 };
 
+// Anthropic's documented minimum cacheable prompt lengths; unlisted models fall back to 1,024.
 const ANTHROPIC_CACHE_MINIMUMS: Record<string, number> = {
+  "anthropic/claude-fable-5-2": 512,
+  "anthropic/claude-fable-5-1": 512,
   "anthropic/claude-fable-5": 512,
-  "anthropic/claude-sonnet-4-6": 1024,
+  "anthropic/claude-opus-5-5": 512,
+  "anthropic/claude-opus-5": 512,
+  "anthropic/claude-sonnet-5-5": 512,
+  "anthropic/claude-sonnet-5": 1024,
+  "anthropic/claude-haiku-5-5": 512,
   "anthropic/claude-haiku-4-5": 4096
 };
 
@@ -163,8 +171,11 @@ export function clonePreset(modelId: string): ModelPreset {
   };
 }
 
-export function modelsForProvider(provider: Provider): ModelPreset[] {
-  return MODEL_PRESETS.filter((model) => model.provider === provider);
+// Deprecated catalog models stay resolvable for saved embeds but leave the picker unless selected.
+export function modelsForProvider(provider: Provider, selectedId?: string): ModelPreset[] {
+  return MODEL_PRESETS.filter(
+    (model) => model.provider === provider && (!model.deprecated || model.id === selectedId)
+  );
 }
 
 export function defaultModelIdForProvider(provider: Provider): string {
@@ -213,6 +224,7 @@ function catalogModelToPreset(
     id: model.id,
     label: `${PROVIDER_LABELS[provider]} ${model.display_name}`,
     provider,
+    deprecated: model.deprecated === true,
     policy: CACHE_POLICY_BY_PROVIDER[provider],
     pricing: catalogPricing(mapping.cost, provider),
     supportsFastMode,

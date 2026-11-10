@@ -228,13 +228,13 @@ describe("cache calculator", () => {
     }
   });
 
-  test("uses Sol as the incumbent and GLM 5.2 as the switch candidate", () => {
-    expect(defaultModelIdForProvider("openai")).toBe("openai/gpt-5.6-sol");
-    expect(defaultModelIdForProvider("anthropic")).toBe("anthropic/claude-fable-5");
-    expect(defaultModelIdForProvider("fireworks")).toBe("zai-org/GLM-5.2");
-    expect(defaultModelIdForProvider("meta")).toBe("meta/muse-spark-1.2");
-    expect(DEFAULT_SCENARIO.currentModelId).toBe("openai/gpt-5.6-sol");
-    expect(DEFAULT_SCENARIO.candidateModelId).toBe("zai-org/GLM-5.2");
+  test("uses GPT-6.1 Sol as the incumbent and DeepSeek V4.1 Flash 1017 as the switch candidate", () => {
+    expect(defaultModelIdForProvider("openai")).toBe("openai/gpt-6.1-sol");
+    expect(defaultModelIdForProvider("anthropic")).toBe("anthropic/claude-fable-5-2");
+    expect(defaultModelIdForProvider("fireworks")).toBe("deepseek-ai/DeepSeek-V4.1-Flash-1017");
+    expect(defaultModelIdForProvider("meta")).toBe("meta/muse-spark-1.3");
+    expect(DEFAULT_SCENARIO.currentModelId).toBe("openai/gpt-6.1-sol");
+    expect(DEFAULT_SCENARIO.candidateModelId).toBe("deepseek-ai/DeepSeek-V4.1-Flash-1017");
     expect(DEFAULT_SCENARIO.currentShape).toEqual({
       newInputTokensPerTurn: 1200,
       billedOutputTokensPerTurn: 340,
@@ -242,7 +242,7 @@ describe("cache calculator", () => {
     });
     expect(DEFAULT_SCENARIO.candidateShape).toEqual({
       newInputTokensPerTurn: 1200,
-      billedOutputTokensPerTurn: 295,
+      billedOutputTokensPerTurn: 598,
       serializedAssistantTokensPerTurn: 150
     });
   });
@@ -295,7 +295,13 @@ describe("cache calculator", () => {
       const mapping = defaultMappings[0];
       const provider = catalogModel.default_provider as Provider;
       const preset = modelById(catalogModel.id);
-      expect(modelsForProvider(provider).map((model) => model.id)).toContain(catalogModel.id);
+      const listed = modelsForProvider(provider).map((model) => model.id);
+      if (catalogModel.deprecated) {
+        expect(listed).not.toContain(catalogModel.id);
+        expect(modelsForProvider(provider, catalogModel.id).map((model) => model.id)).toContain(catalogModel.id);
+      } else {
+        expect(listed).toContain(catalogModel.id);
+      }
       expect(preset.label).toContain(catalogModel.display_name);
       expect(preset.contextWindow).toBe(mapping.context_window);
       expect(preset.supportedThinkingLevels).toEqual(mapping.supported_thinking_levels);

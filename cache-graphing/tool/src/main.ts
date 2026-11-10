@@ -192,7 +192,7 @@ function renderProviderModelSelector(side: "current" | "candidate", title: strin
           <span>Model</span>
           ${customSelect(
             `${side}ModelId`,
-            modelsForProvider(model.provider).map((option) => ({ value: option.id, label: shortModelLabel(option) })),
+            modelsForProvider(model.provider, model.id).map((option) => ({ value: option.id, label: shortModelLabel(option) })),
             model.id,
             `${title} model`
           )}

@@ -175,6 +175,9 @@ jobs:
               - 'dari-landing-page/**'
               - 'dari-business-landing-page/**'
               - 'cache-graphing/**'
+              # The cache-cost curve bundles model prices from these at build time.
+              - 'dari-backend/config/router-model-catalog.json'
+              - 'dari-backend/config/provider-model-mappings.json'
               - 'dari-backend/terraform/**'
 
   validate-migrations:

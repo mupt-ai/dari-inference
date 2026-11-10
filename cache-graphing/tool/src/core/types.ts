@@ -19,6 +19,7 @@ export type ModelPreset = {
   id: string;
   label: string;
   provider: Provider;
+  deprecated?: boolean;
   policy: CachePolicy;
   pricing: ModelPricing;
   supportsFastMode: boolean;
