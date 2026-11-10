@@ -14,7 +14,7 @@ For checks from `dari-frontend/`, build the local router package before installi
 web dependencies so preview imputation matches hosted routing:
 
 ```bash
-(cd ../dari-router && bun install --frozen-lockfile && bun run build)
+(cd ../dari && bun install --frozen-lockfile && cd packages/router && bun run build)
 bun install --frozen-lockfile
 bun run typecheck
 bun run test

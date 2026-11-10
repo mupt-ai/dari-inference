@@ -1,14 +1,12 @@
 FROM oven/bun:1.3-alpine
 
 # Build context is the monorepo root so the local @mupt-ai/dari-router and
-# @mupt-ai/dari-gateway dependencies are available at install time.
+# @mupt-ai/dari-gateway (the dari/ workspace) are available at install time.
 WORKDIR /app
 
-COPY dari-router ./dari-router
-RUN cd dari-router && bun install --frozen-lockfile && bun run build
-
-COPY dari-gateway ./dari-gateway
-RUN cd dari-gateway && bun install --frozen-lockfile
+COPY dari/package.json dari/bun.lock dari/bunfig.toml ./dari/
+COPY dari/packages ./dari/packages
+RUN cd dari && bun install --frozen-lockfile && cd packages/router && bun run build
 
 WORKDIR /app/dari-routing-backend
 

@@ -8,7 +8,7 @@ Dari has two related product surfaces:
 
 This monorepo contains the router platform along with the web app, CLI, public docs, and reusable routing core.
 
-[Documentation](https://docs.dari.dev) · [Dashboard](https://app.dari.dev) · [Public CLI](https://github.com/mupt-ai/dari-cli)
+[Documentation](https://docs.dari.dev) · [Dashboard](https://app.dari.dev) · [Public CLI](https://github.com/mupt-ai/dari)
 
 ## Send a first routed request
 
@@ -67,18 +67,18 @@ The session-affinity headers keep turns from one coding session grouped together
 
 ## Managed router examples
 
-The managed path lets you define routers as YAML manifests and create them with the public CLI. The [`dari-router/examples/managed/`](dari-router/examples/managed/) directory contains examples for automatic selection, BYOK, custom rules, and eval-backed routing.
+The managed path lets you define routers as YAML manifests and create them with the public CLI. The [`dari/packages/router/examples/managed/`](dari/packages/router/examples/managed/) directory contains examples for automatic selection, BYOK, custom rules, and eval-backed routing.
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-cli/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari/main/install.sh | bash
 dari auth login
-dari router create dari-router/examples/managed/dari/router.yml
+dari router create dari/packages/router/examples/managed/dari/router.yml
 dari router get <router-id>
 ```
 
-Use a routing API key with the returned endpoint to send OpenAI-compatible requests. For self-hosted routing, see [`dari-router/examples/`](dari-router/examples/).
+Use a routing API key with the returned endpoint to send OpenAI-compatible requests. For self-hosted routing, see [`dari/packages/router/examples/`](dari/packages/router/examples/).
 
-See the [Dari CLI README](dari-cli/README.md) for router commands and YAML manifest fields.
+See the [Dari CLI README](dari/README.md) for router commands and YAML manifest fields.
 
 ## Repository guide
 
@@ -86,8 +86,7 @@ This is the platform monorepo. Projects are kept side by side with their own bui
 
 | Path | Purpose | Distribution |
 | --- | --- | --- |
-| `dari-cli/` | Go CLI for router, credential, and organization workflows, including agent instructions exposed by `dari --skill` | Mirrored to [`mupt-ai/dari-cli`](https://github.com/mupt-ai/dari-cli) on release |
-| `dari-router/` | Pure TypeScript model-selection and cache-aware cost pipeline, plus managed-router YAML examples | Apache-2.0 package published as [`@mupt-ai/dari-router`](https://www.npmjs.com/package/@mupt-ai/dari-router) and mirrored to [`mupt-ai/dari-router`](https://github.com/mupt-ai/dari-router) |
+| `dari/` | The public open-source repository: the Go CLI at its root (router, credential, organization, and coding-agent workflows, plus the local gateway), `packages/router` (the TypeScript model-selection and cache-aware cost pipeline, with managed-router YAML examples), and `packages/gateway` (the self-hostable gateway runtime). Released together at one version | Mirrored to [`mupt-ai/dari`](https://github.com/mupt-ai/dari); the CLI and gateway binaries ship in its releases, and the packages publish to npm as [`@mupt-ai/dari-router`](https://www.npmjs.com/package/@mupt-ai/dari-router) and [`@mupt-ai/dari-gateway`](https://www.npmjs.com/package/@mupt-ai/dari-gateway) |
 | `dari-pareto/` | Static and interactive React Pareto frontier plots for eval results | Apache-2.0 package prepared as `@mupt-ai/dari-pareto` and mirrored to [`mupt-ai/dari-pareto`](https://github.com/mupt-ai/dari-pareto) |
 | `dari-docs/` | Mintlify source for [docs.dari.dev](https://docs.dari.dev) | Public documentation source in this monorepo |
 | `dari-backend/` | Control plane API | Hosted platform code; not mirrored as a standalone public repository |
@@ -145,10 +144,10 @@ Run checks from the relevant project:
 (cd dari-backend && uv sync --group dev --frozen && uv run pytest tests)
 
 # Public CLI
-(cd dari-cli && go vet ./... && go test -race ./... && go build ./...)
+(cd dari && go vet ./... && go test -race ./... && go build ./...)
 
 # Routing core
-(cd dari-router && bun install --frozen-lockfile && bun run typecheck && bun test && bun run build)
+(cd dari && bun install --frozen-lockfile && cd packages/router && bun run typecheck && bun test && bun run build)
 
 # Pareto plotting
 (cd dari-pareto && bun install --frozen-lockfile && bun run typecheck && bun test && bun run test:package)
@@ -169,4 +168,4 @@ Never commit API keys, provider credentials, source conversations, benchmark dat
 
 ## Licensing
 
-This monorepo does not currently declare one repository-wide license. `dari-router/` and `dari-pareto/` are licensed under Apache-2.0; do not assume that license applies to the other directories. The standalone public mirrors should be treated according to the license files present in those repositories.
+This monorepo does not currently declare one repository-wide license. `dari/` and `dari-pareto/` are licensed under Apache-2.0; do not assume that license applies to the other directories. The standalone public mirrors should be treated according to the license files present in those repositories.

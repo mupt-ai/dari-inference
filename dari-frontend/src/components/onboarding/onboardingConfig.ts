@@ -3,7 +3,7 @@ export const DOCS_QUICKSTART_URL =
 export const KEY_PLACEHOLDER = "<ROUTING_API_KEY>";
 
 export const DARI_CLI_INSTALL_COMMAND =
-  "curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari-cli/main/install.sh | bash";
+  "curl -fsSL https://raw.githubusercontent.com/mupt-ai/dari/main/install.sh | bash";
 export type OnboardingPath = "agents" | "api";
 
 export function onboardingSteps(path: OnboardingPath) {

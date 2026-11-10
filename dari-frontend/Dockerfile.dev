@@ -2,8 +2,9 @@ FROM oven/bun:1.3-alpine
 
 # Root context keeps preview and hosted routing on the same router package.
 WORKDIR /app
-COPY dari-router ./dari-router
-RUN cd dari-router && bun install --frozen-lockfile && bun run build
+COPY dari/package.json dari/bun.lock dari/bunfig.toml ./dari/
+COPY dari/packages ./dari/packages
+RUN cd dari && bun install --frozen-lockfile && cd packages/router && bun run build
 
 WORKDIR /app/dari-frontend
 COPY dari-frontend/package.json dari-frontend/bun.lock ./

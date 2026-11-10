@@ -23,7 +23,7 @@ const LINKS = {
   app: "https://app.dari.dev/login",
   docs: "https://docs.dari.dev",
   call: "https://calendly.com/avyay-dari/30min",
-  github: "https://github.com/mupt-ai/dari-router",
+  github: "https://github.com/mupt-ai/dari",
   hf: "https://huggingface.co/dari-ai/router-slm-v2",
   gateway: "https://docs.dari.dev/gateway/self-hosting",
   x: "https://x.com/daridotdev",
@@ -86,7 +86,7 @@ function Chevron() {
 
 /** The script's host gives way to an ellipsis when space runs out; its path always shows. */
 const SCRIPT_HOST = "https://raw.githubusercontent.com";
-const SCRIPT_PATH = "/mupt-ai/dari-cli/main/install.sh";
+const SCRIPT_PATH = "/mupt-ai/dari/main/install.sh";
 const INSTALL = `curl -fsSL ${SCRIPT_HOST}${SCRIPT_PATH} | bash`;
 /** A URL in pieces that end at its slashes, so that when the command wraps it breaks there. */
 const breakable = (url: string) =>

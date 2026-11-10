@@ -1,12 +1,11 @@
 # Dari Routing Backend
 
-The hosted routing service: the open-source [`dari-gateway`](../dari-gateway) runtime composed with Dari's hosted platform.
+The hosted routing service: the open-source [gateway](../dari/packages/gateway) runtime composed with Dari's hosted platform.
 
-`src/platform/hosted_platform.ts` implements the gateway's `GatewayPlatform` over the control plane in `dari-backend` (org auth, routing API key resolution, managed/BYOK provider keys, personal subscriptions, prefix state, usage billing, and request ingest), plus Sentry and PostHog. `src/http/server.ts` adds the hosted-only routes (`/v1/request-costs`, `/v1/auto-router/select`) and the selector chain in `src/strategies/selector_backends.ts`. Everything that translates protocols, executes providers, or decides routes lives in the gateway; change it there. Gateway sources resolve their dependencies from `dari-gateway/node_modules`, so install both:
+`src/platform/hosted_platform.ts` implements the gateway's `GatewayPlatform` over the control plane in `dari-backend` (org auth, routing API key resolution, managed/BYOK provider keys, personal subscriptions, prefix state, usage billing, and request ingest), plus Sentry and PostHog. `src/http/server.ts` adds the hosted-only routes (`/v1/request-costs`, `/v1/auto-router/select`) and the selector chain in `src/strategies/selector_backends.ts`. Everything that translates protocols, executes providers, or decides routes lives in the gateway; change it there. Install the `dari/` workspace, which holds the gateway and router, before this package:
 
 ```bash
-(cd ../dari-router && bun install --frozen-lockfile && bun run build)
-(cd ../dari-gateway && bun install --frozen-lockfile)
+(cd ../dari && bun install --frozen-lockfile && cd packages/router && bun run build)
 bun install --frozen-lockfile
 ```
 

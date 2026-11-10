@@ -51,8 +51,8 @@ jobs:
       tf_working_dir: dari-backend/terraform/environments/prod
       skip_if_backend_missing: false
 
-  release-dari-cli:
-    name: release-dari-cli
+  release-dari:
+    name: release-dari
     needs: verify-tag-source
     if: ${{ github.event_name == 'release' && !github.event.release.prerelease && !github.event.release.draft }}
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -71,9 +71,11 @@ jobs:
           app-id: ${{ secrets.MIRROR_APP_ID }}
           private-key: ${{ secrets.MIRROR_APP_PRIVATE_KEY }}
           owner: mupt-ai
-          repositories: dari-cli
+          repositories: dari
 
-      - name: Push dari-cli tag to mirror
+      # The tag releases the CLI, gateway binaries, and npm packages from the
+      # public mupt-ai/dari repository (its release.yml).
+      - name: Push the release tag to mupt-ai/dari
         env:
           APP_TOKEN: ${{ steps.app-token.outputs.token }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
@@ -82,11 +84,11 @@ jobs:
           git config user.name  "mupt-ai-mirror-bot[bot]"
           git config user.email "mupt-ai-mirror-bot[bot]@users.noreply.github.com"
 
-          SPLIT_SHA=$(git subtree split --prefix=dari-cli HEAD)
-          echo "Split SHA for dari-cli at ${RELEASE_TAG}: ${SPLIT_SHA}"
+          SPLIT_SHA=$(git subtree split --prefix=dari HEAD)
+          echo "Split SHA for dari at ${RELEASE_TAG}: ${SPLIT_SHA}"
 
           git push \
-            "https://x-access-token:${APP_TOKEN}@github.com/mupt-ai/dari-cli.git" \
+            "https://x-access-token:${APP_TOKEN}@github.com/mupt-ai/dari.git" \
             "${SPLIT_SHA}:refs/tags/${RELEASE_TAG}"
 
   sync-public-evals:

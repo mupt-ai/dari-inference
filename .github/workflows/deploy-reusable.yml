@@ -161,11 +161,16 @@ jobs:
               - 'dari-backend/pyproject.toml'
               - 'dari-backend/uv.lock'
             routing:
-              - 'dari-router/**'
-              - 'dari-gateway/**'
+              - 'dari/packages/**'
+              - 'dari/package.json'
+              - 'dari/bun.lock'
+              - 'dari/bunfig.toml'
               - 'dari-routing-backend/**'
             web:
-              - 'dari-router/**'
+              - 'dari/packages/router/**'
+              - 'dari/package.json'
+              - 'dari/bun.lock'
+              - 'dari/bunfig.toml'
               - 'dari-frontend/**'
               - 'dari-landing-page/**'
               - 'dari-business-landing-page/**'
@@ -234,18 +239,17 @@ jobs:
           bun-version: 1.3.14
 
       - name: Run router core checks
-        working-directory: dari-router
+        working-directory: dari
         run: |
           bun install --frozen-lockfile
+          cd packages/router
           bun run typecheck
           bun test
           bun run build
 
       - name: Run gateway checks
-        working-directory: dari-gateway
+        working-directory: dari/packages/gateway
         run: |
-          bun install --frozen-lockfile
-          ../scripts/link-gateway-router.sh
           bun run typecheck
           bun test
 
@@ -800,8 +804,8 @@ jobs:
           echo "url_map=${URL_MAP}" >> "$GITHUB_OUTPUT"
 
       - name: Build router for web
-        working-directory: dari-router
-        run: bun install --frozen-lockfile && bun run build
+        working-directory: dari
+        run: bun install --frozen-lockfile && (cd packages/router && bun run build)
 
       - name: Install web dependencies
         working-directory: dari-frontend

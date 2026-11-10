@@ -13,17 +13,18 @@ This is the sole repository-owned `AGENTS.md` for the Dari monorepo. Root `CLAUD
 - `dari-frontend/` — authenticated Vite/React app.
 - `dari-landing-page/` — `dari.dev` developer marketing site.
 - `dari-business-landing-page/` — `usedari.com` business marketing site.
-- `dari-router/` — public Apache-2.0 TypeScript package, published as `@mupt-ai/dari-router`; owns the router framework and deterministic policy, not credentials, persistence, billing, or telemetry.
 - `dari-pareto/` — public Apache-2.0 React package, published as `@mupt-ai/dari-pareto`; renders static and interactive Pareto frontier plots from consumer-supplied data.
-- `dari-gateway/` — Apache-2.0 TypeScript package, `@mupt-ai/dari-gateway`; the self-hostable gateway runtime (protocol translation, provider execution, subscription pooling, failover, prefix-cache state) behind one `GatewayPlatform` seam, plus the self-hosted platform in `src/self_host/`. Intended for public release: no secrets, internal documentation, or private control-plane details.
-- `dari-routing-backend/` — hosted routing service: `dari-gateway` composed with the hosted platform (control-plane resolution, billing, ingest, Sentry, PostHog), the hosted selector chain, and hosted-only routes.
+- `dari/` — the public Apache-2.0 repository, mirrored to `mupt-ai/dari` and released at one version:
+  - the root is the Go CLI (`cmd/`, `internal/`). Private backend builds, tests, and images must not depend on it except in explicit end-to-end validation.
+  - `packages/router/` — published as `@mupt-ai/dari-router`; owns the router framework and deterministic policy, not credentials, persistence, billing, or telemetry.
+  - `packages/gateway/` — published as `@mupt-ai/dari-gateway`, with standalone binaries in each release; the self-hostable gateway runtime (protocol translation, provider execution, subscription pooling, failover, prefix-cache state) behind one `GatewayPlatform` seam, plus the self-hosted platform in `src/self_host/`.
+- `dari-routing-backend/` — hosted routing service: the gateway composed with the hosted platform (control-plane resolution, billing, ingest, Sentry, PostHog), the hosted selector chain, and hosted-only routes.
 - `dari-training/` — private data collection and training experiments. It may import production routing behavior; production code must never import training code. Keep generated data, traces, checkpoints, and credentials untracked.
-- `dari-cli/` — public Go CLI. Private backend builds, tests, and images must not depend on this sibling checkout except in explicit end-to-end validation.
 - `dari-docs/` — Mintlify public documentation.
 
-`dari-cli/`, `dari-router/`, and `dari-pareto/` are mirrored publicly with rewritten history. Never place secrets, internal documentation, or private control-plane details there.
+`dari/` and `dari-pareto/` are mirrored publicly with rewritten history. Never place secrets, internal documentation, or private control-plane details there.
 
-Build `dari-router` before validating `dari-gateway`, `dari-routing-backend`, or `dari-training`. `dari-gateway` pins the published `@mupt-ai/dari-router` so the public mirror installs unchanged; run `scripts/link-gateway-router.sh` after installing `dari-gateway` to test against the local router checkout (CI does this in every job). `dari-routing-backend` consumes the local router and `dari-gateway` through `file:` dependencies. Install `dari-gateway` dependencies and link the router before `dari-routing-backend` or `dari-training`: gateway sources resolve them from `dari-gateway/node_modules`. Build `dari-gateway` before validating `dari-training`: Node resolves it through `dist/`, while Bun uses its sources.
+`dari/` is one Bun workspace: `bun install` there installs both packages and links the gateway to the local router (`workspace:*`). A release sets every package to the tag's version and pins that exact router (`dari/scripts/set-version.ts`). Build the router before validating the gateway, `dari-routing-backend`, or `dari-training`; it is consumed through `dist/`. `dari-routing-backend` consumes both packages through `file:` dependencies. Build the gateway before validating `dari-training`: Node resolves it through `dist/`, while Bun uses its sources.
 
 ## Subproject hazards
 
@@ -37,10 +38,10 @@ Build `dari-router` before validating `dari-gateway`, `dari-routing-backend`, or
   - NOT NULL: release 1 adds it nullable or with a server default and starts writing it; backfill; release 2 adds the constraint.
   - Anything else, same two questions: what does the revision still serving select or write, and what does the database still require that the new code no longer writes?
 - If opening a PR requires a split, say so, open only the first PR with `(1/N)` in its title, and name in its description what each later part does and which release it waits for. Open each later part only once the release carrying the part before it is serving in prod: a stacked PR turns green the moment its base merges and is one click from the outage.
-- Keep protocol translation directional in `dari-gateway`: client input in `src/protocol/input`, canonical interactions in `src/interaction`, client output in `src/protocol/output`, and provider translation in `src/providers`.
-- `dari-gateway` must not import `dari-routing-backend`; hosted behavior enters only through `GatewayPlatform` and the selector backend.
+- Keep protocol translation directional in the gateway (`dari/packages/gateway`): client input in `src/protocol/input`, canonical interactions in `src/interaction`, client output in `src/protocol/output`, and provider translation in `src/providers`.
+- The gateway must not import `dari-routing-backend`; hosted behavior enters only through `GatewayPlatform` and the selector backend.
 - Training tests and ordinary validation must not make paid provider or sandbox calls.
-- `dari-routing-backend` keeps a copied `dari-router` dependency. After rebuilding the router, refresh it before training validation: `(cd dari-routing-backend && rm -rf node_modules/@mupt-ai/dari-router && bun install)`.
+- `dari-routing-backend` keeps a copied router dependency. After rebuilding the router, refresh it before training validation: `(cd dari-routing-backend && rm -rf node_modules/@mupt-ai/dari-router && bun install)`.
 
 ## Frontend conventions
 
@@ -62,14 +63,14 @@ Run commands from the relevant subproject:
 
 ```bash
 (cd dari-backend && bash scripts/run_predeploy_checks.sh)
-(cd dari-cli && go vet ./... && go test -race ./... && go build ./...)
+(cd dari && go vet ./... && go test -race ./... && go build ./...)
 (cd dari-frontend && bun install --frozen-lockfile && bun run typecheck && bun run test && bun run build)
 (cd dari-frontend && bunx playwright install chromium && bun run test:browser)
 (cd dari-landing-page && bun install --frozen-lockfile && bun run typecheck && bun run build)
 (cd dari-business-landing-page && bun install --frozen-lockfile && bun run typecheck && bun run build)
-(cd dari-router && bun install --frozen-lockfile && bun run typecheck && bun test && bun run build)
+(cd dari && bun install --frozen-lockfile && cd packages/router && bun run typecheck && bun test && bun run build)
 (cd dari-pareto && bun install --frozen-lockfile && bun run typecheck && bun test && bun run test:package)
-(cd dari-gateway && bun install --frozen-lockfile && ../scripts/link-gateway-router.sh && bun run typecheck && bun test)
+(cd dari/packages/gateway && bun run typecheck && bun test)
 (cd dari-routing-backend && bun install --frozen-lockfile && bun run typecheck && bun test)
 (cd dari-training && bun install --frozen-lockfile && bun run typecheck && bun run test:coverage && bun run build)
 ```
@@ -85,7 +86,7 @@ docker compose port routing 8080
 
 The frontend uses same-origin proxies when API/routing URLs are unset. Add `routing` when router endpoints are needed. Public eval data is opt-in: `docker compose --profile public-evals run --rm public-evals`.
 
-For managed-router examples, follow `dari-router/examples/managed/README.md`. Router creation has no dry-run; validate against a test organization.
+For managed-router examples, follow `dari/packages/router/examples/managed/README.md`. Router creation has no dry-run; validate against a test organization.
 
 Install pre-commit hooks only at the monorepo root. When moving paths, update every matching reference in `.github/workflows/`.
 
@@ -97,5 +98,5 @@ Install pre-commit hooks only at the monorepo root. When moving paths, update ev
 - Canonical built-in model identity and estimator metadata live in `dari-backend/config/router-model-catalog.json`; model provider execution metadata lives in `dari-backend/config/provider-model-mappings.json` and gateway (OpenRouter, Vercel AI Gateway) execution metadata in `dari-backend/config/gateway-model-mappings.json`. Canonical IDs use the model owner's namespace, not the execution provider. Do not duplicate config-owned metadata in router rows.
 - Remove obsolete wrappers, aliases, compatibility shims, dead imports, and nearby remnants when simplifying code unless compatibility is required.
 - Required production dependencies must fail explicitly when unconfigured. No no-op or fake defaults in application wiring; keep fakes in tests and local shortcuts explicit at the boundary.
-- When describing router support, inspect both `dari-router` and `dari-routing-backend` and distinguish `createRouter`, the phased API, and the managed platform.
+- When describing router support, inspect both `dari/packages/router` and `dari-routing-backend` and distinguish `createRouter`, the phased API, and the managed platform.
 - Validate cross-service changes with root Compose when practical.

@@ -1,8 +1,12 @@
 *
-!dari-router
+!dari/package.json
+!dari/bun.lock
+!dari/bunfig.toml
+!dari/packages
 !dari-frontend
-dari-router/node_modules
-dari-router/dist
+dari/**/node_modules
+dari/**/dist
+dari/**/release
 dari-frontend/node_modules
 dari-frontend/dist
 dari-frontend/*.tsbuildinfo

@@ -10,7 +10,7 @@ import "./home.css";
 const LINKS = {
   app: "https://app.dari.dev/login",
   docs: "https://docs.dari.dev",
-  github: "https://github.com/mupt-ai/dari-router",
+  github: "https://github.com/mupt-ai/dari",
   x: "https://x.com/daridotdev",
   selfbench: "https://selfbench.dev",
 };

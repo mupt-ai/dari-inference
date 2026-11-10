@@ -138,7 +138,7 @@ services:
     volumes:
       - ./dari-routing-backend:/app/dari-routing-backend
       - routing-backend-node-modules:/app/dari-routing-backend/node_modules
-      - ./dari-gateway/src:/app/dari-gateway/src
+      - ./dari/packages/gateway/src:/app/dari/packages/gateway/src
     restart: unless-stopped
 
   web:

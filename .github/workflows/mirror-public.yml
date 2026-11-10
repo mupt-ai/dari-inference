@@ -44,14 +44,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - prefix: dari-cli
-            repo_name: dari-cli
-          - prefix: dari-router
-            repo_name: dari-router
+          # The CLI, gateway, and router, released together.
+          - prefix: dari
+            repo_name: dari
           - prefix: dari-pareto
             repo_name: dari-pareto
-          - prefix: dari-gateway
-            repo_name: dari-gateway
     steps:
       - uses: actions/checkout@v4
         with:

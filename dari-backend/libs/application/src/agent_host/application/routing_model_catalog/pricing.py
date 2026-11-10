@@ -34,7 +34,7 @@ def _family_provider(model_id: str, provider: str) -> str:
     """Serving-provider alias mapped to the canonical model owner's family.
 
     Source of truth for the alias mapping lives in
-    ``dari-router/src/model_ids.ts`` (``modelFamilyProvider``); this mirror
+    ``dari/packages/router/src/model_ids.ts`` (``modelFamilyProvider``); this mirror
     must stay in sync with that function and its parity tests.
     """
     normalized = provider.strip().lower()

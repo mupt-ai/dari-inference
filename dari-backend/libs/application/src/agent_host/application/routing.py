@@ -86,7 +86,7 @@ SUPPORTED_PROVIDER_KEY_SOURCES = {"user", "managed"}
 # Provider prompt caches expire after ~5 minutes; older prefix entries are
 # useless for warmth prediction. The routing runtime applies this window
 # per-hit (entries older than it are identity-only), so it must stay in sync
-# with PREFIX_WARMTH_WINDOW_MS in dari-router/src/cache_behavior.ts.
+# with PREFIX_WARMTH_WINDOW_MS in dari/packages/router/src/cache_behavior.ts.
 ROUTING_PREFIX_FRESHNESS = timedelta(minutes=5)
 # Conversation identity outlives cache warmth: resolve returns entries up to
 # this age so a continuation after a pause (or a long generation + tool run)

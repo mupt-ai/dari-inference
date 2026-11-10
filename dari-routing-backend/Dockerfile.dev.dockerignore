@@ -1,8 +1,10 @@
 *
-!dari-router
-!dari-gateway
+!dari/package.json
+!dari/bun.lock
+!dari/bunfig.toml
+!dari/packages
 !dari-routing-backend
-dari-router/node_modules
-dari-router/dist
-dari-gateway/node_modules
+dari/**/node_modules
+dari/**/dist
+dari/**/release
 dari-routing-backend/node_modules
