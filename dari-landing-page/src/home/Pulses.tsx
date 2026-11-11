@@ -4,12 +4,12 @@ import { ROUTES, RUN } from "./Tanks";
 /*
  * The page's lines as a route. Now and then a request comes down the right line from the top,
  * jumps the gap to the install's command (your agent), splits round both sides of its box and
- * meets again under it, jumps on down to the line, and at the lower rule is routed: either
- * straight down to the benchmark, or along the rule and down the left line to the facts. As it
- * sets off, the subscription tank in use glows and sends one through its pipes and down the wire
- * from their outlet into the rule above the open-source stack, then along the rule and down into
- * one of the two columns, in turn. The joints they pass light up. The wire is drawn here, as it
- * runs from the drawing to the rule wherever the layout puts them.
+ * meets again under it, and jumps on down the line to the band's lower rule. As it sets
+ * off, the subscription tank in use glows and sends one through its pipes and down the wire from
+ * their outlet into the rule above the open-source stack, then along the rule and down one of the
+ * two columns, in turn, round the box of the stack and the facts, and down the same column's
+ * line under it. The joints they pass light up. The wire is drawn here, as it runs from the drawing to the
+ * rule wherever the layout puts them.
  */
 
 type Pt = [number, number];
@@ -60,17 +60,12 @@ export function Pulses() {
         // The right line runs down the middle of the right column, through the install.
         x: box(".dc-install").x + 0.5,
         hero: box(".dc-hero"),
-        tee: box(".dc-tee").x,
         install: box(".dc-install"),
         command: box(".dc-command"),
         corner: parseFloat(getComputedStyle(page.querySelector(".dc-command")!).borderTopLeftRadius),
-        // The two boxes the requests go round, and the rules under them their lines run down to.
-        first: box(".dc-body .dc-box"),
-        firstMid: box('.dc-body .dc-box > .dc-joint[data-at="out"]').left + 6.5,
-        firstRule: box(".dc-proof").top + 0.5,
-        oss: box(".dc-next .dc-box"),
-        ossMid: box('.dc-next .dc-box > .dc-joint[data-at="out"]').left + 6.5,
-        ossRule: box(".dc-close").top + 0.5,
+        // The box the tanks' request goes round, and the rule its lines run down to.
+        pair: box(".dc-next .dc-box"),
+        lastRule: box(".dc-close").top + 0.5,
         routes,
         // On from the outlet the way it leaves the drawing, down and to the left, into the rule.
         link: [port, [port[0] - (rule - port[1]) * RUN, rule]] as Pt[],
@@ -154,19 +149,7 @@ export function Pulses() {
     // The request, its other half round the command, and the tank's.
     const [main, round, other, feed] = [0, 2, 4, 6].map((i) => ({ tail: strokes.current[i], head: strokes.current[i + 1] }));
 
-    type Box = ReturnType<typeof measure>["first"];
-    /**
-     * From where a line meets a box's top edge, one way round the box, toward the side the line is
-     * on, to the middle of its bottom edge; then down the line from there to the rule below.
-     */
-    const roundBox = (b: Box, x: number, mid: number, rule: number): Pt[] => {
-      const [l, r, t, bottom] = [b.left + 0.5, b.right - 0.5, b.top + 0.5, b.bottom - 0.5];
-      const side = x < mid ? l : r;
-      return [[x, t], [side, t], [side, bottom], [mid, bottom], [mid, rule]];
-    };
-
     const loop = async () => {
-      let down = true;
       let column = 0;
       await sleep(1200);
       while (!stopped) {
@@ -178,26 +161,32 @@ export function Pulses() {
         await sleep(450);
         const x = g.columns[column];
         const toRule: Pt[] = [...g.routes[tank], g.link[1], [x, g.rule]];
+        let fed: Promise<void>;
         if (window.matchMedia("(max-width: 999px)").matches) {
           // Narrow, there's no wire: the request fades out down the outlet as it narrows. It keeps the
           // size and pace it has against the drawing at its full width, 560px, however small it's drawn.
           const route = g.routes[tank];
           const drawn = page.querySelector(".dc-tanks svg")!.getBoundingClientRect().width;
-          void travel(feed, route, [], [length(route.slice(0, -1)), length(route)], Math.min(1, drawn / 560));
+          fed = travel(feed, route, [], [length(route.slice(0, -1)), length(route)], Math.min(1, drawn / 560));
         } else {
-          // Into the open-source box's top edge, round it, and down the line under it.
-          const ring = roundBox(g.oss, x, g.ossMid, g.ossRule);
-          const route = [...toRule, ...ring];
-          void travel(feed, route, [
-            { at: length(toRule), joint: `.dc-next > .dc-joint[data-at="${column ? "start" : "oss"}"]` },
-            { at: length([...toRule, ring[0]]), joint: `.dc-next > .dc-joint[data-at="${column ? "start-in" : "oss-in"}"]` },
-            { at: length([...toRule, ...ring.slice(0, 4)]), joint: '.dc-next .dc-box > .dc-joint[data-at="out"]' },
-            { at: length(route), joint: ".dc-close > .dc-joint" },
+          // Onto the box's top edge, round it by the side that column is nearer, back along its
+          // bottom edge to the same column, and down that line to the last rule.
+          const p = g.pair;
+          const side = column ? p.right - 0.5 : p.left + 0.5;
+          const [top, base] = [p.top + 0.5, p.bottom - 0.5];
+          const legs: Pt[][] = [toRule, [[x, top]], [[side, top], [side, base], [x, base]], [[x, g.lastRule]]];
+          const upTo = (n: number) => length(legs.slice(0, n).flat());
+          const here = column ? "start" : "oss";
+          fed = travel(feed, legs.flat(), [
+            { at: upTo(1), joint: `.dc-next > .dc-joint[data-at="${here}"]` },
+            { at: upTo(2), joint: `.dc-next > .dc-joint[data-at="${here}-in"]` },
+            { at: upTo(3), joint: `.dc-next > .dc-joint[data-at="${here}-out"]` },
+            { at: upTo(4), joint: `.dc-close > .dc-joint[data-at="${here}"]` },
           ]);
         }
         column = 1 - column;
-        // The top cross is partway down the first run, on the band's top rule; the bottom cross and
-        // the tee are where their runs end.
+        // The top cross is partway down the first run, on the band's top rule; the bottom one is
+        // where the last run ends.
         // Each leg sets off as the one before arrives, after the time it would take to cross the gap
         // between them, so the request seems to jump it.
         const first: Pt[] = [[g.x, 0], [g.x, g.install.top - 24]];
@@ -213,17 +202,8 @@ export function Pulses() {
         await sleep((2 * (x1 - r - g.x) + Math.PI * r + (y1 - y0 - 2 * r) + g.install.bottom + 24 - g.command.bottom) / SPEED);
         const second = bottom - (g.install.bottom + 24);
         await travel(main, [[g.x, g.install.bottom + 24], [g.x, bottom]], [{ at: second, joint: '.dc-cross[data-at="bottom"]' }]);
-        // Down one line or the other onto the first box, round it, and down the line under it.
-        if (!down) await travel(main, [[g.x, bottom], [g.tee, bottom]], [{ at: g.x - g.tee, joint: ".dc-tee" }]);
-        const at = down ? g.x : g.tee;
-        const ring = roundBox(g.first, at, g.firstMid, g.firstRule);
-        const route: Pt[] = [[at, bottom], ...ring];
-        await travel(main, route, [
-          { at: length(route.slice(0, 2)), joint: `.dc-body > .dc-joint[data-at="${down ? "right" : "tee"}"]` },
-          { at: length(route.slice(0, 5)), joint: '.dc-body .dc-box > .dc-joint[data-at="out"]' },
-          { at: length(route), joint: ".dc-proof > .dc-joint" },
-        ]);
-        down = !down;
+        // The tank's request has further to go: the next pair sets off once it has arrived.
+        await fed;
         await sleep(REST);
       }
     };

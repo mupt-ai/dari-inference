@@ -375,7 +375,6 @@ export default function Home() {
           <Backdrop />
           <i className="dc-joint dc-cross" data-at="top" aria-hidden="true" />
           <i className="dc-joint dc-cross" data-at="bottom" aria-hidden="true" />
-          <i className="dc-joint dc-tee" aria-hidden="true" />
           <div className="dc-left">
             <h1>
               Model Routing <Underlined text="Done Right" />.
@@ -389,32 +388,7 @@ export default function Home() {
           </div>
         </section>
 
-        <div className="dc-body">
-          <i className="dc-joint" data-at="tee" aria-hidden="true" />
-          <i className="dc-joint" data-at="right" aria-hidden="true" />
-          <article className="dc-box">
-            <i className="dc-joint" data-at="out" aria-hidden="true" />
-            <div className="dc-stack">
-              <div className="dc-facts">
-                <p>
-                  <strong>Routing without overhead</strong>
-                  Model selection runs in parallel with the current turn, so it stays out of your agent's way.
-                </p>
-                <p>
-                  <strong>Keep the harness you use</strong>
-                  Drops in behind Claude Code, Codex, OpenCode, Pi and others as one endpoint.
-                </p>
-                <p>
-                  <strong>Cache-aware selection</strong>
-                  Each provider's cache is factored into every decision, alongside the agent's context and benchmark scores.
-                </p>
-              </div>
-            </div>
-          </article>
-        </div>
-
         <section className="dc-proof" aria-labelledby="dc-proof-title">
-          <i className="dc-joint" aria-hidden="true" />
           <BenchmarkExplorer heading={<h2 id="dc-proof-title">How the Router Performs on Real Coding Repositories</h2>} />
         </section>
       </main>
@@ -438,8 +412,8 @@ export default function Home() {
         <i className="dc-drop" data-at="start" aria-hidden="true" />
         <i className="dc-joint" data-at="oss-in" aria-hidden="true" />
         <i className="dc-joint" data-at="start-in" aria-hidden="true" />
-        <div className="dc-box dc-oss-box">
-          <i className="dc-joint" data-at="out" aria-hidden="true" />
+        <div className="dc-box dc-pair">
+        <div className="dc-oss-box">
           <div className="dc-oss">
           <h3>Open Source Stack</h3>
           <ul>
@@ -471,10 +445,30 @@ export default function Home() {
             ]}
           />
         </div>
+          <div className="dc-facts">
+            <p>
+              <strong>Routing without overhead</strong>
+              Model selection runs in parallel with the current turn, so it stays out of your agent's way.
+            </p>
+            <p>
+              <strong>Keep the harness you use</strong>
+              Drops in behind Claude Code, Codex, OpenCode, Pi and others as one endpoint.
+            </p>
+            <p>
+              <strong>Cache-aware selection</strong>
+              Each provider's cache is factored into every decision, alongside the agent's context and benchmark scores.
+            </p>
+          </div>
+        </div>
+        <i className="dc-joint" data-at="oss-out" aria-hidden="true" />
+        <i className="dc-joint" data-at="start-out" aria-hidden="true" />
+        <i className="dc-drop" data-at="oss" data-end="true" aria-hidden="true" />
+        <i className="dc-drop" data-at="start" data-end="true" aria-hidden="true" />
       </section>
 
       <section className="dc-close">
-        <i className="dc-joint" aria-hidden="true" />
+        <i className="dc-joint" data-at="oss" aria-hidden="true" />
+        <i className="dc-joint" data-at="start" aria-hidden="true" />
         {/* The copyright and links sit before the buttons on one line and after them where they
             stack: a copy in each place, only one shown (home.css), so the order a keyboard or a
             screen reader takes is the order on screen. */}
