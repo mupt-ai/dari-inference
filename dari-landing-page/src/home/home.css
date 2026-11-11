@@ -51,34 +51,18 @@
 /* The headline band is two halves: the headline beside the install. */
 .dc { position: relative; }
 .dc-hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-/* The band sits between two full-width rules; the facts' box hangs below it. */
+/* The band sits between two full-width rules; the chart's row starts at the lower one. */
 .dc-hero { padding: 150px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); align-items: center; }
-/* Under the band, the facts in one box across the page, the two lines dropping onto its top edge;
-   a line from its bottom edge down to the rule over the chart's row. */
-.dc-body { position: relative; padding: var(--drop) var(--gutter); }
 .dc-box { position: relative; padding: 64px 48px 56px; border: 1px solid var(--rule); }
+/* The stack and the facts share one box, a rule across it between them. */
+.dc-pair { padding: 0; }
+.dc-pair > .dc-facts { border-top: 1px solid var(--rule); }
 /* The facts: three equal cells across the box, divided by 1px lines, each fact filling its cell. */
-.dc-body .dc-box { padding: 0; }
 .dc-box .dc-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .dc-box .dc-facts p { padding: 36px 40px 40px; }
 .dc-box .dc-facts p + p { border-left: 1px solid var(--rule); }
-.dc-body::before, .dc-body::after, .dc-box::after { content: ""; position: absolute; width: 1px; background: var(--rule); pointer-events: none; }
-.dc-body::before, .dc-body::after { top: 0; height: var(--drop); }
-.dc-body::before { left: calc(var(--gutter) + var(--tee)); }
-.dc-body::after { left: calc(50% + 48px + min(280px, 25% - 48px)); }
-.dc-box::after { left: 50%; top: 100%; height: calc(var(--drop) + 1px); }
-/* T joints where that line leaves the box's bottom edge and where it meets the rule below. */
-.dc-box > .dc-joint[data-at="out"] { top: calc(100% - 6px); left: 50%; }
-.dc-box > .dc-joint[data-at="out"]::after { top: 6px; }
-.dc-proof > .dc-joint, .dc-close > .dc-joint { top: -6px; left: 50%; }
-.dc-proof > .dc-joint::after, .dc-close > .dc-joint::after { top: 0; bottom: 6px; }
-.dc-body > .dc-joint { top: calc(var(--drop) - 6px); }
-.dc-body > .dc-joint[data-at="tee"] { left: calc(var(--gutter) + var(--tee)); }
-.dc-body > .dc-joint[data-at="right"] { left: calc(50% + 48px + min(280px, 25% - 48px)); }
-.dc-body > .dc-joint::after { top: 0; bottom: 6px; }
 /* The chart's row: the heading and the picker on the left, the chart on the right. */
 .dc-proof { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; padding: 72px 0 80px; }
-.dc-proof::before { content: ""; position: absolute; top: 0; left: var(--gutter); right: var(--gutter); height: 1px; background: var(--rule); }
 /* The side margin matches what the right column leaves at the right edge, so both sides sit the same distance in. */
 /* --drop: the length of every line between a rule and a box, above the box or below it. */
 .dc { --gutter: max(48px, calc(50vw - 48px - min(560px, 50vw - 96px))); --drop: 112px; }
@@ -95,7 +79,6 @@
 .dc-top::after, .dc-hero::after { content: ""; position: absolute; width: 1px; background: var(--rule); pointer-events: none; }
 .dc-top::after, .dc-hero::after { top: 0; bottom: 0; left: calc(50% + 48px + min(280px, 25% - 48px)); }
 
-/* On the left, a shorter line drops from the lower rule to the facts, down the middle of their column. */
 /* The left column adds no height to its row, so the chart sets it and opening a dropdown never
    moves anything below: the details grow into the space above the next rule. A line drops from
    the rule above to the facts, down the middle of the column. */
@@ -124,9 +107,9 @@
 .dc-joint::after { top: 0; bottom: 0; left: 6px; width: 1px; }
 .dc-cross { left: calc(50% + 48px + min(280px, 25% - 48px)); }
 .dc-cross[data-at="top"] { top: -7px; }
-.dc-cross[data-at="bottom"], .dc-tee { top: calc(100% - 6px); }
-.dc-tee { left: calc(var(--gutter) + var(--tee)); }
-.dc-tee::after { top: 6px; }
+/* The right line ends on the band's lower rule. */
+.dc-cross[data-at="bottom"] { top: calc(100% - 6px); }
+.dc-cross[data-at="bottom"]::after { bottom: 6px; }
 
 .dc-hero h1 { color: var(--ink); font-size: min(var(--h1), calc((50vw - 96px) * 0.085)); font-weight: 500; line-height: 1.15; letter-spacing: -0.03em; white-space: nowrap; }
 /* "Done Right" underlined in the page's green, the colour of selected text, close under the letters
@@ -325,7 +308,7 @@
 .dc-next { position: relative; z-index: 1; padding: var(--drop) var(--gutter); background: var(--bg); }
 .dc-next::before { content: ""; position: absolute; top: 0; left: var(--gutter); right: var(--gutter); height: 1px; background: var(--rule); }
 /* The wire from the tanks' outlet runs into the rule, and leaves it again down the middle of each
-   column, where the lines above run: the facts' and the install's. */
+   column. */
 .dc-next > .dc-joint { top: -6px; }
 .dc-next > .dc-joint[data-at="oss"] { left: calc(var(--gutter) + var(--tee)); }
 .dc-next > .dc-joint[data-at="start"] { left: calc(50% + 48px + min(280px, 25% - 48px)); }
@@ -338,7 +321,15 @@
 .dc-next > .dc-joint[data-at$="-in"]::after { top: 0; bottom: 6px; }
 .dc-drop[data-at="oss"] { left: calc(var(--gutter) + var(--tee)); }
 .dc-drop[data-at="start"] { left: calc(50% + 48px + min(280px, 25% - 48px)); }
-/* The open-source stack in a box like the facts', its list on the left and the providers and
+/* The same two lines leave the box's bottom edge and end on the last rule. */
+.dc-drop[data-end] { top: auto; bottom: 0; }
+.dc-next > .dc-joint[data-at$="-out"] { top: calc(100% - var(--drop) - 7px); }
+.dc-next > .dc-joint[data-at$="-out"]::after { top: 6px; }
+.dc-next > .dc-joint[data-at="oss-out"], .dc-close > .dc-joint[data-at="oss"] { left: calc(var(--gutter) + var(--tee)); }
+.dc-next > .dc-joint[data-at="start-out"], .dc-close > .dc-joint[data-at="start"] { left: calc(50% + 48px + min(280px, 25% - 48px)); }
+.dc-close > .dc-joint { top: -6px; }
+.dc-close > .dc-joint::after { top: 0; bottom: 6px; }
+/* The open-source stack, its list on the left and the providers and
    formats on the right. */
 .dc-oss-box { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 64px; padding: 56px 48px; }
 .dc-oss-box > .dc-oss { container-type: inline-size; }
@@ -428,7 +419,7 @@
 
 /*
  * Narrow screens: one column, centred, each half under the other. The headline, then the install;
- * the facts and details, then the chart; the open-source stack, then the ways to start. The lines
+ * the chart; the subscriptions; the open-source stack, then the facts, then the ways to start. The lines
  * and the request travelling them need the two halves, so they go; the full-width rules stay.
  */
 @media (max-width: 999px) {
@@ -437,7 +428,7 @@
   .dc-top { height: 88px; }
   .dc-brand { font-size: 16px; }
   .dc-top nav { gap: 16px; }
-  .dc-top::after, .dc-hero::after, .dc-body::before, .dc-body::after, .dc-box::after, .dc-drop, .dc-joint { display: none; }
+  .dc-top::after, .dc-hero::after, .dc-drop, .dc-joint { display: none; }
   /* No lines to run along: only the tanks' requests, through their pipes. */
   .dc-pulses > :not(.dc-pulse-feed) { display: none; }
 
@@ -469,9 +460,9 @@
   .dc-hero .dc-right { margin-top: 36px; }
   .dc .dc-then { text-align: left; line-height: 2; }
 
-  .dc-body { padding: 72px var(--gutter) 56px; }
   /* No frames: the lines they're for are gone, so they would only be borders. */
-  .dc-box, .dc-body .dc-box { padding: 0; border: 0; }
+  .dc-box, .dc-oss-box { padding: 0; border: 0; }
+  .dc-pair > .dc-facts { margin-top: 48px; padding-top: 48px; }
   /* The facts stack, a rule between each. */
   .dc-box .dc-facts { grid-template-columns: minmax(0, 1fr); }
   .dc-box .dc-facts p { padding: 24px 0; }
