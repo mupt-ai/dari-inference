@@ -17,6 +17,8 @@ from agent_host.application import (
     RoutingConversationTitleService,
 )
 from agent_host.contracts import (
+    AutoRouterAuthorizePayload,
+    AutoRouterAuthorizeResponseBody,
     RecordRoutingUsagePayload,
     RecordRoutingUsageResponseBody,
     ResolveRouterPayload,
@@ -105,6 +107,37 @@ async def get_routing_request_costs(
     if result is None:
         raise HTTPException(status_code=401, detail="Invalid routing API key.")
     return result
+
+
+@router.post("/auto-router/authorize", response_model=AutoRouterAuthorizeResponseBody)
+async def authorize_auto_router(
+    payload: AutoRouterAuthorizePayload,
+    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_db_session),
+    organizations: OrganizationService = Depends(get_organization_service),
+    cost_event_service: CostEventService = Depends(get_cost_event_service),
+) -> AutoRouterAuthorizeResponseBody:
+    """Authorize one Auto Router API call.
+
+    Selection runs no model on the caller's credentials, so unlike resolve this
+    never touches a router or its provider credentials.
+    """
+    require_internal_token(settings, internal_token)
+    auth = await organizations.authenticate_api_key(
+        session, plaintext_key=payload.api_key, required_key_type=None
+    )
+    if auth is None:
+        raise HTTPException(status_code=401, detail="Invalid Dari API key.")
+    return AutoRouterAuthorizeResponseBody(
+        organization_id=auth.organization_id,
+        autorouting_enabled=await cost_event_service.is_organization_autorouting_allowed(
+            session, organization_id=auth.organization_id
+        ),
+        credit_exhausted=await cost_event_service.is_organization_credit_exhausted(
+            session, organization_id=auth.organization_id
+        ),
+    )
 
 
 @router.post("/routers/{router_id}/resolve", response_model=ResolveRouterResponseBody)

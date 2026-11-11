@@ -1,6 +1,7 @@
 import {
   assertAnonymizableSelectorInput,
   decodeUntrustedSelectorRequest,
+  isRecord,
   selectorSafeMessages,
   type ChatCompletionRequest,
   type RoutingDecision,
@@ -11,9 +12,9 @@ import { randomUUID } from "node:crypto";
 import { bearerToken } from "@mupt-ai/dari-gateway/http/auth";
 import { errorResponse, HttpError } from "@mupt-ai/dari-gateway/http/errors";
 import { captureRequestError } from "../observability/sentry";
-import { resolveRouter } from "@mupt-ai/dari-gateway/strategies/routing";
+import { internalBackendFetch } from "../platform/internal_backend";
 import type { SelectorBackend, SelectorRun } from "@mupt-ai/dari-gateway/strategies/routing";
-import { assertAutoroutingAllowed, creditExhaustedError, reportRoutingUsage } from "@mupt-ai/dari-gateway/telemetry/usage";
+import { creditExhaustedError, reportRoutingUsage } from "@mupt-ai/dari-gateway/telemetry/usage";
 import { trackBackgroundTelemetry } from "@mupt-ai/dari-gateway/telemetry/background";
 import { parseJsonRequest } from "@mupt-ai/dari-gateway/ingress/json";
 
@@ -29,13 +30,18 @@ export async function handleAutoRouterSelect(
   const requestId = randomUUID();
   let organizationId: string | undefined;
   try {
-    const apiKey = bearerToken(request.headers);
-    const credentials = await resolveRouter({ routerId: "default", apiKey });
-    organizationId = credentials.organization_id;
+    const authorization = await authorizeAutoRouter(bearerToken(request.headers));
+    organizationId = authorization.organization_id;
     // The Auto Router endpoint is selection itself.
-    assertAutoroutingAllowed(credentials, true);
+    if (!authorization.autorouting_enabled) {
+      throw new HttpError(
+        402,
+        "The Auto Router API requires the Autorouting plan. Subscribe at https://app.dari.dev/usage.",
+        "autorouting_plan_required",
+      );
+    }
     // Each selection here is billed, whichever key later serves it.
-    if (credentials.credit_exhausted) throw creditExhaustedError();
+    if (authorization.credit_exhausted) throw creditExhaustedError();
 
     const payload = await parseJsonRequest<ChatCompletionRequest>(request);
     const { candidates, previousDecision, selectorInput } = decodeUntrustedSelectorRequest(payload);
@@ -79,6 +85,40 @@ export async function handleAutoRouterSelect(
     });
     return responseWithRequestId(response, requestId);
   }
+}
+
+interface AutoRouterAuthorization {
+  organization_id: string;
+  autorouting_enabled: boolean;
+  credit_exhausted: boolean;
+}
+
+/**
+ * Authenticate the key and read the org's entitlements. Selection runs no
+ * model on the caller's credentials, so this never resolves a router: a
+ * default router whose subscription is unavailable must not block selection.
+ */
+async function authorizeAutoRouter(apiKey: string): Promise<AutoRouterAuthorization> {
+  let response: Response;
+  try {
+    response = await internalBackendFetch("/internal/routing/auto-router/authorize", { api_key: apiKey });
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(502, "Auto Router authorization failed.", "routing_key_resolution_failed");
+  }
+  if (response.status === 401) {
+    throw new HttpError(401, "Missing or invalid API key.", "routing_key_resolution_failed");
+  }
+  const body: unknown = response.ok ? await response.json().catch(() => null) : null;
+  if (
+    !isRecord(body)
+    || typeof body.organization_id !== "string"
+    || typeof body.autorouting_enabled !== "boolean"
+    || typeof body.credit_exhausted !== "boolean"
+  ) {
+    throw new HttpError(502, "Auto Router authorization failed.", "routing_key_resolution_failed");
+  }
+  return body as unknown as AutoRouterAuthorization;
 }
 
 function decisionToResponseText(

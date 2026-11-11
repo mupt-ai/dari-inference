@@ -645,6 +645,22 @@ class ResolveRouterPayload(BaseModel):
     include_public_eval_catalog: bool = False
 
 
+class AutoRouterAuthorizePayload(BaseModel):
+    """Internal request to authorize one Auto Router API call."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    api_key: str = Field(min_length=1)
+
+
+class AutoRouterAuthorizeResponseBody(BaseModel):
+    """Who an Auto Router API call bills, and whether it may select."""
+
+    organization_id: str
+    autorouting_enabled: bool
+    credit_exhausted: bool
+
+
 class ResolveRouterEvalScoreBody(BaseModel):
     """One imported eval score row visible to the routing runtime."""
 
