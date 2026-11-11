@@ -321,7 +321,8 @@
 .dc-next > .dc-joint[data-at$="-in"]::after { top: 0; bottom: 6px; }
 .dc-drop[data-at="oss"] { left: calc(var(--gutter) + var(--tee)); }
 .dc-drop[data-at="start"] { left: calc(50% + 48px + min(280px, 25% - 48px)); }
-/* The same two lines leave the box's bottom edge and end on the last rule. */
+/* The same two lines leave the box's bottom edge and end on the last rule. The box's bottom border
+   is the last pixel row above that edge, so the joint's middle row, 6px down it, starts 7px up. */
 .dc-drop[data-end] { top: auto; bottom: 0; }
 .dc-next > .dc-joint[data-at$="-out"] { top: calc(100% - var(--drop) - 7px); }
 .dc-next > .dc-joint[data-at$="-out"]::after { top: 6px; }
