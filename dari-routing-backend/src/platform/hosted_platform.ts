@@ -27,6 +27,7 @@ import { internalBackendFetch } from "./internal_backend";
 
 /** The hosted Dari platform: the control plane's internal API, Sentry, and PostHog. */
 export const hostedPlatform: GatewayPlatform = {
+  accountsUrl: "https://app.dari.dev/credentials",
   resolveRouter,
   writePrefixState,
   writePendingLease,

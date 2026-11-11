@@ -14,7 +14,9 @@ The first launch on a machine that has not signed in asks where agents route, an
 - **Fully local.** The CLI installs this gateway's standalone binary and runs it in the background on `127.0.0.1:7340`, with no config file. Only that machine can use it. Manage it with `dari gateway status`, `start`, `stop`, `restart`, `models`, and `auto-routing`.
 - **Self-hosted.** Enter the URL of a gateway your team runs and one of its `DARI_GATEWAY_KEYS`.
 
-`dari gateway accounts` opens the gateway's Accounts page to connect subscriptions; on a local gateway it also saves provider API keys (Anthropic, OpenAI, DeepSeek, xAI, Meta, and Fireworks) and the Dari API key auto-routing uses. `dari <agent> --connect` opens the same page before launching. A local gateway serves only the API keys saved there, never provider keys exported in your shell.
+Switching modes with `dari gateway setup` moves every agent already set up (Claude Code, Codex, Pi, OpenCode, the Claude and Codex apps, OpenClaw, and Hermes) to the new mode at once, and remembers a self-hosted gateway so switching back is one choice. Accounts stay with the mode they were connected in, so when the new gateway has none, setup opens `dari accounts` to connect them.
+
+`dari accounts` opens the Accounts page for whichever gateway agents route through: each subscription's plan, usage, and renewal, with options to buy or connect another, rename, reconnect, or disconnect one. On a local gateway it also saves provider API keys (Anthropic, OpenAI, DeepSeek, xAI, Meta, and Fireworks) and the Dari API key auto-routing uses. A launch with nothing connected opens the same page first. A local gateway serves only the API keys saved there, never provider keys exported in your shell.
 
 ## Launch An Agent
 
