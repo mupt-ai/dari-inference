@@ -126,6 +126,8 @@ from .routing_conversation_api import (
     RoutingConversationsResponseBody,
 )
 from .routing_api import (
+    AutoRouterAuthorizePayload,
+    AutoRouterAuthorizeResponseBody,
     AwsAssumeRoleProviderAuthBody,
     AwsSigV4ProviderAuthBody,
     ClientHarness,
@@ -363,6 +365,8 @@ __all__ = [
     "CodingAgent",
     "CreateCustomRouterModelPayload",
     "DEFAULT_ROUTER_ALIAS",
+    "AutoRouterAuthorizePayload",
+    "AutoRouterAuthorizeResponseBody",
     "RecordRoutingUsagePayload",
     "RecordRoutingUsageResponseBody",
     "ResolvePublicEvalCatalogCardBody",

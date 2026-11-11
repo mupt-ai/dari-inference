@@ -47,11 +47,25 @@ function firstCandidateRun(
   };
 }
 
-function mockDefaultRouterResolve(overrides: Record<string, unknown> = {}): void {
-  globalThis.fetch = routerFetchMock({
-    expectedRouterId: "default",
-    resolveResponse: { ...routerBase, router_id: "default", ...overrides },
-  });
+function mockAutoRouterAuthorize(
+  overrides: Record<string, unknown> = {},
+  onAuthorize: (body: Record<string, unknown>) => void = () => {},
+): void {
+  // Any router resolve fails the test: selection never resolves a router.
+  const otherInternal = routerFetchMock({ expectedRouterId: "none", resolveResponse: routerBase });
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    if (!String(input).endsWith("/internal/routing/auto-router/authorize")) {
+      return await otherInternal(input, init);
+    }
+    onAuthorize(JSON.parse(String(init?.body)));
+    if (overrides.status === 401) return Response.json({ detail: "Invalid Dari API key." }, { status: 401 });
+    return Response.json({
+      organization_id: routerBase.organization_id,
+      autorouting_enabled: true,
+      credit_exhausted: false,
+      ...overrides,
+    });
+  }) as typeof fetch;
 }
 
 function selectorRequestBody(candidates: RoutingCandidate[]): ChatCompletionRequest {
@@ -111,7 +125,7 @@ test("auto-router select returns a routing decision for multiple candidates", as
       latencyMs: 42,
     }),
   );
-  mockDefaultRouterResolve();
+  mockAutoRouterAuthorize();
 
   const response = await postAutoRouterSelect(selectorRequestBody(TWO_CANDIDATES));
 
@@ -141,7 +155,7 @@ test("auto-router select bills and returns a decision for a single candidate", a
       },
     });
   });
-  mockDefaultRouterResolve();
+  mockAutoRouterAuthorize();
 
   const response = await postAutoRouterSelect(
     selectorRequestBody([{ model: "openai/gpt-5.6-sol", reasoningEffort: "high" }]),
@@ -157,13 +171,9 @@ test("auto-router select bills and returns a decision for a single candidate", a
 
 test("auto-router select returns its request id and bills the selection with it", async () => {
   testState.dariBackend = mockGrpoBackend((cands) => firstCandidateRun(cands));
-  let resolveBody: Record<string, unknown> | undefined;
-  globalThis.fetch = routerFetchMock({
-    expectedRouterId: "default",
-    resolveBodyCheck: (body) => {
-      resolveBody = body;
-    },
-    resolveResponse: { ...routerBase, router_id: "default" },
+  let authorizeBody: Record<string, unknown> | undefined;
+  mockAutoRouterAuthorize({}, (body) => {
+    authorizeBody = body;
   });
 
   const response = await postAutoRouterSelect(selectorRequestBody(TWO_CANDIDATES));
@@ -171,7 +181,7 @@ test("auto-router select returns its request id and bills the selection with it"
   expect(response.status).toBe(200);
   const requestId = response.headers.get("X-Request-Id");
   expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
-  expect(Object.keys(resolveBody ?? {})).toEqual(["api_key"]);
+  expect(authorizeBody).toEqual({ api_key: "dak_router" });
   expect(testState.usageCalls).toHaveLength(1);
   expect(testState.usageCalls[0]?.body).toMatchObject({
     provider_request_id: `auto-router-${requestId}`,
@@ -180,17 +190,14 @@ test("auto-router select returns its request id and bills the selection with it"
   expect(testState.usageCalls[0]?.body).not.toHaveProperty("billing_policy_version");
 });
 
-test("auto-router select rejects credit-exhausted orgs even with BYOK provider keys", async () => {
+test("auto-router select rejects credit-exhausted orgs", async () => {
   let selectCalled = false;
   testState.dariBackend = mockGrpoBackend((cands) => {
     selectCalled = true;
     return firstCandidateRun(cands);
   });
 
-  mockDefaultRouterResolve({
-    credit_exhausted: true,
-    provider_key_sources: { openai: "user", anthropic: "user" },
-  });
+  mockAutoRouterAuthorize({ credit_exhausted: true });
 
   const response = await postAutoRouterSelect(selectorRequestBody(TWO_CANDIDATES));
 
@@ -203,7 +210,7 @@ test("auto-router select rejects credit-exhausted orgs even with BYOK provider k
 });
 
 test("auto-router select rejects requests without candidates", async () => {
-  mockDefaultRouterResolve();
+  mockAutoRouterAuthorize();
 
   const response = await postAutoRouterSelect(
     selectorInputBody({ candidate_pairs: [] }),
@@ -213,7 +220,7 @@ test("auto-router select rejects requests without candidates", async () => {
 });
 
 test("auto-router select rejects a null candidate pair entry", async () => {
-  mockDefaultRouterResolve();
+  mockAutoRouterAuthorize();
 
   const response = await postAutoRouterSelect(
     selectorInputBody(
@@ -229,7 +236,7 @@ test("auto-router select rejects a null candidate pair entry", async () => {
 });
 
 test("auto-router select rejects non-array request messages", async () => {
-  mockDefaultRouterResolve();
+  mockAutoRouterAuthorize();
 
   const response = await postAutoRouterSelect({
     model: "dari/auto-router",
@@ -242,7 +249,7 @@ test("auto-router select rejects non-array request messages", async () => {
 });
 
 test("auto-router select rejects malformed previous_decision fields", async () => {
-  mockDefaultRouterResolve();
+  mockAutoRouterAuthorize();
 
   const badThinkingLevel = await postAutoRouterSelect(
     selectorInputBody(
@@ -276,7 +283,7 @@ test("auto-router select rejects malformed previous_decision fields", async () =
 });
 
 test("auto-router select rejects duplicate candidate pairs", async () => {
-  mockDefaultRouterResolve();
+  mockAutoRouterAuthorize();
 
   const response = await postAutoRouterSelect(
     selectorInputBody(
@@ -295,7 +302,7 @@ test("auto-router select rejects duplicate candidate pairs", async () => {
 });
 
 test("auto-router select rejects malformed imported_evals and cost_estimates", async () => {
-  mockDefaultRouterResolve();
+  mockAutoRouterAuthorize();
 
   const badEvals = await postAutoRouterSelect(
     selectorInputBody(rawSelectorInput({ imported_evals: [{ name: 42, scores: [] }] })),
@@ -311,7 +318,7 @@ test("auto-router select rejects malformed imported_evals and cost_estimates", a
 });
 
 test("auto-router select rejects custom routing rules", async () => {
-  mockDefaultRouterResolve();
+  mockAutoRouterAuthorize();
 
   const response = await postAutoRouterSelect(
     selectorInputBody(rawSelectorInput({ custom_rules: [], default_target: null })),
@@ -335,7 +342,7 @@ test("auto-router select applies the GRPO backend's prepareMessages to the selec
       return firstCandidateRun(args.candidates, { selectorInput: args.selectorInput });
     },
   };
-  mockDefaultRouterResolve();
+  mockAutoRouterAuthorize();
 
   const response = await postAutoRouterSelect(
     selectorInputBody(
@@ -362,4 +369,29 @@ test("auto-router select rejects requests without a valid API key", async () => 
   );
 
   expect(response.status).toBe(401);
+});
+
+test("auto-router select requires the Autorouting plan", async () => {
+  let selectCalled = false;
+  testState.dariBackend = mockGrpoBackend((cands) => {
+    selectCalled = true;
+    return firstCandidateRun(cands);
+  });
+  mockAutoRouterAuthorize({ autorouting_enabled: false });
+
+  const response = await postAutoRouterSelect(selectorRequestBody(TWO_CANDIDATES));
+
+  expect(response.status).toBe(402);
+  expect((await response.json()).error.code).toBe("autorouting_plan_required");
+  expect(selectCalled).toBe(false);
+  expect(testState.usageCalls).toHaveLength(0);
+});
+
+test("auto-router select rejects a key the control plane does not recognize", async () => {
+  mockAutoRouterAuthorize({ status: 401 });
+
+  const response = await postAutoRouterSelect(selectorRequestBody(TWO_CANDIDATES), "Bearer dak_unknown");
+
+  expect(response.status).toBe(401);
+  expect(testState.usageCalls).toHaveLength(0);
 });

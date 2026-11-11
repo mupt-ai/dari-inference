@@ -181,6 +181,72 @@ def test_default_router_resolves_and_can_be_switched() -> None:
     assert all(last_used_at.values())
 
 
+def test_auto_router_authorize_ignores_default_router_credentials() -> None:
+    # Auto Router API selection runs no model on the caller's credentials, so a
+    # default router whose subscription is unavailable must not block it.
+    with build_test_client() as client:
+        token, organization_id = bootstrap_org(
+            client,
+            token="header.auto_router.signature",
+            subject="sup_auto_router",
+            email="auto-router@example.test",
+        )
+        routers_url = f"/v1/organizations/{organization_id}/routers"
+        created = client.post(
+            routers_url,
+            headers=auth_headers(token),
+            json={
+                "name": "ChatGPT only",
+                "enabled_models": ["openai/gpt-5.6-sol"],
+                "provider_keys": {"openai": "sk-openai"},
+                "subscription_providers": ["openai"],
+                "subscription_api_fallback_models": [],
+            },
+        )
+        set_default = client.post(
+            f"{routers_url}/{created.json()['id']}/set-default",
+            headers=auth_headers(token),
+        )
+        api_key = client.post(
+            f"/v1/organizations/{organization_id}/api-keys",
+            headers=auth_headers(token),
+            json={"label": "Gateway", "key_type": "routing"},
+        ).json()["api_key"]
+        internal_headers = {"X-Dari-Internal-Token": "test-routing-internal-token"}
+        resolved = client.post(
+            "/internal/routing/routers/default/resolve",
+            headers=internal_headers,
+            json={"api_key": api_key},
+        )
+        authorized = client.post(
+            "/internal/routing/auto-router/authorize",
+            headers=internal_headers,
+            json={"api_key": api_key},
+        )
+        rejected = client.post(
+            "/internal/routing/auto-router/authorize",
+            headers=internal_headers,
+            json={"api_key": "dak_invalid"},
+        )
+        unauthenticated = client.post(
+            "/internal/routing/auto-router/authorize",
+            json={"api_key": api_key},
+        )
+
+    assert created.status_code == 201
+    assert set_default.status_code == 200
+    assert resolved.status_code == 424
+    assert authorized.status_code == 200
+    assert authorized.json()["organization_id"] == organization_id
+    assert set(authorized.json()) == {
+        "organization_id",
+        "autorouting_enabled",
+        "credit_exhausted",
+    }
+    assert rejected.status_code == 401
+    assert unauthenticated.status_code == 401
+
+
 def auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
