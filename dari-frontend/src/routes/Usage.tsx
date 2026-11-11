@@ -275,8 +275,8 @@ export default function Usage() {
                     <span className="text-sm text-muted-foreground">/mo</span>
                   </div>
                   <p className="mt-3 text-sm text-muted-foreground">
-                    Use your AI subscriptions, Dari managed billing, or your own
-                    provider keys on routers with one model.
+                    Pool your Claude and Codex subscriptions, fall back to your own
+                    API keys, or use Dari Managed Billing.
                   </p>
                   <PlanFeatures items={["Personal Subscriptions", "Managed Billing", "Your Provider Keys", "No Autorouting"]} />
                   <Button type="button" variant="outline" disabled={isPro} className="mt-4">
@@ -301,10 +301,10 @@ export default function Usage() {
                     <span className="text-sm text-muted-foreground">/mo for individuals</span>
                   </div>
                   <p className="mt-3 text-sm text-muted-foreground">
-                    The dari/routing router picks a model and thinking level for
-                    every request.
+                    The auto-router picks a model and thinking level for every
+                    request.
                   </p>
-                  <PlanFeatures items={["Everything In Gateway", "Routers With Many Models", "1¢ Per Routing Decision"]} />
+                  <PlanFeatures items={["Everything In Gateway", "Unlimited Routing In Your Agents", "Auto Router API At 1¢ Per Decision"]} />
                   <div className="mt-4 flex flex-col gap-3">
                     {subscriptionError && (
                       <div className="border border-destructive/50 bg-destructive/10 p-2 text-xs text-destructive-foreground">

@@ -26,23 +26,13 @@ button { font:inherit; }
 .page-shell { width:min(1216px, calc(100% - 96px)); margin-inline:auto; }
 a:focus-visible,button:focus-visible,summary:focus-visible { outline:2px solid var(--mint); outline-offset:4px; }
 .hero { position:relative; isolation:isolate; padding-block:72px 68px; }
-.eyebrow { margin:0; color:var(--sage); font-family:"Geist Mono",monospace; font-size:11px; font-weight:500; letter-spacing:.14em; text-transform:uppercase; }
 h1,h2,h3,p { margin-top:0; }
 h1 { max-width:920px; margin:20px 0 24px; font-size:clamp(36px,5vw,48px); line-height:1.12; letter-spacing:-.03em; font-weight:500; }
 h2 { margin:16px 0 0; max-width:650px; font-size:clamp(26px,3vw,32px); line-height:1.2; letter-spacing:-.025em; font-weight:500; }
-.hero-actions { display:flex; gap:12px; margin-top:32px; }
-.hero-actions a { border-radius:6px; font-family:"Geist",sans-serif; }
 .threshold { position:absolute; top:0; bottom:0; width:1px; background:var(--ochre); transition:left .35s ease; }
 .threshold span { position:absolute; top:-16px; left:0; transform:translateX(-50%); width:max-content; color:var(--ochre); font:500 10px/1 "Geist Mono",monospace; letter-spacing:.08em; text-transform:uppercase; }
 /* Nudge down half a dot so the dot's centre, not its base, sits on the gridline. */
 .section { padding-block:112px; border-top:1px solid var(--line); }
-.section-lead { margin:0; color:var(--muted); font-size:16px; line-height:1.75; }
-.section-lead strong { color:var(--ink); font-weight:500; }
-.text-link { display:inline-block; margin-top:28px; color:var(--mint-bright); font-size:13px; border-bottom:1px solid #3e6d59; padding-bottom:4px; }
-.cta-section { padding-block:130px; text-align:center; }
-.cta-section h2 { margin-inline:auto; max-width:750px; }
-.cta-section>div>p:not(.eyebrow) { margin:24px auto 0; color:var(--muted); }
-.centered { justify-content:center; }
 .visually-hidden { position:absolute; width:1px; height:1px; margin:-1px; padding:0; border:0; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
 /* Less top padding than the home hero, which fills its own with the backdrop. */
 /* Full container width; balance keeps the break on the sentence boundary. */
@@ -61,38 +51,15 @@ h2 { margin:16px 0 0; max-width:650px; font-size:clamp(26px,3vw,32px); line-heig
 .plan-features li { padding:11px 0; border-bottom:1px solid color-mix(in srgb,var(--line) 72%,transparent); font-size:13px; }
 .plan-cta { margin-top:auto; padding-top:26px; }
 .plan-cta a { border-radius:6px; font-family:"Geist",sans-serif; }
-.faq-grid { display:grid; grid-template-columns:.9fr 1.1fr; gap:88px; align-items:start; }
-.faq-grid>div { min-width:0; }
-.faq-grid h2 + .section-lead { margin-top:18px; }
-.enterprise-grid>div { max-width:720px; }
-.enterprise-grid h2 + .section-lead { margin-top:18px; }
-.faq-list { border-top:1px solid var(--line); }
-.faq-list details { border-bottom:1px solid var(--line); }
-.faq-list summary { display:flex; align-items:center; justify-content:space-between; gap:20px; padding:18px 0; cursor:pointer; font-size:14px; font-weight:600; list-style:none; }
-.faq-list summary::-webkit-details-marker { display:none; }
-.faq-list summary:hover { color:var(--mint-bright); }
-.faq-list summary i { position:relative; flex:none; width:11px; height:11px; }
-.faq-list summary i::before, .faq-list summary i::after { content:""; position:absolute; inset:5px 0 auto; height:1px; background:var(--muted); transition:transform .2s ease; }
-.faq-list summary i::after { transform:rotate(90deg); }
-.faq-list details[open] summary { color:var(--mint-bright); }
-.faq-list details[open] summary i::before, .faq-list details[open] summary i::after { background:var(--mint); }
-.faq-list details[open] summary i::after { transform:rotate(0deg); }
-.faq-list details p { margin:0; padding:0 32px 20px 0; color:var(--muted); font-size:13px; line-height:1.75; }
 /* Shared Linear-style treatment for the standalone pricing and blog routes. */
 .linear-page { background:#141415; color:#ededed; color-scheme:dark; }
-.linear-page .section-lead { color:#b9b9bd; }
 .linear-page .plan-grid { border-color:rgba(255,255,255,.12); }
 .linear-page .plan-card { border-color:rgba(255,255,255,.12); background:#141415; }
 .linear-page .plan-card.featured { border-top-color:#8ee6bd; background:#19191a; }
 .linear-page .plan-card.featured .plan-name { color:var(--sage); }
 .linear-page .plan-price strong { color:#ededed; }
 .linear-page .plan-summary,.linear-page .plan-price span,.linear-page .plan-features li { color:#b9b9bd; }
-.linear-page .faq-list,.linear-page .faq-list details { border-color:rgba(255,255,255,.12); }
-.linear-page .faq-list summary:hover,.linear-page .faq-list details[open] summary { color:#ededed; }
-.linear-page .linear-pricing-hero { padding-block:150px 120px; }
-.linear-page .linear-pricing-hero h1 { max-width:none; font-size:clamp(36px,5vw,48px); letter-spacing:-.03em; }
-.linear-page .linear-pricing-intro { max-width:52ch; margin-top:26px; color:#b9b9bd; font-size:19px; line-height:1.65; }
-.linear-page .linear-pricing-plans { padding:0 0 112px; }
+.linear-page .linear-pricing-plans { padding-block:64px; }
 .linear-page .linear-pricing-plans .plan-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); border-block:1px solid rgba(255,255,255,.12); border-inline:0; }
 .linear-page .linear-pricing-plans .plan-card { min-height:480px; padding:30px 28px 28px; border:0; border-right:1px solid rgba(255,255,255,.12); }
 .linear-page .linear-pricing-plans .plan-card:last-child { border-right:0; }
@@ -103,11 +70,6 @@ h2 { margin:16px 0 0; max-width:650px; font-size:clamp(26px,3vw,32px); line-heig
   .linear-page .linear-pricing-plans .plan-card { min-height:0; border-right:0; border-bottom:1px solid rgba(255,255,255,.12); }
   .linear-page .linear-pricing-plans .plan-card:last-child { border-bottom:0; }
 }
-.linear-page .linear-pricing-enterprise,.linear-page .linear-pricing-faq { padding-block:104px; border-top:1px solid rgba(255,255,255,.12); }
-.linear-page .linear-pricing-enterprise { background:#141415; }
-/* The closing call to action brings its own space above and below, so it sits centred between the questions and the footer. */
-.linear-page .linear-pricing-faq { padding-bottom:0; }
-.linear-page .linear-pricing-enterprise h2,.linear-page .linear-pricing-faq h2 { font-size:clamp(26px,3vw,32px); letter-spacing:-.025em; }
 .linear-page .linear-blog-shell { width:min(1216px,calc(100% - 96px)); margin:0 auto; }
 .linear-page .linear-blog-index { padding:96px 0 120px; }
 .linear-page .linear-blog-header { padding-bottom:32px; border-bottom:1px solid rgba(255,255,255,.12); }
@@ -150,15 +112,10 @@ h2 { margin:16px 0 0; max-width:650px; font-size:clamp(26px,3vw,32px); line-heig
   .plan-summary { min-height:0; }
   .plan-card { padding:26px 22px; border-right:0; border-bottom:1px solid var(--line); }
   .plan-card:last-child { border-bottom:0; }
-  .faq-grid { grid-template-columns:minmax(0,1fr); gap:32px; }
   .linear-page .linear-blog-shell,.linear-page .linear-blog-article { width:min(100% - 48px,1216px); }
   .linear-page .linear-blog-index,.linear-page .linear-blog-article { padding-block:64px 80px; }
   .linear-page .linear-post-card { grid-template-columns:1fr; gap:22px; }
   .linear-page .linear-post-card img { order:0; }
-}
-@media (max-width:540px) {
-  .hero-actions { flex-direction:column; align-items:stretch; }
-  .hero-actions a { width:100%; }
 }
 @media (prefers-reduced-motion:reduce) {
   html { scroll-behavior:auto; }
