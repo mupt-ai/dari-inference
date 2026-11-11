@@ -1,4 +1,4 @@
-### TLDR: Our model router is SOTA on the Pareto frontier. 
+### TLDR: Our model router is state of the art on the Pareto frontier. 
 
 We ran our router on commonly used public benchmarks (DeepSWE & Terminal-Bench 2.1) as well as benchmarks created from PRs on real repositories (Next.js repos like Cal.com / Dub, the Pi coding harness). We compare to FireRouter, Applied Compute's Shift-1, and NVIDIA Switchyard (on Ramp).
 
@@ -41,7 +41,7 @@ The difficulty, of course, is that every model has a different relationship betw
 
 Our router is a post-trained Qwen-3.8 27B Thinking model. We train our router to complete SWE tasks, with a reward function that is discounted by cost. 
 
-### Why an SLM?
+### Why a Small Language Model (SLM)?
 
 At first glance, this appears stupid - doesn't this add a ton of latency? Almost every other router uses a decision model or something even lighter-weight (embeddings). With our architecture, however, we only notice added latency on our first turn (see: [Speculative Routing](#speculative-routing-how-is-there-no-slm-overhead)). 
 
