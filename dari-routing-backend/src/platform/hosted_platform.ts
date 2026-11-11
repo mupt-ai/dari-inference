@@ -201,6 +201,11 @@ export async function recordSubscriptionUsage(report: SubscriptionUsageReport, n
     credential_id: report.credentialId,
     utilization: report.usage.utilization,
     resets_at: report.usage.resetsAt.toISOString(),
+    windows: report.usage.windows.map((window) => ({
+      minutes: window.minutes,
+      utilization: window.utilization,
+      resets_at: window.resetsAt.toISOString(),
+    })),
   });
   if (!response.ok) {
     throw new Error(`subscription usage ingest failed with status ${response.status}`);

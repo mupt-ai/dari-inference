@@ -383,13 +383,13 @@ export default function AppLayout({ session }: { session: Session }) {
             <SidebarGroupLabel>Organization</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
-                <SidebarNavItem to="/api-keys" label="API Keys" icon={Key} />
                 <SidebarNavItem to="/credentials" label="Credentials" icon={Lock} />
                 <SidebarNavItem
                   to="/usage"
                   label="Usage"
                   icon={ChartNoAxesColumn}
                 />
+                <SidebarNavItem to="/api-keys" label="API Keys" icon={Key} />
                 <SidebarNavItem
                   to="/settings"
                   label="Settings"

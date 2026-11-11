@@ -149,24 +149,106 @@ test("shows an exhausted subscription with its reset time and a Mark Available a
       unavailable_reason: "Claude Code five hour usage limit reached.",
     },
   ]);
-  expect(held).toContain("Limit Reached");
+  // The bar alone says which limit is reached: full and red. A hold three
+  // hours out can only be the five hour window.
+  expect(held).toContain('aria-label="5 Hour Usage" aria-valuenow="100"');
+  expect(held).toContain("bg-destructive");
   expect(held).toContain("Resets ");
   expect(held).toContain("Mark Available");
   expect(held).toContain('title="Claude Code five hour usage limit reached."');
 
-  // A hold that already passed reads as active again.
+  // A hold that already passed shows no limit.
   const expired = render([
     {
       ...CREDENTIAL,
       unavailable_until: new Date(Date.now() - 60_000).toISOString(),
     },
   ]);
-  expect(expired).toContain("Active");
-  expect(expired).not.toContain("Limit Reached");
+  expect(expired).not.toContain("bg-destructive");
   expect(expired).not.toContain("Mark Available");
 });
 
-test("groups subscriptions by plan in switching order with which is active and which are held", () => {
+test("a held subscription fills the window whose reset ends the hold", () => {
+  const fiveHour = new Date(Date.now() + 2 * 3600_000).toISOString();
+  const week = new Date(Date.now() + 50 * 3600_000).toISOString();
+  const markup = render([
+    {
+      ...CREDENTIAL,
+      unavailable_until: week,
+      usage: {
+        utilization: 0.97,
+        resets_at: week,
+        windows: [
+          { minutes: 300, utilization: 0.4, resets_at: fiveHour },
+          { minutes: 10080, utilization: 0.97, resets_at: week },
+        ],
+      },
+    },
+  ]);
+  expect(markup).toContain('aria-label="5 Hour Usage" aria-valuenow="40"');
+  expect(markup).toContain('aria-label="Weekly Usage" aria-valuenow="100"');
+});
+
+test("a held five hour window still shows the weekly window's headroom", () => {
+  const fiveHour = new Date(Date.now() + 2 * 3600_000).toISOString();
+  const week = new Date(Date.now() + 50 * 3600_000).toISOString();
+  const markup = render([
+    {
+      ...CREDENTIAL,
+      unavailable_until: fiveHour,
+      usage: {
+        utilization: 0.99,
+        resets_at: fiveHour,
+        windows: [
+          { minutes: 300, utilization: 0.99, resets_at: fiveHour },
+          { minutes: 10080, utilization: 0.3, resets_at: week },
+        ],
+      },
+    },
+  ]);
+  expect(markup).toContain('aria-label="5 Hour Usage" aria-valuenow="100"');
+  expect(markup).toContain('aria-label="Weekly Usage" aria-valuenow="30"');
+});
+
+test("a held Muse Code plan fills its five hour window, its only one", () => {
+  const markup = render([
+    {
+      ...CREDENTIAL,
+      oauth_provider: "meta_muse",
+      unavailable_until: new Date(Date.now() + 8 * 3600_000).toISOString(),
+    },
+  ]);
+  expect(markup).toContain('aria-label="5 Hour Usage" aria-valuenow="100"');
+  expect(markup).not.toContain("Weekly Usage");
+});
+
+test("the weekly window outlives a five hour window that has reset", () => {
+  const markup = render([
+    {
+      ...CREDENTIAL,
+      usage: {
+        utilization: 0.9,
+        resets_at: new Date(Date.now() - 60_000).toISOString(),
+        windows: [
+          {
+            minutes: 300,
+            utilization: 0.9,
+            resets_at: new Date(Date.now() - 60_000).toISOString(),
+          },
+          {
+            minutes: 10080,
+            utilization: 0.3,
+            resets_at: new Date(Date.now() + 50 * 3600_000).toISOString(),
+          },
+        ],
+      },
+    },
+  ]);
+  expect(markup).not.toContain("5 Hour Usage");
+  expect(markup).toContain('aria-label="Weekly Usage" aria-valuenow="30"');
+});
+
+test("groups subscriptions by plan in switching order with held ones at their limit", () => {
   const markup = render([
     // Listed out of connection order; rows follow connection order.
     {
@@ -198,9 +280,8 @@ test("groups subscriptions by plan in switching order with which is active and w
   expect(first).toBeGreaterThan(-1);
   expect(first).toBeLessThan(second);
   expect(second).toBeLessThan(third);
-  expect(markup.slice(first, second)).toContain("Limit Reached");
-  expect(markup.slice(second, third)).toContain("Active");
-  expect(markup.slice(third)).toContain("Standby");
+  expect(markup.slice(first, second)).toContain("bg-destructive");
+  expect(markup.slice(second)).not.toContain("bg-destructive");
 });
 
 test("offers banked resets only on Codex subscriptions", () => {
@@ -220,26 +301,38 @@ test("offers banked resets only on Codex subscriptions", () => {
   expect(markup.split("Use Banked Resets")).toHaveLength(2);
   expect(markup).toMatch(/aria-checked="true">Use Banked Resets/);
   // The row shows the setting without opening the menu.
-  expect(markup.split(">Banked Resets On</span>")).toHaveLength(2);
+  expect(markup.split(">Banked Resets</span>")).toHaveLength(2);
 });
 
-test("shows how much of the current window is used until it resets", () => {
+test("shows each usage window until it resets", () => {
   const resetsAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+  const weekResetsAt = new Date(Date.now() + 96 * 60 * 60 * 1000).toISOString();
   const markup = render([
     {
       ...CREDENTIAL,
       subscription_active: true,
-      usage: { utilization: 0.62, resets_at: resetsAt },
+      usage: {
+        utilization: 0.62,
+        resets_at: resetsAt,
+        windows: [
+          { minutes: 300, utilization: 0.62, resets_at: resetsAt },
+          { minutes: 10080, utilization: 0.2, resets_at: weekResetsAt },
+        ],
+      },
     },
   ]);
-  expect(markup).toContain("62% Used");
-  expect(markup).toContain('aria-valuenow="62"');
+  expect(markup).toContain('aria-label="5 Hour Usage" aria-valuenow="62"');
+  expect(markup).toContain('aria-label="Weekly Usage" aria-valuenow="20"');
 
   const expired = render([
     {
       ...CREDENTIAL,
-      usage: { utilization: 0.62, resets_at: "2026-01-01T00:00:00Z" },
+      usage: {
+        utilization: 0.62,
+        resets_at: "2026-01-01T00:00:00Z",
+        windows: [],
+      },
     },
   ]);
-  expect(expired).not.toContain("% Used");
+  expect(expired).not.toContain('role="meter"');
 });

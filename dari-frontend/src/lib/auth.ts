@@ -170,14 +170,23 @@ export type OrganizationCredential = {
   // this account's banked Codex reset.
   auto_redeem_resets: boolean;
   deleted_at: string | null;
-  // How much of its tightest window the plan last reported used (0 to 1),
-  // until that window resets.
+  // How much of its quota the plan last reported used (0 to 1), until its
+  // tightest window resets.
   usage: SubscriptionUsage | null;
 };
 
+export type SubscriptionUsageWindow = {
+  minutes: number;
+  utilization: number;
+  resets_at: string;
+};
+
+// `utilization` and `resets_at` are the tightest window's; `windows` lists
+// every window that has not reset, shortest first.
 export type SubscriptionUsage = {
   utilization: number;
   resets_at: string;
+  windows: SubscriptionUsageWindow[];
 };
 
 export type SubscriptionOAuthProvider =

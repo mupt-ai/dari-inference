@@ -19,6 +19,7 @@ from agent_host.contracts import (
     SubscriptionOAuthCredential,
     SubscriptionOAuthProvider,
     SubscriptionUsage,
+    SubscriptionUsageWindow,
     UpsertOrganizationCredentialResult,
     UpdateProviderCredentialRequest,
 )
@@ -499,6 +500,7 @@ class OrganizationCredentialService:
         credential_id: str,
         utilization: float,
         resets_at: datetime,
+        windows: tuple[SubscriptionUsageWindow, ...],
     ) -> bool:
         """Store how much of its quota a subscription last reported used."""
         # Locked like a token refresh, so neither write drops the other's keys.
@@ -520,6 +522,16 @@ class OrganizationCredentialService:
             **record.safe_metadata,
             "usage_utilization": f"{utilization:.4f}",
             "usage_resets_at": normalize_utc(resets_at).isoformat(),
+            "usage_windows": json.dumps(
+                [
+                    {
+                        "minutes": window.minutes,
+                        "utilization": round(window.utilization, 4),
+                        "resets_at": normalize_utc(window.resets_at).isoformat(),
+                    }
+                    for window in windows
+                ]
+            ),
         }
         await session.commit()
         return True
@@ -781,15 +793,43 @@ class OrganizationCredentialService:
 
 
 def _current_usage(record: OrganizationCredential) -> SubscriptionUsage | None:
-    """The last reported usage, until its window resets."""
+    """The last reported usage of every window that has not reset.
+
+    A short window resetting leaves the longer ones in force, so the binding
+    window is the most used of those still running.
+    """
     try:
         utilization = float(record.safe_metadata["usage_utilization"])
         resets_at = datetime.fromisoformat(record.safe_metadata["usage_resets_at"])
     except (KeyError, ValueError):
         return None
-    if normalize_utc(resets_at) <= datetime.now(tz=UTC):
+    now = datetime.now(tz=UTC)
+    reported = json.loads(record.safe_metadata.get("usage_windows", "[]"))
+    # Usage reported without per-window detail has only the binding window.
+    if not reported:
+        if normalize_utc(resets_at) <= now:
+            return None
+        return SubscriptionUsage(utilization=utilization, resets_at=resets_at)
+    windows = tuple(
+        window
+        for window in (
+            SubscriptionUsageWindow(
+                minutes=int(item["minutes"]),
+                utilization=float(item["utilization"]),
+                resets_at=datetime.fromisoformat(item["resets_at"]),
+            )
+            for item in reported
+        )
+        if normalize_utc(window.resets_at) > now
+    )
+    if not windows:
         return None
-    return SubscriptionUsage(utilization=utilization, resets_at=resets_at)
+    binding = max(windows, key=lambda window: window.utilization)
+    return SubscriptionUsage(
+        utilization=binding.utilization,
+        resets_at=binding.resets_at,
+        windows=windows,
+    )
 
 
 def _account_email(record: OrganizationCredential) -> str | None:

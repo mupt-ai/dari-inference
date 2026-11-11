@@ -118,7 +118,7 @@ test("subscription usage reaches the control plane at most once a minute per sub
   const report = (utilization: number) => ({
     userId: "usr_1",
     credentialId: "cred_usage_throttle",
-    usage: { utilization, resetsAt },
+    usage: { utilization, resetsAt, windows: [{ minutes: 300, utilization, resetsAt }] },
   });
 
   await recordSubscriptionUsage(report(0.4), 1_000);
@@ -131,5 +131,6 @@ test("subscription usage reaches the control plane at most once a minute per sub
     credential_id: "cred_usage_throttle",
     utilization,
     resets_at: "2026-11-11T03:00:00.000Z",
+    windows: [{ minutes: 300, utilization, resets_at: "2026-11-11T03:00:00.000Z" }],
   })));
 });

@@ -1289,6 +1289,16 @@ class RoutingSubscriptionUnavailableResponseBody(BaseModel):
     next_available: bool = False
 
 
+class RoutingSubscriptionUsageWindowPayload(BaseModel):
+    """One quota window a personal subscription's response reported."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    minutes: int = Field(gt=0)
+    utilization: float = Field(ge=0, le=1)
+    resets_at: datetime
+
+
 class RoutingSubscriptionUsagePayload(BaseModel):
     """How much of its quota a personal subscription's response reported used."""
 
@@ -1298,6 +1308,8 @@ class RoutingSubscriptionUsagePayload(BaseModel):
     credential_id: str
     utilization: float = Field(ge=0, le=1)
     resets_at: datetime
+    # Empty from routing revisions that predate per-window reports.
+    windows: list[RoutingSubscriptionUsageWindowPayload] = Field(default_factory=list)
 
 
 class RecordRoutingUsagePayload(BaseModel):

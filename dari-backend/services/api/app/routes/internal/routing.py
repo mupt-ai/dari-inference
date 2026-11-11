@@ -48,6 +48,7 @@ from agent_host.contracts import (
     RoutingSessionPinUpsertResponseBody,
     RoutingSubscriptionUnavailablePayload,
     RoutingSubscriptionUsagePayload,
+    SubscriptionUsageWindow,
     RoutingSubscriptionUnavailableResponseBody,
     SubscriptionOAuthProvider,
 )
@@ -655,6 +656,14 @@ async def record_subscription_usage(
         credential_id=payload.credential_id,
         utilization=payload.utilization,
         resets_at=payload.resets_at,
+        windows=tuple(
+            SubscriptionUsageWindow(
+                minutes=window.minutes,
+                utilization=window.utilization,
+                resets_at=window.resets_at,
+            )
+            for window in payload.windows
+        ),
     )
 
 

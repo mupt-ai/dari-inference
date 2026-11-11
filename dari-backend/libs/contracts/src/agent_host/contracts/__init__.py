@@ -43,6 +43,7 @@ from .credentials import (
     SubscriptionOAuthProvider,
     SubscriptionOAuthStart,
     SubscriptionUsage,
+    SubscriptionUsageWindow,
     UpsertOrganizationCredentialResult,
     UpdateProviderCredentialRequest,
 )
@@ -340,6 +341,7 @@ __all__ = [
     "SubscriptionOAuthProvider",
     "SubscriptionOAuthStart",
     "SubscriptionUsage",
+    "SubscriptionUsageWindow",
     "OrganizationApiKeyResponseBody",
     "OrganizationApiKeySummary",
     "OrganizationApiKeyType",

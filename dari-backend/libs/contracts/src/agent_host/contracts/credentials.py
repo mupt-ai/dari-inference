@@ -24,11 +24,25 @@ class SubscriptionOAuthProvider(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class SubscriptionUsageWindow:
+    """One quota window of a subscription: its length, share used, and reset."""
+
+    minutes: int
+    utilization: float
+    resets_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class SubscriptionUsage:
-    """How much of its tightest window a subscription last reported used."""
+    """How much of its quota a subscription last reported used.
+
+    ``utilization`` and ``resets_at`` are the tightest window's; ``windows``
+    lists every window that has not reset, shortest first.
+    """
 
     utilization: float
     resets_at: datetime
+    windows: tuple[SubscriptionUsageWindow, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

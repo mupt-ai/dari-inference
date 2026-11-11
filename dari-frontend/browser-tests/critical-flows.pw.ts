@@ -296,7 +296,7 @@ test("manages each personal subscription from its menu", async ({ page, request 
   await page.goto("/credentials");
   const claudeGroup = page.getByRole("region", { name: "Claude Code Subscriptions" });
   await expect(claudeGroup).toContainText("Personal Max");
-  await expect(claudeGroup).toContainText("Limit Reached");
+  await expect(claudeGroup.getByRole("meter", { name: /(5 Hour|Weekly) Usage/ })).toHaveAttribute("aria-valuenow", "100");
   await page.screenshot({ path: "browser-test-results/personal-subscriptions.png" });
 
   // Each plan band adds a subscription for that plan.

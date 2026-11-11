@@ -488,6 +488,18 @@ def test_subscription_usage_reported_by_routing_shows_until_its_window_resets() 
                     "credential_id": credential_id,
                     "utilization": 0.62,
                     "resets_at": resets_at.isoformat(),
+                    "windows": [
+                        {
+                            "minutes": 300,
+                            "utilization": 0.62,
+                            "resets_at": resets_at.isoformat(),
+                        },
+                        {
+                            "minutes": 10080,
+                            "utilization": 0.2,
+                            "resets_at": week_resets_at.isoformat(),
+                        },
+                    ],
                 },
             ).status_code
 
@@ -499,14 +511,22 @@ def test_subscription_usage_reported_by_routing_shows_until_its_window_resets() 
             return credential["usage"]
 
         resets_at = (datetime.now(tz=UTC) + timedelta(hours=3)).replace(microsecond=0)
+        week_resets_at = resets_at + timedelta(days=4)
         assert report("usr_someone_else", resets_at) == 204
         assert listed_usage() is None
         assert report(user_id, resets_at) == 204
         usage = listed_usage()
         assert usage["utilization"] == 0.62
         assert datetime.fromisoformat(usage["resets_at"]) == resets_at
+        assert [
+            (window["minutes"], window["utilization"]) for window in usage["windows"]
+        ] == [(300, 0.62), (10080, 0.2)]
+        # The five hour window resetting leaves the weekly one in force.
         assert report(user_id, datetime.now(tz=UTC) - timedelta(minutes=1)) == 204
-        assert listed_usage() is None
+        usage = listed_usage()
+        assert usage["utilization"] == 0.2
+        assert datetime.fromisoformat(usage["resets_at"]) == week_resets_at
+        assert [window["minutes"] for window in usage["windows"]] == [10080]
 
 
 def test_subscription_usage_limit_hold_round_trips_through_the_api() -> None:

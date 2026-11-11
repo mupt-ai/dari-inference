@@ -40,6 +40,7 @@ import {
   setSubscriptionAutoReset,
   type OrganizationCredential,
   type SubscriptionUsage,
+  type SubscriptionUsageWindow,
 } from "@/lib/auth";
 import { cn, errorMessage, formatDate, formatDateTime } from "@/lib/utils";
 
@@ -177,7 +178,6 @@ export function SubscriptionCredentials({
                   organizationId={organizationId}
                   credential={credential}
                   displayName={subscriptionTitle(credential, index)}
-                  rotating={subscriptions.length > 1}
                   disabled={disabled}
                   onSaved={onSaved}
                   onInfo={onInfo}
@@ -235,7 +235,6 @@ type SubscriptionRowProps = {
   displayName: string;
   // Another subscription for the same plan is connected, so the row says
   // whether routing uses this one now.
-  rotating: boolean;
   disabled: boolean;
   onSaved: (credential: OrganizationCredential) => void;
   onInfo: (message: string) => void;
@@ -248,7 +247,6 @@ function SubscriptionRow({
   organizationId,
   credential,
   displayName,
-  rotating,
   disabled,
   onSaved,
   onInfo,
@@ -259,7 +257,6 @@ function SubscriptionRow({
   const [saving, setSaving] = useState(false);
   const heldUntil = activeUnavailableUntil(credential);
   const usage = activeUsage(credential);
-  const standby = rotating && !credential.subscription_active;
   const {
     account_email: accountEmail,
     plan,
@@ -302,8 +299,8 @@ function SubscriptionRow({
             {displayName}
           </span>
           {credential.auto_redeem_resets ? (
-            <span className="text-[11px] text-muted-foreground">
-              Banked Resets On
+            <span className="border border-border px-1.5 py-px text-[10px] uppercase tracking-wide text-muted-foreground">
+              Banked Resets
             </span>
           ) : null}
         </div>
@@ -312,43 +309,15 @@ function SubscriptionRow({
         </p>
       </div>
 
-      <div className="ml-auto flex items-center gap-2">
-        <div className="text-right">
-          <span
-            className={cn(
-              "inline-flex items-center gap-1.5 text-xs",
-              heldUntil
-                ? "text-destructive"
-                : standby
-                  ? "text-muted-foreground"
-                  : "text-brand",
+      <div className="ml-auto flex items-center gap-3">
+        <div className="w-52" title={heldUntil ? (credential.unavailable_reason ?? undefined) : undefined}>
+          <UsageMeters
+            windows={usageWindows(
+              usage,
+              heldUntil,
+              credential.oauth_provider === "meta_muse",
             )}
-            title={
-              heldUntil
-                ? (credential.unavailable_reason ?? undefined)
-                : undefined
-            }
-          >
-            <span
-              aria-hidden="true"
-              className={cn(
-                "size-1.5 shrink-0",
-                heldUntil
-                  ? "bg-destructive"
-                  : standby
-                    ? "border border-muted-foreground/60"
-                    : "bg-brand",
-              )}
-            />
-            {heldUntil ? "Limit Reached" : standby ? "Standby" : "Active"}
-          </span>
-          {heldUntil ? (
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              Resets {formatDateTime(heldUntil)}
-            </p>
-          ) : usage ? (
-            <UsageMeter usage={usage} />
-          ) : null}
+          />
         </div>
 
         {/* Non-modal so a dialog opened from an item keeps pointer events. */}
@@ -617,40 +586,135 @@ function RenameSubscriptionDialog({
   );
 }
 
-// How much of the current window is used; the bar turns red near the limit.
-function UsageMeter({ usage }: { usage: SubscriptionUsage }) {
+// One bar per quota window; a bar turns red at its limit.
+function UsageMeters({ windows }: { windows: SubscriptionUsageWindow[] }) {
+  if (windows.length === 0) return null;
+  return (
+    <div className="mt-1.5 space-y-1.5">
+      {windows.map((window) => (
+        <UsageMeter
+          key={window.minutes}
+          label={usageWindowLabel(window.minutes)}
+          usage={window}
+        />
+      ))}
+    </div>
+  );
+}
+
+const FIVE_HOURS_MINUTES = 5 * 60;
+const WEEK_MINUTES = 7 * 24 * 60;
+
+// The windows that have not reset. A held subscription's hold ends when the
+// window that ran out resets, so that window shows full. Usage reported
+// before per-window reports, and holds without a matching window, are named
+// by how far off their reset is: only the weekly window resets more than
+// five hours out. Muse Code plans have only the five hour window.
+function usageWindows(
+  usage: SubscriptionUsage | null,
+  heldUntil: string | null,
+  fiveHourOnly: boolean,
+): SubscriptionUsageWindow[] {
+  const now = Date.now();
+  const inferred = (resetsAt: string) =>
+    !fiveHourOnly && Date.parse(resetsAt) - now > FIVE_HOURS_MINUTES * 60_000
+      ? WEEK_MINUTES
+      : FIVE_HOURS_MINUTES;
+  let windows = usage
+    ? usage.windows.length > 0
+      ? usage.windows.filter((window) => Date.parse(window.resets_at) > now)
+      : [{ ...usage, minutes: inferred(usage.resets_at) }]
+    : [];
+  if (heldUntil) {
+    const held = Date.parse(heldUntil);
+    const closest = windows.reduce<SubscriptionUsageWindow | null>(
+      (best, window) =>
+        best === null ||
+        Math.abs(Date.parse(window.resets_at) - held) <
+          Math.abs(Date.parse(best.resets_at) - held)
+          ? window
+          : best,
+      null,
+    );
+    const minutes =
+      closest && Math.abs(Date.parse(closest.resets_at) - held) < 15 * 60_000
+        ? closest.minutes
+        : inferred(heldUntil);
+    windows = [
+      ...windows.filter((window) => window.minutes !== minutes),
+      { minutes, utilization: 1, resets_at: heldUntil },
+    ].sort((a, b) => a.minutes - b.minutes);
+  }
+  return windows;
+}
+
+function UsageMeter({
+  label,
+  usage,
+}: {
+  label: string;
+  usage: { utilization: number; resets_at: string };
+}) {
   const percent = Math.round(usage.utilization * 100);
   return (
-    <div
-      className="mt-1 flex items-center justify-end gap-2 text-[11px] text-muted-foreground"
-      title={`Resets ${formatDateTime(usage.resets_at)}`}
-    >
-      <span>{percent}% Used</span>
+    <div className="text-[11px] text-muted-foreground">
+      <div className="mb-1 flex justify-between gap-2">
+        <span>
+          {label} <span className="text-foreground">{percent}%</span>
+        </span>
+        <span>Resets {formatResetTime(usage.resets_at)}</span>
+      </div>
       <span
         role="meter"
-        aria-label="Usage"
+        aria-label={`${label} Usage`}
         aria-valuenow={percent}
         aria-valuemin={0}
         aria-valuemax={100}
-        className="h-1 w-12 bg-muted"
+        className="block h-1 w-full bg-muted"
       >
         <span
           className={cn(
             "block h-full",
-            percent >= 90 ? "bg-destructive" : "bg-brand",
+            percent >= 100 ? "bg-destructive" : "bg-brand",
           )}
-          style={{ width: `${percent}%` }}
+          style={{ width: `${Math.max(percent, 1)}%` }}
         />
       </span>
     </div>
   );
 }
 
+// A window named by its length: 5 Hour, Weekly, 30 Day.
+function usageWindowLabel(minutes: number): string {
+  if (minutes === 7 * 24 * 60) return "Weekly";
+  if (minutes % (24 * 60) === 0) return `${minutes / (24 * 60)} Day`;
+  if (minutes % 60 === 0) return `${minutes / 60} Hour`;
+  return `${minutes} Minute`;
+}
+
+// Today's resets show the time; later ones show the day.
+function formatResetTime(value: string): string {
+  const date = new Date(value);
+  return date.toDateString() === new Date().toDateString()
+    ? date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+    : date.toLocaleDateString(undefined, { weekday: "short", hour: "numeric" });
+}
+
 function activeUsage(
   credential: OrganizationCredential,
 ): SubscriptionUsage | null {
+  // A short window resetting leaves the longer ones in force.
   const usage = credential.usage;
-  return usage && Date.parse(usage.resets_at) > Date.now() ? usage : null;
+  const now = Date.now();
+  const running = (resetsAt: string) => Date.parse(resetsAt) > now;
+  if (!usage) return null;
+  return usage.windows.length > 0
+    ? usage.windows.some((window) => running(window.resets_at))
+      ? usage
+      : null
+    : running(usage.resets_at)
+      ? usage
+      : null;
 }
 
 function activeUnavailableUntil(
