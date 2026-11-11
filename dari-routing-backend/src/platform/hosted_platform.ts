@@ -9,6 +9,7 @@ import type {
   SessionPin,
   SessionPinKey,
   SubscriptionHold,
+  SubscriptionUsageReport,
 } from "@mupt-ai/dari-gateway/platform/platform";
 import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "@mupt-ai/dari-gateway/platform/routing_contract";
 import { trackBackgroundTelemetry } from "@mupt-ai/dari-gateway/telemetry/background";
@@ -32,6 +33,7 @@ export const hostedPlatform: GatewayPlatform = {
   readSessionPin,
   writeSessionPin,
   markSubscriptionUnavailable,
+  recordSubscriptionUsage,
   recordUsage,
   recordRequest,
   captureRequestError,
@@ -181,6 +183,27 @@ async function markSubscriptionUnavailable(hold: SubscriptionHold): Promise<bool
   }
   const body: unknown = await response.json();
   return isRecord(body) && body.next_available === true;
+}
+
+// Claude Code and Codex plans report usage on every response; one write per
+// subscription a minute keeps what users see current without a write per
+// request.
+const SUBSCRIPTION_USAGE_INTERVAL_MS = 60_000;
+const subscriptionUsageSentAt = new Map<string, number>();
+
+export async function recordSubscriptionUsage(report: SubscriptionUsageReport, now = Date.now()): Promise<void> {
+  const sentAt = subscriptionUsageSentAt.get(report.credentialId);
+  if (sentAt !== undefined && now - sentAt < SUBSCRIPTION_USAGE_INTERVAL_MS) return;
+  subscriptionUsageSentAt.set(report.credentialId, now);
+  const response = await internalBackendFetch("/internal/routing/subscriptions/usage", {
+    user_id: report.userId,
+    credential_id: report.credentialId,
+    utilization: report.usage.utilization,
+    resets_at: report.usage.resetsAt.toISOString(),
+  });
+  if (!response.ok) {
+    throw new Error(`subscription usage ingest failed with status ${response.status}`);
+  }
 }
 
 async function recordUsage(usage: Record<string, unknown>): Promise<void> {

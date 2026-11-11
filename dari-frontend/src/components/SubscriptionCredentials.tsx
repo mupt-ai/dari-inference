@@ -1,7 +1,10 @@
 import { useState, type FormEvent } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
+import { useSearchParams } from "react-router-dom";
 import {
   CircleCheck,
+  CreditCard,
+  ExternalLink,
   Loader2,
   MoreHorizontal,
   Pencil,
@@ -15,6 +18,7 @@ import {
   SubscriptionConnectDialog,
   subscriptionProvider,
   type SubscriptionConnectTarget,
+  type SubscriptionProviderConfig,
 } from "@/components/SubscriptionConnectDialog";
 import { Button } from "@/components/ui/button";
 import {
@@ -35,8 +39,9 @@ import {
   renameSubscription,
   setSubscriptionAutoReset,
   type OrganizationCredential,
+  type SubscriptionUsage,
 } from "@/lib/auth";
-import { cn, errorMessage, formatDateTime } from "@/lib/utils";
+import { cn, errorMessage, formatDate, formatDateTime } from "@/lib/utils";
 
 type SubscriptionCredentialsProps = {
   organizationId: string;
@@ -74,6 +79,21 @@ export function SubscriptionCredentials({
   const [connecting, setConnecting] =
     useState<SubscriptionConnectTarget | null>(null);
   const [renaming, setRenaming] = useState<OrganizationCredential | null>(null);
+  // `?buy=<provider>` links here from the usage-limit error.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const buying = SUBSCRIPTION_PROVIDERS.find(
+    (config) => config.buyUrl && config.provider === searchParams.get("buy"),
+  );
+  function setBuying(config: SubscriptionProviderConfig | null) {
+    setSearchParams(
+      (params) => {
+        if (config) params.set("buy", config.provider);
+        else params.delete("buy");
+        return params;
+      },
+      { replace: true },
+    );
+  }
   const groups = SUBSCRIPTION_PROVIDERS.map((config) => ({
     config,
     // Connection order is the order routing switches through.
@@ -119,20 +139,36 @@ export function SubscriptionCredentials({
                   </span>
                 ) : null}
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={disabled}
-                onClick={() =>
-                  setConnecting({ mode: "add", provider: config.provider })
-                }
-                aria-label={`Add ${config.title} Subscription`}
-                className="h-6 px-2 text-xs"
-              >
-                <Plus className="mr-1 size-3" aria-hidden="true" />
-                Add
-              </Button>
+              <div className="flex shrink-0 items-center gap-2">
+                {config.buyUrl ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={disabled}
+                    onClick={() => setBuying(config)}
+                    aria-label={`Buy ${config.title} Subscription`}
+                    className="h-6 px-2 text-xs"
+                  >
+                    <CreditCard className="mr-1 size-3" aria-hidden="true" />
+                    Buy
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={disabled}
+                  onClick={() =>
+                    setConnecting({ mode: "add", provider: config.provider })
+                  }
+                  aria-label={`Add ${config.title} Subscription`}
+                  className="h-6 px-2 text-xs"
+                >
+                  <Plus className="mr-1 size-3" aria-hidden="true" />
+                  Add
+                </Button>
+              </div>
             </div>
             <ul className="divide-y divide-border">
               {subscriptions.map((credential, index) => (
@@ -161,6 +197,16 @@ export function SubscriptionCredentials({
         ))}
       </div>
 
+      {buying && !connecting ? (
+        <BuySubscriptionDialog
+          config={buying}
+          onClose={() => setBuying(null)}
+          onConnect={() => {
+            setBuying(null);
+            setConnecting({ mode: "add", provider: buying.provider });
+          }}
+        />
+      ) : null}
       {connecting ? (
         <SubscriptionConnectDialog
           organizationId={organizationId}
@@ -212,10 +258,22 @@ function SubscriptionRow({
 }: SubscriptionRowProps) {
   const [saving, setSaving] = useState(false);
   const heldUntil = activeUnavailableUntil(credential);
+  const usage = activeUsage(credential);
   const standby = rotating && !credential.subscription_active;
-  const accountEmail = credential.safe_metadata.account_email;
+  const {
+    account_email: accountEmail,
+    plan,
+    renews_at: renewsAt,
+  } = credential.safe_metadata;
+  const billingUrl = credential.oauth_provider
+    ? subscriptionProvider(credential.oauth_provider).billingUrl
+    : undefined;
   const details = [
     accountEmail && accountEmail !== displayName ? accountEmail : null,
+    plan ? `${plan} Plan` : null,
+    renewsAt && Date.parse(renewsAt) > Date.now()
+      ? `Renews ${formatDate(renewsAt)}`
+      : null,
     credential.last_used_at
       ? `Used ${formatDateTime(credential.last_used_at)}`
       : "Never Used",
@@ -288,6 +346,8 @@ function SubscriptionRow({
             <p className="mt-1 text-[11px] text-muted-foreground">
               Resets {formatDateTime(heldUntil)}
             </p>
+          ) : usage ? (
+            <UsageMeter usage={usage} />
           ) : null}
         </div>
 
@@ -314,6 +374,19 @@ function SubscriptionRow({
               <Pencil className="size-3.5" aria-hidden="true" />
               Rename
             </DropdownMenuItem>
+            {billingUrl ? (
+              <DropdownMenuItem asChild>
+                <a
+                  href={billingUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={`Opens ${accountEmail ?? "this account"}'s plan settings. Sign in with that account if another is open.`}
+                >
+                  <CreditCard className="size-3.5" aria-hidden="true" />
+                  Manage Plan
+                </a>
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem onSelect={() => onReconnect(displayName)}>
               <RefreshCw className="size-3.5" aria-hidden="true" />
               Reconnect
@@ -365,6 +438,84 @@ function SubscriptionRow({
         </DropdownMenu>
       </div>
     </li>
+  );
+}
+
+// Each subscription needs its own vendor account: subscribe one at the vendor,
+// then connect it. The next step is the highlighted one.
+function BuySubscriptionDialog({
+  config,
+  onClose,
+  onConnect,
+}: {
+  config: SubscriptionProviderConfig;
+  onClose: () => void;
+  onConnect: () => void;
+}) {
+  const [opened, setOpened] = useState(false);
+  const step = "flex items-center gap-3 px-4 py-3 text-sm";
+  const number = "w-3 text-xs text-muted-foreground";
+  return (
+    <DialogPrimitive.Root
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
+        <DialogPrimitive.Content
+          className={cn(
+            DIALOG_CONTENT_CLASS,
+            "max-w-sm border border-border p-0 shadow-none",
+          )}
+        >
+          <div className="border-b border-border px-4 py-3">
+            <DialogPrimitive.Title className="text-sm font-medium">
+              Add {config.title} Subscription
+            </DialogPrimitive.Title>
+            <DialogPrimitive.Description className="mt-1 text-xs text-muted-foreground">
+              Use a new {config.vendor} account.
+            </DialogPrimitive.Description>
+          </div>
+          <ol className="divide-y divide-border">
+            <li className={step}>
+              <span className={number}>1</span>
+              <span className="flex-1">Subscribe</span>
+              <Button
+                asChild
+                variant={opened ? "outline" : "default"}
+                size="sm"
+                className="w-28"
+              >
+                <a
+                  href={config.buyUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={() => setOpened(true)}
+                >
+                  {config.vendor}
+                  <ExternalLink className="ml-1.5 size-3" aria-hidden="true" />
+                </a>
+              </Button>
+            </li>
+            <li className={step}>
+              <span className={number}>2</span>
+              <span className="flex-1">Connect</span>
+              <Button
+                type="button"
+                variant={opened ? "default" : "outline"}
+                size="sm"
+                className="w-28"
+                onClick={onConnect}
+              >
+                Connect
+              </Button>
+            </li>
+          </ol>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }
 
@@ -464,6 +615,42 @@ function RenameSubscriptionDialog({
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
   );
+}
+
+// How much of the current window is used; the bar turns red near the limit.
+function UsageMeter({ usage }: { usage: SubscriptionUsage }) {
+  const percent = Math.round(usage.utilization * 100);
+  return (
+    <div
+      className="mt-1 flex items-center justify-end gap-2 text-[11px] text-muted-foreground"
+      title={`Resets ${formatDateTime(usage.resets_at)}`}
+    >
+      <span>{percent}% Used</span>
+      <span
+        role="meter"
+        aria-label="Usage"
+        aria-valuenow={percent}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        className="h-1 w-12 bg-muted"
+      >
+        <span
+          className={cn(
+            "block h-full",
+            percent >= 90 ? "bg-destructive" : "bg-brand",
+          )}
+          style={{ width: `${percent}%` }}
+        />
+      </span>
+    </div>
+  );
+}
+
+function activeUsage(
+  credential: OrganizationCredential,
+): SubscriptionUsage | null {
+  const usage = credential.usage;
+  return usage && Date.parse(usage.resets_at) > Date.now() ? usage : null;
 }
 
 function activeUnavailableUntil(

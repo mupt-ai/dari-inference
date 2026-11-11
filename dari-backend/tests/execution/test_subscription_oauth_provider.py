@@ -34,7 +34,10 @@ from agent_host.execution.oauth_connections import (
 
 
 def openai_access_token(
-    account_id: str | None = "acct_123", *, email: str | None = None
+    account_id: str | None = "acct_123",
+    *,
+    email: str | None = None,
+    plan: dict[str, object] | None = None,
 ) -> str:
     header = encoding.url_safe_base64(b'{"alg":"none"}')
     claims: dict[str, object] = {
@@ -45,6 +48,7 @@ def openai_access_token(
     if account_id is not None:
         claims["https://api.openai.com/auth"] = {
             "chatgpt_account_id": account_id,
+            **(plan or {}),
         }
     payload = encoding.url_safe_base64(json.dumps(claims).encode())
     return f"{header}.{payload}.signature"
@@ -161,7 +165,13 @@ async def test_openai_device_code_flow(monkeypatch) -> None:
             "redirect_uri": "https://auth.openai.com/deviceauth/callback",
         }
         return {
-            "id_token": openai_access_token(email="plus@example.test"),
+            "id_token": openai_access_token(
+                email="plus@example.test",
+                plan={
+                    "chatgpt_plan_type": "plus",
+                    "chatgpt_subscription_active_until": "2026-12-01T00:00:00+00:00",
+                },
+            ),
             "access_token": openai_access_token(None),
             "refresh_token": "refresh-token",
         }
@@ -180,6 +190,11 @@ async def test_openai_device_code_flow(monkeypatch) -> None:
     )
     assert completed.account_id == "acct_123"
     assert completed.account_email == "plus@example.test"
+    assert completed.safe_metadata() == {
+        "account_email": "plus@example.test",
+        "plan": "Plus",
+        "renews_at": "2026-12-01T00:00:00+00:00",
+    }
     assert posted == [
         (f"{openai.DEVICE_AUTH_URL}/usercode", {"client_id": openai.CLIENT_ID}),
         (
@@ -252,6 +267,38 @@ async def test_openai_refresh_retains_omitted_rotating_fields(monkeypatch) -> No
     assert refreshed.account_id == "acct_existing"
 
 
+@pytest.mark.asyncio
+async def test_openai_refresh_without_id_token_reads_the_plan_from_the_access_token(
+    monkeypatch,
+) -> None:
+    async def fake_post_json(url, payload, *, operation):  # noqa: ANN001, ANN202
+        return {
+            "access_token": openai_access_token(
+                plan={
+                    "chatgpt_plan_type": "pro",
+                    "chatgpt_subscription_active_until": "2026-12-01T00:00:00Z",
+                }
+            ),
+            "refresh_token": "rotated-refresh",
+        }
+
+    monkeypatch.setattr(openai, "post_json", fake_post_json)
+    refreshed = await openai_client().refresh(
+        SubscriptionOAuthCredential(
+            provider=SubscriptionOAuthProvider.OPENAI_CODEX,
+            access_token=openai_access_token(),
+            refresh_token="existing-refresh",
+            expires_at=datetime.now(tz=UTC) - timedelta(minutes=1),
+            account_id="acct_123",
+        )
+    )
+
+    assert refreshed.safe_metadata() == {
+        "plan": "Pro",
+        "renews_at": "2026-12-01T00:00:00+00:00",
+    }
+
+
 def meta_mint_response(**overrides: object) -> dict[str, object]:
     return {
         "api_key": "meta-minted-key",
@@ -294,7 +341,10 @@ async def test_meta_device_code_flow_mints_the_subscription_key(monkeypatch) -> 
         authorization_response="",
     )
 
-    assert started.authorization_url == "https://auth.meta.com/oauth/device/?code=BLXG-CHNZ"
+    assert (
+        started.authorization_url
+        == "https://auth.meta.com/oauth/device/?code=BLXG-CHNZ"
+    )
     assert started.user_code == "BLXG-CHNZ"
     assert started.flow_payload == {"device_code": "private-device-code"}
     assert forms == [

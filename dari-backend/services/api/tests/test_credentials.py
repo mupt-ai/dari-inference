@@ -447,6 +447,68 @@ def test_credential_list_reports_whether_autorouting_is_allowed() -> None:
     assert pro is True
 
 
+def test_subscription_usage_reported_by_routing_shows_until_its_window_resets() -> None:
+    internal_headers = {"X-Dari-Internal-Token": "test-routing-internal-token"}
+    with build_test_client() as client:
+        token = install_test_supabase_user(
+            client.app,
+            token="header.usage.payload",
+            subject="sup_usage_123",
+            email="usage@example.test",
+            display_name="Usage",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(token))
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        user_id = bootstrap.json()["user_id"]
+        client.app.state.organization_credential_oauth_service._oauth_client = (
+            FakeSubscriptionOAuthClient()
+        )
+        started = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
+            headers=_auth_headers(token),
+            json={"provider": "anthropic_claude_code"},
+        )
+        connected = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
+            headers=_auth_headers(token),
+            json={
+                "session_token": started.json()["session_token"],
+                "authorization_response": "anthropic_claude_code-code",
+            },
+        )
+        assert connected.json()["usage"] is None
+        credential_id = connected.json()["id"]
+
+        def report(user: str, resets_at: datetime) -> int:
+            return client.post(
+                "/internal/routing/subscriptions/usage",
+                headers=internal_headers,
+                json={
+                    "user_id": user,
+                    "credential_id": credential_id,
+                    "utilization": 0.62,
+                    "resets_at": resets_at.isoformat(),
+                },
+            ).status_code
+
+        def listed_usage() -> object:
+            [credential] = client.get(
+                f"/v1/organizations/{organization_id}/credentials",
+                headers=_auth_headers(token),
+            ).json()["credentials"]
+            return credential["usage"]
+
+        resets_at = (datetime.now(tz=UTC) + timedelta(hours=3)).replace(microsecond=0)
+        assert report("usr_someone_else", resets_at) == 204
+        assert listed_usage() is None
+        assert report(user_id, resets_at) == 204
+        usage = listed_usage()
+        assert usage["utilization"] == 0.62
+        assert datetime.fromisoformat(usage["resets_at"]) == resets_at
+        assert report(user_id, datetime.now(tz=UTC) - timedelta(minutes=1)) == 204
+        assert listed_usage() is None
+
+
 def test_subscription_usage_limit_hold_round_trips_through_the_api() -> None:
     internal_headers = {"X-Dari-Internal-Token": "test-routing-internal-token"}
     with build_test_client() as client:

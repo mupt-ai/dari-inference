@@ -45,6 +45,7 @@ from agent_host.contracts import (
     RoutingSessionPinUpsertPayload,
     RoutingSessionPinUpsertResponseBody,
     RoutingSubscriptionUnavailablePayload,
+    RoutingSubscriptionUsagePayload,
     RoutingSubscriptionUnavailableResponseBody,
     SubscriptionOAuthProvider,
 )
@@ -600,6 +601,27 @@ async def mark_subscription_unavailable(
     return RoutingSubscriptionUnavailableResponseBody(
         updated=hold.updated,
         next_available=next_available,
+    )
+
+
+@router.post("/subscriptions/usage", status_code=204)
+async def record_subscription_usage(
+    payload: RoutingSubscriptionUsagePayload,
+    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_db_session),
+    credential_service: OrganizationCredentialService = Depends(
+        get_organization_credential_service
+    ),
+) -> None:
+    """Store how much of its quota a user's subscription last reported used."""
+    require_internal_token(settings, internal_token)
+    await credential_service.record_user_oauth_usage(
+        session,
+        user_id=payload.user_id,
+        credential_id=payload.credential_id,
+        utilization=payload.utilization,
+        resets_at=payload.resets_at,
     )
 
 

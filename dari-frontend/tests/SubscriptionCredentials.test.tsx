@@ -4,6 +4,7 @@ import React, {
   type InputHTMLAttributes,
 } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { MemoryRouter } from "react-router-dom";
 
 import type { OrganizationCredential } from "../src/lib/auth";
 
@@ -84,6 +85,7 @@ const CREDENTIAL: OrganizationCredential = {
   subscription_active: true,
   auto_redeem_resets: false,
   deleted_at: null,
+  usage: null,
 };
 
 const { SubscriptionCredentials, subscriptionTitle } =
@@ -91,13 +93,15 @@ const { SubscriptionCredentials, subscriptionTitle } =
 
 function render(credentials: OrganizationCredential[]) {
   return renderToStaticMarkup(
-    <SubscriptionCredentials
-      organizationId="org_123"
-      credentials={credentials}
-      onSaved={() => undefined}
-      onRequestRemove={() => undefined}
-      onInfo={() => undefined}
-    />,
+    <MemoryRouter>
+      <SubscriptionCredentials
+        organizationId="org_123"
+        credentials={credentials}
+        onSaved={() => undefined}
+        onRequestRemove={() => undefined}
+        onInfo={() => undefined}
+      />
+    </MemoryRouter>,
   );
 }
 
@@ -109,6 +113,9 @@ test("offers one Add button per plan and an empty state", () => {
   expect(markup).toContain('aria-label="Add Claude Code Subscription"');
   expect(markup).toContain('aria-label="Add Muse Code Subscription"');
   expect(markup.split("Not Connected")).toHaveLength(4);
+  expect(markup).toContain('aria-label="Buy Codex Subscription"');
+  expect(markup).toContain('aria-label="Buy Claude Code Subscription"');
+  expect(markup).not.toContain('aria-label="Buy Muse Code Subscription"');
   expect(markup).not.toContain("<table");
 });
 
@@ -214,4 +221,25 @@ test("offers banked resets only on Codex subscriptions", () => {
   expect(markup).toMatch(/aria-checked="true">Use Banked Resets/);
   // The row shows the setting without opening the menu.
   expect(markup.split(">Banked Resets On</span>")).toHaveLength(2);
+});
+
+test("shows how much of the current window is used until it resets", () => {
+  const resetsAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+  const markup = render([
+    {
+      ...CREDENTIAL,
+      subscription_active: true,
+      usage: { utilization: 0.62, resets_at: resetsAt },
+    },
+  ]);
+  expect(markup).toContain("62% Used");
+  expect(markup).toContain('aria-valuenow="62"');
+
+  const expired = render([
+    {
+      ...CREDENTIAL,
+      usage: { utilization: 0.62, resets_at: "2026-01-01T00:00:00Z" },
+    },
+  ]);
+  expect(expired).not.toContain("% Used");
 });

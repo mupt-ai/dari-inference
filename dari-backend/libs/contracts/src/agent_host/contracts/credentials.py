@@ -24,6 +24,14 @@ class SubscriptionOAuthProvider(StrEnum):
 
 
 @dataclass(frozen=True, slots=True)
+class SubscriptionUsage:
+    """How much of its tightest window a subscription last reported used."""
+
+    utilization: float
+    resets_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class OrganizationCredentialSummary:
     """Non-secret metadata for one organization credential."""
 
@@ -49,6 +57,7 @@ class OrganizationCredentialSummary:
     subscription_active: bool = False
     auto_redeem_resets: bool = False
     deleted_at: datetime | None = None
+    usage: SubscriptionUsage | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,6 +116,17 @@ class SubscriptionOAuthCredential:
     account_id: str | None = None
     # Display-only; never persisted in the encrypted bundle.
     account_email: str | None = None
+    plan: str | None = None
+    renews_at: datetime | None = None
+
+    def safe_metadata(self) -> dict[str, str]:
+        """The display-only account details shown with the subscription."""
+        metadata = {
+            "account_email": self.account_email,
+            "plan": self.plan,
+            "renews_at": self.renews_at.isoformat() if self.renews_at else None,
+        }
+        return {key: value for key, value in metadata.items() if value}
 
 
 @dataclass(frozen=True, slots=True)

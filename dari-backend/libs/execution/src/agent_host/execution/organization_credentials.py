@@ -216,6 +216,11 @@ class OrganizationCredentialResolver:
             refreshed.access_token.encode("utf-8")
         ).hexdigest()
         locked_record.updated_at = datetime.now(tz=UTC)
+        # Refreshed tokens carry the current plan and renewal date.
+        locked_record.safe_metadata = {
+            **locked_record.safe_metadata,
+            **refreshed.safe_metadata(),
+        }
         # The provider may invalidate the old rotating refresh token immediately.
         # The read-only resolve route supplies a transaction-owner callback so
         # persistence happens BEFORE any subsequent router queries can fail.

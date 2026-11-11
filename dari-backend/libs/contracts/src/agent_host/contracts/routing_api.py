@@ -1273,6 +1273,17 @@ class RoutingSubscriptionUnavailableResponseBody(BaseModel):
     next_available: bool = False
 
 
+class RoutingSubscriptionUsagePayload(BaseModel):
+    """How much of its quota a personal subscription's response reported used."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str
+    credential_id: str
+    utilization: float = Field(ge=0, le=1)
+    resets_at: datetime
+
+
 class RecordRoutingUsagePayload(BaseModel):
     """Internal request to bill one managed-key routed LLM call to an org."""
 

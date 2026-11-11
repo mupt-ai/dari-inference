@@ -122,7 +122,8 @@ test("Claude Code gets a rate_limit_error with the reset time", async () => {
     error: {
       type: "rate_limit_error",
       message: `Your Claude Code subscription usage limit is reached. It resets at ${RESET_ISO}. `
-        + "Mark it available early at https://app.dari.dev/credentials.",
+        + "Mark it available early at https://app.dari.dev/credentials."
+        + " To keep going now, add another Claude Code subscription at https://app.dari.dev/credentials?buy=anthropic_claude_code.",
       code: "subscription_usage_limit",
     },
   });
@@ -161,12 +162,18 @@ test("an exhausted ChatGPT subscription is reported with the Codex reset time", 
 
   expect(response.status).toBe(429);
   expect(response.headers.get("retry-after")).toBeTruthy();
+  // Codex shows only its own usage-limit notice, with this promo message.
+  expect(response.headers.get("x-codex-promo-message")).toBe(
+    "Add another ChatGPT subscription at https://app.dari.dev/credentials?buy=openai_codex",
+  );
   expect(await response.json()).toEqual({
     error: {
       message: `Your ChatGPT subscription usage limit is reached. It resets at ${RESET_ISO}. `
-        + "Mark it available early at https://app.dari.dev/credentials.",
-      type: "rate_limit_error",
+        + "Mark it available early at https://app.dari.dev/credentials."
+        + " To keep going now, add another ChatGPT subscription at https://app.dari.dev/credentials?buy=openai_codex.",
+      type: "usage_limit_reached",
       code: "subscription_usage_limit",
+      resets_at: RESET_SECONDS,
     },
     usage: { cost: null },
   });

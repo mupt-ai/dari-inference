@@ -1,6 +1,11 @@
-import { expect, test } from "bun:test";
+import { afterEach, expect, test } from "bun:test";
 
-import { boundedIngestBody } from "./hosted_platform";
+import { boundedIngestBody, recordSubscriptionUsage } from "./hosted_platform";
+
+const originalFetch = globalThis.fetch;
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
 
 const REQUEST_METADATA = {
   schema_version: 1,
@@ -100,3 +105,31 @@ function payload(): Record<string, unknown> {
     prefix_entry: { prefix_hash: "a".repeat(64) },
   };
 }
+
+test("subscription usage reaches the control plane at most once a minute per subscription", async () => {
+  process.env.DARI_BACKEND_INTERNAL_URL ??= "http://backend.test";
+  process.env.DARI_ROUTING_INTERNAL_TOKEN ??= "internal-token";
+  const sent: Array<{ url: string; body: unknown }> = [];
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    sent.push({ url: String(input), body: JSON.parse(String(init?.body)) });
+    return new Response(null, { status: 204 });
+  }) as typeof fetch;
+  const resetsAt = new Date("2026-11-11T03:00:00.000Z");
+  const report = (utilization: number) => ({
+    userId: "usr_1",
+    credentialId: "cred_usage_throttle",
+    usage: { utilization, resetsAt },
+  });
+
+  await recordSubscriptionUsage(report(0.4), 1_000);
+  await recordSubscriptionUsage(report(0.5), 30_000);
+  await recordSubscriptionUsage(report(0.6), 61_000);
+
+  expect(sent.map((call) => call.url.endsWith("/internal/routing/subscriptions/usage"))).toEqual([true, true]);
+  expect(sent.map((call) => call.body)).toEqual([0.4, 0.6].map((utilization) => ({
+    user_id: "usr_1",
+    credential_id: "cred_usage_throttle",
+    utilization,
+    resets_at: "2026-11-11T03:00:00.000Z",
+  })));
+});

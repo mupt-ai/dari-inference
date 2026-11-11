@@ -121,6 +121,15 @@ class UpdateProviderCredentialPayload(BaseModel):
         return self
 
 
+class SubscriptionUsageBody(BaseModel):
+    """How much of its tightest window a subscription last reported used."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    utilization: float
+    resets_at: datetime
+
+
 class OrganizationCredentialResponseBody(BaseModel):
     """Non-secret organization credential metadata."""
 
@@ -145,6 +154,7 @@ class OrganizationCredentialResponseBody(BaseModel):
     subscription_active: bool = False
     auto_redeem_resets: bool = False
     deleted_at: datetime | None = None
+    usage: SubscriptionUsageBody | None = None
 
 
 class AwsAssumeRoleTrustBody(BaseModel):

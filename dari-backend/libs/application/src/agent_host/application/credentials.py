@@ -18,6 +18,7 @@ from agent_host.contracts import (
     OrganizationCredentialSummary,
     SubscriptionOAuthCredential,
     SubscriptionOAuthProvider,
+    SubscriptionUsage,
     UpsertOrganizationCredentialResult,
     UpdateProviderCredentialRequest,
 )
@@ -398,11 +399,7 @@ class OrganizationCredentialService:
         record.ciphertext = encrypted_value
         record.kms_key_name = self._cipher.key_name
         record.value_fingerprint = _value_fingerprint(credential.access_token)
-        record.safe_metadata = (
-            {"account_email": credential.account_email}
-            if credential.account_email is not None
-            else {}
-        )
+        record.safe_metadata = credential.safe_metadata()
         record.updated_by_user_id = user_id
         record.updated_at = now
         record.deleted_at = None
@@ -493,6 +490,39 @@ class OrganizationCredentialService:
             next_available=next_active is not None,
             credential_id=record.id,
         )
+
+    async def record_user_oauth_usage(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: str,
+        credential_id: str,
+        utilization: float,
+        resets_at: datetime,
+    ) -> bool:
+        """Store how much of its quota a subscription last reported used."""
+        # Locked like a token refresh, so neither write drops the other's keys.
+        record = await session.scalar(
+            select(OrganizationCredential)
+            .where(
+                OrganizationCredential.id == credential_id,
+                OrganizationCredential.scope == "user",
+                OrganizationCredential.owner_user_id == user_id,
+                OrganizationCredential.credential_kind == "oauth",
+                OrganizationCredential.deleted_at.is_(None),
+            )
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if record is None:
+            return False
+        record.safe_metadata = {
+            **record.safe_metadata,
+            "usage_utilization": f"{utilization:.4f}",
+            "usage_resets_at": normalize_utc(resets_at).isoformat(),
+        }
+        await session.commit()
+        return True
 
     async def set_auto_redeem_resets(
         self,
@@ -746,7 +776,20 @@ class OrganizationCredentialService:
             subscription_active=active,
             auto_redeem_resets=record.auto_redeem_resets,
             deleted_at=normalize_utc(record.deleted_at),
+            usage=_current_usage(record),
         )
+
+
+def _current_usage(record: OrganizationCredential) -> SubscriptionUsage | None:
+    """The last reported usage, until its window resets."""
+    try:
+        utilization = float(record.safe_metadata["usage_utilization"])
+        resets_at = datetime.fromisoformat(record.safe_metadata["usage_resets_at"])
+    except (KeyError, ValueError):
+        return None
+    if normalize_utc(resets_at) <= datetime.now(tz=UTC):
+        return None
+    return SubscriptionUsage(utilization=utilization, resets_at=resets_at)
 
 
 def _account_email(record: OrganizationCredential) -> str | None:

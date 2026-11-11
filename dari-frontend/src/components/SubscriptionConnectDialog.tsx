@@ -23,6 +23,10 @@ export type SubscriptionProviderConfig = {
   title: string;
   vendor: string;
   instructions: string;
+  // The vendor's plan page, where another account can subscribe.
+  buyUrl?: string;
+  // Where the signed-in account changes or cancels its plan.
+  billingUrl?: string;
 };
 
 export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
@@ -32,6 +36,8 @@ export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
     vendor: "OpenAI",
     instructions:
       "Continue to OpenAI, enter the one-time code, then return here.",
+    buyUrl: "https://chatgpt.com/#pricing",
+    billingUrl: "https://chatgpt.com/#settings/Account",
   },
   {
     provider: "anthropic_claude_code",
@@ -39,6 +45,8 @@ export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
     vendor: "Anthropic",
     instructions:
       "Continue to Anthropic, then paste the authorization code here.",
+    buyUrl: "https://claude.ai/upgrade",
+    billingUrl: "https://claude.ai/settings/billing",
   },
   {
     provider: "meta_muse",

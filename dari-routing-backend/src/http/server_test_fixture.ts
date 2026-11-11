@@ -49,6 +49,7 @@ export const testState: {
   // classification runs the way it does against a real provider.
   providerHttpErrorOnceByModel: Record<string, () => Response>;
   subscriptionUnavailableCalls: Array<Record<string, unknown>>;
+  subscriptionUsageCalls: Array<Record<string, unknown>>;
   // The control plane's hold answer: whether another subscription now serves.
   subscriptionHold: (payload: Record<string, unknown>) => { updated: boolean; next_available: boolean };
   providerUsageOverride: Record<string, unknown> | null;
@@ -95,6 +96,7 @@ export const testState: {
   providerSoftErrorCountByModel: {},
   providerHttpErrorOnceByModel: {},
   subscriptionUnavailableCalls: [],
+  subscriptionUsageCalls: [],
   subscriptionHold: () => ({ updated: true, next_available: false }),
   providerUsageOverride: null,
   completionGate: null,
@@ -482,6 +484,10 @@ export function routerFetchMock(args: {
     if (url.endsWith("/internal/routing/prefix-entries/pending-lease")) {
       return Response.json({ applied: true }, { status: 202 });
     }
+    if (url.endsWith("/internal/routing/subscriptions/usage")) {
+      testState.subscriptionUsageCalls.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return new Response(null, { status: 204 });
+    }
     if (url.endsWith("/internal/routing/subscriptions/unavailable")) {
       const payload = JSON.parse(String(init?.body)) as Record<string, unknown>;
       testState.subscriptionUnavailableCalls.push(payload);
@@ -741,6 +747,7 @@ beforeEach(() => {
   testState.providerSoftErrorCountByModel = {};
   testState.providerHttpErrorOnceByModel = {};
   testState.subscriptionUnavailableCalls = [];
+  testState.subscriptionUsageCalls = [];
   testState.subscriptionHold = () => ({ updated: true, next_available: false });
   testState.providerUsageOverride = null;
   testState.completionGate = null;

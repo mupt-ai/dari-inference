@@ -137,6 +137,12 @@ def credential_from_token(
         raise SubscriptionOAuthProviderError(
             "OpenAI subscription token is missing its account identifier."
         )
+    # A refresh may return no id_token; the access token carries the same
+    # ChatGPT claims, so the plan stays current either way.
+    auth = (auth_claims(id_token) if isinstance(id_token, str) else {}) or auth_claims(
+        access_token
+    )
+    plan = auth.get("chatgpt_plan_type")
     return SubscriptionOAuthCredential(
         provider=SubscriptionOAuthProvider.OPENAI_CODEX,
         access_token=access_token,
@@ -146,7 +152,29 @@ def credential_from_token(
         account_email=(
             email_from_token(id_token) if isinstance(id_token, str) else None
         ),
+        plan=plan.title() if isinstance(plan, str) and plan else None,
+        renews_at=subscription_active_until(auth),
     )
+
+
+def auth_claims(token: str) -> dict[str, Any]:
+    payload = jwt_payload(token)
+    auth = payload.get(ACCOUNT_CLAIM) if payload is not None else None
+    return auth if isinstance(auth, dict) else {}
+
+
+def subscription_active_until(auth: dict[str, Any]) -> datetime | None:
+    """When the ChatGPT plan is paid through; an ISO string or epoch seconds."""
+    value = auth.get("chatgpt_subscription_active_until")
+    try:
+        if isinstance(value, str) and value:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return datetime.fromtimestamp(value, tz=UTC)
+    except (OSError, OverflowError, ValueError):
+        pass
+    return None
 
 
 def email_from_token(id_token: str) -> str | None:
@@ -156,12 +184,7 @@ def email_from_token(id_token: str) -> str | None:
 
 
 def account_id_from_token(access_token: str) -> str | None:
-    payload = jwt_payload(access_token)
-    if payload is None:
-        return None
-    auth = payload.get(ACCOUNT_CLAIM)
-    if not isinstance(auth, dict):
-        return None
+    auth = auth_claims(access_token)
     account_id = auth.get("chatgpt_account_id")
     return account_id if isinstance(account_id, str) and account_id else None
 

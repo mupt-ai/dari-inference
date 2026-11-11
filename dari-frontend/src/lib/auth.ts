@@ -56,10 +56,10 @@ export async function listOrganizations(): Promise<Organization[]> {
 }
 
 export async function getOrganization(
-  organizationId: string
+  organizationId: string,
 ): Promise<Organization> {
   return apiFetch<Organization>(
-    `/v1/organizations/${encodeURIComponent(organizationId)}`
+    `/v1/organizations/${encodeURIComponent(organizationId)}`,
   );
 }
 
@@ -72,16 +72,16 @@ export async function createOrganization(name: string): Promise<Organization> {
 
 export async function updateOrganization(
   organizationId: string,
-  name: string
+  name: string,
 ): Promise<Organization> {
   return apiFetch<Organization>(
     `/v1/organizations/${encodeURIComponent(organizationId)}`,
-    { method: "PATCH", body: { name } }
+    { method: "PATCH", body: { name } },
   );
 }
 
 export async function deleteOrganization(
-  organizationId: string
+  organizationId: string,
 ): Promise<Organization> {
   return apiFetch<Organization>(`/v1/organizations/${organizationId}`, {
     method: "DELETE",
@@ -93,10 +93,10 @@ type OrganizationMembersResponse = {
 };
 
 export async function listOrganizationMembers(
-  organizationId: string
+  organizationId: string,
 ): Promise<OrganizationMember[]> {
   const resp = await apiFetch<OrganizationMembersResponse>(
-    `/v1/organizations/${organizationId}/members`
+    `/v1/organizations/${organizationId}/members`,
   );
   return resp.members;
 }
@@ -105,34 +105,34 @@ export async function updateOrganizationMemberRole(
   organizationId: string,
   memberUserId: string,
   role: OrganizationRole,
-  expectedRole: OrganizationRole
+  expectedRole: OrganizationRole,
 ): Promise<OrganizationMember> {
   return apiFetch<OrganizationMember>(
     `/v1/organizations/${encodeURIComponent(organizationId)}/members/${encodeURIComponent(memberUserId)}`,
     {
       method: "PATCH",
       body: { role, expected_role: expectedRole },
-    }
+    },
   );
 }
 
 export async function inviteOrganizationMember(
   organizationId: string,
   email: string,
-  role: OrganizationRole
+  role: OrganizationRole,
 ): Promise<OrganizationInvitation> {
   return apiFetch<OrganizationInvitation>(
     `/v1/organizations/${organizationId}/invitations`,
-    { method: "POST", body: { email, role } }
+    { method: "POST", body: { email, role } },
   );
 }
 
 export async function acceptOrganizationInvitation(
-  invitationId: string
+  invitationId: string,
 ): Promise<Organization> {
   return apiFetch<Organization>(
     `/v1/organizations/invitations/${encodeURIComponent(invitationId)}/accept`,
-    { method: "POST" }
+    { method: "POST" },
   );
 }
 
@@ -170,12 +170,18 @@ export type OrganizationCredential = {
   // this account's banked Codex reset.
   auto_redeem_resets: boolean;
   deleted_at: string | null;
+  // How much of its tightest window the plan last reported used (0 to 1),
+  // until that window resets.
+  usage: SubscriptionUsage | null;
+};
+
+export type SubscriptionUsage = {
+  utilization: number;
+  resets_at: string;
 };
 
 export type SubscriptionOAuthProvider =
-  | "openai_codex"
-  | "anthropic_claude_code"
-  | "meta_muse";
+  "openai_codex" | "anthropic_claude_code" | "meta_muse";
 
 export type SubscriptionOAuthStart = {
   provider: SubscriptionOAuthProvider;
@@ -363,10 +369,7 @@ export type Router = {
 };
 
 type RouterRequestStatus =
-  | "completed"
-  | "provider_error"
-  | "selector_error"
-  | "aborted";
+  "completed" | "provider_error" | "selector_error" | "aborted";
 
 export type RouterRequestUsage = {
   input_tokens: number | null;
@@ -504,72 +507,72 @@ export type CredentialsResponse = {
 };
 
 export async function listCredentials(
-  organizationId: string
+  organizationId: string,
 ): Promise<CredentialsResponse> {
   return apiFetch<CredentialsResponse>(
-    `/v1/organizations/${organizationId}/credentials`
+    `/v1/organizations/${organizationId}/credentials`,
   );
 }
 
 export async function createProviderCredential(
   organizationId: string,
-  payload: CreateProviderCredentialInput
+  payload: CreateProviderCredentialInput,
 ): Promise<OrganizationCredential> {
   return apiFetch<OrganizationCredential>(
     `/v1/organizations/${organizationId}/credentials/provider-credentials`,
-    { method: "POST", body: payload }
+    { method: "POST", body: payload },
   );
 }
 
 export async function updateProviderCredential(
   organizationId: string,
   credentialId: string,
-  payload: UpdateProviderCredentialInput
+  payload: UpdateProviderCredentialInput,
 ): Promise<OrganizationCredential> {
   return apiFetch<OrganizationCredential>(
     `/v1/organizations/${organizationId}/credentials/provider-credentials/${encodeURIComponent(credentialId)}`,
-    { method: "PUT", body: payload }
+    { method: "PUT", body: payload },
   );
 }
 
 export async function deleteProviderCredential(
   organizationId: string,
-  credentialId: string
+  credentialId: string,
 ): Promise<OrganizationCredential> {
   return apiFetch<OrganizationCredential>(
     `/v1/organizations/${organizationId}/credentials/provider-credentials/${encodeURIComponent(credentialId)}`,
-    { method: "DELETE" }
+    { method: "DELETE" },
   );
 }
 
 export async function deleteSubscriptionCredential(
   organizationId: string,
-  name: string
+  name: string,
 ): Promise<OrganizationCredential> {
   return apiFetch<OrganizationCredential>(
     `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}?scope=user`,
-    { method: "DELETE" }
+    { method: "DELETE" },
   );
 }
 
 export async function markCredentialAvailable(
   organizationId: string,
-  name: string
+  name: string,
 ): Promise<OrganizationCredential> {
   return apiFetch<OrganizationCredential>(
     `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}/mark-available`,
-    { method: "POST" }
+    { method: "POST" },
   );
 }
 
 export async function setSubscriptionAutoReset(
   organizationId: string,
   name: string,
-  enabled: boolean
+  enabled: boolean,
 ): Promise<OrganizationCredential> {
   return apiFetch<OrganizationCredential>(
     `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}/auto-reset`,
-    { method: "PUT", body: { enabled } }
+    { method: "PUT", body: { enabled } },
   );
 }
 
@@ -577,11 +580,11 @@ export async function setSubscriptionAutoReset(
 export async function renameSubscription(
   organizationId: string,
   name: string,
-  label: string
+  label: string,
 ): Promise<OrganizationCredential> {
   return apiFetch<OrganizationCredential>(
     `/v1/organizations/${organizationId}/credentials/${encodeURIComponent(name)}/label`,
-    { method: "PUT", body: { label } }
+    { method: "PUT", body: { label } },
   );
 }
 
@@ -589,7 +592,7 @@ export async function renameSubscription(
 export async function startSubscriptionOAuth(
   organizationId: string,
   provider: SubscriptionOAuthProvider,
-  credentialName?: string
+  credentialName?: string,
 ): Promise<SubscriptionOAuthStart> {
   return apiFetch<SubscriptionOAuthStart>(
     `/v1/organizations/${organizationId}/credentials/oauth/sessions`,
@@ -598,14 +601,14 @@ export async function startSubscriptionOAuth(
       body: credentialName
         ? { provider, credential_name: credentialName }
         : { provider },
-    }
+    },
   );
 }
 
 export async function completeSubscriptionOAuth(
   organizationId: string,
   sessionToken: string,
-  authorizationResponse: string
+  authorizationResponse: string,
 ): Promise<OrganizationCredential> {
   return apiFetch<OrganizationCredential>(
     `/v1/organizations/${organizationId}/credentials/oauth/sessions/complete`,
@@ -615,7 +618,7 @@ export async function completeSubscriptionOAuth(
         session_token: sessionToken,
         authorization_response: authorizationResponse,
       },
-    }
+    },
   );
 }
 
@@ -624,10 +627,10 @@ type ApiKeysResponse = {
 };
 
 export async function listApiKeys(
-  organizationId: string
+  organizationId: string,
 ): Promise<OrganizationApiKey[]> {
   const resp = await apiFetch<ApiKeysResponse>(
-    `/v1/organizations/${organizationId}/api-keys`
+    `/v1/organizations/${organizationId}/api-keys`,
   );
   return resp.api_keys;
 }
@@ -635,32 +638,32 @@ export async function listApiKeys(
 export async function createApiKey(
   organizationId: string,
   label: string,
-  keyType: CreatableOrganizationApiKeyType = "management"
+  keyType: CreatableOrganizationApiKeyType = "management",
 ): Promise<IssuedOrganizationApiKey> {
   return apiFetch<IssuedOrganizationApiKey>(
     `/v1/organizations/${organizationId}/api-keys`,
-    { method: "POST", body: { label, key_type: keyType } }
+    { method: "POST", body: { label, key_type: keyType } },
   );
 }
 
 export async function revokeApiKey(
   organizationId: string,
-  apiKeyId: string
+  apiKeyId: string,
 ): Promise<OrganizationApiKey> {
   return apiFetch<OrganizationApiKey>(
     `/v1/organizations/${organizationId}/api-keys/${apiKeyId}`,
-    { method: "DELETE" }
+    { method: "DELETE" },
   );
 }
 
 export async function setApiKeyAttribution(
   organizationId: string,
   apiKeyId: string,
-  userId: string | null
+  userId: string | null,
 ): Promise<OrganizationApiKey> {
   return apiFetch<OrganizationApiKey>(
     `/v1/organizations/${organizationId}/api-keys/${apiKeyId}/attribution`,
-    { method: "PUT", body: { user_id: userId } }
+    { method: "PUT", body: { user_id: userId } },
   );
 }
 
@@ -674,34 +677,38 @@ type RouterModelCatalogResponse = {
 
 export async function listRouters(organizationId: string): Promise<Router[]> {
   const resp = await apiFetch<RoutersResponse>(
-    `/v1/organizations/${organizationId}/routers`
+    `/v1/organizations/${organizationId}/routers`,
   );
   return resp.routers;
 }
 
-export async function getRouter(organizationId: string, routerId: string): Promise<Router> {
+export async function getRouter(
+  organizationId: string,
+  routerId: string,
+): Promise<Router> {
   return apiFetch<Router>(
-    `/v1/organizations/${organizationId}/routers/${routerId}`
+    `/v1/organizations/${organizationId}/routers/${routerId}`,
   );
 }
 
 export async function listRouterRequests(
   organizationId: string,
   routerId: string,
-  options: { limit?: number; offset?: number } = {}
+  options: { limit?: number; offset?: number } = {},
 ): Promise<RouterRequestsPage> {
   const params = new URLSearchParams();
   if (options.limit !== undefined) params.set("limit", String(options.limit));
-  if (options.offset !== undefined) params.set("offset", String(options.offset));
+  if (options.offset !== undefined)
+    params.set("offset", String(options.offset));
   const suffix = params.toString() ? `?${params.toString()}` : "";
   return apiFetch<RouterRequestsPage>(
-    `/v1/organizations/${organizationId}/routers/${routerId}/requests${suffix}`
+    `/v1/organizations/${organizationId}/routers/${routerId}/requests${suffix}`,
   );
 }
 
 export async function listRouterModelCatalog(
   organizationId: string,
-  options: { includeDeprecated?: boolean } = {}
+  options: { includeDeprecated?: boolean } = {},
 ): Promise<RouterModelGroup[]> {
   // The API hides deprecated models by default (shared list with the CLI);
   // the frontend keeps opting in so saved routers with a deprecated model
@@ -709,7 +716,7 @@ export async function listRouterModelCatalog(
   const includeDeprecated = options.includeDeprecated ?? true;
   const suffix = includeDeprecated ? "?include_deprecated=true" : "";
   const resp = await apiFetch<RouterModelCatalogResponse>(
-    `/v1/organizations/${organizationId}/routers/model-catalog${suffix}`
+    `/v1/organizations/${organizationId}/routers/model-catalog${suffix}`,
   );
   return resp.groups;
 }
@@ -727,10 +734,10 @@ type RouterModelSuggestionsResponse = {
 };
 
 export async function listRouterModelSuggestions(
-  organizationId: string
+  organizationId: string,
 ): Promise<RouterModelSuggestion[]> {
   const resp = await apiFetch<RouterModelSuggestionsResponse>(
-    `/v1/organizations/${organizationId}/routers/model-suggestions`
+    `/v1/organizations/${organizationId}/routers/model-suggestions`,
   );
   return resp.suggestions;
 }
@@ -750,24 +757,24 @@ export type CreateCustomRouterModelInput = {
 
 export async function createCustomRouterModel(
   organizationId: string,
-  payload: CreateCustomRouterModelInput
+  payload: CreateCustomRouterModelInput,
 ): Promise<RouterModel> {
   return apiFetch<RouterModel>(
     `/v1/organizations/${organizationId}/routers/model-catalog/custom`,
     {
       method: "POST",
       body: payload,
-    }
+    },
   );
 }
 
 export async function deleteCustomRouterModel(
   organizationId: string,
-  modelId: string
+  modelId: string,
 ): Promise<void> {
   await apiFetch<void>(
     `/v1/organizations/${organizationId}/routers/model-catalog/custom/${encodeURIComponent(modelId)}`,
-    { method: "DELETE" }
+    { method: "DELETE" },
   );
 }
 
@@ -834,12 +841,15 @@ export async function updateRouter(
     eval_score_imputation?: boolean;
     image_capability_filtering?: boolean;
     allow_long_context?: boolean;
-  }
+  },
 ): Promise<Router> {
-  return apiFetch<Router>(`/v1/organizations/${organizationId}/routers/${routerId}`, {
-    method: "PUT",
-    body: payload,
-  });
+  return apiFetch<Router>(
+    `/v1/organizations/${organizationId}/routers/${routerId}`,
+    {
+      method: "PUT",
+      body: payload,
+    },
+  );
 }
 
 export async function setDefaultRouter(
@@ -875,31 +885,34 @@ export async function assignRouterCodingAgent(
 
 export async function deleteRouter(
   organizationId: string,
-  routerId: string
+  routerId: string,
 ): Promise<Router> {
-  return apiFetch<Router>(`/v1/organizations/${organizationId}/routers/${routerId}`, {
-    method: "DELETE",
-  });
+  return apiFetch<Router>(
+    `/v1/organizations/${organizationId}/routers/${routerId}`,
+    {
+      method: "DELETE",
+    },
+  );
 }
 
 type EvalsResponse = {
   evals: EvalSummary[];
 };
 
-export async function listEvals(organizationId: string): Promise<EvalSummary[]> {
+export async function listEvals(
+  organizationId: string,
+): Promise<EvalSummary[]> {
   const resp = await apiFetch<EvalsResponse>(
-    `/v1/organizations/${organizationId}/evals`
+    `/v1/organizations/${organizationId}/evals`,
   );
   return resp.evals;
 }
 
 export async function getEval(
   organizationId: string,
-  evalId: string
+  evalId: string,
 ): Promise<Eval> {
-  return apiFetch<Eval>(
-    `/v1/organizations/${organizationId}/evals/${evalId}`
-  );
+  return apiFetch<Eval>(`/v1/organizations/${organizationId}/evals/${evalId}`);
 }
 
 type EvalMutationPayload = {
@@ -911,7 +924,7 @@ type EvalMutationPayload = {
 
 export async function createEval(
   organizationId: string,
-  payload: EvalMutationPayload & { scores?: EvalScoreInput[] }
+  payload: EvalMutationPayload & { scores?: EvalScoreInput[] },
 ): Promise<Eval> {
   return apiFetch<Eval>(`/v1/organizations/${organizationId}/evals`, {
     method: "POST",
@@ -922,7 +935,7 @@ export async function createEval(
 export async function updateEval(
   organizationId: string,
   evalId: string,
-  payload: EvalMutationPayload
+  payload: EvalMutationPayload,
 ): Promise<Eval> {
   return apiFetch<Eval>(`/v1/organizations/${organizationId}/evals/${evalId}`, {
     method: "PUT",
@@ -932,7 +945,7 @@ export async function updateEval(
 
 export async function deleteEval(
   organizationId: string,
-  evalId: string
+  evalId: string,
 ): Promise<Eval> {
   return apiFetch<Eval>(`/v1/organizations/${organizationId}/evals/${evalId}`, {
     method: "DELETE",
@@ -942,22 +955,22 @@ export async function deleteEval(
 export async function replaceEvalScores(
   organizationId: string,
   evalId: string,
-  scores: EvalScoreInput[]
+  scores: EvalScoreInput[],
 ): Promise<Eval> {
   return apiFetch<Eval>(
     `/v1/organizations/${organizationId}/evals/${evalId}/scores`,
-    { method: "PUT", body: { scores } }
+    { method: "PUT", body: { scores } },
   );
 }
 
 export async function appendEvalScores(
   organizationId: string,
   evalId: string,
-  scores: EvalScoreInput[]
+  scores: EvalScoreInput[],
 ): Promise<Eval> {
   return apiFetch<Eval>(
     `/v1/organizations/${organizationId}/evals/${evalId}/scores`,
-    { method: "POST", body: { scores } }
+    { method: "POST", body: { scores } },
   );
 }
 
@@ -988,13 +1001,13 @@ export function useAuthState(): AuthState {
         setState(
           data.session
             ? { status: "signed_in", session: data.session }
-            : { status: "signed_out" }
+            : { status: "signed_out" },
         );
         const sub = client.auth.onAuthStateChange((_event, session) => {
           setState(
             session
               ? { status: "signed_in", session }
-              : { status: "signed_out" }
+              : { status: "signed_out" },
           );
         });
         unsubscribe = () => sub.data.subscription.unsubscribe();
