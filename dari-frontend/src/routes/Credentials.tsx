@@ -128,20 +128,12 @@ export default function Credentials() {
 
   return (
     <div className="px-6 py-6">
-      <div className="mb-6 flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-medium">Credentials</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Provider credentials and subscription logins. Values are
-            write-only.
-          </p>
-        </div>
-      </div>
+      <h1 className="mb-6 text-xl font-medium">Subscriptions & Keys</h1>
 
       <div className="flex flex-col gap-8">
         {loadError ? <ErrorBanner message={loadError} /> : null}
         {info ? (
-          <div className="border border-brand/40 bg-brand/10 p-3 text-sm">
+          <div className="rounded-md border border-brand/40 bg-brand/10 p-3 text-sm">
             {info}
           </div>
         ) : null}
@@ -149,7 +141,7 @@ export default function Credentials() {
           <div
             role="alert"
             aria-live="polite"
-            className="flex items-center justify-between gap-3 border border-destructive/50 bg-destructive/10 p-3 text-sm"
+            className="flex items-center justify-between gap-3 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm"
           >
             <span>{refreshError}</span>
             <Button type="button" variant="ghost" size="sm" onClick={refreshCredentials}>
@@ -158,10 +150,10 @@ export default function Credentials() {
           </div>
         ) : null}
 
-        <section className="space-y-3">
+        <section className="space-y-4">
           {credentials === null && !loadError ? (
             <>
-              <h2 className="text-sm font-medium">Personal Subscriptions</h2>
+              <h2 className="text-base font-medium">Personal Subscriptions</h2>
               <div className="text-sm text-muted-foreground">Loading…</div>
             </>
           ) : (
@@ -183,7 +175,7 @@ export default function Credentials() {
           )}
         </section>
 
-        <section className="space-y-3">
+        <section className="space-y-4">
           {modelGroupsError ? <ErrorBanner message={modelGroupsError} /> : null}
           <ProviderCredentials
             organizationId={ctx.currentOrg.id}
@@ -230,7 +222,7 @@ export default function Credentials() {
 
 function ErrorBanner({ message }: { message: string }) {
   return (
-    <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
+    <div className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
       {message}
     </div>
   );

@@ -100,7 +100,7 @@ function ResultMetric({ label, value }: { label: string; value: string }) {
   return (
     <div className="w-20 text-right">
       <div className="text-sm tabular-nums text-foreground">{value}</div>
-      <div className="text-[10px] uppercase tracking-widest text-muted-foreground">
+      <div className="text-xs text-faint">
         {label}
       </div>
     </div>

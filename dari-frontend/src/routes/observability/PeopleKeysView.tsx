@@ -276,7 +276,7 @@ export function PeopleKeysView({
               className="sm:max-w-2xl"
             />
             <div
-              className="inline-flex h-11 shrink-0 overflow-hidden rounded-md border border-border bg-muted/20 text-xs"
+              className="inline-flex h-11 shrink-0 overflow-hidden rounded-md border border-input bg-muted/20 text-[13px]"
               role="group"
               aria-label="Show people or keys"
             >
@@ -288,7 +288,7 @@ export function PeopleKeysView({
                   className={cn(
                     "h-full min-w-16 border-l border-border px-3 first:border-l-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
                     identityScope === option.value
-                      ? "bg-foreground/10 text-foreground"
+                      ? "bg-foreground/15 text-foreground"
                       : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
                   )}
                   onClick={() => {
@@ -330,7 +330,7 @@ export function PeopleKeysView({
             <col className="w-[10%]" />
             <col className="hidden w-[12%] lg:table-column" />
           </colgroup>
-          <thead className="border-b border-border bg-muted/20 text-[11px] text-muted-foreground">
+          <thead className="border-b border-border bg-muted/20 text-xs text-muted-foreground">
             <tr>
               <SortableTableHeader
                 column="identity"
@@ -458,7 +458,7 @@ export function PeopleKeysView({
                       aria-expanded={detailOpen && selected?.id === row.id}
                       className="flex min-h-11 w-full min-w-0 items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                     >
-                      <span className="flex size-8 shrink-0 items-center justify-center border border-border bg-muted/30 text-muted-foreground">
+                      <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/30 text-muted-foreground">
                         {row.personId ? (
                           <UsersRound className="size-3.5" aria-hidden="true" />
                         ) : (
@@ -473,13 +473,13 @@ export function PeopleKeysView({
                           {row.name}
                         </span>
                         <span
-                          className="mt-0.5 block truncate text-[11px] text-muted-foreground transition-colors group-hover:text-brand"
+                          className="mt-0.5 block truncate text-xs text-muted-foreground transition-colors group-hover:text-brand"
                           title={row.secondary}
                         >
                           {row.secondary}
                         </span>
                         <span
-                          className="mt-0.5 hidden truncate text-[10px] text-muted-foreground transition-colors group-hover:text-brand lg:block"
+                          className="mt-0.5 hidden truncate text-[11px] text-muted-foreground transition-colors group-hover:text-brand lg:block"
                           title={row.tertiary}
                         >
                           {row.tertiary}

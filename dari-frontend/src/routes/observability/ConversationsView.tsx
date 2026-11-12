@@ -442,7 +442,7 @@ function ConversationTable({
         <col className="hidden w-[11%] sm:table-column" />
         <col className="hidden w-[16%] sm:table-column" />
       </colgroup>
-      <thead className="border-b border-border bg-muted/20 text-[11px] text-muted-foreground">
+      <thead className="border-b border-border bg-muted/20 text-xs text-muted-foreground">
         <tr>
           <th scope="col" className="px-4 py-3 font-normal">
             Agent Session
@@ -556,7 +556,7 @@ function ConversationTable({
                     >
                       {title}
                     </span>
-                    <span className="mt-1.5 flex min-w-0 items-center gap-x-2 overflow-hidden whitespace-nowrap text-[10px] text-muted-foreground transition-colors group-hover:text-brand">
+                    <span className="mt-1.5 flex min-w-0 items-center gap-x-2 overflow-hidden whitespace-nowrap text-[11px] text-muted-foreground transition-colors group-hover:text-brand">
                       {terminalStatus ? (
                         <span
                           className={cn(
@@ -612,7 +612,7 @@ function ConversationTable({
                         </span>
                       ) : null}
                     </span>
-                    <span className="mt-1 flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap text-[10px] text-muted-foreground transition-colors group-hover:text-brand">
+                    <span className="mt-1 flex min-w-0 items-center gap-2 overflow-hidden whitespace-nowrap text-[11px] text-muted-foreground transition-colors group-hover:text-brand">
                       {router ? (
                         <span className="max-w-64 truncate" title={router}>
                           {router}
@@ -644,7 +644,7 @@ function ConversationTable({
                 <td className="hidden px-2 py-2.5 text-right tabular-nums sm:table-cell">
                   {formatNumber(conversation.provider_total_tokens)}
                 </td>
-                <td className="hidden whitespace-nowrap px-3 py-2.5 text-right text-[10px] text-muted-foreground sm:table-cell">
+                <td className="hidden whitespace-nowrap px-3 py-2.5 text-right text-[11px] text-muted-foreground sm:table-cell">
                   {formatShortDate(conversation.last_at)}
                 </td>
               </tr>

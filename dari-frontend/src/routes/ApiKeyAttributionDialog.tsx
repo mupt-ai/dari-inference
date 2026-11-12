@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Check, Search, X } from "lucide-react";
 
+import { HelpTooltip } from "@/components/EvalFormSections";
 import { Button } from "@/components/ui/button";
 import {
   DIALOG_CONTENT_CLASS,
@@ -56,26 +57,27 @@ export function ApiKeyAttributionDialog({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
         <DialogPrimitive.Content
+          aria-describedby={undefined}
           className={cn(
             DIALOG_CONTENT_CLASS,
             "max-h-[min(42rem,calc(100vh-2rem))] max-w-lg overflow-hidden border border-border"
           )}
         >
-          <div className="mb-5 flex items-start justify-between gap-4">
-            <div className="min-w-0">
+          <div className="mb-5 flex items-center justify-between gap-4">
+            <div className="inline-flex min-w-0 items-center gap-1.5">
               <DialogPrimitive.Title className="text-balance text-base font-medium text-foreground">
                 Assign API Key
               </DialogPrimitive.Title>
-              <DialogPrimitive.Description className="mt-1 text-pretty text-sm text-muted-foreground">
+              <HelpTooltip label="About Assign API Key">
                 Assign {apiKey.label} to the teammate using it.
-              </DialogPrimitive.Description>
+              </HelpTooltip>
             </div>
             <DialogPrimitive.Close asChild>
               <button
                 type="button"
                 aria-label="Close"
                 disabled={saving}
-                className="-mr-2 -mt-2 inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                className="-my-1 -mr-2 inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
               >
                 <X className="size-4" aria-hidden="true" />
               </button>
@@ -124,9 +126,9 @@ export function ApiKeyAttributionDialog({
                       />
                       <span
                         aria-hidden="true"
-                        className="pointer-events-none flex size-4 items-center justify-center rounded border border-muted-foreground/40 bg-muted/20 transition-colors peer-checked:border-muted-foreground/70 peer-checked:bg-muted peer-checked:[&>svg]:opacity-100 peer-focus-visible:outline-none peer-focus-visible:ring-1 peer-focus-visible:ring-ring"
+                        className="pointer-events-none flex size-4 items-center justify-center rounded-sm border border-foreground/30 bg-transparent transition-colors peer-checked:border-foreground peer-checked:bg-foreground peer-checked:[&>svg]:opacity-100 peer-focus-visible:outline-none peer-focus-visible:ring-1 peer-focus-visible:ring-ring"
                       >
-                        <Check className="size-3 text-foreground opacity-0 transition-opacity" />
+                        <Check className="size-3 text-background opacity-0 transition-opacity" strokeWidth={3} />
                       </span>
                     </span>
                     <span className="min-w-0">

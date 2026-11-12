@@ -202,26 +202,21 @@ export default function ApiKeys() {
 
   return (
     <div className="px-6 py-6">
-      <div className="mb-6 flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-medium">API Keys</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Programmatic access to {ctx.currentOrg.name}.
-          </p>
-        </div>
+      <div className="mb-6 flex items-center justify-between gap-4">
+        <h1 className="text-xl font-medium">API Keys</h1>
         <Button
           type="button"
           variant="outline"
           size="sm"
           onClick={() => setShowCreateForm(true)}
-          className="shrink-0 bg-white text-black hover:bg-white/90"
+          className="shrink-0 border-primary bg-primary text-primary-foreground hover:border-primary hover:bg-primary/90"
         >
           <Plus className="mr-1 h-4 w-4" />
           Create Key
         </Button>
       </div>
 
-      {error && <div className="mb-6 border border-destructive/50 bg-destructive/10 p-3 text-sm">{error}</div>}
+      {error && <div className="mb-6 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">{error}</div>}
 
       <CreateKeyDialog
         open={showCreateForm}
@@ -252,7 +247,7 @@ export default function ApiKeys() {
                 setCopied(false);
                 setCopyError(null);
               }}
-              className="-mr-1 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="-mr-1 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               <X className="h-4 w-4" />
             </button>
@@ -264,7 +259,7 @@ export default function ApiKeys() {
                   role="textbox"
                   aria-label="New API Key"
                   tabIndex={0}
-                  className="min-w-0 flex-1 select-all rounded-md border border-border bg-card px-3 py-2 font-mono text-xs text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  className="min-w-0 flex-1 select-all rounded-md border border-input bg-background px-3 py-2 font-mono text-xs text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
                   <code className="break-all">{issued.api_key}</code>
                 </div>
@@ -327,7 +322,7 @@ export default function ApiKeys() {
                   <CardDescription>Created {formatDate(key.created_at)}</CardDescription>
                 </div>
                 <DropdownMenu>
-                  <DropdownMenuTrigger aria-label="API Key Actions" className="-mr-1 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+                  <DropdownMenuTrigger aria-label="API Key Actions" className="-mr-1 -mt-1 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
                     <MoreVertical className="h-4 w-4" />
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end">
@@ -352,10 +347,10 @@ export default function ApiKeys() {
                 </DropdownMenu>
               </CardHeader>
               <CardContent className="flex flex-col gap-1 text-xs text-muted-foreground">
-                <div><span className="uppercase">Prefix</span> <code className="text-foreground">{key.key_prefix}…</code></div>
-                <div><span className="uppercase">Type</span> <span className="text-foreground">{formatApiKeyType(key.key_type)}</span></div>
+                <div><span className="text-faint">Prefix</span> <code className="font-mono text-foreground">{key.key_prefix}…</code></div>
+                <div><span className="text-faint">Type</span> <span className="text-foreground">{formatApiKeyType(key.key_type)}</span></div>
                 <div>
-                  <span className="uppercase">Assigned To</span>{" "}
+                  <span className="text-faint">Assigned To</span>{" "}
                   <span className="text-foreground">
                     {formatApiKeyAttribution(
                       key.attributed_to_user_id,
@@ -363,7 +358,7 @@ export default function ApiKeys() {
                     )}
                   </span>
                 </div>
-                <div><span className="uppercase">Last Used</span> <span className="text-foreground">{key.last_used_at ? formatDate(key.last_used_at) : "Never"}</span></div>
+                <div><span className="text-faint">Last Used</span> <span className="text-foreground">{key.last_used_at ? formatDate(key.last_used_at) : "Never"}</span></div>
               </CardContent>
             </Card>
           ))}
@@ -397,13 +392,13 @@ function CreateKeyDialog({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/70" />
-        <DialogPrimitive.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 border border-border bg-card p-6 shadow-lg focus:outline-none">
-          <div className="mb-5 flex items-start justify-between gap-4">
+        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/60 backdrop-blur-[2px]" />
+        <DialogPrimitive.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100vw-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-lg border border-border bg-card p-6 shadow-2xl shadow-black/50 focus:outline-none">
+          <div className="mb-5 flex items-center justify-between gap-4">
             <div>
               <DialogPrimitive.Title className="text-base font-medium text-foreground">Create API Key</DialogPrimitive.Title>
             </div>
-            <button type="button" aria-label="Close" onClick={() => onOpenChange(false)} disabled={creating} className="-mr-2 -mt-2 inline-flex h-8 w-8 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50">
+            <button type="button" aria-label="Close" onClick={() => onOpenChange(false)} disabled={creating} className="-my-1 -mr-2 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50">
               <X className="h-4 w-4" />
             </button>
           </div>
@@ -422,8 +417,8 @@ function CreateKeyDialog({
                   return (
                     <label
                       key={option.value}
-                      className={`grid cursor-pointer grid-cols-[1rem_1fr] items-center gap-3 border p-3 transition-colors ${
-                        selected ? "border-foreground bg-accent/30" : "border-border"
+                      className={`grid cursor-pointer grid-cols-[1rem_1fr] items-center gap-3 rounded-md border p-3 transition-colors ${
+                        selected ? "border-foreground/40 bg-foreground/5" : "border-border hover:bg-foreground/5"
                       } ${creating ? "cursor-not-allowed opacity-60" : ""}`}
                     >
                       <span className="relative inline-flex h-4 w-4 shrink-0">
@@ -436,8 +431,8 @@ function CreateKeyDialog({
                           disabled={creating}
                           className="peer absolute inset-0 h-4 w-4 cursor-pointer opacity-0 disabled:cursor-not-allowed"
                         />
-                        <span className="pointer-events-none flex h-4 w-4 items-center justify-center rounded-full border border-border bg-background transition-colors peer-checked:border-neutral-500 peer-checked:bg-neutral-950 peer-checked:[&>span]:opacity-100 peer-focus-visible:outline-none peer-focus-visible:ring-1 peer-focus-visible:ring-ring">
-                          <span className="h-1.5 w-1.5 rounded-full bg-white opacity-0 transition-opacity" />
+                        <span className="pointer-events-none flex h-4 w-4 items-center justify-center rounded-full border border-foreground/30 bg-transparent transition-colors peer-checked:border-foreground peer-checked:[&>span]:opacity-100 peer-focus-visible:outline-none peer-focus-visible:ring-1 peer-focus-visible:ring-ring">
+                          <span className="h-2 w-2 rounded-full bg-foreground opacity-0 transition-opacity" />
                         </span>
                       </span>
                       <span className="flex min-w-0 flex-col justify-center gap-1">

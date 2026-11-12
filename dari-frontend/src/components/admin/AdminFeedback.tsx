@@ -31,7 +31,7 @@ export function Banner({
       <button
         type="button"
         onClick={onDismiss}
-        className="text-xs uppercase tracking-widest text-muted-foreground hover:text-foreground"
+        className="text-xs text-faint hover:text-foreground"
       >
         Dismiss
       </button>

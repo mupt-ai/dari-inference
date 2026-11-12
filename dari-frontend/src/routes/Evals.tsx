@@ -85,21 +85,15 @@ export default function Evals() {
 
   return (
     <div className="px-6 py-6">
-      <div className="mb-6 flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-medium">Evals</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            How models score, and what they cost, on public benchmarks and{" "}
-            {ctx.currentOrg.name}'s own scorecards.
-          </p>
-        </div>
+      <div className="mb-6 flex items-center justify-between gap-4">
+        <h1 className="text-xl font-medium">Evals</h1>
         {evals && evals.length > 0 ? (
           <Button
             asChild
             type="button"
             variant="outline"
             size="sm"
-            className="shrink-0 bg-white text-black hover:bg-white/90"
+            className="shrink-0 border-primary bg-primary text-primary-foreground hover:border-primary hover:bg-primary/90"
           >
             <Link to="/evals/new">
               <Plus className="mr-1 h-4 w-4" />
@@ -110,7 +104,7 @@ export default function Evals() {
       </div>
 
       {error && (
-        <div className="mb-6 border border-destructive/50 bg-destructive/10 p-3 text-sm">
+        <div className="mb-6 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
           {error}
         </div>
       )}
@@ -212,7 +206,7 @@ function ActiveModelFilter({
               onChange(rest);
             }}
             aria-label={`Remove ${modelId} From Filter`}
-            className="ml-1 inline-flex size-6 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+            className="ml-1 inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
           >
             <X className="size-3" aria-hidden="true" />
           </button>
@@ -264,7 +258,7 @@ function PublicEvalSourceSection({
     <section aria-label={group.label} className="space-y-3">
       <div className="flex items-baseline gap-3">
         <h2 className="text-sm font-medium">{group.label}</h2>
-        <span className="text-xs uppercase tracking-widest text-muted-foreground">
+        <span className="text-xs text-faint">
           {group.items.length} {group.items.length === 1 ? "Eval" : "Evals"}
         </span>
         {group.homepageUrl && group.homepageHost ? (
@@ -316,7 +310,7 @@ function EvalCard({
     <Link
       to={`/evals/${item.id}`}
       aria-label={`Open ${item.name}`}
-      className="group flex flex-col gap-3 border border-border bg-card px-4 pb-2.5 pt-4 transition-colors hover:border-brand-dark focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      className="group flex flex-col gap-3 border border-border bg-card px-4 pb-2.5 pt-4 transition-colors hover:border-foreground/25 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
     >
       <h3 className="truncate text-sm font-medium transition-colors group-hover:text-brand">
         {item.name}
@@ -327,7 +321,7 @@ function EvalCard({
         ) : (
           item.picks.map((pick) => (
             <li key={pick.roles.join()} className="flex items-baseline gap-2">
-              <span className="w-28 shrink-0 text-[10px] uppercase tracking-widest text-muted-foreground">
+              <span className="w-28 shrink-0 text-xs text-faint">
                 {pickLabel(pick)}
               </span>
               <span
@@ -356,7 +350,7 @@ function EvalCard({
           ))
         )}
       </ul>
-      <div className="-mx-4 mt-auto flex items-center justify-between gap-3 border-t border-border px-4 pt-2.5 text-[10px] uppercase tracking-widest text-muted-foreground">
+      <div className="-mx-4 mt-auto flex items-center justify-between gap-3 border-t border-border px-4 pt-2.5 text-xs text-faint">
         <span>
           {item.models.length} {item.models.length === 1 ? "Model" : "Models"}
         </span>

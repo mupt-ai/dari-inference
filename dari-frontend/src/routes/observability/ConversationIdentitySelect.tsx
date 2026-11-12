@@ -9,6 +9,7 @@ import {
   X,
 } from "lucide-react";
 
+import { HelpTooltip } from "@/components/EvalFormSections";
 import { Button } from "@/components/ui/button";
 import {
   DIALOG_CONTENT_CLASS,
@@ -73,7 +74,7 @@ export function ConversationIdentitySelect({
               <span className="block truncate text-xs leading-none text-foreground">
                 {selected?.label ?? "All People & Keys"}
               </span>
-              <span className="block truncate text-[10px] leading-none text-muted-foreground">
+              <span className="block truncate text-[11px] leading-none text-muted-foreground">
                 {selected?.detail ?? "Organization-Wide Activity"}
               </span>
             </span>
@@ -85,25 +86,26 @@ export function ConversationIdentitySelect({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
         <DialogPrimitive.Content
+          aria-describedby={undefined}
           className={cn(
             DIALOG_CONTENT_CLASS,
             "max-h-[min(38rem,calc(100vh-2rem))] max-w-2xl overflow-hidden border border-border"
           )}
         >
-          <div className="flex items-start justify-between gap-4">
-            <div>
+          <div className="flex items-center justify-between gap-4">
+            <div className="inline-flex items-center gap-1.5">
               <DialogPrimitive.Title className="text-base font-medium">
                 Select Person Or API Key
               </DialogPrimitive.Title>
-              <DialogPrimitive.Description className="mt-1 text-sm text-muted-foreground">
+              <HelpTooltip label="About Select Person Or API Key">
                 Review organization-wide activity or narrow it to one person or API key.
-              </DialogPrimitive.Description>
+              </HelpTooltip>
             </div>
             <DialogPrimitive.Close asChild>
               <button
                 type="button"
                 aria-label="Close"
-                className="-mr-2 -mt-2 inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                className="-my-1 -mr-2 inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               >
                 <X className="size-4" />
               </button>
@@ -142,7 +144,7 @@ export function ConversationIdentitySelect({
                   value === null && "bg-muted/30"
                 )}
               >
-                <span className="flex size-8 shrink-0 items-center justify-center border border-border bg-muted/20 text-muted-foreground">
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/20 text-muted-foreground">
                   <UsersRound className="size-3.5" />
                 </span>
                 <span className="min-w-0 flex-1">
@@ -154,11 +156,11 @@ export function ConversationIdentitySelect({
                   >
                     All People & Keys
                   </span>
-                  <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
+                  <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
                     Organization-Wide Activity
                   </span>
                 </span>
-                <span className="shrink-0 text-[10px] text-muted-foreground">
+                <span className="shrink-0 text-[11px] text-muted-foreground">
                   All Activity
                 </span>
               </button>
@@ -180,7 +182,7 @@ export function ConversationIdentitySelect({
                     selectedOption && "bg-muted/30"
                   )}
                 >
-                  <span className="flex size-8 shrink-0 items-center justify-center border border-border bg-muted/20 text-muted-foreground">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/20 text-muted-foreground">
                     <Icon className="size-3.5" />
                   </span>
                   <span className="min-w-0 flex-1">
@@ -193,11 +195,11 @@ export function ConversationIdentitySelect({
                       {option.label}
                       {option.currentUser ? " (You)" : ""}
                     </span>
-                    <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
+                    <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
                       {option.detail}
                     </span>
                   </span>
-                  <span className="shrink-0 text-[10px] text-muted-foreground">
+                  <span className="shrink-0 text-[11px] text-muted-foreground">
                     {option.kind === "person" ? "Person" : "API Key"}
                   </span>
                 </button>

@@ -24,14 +24,14 @@ export type Vendor = { name: string; color: string };
  * chart; an unlisted vendor keeps its namespace as its name and the muted color.
  */
 const VENDORS: Record<string, Vendor> = {
-  openai: { name: "OpenAI", color: "var(--chart-green)" },
-  anthropic: { name: "Anthropic", color: "var(--chart-orange)" },
-  google: { name: "Google", color: "var(--chart-blue)" },
-  "zai-org": { name: "Z.ai", color: "var(--chart-violet)" },
-  "deepseek-ai": { name: "DeepSeek", color: "var(--chart-indigo)" },
-  moonshotai: { name: "Moonshot AI", color: "var(--chart-rose)" },
-  xai: { name: "xAI", color: "var(--chart-cyan)" },
-  qwen: { name: "Qwen", color: "var(--chart-lime)" },
+  openai: { name: "OpenAI", color: "var(--chart-1)" },
+  anthropic: { name: "Anthropic", color: "var(--chart-3)" },
+  google: { name: "Google", color: "var(--chart-2)" },
+  "zai-org": { name: "Z.ai", color: "var(--chart-4)" },
+  "deepseek-ai": { name: "DeepSeek", color: "var(--chart-9)" },
+  moonshotai: { name: "Moonshot AI", color: "var(--chart-6)" },
+  xai: { name: "xAI", color: "var(--chart-8)" },
+  qwen: { name: "Qwen", color: "var(--chart-7)" },
 };
 
 const OTHER_VENDOR_COLOR = "hsl(var(--muted-foreground))";

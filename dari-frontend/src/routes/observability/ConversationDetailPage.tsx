@@ -388,7 +388,7 @@ function ConversationHeader({
               key={item.label}
               className="min-w-0 bg-card px-3 py-2.5 last:col-span-2 lg:last:col-span-1"
             >
-              <dt className="text-[9px] uppercase tracking-widest text-muted-foreground">
+              <dt className="text-xs text-faint">
                 {item.label}
               </dt>
               <dd
@@ -405,9 +405,9 @@ function ConversationHeader({
             const Icon = metric.icon;
             return (
               <div key={metric.label} className="min-w-0 bg-card px-3 py-2.5">
-                <dt className="flex min-w-0 items-center gap-1.5 text-[10px] text-muted-foreground">
+                <dt className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
                   <Icon
-                    className="size-3 shrink-0 text-brand"
+                    className="size-3 shrink-0 text-faint"
                     aria-hidden="true"
                   />
                   <span className="truncate">{metric.label}</span>

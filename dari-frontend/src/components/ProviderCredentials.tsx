@@ -166,16 +166,19 @@ export function ProviderCredentials({
   return (
     <>
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-medium">Saved Provider Credentials</h2>
+        <h2 className="text-base font-medium">Saved Provider Credentials</h2>
         <Button
           type="button"
+          variant="outline"
           size="sm"
+          // Matches the subscription Add buttons; as tall as the heading.
+          className="h-6 px-2 text-xs"
           disabled={disabled}
           onClick={() =>
             setDialog({ provider: options[0]?.value ?? "openrouter", credential: null })
           }
         >
-          <Plus className="mr-2 size-3.5" aria-hidden="true" />
+          <Plus className="mr-1 size-3" aria-hidden="true" />
           Add Credential
         </Button>
       </div>
@@ -188,7 +191,7 @@ export function ProviderCredentials({
         <div className="overflow-x-auto border border-border bg-card">
           <table className="w-full min-w-[760px] table-fixed">
             <thead>
-              <tr className="border-b border-border text-left text-[11px] uppercase tracking-widest text-muted-foreground">
+              <tr className="border-b border-border text-left text-xs text-faint">
                 <th className="w-[25%] px-3 py-2 font-normal">Name</th>
                 <th className="w-[20%] px-3 py-2 font-normal">Provider</th>
                 <th className="w-[18%] px-3 py-2 font-normal">Method</th>
@@ -223,7 +226,7 @@ export function ProviderCredentials({
                     </span>
                     {credential.auth_scheme === "aws_sigv4" ||
                     credential.auth_scheme === "aws_assume_role" ? (
-                      <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
+                      <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                         {credential.safe_metadata.region ?? "Region Unknown"}
                         {credential.safe_metadata.role_arn
                           ? ` · ${credential.safe_metadata.role_arn}`
@@ -504,26 +507,27 @@ function ProviderCredentialDialog({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
         <DialogPrimitive.Content
+          aria-describedby={undefined}
           className={cn(
             DIALOG_CONTENT_CLASS,
-            "max-h-[calc(100vh-2rem)] max-w-xl overflow-y-auto border border-border p-0 shadow-none",
+            "max-h-[calc(100vh-2rem)] max-w-xl overflow-y-auto p-0",
           )}
         >
           <div className="flex items-center justify-between gap-4 border-b border-border px-4 py-3">
-            <div>
+            <div className="inline-flex items-center gap-1.5">
               <DialogPrimitive.Title className="text-sm font-medium">
                 {editing ? "Edit Credential" : "Add Provider Credential"}
               </DialogPrimitive.Title>
-              <DialogPrimitive.Description className="mt-1 text-xs text-muted-foreground">
-                Values remain write-only after save.
-              </DialogPrimitive.Description>
+              <HelpTooltip label="About Provider Credentials">
+                Saved keys can't be viewed again, only replaced.
+              </HelpTooltip>
             </div>
             <DialogPrimitive.Close asChild>
               <button
                 type="button"
                 aria-label="Close Credential Dialog"
                 disabled={saving}
-                className="inline-flex size-7 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               >
                 <X className="size-4" aria-hidden="true" />
               </button>
@@ -554,7 +558,7 @@ function ProviderCredentialDialog({
                 </Field>
               ) : (
                 <div>
-                  <p className="text-[11px] uppercase tracking-widest text-muted-foreground">
+                  <p className="text-xs text-faint">
                     Provider
                   </p>
                   <p className="mt-1 text-sm">{effectiveProviderName}</p>
@@ -586,11 +590,11 @@ function ProviderCredentialDialog({
 
               {effectiveProvider === "amazon-bedrock" && !editing ? (
                 <div>
-                  <p className="mb-2 text-[11px] uppercase tracking-widest text-muted-foreground">
+                  <p className="mb-2 text-xs text-faint">
                     Authentication
                   </p>
                   <div
-                    className="inline-flex h-9 border border-border bg-muted/30 text-xs"
+                    className="inline-flex h-9 overflow-hidden rounded-md border border-input bg-muted/30 text-[13px]"
                     role="group"
                     aria-label="Authentication Type"
                   >
@@ -603,7 +607,7 @@ function ProviderCredentialDialog({
                         className={cn(
                           "border-l border-border px-3 first:border-l-0",
                           authScheme === value
-                            ? "bg-foreground/10 text-foreground"
+                            ? "bg-foreground/15 text-foreground"
                             : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
                         )}
                       >
@@ -733,7 +737,7 @@ function ProviderCredentialDialog({
 
               {formError ? (
                 <p
-                  className="border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive"
+                  className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive"
                   role="alert"
                 >
                   {formError}
@@ -766,7 +770,7 @@ function TrustPolicyBlock({ trust }: { trust: AwsAssumeRoleTrust }) {
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-widest text-muted-foreground">
+        <span className="inline-flex items-center gap-1.5 text-xs text-faint">
           Trust Policy
           <HelpTooltip label="About the trust policy">
             Attach this trust policy to the role and allow it to invoke your
@@ -789,7 +793,7 @@ function TrustPolicyBlock({ trust }: { trust: AwsAssumeRoleTrust }) {
           {copied ? "Copied" : "Copy"}
         </Button>
       </div>
-      <pre className="overflow-x-auto border border-border bg-muted/30 p-3 font-mono text-[11px] leading-relaxed text-foreground">
+      <pre className="overflow-x-auto rounded-lg border border-border bg-foreground/[0.03] p-3 font-mono text-xs leading-relaxed text-foreground">
         {policy}
       </pre>
     </div>
@@ -812,7 +816,7 @@ function Field({
       <div className="flex items-center gap-1.5">
         <label
           htmlFor={htmlFor}
-          className="text-[11px] uppercase tracking-widest text-muted-foreground"
+          className="text-xs text-faint"
         >
           {label}
         </label>

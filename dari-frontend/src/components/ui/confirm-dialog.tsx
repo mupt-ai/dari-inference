@@ -42,7 +42,7 @@ export function ConfirmDialog({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
         <DialogPrimitive.Content
-          className={cn(DIALOG_CONTENT_CLASS, "max-w-md border border-border")}
+          className={cn(DIALOG_CONTENT_CLASS, "max-w-md")}
         >
           <DialogPrimitive.Title className="text-base font-medium text-foreground">
             {title}
@@ -54,7 +54,7 @@ export function ConfirmDialog({
           )}
           {children}
           {error && (
-            <div className="mt-4 border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive-foreground">
+            <div className="mt-4 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-[13px] text-destructive-foreground">
               {error}
             </div>
           )}

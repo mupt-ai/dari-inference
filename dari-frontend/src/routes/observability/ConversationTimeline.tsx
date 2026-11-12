@@ -211,7 +211,7 @@ export function ConversationTimeline({
             {loadingMore ? "Loading…" : "Show Older Rows"}
           </Button>
           {loadMoreError ? (
-            <p className="mt-2 text-[11px] text-destructive">{loadMoreError}</p>
+            <p className="mt-2 text-xs text-destructive">{loadMoreError}</p>
           ) : null}
         </div>
       ) : null}
@@ -314,7 +314,7 @@ export function ConversationStepRow({
         aria-controls={contentId}
         className="grid min-h-16 w-full grid-cols-[2rem_minmax(0,1fr)_auto] items-start gap-3 px-4 py-3 text-left hover:bg-muted/15 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring sm:px-5"
       >
-        <span className="pt-0.5 text-[10px] tabular-nums text-muted-foreground">
+        <span className="pt-0.5 text-[11px] tabular-nums text-muted-foreground">
           {String(index + 1).padStart(2, "0")}
         </span>
         <span className="min-w-0">
@@ -330,23 +330,23 @@ export function ConversationStepRow({
               {requestKindLabel(step.request_kind)}
             </span>
             {status ? (
-              <span className={cn("text-[10px]", status.tone)}>
+              <span className={cn("text-[11px]", status.tone)}>
                 {status.label}
               </span>
             ) : null}
             {routeChange ? (
-              <span className="inline-flex items-center border border-brand/40 px-1.5 py-0.5 text-[10px] text-brand">
+              <span className="inline-flex items-center rounded-sm border border-brand/40 px-1.5 py-0.5 text-[11px] text-brand">
                 {routeChange}
               </span>
             ) : null}
             {decisionSourceChip(step)}
             {step.zdr ? (
-              <span className="text-[10px] text-muted-foreground">
+              <span className="text-[11px] text-muted-foreground">
                 Zero Data Retention
               </span>
             ) : null}
           </span>
-          <span className="mt-1.5 block text-[10px] text-muted-foreground">
+          <span className="mt-1.5 block text-[11px] text-muted-foreground">
             {conversationStepRouteMetadata(step)}
           </span>
           {step.skill_events?.length ? (
@@ -445,7 +445,7 @@ export function ConversationStepRow({
 
               {step.error_message ? (
                 <div className="border border-red-500/25 bg-red-500/5 p-3">
-                  <div className="text-[10px] text-red-300">Error Detail</div>
+                  <div className="text-[11px] text-red-300">Error Detail</div>
                   <p className="mt-1.5 whitespace-pre-wrap break-words text-xs leading-5 text-foreground">
                     {step.error_message}
                   </p>
@@ -487,7 +487,7 @@ function TranscriptSurface({
   const Icon = role === "assistant" ? Bot : UserRound;
   return (
     <section>
-      <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+      <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
         <Icon
           className={cn("size-3.5", role === "assistant" && "text-brand")}
           aria-hidden="true"
@@ -520,7 +520,7 @@ function ExpandableRawText({ text }: { text: string }) {
           long && !expanded && "max-h-56 overflow-hidden",
         )}
       >
-        <pre className="whitespace-pre-wrap break-words font-mono text-xs leading-5 text-foreground">
+        <pre className="whitespace-pre-wrap break-words font-sans text-[13px] leading-6 text-foreground">
           {text}
         </pre>
       </div>
@@ -568,7 +568,7 @@ function decisionSourceChip(step: RoutingConversationStep) {
   return (
     <span
       title={chip.title}
-      className="inline-flex items-center border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground"
+      className="inline-flex items-center rounded-sm border border-border px-1.5 py-0.5 text-[11px] text-muted-foreground"
     >
       {chip.label}
     </span>
@@ -607,12 +607,12 @@ function SelectorDecision({ step }: { step: RoutingConversationStep }) {
   return (
     <div className="space-y-2">
       {step.selector_selected_model ? (
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {selectorDecisionSummary(step)}
         </p>
       ) : null}
       {step.selector_policy_bypassed && step.selector_reason ? (
-        <p className="text-[11px] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           {step.selector_reason} The policy was not run.
         </p>
       ) : null}
@@ -621,21 +621,21 @@ function SelectorDecision({ step }: { step: RoutingConversationStep }) {
           <button
             type="button"
             onClick={() => void toggle()}
-            className="border border-border px-2 py-1 text-[10px] text-muted-foreground hover:bg-muted/15"
+            className="rounded-md border border-input px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
           >
             {open ? "Hide Selector Thinking" : "Show Selector Thinking"}
           </button>
           {open ? (
             error ? (
-              <p className="mt-2 text-[11px] text-destructive">{error}</p>
+              <p className="mt-2 text-xs text-destructive">{error}</p>
             ) : loading || content === null ? (
-              <p className="mt-2 text-[11px] text-muted-foreground">Loading…</p>
+              <p className="mt-2 text-xs text-muted-foreground">Loading…</p>
             ) : thinking ? (
-              <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap border-l border-border bg-background/40 p-3 text-[11px] leading-5 text-muted-foreground">
+              <pre className="mt-2 max-h-72 overflow-auto whitespace-pre-wrap border-l border-border bg-background/40 p-3 text-xs leading-5 text-muted-foreground">
                 {thinking}
               </pre>
             ) : (
-              <p className="mt-2 text-[11px] text-muted-foreground">
+              <p className="mt-2 text-xs text-muted-foreground">
                 No thinking was recorded for this decision.
               </p>
             )
@@ -683,9 +683,9 @@ function StepMetadata({ step }: { step: RoutingConversationStep }) {
     <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-border pt-4 sm:grid-cols-3">
       {fields.map(([label, value]) => (
         <div key={label} className="min-w-0">
-          <dt className="text-[10px] text-muted-foreground">{label}</dt>
+          <dt className="text-[11px] text-muted-foreground">{label}</dt>
           <dd
-            className="mt-1 truncate text-[11px] tabular-nums text-foreground"
+            className="mt-1 truncate text-xs tabular-nums text-foreground"
             title={value}
           >
             {value}
@@ -707,7 +707,7 @@ function UnavailableContent({
 }) {
   return (
     <div className="border border-dashed border-border px-4 py-3">
-      <div className="text-[10px] text-muted-foreground">{label}</div>
+      <div className="text-[11px] text-muted-foreground">{label}</div>
       <p className="mt-1 text-pretty text-xs leading-5 text-muted-foreground">
         {zdr
           ? "Content was not retained under Zero Data Retention."
@@ -722,7 +722,7 @@ function UnavailableContent({
 function PayloadLoadError({ label, error }: { label: string; error: string }) {
   return (
     <div className="border border-red-500/25 bg-red-500/5 px-4 py-3">
-      <div className="text-[10px] text-red-300">{label}</div>
+      <div className="text-[11px] text-red-300">{label}</div>
       <p className="mt-1 text-pretty text-xs leading-5 text-red-300">{error}</p>
     </div>
   );

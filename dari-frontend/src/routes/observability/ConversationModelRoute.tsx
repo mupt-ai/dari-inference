@@ -49,7 +49,7 @@ export function ConversationModelRoute({
             {modelRouteDescription(routePath, totalModelSteps)}
           </p>
           {partialTotals ? (
-            <p className="mt-1 text-[10px] text-muted-foreground">
+            <p className="mt-1 text-[11px] text-muted-foreground">
               {`Usage totals reflect the ${steps.length} loaded ${steps.length === 1 ? "step" : "steps"}; the route shows the full context run.`}
             </p>
           ) : null}
@@ -105,7 +105,7 @@ export function ConversationModelRoute({
 
 function ModelRouteTotals({ totals }: { totals: ModelRouteTotal[] }) {
   return (
-    <table className="w-full table-fixed border-t border-border text-left text-[10px]">
+    <table className="w-full table-fixed border-t border-border text-left text-[11px]">
       <caption className="sr-only">
         Usage totals for each model, thinking level, and provider in this
         context run.
@@ -157,7 +157,7 @@ function ModelRouteTotals({ totals }: { totals: ModelRouteTotal[] }) {
               >
                 {total.model}
               </span>
-              <span className="mt-0.5 block truncate text-[9px] text-muted-foreground">
+              <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
                 {total.thinkingLevel === null
                   ? (total.provider ?? "Selector Unresolved")
                   : `${thinkingLevelLabel(total.thinkingLevel)} · ${total.provider ?? "Selector Unresolved"}`}

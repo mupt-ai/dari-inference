@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Pencil } from "lucide-react";
 import { useOutletContext } from "react-router-dom";
 
+import { HelpTooltip } from "@/components/EvalFormSections";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -140,12 +140,7 @@ export default function Settings() {
 
   return (
     <div className="px-6 py-6">
-      <div className="mb-6">
-        <h1 className="text-xl font-medium">Settings</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Manage {ctx.currentOrg.name}.
-        </p>
-      </div>
+      <h1 className="mb-6 text-xl font-medium">Settings</h1>
 
       <div className="flex flex-col gap-6">
         <Card>
@@ -239,7 +234,7 @@ export default function Settings() {
             )}
             <dl className="divide-y divide-border border-t border-border text-xs">
               <div className="grid gap-1 px-4 py-3 sm:grid-cols-[8rem_1fr] sm:px-5">
-                <dt className="uppercase tracking-widest text-muted-foreground">
+                <dt className="text-faint">
                   Slug
                 </dt>
                 <dd>
@@ -247,7 +242,7 @@ export default function Settings() {
                 </dd>
               </div>
               <div className="grid gap-1 px-4 py-3 sm:grid-cols-[8rem_1fr] sm:px-5">
-                <dt className="uppercase tracking-widest text-muted-foreground">
+                <dt className="text-faint">
                   ID
                 </dt>
                 <dd className="min-w-0">
@@ -257,7 +252,7 @@ export default function Settings() {
                 </dd>
               </div>
               <div className="grid gap-1 px-4 py-3 sm:grid-cols-[8rem_1fr] sm:px-5">
-                <dt className="uppercase tracking-widest text-muted-foreground">
+                <dt className="text-faint">
                   Your Role
                 </dt>
                 <dd className="text-foreground">
@@ -270,11 +265,13 @@ export default function Settings() {
 
         <Card>
           <CardHeader>
-            <CardTitle>Invite Member</CardTitle>
-            <CardDescription>
-              Add a teammate to {ctx.currentOrg.name}. We’ll email them an
-              invitation link; they’ll join after signing in with that address.
-            </CardDescription>
+            <CardTitle className="inline-flex items-center gap-1.5">
+              Invite Member
+              <HelpTooltip label="About Invite Member">
+                Add a teammate to {ctx.currentOrg.name}. We’ll email them an
+                invitation link; they’ll join after signing in with that address.
+              </HelpTooltip>
+            </CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             {canInvite ? (
@@ -349,20 +346,20 @@ export default function Settings() {
 
         <Card className="border-destructive/40">
           <CardHeader>
-            <CardTitle className="text-destructive-foreground">
+            <CardTitle className="inline-flex items-center gap-1.5 text-destructive-foreground">
               Danger Zone
+              <HelpTooltip label="About Danger Zone">
+                Deleting the organization hides it from the dashboard and disables
+                access to its resources. This cannot be undone from the dashboard.
+              </HelpTooltip>
             </CardTitle>
-            <CardDescription>
-              Deleting the organization hides it from the dashboard and disables
-              access to its resources. This cannot be undone from the dashboard.
-            </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-3">
             <button
               type="button"
               disabled={!canDelete}
               onClick={() => setConfirmOpen(true)}
-              className="self-start border border-destructive/60 bg-transparent px-3 py-1.5 text-xs text-destructive-foreground hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40"
+              className="self-start rounded-md border border-destructive/60 bg-transparent px-3 py-1.5 text-[13px] font-medium text-destructive-foreground hover:bg-destructive/10 disabled:cursor-not-allowed disabled:opacity-40"
             >
               Delete Organization
             </button>

@@ -4,7 +4,7 @@ description: "Save provider authentication once, then select it for routers and 
 icon: "shield-halved"
 ---
 
-Provider credentials belong to your organization, not to an individual router. Save each API key, AWS credential, or Azure resource key once on the **Credentials** page, then select it anywhere that provider is used.
+Provider credentials belong to your organization, not to an individual router. Save each API key, AWS credential, or Azure resource key once on the **Subscriptions & Keys** page, then select it anywhere that provider is used.
 
 Each built-in router provider uses one of three sources:
 
@@ -16,7 +16,7 @@ Gateways (OpenRouter and Vercel AI Gateway), Amazon Bedrock, and Microsoft Azure
 
 ## Save An API Key
 
-In the dashboard, open **Credentials**, find the provider section, and choose **Add**. The value is write-only after save.
+In the dashboard, open **Subscriptions & Keys**, find the provider section, and choose **Add**. The value is write-only after save.
 
 You can also use the CLI without putting the secret in shell history:
 
@@ -56,7 +56,7 @@ When the user's subscription is unavailable (held at its usage limit, not connec
 
 A Claude subscription serves only Claude Code, and a Muse Code subscription serves only Muse Code. Requests from other clients use the provider's API fallback credential for every one of its models, with or without **API Fallback**. Meta limits a Muse Code subscription to Muse Code itself: "This credential is for use with Muse Code only" ([Muse Code subscriptions](https://dev.meta.ai/docs/muse-code/subscriptions)). Dari recognizes Muse Code by the `x-client-id` header it sends with every request.
 
-Users connect subscriptions under **Credentials** or with `dari credentials subscription connect <claude-code|codex|muse-code>`. Select the Subscription source in a router manifest with `subscription_providers`; `provider_key_sources` and `provider_credential_ids` choose the API fallback credential:
+Users connect subscriptions under **Subscriptions & Keys** or with `dari credentials subscription connect <claude-code|codex|muse-code>`. Select the Subscription source in a router manifest with `subscription_providers`; `provider_key_sources` and `provider_credential_ids` choose the API fallback credential:
 
 ```yaml
 name: Team Router
@@ -95,7 +95,7 @@ Amazon Bedrock supports three saved authentication types:
 
 ### AWS Role
 
-Open **Credentials**, choose **Add Credential**, select **Amazon Bedrock**, and choose **AWS Role**. The dialog shows the trust policy your role needs: it trusts Dari's AWS principal and requires the External ID shown there, which is your Dari organization ID. Create the role with that trust policy, allow it to invoke every selected model or inference profile, then save the role ARN and AWS Region.
+Open **Subscriptions & Keys**, choose **Add Credential**, select **Amazon Bedrock**, and choose **AWS Role**. The dialog shows the trust policy your role needs: it trusts Dari's AWS principal and requires the External ID shown there, which is your Dari organization ID. Create the role with that trust policy, allow it to invoke every selected model or inference profile, then save the role ARN and AWS Region.
 
 The same values are available from the API. `GET /v1/organizations/current/credentials` returns `aws_assume_role` with `principal_arn` and `external_id`, or `null` when the deployment cannot assume roles.
 
@@ -127,7 +127,7 @@ Public API responses expose only non-secret metadata: the authentication type, A
 
 A Microsoft Azure credential is the API key of one Microsoft Foundry or Azure OpenAI resource plus that resource's endpoint. Dari calls OpenAI deployments through the Azure OpenAI v1 Responses API under `/openai/v1` and Claude deployments through the Foundry Messages API under `/anthropic`, so one Foundry resource (`https://<resource>.services.ai.azure.com`) serves both model families. A classic Azure OpenAI resource (`https://<resource>.openai.azure.com`) serves OpenAI models only.
 
-Open **Credentials**, choose **Add Credential**, select **Microsoft Azure**, then enter the resource API key and the endpoint without a path. Or use the CLI:
+Open **Subscriptions & Keys**, choose **Add Credential**, select **Microsoft Azure**, then enter the resource API key and the endpoint without a path. Or use the CLI:
 
 ```bash
 printf '%s' "$AZURE_API_KEY" | \

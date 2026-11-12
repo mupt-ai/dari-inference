@@ -25,8 +25,8 @@ export default function UserMenu({ email, displayName, onSignOut }: Props) {
         aria-haspopup="menu"
         aria-expanded={open}
         className={cn(
-          "flex h-9 w-9 items-center justify-center border border-border bg-card text-sm font-medium text-brand",
-          "hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          "flex h-8 w-8 items-center justify-center rounded-full border border-input bg-muted text-[13px] font-medium text-foreground",
+          "transition-colors hover:border-foreground/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         )}
       >
         {initial}
@@ -35,14 +35,14 @@ export default function UserMenu({ email, displayName, onSignOut }: Props) {
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full z-20 mt-2 w-72 border border-border bg-card shadow-lg"
+          className="absolute right-0 top-full z-20 mt-2 w-72 overflow-hidden rounded-lg border border-border bg-popover shadow-lg shadow-black/40"
         >
           <div className="flex items-center gap-3 border-b border-border p-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center border border-border bg-background text-base font-medium text-brand">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-input bg-muted text-sm font-medium text-foreground">
               {initial}
             </div>
             <div className="min-w-0">
-              <div className="truncate text-sm">
+              <div className="truncate text-sm font-medium">
                 {displayName ?? email.split("@")[0]}
               </div>
               <div className="truncate text-xs text-muted-foreground">
@@ -57,7 +57,7 @@ export default function UserMenu({ email, displayName, onSignOut }: Props) {
               setOpen(false);
               onSignOut();
             }}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+            className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-sm text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
           >
             <svg
               aria-hidden
@@ -69,7 +69,8 @@ export default function UserMenu({ email, displayName, onSignOut }: Props) {
                 fill="none"
                 stroke="currentColor"
                 strokeWidth="1.25"
-                strokeLinecap="square"
+                strokeLinecap="round"
+                strokeLinejoin="round"
               />
             </svg>
             Sign Out

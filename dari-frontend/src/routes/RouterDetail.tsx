@@ -7,6 +7,7 @@ import {
   Trash2,
 } from "lucide-react";
 
+import { HelpTooltip } from "@/components/EvalFormSections";
 import {
   RouterAdvancedSettings,
   RouterModelsKeysSection,
@@ -408,7 +409,7 @@ export default function RouterDetail() {
           <div className="flex items-center gap-2">
             <h1 className="truncate text-xl font-medium">{router.name}</h1>
             {router.is_default ? (
-              <span className="shrink-0 border border-brand/40 bg-brand/10 px-1.5 py-0.5 text-[10px] leading-none text-brand">
+              <span className="shrink-0 rounded-md border border-brand/40 bg-brand/10 px-1.5 py-0.5 text-[11px] leading-none text-brand">
                 Default
               </span>
             ) : null}
@@ -474,7 +475,7 @@ export default function RouterDetail() {
 
           <div className="space-y-2">
             <div className="relative">
-              <pre className="min-w-0 overflow-x-auto whitespace-pre border border-border bg-muted/40 px-3 py-2 pr-12 font-mono text-xs text-foreground">
+              <pre className="min-w-0 overflow-x-auto whitespace-pre rounded-lg border border-border bg-foreground/[0.03] px-3.5 py-3 pr-12 font-mono text-xs leading-5 text-foreground">
                 <code>{curlExample || "Routing URL Not Configured"}</code>
               </pre>
               {curlExample ? (
@@ -607,13 +608,13 @@ export default function RouterDetail() {
       ) : null}
 
       {saveError && (
-        <div className="mt-4 border border-destructive/50 bg-destructive/10 p-3 text-sm">
+        <div className="mt-4 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
           {saveError}
         </div>
       )}
 
       {defaultError && (
-        <div className="mt-4 border border-destructive/50 bg-destructive/10 p-3 text-sm">
+        <div className="mt-4 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
           {defaultError}
         </div>
       )}
@@ -657,12 +658,14 @@ function RouterRequestsPanel({
   return (
     <div className="space-y-4">
       <div>
-        <h2 className="text-base font-medium">Recent Requests</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Request metadata, routing decisions, token usage, and errors for this
-          router. Retained request input is available while content retention is
-          enabled.
-        </p>
+        <h2 className="inline-flex items-center gap-1.5 text-base font-medium">
+          Recent Requests
+          <HelpTooltip label="About Recent Requests">
+            Request metadata, routing decisions, token usage, and errors for this
+            router. Retained request input is available while content retention is
+            enabled.
+          </HelpTooltip>
+        </h2>
       </div>
 
       {loading ? (
@@ -675,7 +678,7 @@ function RouterRequestsPanel({
       ) : null}
 
       {error ? (
-        <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
+        <div className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
           {error}
         </div>
       ) : null}
@@ -753,7 +756,7 @@ function StatusPill({ status }: { status: RouterRequest["status"] }) {
     status === "completed"
       ? "border-brand/40 bg-brand/10 text-brand"
       : status === "aborted"
-        ? "border-amber-500/40 bg-amber-500/10 text-amber-700"
+        ? "border-warning/40 bg-warning/10 text-warning"
         : "border-destructive/40 bg-destructive/10 text-destructive";
   return (
     <span className={`rounded border px-1.5 py-0.5 text-xs ${className}`}>

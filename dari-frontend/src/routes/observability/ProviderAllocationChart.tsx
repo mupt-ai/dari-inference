@@ -64,7 +64,7 @@ export function ProviderAllocationChart({
         title="Provider & Model Allocation"
         action={
           <div
-            className="inline-flex border border-border bg-background p-0.5"
+            className="inline-flex overflow-hidden rounded-md border border-input bg-background"
             role="group"
             aria-label="Provider allocation metric"
           >
@@ -75,7 +75,7 @@ export function ProviderAllocationChart({
                 onClick={() => setMetric(option)}
                 aria-pressed={metric === option}
                 className={cn(
-                  "h-7 px-2 text-[11px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                  "h-7 px-2 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
                   index > 0 && "border-l border-border",
                   metric === option
                     ? "bg-foreground text-background"
@@ -103,14 +103,13 @@ export function ProviderAllocationChart({
           >
             <CartesianGrid
               stroke="hsl(var(--border))"
-              strokeDasharray="3 3"
               horizontal={false}
             />
             <XAxis
               type="number"
               allowDecimals={metric !== "steps"}
               tickFormatter={formatter}
-              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }}
+              tick={{ fill: "hsl(var(--faint))", fontSize: 11 }}
               tickLine={false}
               axisLine={{ stroke: "hsl(var(--border))" }}
             />
@@ -118,12 +117,12 @@ export function ProviderAllocationChart({
               type="category"
               dataKey="providerLabel"
               width={84}
-              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }}
+              tick={{ fill: "hsl(var(--faint))", fontSize: 11 }}
               tickLine={false}
               axisLine={false}
             />
             <Tooltip
-              cursor={{ fill: "hsl(var(--muted) / 0.25)" }}
+              cursor={{ fill: "hsl(var(--foreground) / 0.05)" }}
               content={
                 <ProviderChartTooltip
                   metric={metric}
@@ -156,7 +155,7 @@ export function ProviderAllocationChart({
         </ResponsiveContainer>
       </div>
       {metric === "spend" && unpricedModelCount > 0 ? (
-        <p className="mt-2 text-[10px] text-muted-foreground">
+        <p className="mt-2 text-[11px] text-muted-foreground">
           {unpricedModelCount === 1
             ? "Excludes 1 model with unknown pricing."
             : `Excludes ${unpricedModelCount} models with unknown pricing.`}
@@ -188,9 +187,9 @@ function ProviderChartTooltip({
   if (!active || visible.length === 0 || !row) return null;
 
   return (
-    <div className="min-w-56 border border-border bg-popover p-3 text-xs shadow-lg">
+    <div className="min-w-56 rounded-lg border border-border bg-popover p-3 text-xs shadow-lg shadow-black/40">
       <div className="font-medium text-foreground">{row.providerLabel}</div>
-      <div className="mt-0.5 text-[10px] text-muted-foreground">
+      <div className="mt-0.5 text-[11px] text-muted-foreground">
         {metricLabels[metric]}
       </div>
       <div className="mt-3 space-y-1.5">

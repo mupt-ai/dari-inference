@@ -60,7 +60,7 @@ export function EvalResultsTable({
       <table className="w-full min-w-[640px] text-left text-sm">
         <thead className="bg-muted/40 text-muted-foreground">
           <tr>
-            <th scope="col" className="px-3 py-2 text-[11px] font-normal">
+            <th scope="col" className="px-3 py-2 text-xs font-normal">
               Model
             </th>
             <SortableTableHeader
@@ -118,7 +118,7 @@ export function EvalResultsTable({
                   </span>
                   {row.onFrontier ? (
                     <span
-                      className="shrink-0 text-[10px] uppercase tracking-widest text-brand"
+                      className="shrink-0 rounded-sm bg-brand/10 px-1.5 py-px text-[11px] font-medium text-brand"
                       title="On the Pareto frontier"
                     >
                       Frontier
@@ -172,7 +172,7 @@ function Bar({
   const width = Math.min(100, Math.max(2, value * 100));
   return (
     <span className="flex items-center gap-2">
-      <span className="h-1.5 flex-1 bg-muted">
+      <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
         <span className={cn("block h-full", className)} style={{ width: `${width}%` }} />
       </span>
       <span className="w-16 text-right tabular-nums">{label}</span>

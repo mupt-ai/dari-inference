@@ -336,7 +336,7 @@ export default function RouterNew() {
           />
 
           {error && (
-            <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
+            <div className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
               {error}
             </div>
           )}
@@ -346,7 +346,7 @@ export default function RouterNew() {
       {step === "models" ? (
         <div className="space-y-6">
           {modelSuggestionsError ? (
-            <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
+            <div className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
               {modelSuggestionsError}
             </div>
           ) : null}

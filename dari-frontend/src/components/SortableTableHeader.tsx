@@ -51,7 +51,7 @@ export function SortableTableHeader<Column extends string>({
         variant="ghost"
         size="sm"
         className={cn(
-          "min-h-11 w-full gap-1 whitespace-normal px-2 py-2 text-[11px] font-normal leading-4 text-muted-foreground hover:text-foreground",
+          "h-auto min-h-11 w-full gap-1 whitespace-normal rounded-none px-2 py-2 text-xs font-medium leading-4 text-faint hover:text-foreground",
           align === "right"
             ? "justify-end text-right"
             : "justify-start text-left",

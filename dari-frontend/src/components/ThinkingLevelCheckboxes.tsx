@@ -27,7 +27,7 @@ export function ThinkingLevelCheckboxes({
           <label
             key={option.value}
             className={cn(
-              "flex min-h-9 items-center gap-2 border border-border bg-muted/20 px-2.5 py-2 text-xs text-foreground",
+              "flex min-h-9 items-center gap-2 rounded-md border border-border bg-muted/20 px-2.5 py-2 text-[13px] text-foreground",
               !controlsDisabled && "cursor-pointer hover:bg-muted/30",
             )}
             onClick={readOnly ? (event) => event.preventDefault() : undefined}

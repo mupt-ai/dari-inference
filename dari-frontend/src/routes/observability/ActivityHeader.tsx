@@ -16,8 +16,6 @@ const MINIMUM_REFRESH_INDICATOR_MS = 1_000;
 
 export function ActivityHeader({
   title = "Activity",
-  organizationName,
-  description,
   lastUpdatedAt,
   filters,
   filterOptions,
@@ -27,8 +25,6 @@ export function ActivityHeader({
   showSourceProtocols = false,
 }: {
   title?: string;
-  organizationName: string;
-  description?: string;
   lastUpdatedAt: number | null;
   filters: DashboardFilters;
   filterOptions: ObservabilityFilterOptions;
@@ -64,16 +60,11 @@ export function ActivityHeader({
 
   return (
     <>
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-xl font-medium text-balance">{title}</h1>
-          <p className="mt-1 max-w-3xl text-sm text-muted-foreground text-pretty">
-            {description ?? `Routed model activity for ${organizationName}.`}
-          </p>
-        </div>
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <h1 className="min-w-0 text-xl font-medium text-balance">{title}</h1>
         <div className="flex shrink-0 items-center gap-2">
           {statusText ? (
-            <div className="text-left text-[10px] leading-5 text-muted-foreground lg:text-right">
+            <div className="text-left text-[11px] leading-5 text-muted-foreground lg:text-right">
               {statusText}
             </div>
           ) : null}

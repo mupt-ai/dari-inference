@@ -13,6 +13,9 @@ mock.module("@/components/ui/button", () => ({
     <button {...props} />
   ),
 }));
+mock.module("@/components/EvalFormSections", () => ({
+  HelpTooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
 mock.module("@/components/ui/input", () => ({
   Input: (props: InputHTMLAttributes<HTMLInputElement>) => <input {...props} />,
 }));

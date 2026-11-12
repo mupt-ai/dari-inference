@@ -98,7 +98,7 @@ export function OrganizationMembersTable({
             <col className="w-1/5" />
             <col className="w-1/5" />
           </colgroup>
-          <thead className="border-b border-border bg-muted/30 text-left text-xs uppercase tracking-widest text-muted-foreground">
+          <thead className="border-b border-border bg-muted/30 text-left text-xs text-faint">
             <tr>
               <SortHeader
                 column="name"

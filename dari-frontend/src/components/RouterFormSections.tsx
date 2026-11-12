@@ -67,7 +67,7 @@ function BooleanPicker({
 }) {
   return (
     <div
-      className="inline-flex h-8 shrink-0 overflow-hidden rounded-md border border-border bg-muted/30 text-xs"
+      className="inline-flex h-8 shrink-0 overflow-hidden rounded-md border border-input bg-muted/30 text-[13px]"
       role="group"
       aria-labelledby={labelledBy}
     >
@@ -78,7 +78,7 @@ function BooleanPicker({
           aria-pressed={value === option.value}
           className={`h-full whitespace-nowrap border-l border-border px-2.5 transition-colors first:border-l-0 ${
             value === option.value
-              ? "bg-foreground/10 text-foreground"
+              ? "bg-foreground/15 text-foreground"
               : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground"
           }`}
           onClick={() => onChange(option.value)}
@@ -404,7 +404,7 @@ export function RouterModelsKeysSection({
   return (
     <div>
       {modelCatalogError ? (
-        <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
+        <div className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
           {modelCatalogError}
         </div>
       ) : modelGroups === null ? (
@@ -698,7 +698,7 @@ function RouterCustomConfigFields({
                 key={index}
                 className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-3"
               >
-                <span className="w-10 shrink-0 text-xs uppercase tracking-widest text-muted-foreground">
+                <span className="w-10 shrink-0 text-xs text-faint">
                   When
                 </span>
                 <Input
@@ -709,7 +709,7 @@ function RouterCustomConfigFields({
                   disabled={disabled}
                   className="h-8 min-w-0 flex-1 px-2 text-sm"
                 />
-                <span className="w-10 shrink-0 text-xs uppercase tracking-widest text-muted-foreground">
+                <span className="w-10 shrink-0 text-xs text-faint">
                   Use
                 </span>
                 <DropdownSelect
@@ -784,7 +784,7 @@ function RouterCustomConfigFields({
               Add Rule
             </Button>
             <div className="flex items-center gap-2">
-              <span className="text-xs uppercase tracking-widest text-muted-foreground">
+              <span className="text-xs text-faint">
                 Fallback
               </span>
               <DropdownSelect

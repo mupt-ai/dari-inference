@@ -19,7 +19,7 @@ export function OnboardingPicker<T extends string>({
     <div
       role="group"
       aria-label={ariaLabel}
-      className={cn("inline-flex divide-x divide-border border border-border text-xs", className)}
+      className={cn("inline-flex divide-x divide-border overflow-hidden rounded-md border border-input text-[13px]", className)}
     >
       {items.map((item) => (
         <button

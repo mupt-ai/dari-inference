@@ -15,6 +15,9 @@ mock.module("@/components/ui/button", () => ({
   Button: (props: ButtonHTMLAttributes<HTMLButtonElement>) => <button {...props} />,
 }));
 
+mock.module("@/components/EvalFormSections", () => ({
+  HelpTooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
 mock.module("@/components/ui/confirm-dialog", () => ({
   ConfirmDialog: () => null,
 }));

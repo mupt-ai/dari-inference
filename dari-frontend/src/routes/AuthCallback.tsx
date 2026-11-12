@@ -86,7 +86,7 @@ export default function AuthCallback() {
   if (error) {
     return (
       <div className="flex min-h-screen items-center justify-center px-6">
-        <div className="max-w-md border border-destructive/50 bg-destructive/10 p-6 text-sm">
+        <div className="max-w-md rounded-md border border-destructive/50 bg-destructive/10 p-6 text-sm">
           <div className="mb-2 font-medium">Sign-In Failed</div>
           <div className="text-destructive-foreground">{error}</div>
         </div>

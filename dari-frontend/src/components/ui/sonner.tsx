@@ -33,7 +33,7 @@ export function Toaster(props: ToasterProps) {
       icons={{
         success: <CircleCheck className="size-5 text-foreground" />,
         info: <Info className="size-5 text-foreground" />,
-        warning: <TriangleAlert className="size-5 text-brand" />,
+        warning: <TriangleAlert className="size-5 text-warning" />,
         error: <CircleAlert className="size-5 text-destructive" />,
         loading: (
           <LoaderCircle className="size-5 motion-safe:animate-spin" />
@@ -47,7 +47,7 @@ export function Toaster(props: ToasterProps) {
         closeButtonAriaLabel: "Dismiss Notification",
         classNames: {
           toast:
-            "relative flex w-full items-start gap-3 border border-border bg-card p-4 pr-14 text-card-foreground shadow-lg [&>*]:!duration-150",
+            "relative flex w-full items-start gap-3 rounded-lg border border-border bg-popover p-4 pr-14 text-popover-foreground shadow-lg shadow-black/40 [&>*]:!duration-150",
           error: "border-destructive/50",
           content: "min-w-0 flex-1",
           title:
@@ -56,7 +56,7 @@ export function Toaster(props: ToasterProps) {
             "mt-1 break-words text-pretty text-sm leading-5 !text-muted-foreground",
           icon: "mt-0.5 flex size-5 shrink-0 items-center justify-center",
           closeButton:
-            "absolute right-1 top-1 flex size-11 items-center justify-center border !border-transparent !bg-transparent !text-muted-foreground transition-colors hover:!bg-accent hover:!text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+            "absolute right-1 top-1 flex size-11 items-center justify-center rounded-md border !border-transparent !bg-transparent !text-muted-foreground transition-colors hover:!bg-accent hover:!text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
         },
       }}
       style={toasterStyle}

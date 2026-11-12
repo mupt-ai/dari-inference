@@ -7,13 +7,13 @@ import {
   useState,
 } from "react";
 
+import { HelpTooltip } from "@/components/EvalFormSections";
 import { OrganizationMemberRoleSelect } from "@/components/OrganizationMemberRoleSelect";
 import { OrganizationMembersTable } from "@/components/OrganizationMembersTable";
 import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -281,10 +281,12 @@ export function OrganizationMembersCard({
     <>
       <Card>
         <CardHeader>
-          <CardTitle>Members</CardTitle>
-          <CardDescription>
-            People who currently have access to this organization.
-          </CardDescription>
+          <CardTitle className="inline-flex items-center gap-1.5">
+            Members
+            <HelpTooltip label="About Members">
+              People who currently have access to this organization.
+            </HelpTooltip>
+          </CardTitle>
         </CardHeader>
         <CardContent>
           <p className="sr-only" aria-live="polite">
@@ -293,7 +295,7 @@ export function OrganizationMembersCard({
           {membersError ? (
             <div
               role="alert"
-              className="flex flex-col items-start gap-3 border border-destructive/50 bg-destructive/10 p-3 text-sm"
+              className="flex flex-col items-start gap-3 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm"
             >
               <span>{membersError}</span>
               <Button type="button" variant="outline" size="sm" onClick={loadMembers}>

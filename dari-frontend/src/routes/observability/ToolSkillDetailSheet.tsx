@@ -85,7 +85,7 @@ export function ToolSkillDetailSheet({
       >
         <SheetHeader className="border-b border-border px-5 py-5 pr-12 text-left">
           <div className="flex min-w-0 items-start gap-3">
-            <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center border border-border bg-muted/30 text-muted-foreground">
+            <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/30 text-muted-foreground">
               <Icon className="size-4" aria-hidden="true" />
             </span>
             <div className="min-w-0">
@@ -164,7 +164,7 @@ export function ToolSkillDetailSheet({
           </dl>
 
           {error ? (
-            <div className="border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
+            <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive">
               {error}
             </div>
           ) : null}
@@ -186,7 +186,7 @@ export function ToolSkillDetailSheet({
                   return (
                     <div key={identity.id} className="py-3">
                       <div className="flex min-w-0 items-start gap-3">
-                        <span className="flex size-7 shrink-0 items-center justify-center border border-border bg-muted/30 text-muted-foreground">
+                        <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-muted/30 text-muted-foreground">
                           <IdentityIcon className="size-3.5" aria-hidden="true" />
                         </span>
                         <div className="min-w-0 flex-1">
@@ -203,7 +203,7 @@ export function ToolSkillDetailSheet({
                                 >
                                   {identity.name}
                                 </span>
-                                <span className="mt-0.5 block truncate text-[10px] text-muted-foreground transition-colors group-hover/identity:text-brand group-focus-visible/identity:text-brand">
+                                <span className="mt-0.5 block truncate text-[11px] text-muted-foreground transition-colors group-hover/identity:text-brand group-focus-visible/identity:text-brand">
                                   {identity.detail}
                                 </span>
                               </Link>
@@ -215,7 +215,7 @@ export function ToolSkillDetailSheet({
                                 >
                                   {identity.name}
                                 </span>
-                                <span className="mt-0.5 block truncate text-[10px] text-muted-foreground">
+                                <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
                                   {identity.detail}
                                 </span>
                               </div>
@@ -230,7 +230,7 @@ export function ToolSkillDetailSheet({
                                       true,
                                     )}
                               </div>
-                              <div className="mt-0.5 text-[10px] text-muted-foreground">
+                              <div className="mt-0.5 text-[11px] text-muted-foreground">
                                 {formatShortDate(identity.latest_at)}
                               </div>
                             </div>
@@ -240,7 +240,7 @@ export function ToolSkillDetailSheet({
                               {identity.api_keys.map((key) => (
                                 <div
                                   key={key.id}
-                                  className="flex min-w-0 items-center justify-between gap-3 text-[10px]"
+                                  className="flex min-w-0 items-center justify-between gap-3 text-[11px]"
                                 >
                                   <Link
                                     to={peopleActivityApiKeyHref(key.id, filters)}
@@ -298,7 +298,7 @@ export function ToolSkillDetailSheet({
                         key={version.version ?? "unversioned"}
                         className="flex items-center justify-between gap-4 py-2.5"
                       >
-                        <span className="min-w-0 truncate font-mono text-[11px] text-foreground">
+                        <span className="min-w-0 truncate font-mono text-xs text-foreground">
                           {version.version ?? "Unversioned"}
                         </span>
                         <span className="shrink-0 tabular-nums text-muted-foreground">
@@ -347,12 +347,12 @@ export function ToolSkillDetailSheet({
                     >
                       <div className="min-w-0">
                         <div
-                          className="truncate font-mono text-[11px] text-foreground"
+                          className="truncate font-mono text-xs text-foreground"
                           title={origin.capability_id}
                         >
                           {origin.capability_id}
                         </div>
-                        <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                        <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
                           {activitySourceProtocolLabel(origin.source_protocol)} ·{" "}
                           {sourceLabel(origin.evidence_source)}
                         </div>
@@ -389,7 +389,7 @@ function DetailMetric({
 }) {
   return (
     <div className="min-w-0">
-      <dt className="truncate text-[10px] text-muted-foreground">{label}</dt>
+      <dt className="truncate text-[11px] text-muted-foreground">{label}</dt>
       <dd
         className={cn(
           "mt-1 font-medium tabular-nums",

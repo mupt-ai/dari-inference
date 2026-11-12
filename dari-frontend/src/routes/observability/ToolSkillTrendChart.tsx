@@ -39,29 +39,29 @@ import type { TimeRange } from "@/routes/observability/types";
 export type { ToolSkillTrendMetric };
 
 const SERIES_COLORS = [
-  "var(--chart-amber)",
-  "var(--chart-cyan)",
-  "var(--chart-green)",
-  "var(--chart-blue)",
-  "var(--chart-orange)",
-  "var(--chart-violet)",
-  "var(--chart-red)",
-  "hsl(326 62% 64%)",
-  "hsl(83 52% 53%)",
-  "hsl(242 60% 70%)",
+  "var(--chart-1)",
+  "var(--chart-2)",
+  "var(--chart-3)",
+  "var(--chart-4)",
+  "var(--chart-5)",
+  "var(--chart-6)",
+  "var(--chart-7)",
+  "var(--chart-8)",
+  "var(--chart-9)",
+  "color-mix(in srgb, var(--chart-1) 68%, hsl(var(--foreground)))",
 ];
 
 const COMPARISON_SERIES_COLORS = [
-  "var(--chart-green)",
-  "var(--chart-blue)",
-  "var(--chart-orange)",
-  "var(--chart-violet)",
-  "var(--chart-red)",
-  "var(--chart-cyan)",
-  "hsl(326 62% 64%)",
-  "hsl(83 52% 53%)",
-  "hsl(242 60% 70%)",
-  "color-mix(in srgb, var(--chart-blue) 68%, hsl(var(--foreground)))",
+  "var(--chart-1)",
+  "var(--chart-2)",
+  "var(--chart-3)",
+  "var(--chart-4)",
+  "var(--chart-5)",
+  "var(--chart-6)",
+  "var(--chart-7)",
+  "var(--chart-8)",
+  "var(--chart-9)",
+  "color-mix(in srgb, var(--chart-1) 68%, hsl(var(--foreground)))",
 ];
 const OTHER_SERIES_COLOR = "hsl(var(--muted-foreground))";
 
@@ -80,14 +80,14 @@ const STACKED_SKILL_SERIES: TrendSeries[] = [
     key: "skill_file_reads",
     name: "Skill File Reads",
     tooltipName: "File Reads",
-    color: "var(--chart-cyan)",
+    color: "var(--chart-2)",
   },
   {
     id: "uses",
     key: "skill_uses",
     name: "Skill Uses",
     tooltipName: "Uses",
-    color: "var(--chart-amber)",
+    color: "var(--chart-1)",
   },
 ];
 
@@ -191,7 +191,7 @@ export function ToolSkillTrendChart({
             id: ALL_TOOL_SKILL_SERIES_ID,
             key: "all_skill_uses",
             name: "All",
-            color: "var(--chart-amber)",
+            color: "var(--chart-1)",
             isAggregate: true,
           },
           ...trend.compositionSeries.map(
@@ -240,7 +240,7 @@ export function ToolSkillTrendChart({
           return {
             ...definition,
             name: "All",
-            color: "var(--chart-amber)",
+            color: "var(--chart-1)",
           };
         }
         const color =
@@ -338,15 +338,14 @@ export function ToolSkillTrendChart({
           >
             <CartesianGrid
               stroke="hsl(var(--border))"
-              strokeDasharray="3 3"
-              vertical
+              vertical={false}
             />
             <XAxis
               dataKey="label"
               interval={tickInterval}
               minTickGap={12}
               padding={{ left: 10, right: 10 }}
-              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }}
+              tick={{ fill: "hsl(var(--faint))", fontSize: 11 }}
               tickLine={false}
               axisLine={{ stroke: "hsl(var(--border))" }}
             />
@@ -355,7 +354,7 @@ export function ToolSkillTrendChart({
               allowDecimals={false}
               tickCount={5}
               tickFormatter={formatNumber}
-              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }}
+              tick={{ fill: "hsl(var(--faint))", fontSize: 11 }}
               tickLine={false}
               axisLine={false}
             />
@@ -474,7 +473,7 @@ export function ToolSkillTrendChart({
         </ResponsiveContainer>
         {!hasActivity ? (
           <div className="pointer-events-none absolute bottom-[30px] left-[42px] right-2 top-2 flex items-center justify-center px-2 text-center">
-            <span className="max-w-full border border-border bg-card/90 px-3 py-2 text-xs text-muted-foreground">
+            <span className="max-w-full rounded-md border border-border bg-card/90 px-3 py-2 text-xs text-muted-foreground">
               No {noun} in This Date Range
             </span>
           </div>
@@ -483,7 +482,7 @@ export function ToolSkillTrendChart({
 
       {onSelectedIdsChange ? (
         <div className="mt-3 flex flex-col gap-3 border-t border-border pt-3 sm:flex-row sm:items-start sm:justify-between">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2 text-[10px] text-muted-foreground">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2 text-[11px] text-muted-foreground">
             {showAggregateComposition ? (
               <>
                 {aggregateDefinition ? (
@@ -560,7 +559,7 @@ export function ToolSkillTrendChart({
           />
         </div>
       ) : (!compact || showStackedSkillActivity) && series.length ? (
-        <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[10px] text-muted-foreground">
+        <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[11px] text-muted-foreground">
           {legendSeries.map((item) => (
             <span key={item.id} className="inline-flex items-center gap-1.5">
               <span
@@ -662,7 +661,7 @@ function TrendTooltip({
   if (!active || !row || values.length === 0) return null;
 
   return (
-    <div className="min-w-52 border border-border bg-popover p-3 text-xs shadow-lg">
+    <div className="min-w-52 rounded-lg border border-border bg-popover p-3 text-xs shadow-lg shadow-black/40">
       <div className="font-medium text-foreground">
         {String(row.tooltipLabel ?? "")}
       </div>

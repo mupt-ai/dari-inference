@@ -234,7 +234,7 @@ export function OrganizationDetail({
                 ),
                 mode: (
                   <div className="text-right text-xs text-muted-foreground">
-                    <div className="uppercase tracking-widest text-foreground">
+                    <div className="text-foreground">
                       {router.routing_strategy === "custom"
                         ? "Describe Your Router"
                         : "Dari Router"}
@@ -294,7 +294,7 @@ function Stat({
       >
         {value}
       </div>
-      <div className="mt-1 text-[10px] uppercase tracking-widest text-muted-foreground">
+      <div className="mt-1 text-xs text-faint">
         {label}
       </div>
     </div>
@@ -304,7 +304,7 @@ function Stat({
 function DetailRow({ label, value }: { label: string; value: ReactNode }) {
   return (
     <>
-      <dt className="uppercase tracking-widest text-muted-foreground">
+      <dt className="text-faint">
         {label}
       </dt>
       <dd className="min-w-0 truncate text-foreground">{value}</dd>
@@ -330,7 +330,7 @@ function DataTable({
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
-        <thead className="border-b border-border text-xs uppercase tracking-widest text-muted-foreground">
+        <thead className="border-b border-border text-xs text-faint">
           <tr>
             {headers.map((header) => (
               <th

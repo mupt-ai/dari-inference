@@ -11,8 +11,9 @@ import {
   useOutletContext,
   useSearchParams,
 } from "react-router-dom";
-import { ArrowLeft, ArrowRight, CircleHelp, Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowRight, Plus, Trash2 } from "lucide-react";
 
+import { HelpTooltip } from "@/components/EvalFormSections";
 import { TabButton } from "@/components/TabButton";
 import { ThinkingLevelCheckboxes } from "@/components/ThinkingLevelCheckboxes";
 import { Button } from "@/components/ui/button";
@@ -20,12 +21,6 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownSelect } from "@/components/ui/dropdown-select";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
 import {
   createCustomRouterModel,
@@ -377,10 +372,12 @@ function ModelFormPage({
       {step === "endpoint" ? (
         <section className="w-full max-w-2xl space-y-4">
           <div>
-            <h2 className="text-sm font-medium">Endpoint</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Tell Dari what model ID to expose and where to send requests.
-            </p>
+            <h2 className="inline-flex items-center gap-1.5 text-sm font-medium">
+              Endpoint
+              <HelpTooltip label="About Endpoint">
+                Tell Dari what model ID to expose and where to send requests.
+              </HelpTooltip>
+            </h2>
           </div>
           <Field
             label="Provider Slug"
@@ -406,9 +403,9 @@ function ModelFormPage({
               className="h-8 px-2 font-mono text-sm"
             />
           </Field>
-          <div className="border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
-            <span className="uppercase tracking-widest">Dari Model ID</span>{" "}
-            <code className="text-foreground">{dariModelId}</code>
+          <div className="rounded-md border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
+            <span className="text-faint">Dari Model ID</span>{" "}
+            <code className="font-mono text-foreground">{dariModelId}</code>
           </div>
           <Field
             label="Display Name"
@@ -485,14 +482,16 @@ function ModelFormPage({
       {step === "credential" ? (
         <section className="w-full max-w-2xl space-y-4">
           <div>
-            <h2 className="text-sm font-medium">Credential</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Pick the encrypted org credential Dari should use for this provider.
-            </p>
+            <h2 className="inline-flex items-center gap-1.5 text-sm font-medium">
+              Credential
+              <HelpTooltip label="About Credential">
+                Pick the encrypted org credential Dari should use for this provider.
+              </HelpTooltip>
+            </h2>
           </div>
           <Field
             label="Saved Credential"
-            hint="Choose a provider credential managed on the Credentials page."
+            hint="Choose a provider credential managed on the Subscriptions & Keys page."
           >
             <DropdownSelect
               value={credentialId}
@@ -524,10 +523,12 @@ function ModelFormPage({
       {step === "pricing" ? (
         <section className="w-full max-w-2xl space-y-4">
           <div>
-            <h2 className="text-sm font-medium">Pricing</h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Pricing powers routing estimates only. This is not billing.
-            </p>
+            <h2 className="inline-flex items-center gap-1.5 text-sm font-medium">
+              Pricing
+              <HelpTooltip label="About Pricing">
+                Pricing powers routing estimates only. This is not billing.
+              </HelpTooltip>
+            </h2>
           </div>
           <div className="grid gap-3">
             <Field label="Input Price" hint="Dollars per million input tokens.">
@@ -607,7 +608,7 @@ function ModelFormPage({
       ) : null}
 
       {error ? (
-        <div className="mt-4 max-w-2xl border border-destructive/50 bg-destructive/10 p-3 text-sm">
+        <div className="mt-4 max-w-2xl rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
           {error}
         </div>
       ) : null}
@@ -743,35 +744,5 @@ function Field({
       </span>
       {children}
     </label>
-  );
-}
-
-function HelpTooltip({
-  children,
-  label,
-}: {
-  children: ReactNode;
-  label: string;
-}) {
-  return (
-    <TooltipProvider delayDuration={150}>
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span
-            tabIndex={0}
-            aria-label={label}
-            className="inline-flex h-4 w-4 cursor-help items-center justify-center text-muted-foreground hover:text-foreground"
-          >
-            <CircleHelp className="h-3.5 w-3.5" aria-hidden="true" />
-          </span>
-        </TooltipTrigger>
-        <TooltipContent
-          side="top"
-          className="max-w-xs border-border bg-card text-card-foreground"
-        >
-          {children}
-        </TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
   );
 }

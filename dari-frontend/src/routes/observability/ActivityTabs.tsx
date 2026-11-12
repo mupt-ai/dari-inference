@@ -28,9 +28,9 @@ export function ActivityTabs({ className }: { className?: string }) {
             end={tab.end}
             className={({ isActive }) =>
               cn(
-                "-mb-px inline-flex h-10 shrink-0 items-center border-b px-0.5 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                "-mb-px inline-flex h-10 shrink-0 items-center border-b-2 px-0.5 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
                 isActive
-                  ? "border-brand text-brand"
+                  ? "border-brand font-medium text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground",
               )
             }

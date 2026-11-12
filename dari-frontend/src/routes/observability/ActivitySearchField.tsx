@@ -52,7 +52,7 @@ export function ActivitySearchField({
         <button
           type="button"
           aria-label={`Clear ${label.toLowerCase()}`}
-          className="absolute right-1 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="absolute right-1 top-1/2 flex size-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
           onClick={() => {
             onValueChange("");
             window.requestAnimationFrame(() => inputRef.current?.focus());

@@ -22,7 +22,7 @@ export function ConversationSkillSummary({
         <SkillSummaryItem key={skillEventKey(row)} row={row} />
       ))}
       {remaining > 0 ? (
-        <span className="text-[10px] text-muted-foreground">
+        <span className="text-[11px] text-muted-foreground">
           +{remaining} More
         </span>
       ) : null}
@@ -43,7 +43,7 @@ export function ConversationSkillActivity({
 
   return (
     <details className="group">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 pr-3 text-[10px] text-muted-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 pr-3 text-[11px] text-muted-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
         <span className="flex items-center gap-2">
           <BookOpen className="size-3.5 text-brand" aria-hidden="true" />
           <span>
@@ -74,14 +74,14 @@ export function ConversationSkillActivity({
                   <span className="block break-words text-xs text-foreground group-hover:text-brand">
                     {row.observed_name}
                   </span>
-                  <span className="mt-0.5 block text-[10px] text-muted-foreground">
+                  <span className="mt-0.5 block text-[11px] text-muted-foreground">
                     {skillEventLabel(row.event_type)}
                     {row.skill_version ? ` · Version ${row.skill_version}` : ""}
                   </span>
                 </span>
               </span>
               {row.count > 1 ? (
-                <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+                <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
                   {row.count} Events
                 </span>
               ) : null}
@@ -107,7 +107,7 @@ function SkillSummaryItem({ row }: { row: SkillActivityRow }) {
   const label = skillEventLabel(row.event_type);
   return (
     <span
-      className="inline-flex min-w-0 max-w-64 items-center gap-1 border border-border px-1 py-0.5 text-[10px] text-muted-foreground"
+      className="inline-flex min-w-0 max-w-64 items-center gap-1 rounded-sm border border-border px-1 py-0.5 text-[11px] text-muted-foreground"
       title={`${label}: ${row.observed_name}`}
     >
       <Icon className="size-3 shrink-0 text-brand" aria-hidden="true" />

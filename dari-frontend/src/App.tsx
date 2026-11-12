@@ -64,7 +64,7 @@ export default function App() {
           <button
             type="button"
             onClick={auth.retry}
-            className="border border-border px-3 py-1.5 text-foreground hover:bg-muted"
+            className="rounded-md border border-input px-3 py-1.5 font-medium text-foreground hover:bg-accent"
           >
             Retry
           </button>

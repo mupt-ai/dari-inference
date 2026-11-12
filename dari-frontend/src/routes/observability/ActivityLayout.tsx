@@ -55,7 +55,6 @@ export function ActivityLayout() {
     <div className="min-w-0 px-4 pt-5 pb-10 sm:px-6 sm:pt-6 sm:pb-10">
       <div className="mx-auto w-full max-w-[1600px]">
         <ActivityHeader
-          organizationName={ctx.currentOrg.name}
           lastUpdatedAt={activityFilters.lastUpdatedAt}
           filters={filters}
           filterOptions={filterOptions}

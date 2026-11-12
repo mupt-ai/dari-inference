@@ -321,7 +321,7 @@ export default function EvalDetail() {
               ) : null}
             </div>
             {importMessage ? (
-              <div className="border border-brand/40 bg-brand/10 p-3 text-sm">
+              <div className="rounded-md border border-brand/40 bg-brand/10 p-3 text-sm">
                 {importMessage}
               </div>
             ) : null}
@@ -351,7 +351,7 @@ export default function EvalDetail() {
       )}
 
       {saveError ? (
-        <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
+        <div className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
           {saveError}
         </div>
       ) : null}
@@ -363,7 +363,7 @@ export default function EvalDetail() {
             <div className="flex items-start justify-between gap-4">
               <EvalSectionHeader
                 title="Settings"
-                description="Rename this eval or change its score range."
+                help="Rename this eval or change its score range."
               />
               {hasChanges ? (
                 <Button
@@ -414,14 +414,14 @@ export default function EvalDetail() {
                 onChange={(event) => setDescription(event.target.value)}
                 disabled={saving}
                 rows={3}
-                className="min-h-20 w-full resize-y border border-input bg-background px-3 py-2 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                className="min-h-20 w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm outline-none transition-colors placeholder:text-faint focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
               />
             </Field>
           </form>
           <Separator className="my-6" />
           <EvalSectionHeader
             title="Danger Zone"
-            description="Deletes this eval scorecard for your organization."
+            help="Deletes this eval scorecard for your organization."
           />
           <Button
             type="button"
@@ -459,7 +459,7 @@ export default function EvalDetail() {
 function Meta({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex items-baseline gap-1.5">
-      <dt className="uppercase tracking-widest">{label}</dt>
+      <dt className="text-faint">{label}</dt>
       <dd className="text-foreground">{children}</dd>
     </div>
   );
@@ -506,7 +506,7 @@ function ScoreUploadButton({
       <label
         htmlFor={id}
         aria-disabled={disabled}
-        className={`inline-flex h-8 items-center border border-input bg-background px-3 text-xs text-foreground ${
+        className={`inline-flex h-8 items-center rounded-md border border-input bg-background px-3 text-[13px] font-medium text-foreground ${
           disabled
             ? "cursor-not-allowed opacity-50"
             : "cursor-pointer hover:bg-accent hover:text-accent-foreground"

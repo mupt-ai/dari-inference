@@ -117,7 +117,7 @@ export function PeopleKeysDetail({
                         </span>
                         <ApiKeyStatus status={key.status} />
                       </div>
-                      <div className="mt-1 truncate text-[10px] text-muted-foreground">
+                      <div className="mt-1 truncate text-[11px] text-muted-foreground">
                         {key.key_prefix}…
                       </div>
                     </div>
@@ -313,7 +313,7 @@ function CapabilityList({
             </div>
           ))
         ) : error ? (
-          <p className="py-4 text-center text-[11px] text-destructive">
+          <p className="py-4 text-center text-xs text-destructive">
             {error}
           </p>
         ) : items.length ? (
@@ -323,12 +323,12 @@ function CapabilityList({
               className="flex min-w-0 items-center justify-between gap-3 py-2.5"
             >
               <span
-                className="min-w-0 truncate text-[11px] text-foreground"
+                className="min-w-0 truncate text-xs text-foreground"
                 title={item.observed_name}
               >
                 {item.observed_name}
               </span>
-              <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                 {mode === "tools"
                   ? item.uses
                   : formatSkillActivityCounts(item.uses, item.file_reads)}
@@ -336,7 +336,7 @@ function CapabilityList({
             </div>
           ))
         ) : (
-          <p className="py-4 text-center text-[11px] text-muted-foreground">
+          <p className="py-4 text-center text-xs text-muted-foreground">
             {emptyLabel}
           </p>
         )}
@@ -352,7 +352,7 @@ function isAbort(error: unknown): boolean {
 function DetailMetric({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-[10px] text-muted-foreground">{label}</dt>
+      <dt className="text-[11px] text-muted-foreground">{label}</dt>
       <dd className="mt-1 text-base font-medium tabular-nums">{value}</dd>
     </div>
   );
@@ -367,10 +367,10 @@ function ApiKeyStatus({
   return (
     <span
       className={cn(
-        "inline-flex h-5 items-center border px-1.5 text-[10px]",
+        "inline-flex h-5 items-center border px-1.5 text-[11px]",
         status === "revoked"
           ? "border-red-500/25 bg-red-500/10 text-red-300"
-          : "border-amber-500/25 bg-amber-500/10 text-amber-300",
+          : "border-warning/30 bg-warning/10 text-warning",
       )}
     >
       {status === "revoked" ? "Revoked" : "Expired"}

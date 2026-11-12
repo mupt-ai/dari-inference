@@ -105,7 +105,7 @@ export function ConversationContinuationGroup({
             )}
           />
         </span>
-        <span className="min-w-0 text-[11px]">
+        <span className="min-w-0 text-xs">
           <span className="font-medium text-muted-foreground">
             {`Agent Steps · ${summary}`}
           </span>

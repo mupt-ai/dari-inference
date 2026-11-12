@@ -69,20 +69,15 @@ export default function Models() {
 
   return (
     <div className="px-6 py-6">
-      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h1 className="text-xl font-medium">Models</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Browse public router models and register BYOK endpoints for your org.
-          </p>
-        </div>
+      <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <h1 className="text-xl font-medium">Models</h1>
         {groups !== null && !error ? (
           <Button
             asChild
             type="button"
             variant="outline"
             size="sm"
-            className="w-fit shrink-0 bg-white text-black hover:bg-white/90"
+            className="w-fit shrink-0 border-primary bg-primary text-primary-foreground hover:border-primary hover:bg-primary/90"
           >
             <Link to="/models/new">
               <Plus className="mr-1 h-4 w-4" />
@@ -93,7 +88,7 @@ export default function Models() {
       </div>
 
       {error ? (
-        <div className="mb-6 border border-destructive/50 bg-destructive/10 p-3 text-sm">
+        <div className="mb-6 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
           {error}
         </div>
       ) : null}

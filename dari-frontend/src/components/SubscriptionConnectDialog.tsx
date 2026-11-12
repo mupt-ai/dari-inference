@@ -177,10 +177,10 @@ export function SubscriptionConnectDialog({
         <DialogPrimitive.Content
           className={cn(
             DIALOG_CONTENT_CLASS,
-            "max-h-[calc(100vh-2rem)] max-w-md overflow-y-auto border border-border p-0 shadow-none",
+            "max-h-[calc(100vh-2rem)] max-w-md overflow-y-auto p-0",
           )}
         >
-          <div className="flex items-start justify-between gap-4 border-b border-border px-4 py-3">
+          <div className="flex items-center justify-between gap-4 border-b border-border px-4 py-3">
             <div>
               <DialogPrimitive.Title className="text-sm font-medium">
                 {target.mode === "reconnect"
@@ -193,7 +193,7 @@ export function SubscriptionConnectDialog({
                 type="button"
                 aria-label="Close Subscription Dialog"
                 disabled={busy}
-                className="inline-flex size-7 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               >
                 <X className="size-4" aria-hidden="true" />
               </button>
@@ -205,10 +205,10 @@ export function SubscriptionConnectDialog({
               <fieldset className="space-y-4 px-4 py-4" disabled={completing}>
                 {activeFlow.user_code ? (
                   <div className="space-y-3">
-                    <p className="text-[11px] uppercase tracking-widest text-muted-foreground">
+                    <p className="text-xs text-faint">
                       One-Time Code
                     </p>
-                    <p className="select-all border border-border p-3 font-mono text-xl tracking-widest">
+                    <p className="select-all rounded-md border border-border bg-foreground/[0.03] p-3 font-mono text-xl tracking-widest">
                       {activeFlow.user_code}
                     </p>
                     <a
@@ -229,7 +229,7 @@ export function SubscriptionConnectDialog({
                     htmlFor="subscription-authorization-response"
                     className="block space-y-1.5"
                   >
-                    <span className="text-[11px] uppercase tracking-widest text-muted-foreground">
+                    <span className="text-xs text-faint">
                       Authorization Code
                     </span>
                     <Input
@@ -273,7 +273,7 @@ export function SubscriptionConnectDialog({
                       htmlFor="subscription-name"
                       className="block space-y-1.5"
                     >
-                      <span className="text-[11px] uppercase tracking-widest text-muted-foreground">
+                      <span className="text-xs text-faint">
                         Name{" "}
                         <span className="normal-case tracking-normal">
                           (optional)
@@ -324,7 +324,7 @@ function ConnectionError({ message }: { message: string }) {
   return (
     <div
       role="alert"
-      className="border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive"
+      className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive"
     >
       {message}
     </div>

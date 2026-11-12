@@ -88,16 +88,14 @@ export default function Login() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-6 py-12">
       <div className="w-full max-w-sm">
-        <div className="mb-8 flex items-center justify-center gap-2.5 text-sm tracking-wide">
-          <span className="inline-flex h-9 w-9 items-center justify-center rounded-[50%] border border-white/40">
-            <img src="/dari-logo.svg" alt="" className="h-7 w-7" />
-          </span>
-          <span className="text-foreground">dari.dev</span>
+        <div className="mb-8 flex items-center justify-center gap-2.5 font-wordmark text-lg font-medium tracking-[-0.01em]">
+          <img src="/logo-mark.svg" alt="" width={28} height={28} />
+          dari.dev
         </div>
 
         <div className="border border-border bg-card p-8">
           <div className="mb-6 space-y-1.5">
-            <h1 className="text-lg font-medium tracking-tight">Sign In</h1>
+            <h1 className="text-xl font-medium">Sign In</h1>
             <p className="text-sm text-muted-foreground">
               {cliLogin
                 ? "Complete your Dari CLI login."
@@ -122,7 +120,7 @@ export default function Login() {
           <form onSubmit={handleMagicLink} className="space-y-4">
             <div className="space-y-2">
               <label
-                className="block text-xs font-medium tracking-wide text-foreground"
+                className="block text-[13px] font-medium text-foreground"
                 htmlFor="email"
               >
                 Email
@@ -148,12 +146,12 @@ export default function Login() {
           </form>
 
           {message ? (
-            <div className="mt-5 border border-border bg-muted/40 px-3 py-2.5 text-xs text-muted-foreground">
+            <div className="mt-5 rounded-md border border-border bg-muted/40 px-3 py-2.5 text-[13px] text-muted-foreground">
               {message}
             </div>
           ) : null}
           {error ? (
-            <div className="mt-5 border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-xs text-destructive-foreground">
+            <div className="mt-5 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-[13px] text-destructive-foreground">
               {error}
             </div>
           ) : null}

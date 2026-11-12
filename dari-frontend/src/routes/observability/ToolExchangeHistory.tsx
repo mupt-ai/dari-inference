@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink } from "lucide-react";
 import { Link } from "react-router-dom";
 
+import { HelpTooltip } from "@/components/EvalFormSections";
 import { Skeleton } from "@/components/ui/skeleton";
 import { activitySourceProtocolLabel } from "@/lib/routingActivitySources";
 import {
@@ -189,10 +190,12 @@ export function ToolExchangeHistory({
   return (
     <section className="border-t border-border pt-5">
       <div>
-        <h3 className="text-xs font-medium">Recent Exchanges</h3>
-        <p className="mt-1 text-[10px] text-muted-foreground">
-          Calls and results in the selected date range.
-        </p>
+        <h3 className="inline-flex items-center gap-1.5 text-xs font-medium">
+          Recent Exchanges
+          <HelpTooltip label="About Recent Exchanges">
+            Calls and results in the selected date range.
+          </HelpTooltip>
+        </h3>
       </div>
 
       <div className="mt-3 min-h-[226px] divide-y divide-border border-y border-border">
@@ -213,7 +216,7 @@ export function ToolExchangeHistory({
         )}
       </div>
 
-      {error ? <p className="mt-2 text-[11px] text-destructive">{error}</p> : null}
+      {error ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}
       <nav
         aria-label="Recent exchange pages"
         className="mt-3 flex min-h-8 items-center justify-center gap-1"
@@ -224,7 +227,7 @@ export function ToolExchangeHistory({
           disabled={!hasPreviousPage}
           aria-label="Show previous exchanges"
           title="Previous Exchanges"
-          className="flex size-8 items-center justify-center text-muted-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:text-muted-foreground/25"
+          className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:text-muted-foreground/25"
         >
           <ChevronLeft className="size-4" aria-hidden="true" />
         </button>
@@ -234,7 +237,7 @@ export function ToolExchangeHistory({
           disabled={!hasNextPage || loadingPage}
           aria-label="Show next exchanges"
           title="Next Exchanges"
-          className="flex size-8 items-center justify-center text-muted-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:text-muted-foreground/25"
+          className="flex size-8 items-center justify-center rounded-md text-muted-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:text-muted-foreground/25"
         >
           <ChevronRight className="size-4" aria-hidden="true" />
         </button>
@@ -265,11 +268,11 @@ function ToolExchangeRow({ exchange }: { exchange: RoutingToolExchange }) {
         )}
         aria-hidden="true"
       />
-      <span className="shrink-0 text-[11px] text-foreground">
+      <span className="shrink-0 text-xs text-foreground">
         {matched ? "Result Observed" : "No Result Observed"}
       </span>
       <div className="ml-auto flex min-w-0 items-center gap-1.5">
-        <span className="min-w-0 truncate text-right text-[9px] text-muted-foreground">
+        <span className="min-w-0 truncate text-right text-[11px] text-muted-foreground">
           {activitySourceProtocolLabel(exchange.source_protocol)} ·{" "}
           {formatShortDate(activityAt)}
         </span>
@@ -285,7 +288,7 @@ function ExchangeStepLink({ requestId, label }: { requestId: string; label: stri
       to={`/activity/conversations/${encodeURIComponent(requestId)}?step=${encodeURIComponent(requestId)}`}
       aria-label={label}
       title={label}
-      className="flex size-7 items-center justify-center text-muted-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
     >
       <ExternalLink className="size-3" aria-hidden="true" />
     </Link>

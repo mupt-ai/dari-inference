@@ -47,6 +47,7 @@ This is the sole repository-owned `AGENTS.md` for the Dari monorepo. Root `CLAUD
 
 - Use Title Case for headings, controls, badges, metadata labels, and short enum-like values. Keep sentence-style descriptions and helper text in sentence case. Use `Your Evals` and `Public Evals` exactly.
 - Sortable table headers must be keyboard-accessible, set `aria-sort`, describe the next direction, show both chevrons, and highlight only the active direction. Non-sortable headers stay plain.
+- Do not put helper descriptions under section, card, or dialog headings; put them in a `HelpTooltip` next to the heading. A page's main title carries no description at all.
 - Segmented controls use the existing bordered, divided treatment; distinguish selection with the existing foreground/background style.
 
 ## Public benchmark evals

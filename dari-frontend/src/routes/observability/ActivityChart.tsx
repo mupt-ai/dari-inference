@@ -10,6 +10,7 @@ import {
   YAxis,
 } from "recharts";
 
+import { HelpTooltip } from "@/components/EvalFormSections";
 import type { RoutingActivitySeriesPoint } from "@/lib/routingActivity";
 import {
   formatNumber,
@@ -126,15 +127,15 @@ export function ActivityChart({
     <div className="flex h-full min-h-72 flex-col">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h2 className="text-base font-medium text-balance">{title}</h2>
-          {description ? (
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              {description}
-            </p>
-          ) : null}
+          <h2 className="inline-flex items-center gap-1.5 text-base font-medium text-balance">
+            {title}
+            {description ? (
+              <HelpTooltip label={`About ${title}`}>{description}</HelpTooltip>
+            ) : null}
+          </h2>
         </div>
         <div
-          className="inline-flex shrink-0 self-start border border-border bg-background p-0.5"
+          className="inline-flex shrink-0 self-start overflow-hidden rounded-md border border-input bg-background"
           role="group"
           aria-label="Chart metric"
         >
@@ -146,7 +147,7 @@ export function ActivityChart({
                 onClick={() => onMetricChange(option)}
                 aria-pressed={metric === option}
                 className={cn(
-                  "h-7 px-2 text-[11px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                  "h-7 px-2 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
                   index > 0 && "border-l border-border",
                   metric === option
                     ? "bg-foreground text-background"
@@ -172,14 +173,13 @@ export function ActivityChart({
           >
             <CartesianGrid
               stroke="hsl(var(--border))"
-              strokeDasharray="3 3"
-              vertical
+              vertical={false}
             />
             <XAxis
               dataKey="label"
               interval={tickInterval}
               minTickGap={12}
-              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }}
+              tick={{ fill: "hsl(var(--faint))", fontSize: 11 }}
               tickLine={false}
               axisLine={{ stroke: "hsl(var(--border))" }}
             />
@@ -187,12 +187,12 @@ export function ActivityChart({
               width={56}
               tickCount={5}
               tickFormatter={formatter}
-              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }}
+              tick={{ fill: "hsl(var(--faint))", fontSize: 11 }}
               tickLine={false}
               axisLine={false}
             />
             <Tooltip
-              cursor={{ fill: "hsl(var(--muted) / 0.25)" }}
+              cursor={{ fill: "hsl(var(--foreground) / 0.05)" }}
               content={
                 <ChartTooltip
                   formatter={formatter}
@@ -205,6 +205,8 @@ export function ActivityChart({
                 key={slot}
                 dataKey={`slot${slot}`}
                 stackId="models"
+                stroke="hsl(var(--card))"
+                strokeWidth={1}
                 isAnimationActive={false}
               >
                 {rows.map((row) => {
@@ -281,7 +283,7 @@ function ChartTooltip({
     );
   if (!active || visible.length === 0) return null;
   return (
-    <div className="min-w-52 border border-border bg-popover p-3 text-xs shadow-lg">
+    <div className="min-w-52 rounded-lg border border-border bg-popover p-3 text-xs shadow-lg shadow-black/40">
       <div className="mb-2 font-medium text-foreground">
         {String(payload?.[0]?.payload?.tooltipLabel ?? label ?? "")}
       </div>

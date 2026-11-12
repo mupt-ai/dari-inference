@@ -11,6 +11,7 @@ import {
   YAxis,
 } from "recharts";
 
+import { HelpTooltip } from "@/components/EvalFormSections";
 import type {
   RoutingActivityActivePeoplePoint,
   RoutingActivityComparisonUser,
@@ -49,16 +50,16 @@ const COMPARISON_METRICS: Array<{
 ];
 
 const PERSON_COLORS = [
-  "var(--chart-amber)",
-  "var(--chart-cyan)",
-  "var(--chart-green)",
-  "var(--chart-blue)",
-  "var(--chart-orange)",
-  "var(--chart-violet)",
-  "var(--chart-red)",
-  "var(--chart-rose)",
-  "var(--chart-lime)",
-  "var(--chart-indigo)",
+  "var(--chart-1)",
+  "var(--chart-2)",
+  "var(--chart-3)",
+  "var(--chart-4)",
+  "var(--chart-5)",
+  "var(--chart-6)",
+  "var(--chart-7)",
+  "var(--chart-8)",
+  "var(--chart-9)",
+  "color-mix(in srgb, var(--chart-1) 68%, hsl(var(--foreground)))",
 ];
 
 export function PeopleActivityCharts({
@@ -102,10 +103,12 @@ export function PeopleActivityCharts({
     <div className="grid items-stretch xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
       <section className="flex min-w-0 flex-col border-b border-border p-4 xl:border-b-0 xl:border-r">
         <div>
-          <h3 className="text-sm font-medium text-balance">{activeTitle}</h3>
-          <p className="mt-1 text-xs leading-5 text-muted-foreground text-pretty">
-            Distinct assigned people with routed activity.
-          </p>
+          <h3 className="inline-flex items-center gap-1.5 text-sm font-medium text-balance">
+            {activeTitle}
+            <HelpTooltip label={`About ${activeTitle}`}>
+              Distinct assigned people with routed activity.
+            </HelpTooltip>
+          </h3>
         </div>
 
         <div
@@ -121,15 +124,14 @@ export function PeopleActivityCharts({
             >
               <CartesianGrid
                 stroke="hsl(var(--border))"
-                strokeDasharray="3 3"
-                vertical
+                vertical={false}
               />
               <XAxis
                 dataKey="label"
                 interval={tickInterval}
                 minTickGap={12}
                 padding={{ left: 10, right: 10 }}
-                tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }}
+                tick={{ fill: "hsl(var(--faint))", fontSize: 11 }}
                 tickLine={false}
                 axisLine={{ stroke: "hsl(var(--border))" }}
               />
@@ -137,7 +139,7 @@ export function PeopleActivityCharts({
                 width={34}
                 allowDecimals={false}
                 tickCount={4}
-                tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }}
+                tick={{ fill: "hsl(var(--faint))", fontSize: 11 }}
                 tickLine={false}
                 axisLine={false}
               />
@@ -149,8 +151,8 @@ export function PeopleActivityCharts({
                 type="monotone"
                 dataKey="activePeople"
                 name="Active People"
-                stroke="var(--chart-amber)"
-                fill="var(--chart-amber)"
+                stroke="var(--chart-1)"
+                fill="var(--chart-1)"
                 fillOpacity={0.12}
                 strokeWidth={2}
                 dot={false}
@@ -184,7 +186,7 @@ export function PeopleActivityCharts({
               maxSelections={10}
             />
             <div
-              className="grid min-w-0 grid-cols-2 gap-px bg-border sm:min-w-72 sm:grid-cols-4"
+              className="grid min-w-0 grid-cols-2 gap-px overflow-hidden rounded-md border border-input bg-border sm:min-w-72 sm:grid-cols-4"
               role="group"
               aria-label="People comparison metric"
             >
@@ -195,7 +197,7 @@ export function PeopleActivityCharts({
                   onClick={() => setMetric(option.value)}
                   aria-pressed={metric === option.value}
                   className={cn(
-                    "min-h-7 px-2 py-1 text-[10px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                    "min-h-7 px-2 py-1 text-[11px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
                     metric === option.value
                       ? "bg-foreground text-background"
                       : "bg-background text-muted-foreground hover:text-foreground",
@@ -235,18 +237,14 @@ export function PeopleActivityCharts({
                 >
                   <CartesianGrid
                     stroke="hsl(var(--border))"
-                    strokeDasharray="3 3"
-                    vertical
+                    vertical={false}
                   />
                   <XAxis
                     dataKey="label"
                     interval={tickInterval}
                     minTickGap={12}
                     padding={{ left: 10, right: 10 }}
-                    tick={{
-                      fill: "hsl(var(--muted-foreground))",
-                      fontSize: 10,
-                    }}
+                    tick={{ fill: "hsl(var(--faint))", fontSize: 11 }}
                     tickLine={false}
                     axisLine={{ stroke: "hsl(var(--border))" }}
                   />
@@ -255,10 +253,7 @@ export function PeopleActivityCharts({
                     allowDecimals={metric === "spend"}
                     tickCount={4}
                     tickFormatter={valueFormatter}
-                    tick={{
-                      fill: "hsl(var(--muted-foreground))",
-                      fontSize: 10,
-                    }}
+                    tick={{ fill: "hsl(var(--faint))", fontSize: 11 }}
                     tickLine={false}
                     axisLine={false}
                   />
@@ -286,7 +281,7 @@ export function PeopleActivityCharts({
                 </LineChart>
               </ResponsiveContainer>
             </div>
-            <div className="mt-3 flex h-4 flex-nowrap items-center justify-center gap-4 overflow-x-auto text-[10px] text-muted-foreground [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div className="mt-3 flex h-4 flex-nowrap items-center justify-center gap-4 overflow-x-auto text-[11px] text-muted-foreground [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               {selectedPeople.map((person) => (
                 <span
                   key={person.id}
@@ -344,7 +339,7 @@ function ActivePeopleTooltip({
   const point = payload?.[0];
   if (!active || !point) return null;
   return (
-    <div className="min-w-44 border border-border bg-popover p-3 text-xs shadow-lg">
+    <div className="min-w-44 rounded-lg border border-border bg-popover p-3 text-xs shadow-lg shadow-black/40">
       <div className="font-medium text-foreground">
         {String(point.payload?.tooltipLabel ?? "")}
       </div>
@@ -374,7 +369,7 @@ function PeopleComparisonTooltip({
 }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="min-w-52 border border-border bg-popover p-3 text-xs shadow-lg">
+    <div className="min-w-52 rounded-lg border border-border bg-popover p-3 text-xs shadow-lg shadow-black/40">
       <div className="mb-2 font-medium text-foreground">
         {String(payload[0].payload?.tooltipLabel ?? "")}
       </div>

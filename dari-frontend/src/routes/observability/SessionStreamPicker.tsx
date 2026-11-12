@@ -27,7 +27,7 @@ export function SessionStreamPicker({ streams, requestClass, agentId, onChange }
   return (
     <section className="mt-5 space-y-3" aria-label="Session Views">
       <div className="overflow-x-auto">
-        <div className="inline-flex divide-x divide-border overflow-hidden rounded-md border border-border" role="group" aria-label="Request Class">
+        <div className="inline-flex divide-x divide-border overflow-hidden rounded-md border border-input" role="group" aria-label="Request Class">
           {SESSION_TABS.map((tab) => {
             const count = streams.filter((stream) => stream.request_class === tab.value)
               .reduce((total, stream) => total + stream.model_steps, 0);

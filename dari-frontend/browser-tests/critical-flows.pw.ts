@@ -45,7 +45,7 @@ const authURL = requiredEnv("BROWSER_TEST_AUTH_URL");
 const internalToken = requiredEnv("BROWSER_TEST_INTERNAL_TOKEN");
 const supabaseURL = requiredEnv("BROWSER_TEST_SUPABASE_URL");
 
-test("restored onboarding is compact and left aligned", async ({ page, request }) => {
+test("setup guide leads with the agent commands and links to the plans", async ({ page, request }) => {
   const session = await createSession(request, "onboarding");
   await bootstrapUser(request, session.access_token);
   const storageKey = `sb-${new URL(supabaseURL).hostname.split(".")[0]}-auth-token`;
@@ -54,30 +54,29 @@ test("restored onboarding is compact and left aligned", async ({ page, request }
     { key: storageKey, value: session },
   );
   await page.goto("/routers");
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("heading", { name: "How Will You Use Dari?" })).toHaveCSS("text-align", "left");
-  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Run Your Coding Agent Through Dari" });
   await expect(dialog.locator("code").first()).toContainText("install.sh | bash");
   await expect(dialog.locator("code").last()).toHaveText("dari claude");
   await dialog.getByRole("button", { name: "Codex", exact: true }).click();
   await expect(dialog.locator("code").last()).toHaveText("dari codex");
-  await expect(dialog.getByRole("button", { name: "Copy Agent Setup" })).toHaveCSS("border-top-width", "0px");
-  await page.screenshot({ path: "browser-test-results/restored-onboarding-desktop.png" });
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(dialog.getByRole("button", { name: "Continue", exact: true })).toBeInViewport();
-  await page.screenshot({ path: "browser-test-results/restored-onboarding-mobile.png" });
-  await dialog.getByRole("button", { name: "Back", exact: true }).click();
-  await dialog.getByRole("button", { name: /API Integration/ }).click();
-  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
-  await dialog.getByRole("button", { name: "Create Routing Key", exact: true }).click();
-  await expect(dialog.getByRole("textbox", { name: "New Routing API Key" })).toBeVisible();
-  await dialog.getByRole("button", { name: "Back", exact: true }).click();
-  await dialog.getByRole("button", { name: /Coding Agents/ }).click();
-  await dialog.getByRole("button", { name: "Continue", exact: true }).click();
   await dialog.getByRole("button", { name: "Copy Agent Setup" }).click();
   await expect(dialog.getByRole("status")).toHaveText("Setup copied");
-  await dialog.getByRole("button", { name: "Close Setup Guide" }).click();
-  await expect(page.getByRole("alertdialog")).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Gateway" })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Autorouting" })).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "API Keys" })).toHaveAttribute("href", "/api-keys");
+  await page.screenshot({ path: "browser-test-results/setup-guide-desktop.png" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(dialog.getByRole("button", { name: "Copy Agent Setup" })).toBeInViewport();
+  await page.screenshot({ path: "browser-test-results/setup-guide-mobile.png" });
+  await page.setViewportSize({ width: 1280, height: 720 });
+
+  // Following a plan's link closes the guide for good.
+  await dialog.getByRole("link", { name: "Subscriptions & Keys" }).click();
+  await expect(page).toHaveURL(/\/credentials$/);
+  await expect(dialog).toHaveCount(0);
+  await page.goto("/routers");
+  await expect(page.getByRole("heading", { name: "Routers" })).toBeVisible();
+  await expect(dialog).toHaveCount(0);
 });
 
 test("creates and edits a router", async ({ page, request }) => {
@@ -1057,10 +1056,10 @@ async function signIn(
   await page.goto("/routers");
   await expect(page).toHaveURL(/\/routers$/);
   if (expectOnboarding) {
-    // An org with at most one router opens the onboarding wizard once its
-    // routers load; dismiss it so flows start from the routers page instead
-    // of racing the dialog.
-    await page.getByRole("button", { name: "Skip Setup" }).click();
+    // An org with at most one router opens the setup guide once its routers
+    // load; dismiss it so flows start from the routers page instead of
+    // racing the dialog.
+    await page.getByRole("button", { name: "Close Setup Guide" }).click();
   }
   await expect(page.getByRole("heading", { name: "Routers" })).toBeVisible();
 }

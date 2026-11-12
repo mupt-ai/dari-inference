@@ -85,7 +85,7 @@ export function OutputTokenOverridesEditor({
       {rows.length > 0 ? (
         <div className="overflow-x-auto border border-border">
           <table className="w-full min-w-[52rem] border-collapse text-left text-sm">
-            <thead className="border-b border-border text-xs uppercase tracking-widest text-muted-foreground">
+            <thead className="border-b border-border text-xs text-faint">
               <tr>
                 <th className="min-w-48 px-3 py-2 font-medium">Model</th>
                 {THINKING_LEVEL_OPTIONS.map((level) => (

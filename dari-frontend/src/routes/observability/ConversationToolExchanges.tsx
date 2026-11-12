@@ -134,7 +134,7 @@ function ToolExchangeGroup({
 
   return (
     <details ref={detailsRef} className="group/tool-exchanges">
-      <summary className="flex min-h-7 cursor-pointer list-none items-center justify-between gap-3 pr-3 text-[10px] text-muted-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring">
+      <summary className="flex min-h-7 cursor-pointer list-none items-center justify-between gap-3 pr-3 text-[11px] text-muted-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring">
         <span className="flex items-center gap-2">
           <Wrench className="size-3.5 text-brand" aria-hidden="true" />
           {label}
@@ -183,7 +183,7 @@ function ToolExchangeRow({
 
   return (
     <details ref={rowRef} className="group/tool-row">
-      <summary className="peer -ml-3 -mr-3 flex min-h-6 cursor-pointer list-none items-center justify-between gap-3 px-3 py-1.5 text-[11px] text-foreground transition-colors duration-150 hover:bg-foreground/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
+      <summary className="peer -ml-3 -mr-3 flex min-h-6 cursor-pointer list-none items-center justify-between gap-3 px-3 py-1.5 text-xs text-foreground transition-colors duration-150 hover:bg-foreground/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring">
         <span className="flex min-w-0 items-center gap-2">
           <span className="truncate">{label}</span>
           {correlationId ? (
@@ -191,7 +191,7 @@ function ToolExchangeRow({
               <ToolCorrelationLink correlationId={correlationId} link={link} />
             ) : (
               <span
-                className="truncate font-mono text-[10px] text-muted-foreground"
+                className="truncate font-mono text-[11px] text-muted-foreground"
                 title={`Correlation ID: ${correlationId}`}
               >
                 [{correlationId}]
@@ -212,7 +212,7 @@ function ToolExchangeRow({
 function ToolCodeBlock({ text }: { text: string }) {
   return (
     <div className="-ml-3 -mr-3 px-3 pb-1.5 transition-colors duration-150 peer-hover:bg-foreground/5 peer-hover:[&>pre]:bg-transparent">
-      <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words bg-background/40 p-2.5 font-mono text-[10px] leading-4 text-muted-foreground transition-colors duration-150">
+      <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words bg-background/40 p-2.5 font-mono text-[11px] leading-4 text-muted-foreground transition-colors duration-150">
         {text}
       </pre>
     </div>
@@ -299,7 +299,7 @@ function ToolCorrelationLink({
           },
         );
       }}
-      className="inline-flex min-w-0 translate-y-px items-center font-mono text-[10px] leading-4 text-muted-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+      className="inline-flex min-w-0 translate-y-px items-center font-mono text-[11px] leading-4 text-muted-foreground hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
       data-tool-correlation-link
       aria-label={link.label}
       title={link.title}

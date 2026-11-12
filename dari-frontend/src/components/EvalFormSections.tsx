@@ -11,12 +11,10 @@ import { cn } from "@/lib/utils";
 
 export function EvalSectionHeader({
   title,
-  description,
   help,
   compact = false,
 }: {
   title: string;
-  description?: string;
   help?: ReactNode;
   compact?: boolean;
 }) {
@@ -26,9 +24,6 @@ export function EvalSectionHeader({
         <span>{title}</span>
         {help ? <HelpTooltip label={`${title} Help`}>{help}</HelpTooltip> : null}
       </h2>
-      {description ? (
-        <p className="mt-1 text-xs text-muted-foreground">{description}</p>
-      ) : null}
     </div>
   );
 }
@@ -50,7 +45,7 @@ export function HelpTooltip({
 }: {
   children: ReactNode;
   label: string;
-  // Sized for the 11px uppercase field labels rather than body text.
+  // Sized for the small field labels rather than body text.
   compact?: boolean;
 }) {
   return (
@@ -61,7 +56,7 @@ export function HelpTooltip({
             tabIndex={0}
             aria-label={label}
             className={cn(
-              "inline-flex cursor-help items-center justify-center text-muted-foreground hover:text-foreground",
+              "inline-flex cursor-help items-center justify-center rounded-full text-faint transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
               compact ? "h-3 w-3" : "h-4 w-4",
             )}
           >
@@ -70,7 +65,7 @@ export function HelpTooltip({
         </TooltipTrigger>
         <TooltipContent
           side="top"
-          className="max-w-xs border-border bg-card text-card-foreground"
+          className="max-w-xs"
         >
           {children}
         </TooltipContent>

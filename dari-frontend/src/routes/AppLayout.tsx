@@ -292,7 +292,7 @@ export default function AppLayout({ session }: { session: Session }) {
   if (error) {
     return (
       <div className="flex h-screen items-center justify-center px-6">
-        <div className="max-w-md border border-destructive/50 bg-destructive/10 p-6 text-sm">
+        <div className="max-w-md rounded-lg border border-destructive/50 bg-destructive/10 p-6 text-sm">
           <div className="mb-2 font-medium">Couldn't Load Your Account</div>
           <div className="text-destructive-foreground">{error}</div>
         </div>
@@ -311,7 +311,7 @@ export default function AppLayout({ session }: { session: Session }) {
   if (!currentOrg) {
     return (
       <div className="flex h-screen items-center justify-center px-6">
-        <div className="max-w-md border border-border bg-card p-6 text-sm text-muted-foreground">
+        <div className="max-w-md rounded-lg border border-border bg-card p-6 text-sm text-muted-foreground">
           Your account has no organization. Contact support.
         </div>
       </div>
@@ -335,26 +335,23 @@ export default function AppLayout({ session }: { session: Session }) {
         <SidebarHeader className="flex h-14 shrink-0 flex-row items-center border-b border-border px-4">
           <Link
             to="/routers"
-            className="flex items-center gap-2 text-sm font-medium tracking-tight"
+            className="flex items-center gap-2.5 font-wordmark text-base font-medium tracking-[-0.01em]"
           >
-            <span className="inline-flex h-6 w-6 items-center justify-center rounded-[50%] border border-white/40">
-              <img src="/dari-logo.svg" alt="" className="h-4 w-4" />
-            </span>
+            <img src="/logo-mark.svg" alt="" width={24} height={24} />
             dari.dev
           </Link>
         </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
-            <SidebarGroupLabel>Routing</SidebarGroupLabel>
+            <SidebarGroupLabel>Gateway</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
                 <SidebarNavItem to="/routers" label="Routers" icon={RouteIcon} />
                 <SidebarNavItem
-                  to="/models"
-                  label="Models"
-                  icon={Cpu}
+                  to="/credentials"
+                  label="Subscriptions & Keys"
+                  icon={Lock}
                 />
-                <SidebarNavItem to="/evals" label="Evals" icon={Trophy} />
                 {canViewOrganizationActivity(currentOrg.role) ? (
                   <SidebarNavItem
                     to="/activity"
@@ -383,13 +380,14 @@ export default function AppLayout({ session }: { session: Session }) {
             <SidebarGroupLabel>Organization</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
-                <SidebarNavItem to="/credentials" label="Credentials" icon={Lock} />
                 <SidebarNavItem
                   to="/usage"
                   label="Usage"
                   icon={ChartNoAxesColumn}
                 />
                 <SidebarNavItem to="/api-keys" label="API Keys" icon={Key} />
+                <SidebarNavItem to="/models" label="Models" icon={Cpu} />
+                <SidebarNavItem to="/evals" label="Evals" icon={Trophy} />
                 <SidebarNavItem
                   to="/settings"
                   label="Settings"
@@ -475,7 +473,6 @@ function SidebarNavItem({
       <SidebarMenuButton
         asChild
         isActive={Boolean(match)}
-        className="data-[active=true]:text-brand"
       >
         <NavLink to={to}>
           {Icon && <Icon className="h-4 w-4" />}

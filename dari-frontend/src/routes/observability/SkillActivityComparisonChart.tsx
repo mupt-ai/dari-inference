@@ -26,16 +26,16 @@ import { chartTickInterval } from "@/routes/observability/timeSeries";
 import type { TimeRange } from "@/routes/observability/types";
 
 const INDIVIDUAL_SERIES_COLORS = [
-  "var(--chart-green)",
-  "var(--chart-blue)",
-  "var(--chart-orange)",
-  "var(--chart-violet)",
-  "var(--chart-red)",
-  "var(--chart-rose)",
-  "var(--chart-lime)",
-  "var(--chart-indigo)",
-  "color-mix(in srgb, var(--chart-green) 68%, hsl(var(--foreground)))",
-  "color-mix(in srgb, var(--chart-blue) 68%, hsl(var(--foreground)))",
+  "var(--chart-1)",
+  "var(--chart-2)",
+  "var(--chart-3)",
+  "var(--chart-4)",
+  "var(--chart-5)",
+  "var(--chart-6)",
+  "var(--chart-7)",
+  "var(--chart-8)",
+  "var(--chart-9)",
+  "color-mix(in srgb, var(--chart-1) 68%, hsl(var(--foreground)))",
 ];
 const OTHER_SERIES_COLOR = "hsl(var(--muted-foreground))";
 
@@ -241,7 +241,7 @@ export function SkillActivityComparisonChart({
       )}
 
       <div className="mt-3 flex flex-col gap-3 border-t border-border pt-3 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2 text-[10px] text-muted-foreground">
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4 gap-y-2 text-[11px] text-muted-foreground">
           {showEvidenceLegend ? (
             <>
               <LegendItem label="Skill Uses" color={SKILL_USES_COLOR} />
@@ -366,8 +366,8 @@ function LegendButton({
       >
         {splitColor ? (
           <span className="grid size-full grid-cols-2">
-            <span className="bg-[var(--chart-cyan)]" />
-            <span className="bg-[var(--chart-amber)]" />
+            <span className="bg-[var(--chart-2)]" />
+            <span className="bg-[var(--chart-1)]" />
           </span>
         ) : (
           <span

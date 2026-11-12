@@ -81,7 +81,7 @@ export function ToolSkillInventory({
         {!isTools ? (
           <p
             id={evidenceNoteId}
-            className="mt-2 text-[11px] text-muted-foreground"
+            className="mt-2 text-xs text-muted-foreground"
           >
             Skill file reads usually mean the skill was loaded and likely used;
             only explicit activations count as confirmed uses.
@@ -104,7 +104,7 @@ export function ToolSkillInventory({
             <col className={isTools ? "hidden w-[27%] md:table-column" : "hidden w-[26%] md:table-column"} />
             <col className={isTools ? "hidden w-[18%] sm:table-column" : "hidden w-[18%] sm:table-column"} />
           </colgroup>
-          <thead className="border-b border-border bg-muted/20 text-[11px] text-muted-foreground">
+          <thead className="border-b border-border bg-muted/20 text-xs text-muted-foreground">
             <tr>
               <SortableTableHeader
                 label={isTools ? "Tool" : "Skill"}
@@ -209,14 +209,14 @@ export function ToolSkillInventory({
                       }}
                       className="flex min-w-0 max-w-full items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                     >
-                      <span className="flex size-7 shrink-0 items-center justify-center border border-border bg-muted/30 text-muted-foreground">
+                      <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-muted/30 text-muted-foreground">
                         <Icon className="size-3.5" aria-hidden="true" />
                       </span>
                       <span className="min-w-0">
                         <span
                           className={cn(
                             "block truncate text-foreground transition-colors group-hover:text-brand",
-                            isTools && "font-mono text-[11px]"
+                            isTools && "font-mono text-xs"
                           )}
                           title={row.observed_name}
                         >
@@ -242,7 +242,7 @@ export function ToolSkillInventory({
                         >
                           {row.top_identity.name}
                         </div>
-                        <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                        <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
                           {isTools
                             ? `${row.top_identity.uses} ${row.top_identity.uses === 1 ? "Call" : "Calls"}`
                             : formatSkillActivityCounts(

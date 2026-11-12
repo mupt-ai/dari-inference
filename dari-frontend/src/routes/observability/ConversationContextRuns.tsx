@@ -1,3 +1,4 @@
+import { HelpTooltip } from "@/components/EvalFormSections";
 import type {
   RoutingContextRunSummary,
   RoutingConversationStep,
@@ -42,12 +43,15 @@ export function ConversationContextRuns({
   return (
     <section className="mt-5 space-y-5" aria-labelledby="context-runs-heading">
       <div className="border-b border-border pb-3">
-        <h2 id="context-runs-heading" className="text-sm font-medium">
+        <h2
+          id="context-runs-heading"
+          className="inline-flex items-center gap-1.5 text-sm font-medium"
+        >
           Context Runs
+          <HelpTooltip label="About Context Runs">
+            Each context run has its own routing and lease lineage within this agent loop.
+          </HelpTooltip>
         </h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Each context run has its own routing and lease lineage within this agent loop.
-        </p>
       </div>
       {visibleRuns.map((run) => {
         const key = run.conversation_id ?? run.context_run_ref;
@@ -68,11 +72,11 @@ export function ConversationContextRuns({
             <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
               <div>
                 <h3 className="text-xs font-medium">{`Context Run ${position}`}</h3>
-                <p className="mt-1 text-[10px] text-muted-foreground">
+                <p className="mt-1 text-[11px] text-muted-foreground">
                   {`${formatNumber(run.model_steps)} Model Steps · ${formatShortDate(run.first_at)}–${formatShortDate(run.last_at)}`}
                 </p>
               </div>
-              <code className="max-w-full truncate text-[10px] text-muted-foreground" title={key}>
+              <code className="max-w-full truncate text-[11px] text-muted-foreground" title={key}>
                 {key}
               </code>
             </div>

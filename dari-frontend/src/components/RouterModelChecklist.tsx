@@ -3,6 +3,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { CircleHelp, Plus, Search, Trash2, X } from "lucide-react";
 import { Link } from "react-router-dom";
 
+import { HelpTooltip } from "@/components/EvalFormSections";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -170,7 +171,7 @@ export function RouterModelChecklist({
           </div>
         )}
 
-        {notice ? <div role="status" className="border border-brand/40 bg-brand/10 px-3 py-2 text-xs text-brand">{notice}</div> : null}
+        {notice ? <div role="status" className="rounded-md border border-brand/40 bg-brand/10 px-3 py-2 text-xs text-brand">{notice}</div> : null}
 
         {selectedRows.length ? (
           <div className="flex flex-col gap-3">
@@ -264,11 +265,13 @@ export function RouterModelChecklist({
         <DialogPrimitive.Root open={addOpen} onOpenChange={setAddOpen}>
           <DialogPrimitive.Portal>
             <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
-            <DialogPrimitive.Content className={cn(DIALOG_CONTENT_CLASS, "flex max-h-[85vh] max-w-2xl flex-col border border-border p-0 shadow-none")}>
-              <div className="border-b border-border p-4 pr-12">
-                <DialogPrimitive.Title className="text-base font-medium">Add Models</DialogPrimitive.Title>
-                <DialogPrimitive.Description className="mt-1 text-sm text-muted-foreground">Select one or more models. New models start with their native provider.</DialogPrimitive.Description>
-                <DialogPrimitive.Close className="absolute right-4 top-4 text-muted-foreground hover:text-foreground"><X className="h-4 w-4" /><span className="sr-only">Close</span></DialogPrimitive.Close>
+            <DialogPrimitive.Content aria-describedby={undefined} className={cn(DIALOG_CONTENT_CLASS, "flex max-h-[85vh] max-w-2xl flex-col overflow-hidden p-0")}>
+              <div className="flex items-center justify-between gap-4 border-b border-border p-4">
+                <div className="inline-flex items-center gap-1.5">
+                  <DialogPrimitive.Title className="text-base font-medium">Add Models</DialogPrimitive.Title>
+                  <HelpTooltip label="About Add Models">Select one or more models. New models start with their native provider.</HelpTooltip>
+                </div>
+                <DialogPrimitive.Close className="-my-1 -mr-2 inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"><X className="h-4 w-4" /><span className="sr-only">Close</span></DialogPrimitive.Close>
               </div>
               <div className="border-b border-border p-4">
                 <div className="relative">
@@ -279,7 +282,7 @@ export function RouterModelChecklist({
               <div className="min-h-0 flex-1 overflow-y-auto p-4">
                 {[...groupedAvailableRows].map(([group, groupRows]) => (
                   <section key={group} className="mb-5 last:mb-0">
-                    <h3 className="mb-2 text-xs uppercase tracking-widest text-muted-foreground">{group}</h3>
+                    <h3 className="mb-2 text-xs text-faint">{group}</h3>
                     <div className="divide-y divide-border border border-border">
                       {groupRows.map((row) => {
                         const isSelected = selected.has(row.id);
@@ -400,7 +403,7 @@ function ModelCard({
   );
   return (
     <div className="border border-border bg-card">
-      <div className="flex items-start justify-between gap-4 px-3 pt-3 sm:px-4 sm:pt-4">
+      <div className="flex items-center justify-between gap-4 px-3 py-3 sm:px-4">
         <div className="min-w-0">
           {readonly && modelHref ? (
             <a href={modelHref(row.id)} className="hover:text-brand">
@@ -421,12 +424,12 @@ function ModelCard({
                 <button
                   type="button"
                   aria-label={`Pricing Details for ${row.displayName}`}
-                  className="inline-flex h-7 cursor-help items-center border border-border px-2 text-[11px] text-muted-foreground transition-colors hover:border-brand/40 hover:bg-brand/10 hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  className="inline-flex h-7 cursor-help items-center rounded-md border border-border px-2 text-xs tabular-nums text-muted-foreground transition-colors hover:border-brand/40 hover:bg-brand/10 hover:text-brand focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
                   {formatCost(displayedCost.input)}<span className="mx-1 text-muted-foreground/60">·</span>{formatCost(displayedCost.output)}<span className="ml-1 text-muted-foreground/60">/M</span>
                 </button>
               </TooltipTrigger>
-              <TooltipContent className="rounded-none shadow-none">
+              <TooltipContent>
                 Cached Input: {displayedCost.cached_input == null ? "Input Rate" : `${formatCost(displayedCost.cached_input)} /M`}
                 <span className="block">Base rates shown. Long-context surcharges require Allow Long Context in Advanced Settings.</span>
               </TooltipContent>
@@ -438,28 +441,28 @@ function ModelCard({
                 <button
                   type="button"
                   aria-label={`Remove ${row.displayName}`}
-                  className="inline-flex h-7 w-7 items-center justify-center border border-transparent text-muted-foreground transition-colors hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors hover:border-destructive/50 hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
                   onClick={onRemove}
                   disabled={disabled}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </TooltipTrigger>
-              <TooltipContent className="rounded-none shadow-none">Remove Model</TooltipContent>
+              <TooltipContent>Remove Model</TooltipContent>
             </Tooltip>
           )}
         </div>
       </div>
 
       {unavailable ? (
-        <div className="mx-3 mt-3 border border-destructive/50 bg-destructive/10 p-2 text-xs text-destructive-foreground sm:mx-4">
+        <div className="mx-3 mb-3 rounded-md border border-destructive/50 bg-destructive/10 p-2 text-xs text-destructive-foreground sm:mx-4">
           {offerings.length
             ? <>Saved provider “{requestedProvider}” is unavailable. Choose an available provider below to repair this model.</>
             : <>This saved model is no longer available in the catalog. {readonly ? "Its saved configuration is shown for reference." : "Remove it or add a currently available model."}</>}
         </div>
       ) : null}
 
-      <div className="mt-3 border-t border-border px-3 pb-1 text-xs sm:px-4">
+      <div className="border-t border-border px-3 text-xs sm:px-4">
         {credentialEditing && offering && onProviderCredentialChange && onProviderKeyModeChange && onProviderSubscriptionChange ? (
           <ModelCredentialSourceRows
             row={row}
@@ -712,14 +715,14 @@ function ModelCredentialSourceRows({
             }
             ariaLabel={`${row.displayName} Saved Credential`}
             disabled={disabled || options.length === 0}
-            className="h-8 min-w-0 flex-1 justify-between px-2 font-mono text-xs"
+            className="h-8 min-w-0 flex-1 justify-between px-2.5 text-[13px] font-normal"
           />
           {options.length === 0 && credentials !== null && !credentialsError ? (
             <Link
               to="/credentials"
               aria-label="Add Credential"
               title="Add Credential"
-              className="flex size-8 shrink-0 items-center justify-center border border-border text-brand transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+              className="flex size-8 shrink-0 items-center justify-center rounded-md border border-input text-muted-foreground transition-colors hover:border-foreground/40 hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
             >
               <Plus className="size-3.5" aria-hidden="true" />
             </Link>
@@ -784,7 +787,7 @@ function ModelCredentialSourceRows({
               <p>
                 You have no {subscription.title} subscription connected.{" "}
                 <Link to="/credentials" className="text-foreground underline underline-offset-2">
-                  Connect one in Credentials
+                  Connect one in Subscriptions & Keys
                 </Link>
                 .
               </p>
@@ -804,7 +807,7 @@ function ModelCredentialSourceRows({
                       <CircleHelp className="h-3 w-3" aria-hidden="true" />
                     </span>
                   </TooltipTrigger>
-                  <TooltipContent side="top" className="max-w-xs rounded-none shadow-none normal-case tracking-normal">
+                  <TooltipContent side="top" className="max-w-xs">
                     When the subscription is unavailable, this model keeps running
                     on the chosen API credential. With None it pauses until the
                     subscription is back.
@@ -865,15 +868,15 @@ function ModelCredentialSourceRows({
 }
 
 function ControlGroup({ label, children }: { label: ReactNode; children: ReactNode }) {
-  return <div className="flex min-h-10 items-center justify-between gap-4 border-b border-border py-1.5 last:border-b-0"><span className="uppercase tracking-widest text-muted-foreground">{label}</span><div className="flex min-w-0 items-center justify-end">{children}</div></div>;
+  return <div className="flex min-h-11 items-center justify-between gap-4 border-b border-border py-1.5 last:border-b-0"><span className="text-faint">{label}</span><div className="flex min-w-0 items-center justify-end">{children}</div></div>;
 }
 
 function SegmentedControl({ children, ariaLabel }: { children: ReactNode; ariaLabel: string }) {
-  return <div className="inline-flex border border-border divide-x divide-border" role="group" aria-label={ariaLabel}>{children}</div>;
+  return <div className="inline-flex overflow-hidden rounded-md border border-input divide-x divide-border" role="group" aria-label={ariaLabel}>{children}</div>;
 }
 
 function SegmentButton({ selected, children, ...props }: ButtonHTMLAttributes<HTMLButtonElement> & { selected: boolean }) {
-  return <button type="button" aria-pressed={selected} className={cn("px-2.5 py-1 transition-colors", selected ? "bg-foreground/10 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground")} {...props}>{children}</button>;
+  return <button type="button" aria-pressed={selected} className={cn("px-2.5 py-1 transition-colors", selected ? "bg-foreground/15 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground")} {...props}>{children}</button>;
 }
 
 function missingCatalogRow(modelId: string): CanonicalModelRow {

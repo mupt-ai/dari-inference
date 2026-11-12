@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { CalendarDays, ChevronDown, X } from "lucide-react";
 
+import { HelpTooltip } from "@/components/EvalFormSections";
 import { Button } from "@/components/ui/button";
 import {
   DIALOG_CONTENT_CLASS,
@@ -95,7 +96,7 @@ export function DateRangeFilter({
             aria-label="Filter by date range"
             className="h-8 max-w-full justify-between gap-2 px-2 text-xs"
           >
-            <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+            <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
               {value.range === "custom" ? "Custom" : value.range}
             </span>
             <span className="h-4 border-l border-border" aria-hidden="true" />
@@ -120,7 +121,7 @@ export function DateRangeFilter({
                   value.range === preset.value && "text-brand"
                 )}
               >
-                <span className="inline-flex h-[1.125rem] min-w-8 shrink-0 items-center justify-center border border-border bg-muted/40 px-1 text-[10px] tabular-nums text-muted-foreground">
+                <span className="inline-flex h-[1.125rem] min-w-8 shrink-0 items-center justify-center border border-border bg-muted/40 px-1 text-[11px] tabular-nums text-muted-foreground">
                   {preset.value}
                 </span>
                 <span className="min-w-0 flex-1 truncate">{preset.label}</span>
@@ -146,25 +147,26 @@ export function DateRangeFilter({
         <DialogPrimitive.Portal>
           <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
           <DialogPrimitive.Content
+            aria-describedby={undefined}
             className={cn(
               DIALOG_CONTENT_CLASS,
               "max-w-md border border-border"
             )}
           >
-            <div className="flex items-start justify-between gap-4">
-              <div>
+            <div className="flex items-center justify-between gap-4">
+              <div className="inline-flex items-center gap-1.5">
                 <DialogPrimitive.Title className="text-base font-medium text-balance">
                   Custom Date Range
                 </DialogPrimitive.Title>
-                <DialogPrimitive.Description className="mt-1 text-sm text-muted-foreground text-pretty">
+                <HelpTooltip label="About Custom Date Range">
                   Include activity between two dates and times.
-                </DialogPrimitive.Description>
+                </HelpTooltip>
               </div>
               <DialogPrimitive.Close asChild>
                 <button
                   type="button"
                   aria-label="Close"
-                  className="-mr-2 -mt-2 inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  className="-my-1 -mr-2 inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
                   <X className="size-4" />
                 </button>

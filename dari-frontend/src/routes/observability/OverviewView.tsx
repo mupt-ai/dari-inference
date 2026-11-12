@@ -159,7 +159,7 @@ export function OverviewView({
                 <col className="w-[13%]" />
                 <col className="w-1/5" />
               </colgroup>
-              <thead className="sticky top-0 z-10 border-b border-border bg-card text-[11px] text-muted-foreground">
+              <thead className="sticky top-0 z-10 border-b border-border bg-card text-xs text-muted-foreground">
                 <tr>
                   <th className="px-4 py-4 text-base font-medium text-foreground">
                     API Keys
@@ -203,17 +203,17 @@ export function OverviewView({
                   const spend = formatTopKeySpend(row.provider_spend_usd);
                   const identity = (
                     <span className="flex min-w-0 items-start gap-3">
-                      <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center border border-border bg-muted/40 text-muted-foreground">
+                      <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md border border-border bg-muted/40 text-muted-foreground">
                         <KeyRound className="size-3.5" aria-hidden="true" />
                       </span>
                       <span className="min-w-0 space-y-0.5">
                         <span className="block truncate leading-4 text-foreground transition-colors group-hover:text-brand">
                           {row.label}
                         </span>
-                        <span className="block truncate text-[11px] leading-4 text-muted-foreground transition-colors group-hover:text-brand">
+                        <span className="block truncate text-xs leading-4 text-muted-foreground transition-colors group-hover:text-brand">
                           {row.assigned_user_name ?? "Shared / Unassigned"}
                         </span>
-                        <span className="block truncate font-mono text-[10px] leading-4 text-muted-foreground/80 transition-colors group-hover:text-brand">
+                        <span className="block truncate font-mono text-[11px] leading-4 text-muted-foreground/80 transition-colors group-hover:text-brand">
                           {row.key_prefix
                             ? `${row.key_prefix}…`
                             : "No Key Attribution"}

@@ -13,6 +13,7 @@ import {
   Unplug,
 } from "lucide-react";
 
+import { HelpTooltip } from "@/components/EvalFormSections";
 import {
   SUBSCRIPTION_PROVIDERS,
   SubscriptionConnectDialog,
@@ -108,16 +109,16 @@ export function SubscriptionCredentials({
   }));
 
   return (
-    <div className="space-y-3">
-      <div>
-        <h2 className="text-sm font-medium">Personal Subscriptions</h2>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Your Codex, Claude Code, and Muse Code plans. Dari uses one at a time
-          and switches to the next when it hits a usage limit.
-        </p>
-      </div>
+    <div className="space-y-4">
+      <h2 className="inline-flex items-center gap-1.5 text-base font-medium">
+        Personal Subscriptions
+        <HelpTooltip label="About personal subscriptions">
+          Dari uses one plan at a time and switches to the next when it hits a
+          usage limit.
+        </HelpTooltip>
+      </h2>
 
-      <div className="space-y-3">
+      <div className="space-y-2">
         {groups.map(({ config, subscriptions }) => (
           <section
             key={config.provider}
@@ -131,7 +132,7 @@ export function SubscriptionCredentials({
               )}
             >
               <div className="flex min-w-0 items-baseline gap-2">
-                <h3 className="text-sm font-medium text-foreground">
+                <h3 className="text-sm text-foreground">
                   {config.title}
                 </h3>
                 {subscriptions.length === 0 ? (
@@ -299,12 +300,12 @@ function SubscriptionRow({
             {displayName}
           </span>
           {credential.auto_redeem_resets ? (
-            <span className="border border-border px-1.5 py-px text-[10px] uppercase tracking-wide text-muted-foreground">
+            <span className="rounded-sm border border-border px-1.5 py-px text-xs text-faint">
               Banked Resets
             </span>
           ) : null}
         </div>
-        <p className="mt-1 truncate text-[11px] text-muted-foreground">
+        <p className="mt-1 truncate text-xs text-muted-foreground">
           {details.join(" · ")}
         </p>
       </div>
@@ -434,18 +435,21 @@ function BuySubscriptionDialog({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
         <DialogPrimitive.Content
+          aria-describedby={undefined}
           className={cn(
             DIALOG_CONTENT_CLASS,
-            "max-w-sm border border-border p-0 shadow-none",
+            "max-w-sm overflow-hidden p-0",
           )}
         >
           <div className="border-b border-border px-4 py-3">
-            <DialogPrimitive.Title className="text-sm font-medium">
-              Add {config.title} Subscription
-            </DialogPrimitive.Title>
-            <DialogPrimitive.Description className="mt-1 text-xs text-muted-foreground">
-              Use a new {config.vendor} account.
-            </DialogPrimitive.Description>
+            <div className="inline-flex items-center gap-1.5">
+              <DialogPrimitive.Title className="text-sm font-medium">
+                Add {config.title} Subscription
+              </DialogPrimitive.Title>
+              <HelpTooltip label={`About ${config.title} Subscriptions`}>
+                Use a new {config.vendor} account.
+              </HelpTooltip>
+            </div>
           </div>
           <ol className="divide-y divide-border">
             <li className={step}>
@@ -529,19 +533,22 @@ function RenameSubscriptionDialog({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
         <DialogPrimitive.Content
+          aria-describedby={undefined}
           className={cn(
             DIALOG_CONTENT_CLASS,
-            "max-w-sm border border-border p-0 shadow-none",
+            "max-w-sm overflow-hidden p-0",
           )}
         >
           <form onSubmit={save}>
             <div className="border-b border-border px-4 py-3">
-              <DialogPrimitive.Title className="text-sm font-medium">
-                Rename Subscription
-              </DialogPrimitive.Title>
-              <DialogPrimitive.Description className="mt-1 text-xs text-muted-foreground">
-                Leave empty to show the account email instead.
-              </DialogPrimitive.Description>
+              <div className="inline-flex items-center gap-1.5">
+                <DialogPrimitive.Title className="text-sm font-medium">
+                  Rename Subscription
+                </DialogPrimitive.Title>
+                <HelpTooltip label="About Rename Subscription">
+                  Leave empty to show the account email instead.
+                </HelpTooltip>
+              </div>
             </div>
             <div className="space-y-3 px-4 py-4">
               <Input
@@ -556,7 +563,7 @@ function RenameSubscriptionDialog({
               {error ? (
                 <div
                   role="alert"
-                  className="border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive"
+                  className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive"
                 >
                   {error}
                 </div>
@@ -657,7 +664,7 @@ function UsageMeter({
 }) {
   const percent = Math.round(usage.utilization * 100);
   return (
-    <div className="text-[11px] text-muted-foreground">
+    <div className="text-xs text-muted-foreground">
       <div className="mb-1 flex justify-between gap-2">
         <span>
           {label} <span className="text-foreground">{percent}%</span>
@@ -670,11 +677,11 @@ function UsageMeter({
         aria-valuenow={percent}
         aria-valuemin={0}
         aria-valuemax={100}
-        className="block h-1 w-full bg-muted"
+        className="block h-1 w-full overflow-hidden rounded-full bg-muted"
       >
         <span
           className={cn(
-            "block h-full",
+            "block h-full rounded-full",
             percent >= 100 ? "bg-destructive" : "bg-brand",
           )}
           style={{ width: `${Math.max(percent, 1)}%` }}

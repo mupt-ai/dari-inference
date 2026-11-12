@@ -2,6 +2,7 @@ import { useId, useMemo, useState, type FormEvent } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Search, SlidersHorizontal, X } from "lucide-react";
 
+import { HelpTooltip } from "@/components/EvalFormSections";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -174,25 +175,24 @@ export function SearchableMultiSelect({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
         <DialogPrimitive.Content
+          aria-describedby={undefined}
           className={cn(
             DIALOG_CONTENT_CLASS,
             "flex max-h-[min(42rem,calc(100dvh-2rem))] max-w-4xl flex-col overflow-hidden border border-border"
           )}
         >
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
+          <div className="flex items-center justify-between gap-4">
+            <div className="inline-flex min-w-0 items-center gap-1.5">
               <DialogPrimitive.Title className="text-base font-medium text-foreground">
                 {title}
               </DialogPrimitive.Title>
-              <DialogPrimitive.Description className="mt-1 text-sm leading-5 text-muted-foreground">
-                {description}
-              </DialogPrimitive.Description>
+              <HelpTooltip label={`About ${title}`}>{description}</HelpTooltip>
             </div>
             <DialogPrimitive.Close asChild>
               <button
                 type="button"
                 aria-label="Close"
-                className="-mr-2 -mt-2 inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                className="-my-1 -mr-2 inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               >
                 <X className="size-4" />
               </button>
@@ -301,7 +301,7 @@ export function SearchableMultiSelect({
                           type="button"
                           onClick={() => toggle(option.value)}
                           aria-label={`Remove ${option.label}`}
-                          className="inline-flex size-8 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                          className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                         >
                           <X className="size-3.5" />
                         </button>

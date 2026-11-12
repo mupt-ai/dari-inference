@@ -166,7 +166,7 @@ export function ModelsRoutingView({
             <caption className="sr-only">
               Model and thinking level activity, spend, savings, latency, and non-completion rate
             </caption>
-            <thead className="border-b border-border bg-muted/20 text-[11px] text-muted-foreground">
+            <thead className="border-b border-border bg-muted/20 text-xs text-muted-foreground">
               <tr>
                 <SortableTableHeader
                   column="model"
@@ -191,7 +191,7 @@ export function ModelsRoutingView({
                       ...providerOptions,
                     ]}
                     ariaLabel="Filter Model Performance by provider"
-                    className="h-8 w-full border-0 px-2 text-[11px] font-normal text-muted-foreground hover:bg-muted"
+                    className="h-8 w-full border-0 px-2 text-xs font-normal text-muted-foreground hover:bg-muted"
                     contentClassName="min-w-40"
                     selectedOptionStyle="accent"
                   />
@@ -275,7 +275,7 @@ export function ModelsRoutingView({
                   type="button"
                   onClick={() => setShowAllTransitions((current) => !current)}
                   aria-expanded={showAllTransitions}
-                  className="h-8 shrink-0 border border-border px-3 text-xs text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                  className="h-8 shrink-0 rounded-md border border-input px-3 text-[13px] font-medium text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                 >
                   {showAllTransitions
                     ? "Show Top Transitions"
@@ -288,7 +288,7 @@ export function ModelsRoutingView({
                 <caption className="sr-only">
                   Exact observed model transitions and their context
                 </caption>
-                <thead className="border-b border-border bg-muted/20 text-[11px] text-muted-foreground">
+                <thead className="border-b border-border bg-muted/20 text-xs text-muted-foreground">
                   <tr>
                     <th scope="col" className="px-4 py-2 font-normal">
                       Route Change
@@ -478,7 +478,7 @@ function TransitionTableRow({
       <td className="px-4 py-3 text-right tabular-nums">
         <span className="inline-flex items-baseline justify-end gap-1 text-foreground">
           {formatNumber(transition.occurrences)}
-          <span className="text-[10px] text-muted-foreground">
+          <span className="text-[11px] text-muted-foreground">
             (
             {totalSwitches ? formatPercent(transition.switch_share) : "—"}
             )
@@ -519,7 +519,7 @@ function ModelIdentity({
           {model}
         </span>
         <span
-          className="mt-0.5 block truncate text-[10px] text-muted-foreground"
+          className="mt-0.5 block truncate text-[11px] text-muted-foreground"
           title={subtitle}
         >
           {subtitle}
@@ -602,7 +602,7 @@ function formatMilliseconds(value: number): string {
 function savingsToneClass(savings: string | null): string {
   if (savings === null) return "";
   const value = Number(savings);
-  if (value > 0) return " text-emerald-400";
+  if (value > 0) return " text-brand";
   // Negative savings mean the router spent more than a sticky run on the most
   // expensive enabled model would have (cold cache re-entries).
   if (value < 0) return " text-red-300";

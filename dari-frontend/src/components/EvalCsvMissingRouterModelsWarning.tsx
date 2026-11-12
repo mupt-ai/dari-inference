@@ -98,7 +98,7 @@ function MissingModelsList({
             ) : null}
           </span>
           <span className="text-muted-foreground sm:text-right">
-            <span className="mr-1.5 text-[10px] font-medium uppercase tracking-widest">
+            <span className="mr-1.5 text-xs font-medium">
               Missing
             </span>
             <span className="text-foreground">

@@ -393,7 +393,7 @@ export function ToolsView({
               action={
                 isTools ? null : (
                   <div
-                    className="inline-flex border border-border bg-background p-0.5"
+                    className="inline-flex overflow-hidden rounded-md border border-input bg-background"
                     role="group"
                     aria-label="Skill activity chart view"
                   >
@@ -409,7 +409,7 @@ export function ToolsView({
                         onClick={() => setSkillActivityView(option.value)}
                         aria-pressed={skillActivityView === option.value}
                         className={cn(
-                          "h-7 px-2.5 text-[11px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
+                          "h-7 px-2.5 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring",
                           index > 0 && "border-l border-border",
                           skillActivityView === option.value
                             ? "bg-foreground text-background"

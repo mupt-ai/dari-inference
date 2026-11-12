@@ -101,7 +101,7 @@ export function GrantSheet({
           </Field>
 
           {sheetError ? (
-            <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
+            <div className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
               {sheetError}
             </div>
           ) : null}
@@ -140,7 +140,7 @@ function Field({
     <div className="flex flex-col gap-2">
       <label
         htmlFor={htmlFor}
-        className="text-xs uppercase tracking-widest text-muted-foreground"
+        className="text-xs text-faint"
       >
         {label}
         {optional ? (

@@ -2,6 +2,7 @@ import { useId, useMemo, useState, type FormEvent } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ChevronRight, Filter, Search, X } from "lucide-react";
 
+import { HelpTooltip } from "@/components/EvalFormSections";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -141,26 +142,27 @@ export function EvalModelFilterDialog({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
         <DialogPrimitive.Content
+          aria-describedby={undefined}
           className={cn(
             DIALOG_CONTENT_CLASS,
             "flex h-[min(52rem,calc(100dvh-3rem))] w-[calc(100vw-2rem)] max-w-6xl flex-col overflow-hidden border border-border",
           )}
         >
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
+          <div className="flex items-center justify-between gap-4">
+            <div className="inline-flex min-w-0 items-center gap-1.5">
               <DialogPrimitive.Title className="text-base font-medium text-foreground">
                 Filter Evals by Model
               </DialogPrimitive.Title>
-              <DialogPrimitive.Description className="mt-1 text-sm leading-5 text-muted-foreground">
+              <HelpTooltip label="About Filter Evals by Model">
                 Show evals that score every selected model. Pick thinking
                 levels to require a score at any of them.
-              </DialogPrimitive.Description>
+              </HelpTooltip>
             </div>
             <DialogPrimitive.Close asChild>
               <button
                 type="button"
                 aria-label="Close"
-                className="-mr-2 -mt-2 inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                className="-my-1 -mr-2 inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               >
                 <X className="size-4" />
               </button>
@@ -312,7 +314,7 @@ function ModelGroup({
           type="button"
           onClick={onToggle}
           aria-expanded={expanded}
-          className="flex w-full items-center justify-between gap-3 py-2 text-xs uppercase tracking-widest text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
+          className="flex w-full items-center justify-between gap-3 py-2 text-xs text-faint transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring"
         >
           <span className="truncate">{group.label}</span>
           <ChevronRight
@@ -344,7 +346,7 @@ function ModelGroup({
                 <span className="min-w-0 break-words text-xs text-foreground">
                   {model.label}
                 </span>
-                <span className="text-[11px] tabular-nums text-muted-foreground">
+                <span className="text-xs tabular-nums text-muted-foreground">
                   {model.evalCount} {model.evalCount === 1 ? "Eval" : "Evals"}
                 </span>
               </label>
@@ -380,7 +382,7 @@ function SelectedModel({
       <div className="flex items-center justify-between gap-3">
         <span className="flex min-w-0 items-baseline gap-2" title={modelId}>
           {groupLabel ? (
-            <span className="shrink-0 text-xs uppercase tracking-widest text-muted-foreground">
+            <span className="shrink-0 text-xs text-faint">
               {groupLabel}
             </span>
           ) : null}
@@ -392,7 +394,7 @@ function SelectedModel({
           type="button"
           onClick={onRemove}
           aria-label={`Remove ${modelId}`}
-          className="-m-1.5 inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="-m-1.5 inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
         >
           <X className="size-3.5" />
         </button>
@@ -413,7 +415,7 @@ function SelectedModel({
             >
               Any Level
             </LevelButton>
-            <div className="inline-flex divide-x divide-border border border-border">
+            <div className="inline-flex divide-x divide-border overflow-hidden rounded-md border border-input">
               {availableLevels.map((level) => (
                 <LevelButton
                   key={level}
@@ -456,7 +458,7 @@ function LevelButton({
       className={cn(
         "shrink-0 whitespace-nowrap px-2.5 py-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
         selected
-          ? "bg-foreground/10 text-foreground"
+          ? "bg-foreground/15 text-foreground"
           : "text-muted-foreground hover:bg-accent hover:text-foreground",
         className,
       )}

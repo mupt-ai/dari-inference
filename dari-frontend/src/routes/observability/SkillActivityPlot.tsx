@@ -22,9 +22,9 @@ import {
   type SkillComparisonSeries,
 } from "@/routes/observability/toolSkillTrendData";
 
-export const SKILL_USES_COLOR = "var(--chart-amber)";
-export const SKILL_FILE_READS_COLOR = "var(--chart-cyan)";
-export const SKILL_ACTIVITY_TOTAL_COLOR = "var(--chart-amber)";
+export const SKILL_USES_COLOR = "var(--chart-1)";
+export const SKILL_FILE_READS_COLOR = "var(--chart-2)";
+export const SKILL_ACTIVITY_TOTAL_COLOR = "var(--chart-1)";
 
 export type SkillActivityMetric = "activity" | "uses" | "file_reads";
 
@@ -87,15 +87,14 @@ export function SkillActivityPlot({
         >
           <CartesianGrid
             stroke="hsl(var(--border))"
-            strokeDasharray="3 3"
-            vertical
+            vertical={false}
           />
           <XAxis
             dataKey="label"
             interval={tickInterval}
             minTickGap={12}
             padding={{ left: 10, right: 10 }}
-            tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }}
+            tick={{ fill: "hsl(var(--faint))", fontSize: 11 }}
             tickLine={false}
             axisLine={{ stroke: "hsl(var(--border))" }}
           />
@@ -105,7 +104,7 @@ export function SkillActivityPlot({
             tickCount={5}
             tickFormatter={formatNumber}
             domain={yDomainMax === undefined ? undefined : [0, yDomainMax]}
-            tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }}
+            tick={{ fill: "hsl(var(--faint))", fontSize: 11 }}
             tickLine={false}
             axisLine={false}
           />
@@ -221,7 +220,7 @@ export function SkillActivityPlot({
 
       {!hasActivity ? (
         <div className="pointer-events-none absolute bottom-[30px] left-[42px] right-2 top-2 flex items-center justify-center px-2 text-center">
-          <span className="max-w-full border border-border bg-card/90 px-3 py-2 text-xs text-muted-foreground">
+          <span className="max-w-full rounded-md border border-border bg-card/90 px-3 py-2 text-xs text-muted-foreground">
             No {noun} in This Date Range
           </span>
         </div>
@@ -420,7 +419,7 @@ function SkillActivityTooltip({
   if ((!includeAggregate || allValue === 0) && entries.length === 0) return null;
 
   return (
-    <div className="min-w-52 border border-border bg-popover p-3 text-xs shadow-lg">
+    <div className="min-w-52 rounded-lg border border-border bg-popover p-3 text-xs shadow-lg shadow-black/40">
       <div className="font-medium text-foreground">{row.tooltipLabel}</div>
       <div className="mt-2 space-y-2">
         {includeAggregate && allValue > 0 ? (
@@ -485,8 +484,8 @@ function TooltipEntry({
       >
         {splitColor ? (
           <>
-            <span className="bg-[var(--chart-cyan)]" />
-            <span className="bg-[var(--chart-amber)]" />
+            <span className="bg-[var(--chart-2)]" />
+            <span className="bg-[var(--chart-1)]" />
           </>
         ) : null}
       </span>
@@ -501,7 +500,7 @@ function TooltipEntry({
       </span>
       <span className="tabular-nums text-foreground">{formatNumber(value)}</span>
       {detail ? (
-        <span className="col-start-2 col-end-4 mt-0.5 text-[10px] text-muted-foreground">
+        <span className="col-start-2 col-end-4 mt-0.5 text-[11px] text-muted-foreground">
           {detail}
         </span>
       ) : null}

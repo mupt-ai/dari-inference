@@ -74,7 +74,7 @@ export function ActivityModelMixPanel({
         <div className="min-w-0 border-t border-border p-4 xl:border-t-0">
           <div className="grid grid-cols-[minmax(0,1fr)_7rem] items-end gap-3">
             <SectionHeader title="Model Mix" />
-            <div className="whitespace-nowrap text-right text-[11px] text-muted-foreground">
+            <div className="whitespace-nowrap text-right text-xs text-muted-foreground">
               {activityMetricLabels[metric]}
             </div>
           </div>

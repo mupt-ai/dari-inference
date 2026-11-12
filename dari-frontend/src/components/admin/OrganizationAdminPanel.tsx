@@ -9,10 +9,10 @@ import {
 import { OrganizationDetail } from "@/components/admin/OrganizationDetail";
 import { GrantSheet } from "@/components/admin/OrganizationSheets";
 import { OrganizationSearchResults } from "@/components/admin/OrganizationSearchResults";
+import { HelpTooltip } from "@/components/EvalFormSections";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -259,11 +259,13 @@ export function OrganizationAdminPanel({
           <div className="flex items-start gap-2.5">
             <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
             <div>
-              <CardTitle className="text-base">Organizations</CardTitle>
-              <CardDescription className="mt-1">
-                Search for an organization to inspect users and usage, or grant
-                credits.
-              </CardDescription>
+              <CardTitle className="inline-flex items-center gap-1.5 text-base">
+                Organizations
+                <HelpTooltip label="About Organizations">
+                  Search for an organization to inspect users and usage, or grant
+                  credits.
+                </HelpTooltip>
+              </CardTitle>
             </div>
           </div>
         </CardHeader>

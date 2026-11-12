@@ -97,13 +97,8 @@ export default function EvalNew() {
 
       <form id="eval-form" onSubmit={handleSubmit} className="contents" />
 
-      <div className="sticky top-0 z-20 -mx-6 mb-6 flex items-start justify-between gap-4 border-b border-border bg-background/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-        <div className="min-w-0">
-          <h1 className="text-xl font-medium">Create Eval</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Upload model scores for benchmarks like SWE-bench.
-          </p>
-        </div>
+      <div className="sticky top-0 z-20 -mx-6 mb-6 flex items-center justify-between gap-4 border-b border-border bg-background/95 px-6 py-3 backdrop-blur supports-[backdrop-filter]:bg-background/80">
+        <h1 className="min-w-0 text-xl font-medium">Create Eval</h1>
         <Button
           type="submit"
           form="eval-form"
@@ -165,7 +160,7 @@ export default function EvalNew() {
                 disabled={creating}
                 rows={3}
                 placeholder="What this benchmark measures and how the score was produced."
-                className="min-h-20 w-full resize-y border border-input bg-background px-3 py-2 text-sm outline-none ring-offset-background placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                className="min-h-20 w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-sm outline-none transition-colors placeholder:text-faint focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
               />
             </Field>
           </div>
@@ -196,7 +191,7 @@ export default function EvalNew() {
             <label
               htmlFor="eval-csv-upload"
               aria-disabled={creating}
-              className={`inline-flex h-9 items-center border border-input bg-background px-3 text-sm text-foreground ${
+              className={`inline-flex h-9 items-center rounded-md border border-input bg-background px-3 text-sm font-medium text-foreground ${
                 creating
                   ? "cursor-not-allowed opacity-50"
                   : "cursor-pointer hover:bg-accent hover:text-accent-foreground"
@@ -207,7 +202,7 @@ export default function EvalNew() {
             </label>
           </div>
           {importMessage && (
-            <div className="mt-3 border border-brand/40 bg-brand/10 p-3 text-sm">
+            <div className="mt-3 rounded-md border border-brand/40 bg-brand/10 p-3 text-sm">
               {importMessage}
             </div>
           )}
@@ -229,7 +224,7 @@ export default function EvalNew() {
         </section>
 
         {error && (
-          <div className="border border-destructive/50 bg-destructive/10 p-3 text-sm">
+          <div className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
             {error}
           </div>
         )}
@@ -258,7 +253,7 @@ function ScorePreview({ scores }: { scores: EvalScoreInput[] }) {
   return (
     <div className="mt-4 overflow-hidden border border-border">
       <table className="w-full text-left text-sm">
-        <thead className="bg-muted/40 text-xs uppercase tracking-widest text-muted-foreground">
+        <thead className="bg-muted/40 text-xs text-faint">
           <tr>
             <th className="px-3 py-2 font-medium">Model</th>
             <th className="px-3 py-2 font-medium">Score</th>

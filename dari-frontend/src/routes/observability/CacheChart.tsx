@@ -10,6 +10,7 @@ import {
 } from "recharts";
 import { DatabaseZap } from "lucide-react";
 
+import { HelpTooltip } from "@/components/EvalFormSections";
 import type {
   RoutingActivitySeriesPoint,
   RoutingActivitySummary,
@@ -78,15 +79,15 @@ export function CacheChart({
         <div className="flex items-start gap-3">
           <DatabaseZap className="mt-0.5 size-4 text-cyan-300" />
           <div>
-            <h2 className="text-base font-medium text-balance">
+            <h2 className="inline-flex items-center gap-1.5 text-base font-medium text-balance">
               Prompt Token Caching
+              <HelpTooltip label="About Prompt Token Caching">
+                Cached and uncached input tokens reported by downstream providers.
+              </HelpTooltip>
             </h2>
-            <p className="mt-1 text-xs leading-5 text-muted-foreground">
-              Cached and uncached input tokens reported by downstream providers.
-            </p>
           </div>
         </div>
-        <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+        <div className="flex items-center gap-3 text-xs text-muted-foreground">
           <LegendItem color="hsl(var(--muted-foreground))" label="Uncached" />
           <LegendItem color="hsl(var(--brand))" label="Cached" />
         </div>
@@ -100,14 +101,13 @@ export function CacheChart({
           <BarChart data={rows} margin={{ top: 8, right: 4, bottom: 0, left: -12 }}>
             <CartesianGrid
               stroke="hsl(var(--border))"
-              strokeDasharray="3 3"
-              vertical
+              vertical={false}
             />
             <XAxis
               dataKey="label"
               interval={tickInterval}
               minTickGap={12}
-              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }}
+              tick={{ fill: "hsl(var(--faint))", fontSize: 11 }}
               tickLine={false}
               axisLine={{ stroke: "hsl(var(--border))" }}
             />
@@ -115,12 +115,12 @@ export function CacheChart({
               width={52}
               tickCount={5}
               tickFormatter={formatNumber}
-              tick={{ fill: "hsl(var(--muted-foreground))", fontSize: 10 }}
+              tick={{ fill: "hsl(var(--faint))", fontSize: 11 }}
               tickLine={false}
               axisLine={false}
             />
             <Tooltip
-              cursor={{ fill: "hsl(var(--muted) / 0.25)" }}
+              cursor={{ fill: "hsl(var(--foreground) / 0.05)" }}
               content={<CacheTooltip hoveredSegment={hoveredSegment} />}
             />
             <Bar
@@ -188,7 +188,7 @@ function CacheTooltip({
     );
   if (!active || visible.length === 0) return null;
   return (
-    <div className="min-w-48 border border-border bg-popover p-3 text-xs shadow-lg">
+    <div className="min-w-48 rounded-lg border border-border bg-popover p-3 text-xs shadow-lg shadow-black/40">
       <div className="mb-2 font-medium text-foreground">
         {payload?.[0]?.payload?.tooltipLabel ?? label}
       </div>
@@ -241,7 +241,7 @@ function LegendItem({ color, label }: { color: string; label: string }) {
 function CacheMetric({ label, value }: { label: string; value: string }) {
   return (
     <div className="min-w-0">
-      <dt className="truncate text-[11px] text-muted-foreground">{label}</dt>
+      <dt className="truncate text-xs text-muted-foreground">{label}</dt>
       <dd className="mt-1 tabular-nums text-foreground">{value}</dd>
     </div>
   );

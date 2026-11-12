@@ -13,16 +13,16 @@ const PLOT_THEME = {
   "--pareto-background": "hsl(var(--card))",
   "--pareto-tooltip-background": "hsl(var(--popover))",
   "--pareto-foreground": "hsl(var(--foreground))",
-  "--pareto-muted": "hsl(var(--muted-foreground))",
-  "--pareto-grid": "hsl(var(--border))",
-  "--pareto-point": "hsl(var(--muted-foreground))",
+  "--pareto-muted": "hsl(var(--faint))",
+  "--pareto-grid": "hsl(var(--foreground) / 0.06)",
+  "--pareto-point": "hsl(var(--foreground) / 0.34)",
   "--pareto-frontier": "hsl(var(--brand))",
   "--pareto-frontier-line": "hsl(var(--brand))",
-  "--pareto-glow": "hsl(var(--brand) / 0.6)",
+  "--pareto-glow": "transparent",
   "--pareto-frontier-dash": "none",
   "--pareto-frontier-width": "1.5px",
-  "--pareto-font-family": '"JetBrains Mono", ui-monospace, monospace',
-  "--pareto-label-font-family": '"JetBrains Mono", ui-monospace, monospace',
+  "--pareto-font-family": '"Geist", ui-sans-serif, sans-serif',
+  "--pareto-label-font-family": '"Geist", ui-sans-serif, sans-serif',
 } as CSSProperties;
 
 /**

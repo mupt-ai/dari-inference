@@ -3,10 +3,10 @@ import { useOutletContext } from "react-router-dom";
 import { Plus, X } from "lucide-react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 
+import { HelpTooltip } from "@/components/EvalFormSections";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -178,15 +178,10 @@ export default function Usage() {
 
   return (
     <div className="px-6 py-6">
-      <div className="mb-6">
-        <h1 className="text-xl font-medium">Usage</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Spend and remaining credit for {ctx.currentOrg.name}.
-        </p>
-      </div>
+      <h1 className="mb-6 text-xl font-medium">Usage</h1>
 
       {error && (
-        <div className="mb-6 border border-destructive/50 bg-destructive/10 p-3 text-sm">
+        <div className="mb-6 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
           {error}
         </div>
       )}
@@ -207,7 +202,7 @@ export default function Usage() {
                   setCheckoutError(null);
                   setBuyOpen(true);
                 }}
-                className="shrink-0 bg-white text-black hover:bg-white/90"
+                className="shrink-0 border-primary bg-primary text-primary-foreground hover:border-primary hover:bg-primary/90"
               >
                 <Plus className="mr-1 h-4 w-4" />
                 Buy Credits
@@ -215,16 +210,16 @@ export default function Usage() {
             </CardHeader>
             <CardContent className="flex flex-col gap-4">
               <div>
-                <div className="text-3xl font-medium tracking-tight">
+                <div className="text-4xl font-medium tracking-[-0.03em]">
                   {formatUsd(remaining)}
                 </div>
                 <div className="mt-1 text-xs text-muted-foreground">
                   Remaining Of {formatUsd(granted)} Granted
                 </div>
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
                 <div
-                  className={exhausted ? "h-full bg-destructive" : "h-full bg-brand"}
+                  className={exhausted ? "h-full rounded-full bg-destructive" : "h-full rounded-full bg-brand"}
                   style={{ width: `${usedPct}%` }}
                 />
               </div>
@@ -253,66 +248,70 @@ export default function Usage() {
 
           <Card>
             <CardHeader>
-              <CardTitle>Plans</CardTitle>
-              <CardDescription>Choose a plan.</CardDescription>
+              <CardTitle className="inline-flex items-center gap-1.5">
+                Plans
+                <HelpTooltip label="About Plans">Choose a plan.</HelpTooltip>
+              </CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="grid gap-4 lg:grid-cols-3">
+              {/* The same three cards as dari.dev/pricing: one grid, a rule between plans, and the
+                  current plan under the mint edge. */}
+              <div className="grid divide-y divide-border border border-border lg:grid-cols-3 lg:divide-x lg:divide-y-0">
                 <div
-                  className={`flex min-h-72 flex-col border p-4 ${
-                    isPro ? "border-border" : "border-brand/50 bg-brand/5"
+                  className={`flex min-h-80 flex-col p-6 ${
+                    isPro ? "" : "bg-muted/50 shadow-[inset_0_2px_0_hsl(var(--brand))]"
                   }`}
                 >
                   <div
-                    className={`text-xs uppercase tracking-widest ${
-                      isPro ? "text-muted-foreground" : "text-brand"
+                    className={`font-mono text-[10px] font-medium uppercase tracking-[0.14em] ${
+                      isPro ? "text-faint" : "text-brand"
                     }`}
                   >
                     Gateway
                   </div>
                   <div className="mt-3 flex items-baseline gap-1.5">
-                    <span className="text-3xl font-medium">$0</span>
+                    <span className="text-4xl font-medium tracking-[-0.03em]">$0</span>
                     <span className="text-sm text-muted-foreground">/mo</span>
                   </div>
-                  <p className="mt-3 text-sm text-muted-foreground">
+                  <p className="mt-3 text-[13px] leading-relaxed text-muted-foreground">
                     Pool your Claude and Codex subscriptions, fall back to your own
                     API keys, or use Dari Managed Billing.
                   </p>
                   <PlanFeatures items={["Personal Subscriptions", "Managed Billing", "Your Provider Keys", "No Autorouting"]} />
-                  <Button type="button" variant="outline" disabled={isPro} className="mt-4">
+                  <Button type="button" variant="outline" disabled={isPro} className="mt-6">
                     {isPro ? "Included" : "Current Plan"}
                   </Button>
                 </div>
 
                 <div
-                  className={`flex min-h-72 flex-col border p-4 ${
-                    isPro ? "border-brand/50 bg-brand/5" : "border-border"
+                  className={`flex min-h-80 flex-col p-6 ${
+                    isPro ? "bg-muted/50 shadow-[inset_0_2px_0_hsl(var(--brand))]" : ""
                   }`}
                 >
                   <div
-                    className={`text-xs uppercase tracking-widest ${
-                      isPro ? "text-brand" : "text-muted-foreground"
+                    className={`font-mono text-[10px] font-medium uppercase tracking-[0.14em] ${
+                      isPro ? "text-brand" : "text-faint"
                     }`}
                   >
                     {isComplimentaryPro ? "[Complimentary] Autorouting" : "Autorouting"}
                   </div>
                   <div className="mt-3 flex items-baseline gap-1.5">
-                    <span className="text-3xl font-medium">$20</span>
+                    <span className="text-4xl font-medium tracking-[-0.03em]">$20</span>
                     <span className="text-sm text-muted-foreground">/mo for individuals</span>
                   </div>
-                  <p className="mt-3 text-sm text-muted-foreground">
+                  <p className="mt-3 text-[13px] leading-relaxed text-muted-foreground">
                     The auto-router picks a model and thinking level for every
                     request.
                   </p>
                   <PlanFeatures items={["Everything In Gateway", "Unlimited Routing In Your Agents", "Auto Router API At 1¢ Per Decision"]} />
-                  <div className="mt-4 flex flex-col gap-3">
+                  <div className="mt-6 flex flex-col gap-3">
                     {subscriptionError && (
-                      <div className="border border-destructive/50 bg-destructive/10 p-2 text-xs text-destructive-foreground">
+                      <div className="rounded-md border border-destructive/50 bg-destructive/10 p-2 text-xs text-destructive-foreground">
                         {subscriptionError}
                       </div>
                     )}
                     {isPro && subscriptionCanceling && (
-                      <div className="border border-border bg-muted/40 p-2 text-xs text-muted-foreground">
+                      <div className="rounded-md border border-border bg-muted/40 p-2 text-xs text-muted-foreground">
                         Cancellation Scheduled
                         {subscriptionPeriodEnd
                           ? ` for ${formatDate(subscriptionPeriodEnd)}.`
@@ -338,16 +337,16 @@ export default function Usage() {
                   </div>
                 </div>
 
-                <div className="flex min-h-72 flex-col border border-border p-4">
-                  <div className="text-xs uppercase tracking-widest text-muted-foreground">
+                <div className="flex min-h-80 flex-col p-6">
+                  <div className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-faint">
                     Teams And Enterprise
                   </div>
-                  <div className="mt-3 text-3xl font-medium">Custom</div>
-                  <p className="mt-3 text-sm text-muted-foreground">
+                  <div className="mt-3 text-4xl font-medium tracking-[-0.03em]">Custom</div>
+                  <p className="mt-3 text-[13px] leading-relaxed text-muted-foreground">
                     Plans for teams, private routing, and dedicated support.
                   </p>
                   <PlanFeatures items={["Private Router", "Volume Pricing", "Dedicated Support"]} />
-                  <Button type="button" variant="outline" asChild className="mt-4">
+                  <Button type="button" variant="outline" asChild className="mt-6">
                     <a href={ENTERPRISE_BOOK_CALL_URL}>Contact Us</a>
                   </Button>
                 </div>
@@ -388,9 +387,9 @@ export default function Usage() {
 
 function PlanFeatures({ items }: { items: readonly string[] }) {
   return (
-    <ul className="mt-4 flex flex-1 flex-col gap-2 text-xs text-muted-foreground">
+    <ul className="mt-6 flex flex-1 flex-col border-t border-border text-[13px] text-muted-foreground">
       {items.map((item) => (
-        <li key={item}>• {item}</li>
+        <li key={item} className="border-b border-border/70 py-2.5">{item}</li>
       ))}
     </ul>
   );
@@ -436,13 +435,13 @@ function CreditExhaustedDialog({
               type="button"
               aria-label="Close"
               onClick={() => onOpenChange(false)}
-              className="-mr-2 -mt-2 inline-flex h-8 w-8 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="-mr-2 -mt-2 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
             >
               <X className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="mt-5 border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive-foreground">
+          <div className="mt-5 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive-foreground">
             New billable requests will be rejected until this organization has an
             active credit balance.
           </div>
@@ -507,24 +506,25 @@ function BuyCreditsDialog({
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
         <DialogPrimitive.Content
-          className={cn(DIALOG_CONTENT_CLASS, "max-w-md border border-border")}
+          aria-describedby={undefined}
+          className={cn(DIALOG_CONTENT_CLASS, "max-w-md")}
         >
-          <div className="flex items-start justify-between gap-4">
-            <div>
+          <div className="flex items-center justify-between gap-4">
+            <div className="inline-flex items-center gap-1.5">
               <DialogPrimitive.Title className="text-base font-medium text-foreground">
                 Buy Dari Credits
               </DialogPrimitive.Title>
-              <DialogPrimitive.Description className="mt-2 text-sm leading-6 text-muted-foreground">
+              <HelpTooltip label="About Buy Dari Credits">
                 Credits are added to {organizationName} after Stripe confirms
                 payment.
-              </DialogPrimitive.Description>
+              </HelpTooltip>
             </div>
             <button
               type="button"
               aria-label="Close"
               onClick={() => onOpenChange(false)}
               disabled={checkingOut}
-              className="-mr-2 -mt-2 inline-flex h-8 w-8 shrink-0 items-center justify-center text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+              className="-my-1 -mr-2 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
             >
               <X className="h-4 w-4" />
             </button>
@@ -563,7 +563,7 @@ function BuyCreditsDialog({
             )}
 
             {checkoutError && (
-              <div className="border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive-foreground">
+              <div className="rounded-md border border-destructive/50 bg-destructive/10 p-3 text-xs text-destructive-foreground">
                 {checkoutError}
               </div>
             )}

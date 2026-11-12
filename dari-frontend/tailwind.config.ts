@@ -1,27 +1,21 @@
 import type { Config } from "tailwindcss";
 
-const zero = "0px";
-
 export default {
   darkMode: "class",
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       fontFamily: {
-        sans: [
-          "JetBrains Mono",
-          "ui-monospace",
-          "SFMono-Regular",
-          "Menlo",
-          "monospace",
-        ],
-        mono: [
-          "JetBrains Mono",
-          "ui-monospace",
-          "SFMono-Regular",
-          "Menlo",
-          "monospace",
-        ],
+        sans: ["Geist", "ui-sans-serif", "system-ui", "sans-serif"],
+        mono: ["Geist Mono", "ui-monospace", "SFMono-Regular", "Menlo", "monospace"],
+        // The name, dari.dev, and nothing else.
+        wordmark: ["JetBrains Mono", "ui-monospace", "monospace"],
+      },
+      // Geist's 400 reads thin in grey on the dark page at 12–14px, where most of the app's text
+      // sits, so regular and medium are each half a step heavier than the landing page's.
+      fontWeight: {
+        normal: "450",
+        medium: "550",
       },
       colors: {
         background: "hsl(var(--background))",
@@ -57,10 +51,10 @@ export default {
           DEFAULT: "hsl(var(--destructive))",
           foreground: "hsl(var(--destructive-foreground))",
         },
-        brand: {
-          DEFAULT: "hsl(var(--brand))",
-          dark: "hsl(var(--brand-dark))",
-        },
+        brand: "hsl(var(--brand))",
+        faint: "hsl(var(--faint))",
+        warning: "hsl(var(--warning))",
+        sage: "hsl(var(--sage))",
         sidebar: {
           DEFAULT: "hsl(var(--sidebar-background))",
           foreground: "hsl(var(--sidebar-foreground))",
@@ -72,16 +66,13 @@ export default {
           ring: "hsl(var(--sidebar-ring))",
         },
       },
+      // What sits on the page's grid (cards, panels, tables) is square. What is pressed or
+      // floats above it (buttons, inputs, chips, menus, dialogs) takes these.
       borderRadius: {
-        none: zero,
-        sm: zero,
-        DEFAULT: zero,
-        md: zero,
-        lg: zero,
-        xl: zero,
-        "2xl": zero,
-        "3xl": zero,
-        full: zero,
+        sm: "4px",
+        DEFAULT: "6px",
+        md: "6px",
+        lg: "8px",
       },
     },
   },
