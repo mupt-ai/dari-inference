@@ -21,6 +21,30 @@ Each protocol route is also served under a router's name: `/<router>/v1/messages
 
 The CLI's subscription commands use `/v1/organizations/current/credentials/...`. You do not need to call those routes directly.
 
+### Model Lists
+
+`dari gateway models` reads and changes a router's model lists through these routes. They take any gateway key, and `/<router>/v1/router/models` reaches a router other than `default`.
+
+| Method | Path | Effect |
+| --- | --- | --- |
+| `GET` | `/v1/router/models` | The router's lists as served. |
+| `PUT` | `/v1/router/models` | Save the router's own list. |
+| `DELETE` | `/v1/router/models` | Forget the saved list and serve the config file's. |
+| `PUT` | `/v1/router/models/<agent>` | Save one [coding agent's](/gateway/configure-routers#models-per-coding-agent) list. |
+| `DELETE` | `/v1/router/models/<agent>` | Forget that agent's saved list. |
+
+A `PUT` body is `{"models": [...]}`, with entries written as in the config file: a model id, or an object with `id` and `thinking`. A list the config file would refuse is refused with `400`. Every route answers with the lists as served after the change:
+
+```json
+{
+  "models": [{ "id": "anthropic/claude-sonnet-5-5" }],
+  "agent_models": { "codex": [{ "id": "openai/gpt-6.1-sol", "thinking": ["high"] }] },
+  "chosen": true
+}
+```
+
+`chosen` is `false` while the router serves the gateway's built-in default models: no config file is loaded and no list is saved.
+
 Set `"stream": true` to receive server-sent events from the three generation routes.
 
 ## Authentication

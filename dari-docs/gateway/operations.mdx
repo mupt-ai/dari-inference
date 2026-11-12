@@ -31,6 +31,7 @@ The gateway keeps a SQLite database at `DARI_GATEWAY_DB`. It is created with own
 - **Connected subscriptions.** Each plan's access tokens, stored in plaintext. Back the file up like a secret, and never commit it.
 - **Conversation state.** Prefix hashes, conversation ids, serving models, and token counts. These let a conversation keep its model and provider caches warm across turns. Rows older than about an hour are deleted.
 - **Session pins.** For routers with `sessionPinning: true`.
+- **Saved model lists.** The lists set with [`dari gateway models`](/gateway/configure-routers#change-models-from-the-cli), served in place of the config file's.
 
 Stop the gateway before copying the database, or copy it with `sqlite3 .backup`, so the copy is consistent.
 

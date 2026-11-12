@@ -216,6 +216,24 @@ test("codex responses let the router choose reasoning despite Codex's global eff
   expect(testState.providerCalls[1]?.request?.reasoning).toBeUndefined();
 });
 
+// The control plane accepts only the clients a subscription is limited to,
+// so a resolve naming Codex would fail every Codex request.
+test("codex requests name no client harness to the control plane", async () => {
+  let resolves = 0;
+  globalThis.fetch = routerFetchMock({
+    resolveBodyCheck: (body) => {
+      resolves += 1;
+      expect(body).not.toHaveProperty("client_harness");
+    },
+    resolveResponse: { ...routerBase, evals: [] },
+  });
+
+  const response = await postResponses({ model: "dari/routing", input: "hello" }, CODEX_HEADERS);
+
+  expect(response.status).toBe(200);
+  expect(resolves).toBeGreaterThan(0);
+});
+
 test("Codex direct model turns preserve changes to thinking effort", async () => {
   const model = "openai/gpt-5.5";
   globalThis.fetch = routerFetchMock({

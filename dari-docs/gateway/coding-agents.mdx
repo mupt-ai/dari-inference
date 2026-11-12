@@ -11,8 +11,10 @@ The [Dari CLI](/install-cli) launchers work the same against a self-hosted gatew
 The first launch on a machine that has not signed in asks where agents route, and `dari gateway setup` asks again:
 
 - **Hosted.** Dari runs the gateway, with team sharing, Activity analytics, and Dari billing. This is the only mode with observability.
-- **Fully local.** The CLI installs this gateway's standalone binary and runs it in the background on `127.0.0.1:7340`, with no config file. Only that machine can use it. Manage it with `dari gateway status`, `start`, `stop`, `restart`, `models`, and `auto-routing`.
+- **Fully local.** The CLI installs this gateway's standalone binary and runs it in the background on `127.0.0.1:7340`, with no config file. Only that machine can use it. Manage it with `dari gateway status`, `start`, `stop`, `restart`, and `auto-routing`.
 - **Self-hosted.** Enter the URL of a gateway your team runs and one of its `DARI_GATEWAY_KEYS`.
+
+`dari gateway models` [chooses the models](/gateway/configure-routers#change-models-from-the-cli) a local or self-hosted gateway serves.
 
 Switching modes with `dari gateway setup` moves every agent already set up (Claude Code, Codex, Pi, OpenCode, the Claude and Codex apps, OpenClaw, and Hermes) to the new mode at once, and remembers a self-hosted gateway so switching back is one choice. Accounts stay with the mode they were connected in, so when the new gateway has none, setup opens `dari accounts` to connect them.
 
@@ -42,7 +44,7 @@ dari claude --print "Review this diff"
 
 ## What You See
 
-- **Model picker.** The agent lists the models of the gateway's router, starting on `dari/routing`. Pick a model to pin it with `dari/model/<id>`.
+- **Model picker.** The agent lists the models of the gateway's router, starting on `dari/routing`. Pick a model to pin it with `dari/model/<id>`. A router can give each agent [its own list](/gateway/configure-routers#models-per-coding-agent); choose one with `dari gateway models --agent <agent>`.
 - **Status line.** Shows the model that served the turn and its thinking level, as it does with the hosted service.
 - **Activity link.** Omitted. Activity only covers hosted routing, so use hosted mode if you need usage observability.
 

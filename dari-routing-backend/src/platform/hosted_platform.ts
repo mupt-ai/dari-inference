@@ -52,7 +52,10 @@ export async function resolveRouter(args: ResolveRouterRequest): Promise<Resolve
       : {}),
     ...(args.conversationId ? { conversation_id: args.conversationId } : {}),
     ...(args.includePublicEvalCatalog ? { include_public_eval_catalog: true } : {}),
-    ...(args.clientHarness ? { client_harness: args.clientHarness } : {}),
+    // The control plane takes only the clients a subscription is limited to.
+    ...(args.clientHarness === "claude_code" || args.clientHarness === "muse_code"
+      ? { client_harness: args.clientHarness }
+      : {}),
   };
 
   let response: Response;
