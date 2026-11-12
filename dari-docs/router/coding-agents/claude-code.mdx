@@ -37,6 +37,8 @@ Claude Code's own background calls—those client-side safety checks and convers
 
 Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key.
 
+If Claude Code is signed in to claude.ai, the launcher sends the Routing key in a custom `Authorization` header (`ANTHROPIC_CUSTOM_HEADERS`) instead of `ANTHROPIC_AUTH_TOKEN`. Claude Code turns off claude.ai connectors and Artifacts whenever `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY` is set, so this keeps them working while every model request still goes to Dari with the Routing key. Your claude.ai sign-in is never sent to Dari. If you run `/login` inside a session, relaunch `dari claude` to pick it up.
+
 ## Desktop App
 
 The Claude desktop app does not run through the launcher. Configure it once:
@@ -66,6 +68,8 @@ CLAUDE_CODE_MAX_CONTEXT_TOKENS="1000000" \
 CLAUDE_CODE_SUBAGENT_MODEL="dari/routing" \
 claude --model dari/routing
 ```
+
+If Claude Code is signed in to claude.ai, replace `ANTHROPIC_AUTH_TOKEN="$DARI_ROUTING_API_KEY"` with `ANTHROPIC_AUTH_TOKEN=""` and `ANTHROPIC_CUSTOM_HEADERS="Authorization: Bearer $DARI_ROUTING_API_KEY"` to keep claude.ai connectors and Artifacts.
 
 `--model dari/routing` selects the router for the main session and `CLAUDE_CODE_SUBAGENT_MODEL="dari/routing"` pins subagents to it. Routing `dari/routing` selects the router's model set—it does not force one particular upstream model. The router picks the model and reasoning level per request.
 
