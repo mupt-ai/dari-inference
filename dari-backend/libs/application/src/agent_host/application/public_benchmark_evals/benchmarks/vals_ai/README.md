@@ -99,6 +99,9 @@ Caveats:
 - Claude Fable 5.1 maps through its exact Vals model ID. Current direct rows
   report `compute_effort: max`, except Terminal-Bench 2.1, which reports
   `compute_effort: high`; the extractor preserves that per-benchmark difference.
+- Claude Fable 5.2 maps through its exact `anthropic/claude-fable-5-2` Vals
+  model ID. The November 12, 2026 review found eight configured benchmarks
+  with direct rows, all reporting `high`.
 - Terminal-Bench 2.1's Fable 5 row is mapped to `max`, matching the same exact
   Vals model ID on every other current Vals benchmark.
 - Vals' direct `zai/glm-5.3` rows report `reasoning_effort: max` and map

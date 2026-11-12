@@ -86,7 +86,7 @@ permissive without inviting nonsensical values.
 DesignArena exposes both bare rows and setting-suffixed rows. Under the explicitly
 approved September 8, 2026 mapping policy, unclear efforts use `max` as a reviewed
 assumption, not a source-confirmed setting. This applies to Opus 5, Sonnet 5,
-Sonnet 5.5, Fable 5, Fable 5.1, Terra, Luna, Kimi K3, GLM 5.2, GLM 5.3, DeepSeek V4.1 Flash,
+Sonnet 5.5, Fable 5, Fable 5.1, Fable 5.2, Terra, Luna, Kimi K3, GLM 5.2, GLM 5.3, DeepSeek V4.1 Flash,
 DeepSeek V4 Pro 0813, and DeepSeek V4 Flash 0731.
 The October 15, 2026 review also confirmed the exact `claude-haiku-5-5`
 registry entry and leaderboard row. Its bare ID maps to `max` under the same

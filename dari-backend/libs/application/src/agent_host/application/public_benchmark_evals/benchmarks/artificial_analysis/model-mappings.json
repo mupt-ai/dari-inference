@@ -1,5 +1,12 @@
 {
   "source_wide": {
+    "anthropic/claude-fable-5-2": {
+      "low": "claude-fable-5-2-low",
+      "medium": "claude-fable-5-2-medium",
+      "high": "claude-fable-5-2-high",
+      "xhigh": "claude-fable-5-2-xhigh",
+      "max": "claude-fable-5-2"
+    },
     "anthropic/claude-fable-5-1": {
       "low": "claude-fable-5-1-low",
       "medium": "claude-fable-5-1-medium",

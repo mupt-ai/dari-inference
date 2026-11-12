@@ -13,7 +13,9 @@ The registry records each metric key and multiplier explicitly.
 
 Fable 5.1 now maps the five explicitly labeled low/medium/high/xhigh/max rows.
 The source labels these runs "with fallback"; preserve that harness qualifier
-in extracted row names. Openness is model metadata, not task performance, and
+in extracted row names. Fable 5.2 maps the same five rows; the November 12,
+2026 review confirmed the dateless `claude-fable-5-2` row is titled
+`Claude Fable 5.2 (max)`. Openness is model metadata, not task performance, and
 legacy boards without current model scores are not added. Existing eval IDs
 are preserved; the new Terminal-Bench versions are separate evals.
 

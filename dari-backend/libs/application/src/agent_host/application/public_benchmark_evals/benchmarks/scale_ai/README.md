@@ -96,7 +96,9 @@ DrugDiscoveryBench uses Sonnet 5's mini-SWE-agent max row, not its distinct
 Claude Code max row; two harnesses cannot claim the same model/effort pair.
 Humanity's Last Exam maps Sonnet 5.5 through its explicit `Sonnet 5.5 (xhigh)`
 row.
-Bare HiL and MCP Fable 5.1 rows, safety/risk benchmarks with different score
+Bare HiL and MCP Fable 5.1 rows, the HiL `Claude Fable 5.2 (*public set only)`
+row (a different task subset), the bare PRBench `claude-fable-5-2` rows (no
+published setting), safety/risk benchmarks with different score
 directions, and boards without verified catalog-model settings remain excluded
 from these additions. No Astra entry was found in the inspected Scale entries.
 
