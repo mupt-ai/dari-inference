@@ -39,7 +39,7 @@ concurrency: deploy-policy
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2404
     # Bind to the target's GitHub environment so prod deploys pass the same
     # approval and protection rules as the Cloud Run deploy workflows.
     environment: ${{ inputs.target }}
