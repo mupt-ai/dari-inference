@@ -407,10 +407,11 @@ class ModelRouterService:
             )
             .order_by(ModelRouter.created_at.desc(), ModelRouter.id.asc())
         )
-        summaries: list[ModelRouterSummary] = []
-        for record in result.scalars():
-            summaries.append(await self._summary(session, record))
-        return summaries
+        records = result.scalars().all()
+        rows = await _router_rows(session, records)
+        return [
+            await self._summary(session, record, rows[record.id]) for record in records
+        ]
 
     async def list_model_catalog(
         self,
@@ -1579,14 +1580,18 @@ class ModelRouterService:
         return await self._summary(session, record)
 
     async def _summary(
-        self, session: AsyncSession, record: ModelRouter
+        self,
+        session: AsyncSession,
+        record: ModelRouter,
+        rows: _RouterRows | None = None,
     ) -> ModelRouterSummary:
-        credentials = await self._provider_credentials(session, record)
-        model_settings = await _router_model_settings_for(session, record.id)
-        enabled_models = tuple(model for model, _, _ in model_settings)
-        model_providers = {model: provider for model, provider, _ in model_settings}
+        if rows is None:
+            rows = (await _router_rows(session, [record]))[record.id]
+        credentials = await self._provider_credentials(session, record, rows.bindings)
+        enabled_models = tuple(model.model_id for model in rows.models)
+        model_providers = {model.model_id: model.provider for model in rows.models}
         stored_fast_models = tuple(
-            model for model, _, fast_mode in model_settings if fast_mode
+            model.model_id for model in rows.models if model.fast_mode
         )
         model_configs = await router_model_execution_configs(
             session,
@@ -1608,10 +1613,12 @@ class ModelRouterService:
             for provider in sorted(set(model_providers.values()))
             if provider in all_credentials
         }
-        (
-            subscription_providers,
-            api_fallback_models,
-        ) = await _router_subscription_settings(session, record.id)
+        subscription_providers = tuple(
+            binding.provider for binding, _ in rows.bindings if binding.subscription
+        )
+        api_fallback_models = tuple(
+            model.model_id for model in rows.models if model.subscription_api_fallback
+        )
         model_thinking_levels = _normalize_model_thinking_levels(
             None,
             models=enabled_models,
@@ -1630,19 +1637,12 @@ class ModelRouterService:
             model_configs=model_configs,
             current=stored_fast_models,
         )
-        coding_agents = (
-            await session.scalars(
-                select(CodingAgentRouter.coding_agent)
-                .where(CodingAgentRouter.router_id == record.id)
-                .order_by(CodingAgentRouter.coding_agent)
-            )
-        ).all()
         return ModelRouterSummary(
             id=record.id,
             name=record.name,
             client_key=record.client_key,
             is_default=record.is_default,
-            coding_agents=tuple(coding_agents),
+            coding_agents=rows.coding_agents,
             enabled_models=enabled_models,
             model_providers=model_providers,
             providers=tuple(sorted(active_credentials)),
@@ -1773,27 +1773,10 @@ class ModelRouterService:
         self,
         session: AsyncSession,
         record: ModelRouter,
+        binding_rows: Sequence[_BindingRow] | None = None,
     ) -> dict[str, routing_credentials.StoredProviderCredential]:
-        binding_rows = (
-            await session.execute(
-                select(
-                    ModelRouterProviderCredentialBinding,
-                    OrganizationCredential,
-                )
-                .outerjoin(
-                    OrganizationCredential,
-                    and_(
-                        OrganizationCredential.id
-                        == ModelRouterProviderCredentialBinding.credential_id,
-                        OrganizationCredential.scope == "organization",
-                        OrganizationCredential.organization_id
-                        == record.organization_id,
-                    ),
-                )
-                .where(ModelRouterProviderCredentialBinding.router_id == record.id)
-                .order_by(ModelRouterProviderCredentialBinding.provider)
-            )
-        ).all()
+        if binding_rows is None:
+            binding_rows = (await _router_rows(session, [record]))[record.id].bindings
         if not binding_rows:
             return {
                 provider: routing_credentials.StoredProviderCredential(source="managed")
@@ -2992,6 +2975,69 @@ def _is_router_client_key_conflict(exc: IntegrityError) -> bool:
         "model_routers.organization_id, model_routers.client_key" in message
         and "unique" in message
     )
+
+
+_BindingRow = tuple[ModelRouterProviderCredentialBinding, OrganizationCredential | None]
+
+
+@dataclass(frozen=True)
+class _RouterRows:
+    """A router's stored bindings, enabled models, and coding agents."""
+
+    bindings: list[_BindingRow] = field(default_factory=list)
+    models: list[ModelRouterEnabledModel] = field(default_factory=list)
+    coding_agents: tuple[str, ...] = ()
+
+
+async def _router_rows(
+    session: AsyncSession, routers: Sequence[ModelRouter]
+) -> dict[str, _RouterRows]:
+    """Load every router's rows in one query per table, so a list of routers
+    costs the same queries as one."""
+    rows = {router.id: _RouterRows() for router in routers}
+    if not rows:
+        return rows
+    bindings = await session.execute(
+        select(ModelRouterProviderCredentialBinding, OrganizationCredential)
+        .join(
+            ModelRouter,
+            ModelRouter.id == ModelRouterProviderCredentialBinding.router_id,
+        )
+        .outerjoin(
+            OrganizationCredential,
+            and_(
+                OrganizationCredential.id
+                == ModelRouterProviderCredentialBinding.credential_id,
+                OrganizationCredential.scope == "organization",
+                OrganizationCredential.organization_id == ModelRouter.organization_id,
+            ),
+        )
+        .where(ModelRouterProviderCredentialBinding.router_id.in_(rows))
+        .order_by(ModelRouterProviderCredentialBinding.provider)
+    )
+    for binding, credential in bindings:
+        rows[binding.router_id].bindings.append((binding, credential))
+    models = await session.scalars(
+        select(ModelRouterEnabledModel)
+        .where(ModelRouterEnabledModel.router_id.in_(rows))
+        .order_by(
+            ModelRouterEnabledModel.row_index.asc(),
+            ModelRouterEnabledModel.model_id.asc(),
+        )
+    )
+    for model in models:
+        rows[model.router_id].models.append(model)
+    agents: dict[str, list[str]] = {}
+    for router_id, coding_agent in await session.execute(
+        select(CodingAgentRouter.router_id, CodingAgentRouter.coding_agent)
+        .where(CodingAgentRouter.router_id.in_(rows))
+        .order_by(CodingAgentRouter.coding_agent)
+    ):
+        agents.setdefault(router_id, []).append(coding_agent)
+    return {
+        router_id: replace(router_rows, coding_agents=tuple(agents.get(router_id, ())))
+        for router_id, router_rows in rows.items()
+    }
 
 
 async def _router_model_settings_for(

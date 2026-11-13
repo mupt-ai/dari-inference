@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 
-from sqlalchemy import select
+from sqlalchemy import event, select
+from sqlalchemy.engine import Engine
 
 from agent_host.db import OrganizationApiKey
 from tests.helpers import build_test_client, install_test_supabase_user
@@ -245,6 +246,50 @@ def test_auto_router_authorize_ignores_default_router_credentials() -> None:
     }
     assert rejected.status_code == 401
     assert unauthenticated.status_code == 401
+
+
+def test_listing_routers_loads_router_rows_once_for_the_list() -> None:
+    with build_test_client() as client:
+        token, organization_id = bootstrap_org(
+            client,
+            token="header.list_queries.signature",
+            subject="sup_list_queries",
+            email="list-queries@example.test",
+        )
+        routers_url = f"/v1/organizations/{organization_id}/routers"
+
+        def listing_queries() -> int:
+            statements: list[str] = []
+
+            def record(_conn, _cursor, statement, *_args) -> None:
+                statements.append(statement)
+
+            event.listen(Engine, "before_cursor_execute", record)
+            try:
+                assert (
+                    client.get(routers_url, headers=auth_headers(token)).status_code
+                    == 200
+                )
+            finally:
+                event.remove(Engine, "before_cursor_execute", record)
+            return len(statements)
+
+        one = listing_queries()
+        for name in ("Second Router", "Third Router"):
+            created = client.post(
+                routers_url,
+                headers=auth_headers(token),
+                json={
+                    "name": name,
+                    "enabled_models": ["openai/gpt-5.6-sol"],
+                    "provider_keys": {"openai": "sk-list"},
+                },
+            )
+            assert created.status_code == 201
+
+        # Bindings, models, and coding agents load once for the whole list;
+        # only each router's model catalog lookup (3 queries) is per router.
+        assert listing_queries() - one == 2 * 3
 
 
 def auth_headers(token: str) -> dict[str, str]:
