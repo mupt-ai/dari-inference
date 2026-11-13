@@ -268,7 +268,6 @@ function SubscriptionRow({
     : undefined;
   const details = [
     accountEmail && accountEmail !== displayName ? accountEmail : null,
-    plan ? `${plan} Plan` : null,
     renewsAt && Date.parse(renewsAt) > Date.now()
       ? `Renews ${formatDate(renewsAt)}`
       : null,
@@ -302,6 +301,11 @@ function SubscriptionRow({
           {credential.auto_redeem_resets ? (
             <span className="rounded-sm border border-border px-1.5 py-px text-xs text-faint">
               Banked Resets
+            </span>
+          ) : null}
+          {plan ? (
+            <span className="rounded-sm border border-border px-1.5 py-px text-xs text-faint">
+              {plan} Plan
             </span>
           ) : null}
         </div>

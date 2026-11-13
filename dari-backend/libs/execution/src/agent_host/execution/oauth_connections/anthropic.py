@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlencode
@@ -18,9 +20,13 @@ from .authorization import (
     parse_authorization_response,
     random_url_safe,
 )
-from .http import post_json
+from .http import get_json, post_json
 from .tokens import positive_int, required_string
 
+
+logger = logging.getLogger(__name__)
+
+PROFILE_URL = "https://api.anthropic.com/api/oauth/profile"
 
 CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
 AUTHORIZE_URL = "https://claude.com/cai/oauth/authorize"
@@ -88,7 +94,7 @@ class AnthropicClaudeCodeOAuthConnection:
             },
             operation="Anthropic subscription token exchange",
         )
-        return credential_from_token(token)
+        return await with_profile_plan(credential_from_token(token))
 
     async def refresh(
         self,
@@ -104,10 +110,45 @@ class AnthropicClaudeCodeOAuthConnection:
             },
             operation="Anthropic subscription token refresh",
         )
-        return credential_from_token(
-            token,
-            fallback_refresh_token=credential.refresh_token,
+        return await with_profile_plan(
+            credential_from_token(
+                token,
+                fallback_refresh_token=credential.refresh_token,
+            )
         )
+
+
+async def with_profile_plan(
+    credential: SubscriptionOAuthCredential,
+) -> SubscriptionOAuthCredential:
+    # Claude Code reads the organization type from this profile, not the token.
+    # Display metadata must not prevent saving an already-rotated refresh token.
+    try:
+        profile = await get_json(
+            PROFILE_URL,
+            operation="Anthropic subscription profile lookup",
+            headers={
+                "Authorization": f"Bearer {credential.access_token}",
+                "anthropic-beta": "oauth-2025-04-20",
+            },
+        )
+    except SubscriptionOAuthProviderError:
+        logger.warning("Anthropic subscription profile unavailable; plan not updated.")
+        return credential
+    organization = profile.get("organization")
+    organization_type = (
+        organization.get("organization_type")
+        if isinstance(organization, dict)
+        else None
+    )
+    plans = {
+        "claude_pro": "Pro",
+        "claude_max": "Max",
+        "claude_team": "Team",
+        "claude_enterprise": "Enterprise",
+    }
+    plan = plans.get(organization_type) if isinstance(organization_type, str) else None
+    return replace(credential, plan=plan)
 
 
 def credential_from_token(

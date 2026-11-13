@@ -287,14 +287,17 @@ test("groups subscriptions by plan in switching order with held ones at their li
   expect(markup.slice(second)).not.toContain("bg-destructive");
 });
 
-test("offers banked resets only on Codex subscriptions", () => {
+test("shows plan badges beside the account name, after Codex banked resets", () => {
   const markup = render([
-    CREDENTIAL,
+    {
+      ...CREDENTIAL,
+      safe_metadata: { account_email: "first@example.test", plan: "Max" },
+    },
     {
       ...CREDENTIAL,
       id: "cred_codex",
       name: "OPENAI_CODEX_OAUTH_TOKEN",
-      safe_metadata: { account_email: "plus@example.test" },
+      safe_metadata: { account_email: "plus@example.test", plan: "Plus" },
       provider: "openai",
       oauth_provider: "openai_codex",
       auto_redeem_resets: true,
@@ -305,6 +308,9 @@ test("offers banked resets only on Codex subscriptions", () => {
   expect(markup).toMatch(/aria-checked="true">Use Banked Resets/);
   // The row shows the setting without opening the menu.
   expect(markup.split(">Banked Resets</span>")).toHaveLength(2);
+  expect(markup).toMatch(/Banked Resets<\/span><span[^>]*>Plus Plan<\/span>/);
+  expect(markup).toMatch(/first@example.test<\/span><span[^>]*>Max Plan<\/span>/);
+  expect(markup).not.toMatch(/<p[^>]*>[^<]*(?:Plus|Max) Plan/);
 });
 
 test("shows each usage window until it resets", () => {

@@ -78,6 +78,7 @@ class FakeOAuthClient:
             refresh_token="refreshed-refresh",
             expires_at=datetime.now(tz=UTC) + timedelta(hours=2),
             account_id=credential.account_id,
+            plan="Pro",
         )
 
 
@@ -611,6 +612,7 @@ async def test_resolver_refreshes_and_persists_oauth_credentials_without_touch(
             await cipher.decrypt(record.ciphertext, key_name=record.kms_key_name)
         )
         assert record.last_used_at is None
+        assert record.safe_metadata["plan"] == "Pro"
 
     assert resolved.value == "refreshed-access"
     assert persisted.access_token == "refreshed-access"

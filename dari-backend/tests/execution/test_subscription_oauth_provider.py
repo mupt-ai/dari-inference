@@ -67,7 +67,22 @@ def meta_client() -> SubscriptionOAuthClientProtocol:
 
 
 @pytest.mark.asyncio
-async def test_anthropic_pkce_flow_accepts_pasted_code(monkeypatch) -> None:
+@pytest.mark.parametrize(
+    ("organization", "expected_plan"),
+    [
+        ({"organization_type": "claude_max"}, "Max"),
+        ({"organization_type": "claude_pro"}, "Pro"),
+        ({"organization_type": "claude_team"}, "Team"),
+        ({"organization_type": "claude_enterprise"}, "Enterprise"),
+        ({"organization_type": "unknown"}, None),
+        ({"organization_type": []}, None),
+        (None, None),
+        ("unavailable", None),
+    ],
+)
+async def test_anthropic_pkce_flow_accepts_pasted_code(
+    monkeypatch, organization, expected_plan
+) -> None:
     posted: list[dict[str, object]] = []
 
     async def fake_post_json(url, payload, *, operation):  # noqa: ANN001, ANN202
@@ -81,6 +96,17 @@ async def test_anthropic_pkce_flow_accepts_pasted_code(monkeypatch) -> None:
             "account": {"uuid": "acct-uuid", "email_address": "max@example.test"},
         }
 
+    def profile_response(request, timeout):
+        assert request.full_url == "https://api.anthropic.com/api/oauth/profile"
+        assert request.get_method() == "GET"
+        assert request.data is None
+        assert request.get_header("Anthropic-beta") == "oauth-2025-04-20"
+        assert request.get_header("Authorization") == "Bearer sk-ant-oat-access"
+        if organization == "unavailable":
+            raise URLError("profile temporarily unavailable")
+        return FakeResponse(json.dumps({"organization": organization}).encode())
+
+    monkeypatch.setattr(http, "urlopen", profile_response)
     monkeypatch.setattr(anthropic, "post_json", fake_post_json)
     client = anthropic_client()
 
@@ -103,6 +129,7 @@ async def test_anthropic_pkce_flow_accepts_pasted_code(monkeypatch) -> None:
     assert completed.provider is SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
     assert completed.access_token == "sk-ant-oat-access"
     assert completed.account_email == "max@example.test"
+    assert completed.safe_metadata().get("plan") == expected_plan
     assert posted == [
         {
             "grant_type": "authorization_code",
@@ -116,7 +143,10 @@ async def test_anthropic_pkce_flow_accepts_pasted_code(monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_anthropic_refresh_retains_omitted_refresh_token(monkeypatch) -> None:
+@pytest.mark.parametrize("profile_failure", [False, True])
+async def test_anthropic_refresh_retains_omitted_refresh_token(
+    monkeypatch, profile_failure
+) -> None:
     async def fake_post_json(url, payload, *, operation):  # noqa: ANN001, ANN202
         assert url == anthropic.TOKEN_URL
         assert payload["refresh_token"] == "old-refresh"
@@ -124,6 +154,14 @@ async def test_anthropic_refresh_retains_omitted_refresh_token(monkeypatch) -> N
         assert operation == "Anthropic subscription token refresh"
         return {"access_token": "sk-ant-oat-refreshed", "expires_in": 3600}
 
+    def profile_response(request, timeout):
+        assert request.get_header("Authorization") == "Bearer sk-ant-oat-refreshed"
+        assert request.get_header("Anthropic-beta") == "oauth-2025-04-20"
+        if profile_failure:
+            raise URLError("profile temporarily unavailable")
+        return FakeResponse(b'{"organization":{"organization_type":"claude_pro"}}')
+
+    monkeypatch.setattr(http, "urlopen", profile_response)
     monkeypatch.setattr(anthropic, "post_json", fake_post_json)
     refreshed = await anthropic_client().refresh(
         SubscriptionOAuthCredential(
@@ -136,6 +174,7 @@ async def test_anthropic_refresh_retains_omitted_refresh_token(monkeypatch) -> N
 
     assert refreshed.access_token == "sk-ant-oat-refreshed"
     assert refreshed.refresh_token == "old-refresh"
+    assert refreshed.safe_metadata().get("plan") == (None if profile_failure else "Pro")
 
 
 @pytest.mark.asyncio

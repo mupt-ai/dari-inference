@@ -12,6 +12,17 @@ from urllib.request import Request, urlopen
 from ..subscription_oauth import SubscriptionOAuthProviderError
 
 
+async def get_json(
+    url: str,
+    *,
+    operation: str,
+    headers: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    return await asyncio.to_thread(
+        request_json, url, None, "application/json", operation, headers
+    )
+
+
 async def post_json(
     url: str,
     payload: dict[str, Any],
@@ -46,7 +57,7 @@ async def post_form(
 
 def request_json(
     url: str,
-    data: bytes,
+    data: bytes | None,
     content_type: str,
     operation: str,
     headers: dict[str, str] | None = None,
@@ -54,7 +65,7 @@ def request_json(
     request = Request(
         url,
         data=data,
-        method="POST",
+        method="GET" if data is None else "POST",
         headers={
             "Accept": "application/json",
             "Content-Type": content_type,
