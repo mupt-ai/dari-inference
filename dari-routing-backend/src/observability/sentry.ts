@@ -6,7 +6,7 @@ import type {
   StackFrame,
 } from "@sentry/bun";
 
-import { errorCode } from "@mupt-ai/dari-gateway/http/errors";
+import { HttpError, errorCode } from "@mupt-ai/dari-gateway/http/errors";
 import type {
   OperationalErrorContext,
   RequestErrorContext,
@@ -20,6 +20,7 @@ const SAFE_TAGS = new Set([
   "router_id",
   "source_protocol",
   "error_code",
+  "param",
 ]);
 
 export type SentryClientApi = Pick<
@@ -77,7 +78,12 @@ export function captureRequestError(
   // Every 5xx is reported, not just 500. Upstream failures (selector/policy
   // service down, provider errors) surface as 502 and are the outage shape
   // that leaves the service itself healthy, so they must reach Sentry too.
-  if (sdk === null || context.status < 500) return;
+  if (sdk === null) return;
+  // The gateway's own request validation is a 400 we chose, so a rule
+  // stricter than the upstream API it mirrors only shows up here. Report
+  // those as warnings; other 4xx are the client's.
+  const rejected = isGatewayValidationError(error);
+  if (context.status < 500 && !rejected) return;
   const code = errorCode(error, "internal_error");
   // A subscription switch is an expected failover the client retries, not
   // an outage.
@@ -92,7 +98,16 @@ export function captureRequestError(
       if (context.requestId) scope.setTag("request_id", context.requestId);
       // The sanitizer replaces every exception value with a fixed string, so
       // group by failure mode explicitly instead of by scrubbed message.
-      scope.setFingerprint([SERVICE, String(context.status), code]);
+      if (rejected) {
+        // Group by the rejected field, with indexes collapsed, since the
+        // sanitizer scrubs the message.
+        const param = (error.param ?? "body").replace(/\d+/g, "N");
+        scope.setLevel("warning");
+        scope.setTag("param", param);
+        scope.setFingerprint([SERVICE, String(context.status), code, param]);
+      } else {
+        scope.setFingerprint([SERVICE, String(context.status), code]);
+      }
       scope.setContext("routing_request", {
         method: context.request.method,
         route: sanitizedRequestRoute(context.request.url),
@@ -106,6 +121,12 @@ export function captureRequestError(
   } catch (captureError) {
     warnCaptureFailure(captureError);
   }
+}
+
+function isGatewayValidationError(error: unknown): error is HttpError {
+  return error instanceof HttpError
+    && error.status === 400
+    && error.code === "invalid_request_error";
 }
 
 /**

@@ -215,6 +215,31 @@ test("Sentry event sanitizer removes sensitive request and runtime data", () => 
   }
 });
 
+test("request errors report the gateway's own validation rejections as warnings", () => {
+  const tags: Record<string, string> = {};
+  const captured: unknown[] = [];
+  const fingerprints: string[][] = [];
+  initSentry(
+    { SENTRY_DSN: "https://key@sentry.invalid/1" },
+    fakeSdk({ tags, captured, fingerprints }),
+  );
+  const context = {
+    request: new Request("https://routing.test/rtr_private/v1/messages", { method: "POST" }),
+    routerId: "rtr_private",
+    sourceProtocol: "anthropic_messages",
+    status: 400,
+  } as const;
+
+  captureRequestError(new HttpError(400, "bad", "invalid_request_error", "messages.1.content"), context);
+  captureRequestError(new HttpError(400, "bad", "provider_error"), context);
+
+  expect(captured).toHaveLength(1);
+  expect(tags.param).toBe("messages.N.content");
+  expect(fingerprints).toEqual([
+    ["dari-routing-backend", "400", "invalid_request_error", "messages.N.content"],
+  ]);
+});
+
 test("request errors capture server failures with sanitized context", () => {
   const tags: Record<string, string> = {};
   const contexts: Record<string, unknown> = {};
