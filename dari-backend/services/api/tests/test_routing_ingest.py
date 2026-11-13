@@ -972,6 +972,12 @@ def test_session_pin_lookup_upsert_and_router_scope() -> None:
             ).json()["session_pinning"]
             is False
         )
+        assert (
+            client.post(
+                resolve_url, headers=INTERNAL_HEADERS, json=resolve_body
+            ).json()["native_compaction"]
+            is False
+        )
         updated = client.put(
             f"/v1/organizations/{organization_id}/routers/{router['id']}",
             headers=_auth_headers(token),
@@ -980,14 +986,22 @@ def test_session_pin_lookup_upsert_and_router_scope() -> None:
                 "enabled_models": ["openai/gpt-5.6-sol"],
                 "provider_keys": {"openai": "sk-openai"},
                 "session_pinning": True,
+                "native_compaction": True,
             },
         )
         assert updated.status_code == 200
         assert updated.json()["session_pinning"] is True
+        assert updated.json()["native_compaction"] is True
         assert (
             client.post(
                 resolve_url, headers=INTERNAL_HEADERS, json=resolve_body
             ).json()["session_pinning"]
+            is True
+        )
+        assert (
+            client.post(
+                resolve_url, headers=INTERNAL_HEADERS, json=resolve_body
+            ).json()["native_compaction"]
             is True
         )
 

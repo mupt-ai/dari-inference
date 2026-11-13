@@ -155,6 +155,7 @@ class ModelRouterSummary:
     fast_models: tuple[str, ...] = ()
     speculative_routing: bool = True
     session_pinning: bool = False
+    native_compaction: bool = False
     primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT
     # Providers served by the attributed user's personal subscription; their
     # provider key source is the API credential behind it.
@@ -268,6 +269,7 @@ class ResolvedModelRouter:
     model_configs: dict[str, RouterModelExecutionConfig] = field(default_factory=dict)
     speculative_routing: bool = True
     session_pinning: bool = False
+    native_compaction: bool = False
     primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT
     eval_score_imputation: bool = True
     image_capability_filtering: bool = True
@@ -667,6 +669,7 @@ class ModelRouterService:
         fast_models: list[str] | None = None,
         speculative_routing: bool | None = None,
         session_pinning: bool | None = None,
+        native_compaction: bool | None = None,
         primary_retries: int | None = None,
         subscription_providers: list[str] | None = None,
         subscription_api_fallback_models: list[str] | None = None,
@@ -791,6 +794,7 @@ class ModelRouterService:
                 current=None,
             ),
             session_pinning=session_pinning is True,
+            native_compaction=native_compaction is True,
             primary_retries=_normalize_primary_retries(primary_retries),
             eval_score_imputation=(
                 True if eval_score_imputation is None else eval_score_imputation
@@ -862,6 +866,7 @@ class ModelRouterService:
                 "has_custom_config": custom_config is not None,
                 "speculative_routing": record.speculative_routing,
                 "session_pinning": record.session_pinning,
+                "native_compaction": record.native_compaction,
                 "primary_retries": record.primary_retries,
                 "subscription_providers": list(normalized_subscription_providers),
                 "subscription_api_fallback_model_count": len(
@@ -897,6 +902,7 @@ class ModelRouterService:
         fast_models: list[str] | None = None,
         speculative_routing: bool | None = None,
         session_pinning: bool | None = None,
+        native_compaction: bool | None = None,
         primary_retries: int | None = None,
         subscription_providers: list[str] | None = None,
         subscription_api_fallback_models: list[str] | None = None,
@@ -1067,6 +1073,8 @@ class ModelRouterService:
         )
         if session_pinning is not None:
             record.session_pinning = session_pinning
+        if native_compaction is not None:
+            record.native_compaction = native_compaction
         record.primary_retries = _normalize_primary_retries(
             primary_retries,
             current=record.primary_retries,
@@ -1409,6 +1417,7 @@ class ModelRouterService:
             model_configs=resolved_model_configs,
             speculative_routing=router.speculative_routing,
             session_pinning=router.session_pinning,
+            native_compaction=router.native_compaction,
             primary_retries=router.primary_retries,
             eval_score_imputation=router.eval_score_imputation,
             image_capability_filtering=router.image_capability_filtering,
@@ -1661,6 +1670,7 @@ class ModelRouterService:
             fast_models=fast_models,
             speculative_routing=record.speculative_routing,
             session_pinning=record.session_pinning,
+            native_compaction=record.native_compaction,
             primary_retries=record.primary_retries,
             subscription_providers=subscription_providers,
             subscription_api_fallback_models=api_fallback_models,

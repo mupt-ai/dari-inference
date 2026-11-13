@@ -28,7 +28,7 @@ dari auth login
 dari router create ./router.yml
 ```
 
-`dari` enables automatic routing. For BYOK providers, first [save an organization provider credential](/router/configure-provider-keys), then reference its stable ID with `provider_credential_ids`. The CLI uses the platform default and enables speculative routing. Add `session_pinning: true` to keep one model per session; see [Session Pinning](/router/session-pinning).
+`dari` enables automatic routing. For BYOK providers, first [save an organization provider credential](/router/configure-provider-keys), then reference its stable ID with `provider_credential_ids`. The CLI uses the platform default and enables speculative routing. Add `session_pinning: true` to keep one model per session; see [Session Pinning](/router/session-pinning). Add `native_compaction: true` to let Codex compact context server-side with the provider's native compaction; requests carrying compaction state are then routed only to models that support it.
 
 The command returns a router ID. Use it to retrieve the endpoint:
 

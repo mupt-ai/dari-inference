@@ -101,6 +101,7 @@ async def create_router(
             fast_models=payload.fast_models,
             speculative_routing=payload.speculative_routing,
             session_pinning=payload.session_pinning,
+            native_compaction=payload.native_compaction,
             primary_retries=payload.primary_retries,
             subscription_providers=payload.subscription_providers,
             subscription_api_fallback_models=payload.subscription_api_fallback_models,
@@ -425,6 +426,7 @@ async def update_router(
             fast_models=payload.fast_models,
             speculative_routing=payload.speculative_routing,
             session_pinning=payload.session_pinning,
+            native_compaction=payload.native_compaction,
             primary_retries=payload.primary_retries,
             subscription_providers=payload.subscription_providers,
             subscription_api_fallback_models=payload.subscription_api_fallback_models,
@@ -540,6 +542,7 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             "fast_models": list(item.fast_models),
             "speculative_routing": item.speculative_routing,
             "session_pinning": item.session_pinning,
+            "native_compaction": item.native_compaction,
             "primary_retries": item.primary_retries,
             "subscription_providers": list(item.subscription_providers),
             "subscription_api_fallback_models": list(

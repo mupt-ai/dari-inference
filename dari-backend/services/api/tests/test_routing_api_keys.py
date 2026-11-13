@@ -148,6 +148,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "zdr": False,
         "speculative_routing": True,
         "session_pinning": False,
+        "native_compaction": False,
         "primary_retries": 1,
         "eval_score_imputation": False,
         "image_capability_filtering": True,

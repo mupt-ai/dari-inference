@@ -282,6 +282,10 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     speculative_routing: bool = True
     # Pins each session to the first routed turn's (model, reasoning effort).
     session_pinning: bool = False
+    # Lets Codex compact context server-side with the provider's native
+    # compaction; requests carrying compaction state route only to models
+    # that support it.
+    native_compaction: bool = False
     primary_retries: int = Field(
         default=ROUTER_PRIMARY_RETRIES_DEFAULT,
         ge=0,
@@ -341,6 +345,7 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     fast_models: list[str] | None = None
     speculative_routing: bool | None = None
     session_pinning: bool | None = None
+    native_compaction: bool | None = None
     primary_retries: int | None = Field(
         default=None,
         ge=0,
@@ -505,6 +510,7 @@ class RouterResponseBody(BaseModel):
     zdr: bool
     speculative_routing: bool
     session_pinning: bool
+    native_compaction: bool
     primary_retries: int
     subscription_providers: list[str]
     subscription_api_fallback_models: list[str]
@@ -793,6 +799,7 @@ class ResolveRouterResponseBody(BaseModel):
     zdr: bool = False
     speculative_routing: bool = True
     session_pinning: bool = False
+    native_compaction: bool = False
     primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT
     evals: list[ResolveRouterEvalBody]
     eval_score_imputation: bool = True

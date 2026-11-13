@@ -57,6 +57,7 @@ export default function RouterNew() {
   const [primaryRetries, setPrimaryRetries] = useState(1);
   const [speculativeRouting, setSpeculativeRouting] = useState(true);
   const [sessionPinning, setSessionPinning] = useState(false);
+  const [nativeCompaction, setNativeCompaction] = useState(false);
   const [allowLongContext, setAllowLongContext] = useState(false);
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
   const [imageCapabilityFiltering, setImageCapabilityFiltering] =
@@ -107,6 +108,7 @@ export default function RouterNew() {
     setPrimaryRetries(1);
     setSpeculativeRouting(true);
     setSessionPinning(false);
+    setNativeCompaction(false);
     setEvalScoreImputation(true);
     setImageCapabilityFiltering(true);
     setAllowLongContext(false);
@@ -204,6 +206,7 @@ export default function RouterNew() {
         primary_retries: primaryRetries,
         speculative_routing: speculativeRouting,
         session_pinning: sessionPinning,
+        native_compaction: nativeCompaction,
         subscription_providers: subscriptionProviders,
         subscription_api_fallback_models: subscriptionApiFallbackModels,
         eval_score_imputation: evalScoreImputation,
@@ -321,6 +324,8 @@ export default function RouterNew() {
             onSpeculativeRoutingChange={setSpeculativeRouting}
             sessionPinning={sessionPinning}
             onSessionPinningChange={setSessionPinning}
+            nativeCompaction={nativeCompaction}
+            onNativeCompactionChange={setNativeCompaction}
             imageCapabilityFiltering={imageCapabilityFiltering}
             allowLongContext={allowLongContext}
             onAllowLongContextChange={setAllowLongContext}

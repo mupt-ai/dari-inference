@@ -220,6 +220,7 @@ async def resolve_model_router(
         zdr=resolved.zdr,
         speculative_routing=resolved.speculative_routing,
         session_pinning=resolved.session_pinning,
+        native_compaction=resolved.native_compaction,
         primary_retries=resolved.primary_retries,
         eval_score_imputation=resolved.eval_score_imputation,
         image_capability_filtering=resolved.image_capability_filtering,

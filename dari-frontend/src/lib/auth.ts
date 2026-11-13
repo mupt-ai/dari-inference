@@ -351,6 +351,7 @@ export type Router = {
   zdr: boolean;
   speculative_routing: boolean;
   session_pinning: boolean;
+  native_compaction: boolean;
   primary_retries: number;
   // Providers served by the attributed user's personal subscription; their
   // provider key source is the API credential behind it.
@@ -805,6 +806,7 @@ export type CreateRouterInput = {
   fast_models?: string[];
   speculative_routing?: boolean;
   session_pinning?: boolean;
+  native_compaction?: boolean;
   primary_retries?: number;
   eval_score_imputation?: boolean;
   image_capability_filtering?: boolean;
@@ -844,6 +846,7 @@ export async function updateRouter(
     fast_models?: string[];
     speculative_routing?: boolean;
     session_pinning?: boolean;
+    native_compaction?: boolean;
     primary_retries?: number;
     subscription_providers?: string[];
     subscription_api_fallback_models?: string[];

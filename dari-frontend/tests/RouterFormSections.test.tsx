@@ -45,6 +45,8 @@ test("advanced settings collapse runtime options", () => {
       onSpeculativeRoutingChange={() => {}}
       sessionPinning={false}
       onSessionPinningChange={() => {}}
+      nativeCompaction={false}
+      onNativeCompactionChange={() => {}}
       imageCapabilityFiltering={true}
       onImageCapabilityFilteringChange={() => {}}
       evalScoreImputation={true}

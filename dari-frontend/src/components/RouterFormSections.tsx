@@ -191,6 +191,36 @@ export function RouterSessionPinningField({
   );
 }
 
+export function RouterNativeCompactionField({
+  checked,
+  onCheckedChange,
+  disabled,
+  id = "router-native-compaction",
+}: {
+  checked: boolean;
+  onCheckedChange: (next: boolean) => void;
+  disabled?: boolean;
+  id?: string;
+}) {
+  return (
+    <BooleanPickerField
+      checked={checked}
+      onCheckedChange={onCheckedChange}
+      disabled={disabled}
+      id={id}
+      label="Native Compaction"
+      helpLabel="Native Compaction Help"
+      helpContent={
+        <>
+          Let Codex compact context server-side with the provider's native
+          compaction. Requests carrying compaction state are routed only to
+          models that support it.
+        </>
+      }
+    />
+  );
+}
+
 export function RouterImageCapabilityFilteringField({
   checked,
   onCheckedChange,
@@ -455,6 +485,8 @@ export function RouterAdvancedSettings({
   onSpeculativeRoutingChange,
   sessionPinning,
   onSessionPinningChange,
+  nativeCompaction,
+  onNativeCompactionChange,
   imageCapabilityFiltering,
   onImageCapabilityFilteringChange,
   evalScoreImputation,
@@ -475,6 +507,8 @@ export function RouterAdvancedSettings({
   onSpeculativeRoutingChange: (next: boolean) => void;
   sessionPinning: boolean;
   onSessionPinningChange: (next: boolean) => void;
+  nativeCompaction: boolean;
+  onNativeCompactionChange: (next: boolean) => void;
   imageCapabilityFiltering: boolean;
   onImageCapabilityFilteringChange: (next: boolean) => void;
   evalScoreImputation: boolean;
@@ -516,6 +550,12 @@ export function RouterAdvancedSettings({
           onCheckedChange={onSessionPinningChange}
           disabled={disabled}
           id={`${idPrefix}-session-pinning`}
+        />
+        <RouterNativeCompactionField
+          checked={nativeCompaction}
+          onCheckedChange={onNativeCompactionChange}
+          disabled={disabled}
+          id={`${idPrefix}-native-compaction`}
         />
         <RouterImageCapabilityFilteringField
           checked={imageCapabilityFiltering}

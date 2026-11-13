@@ -481,6 +481,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
                 provider_keys={"fireworks": "sk-fireworks", "openai": ""},
                 speculative_routing=False,
                 session_pinning=True,
+                native_compaction=True,
                 primary_retries=2,
                 eval_score_imputation=True,
                 image_capability_filtering=False,
@@ -592,6 +593,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     )
     assert router.providers == ("anthropic", "openai")
     assert router.session_pinning is False
+    assert router.native_compaction is False
     assert router.primary_retries == 1
     assert router.image_capability_filtering is True
     assert router.allow_long_context is False
@@ -617,6 +619,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert updated.providers == ("fireworks",)
     assert updated.speculative_routing is False
     assert updated.session_pinning is True
+    assert updated.native_compaction is True
     assert updated.primary_retries == 2
     assert updated.eval_score_imputation is True
     assert updated.image_capability_filtering is False
@@ -624,6 +627,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert updated.lease_context_enabled is False
     assert updated.selector_image_input_enabled is False
     assert preserved_imports.session_pinning is True
+    assert preserved_imports.native_compaction is True
     assert preserved_imports.primary_retries == 2
     assert resolved is not None
     assert resolved.organization_id == organization_id
@@ -639,6 +643,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert resolved.provider_keys == {"fireworks": "sk-fireworks"}
     assert resolved.speculative_routing is False
     assert resolved.session_pinning is True
+    assert resolved.native_compaction is True
     assert resolved.primary_retries == 2
     assert resolved.eval_score_imputation is True
     assert resolved.image_capability_filtering is False
