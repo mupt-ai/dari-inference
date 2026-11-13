@@ -203,15 +203,6 @@ class Settings(BaseSettings):
         default=None,
         validation_alias="ROUTING_LOG_BUCKET",
     )
-    # Dreamer sandboxes run on Daytona; without a key, starting one fails.
-    daytona_api_key: str | None = Field(
-        default=None,
-        validation_alias="DAYTONA_API_KEY",
-    )
-    daytona_api_url: str = Field(
-        default="https://app.daytona.io/api",
-        validation_alias="DAYTONA_API_URL",
-    )
 
     @field_validator("cors_allow_origins", mode="before")
     @classmethod
@@ -303,7 +294,6 @@ class Settings(BaseSettings):
         "stripe_webhook_secret",
         "stripe_monthly_subscription_price_id",
         "stripe_complimentary_coupon_id",
-        "daytona_api_key",
         mode="before",
     )
     @classmethod
@@ -336,14 +326,6 @@ class Settings(BaseSettings):
             and self.credentials_kms_key_name is None
         ):
             raise ValueError("CREDENTIALS_KMS_KEY_NAME is required.")
-        # A dreamer sandbox is outside Dari's network: both URLs must be public.
-        if self.daytona_api_key is not None and (
-            self.public_api_base_url is None or self.routing_url is None
-        ):
-            raise ValueError(
-                "PUBLIC_API_BASE_URL and DARI_ROUTING_URL are required when "
-                "DAYTONA_API_KEY is set."
-            )
         if self.is_prod:
             self._validate_production_policy()
         return self

@@ -266,7 +266,7 @@ class OrganizationApiKey(Base):
         UniqueConstraint("key_hash", name="uq_organization_api_keys_key_hash"),
         UniqueConstraint("key_prefix", name="uq_organization_api_keys_key_prefix"),
         CheckConstraint(
-            "key_type in ('management', 'routing', 'dreamer')",
+            "key_type in ('management', 'routing')",
             name="ck_organization_api_keys_key_type_valid",
         ),
         CheckConstraint(

@@ -24,8 +24,8 @@ from agent_host.contracts import (
 )
 from app.dependencies import (
     OrganizationRouteAuthContext,
-    get_conversation_reader_auth_context,
     get_db_session,
+    get_organization_route_auth_context,
     get_routing_conversation_service,
 )
 from app.routes.v1.routing.activity_common import (
@@ -63,7 +63,7 @@ async def list_routing_conversations(
     offset: int = Query(default=0, ge=0),
     query: ActivityQuery = Depends(get_activity_query),
     session: AsyncSession = Depends(get_db_session),
-    org: OrganizationRouteAuthContext = Depends(get_conversation_reader_auth_context),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: RoutingConversationService = Depends(get_routing_conversation_service),
 ) -> RoutingConversationsResponseBody:
     with activity_error_boundary():
@@ -75,7 +75,6 @@ async def list_routing_conversations(
             session,
             org.organization_id,
             user_id=org.user_id,
-            own_only=org.own_conversations_only,
             filters=query.conversation_filters(
                 source_protocols=selected_protocols,
                 search=search,
@@ -104,7 +103,7 @@ async def get_routing_conversation(
     agent_id: str | None = Query(default=None, min_length=1, max_length=200),
     focus_step_id: str | None = Query(default=None, min_length=1, max_length=200),
     session: AsyncSession = Depends(get_db_session),
-    org: OrganizationRouteAuthContext = Depends(get_conversation_reader_auth_context),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: RoutingConversationService = Depends(get_routing_conversation_service),
 ) -> RoutingConversationResponseBody:
     with activity_error_boundary():
@@ -113,7 +112,6 @@ async def get_routing_conversation(
             org.organization_id,
             conversation_ref,
             user_id=org.user_id,
-            own_only=org.own_conversations_only,
             limit=limit,
             offset=offset,
             request_class=request_class,
@@ -130,7 +128,7 @@ async def get_routing_conversation(
 async def get_activity_request_payload(
     request_id: str,
     session: AsyncSession = Depends(get_db_session),
-    org: OrganizationRouteAuthContext = Depends(get_conversation_reader_auth_context),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: RoutingConversationService = Depends(get_routing_conversation_service),
 ) -> StreamingResponse:
     return await payload_response(
@@ -146,7 +144,7 @@ async def get_activity_request_payload(
 async def get_activity_selector_output(
     request_id: str,
     session: AsyncSession = Depends(get_db_session),
-    org: OrganizationRouteAuthContext = Depends(get_conversation_reader_auth_context),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: RoutingConversationService = Depends(get_routing_conversation_service),
 ) -> StreamingResponse:
     return await payload_response(
@@ -162,7 +160,7 @@ async def get_activity_selector_output(
 async def get_activity_response_payload(
     request_id: str,
     session: AsyncSession = Depends(get_db_session),
-    org: OrganizationRouteAuthContext = Depends(get_conversation_reader_auth_context),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     service: RoutingConversationService = Depends(get_routing_conversation_service),
 ) -> StreamingResponse:
     return await payload_response(
@@ -188,7 +186,6 @@ async def payload_response(
             org.organization_id,
             request_id,
             user_id=org.user_id,
-            own_only=org.own_conversations_only,
             kind=kind,
         )
     return StreamingResponse(

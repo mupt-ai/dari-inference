@@ -300,7 +300,6 @@ jobs:
       TF_VAR_sentry_dsn_routing: ${{ vars.SENTRY_DSN_ROUTING }}
       TF_VAR_posthog_api_key: ${{ secrets.POSTHOG_API_KEY }}
       TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}
-      TF_VAR_daytona_api_key: ${{ secrets.DAYTONA_API_KEY }}
       TF_VAR_stripe_webhook_secret: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
       CLOUD_RUN_SERVICE_NAMES: agent-host-api,dari-routing
@@ -996,7 +995,6 @@ jobs:
       TF_VAR_sentry_dsn_routing: ${{ vars.SENTRY_DSN_ROUTING }}
       TF_VAR_posthog_api_key: ${{ secrets.POSTHOG_API_KEY }}
       TF_VAR_stripe_secret_key: ${{ secrets.STRIPE_SECRET_KEY }}
-      TF_VAR_daytona_api_key: ${{ secrets.DAYTONA_API_KEY }}
       TF_VAR_stripe_webhook_secret: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
       TF_WORKING_DIR: ${{ inputs.tf_working_dir }}
       EXPECTED_API_IMAGE: ${{ needs.deploy.outputs.api_image }}

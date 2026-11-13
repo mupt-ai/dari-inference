@@ -29,10 +29,6 @@ from agent_host.application import (
     RoutingRequestLogService,
     UserErasureService,
 )
-from agent_host.application.organizations import (
-    API_KEY_TYPE_DREAMER,
-    API_KEY_TYPE_MANAGEMENT,
-)
 from agent_host.execution import CodexSubscriptionRecovery, RoutingUsageRecorder
 from app.auth import SupabaseJwtVerifier, VerifiedSupabaseUser
 from app.settings import Settings, get_settings
@@ -46,8 +42,6 @@ class OrganizationRouteAuthContext:
 
     organization_id: str
     user_id: str
-    # A dreamer key: conversation reads see only the user's own.
-    own_conversations_only: bool = False
 
 
 def get_app_settings(request: Request) -> Settings:
@@ -268,18 +262,11 @@ async def _authenticate_organization_api_key(
     session: AsyncSession,
     organization_service: OrganizationService,
     token: str,
-    accept_dreamer: bool = False,
 ) -> AuthenticatedOrganizationApiKey:
     resolved = await organization_service.authenticate_api_key(
         session,
         plaintext_key=token,
-        required_key_type=None if accept_dreamer else API_KEY_TYPE_MANAGEMENT,
     )
-    if resolved is not None and resolved.key_type not in (
-        API_KEY_TYPE_MANAGEMENT,
-        API_KEY_TYPE_DREAMER,
-    ):
-        resolved = None
     if (
         resolved is None
         and get_app_settings(request).allow_test_api_keys
@@ -361,45 +348,6 @@ async def get_organization_route_auth_context(
     token: str | None = Depends(get_bearer_token),
     organization_service: OrganizationService = Depends(get_organization_service),
 ) -> OrganizationRouteAuthContext:
-    """Resolve auth for routes under /organizations/{organization_id}."""
-    return await _organization_route_auth_context(
-        organization_id,
-        request,
-        session,
-        token,
-        organization_service,
-        accept_dreamer=False,
-    )
-
-
-async def get_conversation_reader_auth_context(
-    organization_id: str,
-    request: Request,
-    session: AsyncSession = Depends(get_db_session),
-    token: str | None = Depends(get_bearer_token),
-    organization_service: OrganizationService = Depends(get_organization_service),
-) -> OrganizationRouteAuthContext:
-    """Like get_organization_route_auth_context, but a dreamer key also reads
-    its user's own conversations."""
-    return await _organization_route_auth_context(
-        organization_id,
-        request,
-        session,
-        token,
-        organization_service,
-        accept_dreamer=True,
-    )
-
-
-async def _organization_route_auth_context(
-    organization_id: str,
-    request: Request,
-    session: AsyncSession,
-    token: str | None,
-    organization_service: OrganizationService,
-    *,
-    accept_dreamer: bool,
-) -> OrganizationRouteAuthContext:
     """Resolve auth for routes under /organizations/{organization_id}.
 
     The dashboard calls these routes with a Supabase user JWT and an explicit
@@ -425,12 +373,10 @@ async def _organization_route_auth_context(
             session=session,
             organization_service=organization_service,
             token=token,
-            accept_dreamer=accept_dreamer,
         )
         return OrganizationRouteAuthContext(
             organization_id=resolved.organization_id,
             user_id=resolved.effective_user_id,
-            own_conversations_only=resolved.key_type == API_KEY_TYPE_DREAMER,
         )
 
     if not _looks_like_jwt(token):

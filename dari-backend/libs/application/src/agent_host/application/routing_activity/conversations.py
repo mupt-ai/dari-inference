@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from collections.abc import AsyncIterator
-from dataclasses import replace
 from datetime import timedelta
 
 from sqlalchemy import select
@@ -15,7 +14,7 @@ from agent_host.contracts.routing_observability_api import AgentRequestClass
 from agent_host.execution import ObjectStore
 
 from ..errors import OrganizationNotFoundError
-from ..organizations import _require_admin_membership, _require_membership
+from ..organizations import _require_admin_membership
 from .conversation_query import (
     group_condition,
     load_conversation_group_page,
@@ -59,11 +58,7 @@ from .tool_exchanges import load_tool_exchanges
 
 
 class RoutingConversationService:
-    """Read organization-scoped conversation metadata and retained payloads.
-
-    Admins read every conversation in the organization. With ``own_only``
-    (a dreamer key), any member reads only conversations attributed to them.
-    """
+    """Read organization-scoped conversation metadata and retained payloads."""
 
     def __init__(self, *, object_store: ObjectStore | None = None) -> None:
         self._object_store = object_store
@@ -75,13 +70,12 @@ class RoutingConversationService:
         *,
         user_id: str,
         filters: RoutingConversationFilters,
-        own_only: bool = False,
     ) -> RoutingConversationPage:
-        await _require_reader(session, organization_id, user_id, own_only=own_only)
-        if own_only:
-            # Identity filters are OR'd together, so a key filter would widen
-            # the read past the caller's own conversations.
-            filters = replace(filters, user_ids=(user_id,), user_id=None, api_key_ids=(), api_key_id=None)
+        await _require_admin_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
         normalized = validated_conversation_filters(filters)
         group_page = await load_conversation_group_page(
             session,
@@ -141,9 +135,12 @@ class RoutingConversationService:
         request_class: AgentRequestClass | None = None,
         agent_id: str | None = None,
         focus_step_id: str | None = None,
-        own_only: bool = False,
     ) -> RoutingConversationDetail:
-        await _require_reader(session, organization_id, user_id, own_only=own_only)
+        await _require_admin_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
         if not 1 <= limit <= CONVERSATION_DETAIL_MAX_LIMIT:
             raise ValueError(
                 f"Conversation detail limit must be between 1 and "
@@ -165,7 +162,6 @@ class RoutingConversationService:
             reference is None
             or reference.organization_id != organization_id
             or reference.source_protocol not in SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS
-            or (own_only and reference.attributed_user_id != user_id)
         ):
             raise OrganizationNotFoundError(
                 f"Unknown routing conversation {conversation_ref!r}."
@@ -180,11 +176,7 @@ class RoutingConversationService:
             )
             .order_by(RoutingRequest.received_at, RoutingRequest.id)
         )
-        all_records = [
-            record
-            for record in result.scalars()
-            if not own_only or record.attributed_user_id == user_id
-        ]
+        all_records = list(result.scalars())
         if not all_records:
             raise OrganizationNotFoundError(
                 f"Unknown routing conversation {conversation_ref!r}."
@@ -305,15 +297,17 @@ class RoutingConversationService:
         *,
         user_id: str,
         kind: PayloadKind,
-        own_only: bool = False,
     ) -> RoutingConversationPayload:
-        await _require_reader(session, organization_id, user_id, own_only=own_only)
+        await _require_admin_membership(
+            session,
+            organization_id=organization_id,
+            user_id=user_id,
+        )
         record = await session.get(RoutingRequest, request_id)
         if (
             record is None
             or record.organization_id != organization_id
             or record.source_protocol not in SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS
-            or (own_only and record.attributed_user_id != user_id)
         ):
             raise OrganizationNotFoundError(f"Unknown routing request {request_id!r}.")
         object_key = (
@@ -400,16 +394,3 @@ async def _prepend_chunk(
         yield first
     async for chunk in rest:
         yield chunk
-
-
-async def _require_reader(
-    session: AsyncSession,
-    organization_id: str,
-    user_id: str,
-    *,
-    own_only: bool,
-) -> None:
-    if own_only:
-        await _require_membership(session, organization_id=organization_id, user_id=user_id)
-    else:
-        await _require_admin_membership(session, organization_id=organization_id, user_id=user_id)
