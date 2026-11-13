@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { ChevronDown, ListOrdered, Plus, X } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { ChevronDown, Plus, X } from "lucide-react";
 
 import { HelpTooltip } from "@/components/EvalFormSections";
 import { RouterModelChecklist } from "@/components/RouterModelChecklist";
@@ -12,12 +12,15 @@ import type {
   OrganizationCredential,
   RouterModelGroup,
   RouterModelSuggestion,
-  RoutingStrategy,
+  RouterRoleModels,
+  RouterRolePrompts,
 } from "@/lib/auth";
 import { type RouterModelSuggestionId } from "@/lib/routerModelSuggestions";
 import type { ProviderKeyMode } from "@/lib/routerProviderCredentials";
 import {
   CUSTOM_RULES_MAX_COUNT,
+  ROLE_PROMPT_MAX_LENGTH,
+  enabledRoleModels,
   thinkingLevelOptions,
   validateCustomForm,
   type CustomFormState,
@@ -30,24 +33,6 @@ import {
   providerLabel,
   shortModelName,
 } from "@/routes/routerModels";
-
-const STRATEGY_OPTIONS: {
-  value: RoutingStrategy;
-  label: string;
-  description: string;
-}[] = [
-  {
-    value: "dari",
-    label: "Dari Router",
-    description:
-      "A selector model finetuned on coding environments chooses a model and thinking level for each request.",
-  },
-  {
-    value: "custom",
-    label: "Describe Your Router",
-    description: "Your rules choose a model and thinking level for each request.",
-  },
-];
 
 const BOOLEAN_PICKER_OPTIONS = [
   { value: true, label: "Enabled" },
@@ -152,8 +137,7 @@ export function RouterSpeculativeRoutingField({
         <>
           Starts follow-up requests on the previous model while the router decides.
           Streaming requests finish on the model that started them; model changes
-          apply on the next turn. Available for Dari and Describe Your
-          Router configurations.
+          apply on the next turn.
         </>
       }
     />
@@ -592,63 +576,177 @@ export function RouterAdvancedSettings({
   );
 }
 
+const ROLE_COLUMNS = "sm:grid-cols-[7rem_15rem_minmax(0,1fr)_2rem]";
+
+const ROLE_ROWS: { role: keyof RouterRoleModels; label: string }[] = [
+  { role: "main", label: "Main" },
+  { role: "subagent", label: "Subagents" },
+];
+
 export function RouterRoutingSection({
   models,
   modelGroups,
-  strategy,
-  onStrategyChange,
   modelThinkingLevels,
+  roleModels,
+  onRoleModelsChange,
+  rolePrompts,
+  onRolePromptsChange,
   custom,
   onCustomChange,
   disabled,
 }: {
-
   models: string[];
   modelGroups: RouterModelGroup[] | null;
-  strategy: RoutingStrategy;
-  onStrategyChange: (next: RoutingStrategy) => void;
   modelThinkingLevels: Record<string, ReasoningEffort[]>;
+  roleModels: RouterRoleModels;
+  onRoleModelsChange: (next: RouterRoleModels) => void;
+  rolePrompts: RouterRolePrompts;
+  onRolePromptsChange: (next: RouterRolePrompts) => void;
   custom: CustomFormState;
   onCustomChange: (next: CustomFormState) => void;
   disabled: boolean;
 }) {
-  return (
-    <div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        {STRATEGY_OPTIONS.map((option) => (
-          <button
-            key={option.value}
-            type="button"
-            aria-pressed={strategy === option.value}
-            onClick={() => onStrategyChange(option.value)}
-            disabled={disabled}
-            className={`flex flex-col rounded-md border p-3 text-left transition-colors ${
-              strategy === option.value
-                ? "border-foreground/40 bg-foreground/5"
-                : "border-border hover:bg-foreground/5"
-            }`}
-          >
-            <div className="text-sm font-medium">{option.label}</div>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {option.description}
-            </p>
-          </button>
-        ))}
-      </div>
+  const modelOptions = modelSelectOptions(models, modelGroups);
+  const pinned = enabledRoleModels(roleModels, models);
+  const [promptOpen, setPromptOpen] = useState({ main: false, subagent: false });
+  const [instructionsOpen, setInstructionsOpen] = useState(
+    custom.rules.length > 0,
+  );
 
-      {strategy === "custom" ? (
-        <>
-          <Separator className="my-6" />
-          <RouterCustomConfigFields
-            models={models}
-            modelGroups={modelGroups}
-            modelThinkingLevels={modelThinkingLevels}
-            custom={custom}
-            onCustomChange={onCustomChange}
-            disabled={disabled}
-          />
-        </>
-      ) : null}
+  return (
+    <div className="space-y-6">
+      <section className="border border-border bg-card">
+        <div className="flex items-center gap-1.5 px-4 py-3">
+          <h2 className="text-sm font-medium">Role Rules</h2>
+          <HelpTooltip label="About Role Rules">
+            A fixed model serves every request from that role without routing.
+            A prompt is added to the end of that role&apos;s system prompt on
+            every request, routed or fixed, for example to nudge the main agent
+            to delegate to subagents. Subagents include Claude Code workflow
+            agents. Background work such as compaction gets neither and still
+            goes to the cheapest model.
+          </HelpTooltip>
+        </div>
+        <div className={`hidden gap-3 border-t border-border px-4 py-2 text-xs text-faint sm:grid ${ROLE_COLUMNS}`}>
+          <span>Role</span>
+          <span>Model</span>
+          <span>System Prompt</span>
+        </div>
+        <div className="border-t border-border">
+          {ROLE_ROWS.map(({ role, label }) => {
+            const showPrompt =
+              pinned[role] !== null || Boolean(rolePrompts[role]) || promptOpen[role];
+            return (
+              <div
+                key={role}
+                className={`grid grid-cols-1 items-start gap-3 border-b border-border px-4 py-2 last:border-b-0 ${ROLE_COLUMNS}`}
+              >
+                <span className="flex h-8 items-center text-sm">{label}</span>
+                <DropdownSelect
+                  value={pinned[role] ?? ""}
+                  onValueChange={(value) =>
+                    onRoleModelsChange({ ...pinned, [role]: value || null })
+                  }
+                  options={[{ value: "", label: "Route" }, ...modelOptions]}
+                  ariaLabel={`${label} Model`}
+                  disabled={disabled}
+                  className="h-8 w-full px-2 text-sm font-normal"
+                />
+                {showPrompt ? (
+                  <textarea
+                    value={rolePrompts[role] ?? ""}
+                    onChange={(event) =>
+                      onRolePromptsChange({ ...rolePrompts, [role]: event.target.value })
+                    }
+                    maxLength={ROLE_PROMPT_MAX_LENGTH}
+                    rows={1}
+                    placeholder="Appended to the system prompt"
+                    aria-label={`${label} Prompt`}
+                    disabled={disabled}
+                    className="block max-h-40 min-h-8 w-full resize-none rounded-md border border-input bg-background px-2 py-1.5 text-sm leading-[18px] outline-none transition-colors [field-sizing:content] placeholder:text-faint focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setPromptOpen({ ...promptOpen, [role]: true })}
+                    disabled={disabled}
+                    className="flex h-8 items-center gap-1.5 justify-self-start text-[13px] text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                    Add Prompt
+                  </button>
+                )}
+                {rolePrompts[role] || promptOpen[role] ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onRolePromptsChange({ ...rolePrompts, [role]: null });
+                      setPromptOpen({ ...promptOpen, [role]: false });
+                    }}
+                    aria-label={`Remove ${label} Prompt`}
+                    disabled={disabled}
+                    className="inline-flex size-8 items-center justify-center justify-self-end rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="border border-border bg-card">
+        <div className="flex items-center justify-between gap-4 px-4 py-3">
+          <div className="inline-flex items-center gap-1.5">
+            <h2 className="text-sm font-medium">Routing Instructions</h2>
+            <HelpTooltip label="About Routing Instructions">
+              Dari already routes using each model&apos;s evals. Add
+              instructions only if you want to steer it. Only roles left on
+              Route use them.
+            </HelpTooltip>
+            {custom.rules.length > 0 ? (
+              <span className="ml-1 inline-flex h-5 items-center rounded-sm bg-foreground/[0.07] px-1.5 text-xs tabular-nums text-muted-foreground">
+                {custom.rules.length}
+              </span>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            aria-expanded={instructionsOpen}
+            aria-controls="router-routing-instructions"
+            aria-label={
+              instructionsOpen
+                ? "Hide Routing Instructions"
+                : "Show Routing Instructions"
+            }
+            onClick={() => setInstructionsOpen((open) => !open)}
+            className="-my-1 -mr-2 inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          >
+            <ChevronDown
+              className={`h-4 w-4 transition-transform ${
+                instructionsOpen ? "rotate-180" : ""
+              }`}
+              aria-hidden="true"
+            />
+          </button>
+        </div>
+        {instructionsOpen ? (
+          <div
+            id="router-routing-instructions"
+            className="border-t border-border"
+          >
+            <RouterInstructionFields
+              models={models}
+              modelOptions={modelOptions}
+              modelThinkingLevels={modelThinkingLevels}
+              custom={custom}
+              onCustomChange={onCustomChange}
+              disabled={disabled}
+            />
+          </div>
+        ) : null}
+      </section>
     </div>
   );
 }
@@ -679,23 +777,11 @@ function modelsByCostDesc(
     }));
 }
 
-function RouterCustomConfigFields({
-  models,
-  modelGroups,
-  modelThinkingLevels,
-  custom,
-  onCustomChange,
-  disabled,
-}: {
-  models: string[];
-  modelGroups: RouterModelGroup[] | null;
-  modelThinkingLevels: Record<string, ReasoningEffort[]>;
-  custom: CustomFormState;
-  onCustomChange: (next: CustomFormState) => void;
-  disabled: boolean;
-}) {
-  const orderedModels = modelsByCostDesc(models, modelGroups);
-  const modelOptions = orderedModels.map((model) => ({
+function modelSelectOptions(
+  models: string[],
+  modelGroups: RouterModelGroup[] | null,
+) {
+  return modelsByCostDesc(models, modelGroups).map((model) => ({
     value: model.id,
     label: (
       <span className="flex items-baseline gap-2">
@@ -708,172 +794,135 @@ function RouterCustomConfigFields({
       </span>
     ),
   }));
-  const validationError = validateCustomForm(custom, modelThinkingLevels);
+}
 
-  function updateRule(index: number, next: Partial<CustomFormRule>) {
-    onCustomChange({
-      ...custom,
-      rules: custom.rules.map((rule, ruleIndex) =>
-        ruleIndex === index ? { ...rule, ...next } : rule
-      ),
-    });
+const INSTRUCTION_COLUMNS =
+  "sm:grid-cols-[minmax(0,1fr)_15rem_7.5rem_2rem]";
+
+function RouterInstructionFields({
+  models,
+  modelOptions,
+  modelThinkingLevels,
+  custom,
+  onCustomChange,
+  disabled,
+}: {
+  models: string[];
+  modelOptions: ReturnType<typeof modelSelectOptions>;
+  modelThinkingLevels: Record<string, ReasoningEffort[]>;
+  custom: CustomFormState;
+  onCustomChange: (next: CustomFormState) => void;
+  disabled: boolean;
+}) {
+  if (models.length === 0) {
+    return (
+      <p className="px-4 py-3 text-[13px] text-muted-foreground">
+        Select at least one model on the Models &amp; Keys step to add
+        instructions.
+      </p>
+    );
+  }
+
+  const { rules } = custom;
+  const validationError = validateCustomForm(custom, modelThinkingLevels);
+  const setRules = (next: CustomFormRule[]) => onCustomChange({ rules: next });
+  const updateRule = (index: number, next: Partial<CustomFormRule>) =>
+    setRules(rules.map((rule, i) => (i === index ? { ...rule, ...next } : rule)));
+  const addRule = () => setRules([...rules, { when: "", use: "", thinkingLevel: "auto" }]);
+  const canAdd = !disabled && rules.length < CUSTOM_RULES_MAX_COUNT;
+
+  if (rules.length === 0) {
+    return (
+      <div className="flex min-h-11 items-center justify-between gap-4 px-4 py-1.5">
+        <span className="text-[13px] text-muted-foreground">
+          No instructions. Dari routes on evals alone.
+        </span>
+        <Button type="button" variant="outline" size="sm" onClick={addRule} disabled={!canAdd}>
+          <Plus className="mr-1 h-3.5 w-3.5" />
+          Add Instruction
+        </Button>
+      </div>
+    );
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center gap-2 text-sm font-medium">
-        <ListOrdered className="h-4 w-4 text-brand" />
-        Custom Rules
+    <div>
+      <div
+        className={`hidden gap-2 border-b border-border px-4 py-2 text-xs text-faint sm:grid ${INSTRUCTION_COLUMNS}`}
+      >
+        <span>When</span>
+        <span>Use</span>
+        <span>Thinking</span>
       </div>
-      {models.length === 0 ? (
-        <p className="border border-border bg-muted/20 p-3 text-sm text-muted-foreground">
-          Select at least one model on the Models &amp; Keys step to define
-          rules.
-        </p>
-      ) : (
-        <>
-          <div className="divide-y divide-border border border-border">
-            {custom.rules.map((rule, index) => (
-              <div
-                key={index}
-                className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center sm:gap-3"
-              >
-                <span className="w-10 shrink-0 text-xs text-faint">
-                  When
-                </span>
-                <Input
-                  value={rule.when}
-                  onChange={(event) => updateRule(index, { when: event.target.value })}
-                  placeholder="planning and architecture"
-                  aria-label={`Rule ${index + 1} Condition`}
-                  disabled={disabled}
-                  className="h-8 min-w-0 flex-1 px-2 text-sm"
-                />
-                <span className="w-10 shrink-0 text-xs text-faint">
-                  Use
-                </span>
-                <DropdownSelect
-                  value={rule.use}
-                  onValueChange={(value) => {
-                    const levels = modelThinkingLevels[value];
-                    updateRule(index, {
-                      use: value,
-                      thinkingLevel:
-                        rule.thinkingLevel === "auto" ||
-                        levels?.includes(rule.thinkingLevel)
-                          ? rule.thinkingLevel
-                          : "auto",
-                    });
-                  }}
-                  options={modelOptions}
-                  ariaLabel={`Rule ${index + 1} Model`}
-                  placeholder="Select Model"
-                  disabled={disabled}
-                  className="h-8 w-full px-2 text-sm font-normal sm:w-64"
-                />
-                <DropdownSelect
-                  value={rule.thinkingLevel}
-                  onValueChange={(value) =>
-                    updateRule(index, {
-                      thinkingLevel: value as CustomThinkingLevel,
-                    })
-                  }
-                  options={thinkingLevelOptions(modelThinkingLevels[rule.use])}
-                  ariaLabel={`Rule ${index + 1} Thinking Level`}
-                  placeholder="Thinking Level"
-                  disabled={disabled || !rule.use}
-                  className="h-8 w-full px-2 text-sm font-normal sm:w-36"
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() =>
-                    onCustomChange({
-                      ...custom,
-                      rules: custom.rules.filter((_, ruleIndex) => ruleIndex !== index),
-                    })
-                  }
-                  aria-label={`Remove Rule ${index + 1}`}
-                  disabled={disabled || custom.rules.length === 1}
-                  className="h-8 w-8 shrink-0 self-end px-0 text-muted-foreground hover:text-foreground sm:self-auto"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-            ))}
-          </div>
-
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                onCustomChange({
-                  ...custom,
-                  rules: [
-                    ...custom.rules,
-                    { when: "", use: "", thinkingLevel: "auto" },
-                  ],
-                })
-              }
-              disabled={disabled || custom.rules.length >= CUSTOM_RULES_MAX_COUNT}
-            >
-              <Plus className="mr-1 h-3.5 w-3.5" />
-              Add Rule
-            </Button>
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-faint">
-                Fallback
-              </span>
-              <DropdownSelect
-                value={custom.defaultModel}
-                onValueChange={(value) => {
-                  const levels = modelThinkingLevels[value];
-                  onCustomChange({
-                    ...custom,
-                    defaultModel: value,
-                    defaultThinkingLevel:
-                      custom.defaultThinkingLevel === "auto" ||
-                      levels?.includes(custom.defaultThinkingLevel)
-                        ? custom.defaultThinkingLevel
-                        : "auto",
-                  });
-                }}
-                options={[
-                  { value: "", label: "No Fallback" },
-                  ...modelOptions,
-                ]}
-                ariaLabel="Fallback Model"
-                placeholder="No Fallback"
-                disabled={disabled}
-                className="h-8 w-full px-2 text-sm font-normal sm:w-64"
-              />
-              <DropdownSelect
-                value={custom.defaultThinkingLevel}
-                onValueChange={(value) =>
-                  onCustomChange({
-                    ...custom,
-                    defaultThinkingLevel: value as CustomThinkingLevel,
-                  })
-                }
-                options={thinkingLevelOptions(
-                  modelThinkingLevels[custom.defaultModel],
-                )}
-                ariaLabel="Fallback Thinking Level"
-                placeholder="Thinking Level"
-                disabled={disabled || !custom.defaultModel}
-                className="h-8 w-full px-2 text-sm font-normal sm:w-36"
-              />
-            </div>
-          </div>
-
-          {validationError ? (
-            <p className="text-xs text-destructive">{validationError}</p>
-          ) : null}
-        </>
-      )}
+      {rules.map((rule, index) => (
+        <div
+          key={index}
+          className={`grid grid-cols-1 gap-2 border-b border-border px-4 py-2 sm:items-center ${INSTRUCTION_COLUMNS}`}
+        >
+          <Input
+            value={rule.when}
+            onChange={(event) => updateRule(index, { when: event.target.value })}
+            placeholder="Planning and architecture"
+            aria-label={`Instruction ${index + 1} Condition`}
+            disabled={disabled}
+            className="h-8 min-w-0 px-2 text-sm"
+          />
+          <DropdownSelect
+            value={rule.use}
+            onValueChange={(value) => {
+              const levels = modelThinkingLevels[value];
+              updateRule(index, {
+                use: value,
+                thinkingLevel:
+                  rule.thinkingLevel === "auto" || levels?.includes(rule.thinkingLevel)
+                    ? rule.thinkingLevel
+                    : "auto",
+              });
+            }}
+            options={modelOptions}
+            ariaLabel={`Instruction ${index + 1} Model`}
+            placeholder="Select Model"
+            disabled={disabled}
+            className="h-8 w-full px-2 text-sm font-normal"
+          />
+          <DropdownSelect
+            value={rule.thinkingLevel}
+            onValueChange={(value) =>
+              updateRule(index, { thinkingLevel: value as CustomThinkingLevel })
+            }
+            options={thinkingLevelOptions(modelThinkingLevels[rule.use])}
+            ariaLabel={`Instruction ${index + 1} Thinking Level`}
+            placeholder="Thinking"
+            disabled={disabled || !rule.use}
+            className="h-8 w-full px-2 text-sm font-normal"
+          />
+          <button
+            type="button"
+            onClick={() => setRules(rules.filter((_, i) => i !== index))}
+            aria-label={`Remove Instruction ${index + 1}`}
+            disabled={disabled}
+            className="inline-flex size-8 shrink-0 items-center justify-center justify-self-end rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      ))}
+      <div className="flex min-h-11 items-center justify-between gap-4 px-4 py-1.5">
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={addRule}
+          disabled={!canAdd}
+          className="-ml-3 text-muted-foreground hover:text-foreground"
+        >
+          <Plus className="mr-1 h-3.5 w-3.5" />
+          Add Instruction
+        </Button>
+        {validationError ? (
+          <span className="text-xs text-destructive">{validationError}</span>
+        ) : null}
+      </div>
     </div>
   );
 }

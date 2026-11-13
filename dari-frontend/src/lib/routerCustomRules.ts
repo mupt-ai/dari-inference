@@ -1,4 +1,10 @@
-import type { RouterCustomConfig } from "@/lib/auth";
+import type {
+  Router,
+  RouterCustomConfig,
+  RouterRoleModels,
+  RouterRolePrompts,
+  RoutingStrategy,
+} from "@/lib/auth";
 import {
   thinkingLevelLabel,
   type ReasoningEffort,
@@ -14,23 +20,28 @@ export type CustomFormRule = {
   thinkingLevel: CustomThinkingLevel;
 };
 
-export type CustomFormState = {
-  rules: CustomFormRule[];
-  defaultModel: string;
-  defaultThinkingLevel: CustomThinkingLevel;
-};
+export type CustomFormState = { rules: CustomFormRule[] };
 
 export function defaultCustomFormState(): CustomFormState {
-  return {
-    rules: [{ when: "", use: "", thinkingLevel: "auto" }],
-    defaultModel: "",
-    defaultThinkingLevel: "auto",
-  };
+  return { rules: [] };
 }
 
-export function customFormStateFromConfig(
-  config: RouterCustomConfig | null,
+export const NO_ROLE_MODELS: RouterRoleModels = { main: null, subagent: null };
+export const NO_ROLE_PROMPTS: RouterRolePrompts = { main: null, subagent: null };
+export const ROLE_PROMPT_MAX_LENGTH = 4000;
+
+// Blank prompts are sent as null.
+function trimmedRolePrompts(prompts: RouterRolePrompts): RouterRolePrompts {
+  const trimmed = (prompt: string | null) => prompt?.trim() || null;
+  return { main: trimmed(prompts.main), subagent: trimmed(prompts.subagent) };
+}
+
+// A router's rules apply only while it uses the custom strategy.
+export function customFormStateFromRouter(
+  router: Pick<Router, "routing_strategy" | "custom_config">,
 ): CustomFormState {
+  const config =
+    router.routing_strategy === "custom" ? router.custom_config : null;
   if (!config || config.rules.length === 0) return defaultCustomFormState();
   return {
     rules: config.rules.map((rule) => ({
@@ -38,8 +49,6 @@ export function customFormStateFromConfig(
       use: rule.use,
       thinkingLevel: rule.thinking_level ?? "auto",
     })),
-    defaultModel: config.default ?? "",
-    defaultThinkingLevel: config.default_thinking_level ?? "auto",
   };
 }
 
@@ -59,47 +68,30 @@ export function validateCustomForm(
   state: CustomFormState,
   modelThinkingLevels: Readonly<Record<string, readonly ReasoningEffort[]>>,
 ): string | null {
-  if (state.rules.length === 0) return "Add at least one routing rule.";
+  if (state.rules.length === 0) return null;
   if (state.rules.length > CUSTOM_RULES_MAX_COUNT) {
-    return `A router supports at most ${CUSTOM_RULES_MAX_COUNT} rules.`;
+    return `A router supports at most ${CUSTOM_RULES_MAX_COUNT} instructions.`;
   }
   for (const rule of state.rules) {
     if (rule.when.trim() === "") {
-      return "Every rule needs a condition describing when it applies.";
+      return "Every instruction needs a condition describing when it applies.";
     }
     if (rule.when.trim().length > CUSTOM_RULE_WHEN_MAX_LENGTH) {
-      return `Rule conditions are limited to ${CUSTOM_RULE_WHEN_MAX_LENGTH} characters.`;
+      return `Instruction conditions are limited to ${CUSTOM_RULE_WHEN_MAX_LENGTH} characters.`;
     }
     const levels = modelThinkingLevels[rule.use.trim()];
-    if (!levels) return "Every rule needs one of the router's enabled models.";
+    if (!levels) return "Every instruction needs one of the router's enabled models.";
     if (
       rule.thinkingLevel !== "auto" &&
       !levels.includes(rule.thinkingLevel)
     ) {
-      return "Every pinned rule thinking level must be enabled for its model.";
+      return "Every pinned instruction thinking level must be enabled for its model.";
     }
-  }
-  const defaultModel = state.defaultModel.trim();
-  if (defaultModel === "") return null;
-  const defaultLevels = modelThinkingLevels[defaultModel];
-  if (!defaultLevels) {
-    return "The fallback model must be one of the router's enabled models.";
-  }
-  if (
-    state.defaultThinkingLevel !== "auto" &&
-    !defaultLevels.includes(state.defaultThinkingLevel)
-  ) {
-    return "The pinned fallback thinking level must be enabled for its model.";
   }
   return null;
 }
 
-export function buildCustomConfig(
-  state: CustomFormState,
-  modelThinkingLevels: Readonly<Record<string, readonly ReasoningEffort[]>>,
-): RouterCustomConfig | null {
-  if (validateCustomForm(state, modelThinkingLevels) !== null) return null;
-  const defaultModel = state.defaultModel.trim();
+function buildCustomConfig(state: CustomFormState): RouterCustomConfig {
   return {
     rules: state.rules.map((rule) => ({
       when: rule.when.trim(),
@@ -107,11 +99,55 @@ export function buildCustomConfig(
       thinking_level:
         rule.thinkingLevel === "auto" ? null : rule.thinkingLevel,
     })),
-    default: defaultModel === "" ? null : defaultModel,
-    default_thinking_level:
-      defaultModel === "" || state.defaultThinkingLevel === "auto"
-        ? null
-        : state.defaultThinkingLevel,
+  };
+}
+
+// Roles pinned to a model the router no longer enables fall back to routing.
+export function enabledRoleModels(
+  roleModels: RouterRoleModels,
+  models: readonly string[],
+): RouterRoleModels {
+  const enabled = (model: string | null) =>
+    model !== null && models.includes(model) ? model : null;
+  return { main: enabled(roleModels.main), subagent: enabled(roleModels.subagent) };
+}
+
+export type RouterRoutingPayload = {
+  routing_strategy: RoutingStrategy;
+  custom_config?: RouterCustomConfig;
+  role_models: RouterRoleModels;
+  role_prompts: RouterRolePrompts;
+};
+
+// Routing instructions make a router custom; without any, Dari routes on evals.
+// Instructions only steer: a request none matches routes among every model.
+// Returns null while the instructions are invalid.
+export function routerRoutingPayload(
+  state: CustomFormState,
+  roleModels: RouterRoleModels,
+  rolePrompts: RouterRolePrompts,
+  modelThinkingLevels: Readonly<Record<string, readonly ReasoningEffort[]>>,
+): RouterRoutingPayload | null {
+  if (validateCustomForm(state, modelThinkingLevels) !== null) return null;
+  const role_prompts = trimmedRolePrompts(rolePrompts);
+  if (
+    (role_prompts.main?.length ?? 0) > ROLE_PROMPT_MAX_LENGTH ||
+    (role_prompts.subagent?.length ?? 0) > ROLE_PROMPT_MAX_LENGTH
+  ) {
+    return null;
+  }
+  const role_models = enabledRoleModels(
+    roleModels,
+    Object.keys(modelThinkingLevels),
+  );
+  if (state.rules.length === 0) {
+    return { routing_strategy: "dari", role_models, role_prompts };
+  }
+  return {
+    routing_strategy: "custom",
+    custom_config: buildCustomConfig(state),
+    role_models,
+    role_prompts,
   };
 }
 
@@ -121,9 +157,6 @@ export function customConfigsEqual(
 ): boolean {
   if (left === null || right === null) return left === right;
   return (
-    (left.default ?? null) === (right.default ?? null) &&
-    (left.default_thinking_level ?? null) ===
-      (right.default_thinking_level ?? null) &&
     left.rules.length === right.rules.length &&
     left.rules.every(
       (rule, index) =>

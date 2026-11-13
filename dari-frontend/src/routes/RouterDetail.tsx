@@ -28,14 +28,17 @@ import {
   updateRouter,
   type Router as ModelRouter,
   type RouterRequest,
-  type RoutingStrategy,
+  type RouterRoleModels,
+  type RouterRolePrompts,
 } from "@/lib/auth";
 import type { ReasoningEffort } from "@/lib/reasoning";
 import {
-  buildCustomConfig,
   customConfigsEqual,
-  customFormStateFromConfig,
-  validateCustomForm,
+  customFormStateFromRouter,
+  defaultCustomFormState,
+  NO_ROLE_MODELS,
+  NO_ROLE_PROMPTS,
+  routerRoutingPayload,
 } from "@/lib/routerCustomRules";
 import { ROUTING_URL } from "@/lib/env";
 import { routerChatCompletionsEndpoint } from "@/lib/routingEndpoints";
@@ -80,8 +83,9 @@ export default function RouterDetail() {
   const [evalScoreImputation, setEvalScoreImputation] = useState(false);
   const [imageCapabilityFiltering, setImageCapabilityFiltering] =
     useState(true);
-  const [strategy, setStrategy] = useState<RoutingStrategy>("dari");
-  const [custom, setCustom] = useState(customFormStateFromConfig(null));
+  const [roleModels, setRoleModels] = useState<RouterRoleModels>(NO_ROLE_MODELS);
+  const [rolePrompts, setRolePrompts] = useState<RouterRolePrompts>(NO_ROLE_PROMPTS);
+  const [custom, setCustom] = useState(defaultCustomFormState());
   const [outputTokenOverrides, setOutputTokenOverrides] =
     useState<OutputTokenOverrides>({});
   const {
@@ -124,8 +128,9 @@ export default function RouterDetail() {
         setEvalScoreImputation(item.eval_score_imputation);
         setImageCapabilityFiltering(item.image_capability_filtering);
         setAllowLongContext(item.allow_long_context ?? false);
-        setStrategy(item.routing_strategy);
-        setCustom(customFormStateFromConfig(item.custom_config));
+        setRoleModels(item.role_models);
+        setRolePrompts(item.role_prompts);
+        setCustom(customFormStateFromRouter(item));
         setOutputTokenOverrides(item.model_output_token_overrides ?? {});
       })
       .catch((e) => {
@@ -207,15 +212,13 @@ export default function RouterDetail() {
     ]
   }'`
     : "";
-  const customError =
-    strategy === "custom"
-      ? validateCustomForm(custom, modelThinkingLevels)
-      : null;
-  const customConfig =
-    strategy === "custom"
-      ? buildCustomConfig(custom, modelThinkingLevels)
-      : null;
-  const routingValid = strategy === "dari" || customError === null;
+  const routing = routerRoutingPayload(
+    custom,
+    roleModels,
+    rolePrompts,
+    modelThinkingLevels,
+  );
+  const routingValid = routing !== null;
   const hasChanges = router
     ? name.trim() !== router.name ||
       !thinkingLevelMapsEqual(
@@ -231,9 +234,14 @@ export default function RouterDetail() {
       evalScoreImputation !== router.eval_score_imputation ||
       imageCapabilityFiltering !== router.image_capability_filtering ||
       allowLongContext !== (router.allow_long_context ?? false) ||
-      strategy !== router.routing_strategy ||
-      (strategy === "custom" &&
-        !customConfigsEqual(customConfig, router.custom_config)) ||
+      routing === null ||
+      routing.routing_strategy !== router.routing_strategy ||
+      (routing.custom_config !== undefined &&
+        !customConfigsEqual(routing.custom_config, router.custom_config)) ||
+      routing.role_models.main !== router.role_models.main ||
+      routing.role_models.subagent !== router.role_models.subagent ||
+      routing.role_prompts.main !== router.role_prompts.main ||
+      routing.role_prompts.subagent !== router.role_prompts.subagent ||
       !outputTokenOverridesEqual(
         prunedOutputTokenOverrides(
           outputTokenOverrides,
@@ -282,7 +290,7 @@ export default function RouterDetail() {
       !name.trim() ||
       models.length === 0 ||
       missingUserProviderKeys ||
-      !routingValid
+      routing === null
     ) {
       return;
     }
@@ -295,8 +303,7 @@ export default function RouterDetail() {
         model_providers: modelProviders,
         provider_credential_ids: providerCredentialIdUpdates,
         provider_key_sources: providerKeySources,
-        routing_strategy: strategy,
-        custom_config: customConfig ?? undefined,
+        ...routing,
         model_thinking_levels: modelThinkingLevels,
         model_output_token_overrides: prunedOutputTokenOverrides(
           outputTokenOverrides,
@@ -326,8 +333,9 @@ export default function RouterDetail() {
       setSpeculativeRouting(updated.speculative_routing);
       setSessionPinning(updated.session_pinning);
       setNativeCompaction(updated.native_compaction);
-      setStrategy(updated.routing_strategy);
-      setCustom(customFormStateFromConfig(updated.custom_config));
+      setRoleModels(updated.role_models);
+      setRolePrompts(updated.role_prompts);
+      setCustom(customFormStateFromRouter(updated));
       setOutputTokenOverrides(updated.model_output_token_overrides ?? {});
     } catch (e) {
       setSaveError(errorMessage(e));
@@ -570,9 +578,11 @@ export default function RouterDetail() {
           <RouterRoutingSection
             models={models}
             modelGroups={modelGroups}
-            strategy={strategy}
-            onStrategyChange={setStrategy}
             modelThinkingLevels={modelThinkingLevels}
+            roleModels={roleModels}
+            onRoleModelsChange={setRoleModels}
+            rolePrompts={rolePrompts}
+            onRolePromptsChange={setRolePrompts}
             custom={custom}
             onCustomChange={setCustom}
             disabled={saving}

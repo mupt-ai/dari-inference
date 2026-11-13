@@ -35,7 +35,6 @@ model_providers:
   openai/gpt-6-astra: openrouter
 provider_credential_ids:
   openrouter: cred_...
-routing_strategy: dari
 ```
 
 ```bash
@@ -71,7 +70,6 @@ subscription_providers:
   - anthropic
 subscription_api_fallback_models:
   - openai/gpt-6.1-sol
-routing_strategy: dari
 ```
 
 Or with flags, where `--managed-key` or `--provider-credential` chooses the API fallback credential:

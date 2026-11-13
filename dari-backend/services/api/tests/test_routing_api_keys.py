@@ -161,6 +161,8 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "autorouting_enabled": False,
         "routing_strategy": "dari",
         "custom_config": None,
+        "role_models": {"main": None, "subagent": None},
+        "role_prompts": {"main": None, "subagent": None},
         "model_thinking_levels": {"openai/gpt-5.6-sol": ["off"]},
         "fast_models": [],
         "model_prices": {
@@ -652,6 +654,7 @@ def test_router_custom_strategy_round_trip() -> None:
                 "use": "openai/gpt-5.6-sol",
             },
         ],
+        # Released CLIs may still send a fallback; it is accepted and ignored.
         "default": "openai/gpt-5.6-sol",
     }
     canonical_config = {
@@ -667,8 +670,6 @@ def test_router_custom_strategy_round_trip() -> None:
                 "thinking_level": None,
             },
         ],
-        "default": "openai/gpt-5.6-sol",
-        "default_thinking_level": None,
     }
     with build_test_client() as client:
         token, organization_id = _bootstrap_org(
@@ -753,6 +754,108 @@ def test_router_custom_strategy_round_trip() -> None:
     assert switched.status_code == 200
     assert switched.json()["routing_strategy"] == "dari"
     assert switched.json()["custom_config"] is None
+
+
+def test_router_role_models_round_trip() -> None:
+    models = ["openai/gpt-5.6-sol", "anthropic/claude-fable-5"]
+    pinned = {"main": "anthropic/claude-fable-5", "subagent": "openai/gpt-5.6-sol"}
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.routing.roles_user",
+            subject="sup_routing_roles_user",
+            email="routing-roles@example.test",
+        )
+        routing_api_key = _create_routing_api_key(
+            client, token=token, organization_id=organization_id
+        )
+        routers_url = f"/v1/organizations/{organization_id}/routers"
+        keys = {"openai": "sk-openai", "anthropic": "sk-anthropic"}
+        created = client.post(
+            routers_url,
+            headers=_auth_headers(token),
+            json={
+                "name": "Static router",
+                "enabled_models": models,
+                "provider_keys": keys,
+                "role_models": pinned,
+                "role_prompts": {"main": "  Delegate exploration to subagents. "},
+            },
+        )
+        router_id = created.json()["id"]
+        router_url = f"{routers_url}/{router_id}"
+        resolved = client.post(
+            f"/internal/routing/routers/{router_id}/resolve",
+            headers={"X-Dari-Internal-Token": "test-routing-internal-token"},
+            json={"api_key": routing_api_key},
+        )
+        unchanged = client.put(
+            router_url,
+            headers=_auth_headers(token),
+            json={"name": "Static router", "enabled_models": models, "provider_keys": {}},
+        )
+        dropped_pinned_model = client.put(
+            router_url,
+            headers=_auth_headers(token),
+            json={
+                "name": "Static router",
+                "enabled_models": ["anthropic/claude-fable-5"],
+                "provider_keys": {},
+            },
+        )
+        cleared = client.put(
+            router_url,
+            headers=_auth_headers(token),
+            json={
+                "name": "Static router",
+                "enabled_models": models,
+                "provider_keys": {},
+                "role_models": {"main": "anthropic/claude-fable-5"},
+            },
+        )
+        not_enabled = client.post(
+            routers_url,
+            headers=_auth_headers(token),
+            json={
+                "name": "Broken static router",
+                "enabled_models": ["openai/gpt-5.6-sol"],
+                "provider_keys": {"openai": "sk-openai"},
+                "role_models": {"main": "anthropic/claude-fable-5"},
+            },
+        )
+        routed = client.post(
+            routers_url,
+            headers=_auth_headers(token),
+            json={
+                "name": "Routed router",
+                "enabled_models": ["openai/gpt-5.6-sol"],
+                "provider_keys": {"openai": "sk-openai"},
+            },
+        )
+
+    assert created.status_code == 201
+    assert created.json()["role_models"] == pinned
+    assert resolved.status_code == 200
+    assert resolved.json()["role_models"] == pinned
+    assert resolved.json()["role_prompts"] == {
+        "main": "Delegate exploration to subagents.",
+        "subagent": None,
+    }
+    assert unchanged.status_code == 200
+    assert unchanged.json()["role_models"] == pinned
+    assert unchanged.json()["role_prompts"]["main"] == "Delegate exploration to subagents."
+    assert dropped_pinned_model.status_code == 400
+    assert "role_models.subagent" in dropped_pinned_model.json()["detail"]
+    assert cleared.status_code == 200
+    assert cleared.json()["role_models"] == {
+        "main": "anthropic/claude-fable-5",
+        "subagent": None,
+    }
+    assert not_enabled.status_code == 400
+    assert "enabled models" in not_enabled.json()["detail"]
+    assert routed.status_code == 201
+    assert routed.json()["role_models"] == {"main": None, "subagent": None}
+    assert routed.json()["role_prompts"] == {"main": None, "subagent": None}
 
 
 def test_router_create_rejects_misspelled_eval_import_field() -> None:

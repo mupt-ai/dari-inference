@@ -12,7 +12,7 @@ from agent_host.contracts import (
     ROUTER_CUSTOM_RULES_MAX_COUNT,
 )
 
-_CUSTOM_CONFIG_FIELDS = frozenset({"rules", "default", "default_thinking_level"})
+_CUSTOM_CONFIG_FIELDS = frozenset({"rules"})
 _CUSTOM_RULE_FIELDS = frozenset({"when", "use", "thinking_level"})
 
 
@@ -33,8 +33,6 @@ class CustomRouterRule:
 @dataclass(frozen=True, slots=True)
 class CustomRouterConfig:
     rules: tuple[CustomRouterRule, ...]
-    default: str | None = None
-    default_thinking_level: str | None = None
 
     @classmethod
     def normalize(
@@ -72,15 +70,7 @@ class CustomRouterConfig:
         parsed_rules = tuple(
             _parse_rule(rule, index) for index, rule in enumerate(rules)
         )
-        default, default_thinking_level = _parse_default(
-            config.get("default"),
-            config.get("default_thinking_level"),
-        )
-        return cls(
-            rules=parsed_rules,
-            default=default,
-            default_thinking_level=default_thinking_level,
-        )
+        return cls(rules=parsed_rules)
 
     def require_enabled_model_thinking_levels(
         self, model_thinking_levels: Mapping[str, list[str]]
@@ -92,36 +82,106 @@ class CustomRouterConfig:
                 model_thinking_levels=model_thinking_levels,
                 label=f"custom_config.rules[{index}]",
             )
-        if self.default is not None:
-            _require_enabled_target(
-                model=self.default,
-                thinking_level=self.default_thinking_level,
-                model_thinking_levels=model_thinking_levels,
-                label="custom_config.default",
-            )
         return self
 
     def without_model(self, model_id: str) -> CustomRouterConfig | None:
         remaining_rules = tuple(rule for rule in self.rules if rule.use != model_id)
-        if len(remaining_rules) == len(self.rules) and self.default != model_id:
+        if len(remaining_rules) == len(self.rules):
             return self
-        if not remaining_rules:
-            return None
-        removing_default = self.default == model_id
-        return CustomRouterConfig(
-            rules=remaining_rules,
-            default=None if removing_default else self.default,
-            default_thinking_level=(
-                None if removing_default else self.default_thinking_level
-            ),
-        )
+        return CustomRouterConfig(rules=remaining_rules) if remaining_rules else None
 
     def to_json(self) -> dict[str, object]:
-        return {
-            "rules": [rule.to_json() for rule in self.rules],
-            "default": self.default,
-            "default_thinking_level": self.default_thinking_level,
-        }
+        return {"rules": [rule.to_json() for rule in self.rules]}
+
+
+@dataclass(frozen=True, slots=True)
+class RouterRoleModels:
+    """Fixed models for a router's agent roles; None routes that role.
+
+    Subagents include workflow agents. Background requests never use these.
+    """
+
+    main: str | None = None
+    subagent: str | None = None
+
+    @classmethod
+    def normalize(
+        cls,
+        value: Mapping[str, object],
+        enabled_models: tuple[str, ...],
+    ) -> RouterRoleModels:
+        parsed = cls.from_storage(value) or cls()
+        for role, model in parsed.to_json().items():
+            if model is not None and model not in enabled_models:
+                raise ValueError(
+                    f"role_models.{role} must be one of the router's enabled models."
+                )
+        return parsed
+
+    @classmethod
+    def from_storage(cls, value: Mapping[str, object] | None) -> RouterRoleModels | None:
+        if value is None:
+            return None
+
+        def model(role: str) -> str | None:
+            raw = value.get(role)
+            if raw is None:
+                return None
+            if not isinstance(raw, str) or not raw.strip():
+                raise ValueError(f"role_models.{role} must be null or a model id.")
+            return raw.strip()
+
+        return cls(main=model("main"), subagent=model("subagent"))
+
+    def without_model(self, model_id: str) -> RouterRoleModels:
+        return RouterRoleModels(
+            main=None if self.main == model_id else self.main,
+            subagent=None if self.subagent == model_id else self.subagent,
+        )
+
+    def to_json(self) -> dict[str, str | None]:
+        return {"main": self.main, "subagent": self.subagent}
+
+    def to_storage(self) -> dict[str, str | None] | None:
+        return None if self == RouterRoleModels() else self.to_json()
+
+
+ROUTER_ROLE_PROMPT_MAX_LENGTH = 4000
+
+
+@dataclass(frozen=True, slots=True)
+class RouterRolePrompts:
+    """Text appended to the end of each agent role's system prompt."""
+
+    main: str | None = None
+    subagent: str | None = None
+
+    @classmethod
+    def from_storage(cls, value: Mapping[str, object] | None) -> RouterRolePrompts:
+        if value is None:
+            return cls()
+
+        def prompt(role: str) -> str | None:
+            raw = value.get(role)
+            if raw is None:
+                return None
+            if not isinstance(raw, str):
+                raise ValueError(f"role_prompts.{role} must be null or text.")
+            text = raw.strip()
+            if len(text) > ROUTER_ROLE_PROMPT_MAX_LENGTH:
+                raise ValueError(
+                    f"role_prompts.{role} must be at most "
+                    f"{ROUTER_ROLE_PROMPT_MAX_LENGTH} characters."
+                )
+            return text or None
+
+        return cls(main=prompt("main"), subagent=prompt("subagent"))
+
+    def to_json(self) -> dict[str, str | None]:
+        return {"main": self.main, "subagent": self.subagent}
+
+    def to_storage(self) -> dict[str, str | None] | None:
+        return None if self == RouterRolePrompts() else self.to_json()
 
 
 def _parse_rule(rule: object, index: int) -> CustomRouterRule:
@@ -159,22 +219,6 @@ def _parse_rule(rule: object, index: int) -> CustomRouterRule:
         use=model,
         thinking_level=thinking_level,
     )
-
-
-def _parse_default(
-    default: object,
-    default_thinking_level: object,
-) -> tuple[str | None, str | None]:
-    if default is None and default_thinking_level is None:
-        return None, None
-    normalized = default.strip() if isinstance(default, str) else ""
-    if not normalized:
-        raise ValueError("custom_config.default must be a non-empty string.")
-    thinking_level = _parse_thinking_level(
-        default_thinking_level,
-        label="custom_config.default_thinking_level",
-    )
-    return normalized, thinking_level
 
 
 def _parse_thinking_level(value: object, *, label: str) -> str | None:

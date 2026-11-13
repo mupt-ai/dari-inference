@@ -48,7 +48,10 @@ from agent_host.application.routing import (
     _normalize_model_thinking_levels,
     _stored_custom_router_config,
 )
-from agent_host.application.custom_router_config import CustomRouterConfig
+from agent_host.application.custom_router_config import (
+    CustomRouterConfig,
+    RouterRoleModels,
+)
 from agent_host.application.routing_model_catalog import (
     RouterModelCatalogEntry,
     RouterModelCost,
@@ -1343,8 +1346,6 @@ async def test_delete_custom_router_model_prunes_org_router_links() -> None:
                             "thinking_level": "medium",
                         }
                     ],
-                    "default": "acme/qwen3-delete",
-                    "default_thinking_level": "medium",
                 },
             )
             mixed_router = await router_service.create_router(
@@ -1356,6 +1357,7 @@ async def test_delete_custom_router_model_prunes_org_router_links() -> None:
                 provider_keys={},
                 provider_key_sources={"acme": "user"},
                 routing_strategy="custom",
+                role_models={"main": "acme/qwen3-keep", "subagent": "acme/qwen3-delete"},
                 custom_config={
                     "rules": [
                         {
@@ -1369,8 +1371,6 @@ async def test_delete_custom_router_model_prunes_org_router_links() -> None:
                             "thinking_level": "medium",
                         },
                     ],
-                    "default": "acme/qwen3-delete",
-                    "default_thinking_level": "medium",
                 },
             )
 
@@ -1399,6 +1399,7 @@ async def test_delete_custom_router_model_prunes_org_router_links() -> None:
         assert summary.providers == ()
         assert summary.routing_strategy == "dari"
         assert summary.custom_config is None
+        assert mixed_summary.role_models == RouterRoleModels(main="acme/qwen3-keep")
         assert mixed_summary.enabled_models == ("acme/qwen3-keep",)
         assert mixed_summary.routing_strategy == "custom"
         assert mixed_summary.custom_config is not None
@@ -1410,8 +1411,6 @@ async def test_delete_custom_router_model_prunes_org_router_links() -> None:
                     "thinking_level": "medium",
                 }
             ],
-            "default": None,
-            "default_thinking_level": None,
         }
     finally:
         await engine.dispose()
@@ -3170,8 +3169,6 @@ def test_stored_custom_router_config_applies_catalog_thinking_level_aliases() ->
                 "thinking_level": "low",
             }
         ],
-        "default": model_id,
-        "default_thinking_level": "medium",
     }
 
     normalized = _stored_custom_router_config(
@@ -3188,8 +3185,6 @@ def test_stored_custom_router_config_applies_catalog_thinking_level_aliases() ->
                 "thinking_level": "high",
             }
         ],
-        "default": model_id,
-        "default_thinking_level": "high",
     }
     normalized.require_enabled_model_thinking_levels({model_id: ["high"]})
     with pytest.raises(ValueError, match="thinking level 'low' must be enabled"):
@@ -3506,24 +3501,7 @@ def test_custom_router_config_validation_edges() -> None:
                 "thinking_level": "off",
             },
         ],
-        "default": None,
-        "default_thinking_level": None,
     }
-    with_default = CustomRouterConfig.normalize(
-        {
-            "rules": [
-                {
-                    "when": "planning",
-                    "use": "anthropic/claude-sonnet-5",
-                    "thinking_level": "medium",
-                }
-            ],
-            "default": "openai/gpt-5.6-sol",
-            "default_thinking_level": "off",
-        },
-        enabled,
-    )
-    assert with_default.default == "openai/gpt-5.6-sol"
 
     for config, message in [
         ({"rules": []}, r"rules must be a non-empty array"),
@@ -3608,24 +3586,9 @@ def test_custom_router_config_validation_edges() -> None:
                         "thinking_level": "off",
                     }
                 ],
-                "default": "openai/not-enabled",
-                "default_thinking_level": "medium",
+                "default": "openai/gpt-5.6-sol",
             },
-            r"default must use one of the router's enabled models",
-        ),
-        (
-            {
-                "rules": [
-                    {
-                        "when": "planning",
-                        "use": "openai/gpt-5.6-sol",
-                        "thinking_level": "off",
-                    }
-                ],
-                "default": "  ",
-                "default_thinking_level": "medium",
-            },
-            r"default must be a non-empty string",
+            r"Unknown custom_config fields: default",
         ),
     ]:
         with pytest.raises(ValueError, match=message):
@@ -3655,8 +3618,6 @@ def test_custom_router_config_from_storage_defaults_legacy_targets_to_auto() -> 
                 "thinking_level": None,
             }
         ],
-        "default": "openai/gpt-5.6-sol",
-        "default_thinking_level": None,
     }
 
 
@@ -3677,8 +3638,6 @@ async def test_model_router_service_custom_strategy_lifecycle() -> None:
                 "thinking_level": "off",
             },
         ],
-        "default": "openai/gpt-5.6-sol",
-        "default_thinking_level": "off",
     }
     try:
         async with session_factory() as session:

@@ -235,6 +235,8 @@ async def resolve_model_router(
             if resolved.custom_config is not None
             else None
         ),
+        role_models=resolved.role_models.to_json(),
+        role_prompts=resolved.role_prompts.to_json(),
         model_thinking_levels=resolved.model_thinking_levels,
         fast_models=list(resolved.fast_models),
         model_prices={

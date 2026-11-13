@@ -19,6 +19,11 @@ const DECISION_SOURCE_CHIPS: Record<string, { label: string; title: string }> = 
     title:
       "Served the session's pinned model and thinking level; the policy was not consulted.",
   },
+  role_model: {
+    label: "Role Rule",
+    title:
+      "Served the router's fixed model for this role; the policy was not consulted.",
+  },
   prefetched_lease: {
     label: "Decided",
     title:

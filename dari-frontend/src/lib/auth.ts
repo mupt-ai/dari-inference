@@ -336,17 +336,25 @@ export type RouterModelGroup = {
 
 export type RoutingStrategy = "dari" | "custom";
 
+// A pinned role is served that model directly; null routes it.
+export type RouterRoleModels = {
+  main: string | null;
+  subagent: string | null;
+};
+
+// Text appended to the end of each role's system prompt; null adds none.
+export type RouterRolePrompts = {
+  main: string | null;
+  subagent: string | null;
+};
+
 export type RouterCustomRule = {
   when: string;
   use: string;
   thinking_level: ReasoningEffort | null;
 };
 
-export type RouterCustomConfig = {
-  rules: RouterCustomRule[];
-  default: string | null;
-  default_thinking_level: ReasoningEffort | null;
-};
+export type RouterCustomConfig = { rules: RouterCustomRule[] };
 
 export type Router = {
   id: string;
@@ -379,6 +387,8 @@ export type Router = {
   selector_image_input_enabled: boolean;
   routing_strategy: RoutingStrategy;
   custom_config: RouterCustomConfig | null;
+  role_models: RouterRoleModels;
+  role_prompts: RouterRolePrompts;
   model_thinking_levels: Record<string, ReasoningEffort[]>;
   model_output_token_overrides: Record<
     string,
@@ -811,6 +821,8 @@ export type CreateRouterInput = {
   provider_key_sources?: Record<string, ProviderKeySource>;
   routing_strategy?: RoutingStrategy;
   custom_config?: RouterCustomConfig;
+  role_models?: RouterRoleModels;
+  role_prompts?: RouterRolePrompts;
   model_thinking_levels?: Record<string, ReasoningEffort[]>;
   model_output_token_overrides?: Record<
     string,
@@ -851,6 +863,8 @@ export async function updateRouter(
     provider_key_sources?: Record<string, ProviderKeySource>;
     routing_strategy?: RoutingStrategy;
     custom_config?: RouterCustomConfig;
+    role_models?: RouterRoleModels;
+    role_prompts?: RouterRolePrompts;
     model_thinking_levels?: Record<string, ReasoningEffort[]>;
     model_output_token_overrides?: Record<
       string,

@@ -44,7 +44,11 @@ from agent_host.execution import ObjectStore
 from agent_host.observability import capture_async as capture_event
 
 from .credentials import CredentialCipher
-from .custom_router_config import CustomRouterConfig
+from .custom_router_config import (
+    CustomRouterConfig,
+    RouterRoleModels,
+    RouterRolePrompts,
+)
 from .eval_scores import visible_eval_scores_by_eval
 from .errors import (
     OrganizationCredentialNotFoundError,
@@ -148,6 +152,8 @@ class ModelRouterSummary:
     deleted_at: datetime | None
     routing_strategy: str = ROUTING_STRATEGY_DARI
     custom_config: CustomRouterConfig | None = None
+    role_models: RouterRoleModels = field(default_factory=RouterRoleModels)
+    role_prompts: RouterRolePrompts = field(default_factory=RouterRolePrompts)
     model_thinking_levels: dict[str, list[str]] = field(default_factory=dict)
     model_output_token_overrides: dict[str, dict[str, int]] = field(
         default_factory=dict
@@ -265,6 +271,8 @@ class ResolvedModelRouter:
     prefix_hits: tuple[ResolvedRoutingPrefixHit, ...] = ()
     routing_strategy: str = ROUTING_STRATEGY_DARI
     custom_config: CustomRouterConfig | None = None
+    role_models: RouterRoleModels = field(default_factory=RouterRoleModels)
+    role_prompts: RouterRolePrompts = field(default_factory=RouterRolePrompts)
     model_thinking_levels: dict[str, list[str]] = field(default_factory=dict)
     fast_models: tuple[str, ...] = ()
     model_prices: dict[str, RouterModelCost] = field(default_factory=dict)
@@ -667,6 +675,8 @@ class ModelRouterService:
         model_providers: dict[str, str] | None = None,
         routing_strategy: str | None = None,
         custom_config: dict[str, object] | None = None,
+        role_models: dict[str, object] | None = None,
+        role_prompts: dict[str, object] | None = None,
         model_thinking_levels: dict[str, list[str]] | None = None,
         model_output_token_overrides: dict[str, dict[str, int]] | None = None,
         fast_models: list[str] | None = None,
@@ -751,6 +761,9 @@ class ModelRouterService:
             current_custom_config=None,
             model_thinking_levels=normalized_model_thinking_levels,
         )
+        normalized_role_models = RouterRoleModels.normalize(
+            role_models or {}, normalized_models
+        )
         stored_lease_context = (
             True if lease_context_enabled is None else lease_context_enabled
         )
@@ -790,6 +803,8 @@ class ModelRouterService:
             custom_config_json=(
                 custom_config.to_json() if custom_config is not None else None
             ),
+            role_models=normalized_role_models.to_storage(),
+            role_prompts=RouterRolePrompts.from_storage(role_prompts).to_storage(),
             model_thinking_levels=normalized_model_thinking_levels,
             model_output_token_overrides=(normalized_output_token_overrides or None),
             speculative_routing=_stored_speculative_routing(
@@ -867,6 +882,8 @@ class ModelRouterService:
                 "fast_model_count": len(normalized_fast_models),
                 "provider_names": list(record.provider_names),
                 "has_custom_config": custom_config is not None,
+                "role_models": normalized_role_models.to_json(),
+                "has_role_prompts": record.role_prompts is not None,
                 "speculative_routing": record.speculative_routing,
                 "session_pinning": record.session_pinning,
                 "native_compaction": record.native_compaction,
@@ -900,6 +917,8 @@ class ModelRouterService:
         model_providers: dict[str, str] | None = None,
         routing_strategy: str | None = None,
         custom_config: dict[str, object] | None = None,
+        role_models: dict[str, object] | None = None,
+        role_prompts: dict[str, object] | None = None,
         model_thinking_levels: dict[str, list[str]] | None = None,
         model_output_token_overrides: dict[str, dict[str, int]] | None = None,
         fast_models: list[str] | None = None,
@@ -1019,6 +1038,12 @@ class ModelRouterService:
             ),
             model_thinking_levels=normalized_model_thinking_levels,
         )
+        normalized_role_models = RouterRoleModels.normalize(
+            role_models
+            if role_models is not None
+            else (record.role_models or {}),
+            normalized_models,
+        )
         custom_key_providers = set(
             routing_credentials.custom_provider_credential_ids(credential_model_configs)
         )
@@ -1068,6 +1093,11 @@ class ModelRouterService:
         record.custom_config_json = (
             custom_config.to_json() if custom_config is not None else None
         )
+        record.role_models = normalized_role_models.to_storage()
+        if role_prompts is not None:
+            record.role_prompts = RouterRolePrompts.from_storage(
+                role_prompts
+            ).to_storage()
         record.model_thinking_levels = normalized_model_thinking_levels
         record.model_output_token_overrides = normalized_output_token_overrides or None
         record.speculative_routing = _stored_speculative_routing(
@@ -1414,6 +1444,9 @@ class ModelRouterService:
                 router.custom_config_json,
                 model_configs=model_configs,
             ),
+            role_models=RouterRoleModels.from_storage(router.role_models)
+            or RouterRoleModels(),
+            role_prompts=RouterRolePrompts.from_storage(router.role_prompts),
             model_thinking_levels=model_thinking_levels,
             fast_models=fast_models,
             model_prices={
@@ -1674,6 +1707,9 @@ class ModelRouterService:
                 record.custom_config_json,
                 model_configs=model_configs,
             ),
+            role_models=RouterRoleModels.from_storage(record.role_models)
+            or RouterRoleModels(),
+            role_prompts=RouterRolePrompts.from_storage(record.role_prompts),
             model_thinking_levels=model_thinking_levels,
             model_output_token_overrides=model_output_token_overrides,
             fast_models=fast_models,
@@ -2871,11 +2907,6 @@ def _stored_custom_router_config(
                 thinking_level=aliased_level(rule.use, rule.thinking_level),
             )
             for rule in config.rules
-        ),
-        default_thinking_level=(
-            aliased_level(config.default, config.default_thinking_level)
-            if config.default is not None
-            else None
         ),
     )
 

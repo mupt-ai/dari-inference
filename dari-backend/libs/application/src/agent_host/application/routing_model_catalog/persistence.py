@@ -6,13 +6,13 @@ from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 import dataclasses
 
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.db import ModelRouter, ModelRouterEnabledModel, OrganizationCredential
 from agent_host.db import RoutingModelCatalogEntry as RoutingModelCatalogRecord
 
-from ..custom_router_config import CustomRouterConfig
+from ..custom_router_config import CustomRouterConfig, RouterRoleModels
 from .groups import groups_from_entries
 from .loader import built_in_router_model_catalog_entries
 from .providers import is_builtin_provider, provider_label
@@ -120,15 +120,20 @@ async def _remove_deleted_custom_model_from_router_configs(
     result = await session.scalars(
         select(ModelRouter).where(
             ModelRouter.organization_id == organization_id,
-            ModelRouter.custom_config_json.is_not(None),
+            or_(
+                ModelRouter.custom_config_json.is_not(None),
+                ModelRouter.role_models.is_not(None),
+            ),
         )
     )
     for router in result:
         config = CustomRouterConfig.from_storage(router.custom_config_json)
-        if config is None:
-            continue
-        next_config = config.without_model(model_id)
-        if next_config == config:
+        next_config = config.without_model(model_id) if config is not None else None
+        role_models = RouterRoleModels.from_storage(router.role_models)
+        next_role_models = (
+            role_models.without_model(model_id) if role_models is not None else None
+        )
+        if next_config == config and next_role_models == role_models:
             continue
         router.updated_at = updated_at
         router.custom_config_json = (
@@ -136,6 +141,9 @@ async def _remove_deleted_custom_model_from_router_configs(
         )
         if next_config is None and router.routing_strategy == "custom":
             router.routing_strategy = "dari"
+        router.role_models = (
+            next_role_models.to_storage() if next_role_models is not None else None
+        )
 
 
 async def lock_catalog_model_ids(

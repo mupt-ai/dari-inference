@@ -96,6 +96,16 @@ async def create_router(
                 if payload.custom_config is not None
                 else None
             ),
+            role_models=(
+                payload.role_models.model_dump()
+                if payload.role_models is not None
+                else None
+            ),
+            role_prompts=(
+                payload.role_prompts.model_dump()
+                if payload.role_prompts is not None
+                else None
+            ),
             model_thinking_levels=payload.model_thinking_levels,
             model_output_token_overrides=payload.model_output_token_overrides,
             fast_models=payload.fast_models,
@@ -421,6 +431,16 @@ async def update_router(
                 if payload.custom_config is not None
                 else None
             ),
+            role_models=(
+                payload.role_models.model_dump()
+                if payload.role_models is not None
+                else None
+            ),
+            role_prompts=(
+                payload.role_prompts.model_dump()
+                if payload.role_prompts is not None
+                else None
+            ),
             model_thinking_levels=payload.model_thinking_levels,
             model_output_token_overrides=payload.model_output_token_overrides,
             fast_models=payload.fast_models,
@@ -537,6 +557,8 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             "custom_config": (
                 item.custom_config.to_json() if item.custom_config is not None else None
             ),
+            "role_models": item.role_models.to_json(),
+            "role_prompts": item.role_prompts.to_json(),
             "model_thinking_levels": item.model_thinking_levels,
             "model_output_token_overrides": item.model_output_token_overrides,
             "fast_models": list(item.fast_models),

@@ -128,4 +128,4 @@ const policy = createDariRoutingPolicy({
 });
 ```
 
-Custom rules restrict the candidates to the rule and default targets, and the selector request is the same one every router uses with a short rules section appended to its system prompt. The selector must return an eligible model and effort. For a fully local deterministic policy, write a `RoutingPolicy` directly; for full preparation/finalization control, use the [advanced policy engine](/framework/decision-pipeline).
+Custom rules steer the selector without narrowing the candidates: a request no rule matches is routed among every candidate as usual. The selector request is the same one every router uses with a short rules section appended to its system prompt. The selector must return an eligible model and effort. For a fully local deterministic policy, write a `RoutingPolicy` directly; for full preparation/finalization control, use the [advanced policy engine](/framework/decision-pipeline).

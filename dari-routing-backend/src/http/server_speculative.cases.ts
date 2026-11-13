@@ -414,27 +414,6 @@ test("a zero-credit BYOK org is refused before speculation runs a provider", asy
   expect(testState.usageCalls).toHaveLength(0);
 });
 
-test("custom speculation does not serve a previous model removed from current rules", async () => {
-  const payload = { ...chatTurn(), stream: true };
-  selectAnthropic();
-  globalThis.fetch = routerFetchMock({
-    resolveResponse: twoModelRouter({
-      routing_strategy: "custom",
-      custom_config: { rules: [{ when: "all", use: "anthropic/claude-sonnet-4-6", thinking_level: "medium" }] },
-      speculative_routing: true,
-      prefix_hits: [chatPrefixEntry(payload, { conversation_id: "c-rule-edit" })],
-    }),
-  });
-
-  const response = await postChat(payload);
-  await response.text();
-  expect(response.headers.get("x-dari-selected-model")).toBe("anthropic/claude-sonnet-4-6");
-  expect(testState.providerCalls.map((call) => call.model)).toEqual([
-    DEFAULT_SELECTOR_MODEL,
-    "anthropic/claude-sonnet-4-6",
-  ]);
-});
-
 function chatTurn(followUp = "next question"): ChatCompletionRequest {
   return {
     model: "dari/routing",

@@ -41,6 +41,27 @@ Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key inste
 
 If Claude Code is signed in to claude.ai, the launcher sends the Routing key in a custom `Authorization` header (`ANTHROPIC_CUSTOM_HEADERS`) instead of `ANTHROPIC_AUTH_TOKEN`. Claude Code turns off claude.ai connectors and Artifacts whenever `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY` is set, so this keeps them working while every model request still goes to Dari with the Routing key. Your claude.ai sign-in is never sent to Dari. If you run `/login` inside a session, relaunch `dari claude` to pick it up.
 
+## Fixed Main And Subagent Models
+
+To run the main agent on one model and subagents (including workflow agents) on another, set the router's [Role Models](/router/create-a-router#role-models) and assign it to Claude Code:
+
+```bash
+dari router create "Claude Code" \
+  --model anthropic/claude-fable-5-2,deepseek-ai/DeepSeek-V4.1-Flash-1017 \
+  --main-model anthropic/claude-fable-5-2 \
+  --subagent-model deepseek-ai/DeepSeek-V4.1-Flash-1017
+dari router assign-agent <router_id> claude
+dari claude
+```
+
+A pinned role is served its model directly, whatever model Claude Code requests for it. Change a role later with `dari router update <router_id> --subagent-model <model>`, or pass an empty value (`--main-model ""`) to route it again.
+
+To nudge the main agent to delegate more, add a role prompt. It is appended to the end of that role's system prompt on every request:
+
+```bash
+dari router update <router_id> --main-prompt "Delegate codebase exploration and independent edits to subagents."
+```
+
 ## Desktop App
 
 The Claude desktop app does not run through the launcher. Configure it once:

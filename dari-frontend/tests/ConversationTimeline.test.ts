@@ -69,6 +69,15 @@ test("labels a session pin hold as pinned", () => {
   ).toBe("Pinned");
 });
 
+test("labels a role-pinned step as a role rule", () => {
+  expect(
+    decisionSourceChipDetails({
+      decision_source: "role_model",
+      selector_policy_bypassed: false,
+    })?.label,
+  ).toBe("Role Rule");
+});
+
 test("preserves global step indexes for a partial conversation page", () => {
   const allSteps = conversationSteps(31);
   const entries = groupConversationTimelineSteps(allSteps.slice(-25), 31);

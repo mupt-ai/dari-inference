@@ -532,6 +532,15 @@ class ModelRouter(Base):
     custom_config_json: Mapped[dict[str, Any] | None] = mapped_column(
         JSON_TYPE, nullable=True
     )
+    # {"main": model | null, "subagent": model | null}; null routes every role.
+    role_models: Mapped[dict[str, str | None] | None] = mapped_column(
+        JSON_TYPE, nullable=True
+    )
+    # {"main": text | null, "subagent": text | null}, appended to each role's
+    # system prompt.
+    role_prompts: Mapped[dict[str, str | None] | None] = mapped_column(
+        JSON_TYPE, nullable=True
+    )
     model_thinking_levels: Mapped[dict[str, list[str]] | None] = mapped_column(
         JSON_TYPE,
         nullable=True,

@@ -18,12 +18,17 @@ import { Input } from "@/components/ui/input";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
 import { useRouterModelSuggestions } from "@/hooks/useRouterModelSuggestions";
 import { useRouterProviderCredentials } from "@/hooks/useRouterProviderCredentials";
-import { createRouter, type RoutingStrategy } from "@/lib/auth";
+import {
+  createRouter,
+  type RouterRoleModels,
+  type RouterRolePrompts,
+} from "@/lib/auth";
 import type { ReasoningEffort } from "@/lib/reasoning";
 import {
-  buildCustomConfig,
   defaultCustomFormState,
-  validateCustomForm,
+  NO_ROLE_MODELS,
+  NO_ROLE_PROMPTS,
+  routerRoutingPayload,
 } from "@/lib/routerCustomRules";
 import {
   applyModelSuggestion,
@@ -64,7 +69,8 @@ export default function RouterNew() {
     useState(true);
   const [modelSuggestion, setModelSuggestion] =
     useState<RouterModelSuggestionId | null>("default");
-  const [strategy, setStrategy] = useState<RoutingStrategy>("dari");
+  const [roleModels, setRoleModels] = useState<RouterRoleModels>(NO_ROLE_MODELS);
+  const [rolePrompts, setRolePrompts] = useState<RouterRolePrompts>(NO_ROLE_PROMPTS);
   const [custom, setCustom] = useState(defaultCustomFormState());
   const [outputTokenOverrides, setOutputTokenOverrides] =
     useState<OutputTokenOverrides>({});
@@ -113,7 +119,8 @@ export default function RouterNew() {
     setImageCapabilityFiltering(true);
     setAllowLongContext(false);
     setModelSuggestion("default");
-    setStrategy("dari");
+    setRoleModels(NO_ROLE_MODELS);
+    setRolePrompts(NO_ROLE_PROMPTS);
     setCustom(defaultCustomFormState());
     setOutputTokenOverrides({});
   }, [ctx.currentOrg.id]);
@@ -152,15 +159,19 @@ export default function RouterNew() {
   }
 
   const stepIndex = STEPS.findIndex((item) => item.key === step);
+  const routing = routerRoutingPayload(
+    custom,
+    roleModels,
+    rolePrompts,
+    modelThinkingLevels,
+  );
   const stepValid: Record<StepKey, boolean> = {
     name: name.trim().length > 0,
     models:
       modelGroups !== null &&
       models.length > 0 &&
       missingUserKeyProviders.length === 0,
-    routing:
-      strategy === "dari" ||
-      validateCustomForm(custom, modelThinkingLevels) === null,
+    routing: routing !== null,
   };
   const canCreate = stepValid.name && stepValid.models && stepValid.routing;
 
@@ -180,22 +191,17 @@ export default function RouterNew() {
       goNext();
       return;
     }
-    if (!canCreate) return;
+    if (!canCreate || routing === null) return;
     setCreating(true);
     setError(null);
     try {
-      const customConfig =
-        strategy === "custom"
-          ? buildCustomConfig(custom, modelThinkingLevels)
-          : null;
       const router = await createRouter(ctx.currentOrg.id, {
         name: name.trim(),
         enabled_models: models,
         model_providers: modelProviders,
         provider_credential_ids: providerCredentialIdUpdates,
         provider_key_sources: providerKeySources,
-        routing_strategy: strategy,
-        custom_config: customConfig ?? undefined,
+        ...routing,
         model_thinking_levels: modelThinkingLevels,
         model_output_token_overrides: prunedOutputTokenOverrides(
           outputTokenOverrides,
@@ -402,9 +408,11 @@ export default function RouterNew() {
           <RouterRoutingSection
             models={models}
             modelGroups={modelGroups}
-            strategy={strategy}
-            onStrategyChange={setStrategy}
             modelThinkingLevels={modelThinkingLevels}
+            roleModels={roleModels}
+            onRoleModelsChange={setRoleModels}
+            rolePrompts={rolePrompts}
+            onRolePromptsChange={setRolePrompts}
             custom={custom}
             onCustomChange={setCustom}
             disabled={creating}

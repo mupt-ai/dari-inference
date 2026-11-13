@@ -31,7 +31,7 @@ mock.module("@/lib/routerCustomRules", () => routerCustomRules);
 mock.module("@/lib/routerModelSuggestions", () => routerModelSuggestions);
 mock.module("@/routes/routerModels", () => routerModels);
 
-const { RouterAdvancedSettings } = await import(
+const { RouterAdvancedSettings, RouterRoutingSection } = await import(
   "../src/components/RouterFormSections"
 );
 
@@ -72,4 +72,49 @@ test("advanced settings collapse runtime options", () => {
   expect(markup).toContain("Allow Long Context");
   expect(markup).toContain("Off by default");
   expect(markup).toContain("entire request");
+});
+
+function renderRoutingSection(rules: number) {
+  return renderToStaticMarkup(
+    <RouterRoutingSection
+      models={["openai/gpt-5.5"]}
+      modelGroups={null}
+      modelThinkingLevels={{ "openai/gpt-5.5": ["high"] }}
+      roleModels={{ main: "openai/gpt-5.5", subagent: null }}
+      onRoleModelsChange={() => {}}
+      rolePrompts={{ main: null, subagent: null }}
+      onRolePromptsChange={() => {}}
+      custom={{
+        rules: Array.from({ length: rules }, () => ({
+          when: "planning",
+          use: "openai/gpt-5.5",
+          thinkingLevel: "auto" as const,
+        })),
+      }}
+      onCustomChange={() => {}}
+      disabled={false}
+    />,
+  );
+}
+
+test("routing shows role rules and collapses instructions when there are none", () => {
+  const markup = renderRoutingSection(0);
+
+  expect(markup).toContain("Role Rules");
+  expect(markup).toContain("Main Model");
+  expect(markup).toContain("Subagents Model");
+  expect(markup).toContain("Main Prompt");
+  expect(markup).toContain("Background work such as compaction gets neither");
+  expect(markup).toContain("Routing Instructions");
+  expect(markup).toContain('aria-expanded="false"');
+  expect(markup).not.toContain("Instruction 1 Model");
+  expect(markup).not.toContain("Dari Router");
+});
+
+test("routing expands instructions when the router already has them", () => {
+  const markup = renderRoutingSection(1);
+
+  expect(markup).toContain('aria-expanded="true"');
+  expect(markup).toContain("Instruction 1 Model");
+  expect(markup).not.toContain("Fallback");
 });

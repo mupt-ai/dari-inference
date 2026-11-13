@@ -92,6 +92,28 @@ class RouterCustomRuleBody(BaseModel):
     thinking_level: ReasoningEffort | None = None
 
 
+class RouterRoleModelsBody(BaseModel):
+    """Fixed models for agent roles; null routes that role.
+
+    A fixed role is served its model without routing. Subagents include
+    workflow agents; background requests never use these.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    main: str | None = None
+    subagent: str | None = None
+
+
+class RouterRolePromptsBody(BaseModel):
+    """Text appended to the end of each agent role's system prompt; null adds none."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    main: str | None = Field(default=None, max_length=4000)
+    subagent: str | None = Field(default=None, max_length=4000)
+
+
 class RouterCustomConfigBody(BaseModel):
     """User-authored rule list for custom routing."""
 
@@ -100,16 +122,12 @@ class RouterCustomConfigBody(BaseModel):
     rules: list[RouterCustomRuleBody] = Field(
         min_length=1, max_length=ROUTER_CUSTOM_RULES_MAX_COUNT
     )
-    default: str | None = None
-    default_thinking_level: ReasoningEffort | None = None
-
-    @model_validator(mode="after")
-    def validate_default_target(self) -> RouterCustomConfigBody:
-        if self.default is None and self.default_thinking_level is not None:
-            raise ValueError(
-                "custom_config.default is required when default_thinking_level is set."
-            )
-        return self
+    # Ignored: a request no rule matches is routed among every enabled model.
+    # Accepted only so released CLIs that still send it keep working.
+    default: str | None = Field(default=None, deprecated=True, exclude=True)
+    default_thinking_level: ReasoningEffort | None = Field(
+        default=None, deprecated=True, exclude=True
+    )
 
 
 class AwsSigV4ProviderAuthBody(BaseModel):
@@ -276,6 +294,8 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     eval_ids: list[str] | None = Field(default=None, deprecated=True)
     routing_strategy: RoutingStrategy = "dari"
     custom_config: RouterCustomConfigBody | None = None
+    role_models: RouterRoleModelsBody | None = None
+    role_prompts: RouterRolePromptsBody | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
     model_output_token_overrides: dict[str, dict[ReasoningEffort, int]] | None = None
     fast_models: list[str] = Field(default_factory=list)
@@ -340,6 +360,9 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     eval_ids: list[str] | None = Field(default=None, deprecated=True)
     routing_strategy: RoutingStrategy | None = None
     custom_config: RouterCustomConfigBody | None = None
+    # Replaces both roles when sent; omitted keeps them.
+    role_models: RouterRoleModelsBody | None = None
+    role_prompts: RouterRolePromptsBody | None = None
     model_thinking_levels: dict[str, list[ReasoningEffort]] | None = None
     model_output_token_overrides: dict[str, dict[ReasoningEffort, int]] | None = None
     fast_models: list[str] | None = None
@@ -524,6 +547,8 @@ class RouterResponseBody(BaseModel):
     selector_image_input_enabled: bool
     routing_strategy: RoutingStrategy
     custom_config: RouterCustomConfigBody | None
+    role_models: RouterRoleModelsBody
+    role_prompts: RouterRolePromptsBody
     model_thinking_levels: dict[str, list[ReasoningEffort]]
     model_output_token_overrides: dict[str, dict[ReasoningEffort, int]] = Field(
         default_factory=dict
@@ -817,6 +842,8 @@ class ResolveRouterResponseBody(BaseModel):
     prefix_hits: list[ResolveRouterPrefixHitBody] = Field(default_factory=list)
     routing_strategy: RoutingStrategy = "dari"
     custom_config: RouterCustomConfigBody | None = None
+    role_models: RouterRoleModelsBody = Field(default_factory=RouterRoleModelsBody)
+    role_prompts: RouterRolePromptsBody = Field(default_factory=RouterRolePromptsBody)
     model_thinking_levels: dict[str, list[ReasoningEffort]] = Field(
         default_factory=dict
     )

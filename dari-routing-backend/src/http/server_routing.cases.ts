@@ -1238,7 +1238,7 @@ test("catalog cached rates flow into estimates and provider pricing alike", asyn
   });
 });
 
-test("custom routers restrict the selector to rule models ordered most expensive first", async () => {
+test("custom rules steer the selector without narrowing the router's models", async () => {
   testState.selectorResponse = {
     stopReason: "stop",
     content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-5.5", reasoning_effort: "high", reason: "planning phase" }) }],
@@ -1256,8 +1256,6 @@ test("custom routers restrict the selector to rule models ordered most expensive
           { when: "planning and architecture", use: "openai/gpt-5.5", thinking_level: "high" },
           { when: "implementation on retired model", use: "openai/gone-model", thinking_level: "off" },
         ],
-        default: "openai/gpt-4.1-mini",
-        default_thinking_level: "off",
       },
       model_prices: {
         "openai/gpt-5.5": { input: 5, output: 30 },
@@ -1276,21 +1274,21 @@ test("custom routers restrict the selector to rule models ordered most expensive
   expect(testState.providerCalls).toHaveLength(2);
   expect(testState.providerCalls[1]).toMatchObject({ model: "openai/gpt-5.5", apiKey: "sk-managed-openai" });
 
-  // The selector sees only rule/default models, most expensive first, plus
-  // the cost-ordered rules; the enabled-but-unreferenced model is excluded.
+  // The selector sees every enabled model, most expensive first, including
+  // one no rule names, plus the cost-ordered rules.
   const selectorPayload = JSON.parse(interactionMessageText(testState.selectorRequests[0], 1));
-  expect(selectorPayload.candidate_pairs).toEqual([
-    { model: "openai/gpt-5.5", thinking_level: "high" },
-    { model: "openai/gpt-4.1-mini", thinking_level: "off" },
+  const candidateModels = (selectorPayload.candidate_pairs as Array<{ model: string }>)
+    .map((pair) => pair.model);
+  expect([...new Set(candidateModels)]).toEqual([
+    "openai/gpt-5.5",
+    "openai/gpt-4.1-mini",
+    "openai/gpt-6-cheap",
   ]);
   expect(selectorPayload.custom_rules).toEqual([
     { when: "planning and architecture", use: "openai/gpt-5.5", thinking_level: "high" },
     { when: "implementation and refactors", use: "openai/gpt-4.1-mini", thinking_level: "off" },
   ]);
-  expect(selectorPayload.default_target).toEqual({
-    model: "openai/gpt-4.1-mini",
-    thinking_level: "off",
-  });
+  expect(selectorPayload.default_target ?? null).toBeNull();
   // The shared selector prompt with the rules addendum.
   const systemPrompt = interactionMessageText(testState.selectorRequests[0], 0);
   expect(systemPrompt).toBe(`${SELECTOR_SYSTEM_PROMPT}\n\n${CUSTOM_RULES_PROMPT}`);
@@ -1344,8 +1342,6 @@ test("custom routers select through the same selector chain as every router", as
       routing_strategy: "custom",
       custom_config: {
         rules: [{ when: "planning", use: "openai/gpt-5.5", thinking_level: "high" }],
-        default: "openai/gpt-4.1-mini",
-        default_thinking_level: "off",
       },
       model_prices: {
         "openai/gpt-5.5": { input: 5, output: 30 },
@@ -1364,9 +1360,9 @@ test("custom routers select through the same selector chain as every router", as
   expect(seen?.customRules).toEqual([
     { when: "planning", use: "openai/gpt-5.5", thinking_level: "high" },
   ]);
-  expect(seen?.candidates).toEqual([
-    { model: "openai/gpt-5.5", reasoningEffort: "high" },
-    { model: "openai/gpt-4.1-mini", reasoningEffort: "off" },
+  expect([...new Set((seen?.candidates as Array<{ model: string }>).map((c) => c.model))]).toEqual([
+    "openai/gpt-5.5",
+    "openai/gpt-4.1-mini",
   ]);
   expect(testState.ingestPayloads[0].selector).toMatchObject({ selector_model: "chain-policy" });
 });
@@ -1397,8 +1393,6 @@ test("custom routers honor different enabled thinking levels per model", async (
           { when: "fast requests", use: "openai/gpt-4.1-mini", thinking_level: "off" },
           { when: "hard requests", use: "openai/gpt-5.5", thinking_level: "high" },
         ],
-        default: "openai/gpt-4.1-mini",
-        default_thinking_level: "off",
       },
       model_thinking_levels: {
         "openai/gpt-4.1-mini": ["off"],
@@ -1424,17 +1418,13 @@ test("custom routers honor different enabled thinking levels per model", async (
     { when: "fast requests", use: "openai/gpt-4.1-mini", thinking_level: "off" },
     { when: "hard requests", use: "openai/gpt-5.5", thinking_level: "high" },
   ]);
-  expect(selectorPayload.default_target).toEqual({
-    model: "openai/gpt-4.1-mini",
-    thinking_level: "off",
-  });
   expect(testState.providerCalls[1]).toMatchObject({
     model: "openai/gpt-5.5",
     selectedReasoningEffort: "high",
   });
 });
 
-test("custom routers reject selector picks outside the rule models", async () => {
+test("custom routers serve a model no rule names when the selector picks it", async () => {
   testState.selectorResponse = {
     stopReason: "stop",
     content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-6-cheap", reasoning_effort: "off", reason: "cheapest" }) }],
@@ -1456,14 +1446,16 @@ test("custom routers reject selector picks outside the rule models", async () =>
   const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
   await Bun.sleep(0);
 
-  // gpt-6-cheap is enabled on the router but no rule names it, so the
-  // selector cannot route to it.
-  expect(response.status).toBe(502);
-  const body = await response.json();
-  expect(body.error.code).toBe("selector_invalid_candidate");
+  // Rules steer; gpt-6-cheap is enabled on the router, so it stays routable.
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-6-cheap");
 });
 
-test("custom routers fail closed when no rule model is routable", async () => {
+test("custom routers route as usual when no rule model is routable", async () => {
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [{ type: "text", text: JSON.stringify({ selected_model: "openai/gpt-4.1-mini", reasoning_effort: "off", reason: "only model" }) }],
+  };
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       organization_id: "org_1",
@@ -1481,23 +1473,12 @@ test("custom routers fail closed when no rule model is routable", async () => {
   const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
   await Bun.sleep(0);
 
-  expect(response.status).toBe(502);
-  const body = await response.json();
-  expect(body.error.code).toBe("custom_no_routable_candidates");
-  expect(testState.selectorRequests).toHaveLength(0);
-  expect(testState.providerCalls).toHaveLength(0);
-  expect(testState.ingestPayloads).toHaveLength(1);
-  expect(testState.ingestPayloads[0].status).toBe("selector_error");
-  expect(testState.ingestPayloads[0].error_code).toBe("custom_no_routable_candidates");
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-selected-model")).toBe("openai/gpt-4.1-mini");
   const details = testState.ingestPayloads[0].decision_details as Record<string, unknown>;
   expect(details.custom_rules).toMatchObject({
     dropped_rules: [{ when: "planning", use: "openai/gone-from-catalog", thinking_level: "off" }],
-    fallback_all_candidates: false,
     no_routable_rule_models: true,
-  });
-  expect(details.candidate_pruning).toMatchObject({
-    skip_reason: "no_previous_decision",
-    pruned_candidates: [],
   });
 });
 
