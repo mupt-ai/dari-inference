@@ -183,7 +183,18 @@ from .routing_model_catalog import (
     RouterModelCost,
 )
 
+from .dreamer import (
+    DreamerCommandResult,
+    DreamerNotRunningError,
+    DreamerService,
+    DreamerStatus,
+)
+
 __all__ = [
+    "DreamerCommandResult",
+    "DreamerNotRunningError",
+    "DreamerService",
+    "DreamerStatus",
     "ROUTER_REQUESTS_DEFAULT_LIMIT",
     "ROUTER_REQUESTS_MAX_LIMIT",
     "AdminService",

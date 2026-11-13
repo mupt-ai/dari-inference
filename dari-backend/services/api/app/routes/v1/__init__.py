@@ -15,6 +15,7 @@ from app.routes.v1.organizations.views import router as organizations_router
 from app.routes.v1.organizations.agent_preferences import (
     router as agent_preferences_router,
 )
+from app.routes.v1.organizations.dreamer import router as dreamer_router
 from app.routes.v1.routing.views import router as model_router
 from app.routes.v1.routing.activity import router as routing_activity_router
 
@@ -24,6 +25,7 @@ router = APIRouter(prefix=PUBLIC_API_PREFIX)
 router.include_router(auth_router)
 router.include_router(organizations_router)
 router.include_router(agent_preferences_router)
+router.include_router(dreamer_router)
 router.include_router(billing_router)
 router.include_router(credentials_router)
 router.include_router(costs_router)

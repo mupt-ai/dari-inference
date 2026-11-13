@@ -13,6 +13,7 @@ from agent_host.application import (
     AdminService,
     BillingService,
     CostEventService,
+    DreamerService,
     EvalService,
     OrganizationCredentialOAuthService,
     OrganizationCredentialService,
@@ -30,6 +31,7 @@ from agent_host.db import build_async_engine, build_async_session_factory, metad
 from agent_host.execution import (
     CodexSubscriptionRecovery,
     CostEventRepository,
+    DaytonaClient,
     GcsObjectStore,
     GoogleKmsCredentialCipher,
     FileSystemObjectStore,
@@ -72,6 +74,7 @@ class ApiDependencies:
     admin_service: AdminService
     user_erasure_service: UserErasureService
     billing_service: BillingService
+    dreamer_service: DreamerService
 
 
 async def build_api_dependencies(settings: Settings) -> ApiDependencies:
@@ -159,6 +162,16 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         admin_service=AdminService(),
         user_erasure_service=UserErasureService(object_store=object_store),
         billing_service=billing_service,
+        dreamer_service=DreamerService(
+            sandboxes=(
+                DaytonaClient(api_key=settings.daytona_api_key, api_url=settings.daytona_api_url)
+                if settings.daytona_api_key is not None
+                else None
+            ),
+            organization_service=organization_service,
+            api_url=settings.public_api_base_url,
+            routing_url=settings.routing_url,
+        ),
     )
 
 
@@ -194,6 +207,7 @@ def apply_app_state(
     app.state.admin_service = dependencies.admin_service
     app.state.user_erasure_service = dependencies.user_erasure_service
     app.state.billing_service = dependencies.billing_service
+    app.state.dreamer_service = dependencies.dreamer_service
 
 
 def build_engine(settings: Settings) -> AsyncEngine:

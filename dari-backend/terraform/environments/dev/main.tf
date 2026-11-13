@@ -70,6 +70,7 @@ module "agent_host_stack" {
     ["E2B_API_KEY", "MODAL_TOKEN"],
     ["SENTRY_DSN_API"],
     ["STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"],
+    ["DAYTONA_API_KEY"],
   )
   sentry_dsn_api                       = var.sentry_dsn_api
   sentry_dsn_routing                   = var.sentry_dsn_routing
@@ -82,6 +83,7 @@ module "agent_host_stack" {
   meta_ai_api_key                      = var.meta_ai_api_key
   xai_api_key                          = var.xai_api_key
   stripe_secret_key                    = var.stripe_secret_key
+  daytona_api_key                      = var.daytona_api_key
   stripe_webhook_secret                = var.stripe_webhook_secret
   stripe_monthly_subscription_price_id = var.stripe_monthly_subscription_price_id
   stripe_complimentary_coupon_id       = var.stripe_complimentary_coupon_id

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 
+import { DreamerPanel } from "@/components/DreamerPanel";
 import { ProviderCredentials } from "@/components/ProviderCredentials";
 import {
   SubscriptionCredentials,
@@ -197,6 +198,8 @@ export default function Credentials() {
             }}
           />
         </section>
+
+        <DreamerPanel organizationId={ctx.currentOrg.id} />
       </div>
 
       <ConfirmDialog

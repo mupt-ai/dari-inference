@@ -70,9 +70,15 @@ from .organization_role_policy import require_invitation_role_permission
 MAX_ACTIVE_ORGANIZATION_MEMBERSHIPS_PER_USER = 5
 API_KEY_TYPE_MANAGEMENT = "management"
 API_KEY_TYPE_ROUTING = "routing"
+# A dreamer key is minted for one user's dreamer sandbox and revoked when it
+# stops. It routes model calls like a routing key and reads its user's own
+# conversations; nothing else accepts it. The key creation API cannot mint
+# one: its contract admits only management and routing.
+API_KEY_TYPE_DREAMER = "dreamer"
 SUPPORTED_API_KEY_TYPES = {
     API_KEY_TYPE_MANAGEMENT,
     API_KEY_TYPE_ROUTING,
+    API_KEY_TYPE_DREAMER,
 }
 API_KEY_LAST_USED_REFRESH_INTERVAL = timedelta(minutes=1)
 
@@ -539,7 +545,12 @@ class OrganizationService:
         )
         result = await session.execute(
             select(OrganizationApiKey)
-            .where(OrganizationApiKey.organization_id == organization_id)
+            .where(
+                OrganizationApiKey.organization_id == organization_id,
+                # Dreamer keys come and go with their sandbox; they are not
+                # the organization's to manage.
+                OrganizationApiKey.key_type != API_KEY_TYPE_DREAMER,
+            )
             .order_by(
                 OrganizationApiKey.created_at.desc(),
                 OrganizationApiKey.id.desc(),
@@ -650,6 +661,7 @@ class OrganizationService:
                 OrganizationApiKey.organization_id == organization_id,
                 OrganizationApiKey.created_for_user_id == user_id,
                 OrganizationApiKey.key_kind == OrganizationApiKeyKind.MANAGED_CLI,
+                OrganizationApiKey.key_type == API_KEY_TYPE_MANAGEMENT,
                 OrganizationApiKey.revoked_at.is_(None),
                 OrganizationApiKey.device_name.is_(None)
                 if device_name is None
@@ -736,7 +748,11 @@ class OrganizationService:
             )
         except ValueError:
             return None
-        if required is not None and key_type != required:
+        if (
+            required is not None
+            and key_type != required
+            and not (key_type == API_KEY_TYPE_DREAMER and required == API_KEY_TYPE_ROUTING)
+        ):
             return None
         if organization_id is not None and record.organization_id != organization_id:
             return None
@@ -763,6 +779,50 @@ class OrganizationService:
             attributed_to_user_id=record.attributed_to_user_id,
             key_type=key_type,
         )
+
+    async def issue_dreamer_api_key(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        user_id: str,
+        expires_at: datetime,
+    ) -> str:
+        """Replace the user's dreamer key and return the new key, uncommitted."""
+        await self.revoke_dreamer_api_keys(session, organization_id, user_id=user_id)
+        issued = self._build_api_key_record(
+            organization_id=organization_id,
+            label="Dreamer",
+            key_kind=OrganizationApiKeyKind.MANAGED_CLI,
+            created_by_user_id=user_id,
+            created_for_user_id=user_id,
+            attributed_to_user_id=None,
+            device_name=None,
+            expires_at=expires_at,
+            key_type=API_KEY_TYPE_DREAMER,
+        )
+        session.add(issued.record)
+        return issued.plaintext_key
+
+    async def revoke_dreamer_api_keys(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        user_id: str,
+    ) -> None:
+        """Revoke the user's live dreamer keys, uncommitted."""
+        result = await session.execute(
+            select(OrganizationApiKey).where(
+                OrganizationApiKey.organization_id == organization_id,
+                OrganizationApiKey.created_for_user_id == user_id,
+                OrganizationApiKey.key_type == API_KEY_TYPE_DREAMER,
+                OrganizationApiKey.revoked_at.is_(None),
+            )
+        )
+        now = datetime.now(tz=UTC)
+        for record in result.scalars():
+            record.revoked_at = now
 
     async def ensure_test_api_key(
         self,

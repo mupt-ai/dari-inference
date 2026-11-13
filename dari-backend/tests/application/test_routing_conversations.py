@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -15,13 +16,22 @@ from sqlalchemy.pool import StaticPool
 
 from agent_host.application import (
     OrganizationNotFoundError,
+    OrganizationPermissionError,
     OrganizationService,
     RoutingConversationFilters,
     RoutingConversationService,
 )
 from agent_host.application.routing import ModelRouterService
 from agent_host.contracts import BootstrapUserRequest, CreateOrganizationApiKeyRequest
-from agent_host.db import ModelRouter, RoutingRequest, RoutingToolSkillEvent, metadata
+from agent_host.db import (
+    ModelRouter,
+    OrganizationMembership,
+    RoutingRequest,
+    RoutingToolSkillEvent,
+    User,
+    metadata,
+)
+from agent_host.domain import OrganizationRole
 from agent_host.execution import InMemoryObjectStore, InsecureTestCredentialCipher
 
 BUCKET = "conversation-payloads"
@@ -1757,4 +1767,59 @@ async def test_conversation_filters_allow_org_scope_and_reject_two_identities(
                 user_id=conversation_env.user_id,
                 api_key_id=conversation_env.primary_key_id,
             ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_own_only_reads_see_just_the_callers_conversations(
+    conversation_env: ConversationEnv,
+) -> None:
+    """A dreamer key reads its user's conversations, even as a plain member,
+    and nothing a teammate routed."""
+    env = conversation_env
+    env.session.add(
+        User(id="usr_member", supabase_user_id="sup_member", email="member@example.test")
+    )
+    env.session.add(
+        OrganizationMembership(
+            organization_id=env.organization_id,
+            user_id="usr_member",
+            role=OrganizationRole.MEMBER,
+        )
+    )
+    mine = _request(
+        env, suffix="mine", at=START, conversation_id="mine", api_key_id=env.primary_key_id,
+        response_blob=True,
+    )
+    mine.attributed_user_id = "usr_member"
+    theirs = _request(
+        env, suffix="theirs", at=START, conversation_id="theirs", api_key_id=env.secondary_key_id,
+        response_blob=True,
+    )
+    env.session.add_all([mine, theirs])
+    await env.session.commit()
+    window = RoutingConversationFilters(start=START - timedelta(hours=1), end=START + timedelta(hours=1))
+
+    def read(**kwargs):  # noqa: ANN003, ANN202
+        return {"user_id": "usr_member", "own_only": True, **kwargs}
+
+    page = await env.service.list_conversations(env.session, env.organization_id, filters=window, **read())
+    assert [summary.conversation_id for summary in page.conversations] == ["mine"]
+    # A key filter is OR'd with the user filter, so it must not widen the read.
+    widened = replace(window, api_key_ids=(env.secondary_key_id,))
+    page = await env.service.list_conversations(env.session, env.organization_id, filters=widened, **read())
+    assert [summary.conversation_id for summary in page.conversations] == ["mine"]
+
+    detail = await env.service.get_conversation(env.session, env.organization_id, "rreq_mine", **read())
+    assert [step.id for step in detail.steps] == ["rreq_mine"]
+    with pytest.raises(OrganizationNotFoundError):
+        await env.service.get_conversation(env.session, env.organization_id, "rreq_theirs", **read())
+    with pytest.raises(OrganizationNotFoundError):
+        await env.service.get_request_payload(
+            env.session, env.organization_id, "rreq_theirs", kind="client_response", **read()
+        )
+    # Without own_only the member is not an admin and reads nothing.
+    with pytest.raises(OrganizationPermissionError):
+        await env.service.list_conversations(
+            env.session, env.organization_id, filters=window, user_id="usr_member"
         )

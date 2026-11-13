@@ -99,6 +99,7 @@ locals {
   meta_runtime_uses_api_key              = var.meta_ai_api_key != null && var.meta_ai_api_key != ""
   xai_runtime_uses_api_key               = var.xai_api_key != null && var.xai_api_key != ""
   posthog_runtime_uses_api_key           = var.posthog_api_key != null && var.posthog_api_key != ""
+  daytona_runtime_configured             = var.daytona_api_key != null && var.daytona_api_key != ""
   stripe_runtime_configured              = var.stripe_secret_key != null && var.stripe_secret_key != ""
   stripe_webhook_configured              = var.stripe_webhook_secret != null && var.stripe_webhook_secret != ""
   stripe_monthly_subscription_configured = var.stripe_monthly_subscription_price_id != null && var.stripe_monthly_subscription_price_id != ""
@@ -543,6 +544,13 @@ resource "google_secret_manager_secret_version" "posthog_api_key" {
   secret_data = var.posthog_api_key
 }
 
+resource "google_secret_manager_secret_version" "daytona_api_key" {
+  count = var.manage_runtime_secret_versions && local.daytona_runtime_configured ? 1 : 0
+
+  secret      = google_secret_manager_secret.runtime["DAYTONA_API_KEY"].id
+  secret_data = var.daytona_api_key
+}
+
 resource "google_secret_manager_secret_version" "stripe_secret_key" {
   count = var.manage_runtime_secret_versions && local.stripe_runtime_configured ? 1 : 0
 
@@ -870,6 +878,21 @@ resource "google_cloud_run_v2_service" "api" {
         content {
           name  = "DARI_WEB_APP_URL"
           value = env.value
+        }
+      }
+
+      dynamic "env" {
+        for_each = local.daytona_runtime_configured ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.daytona_api_key[0].version : "latest"] : []
+
+        content {
+          name = "DAYTONA_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["DAYTONA_API_KEY"].secret_id
+              version = env.value
+            }
+          }
         }
       }
 

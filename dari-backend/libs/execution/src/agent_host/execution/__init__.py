@@ -25,6 +25,12 @@ from .codex_recovery import (
     CodexUsageClient,
     HttpCodexUsageClient,
 )
+from .daytona import (
+    DaytonaClient,
+    DaytonaError,
+    DaytonaExecution,
+    DaytonaSandbox,
+)
 from .organization_credentials import OrganizationCredentialResolver
 from .subscription_oauth import (
     SubscriptionOAuthClient,
@@ -50,6 +56,10 @@ __all__ = [
     "CostEventKind",
     "CostEventProvider",
     "CostEventRepository",
+    "DaytonaClient",
+    "DaytonaError",
+    "DaytonaExecution",
+    "DaytonaSandbox",
     "MANAGED_ANTHROPIC_CREDENTIAL_NAME",
     "MANAGED_FIREWORKS_CREDENTIAL_NAME",
     "MANAGED_META_CREDENTIAL_NAME",

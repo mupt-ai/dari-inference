@@ -295,3 +295,10 @@ variable "aws_assume_role_secret_access_key" {
   default     = null
   sensitive   = true
 }
+
+variable "daytona_api_key" {
+  description = "Daytona API key the prod API uses for dreamer sandboxes; unset leaves the dreamer off."
+  type        = string
+  default     = null
+  sensitive   = true
+}
