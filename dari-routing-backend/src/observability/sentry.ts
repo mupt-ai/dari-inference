@@ -85,9 +85,9 @@ export function captureRequestError(
   const rejected = isGatewayValidationError(error);
   if (context.status < 500 && !rejected) return;
   const code = errorCode(error, "internal_error");
-  // A subscription switch is an expected failover the client retries, not
-  // an outage.
-  if (code === "subscription_switched") return;
+  // A subscription switch is an expected failover the client retries, and a
+  // rejected customer key is theirs to fix; neither is an outage.
+  if (code === "subscription_switched" || code === "provider_credential_rejected") return;
 
   try {
     sdk.withScope((scope) => {
