@@ -85,6 +85,7 @@ const CREDENTIAL: OrganizationCredential = {
   last_used_at: null,
   unavailable_until: null,
   unavailable_reason: null,
+  model_holds: [],
   subscription_active: true,
   auto_redeem_resets: false,
   deleted_at: null,
@@ -168,6 +169,45 @@ test("shows an exhausted subscription with its reset time and a Mark Available a
     },
   ]);
   expect(expired).not.toContain("bg-destructive");
+  expect(expired).not.toContain("Mark Available");
+});
+
+test("shows a model at its own limit while the plan serves the rest", () => {
+  const held = render([
+    {
+      ...CREDENTIAL,
+      model_holds: [
+        {
+          model: "anthropic/claude-fable-5",
+          display_name: "Claude Fable 5",
+          unavailable_until: new Date(Date.now() + 3 * 86400_000).toISOString(),
+          reason: "Claude Code seven day opus usage limit reached.",
+        },
+      ],
+    },
+  ]);
+  expect(held).toContain("Claude Fable 5");
+  expect(held).toContain("Limit Reached");
+  expect(held).toContain('title="Claude Code seven day opus usage limit reached."');
+  // The plan's own windows keep their headroom; only the model is full.
+  expect(held).toContain('aria-label="Claude Fable 5 Usage" aria-valuenow="100"');
+  expect(held).not.toContain('aria-label="5 Hour Usage" aria-valuenow="100"');
+  expect(held).toContain("Mark Available");
+
+  const expired = render([
+    {
+      ...CREDENTIAL,
+      model_holds: [
+        {
+          model: "anthropic/claude-fable-5",
+          display_name: "Claude Fable 5",
+          unavailable_until: new Date(Date.now() - 60_000).toISOString(),
+          reason: "Claude Code seven day opus usage limit reached.",
+        },
+      ],
+    },
+  ]);
+  expect(expired).not.toContain("Limit Reached");
   expect(expired).not.toContain("Mark Available");
 });
 

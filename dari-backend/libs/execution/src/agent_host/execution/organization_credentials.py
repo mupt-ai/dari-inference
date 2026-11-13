@@ -13,6 +13,7 @@ from agent_host.application import (
     OrganizationCredentialNotFoundError,
     SubscriptionOAuthClient,
     activate_user_subscription,
+    active_model_holds,
     deserialize_subscription_oauth_credential,
     live_user_subscriptions,
     serialize_subscription_oauth_credential,
@@ -143,6 +144,7 @@ class OrganizationCredentialResolver:
             owner_user_id=user_id,
             oauth_provider=provider,
             credential_id=record.id,
+            held_models=frozenset(hold.model for hold in active_model_holds(record)),
         )
 
     async def subscription_access(

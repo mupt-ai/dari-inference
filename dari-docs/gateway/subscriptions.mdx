@@ -50,7 +50,9 @@ Connect more than one account per provider to pool them. The gateway chooses a c
 3. **New conversations start on the connection whose quota resets soonest**, so quota about to reset is spent before fresh quota. Ties go to the connection used last, then connection order. When every connection is past 95%, the least used serves.
 4. **A connection that reports a usage limit is held** until the provider's reset time, and the request it refused is sent to the next connection at once: the client gets the answer, not the error. ChatGPT plans report usage only in their response stream, which the gateway does not read yet, so they switch on the usage limit alone.
 
-A held connection returns to the pool when its reset passes, or when you run `mark-available`. `dari credentials subscription list` shows each connection's reported `usage`.
+5. **A limit on one model holds only that model.** Plans can cap a model family on its own (a weekly Opus limit, a per-model ChatGPT limit). The connection keeps serving the router's other models, the refused request returns a retryable `503`, and the retry routes elsewhere. `dari credentials subscription list` shows these as `model_holds`.
+
+A held connection or model returns when its reset passes, or when you run `mark-available`. `dari credentials subscription list` shows each connection's reported `usage`.
 
 If every connection for a provider is held, that provider's API key serves, if one is set. Otherwise the request returns `424 personal_subscription_unavailable`.
 

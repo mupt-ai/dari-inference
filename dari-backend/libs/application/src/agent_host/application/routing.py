@@ -193,6 +193,8 @@ class _AttributedUserOAuthResolution:
     unavailable: bool = False
     # Set when the user's subscription exists but is held out by a usage limit.
     unavailable_until: datetime | None = None
+    # Models the serving subscription refuses until their own limit resets.
+    held_models: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1272,6 +1274,7 @@ class ModelRouterService:
             model_configs[model].provider for model in routable_models
         }
         unavailable_providers: set[str] = set()
+        held_models: set[str] = set()
         for model_provider in subscription_providers:
             # A Claude or Muse Code subscription serves only its own client;
             # every other client runs on the provider's API credential.
@@ -1287,24 +1290,30 @@ class ModelRouterService:
             )
             if resolution.credential is not None:
                 credentials[model_provider] = resolution.credential
+                held_models |= resolution.held_models
             elif resolution.unavailable:
                 unavailable_providers.add(model_provider)
-        if unavailable_providers:
+        if unavailable_providers or held_models:
             # Models without API fallback leave routing until the subscription
-            # is back; the rest run on the provider's API credential.
+            # is back; the rest run on the provider's API credential. A model
+            # held at its own limit leaves routing while the subscription
+            # serves the provider's other models.
             api_fallback = set(api_fallback_models)
             routable_models = tuple(
                 model
                 for model in routable_models
-                if model_providers[model] not in unavailable_providers
-                or model in api_fallback
+                if model not in held_models
+                and (
+                    model_providers[model] not in unavailable_providers
+                    or model in api_fallback
+                )
             )
             if not routable_models:
                 raise PersonalSubscriptionUnavailableError(
-                    "Your personal subscription is unavailable, and no model on "
-                    "this router falls back to the API. Reconnect it at "
-                    "https://app.dari.dev/credentials, or turn on API fallback for "
-                    "a model on the router."
+                    "Your personal subscription is unavailable for every model "
+                    "on this router, and none falls back to the API. Reconnect "
+                    "it or mark it available at https://app.dari.dev/credentials, "
+                    "or turn on API fallback for a model on the router."
                 )
             # Dropped models must not reach custom rules, prices, or prefix hits.
             model_configs = {model: model_configs[model] for model in routable_models}
@@ -2169,7 +2178,8 @@ class ModelRouterService:
                 key=stored.value.strip(),
                 oauth_provider=oauth_provider,
                 subscription_credential_id=stored.credential_id,
-            )
+            ),
+            held_models=stored.held_models,
         )
 
     async def _custom_provider_credentials(

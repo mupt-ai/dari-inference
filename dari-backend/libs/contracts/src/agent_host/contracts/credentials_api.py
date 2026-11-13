@@ -145,6 +145,17 @@ class SubscriptionUsageBody(BaseModel):
     windows: list[SubscriptionUsageWindowBody]
 
 
+class SubscriptionModelHoldBody(BaseModel):
+    """One model a subscription refused at its usage limit, until it resets."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    model: str
+    display_name: str
+    unavailable_until: datetime
+    reason: str
+
+
 class OrganizationCredentialResponseBody(BaseModel):
     """Non-secret organization credential metadata."""
 
@@ -166,6 +177,7 @@ class OrganizationCredentialResponseBody(BaseModel):
     last_used_at: datetime | None = None
     unavailable_until: datetime | None = None
     unavailable_reason: str | None = None
+    model_holds: list[SubscriptionModelHoldBody] = Field(default_factory=list)
     subscription_active: bool = False
     auto_redeem_resets: bool = False
     deleted_at: datetime | None = None

@@ -163,6 +163,11 @@ export type OrganizationCredential = {
   // run its models with API fallback on their API credential meanwhile.
   unavailable_until: string | null;
   unavailable_reason: string | null;
+  // Models at their own usage limit on this subscription (such as a weekly
+  // per-model cap) while the plan still serves the rest; routing skips each
+  // until its reset. Only active holds, sorted by model. An API older than
+  // model holds omits it.
+  model_holds?: SubscriptionModelHold[];
   // The one subscription for its provider that routing uses now; the next one
   // in connection order takes over when it reaches its usage limit.
   subscription_active: boolean;
@@ -173,6 +178,14 @@ export type OrganizationCredential = {
   // How much of its quota the plan last reported used (0 to 1), until its
   // tightest window resets.
   usage: SubscriptionUsage | null;
+};
+
+export type SubscriptionModelHold = {
+  model: string;
+  // The model's catalog name; an unlisted model keeps its id.
+  display_name: string;
+  unavailable_until: string;
+  reason: string;
 };
 
 export type SubscriptionUsageWindow = {

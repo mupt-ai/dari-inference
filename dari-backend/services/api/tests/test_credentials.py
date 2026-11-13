@@ -529,6 +529,91 @@ def test_subscription_usage_reported_by_routing_shows_until_its_window_resets() 
         assert [window["minutes"] for window in usage["windows"]] == [10080]
 
 
+def test_subscription_model_hold_round_trips_through_the_api() -> None:
+    internal_headers = {"X-Dari-Internal-Token": "test-routing-internal-token"}
+    with build_test_client() as client:
+        token = install_test_supabase_user(
+            client.app,
+            token="header.modelholder.payload",
+            subject="sup_model_holder_123",
+            email="model-holder@example.test",
+            display_name="Model Holder",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(token))
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        user_id = bootstrap.json()["user_id"]
+        client.app.state.organization_credential_oauth_service._oauth_client = (
+            FakeSubscriptionOAuthClient()
+        )
+        codex_usage = BlockedCodexUsageClient()
+        client.app.state.codex_subscription_recovery._usage_client = codex_usage
+        started = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
+            headers=_auth_headers(token),
+            json={"provider": "openai_codex"},
+        )
+        assert (
+            client.post(
+                f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
+                headers=_auth_headers(token),
+                json={
+                    "session_token": started.json()["session_token"],
+                    "authorization_response": "",
+                },
+            ).status_code
+            == 200
+        )
+
+        resets_at = (datetime.now(tz=UTC) + timedelta(days=2)).replace(microsecond=0)
+        held = client.post(
+            "/internal/routing/subscriptions/unavailable",
+            headers=internal_headers,
+            json={
+                "user_id": user_id,
+                "oauth_provider": "openai_codex",
+                "unavailable_until": resets_at.isoformat(),
+                "reason": "ChatGPT GPT-5.6 Spark usage limit reached.",
+                "model": "openai/gpt-5.6-spark",
+            },
+        )
+        assert held.status_code == 200
+        # The plan still serves its other models, so a retry can route.
+        assert held.json() == {"updated": True, "next_available": True}
+        # A model hold leaves the plan's own reset windows alone.
+        assert codex_usage.reads == 0
+
+        [credential] = client.get(
+            f"/v1/organizations/{organization_id}/credentials",
+            headers=_auth_headers(token),
+        ).json()["credentials"]
+        assert credential["unavailable_until"] is None
+        assert credential["subscription_active"] is True
+        assert [
+            (
+                hold["model"],
+                hold["display_name"],
+                datetime.fromisoformat(hold["unavailable_until"]),
+                hold["reason"],
+            )
+            for hold in credential["model_holds"]
+        ] == [
+            (
+                "openai/gpt-5.6-spark",
+                # Not in the catalog, so it keeps its id.
+                "openai/gpt-5.6-spark",
+                resets_at,
+                "ChatGPT GPT-5.6 Spark usage limit reached.",
+            )
+        ]
+
+        cleared = client.post(
+            f"/v1/organizations/{organization_id}/credentials/OPENAI_CODEX_OAUTH_TOKEN/mark-available",
+            headers=_auth_headers(token),
+        )
+        assert cleared.status_code == 200
+        assert cleared.json()["model_holds"] == []
+
+
 def test_subscription_usage_limit_hold_round_trips_through_the_api() -> None:
     internal_headers = {"X-Dari-Internal-Token": "test-routing-internal-token"}
     with build_test_client() as client:

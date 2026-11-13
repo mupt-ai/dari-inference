@@ -172,13 +172,16 @@ async function writeSessionPin(write: SessionPinKey & SessionPin): Promise<void>
  * Persist that a user's personal subscription is exhausted so the next
  * resolve serves their next connected subscription, or the model's API
  * credential when none is left and the router allows subscription API
- * fallback for it.
+ * fallback for it. A hold on one model leaves that model out of the next
+ * resolve instead.
  */
 async function markSubscriptionUnavailable(hold: SubscriptionHold): Promise<boolean> {
   const response = await internalBackendFetch("/internal/routing/subscriptions/unavailable", {
     user_id: hold.userId,
     oauth_provider: hold.limit.oauthProvider,
     ...(hold.credentialId ? { credential_id: hold.credentialId } : {}),
+    // A limit on one model holds only that model on the subscription.
+    ...(hold.limit.model !== undefined ? { model: hold.limit.model } : {}),
     unavailable_until: hold.limit.resetsAt.toISOString(),
     reason: hold.limit.reason,
   });

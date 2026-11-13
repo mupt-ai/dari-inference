@@ -40,6 +40,7 @@ import {
   renameSubscription,
   setSubscriptionAutoReset,
   type OrganizationCredential,
+  type SubscriptionModelHold,
   type SubscriptionUsage,
   type SubscriptionUsageWindow,
 } from "@/lib/auth";
@@ -257,6 +258,7 @@ function SubscriptionRow({
 }: SubscriptionRowProps) {
   const [saving, setSaving] = useState(false);
   const heldUntil = activeUnavailableUntil(credential);
+  const modelHolds = activeModelHolds(credential);
   const usage = activeUsage(credential);
   const {
     account_email: accountEmail,
@@ -291,38 +293,34 @@ function SubscriptionRow({
     }
   }
 
-  return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-2 px-3 py-3 transition-colors hover:bg-muted/30">
-      <div className="min-w-0 flex-1 basis-48">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="truncate text-sm font-medium text-foreground">
-            {displayName}
-          </span>
-          {credential.auto_redeem_resets ? (
-            <span className="rounded-sm border border-border px-1.5 py-px text-xs text-faint">
-              Banked Resets
-            </span>
-          ) : null}
-          {plan ? (
-            <span className="rounded-sm border border-border px-1.5 py-px text-xs text-faint">
-              {plan} Plan
-            </span>
-          ) : null}
-        </div>
-        <p className="mt-1 truncate text-xs text-muted-foreground">
-          {details.join(" · ")}
-        </p>
-      </div>
+  const limits = usageLimits(
+    usageWindows(usage, heldUntil, credential.oauth_provider === "meta_muse"),
+    heldUntil ? credential.unavailable_reason : null,
+    modelHolds,
+  );
 
-      <div className="ml-auto flex items-center gap-3">
-        <div className="w-52" title={heldUntil ? (credential.unavailable_reason ?? undefined) : undefined}>
-          <UsageMeters
-            windows={usageWindows(
-              usage,
-              heldUntil,
-              credential.oauth_provider === "meta_muse",
-            )}
-          />
+  return (
+    <li className="px-3 py-3 transition-colors hover:bg-muted/30">
+      <div className="flex items-center gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="truncate text-sm font-medium text-foreground">
+              {displayName}
+            </span>
+            {credential.auto_redeem_resets ? (
+              <span className="rounded-sm border border-border px-1.5 py-px text-xs text-faint">
+                Banked Resets
+              </span>
+            ) : null}
+            {plan ? (
+              <span className="rounded-sm border border-border px-1.5 py-px text-xs text-faint">
+                {plan} Plan
+              </span>
+            ) : null}
+          </div>
+          <p className="mt-1 truncate text-xs text-muted-foreground">
+            {details.join(" · ")}
+          </p>
         </div>
 
         {/* Non-modal so a dialog opened from an item keeps pointer events. */}
@@ -365,7 +363,7 @@ function SubscriptionRow({
               <RefreshCw className="size-3.5" aria-hidden="true" />
               Reconnect
             </DropdownMenuItem>
-            {heldUntil ? (
+            {heldUntil || modelHolds.length > 0 ? (
               <DropdownMenuItem
                 onSelect={() =>
                   update(
@@ -411,6 +409,7 @@ function SubscriptionRow({
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+      <UsageLimits limits={limits} />
     </li>
   );
 }
@@ -440,10 +439,7 @@ function BuySubscriptionDialog({
         <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
         <DialogPrimitive.Content
           aria-describedby={undefined}
-          className={cn(
-            DIALOG_CONTENT_CLASS,
-            "max-w-sm overflow-hidden p-0",
-          )}
+          className={cn(DIALOG_CONTENT_CLASS, "max-w-sm overflow-hidden p-0")}
         >
           <div className="border-b border-border px-4 py-3">
             <div className="inline-flex items-center gap-1.5">
@@ -538,10 +534,7 @@ function RenameSubscriptionDialog({
         <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
         <DialogPrimitive.Content
           aria-describedby={undefined}
-          className={cn(
-            DIALOG_CONTENT_CLASS,
-            "max-w-sm overflow-hidden p-0",
-          )}
+          className={cn(DIALOG_CONTENT_CLASS, "max-w-sm overflow-hidden p-0")}
         >
           <form onSubmit={save}>
             <div className="border-b border-border px-4 py-3">
@@ -597,19 +590,91 @@ function RenameSubscriptionDialog({
   );
 }
 
-// One bar per quota window; a bar turns red at its limit.
-function UsageMeters({ windows }: { windows: SubscriptionUsageWindow[] }) {
-  if (windows.length === 0) return null;
+type UsageLimit = {
+  key: string;
+  label: string;
+  utilization: number;
+  resetsAt: string;
+  // Why the provider refused, shown on hover of a limit that was reached.
+  reason: string | null;
+};
+
+// Every limit the subscription runs against: each quota window, then each
+// model at its own limit (always full), shortest window first.
+function usageLimits(
+  windows: SubscriptionUsageWindow[],
+  heldReason: string | null,
+  modelHolds: SubscriptionModelHold[],
+): UsageLimit[] {
+  return [
+    ...windows.map((window) => ({
+      key: `window-${window.minutes}`,
+      label: usageWindowLabel(window.minutes),
+      utilization: window.utilization,
+      resetsAt: window.resets_at,
+      reason: window.utilization >= 1 ? heldReason : null,
+    })),
+    ...modelHolds.map((hold) => ({
+      key: `model-${hold.model}`,
+      label: hold.display_name,
+      utilization: 1,
+      resetsAt: hold.unavailable_until,
+      reason: hold.reason,
+    })),
+  ];
+}
+
+// One row per limit: its name, a meter that turns red at the limit, how much
+// is used, and when it resets.
+function UsageLimits({ limits }: { limits: UsageLimit[] }) {
+  if (limits.length === 0) return null;
   return (
-    <div className="mt-1.5 space-y-1.5">
-      {windows.map((window) => (
-        <UsageMeter
-          key={window.minutes}
-          label={usageWindowLabel(window.minutes)}
-          usage={window}
-        />
-      ))}
-    </div>
+    <dl className="mt-3 grid max-w-2xl grid-cols-[minmax(0,1fr)_5.5rem_7rem] items-center gap-x-4 gap-y-2 text-xs sm:grid-cols-[8rem_minmax(3rem,1fr)_6rem_8rem]">
+      {limits.map((limit) => {
+        const percent = Math.round(limit.utilization * 100);
+        const reached = percent >= 100;
+        return (
+          <div key={limit.key} className="contents">
+            <dt
+              className="truncate text-faint"
+              title={limit.reason ?? undefined}
+            >
+              {limit.label}
+            </dt>
+            {/* Phones keep the numbers and drop the bar. */}
+            <dd className="hidden sm:block">
+              <span
+                role="meter"
+                aria-label={`${limit.label} Usage`}
+                aria-valuenow={percent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                className="block h-1 w-full overflow-hidden rounded-full bg-muted"
+              >
+                <span
+                  className={cn(
+                    "block h-full rounded-full",
+                    reached ? "bg-destructive" : "bg-brand",
+                  )}
+                  style={{ width: `${Math.max(percent, 1)}%` }}
+                />
+              </span>
+            </dd>
+            <dd
+              className={cn(
+                "whitespace-nowrap text-right tabular-nums",
+                reached ? "text-destructive" : "text-foreground",
+              )}
+            >
+              {reached ? "Limit Reached" : `${percent}%`}
+            </dd>
+            <dd className="whitespace-nowrap text-muted-foreground">
+              Resets {formatResetTime(limit.resetsAt)}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
   );
 }
 
@@ -659,42 +724,6 @@ function usageWindows(
   return windows;
 }
 
-function UsageMeter({
-  label,
-  usage,
-}: {
-  label: string;
-  usage: { utilization: number; resets_at: string };
-}) {
-  const percent = Math.round(usage.utilization * 100);
-  return (
-    <div className="text-xs text-muted-foreground">
-      <div className="mb-1 flex justify-between gap-2">
-        <span>
-          {label} <span className="text-foreground">{percent}%</span>
-        </span>
-        <span>Resets {formatResetTime(usage.resets_at)}</span>
-      </div>
-      <span
-        role="meter"
-        aria-label={`${label} Usage`}
-        aria-valuenow={percent}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        className="block h-1 w-full overflow-hidden rounded-full bg-muted"
-      >
-        <span
-          className={cn(
-            "block h-full rounded-full",
-            percent >= 100 ? "bg-destructive" : "bg-brand",
-          )}
-          style={{ width: `${Math.max(percent, 1)}%` }}
-        />
-      </span>
-    </div>
-  );
-}
-
 // A window named by its length: 5 Hour, Weekly, 30 Day.
 function usageWindowLabel(minutes: number): string {
   if (minutes === 7 * 24 * 60) return "Weekly";
@@ -734,4 +763,13 @@ function activeUnavailableUntil(
   const until = credential.unavailable_until;
   if (!until) return null;
   return Date.parse(until) > Date.now() ? until : null;
+}
+
+function activeModelHolds(
+  credential: OrganizationCredential,
+): SubscriptionModelHold[] {
+  const now = Date.now();
+  return (credential.model_holds ?? []).filter(
+    (hold) => Date.parse(hold.unavailable_until) > now,
+  );
 }

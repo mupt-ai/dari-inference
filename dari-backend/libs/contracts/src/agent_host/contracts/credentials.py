@@ -46,6 +46,17 @@ class SubscriptionUsage:
 
 
 @dataclass(frozen=True, slots=True)
+class SubscriptionModelHold:
+    """One model a subscription refused at its usage limit, until it resets."""
+
+    model: str
+    # The model's catalog name, for display.
+    display_name: str
+    unavailable_until: datetime
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
 class OrganizationCredentialSummary:
     """Non-secret metadata for one organization credential."""
 
@@ -67,6 +78,8 @@ class OrganizationCredentialSummary:
     last_used_at: datetime | None = None
     unavailable_until: datetime | None = None
     unavailable_reason: str | None = None
+    # Models held at their own usage limit while the plan serves the rest.
+    model_holds: tuple[SubscriptionModelHold, ...] = ()
     # The one subscription for its provider that routing currently uses.
     subscription_active: bool = False
     auto_redeem_resets: bool = False
@@ -88,6 +101,8 @@ class ResolvedOrganizationCredential:
     oauth_provider: SubscriptionOAuthProvider | None = None
     unavailable_until: datetime | None = None
     credential_id: str | None = None
+    # Models this subscription refuses until their own usage limit resets.
+    held_models: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)

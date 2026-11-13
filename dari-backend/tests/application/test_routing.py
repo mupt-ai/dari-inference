@@ -83,6 +83,7 @@ from agent_host.contracts import (
     IssuedOrganizationApiKey,
     SetOrganizationApiKeyAttributionRequest,
     SubscriptionOAuthCredential,
+    SubscriptionModelHold,
     SubscriptionOAuthProvider,
 )
 from credential_test_support import StaticProviderKeyChecker
@@ -2003,7 +2004,7 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
             }
             with pytest.raises(
                 PersonalSubscriptionUnavailableError,
-                match="no model on this router falls back",
+                match="none falls back to the API",
             ):
                 await router_service.resolve_router(
                     session,
@@ -2013,7 +2014,7 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
             # An unattributed request has no subscription to serve either.
             with pytest.raises(
                 PersonalSubscriptionUnavailableError,
-                match="no model on this router falls back",
+                match="none falls back to the API",
             ):
                 await router_service.resolve_router_for_organization(
                     session,
@@ -2426,7 +2427,7 @@ async def test_personal_oauth_refresh_failure_uses_only_configured_fallback() ->
             assert resolved.provider_keys == {"openai": "sk-refresh-fallback"}
             with pytest.raises(
                 PersonalSubscriptionUnavailableError,
-                match="no model on this router falls back",
+                match="none falls back to the API",
             ):
                 await router_service.resolve_router_for_organization(
                     session,
@@ -4544,7 +4545,7 @@ async def test_unavailable_subscription_keeps_only_models_with_api_fallback() ->
             assert during.subscription_credential_ids == {}
             with pytest.raises(
                 PersonalSubscriptionUnavailableError,
-                match="no model on this router falls back",
+                match="none falls back to the API",
             ):
                 await resolve(strict_router.id)
 
@@ -4592,6 +4593,160 @@ async def test_unavailable_subscription_keeps_only_models_with_api_fallback() ->
             )
             expired = await resolve(router.id)
             assert expired.provider_key_sources["anthropic"] == "subscription"
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_model_hold_drops_only_that_model_from_the_subscription() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    cipher = InsecureTestCredentialCipher()
+    organization_service, router_service = _services(
+        organization_credential_resolver=OrganizationCredentialResolver(
+            cipher=cipher,
+            oauth_client=_UnexpectedOAuthRefresh(),
+        )
+    )
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_sub_model_hold",
+                    email="router-sub-model-hold@example.test",
+                    display_name="Router Subscription Model Hold",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            routing_key = await organization_service.create_api_key(
+                session,
+                organization_id,
+                CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
+                user_id=bootstrapped.user_id,
+            )
+            credential_service = OrganizationCredentialService(
+                cipher=cipher, key_checker=StaticProviderKeyChecker()
+            )
+            credential = SubscriptionOAuthCredential(
+                provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
+                access_token="sk-ant-oat-personal",
+                refresh_token="anthropic-refresh",
+                expires_at=datetime.now(tz=UTC) + timedelta(hours=1),
+            )
+            await credential_service.upsert_oauth_credential(
+                session,
+                organization_id,
+                name="ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
+                credential=credential,
+                encrypted_value=await cipher.encrypt(
+                    serialize_subscription_oauth_credential(credential)
+                ),
+                user_id=bootstrapped.user_id,
+            )
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Model Hold Router",
+                enabled_models=[
+                    "anthropic/claude-opus-5",
+                    "anthropic/claude-sonnet-5",
+                ],
+                provider_keys={"anthropic": "sk-ant-api"},
+                subscription_providers=["anthropic"],
+                subscription_api_fallback_models=["anthropic/claude-opus-5"],
+            )
+            opus_only = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Opus Router",
+                enabled_models=["anthropic/claude-opus-5"],
+                provider_keys={"anthropic": "sk-ant-api"},
+                subscription_providers=["anthropic"],
+            )
+
+            async def resolve(router_id: str) -> ResolvedModelRouter:
+                resolved = await router_service.resolve_router(
+                    session,
+                    router_id=router_id,
+                    plaintext_api_key=routing_key.api_key,
+                    client_harness="claude_code",
+                )
+                assert resolved is not None
+                return resolved
+
+            resets_at = datetime.now(tz=UTC) + timedelta(days=3)
+            hold = await credential_service.mark_user_oauth_unavailable(
+                session,
+                user_id=bootstrapped.user_id,
+                provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
+                until=resets_at,
+                reason="Claude Code seven day opus usage limit reached.",
+                model="anthropic/claude-opus-5",
+            )
+            assert hold.updated and hold.next_available
+            # An earlier reset never shortens a model hold.
+            await credential_service.mark_user_oauth_unavailable(
+                session,
+                user_id=bootstrapped.user_id,
+                provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
+                until=datetime.now(tz=UTC) + timedelta(hours=1),
+                reason="shorter",
+                model="anthropic/claude-opus-5",
+            )
+
+            listed = await credential_service.list_credentials(
+                session, organization_id, user_id=bootstrapped.user_id
+            )
+            held = next(
+                c for c in listed if c.name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN"
+            )
+            assert held.unavailable_until is None
+            assert held.subscription_active
+            assert held.model_holds == (
+                SubscriptionModelHold(
+                    model="anthropic/claude-opus-5",
+                    display_name="Claude Opus 5",
+                    unavailable_until=resets_at,
+                    reason="Claude Code seven day opus usage limit reached.",
+                ),
+            )
+
+            # Opus leaves even with API fallback; Sonnet stays on the plan.
+            during = await resolve(router.id)
+            assert during.enabled_models == ("anthropic/claude-sonnet-5",)
+            assert set(during.model_configs) == {"anthropic/claude-sonnet-5"}
+            assert during.provider_keys == {"anthropic": "sk-ant-oat-personal"}
+            assert during.provider_key_sources == {"anthropic": "subscription"}
+            with pytest.raises(
+                PersonalSubscriptionUnavailableError,
+                match="unavailable for every model",
+            ):
+                await resolve(opus_only.id)
+
+            cleared = await credential_service.mark_credential_available(
+                session,
+                organization_id,
+                "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
+                user_id=bootstrapped.user_id,
+            )
+            assert cleared.model_holds == ()
+            after = await resolve(router.id)
+            assert after.enabled_models == router.enabled_models
+
+            # A hold whose reset already passed holds nothing.
+            await credential_service.mark_user_oauth_unavailable(
+                session,
+                user_id=bootstrapped.user_id,
+                provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
+                until=datetime.now(tz=UTC) - timedelta(minutes=1),
+                reason="stale",
+                model="anthropic/claude-opus-5",
+            )
+            assert (await resolve(opus_only.id)).enabled_models == (
+                "anthropic/claude-opus-5",
+            )
     finally:
         await engine.dispose()
 

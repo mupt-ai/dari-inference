@@ -100,6 +100,38 @@ test("an exhausted Claude Code subscription skips retries and tells the control 
   });
 });
 
+// A plan can cap one model family on its own (a weekly Opus or Fable limit).
+// Only that model is held, and the client's retry routes to the others.
+test("a Claude Code model-family limit holds only that model and asks for a retry", async () => {
+  testState.providerHttpErrorOnceByModel["anthropic/claude-sonnet-4-6"] = () => Response.json(
+    { type: "error", error: { type: "rate_limit_error", message: "You have exceeded your usage limit." } },
+    {
+      status: 429,
+      headers: {
+        "anthropic-ratelimit-unified-status": "rejected",
+        "anthropic-ratelimit-unified-reset": String(RESET_SECONDS),
+        "anthropic-ratelimit-unified-representative-claim": "seven_day_sonnet",
+      },
+    },
+  );
+  testState.subscriptionHold = (payload) => ({ updated: true, next_available: payload.model !== undefined });
+  selectClaude();
+  globalThis.fetch = routerFetchMock({ resolveResponse: subscriptionRouter({}) });
+
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
+
+  expect(response.status).toBe(503);
+  expect(response.headers.get("retry-after")).toBe("1");
+  expect(await response.text()).toContain("usage limit for anthropic/claude-sonnet-4-6 is reached");
+  expect(testState.subscriptionUnavailableCalls).toEqual([{
+    user_id: "usr_attributed",
+    oauth_provider: "anthropic_claude_code",
+    model: "anthropic/claude-sonnet-4-6",
+    unavailable_until: RESET_ISO,
+    reason: "Claude Code seven day sonnet usage limit reached.",
+  }]);
+});
+
 test("Claude Code gets a rate_limit_error with the reset time", async () => {
   testState.providerHttpErrorOnceByModel["anthropic/claude-sonnet-4-6"] = claudeCodeLimitResponse;
   selectClaude();

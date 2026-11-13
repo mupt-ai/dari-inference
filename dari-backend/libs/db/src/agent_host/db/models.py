@@ -1151,6 +1151,14 @@ class OrganizationCredential(Base):
         nullable=True,
     )
     unavailable_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Models this subscription refused (a per-model usage limit) while the plan
+    # still serves its others: {model: {"until": iso, "reason": text}}.
+    model_holds: Mapped[dict[str, Any]] = mapped_column(
+        JSON_TYPE,
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'"),
+    )
     # Among one user's subscriptions for a provider, the most recently
     # activated one serves routing until it is exhausted.
     subscription_activated_at: Mapped[datetime | None] = mapped_column(

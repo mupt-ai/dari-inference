@@ -1287,10 +1287,17 @@ class RoutingSubscriptionUnavailablePayload(BaseModel):
     credential_id: str | None = None
     unavailable_until: datetime
     reason: str = Field(min_length=1, max_length=500)
+    # The one model the subscription refused at its own usage limit; omitted
+    # holds the whole subscription.
+    model: str | None = Field(default=None, min_length=1, max_length=200)
 
 
 class RoutingSubscriptionUnavailableResponseBody(BaseModel):
-    """Whether a hold landed, and whether another subscription now serves."""
+    """Whether a hold landed, and whether another subscription now serves.
+
+    For a model hold, `next_available` means the router's other models serve
+    a retry.
+    """
 
     updated: bool
     next_available: bool = False

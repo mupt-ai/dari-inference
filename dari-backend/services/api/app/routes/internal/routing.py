@@ -612,7 +612,7 @@ async def mark_subscription_unavailable(
         get_codex_subscription_recovery
     ),
 ) -> RoutingSubscriptionUnavailableResponseBody:
-    """Hold a user's exhausted subscription out of routing until it resets."""
+    """Hold a user's exhausted subscription, or one of its models, until it resets."""
     require_internal_token(settings, internal_token)
     hold = await credential_service.mark_user_oauth_unavailable(
         session,
@@ -621,10 +621,12 @@ async def mark_subscription_unavailable(
         until=payload.unavailable_until,
         reason=payload.reason,
         credential_id=payload.credential_id,
+        model=payload.model,
     )
     next_available = hold.next_available
     if (
-        payload.oauth_provider == SubscriptionOAuthProvider.OPENAI_CODEX
+        payload.model is None
+        and payload.oauth_provider == SubscriptionOAuthProvider.OPENAI_CODEX
         and hold.credential_id is not None
     ):
         # Codex reports the real reset windows and can spend a banked reset.

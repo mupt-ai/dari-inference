@@ -16,6 +16,7 @@ from agent_host.contracts import (
     CredentialAuthScheme,
     CreateProviderCredentialRequest,
     OrganizationCredentialSummary,
+    SubscriptionModelHold,
     SubscriptionOAuthCredential,
     SubscriptionOAuthProvider,
     SubscriptionUsage,
@@ -43,7 +44,7 @@ from .routing_credentials import (
     normalize_aws_assume_role_auth,
     normalize_azure_api_key_auth,
 )
-from .routing_model_catalog import normalize_provider_name
+from .routing_model_catalog import catalog_document, normalize_provider_name
 from .routing_model_catalog.providers import endpoint_from_credential
 
 _PROVIDER_AUTH_SCHEMES = frozenset({"api_key", AZURE_API_KEY_SCHEME, *AWS_AUTH_SCHEMES})
@@ -383,6 +384,7 @@ class OrganizationCredentialService:
             record.last_used_at = None
             record.unavailable_until = None
             record.unavailable_reason = None
+            record.model_holds = {}
             record.subscription_activated_at = None
             record.auto_redeem_resets = False
             record.label = None
@@ -391,9 +393,10 @@ class OrganizationCredentialService:
             or credential.account_email != _account_email(record)
         ):
             # Reconnecting a card to another (or an unidentified) account must not
-            # inherit the previous account's hold or banked-reset choice.
+            # inherit the previous account's holds or banked-reset choice.
             record.unavailable_until = None
             record.unavailable_reason = None
+            record.model_holds = {}
             record.auto_redeem_resets = False
         record.credential_kind = "oauth"
         record.oauth_provider = credential.provider.value
@@ -447,10 +450,13 @@ class OrganizationCredentialService:
         until: datetime,
         reason: str,
         credential_id: str | None = None,
+        model: str | None = None,
     ) -> UserSubscriptionHold:
         """Hold one exhausted subscription until its reset; activate the next.
 
         Without `credential_id`, the subscription routing currently uses is held.
+        With `model`, only that model is held: the subscription stays active
+        for its other models, and `next_available` says the hold landed.
         """
         records = await live_user_subscriptions(
             session, user_id=user_id, provider=provider
@@ -477,6 +483,12 @@ class OrganizationCredentialService:
         if record is None:
             return UserSubscriptionHold(
                 updated=False, next_available=False, credential_id=None
+            )
+        if model is not None:
+            _hold_model(record, model=model, until=until, reason=reason)
+            await session.commit()
+            return UserSubscriptionHold(
+                updated=True, next_available=True, credential_id=record.id
             )
         # A hold only ever grows: a later or concurrent report with an earlier
         # reset must not undo a longer one (such as a Codex weekly window).
@@ -629,9 +641,11 @@ class OrganizationCredentialService:
         if (
             record.unavailable_until is not None
             or record.unavailable_reason is not None
+            or record.model_holds
         ):
             record.unavailable_until = None
             record.unavailable_reason = None
+            record.model_holds = {}
             record.updated_at = datetime.now(tz=UTC)
             record.updated_by_user_id = user_id
             await session.commit()
@@ -785,6 +799,7 @@ class OrganizationCredentialService:
                 if _active_unavailable_until(record) is not None
                 else None
             ),
+            model_holds=active_model_holds(record),
             subscription_active=active,
             auto_redeem_resets=record.auto_redeem_resets,
             deleted_at=normalize_utc(record.deleted_at),
@@ -839,6 +854,65 @@ def _account_email(record: OrganizationCredential) -> str | None:
 def _active_unavailable_until(record: OrganizationCredential) -> datetime | None:
     until = normalize_utc(record.unavailable_until)
     return until if until is not None and until > datetime.now(tz=UTC) else None
+
+
+def active_model_holds(
+    record: OrganizationCredential,
+) -> tuple[SubscriptionModelHold, ...]:
+    """The subscription's per-model holds that have not reset, by model."""
+    now = datetime.now(tz=UTC)
+    holds = (
+        SubscriptionModelHold(
+            model=model,
+            display_name=_model_display_name(model),
+            unavailable_until=datetime.fromisoformat(hold["until"]),
+            reason=hold["reason"],
+        )
+        for model, hold in (record.model_holds or {}).items()
+    )
+    return tuple(
+        sorted(
+            (hold for hold in holds if hold.unavailable_until > now),
+            key=lambda hold: hold.model,
+        )
+    )
+
+
+def _model_display_name(model: str) -> str:
+    """The catalog's name for a model; a model it does not list keeps its id."""
+    return next(
+        (entry.display_name for entry in catalog_document().models if entry.id == model),
+        model,
+    )
+
+
+def _hold_model(
+    record: OrganizationCredential,
+    *,
+    model: str,
+    until: datetime,
+    reason: str,
+) -> None:
+    """Hold one model; a hold only grows, and reset holds are dropped."""
+    holds = {hold.model: hold for hold in active_model_holds(record)}
+    current = holds.get(model)
+    if until.tzinfo is None:
+        until = until.replace(tzinfo=UTC)
+    if current is None or until > current.unavailable_until:
+        holds[model] = SubscriptionModelHold(
+            model=model,
+            display_name=_model_display_name(model),
+            unavailable_until=until,
+            reason=reason,
+        )
+    # Reassigned, not mutated, so the JSON column change is persisted.
+    record.model_holds = {
+        hold.model: {
+            "until": hold.unavailable_until.isoformat(),
+            "reason": hold.reason,
+        }
+        for hold in holds.values()
+    }
 
 
 @dataclass(frozen=True, slots=True)
