@@ -171,7 +171,6 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_apex_agents_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
-        fetch_request=AA_FETCH_REQUEST,
         enabled=True,
     ),
     AA_CRITPT_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -236,6 +235,8 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
         fetch_request=AA_FETCH_REQUEST,
+        # The page currently lists none of our mapped models for IFBench.
+        allow_empty_scores=True,
         enabled=True,
     ),
     AA_INTELLIGENCE_INDEX_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -267,7 +268,6 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_itbench_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
-        fetch_request=AA_FETCH_REQUEST,
         enabled=True,
     ),
     AA_LONG_CONTEXT_REASONING_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -331,7 +331,6 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_tau2_telecom_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
-        fetch_request=AA_FETCH_REQUEST,
         enabled=True,
     ),
     AA_TERMINALBENCH_HARD_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -347,7 +346,6 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_terminalbench_hard_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
-        fetch_request=AA_FETCH_REQUEST,
         enabled=True,
     ),
     HIL_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -859,7 +857,10 @@ for eval_id, name, slug, score_field, maximum in (
         ),
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
-        fetch_request=AA_FETCH_REQUEST,
+        # The model data page no longer carries EnterpriseOps-Gym scores.
+        fetch_request=(
+            None if eval_id == "evl_public_aa_enterprise_ops_gym" else AA_FETCH_REQUEST
+        ),
     )
 
 for eval_id, name, slug in (

@@ -434,13 +434,14 @@ def _aa_model(
 
 def _aa_source_text(models: list[dict[str, object]]) -> str:
     # Model pages reference their own model instead of repeating the record,
-    # and also embed a leaderboard projection whose rows carry no id.
+    # and also embed a leaderboard projection under `models` whose rows carry
+    # no id. The scorecards live under `initialModels`.
     projection = [{"slug": model["slug"], "critpt": 0.5} for model in models]
     rows = ["$e:props:children:0:props:currentModel", *models]
     payload = (
         '39:["$","$L3a",null,{"models":'
         + json.dumps(projection, separators=(",", ":"))
-        + '}]\n3a:["$","$L3b",null,{"models":'
+        + '}]\n3a:["$","$L3b",null,{"initialModels":'
         + json.dumps(rows, separators=(",", ":"))
         + "}]\n"
     )
@@ -552,12 +553,12 @@ AA_SOURCE_TEXT = _aa_source_text(
         _aa_model(
             alias="claude-sonnet-4-6-adaptive",
             name="Claude Sonnet 4.6 (max)",
-            fields={"itBenchSre": 0.466572504708098},
+            fields={"itbenchSre": 0.466572504708098},
         ),
         _aa_model(
             alias="claude-fable-5",
             name="Claude Fable 5",
-            fields={"itBenchSre": 0.466572504708098, "gdpval": 1932.47},
+            fields={"itbenchSre": 0.466572504708098, "gdpval": 1932.47},
         ),
     ]
 )
@@ -690,11 +691,25 @@ AA_EVAL_IDS = (
     AA_TAU2_TELECOM_EVAL_ID,
     AA_TERMINALBENCH_HARD_EVAL_ID,
 )
+# Artificial Analysis evals whose scores are not on the model data page.
+AA_EVAL_PAGE_EVAL_IDS = (
+    AA_APEX_AGENTS_EVAL_ID,
+    AA_ITBENCH_EVAL_ID,
+    AA_TAU2_TELECOM_EVAL_ID,
+    AA_TERMINALBENCH_HARD_EVAL_ID,
+    "evl_public_aa_enterprise_ops_gym",
+)
 VALS_BENCHMARK_VIEW_URL = "https://www.vals.ai/_astro/benchmark_view_test.json"
 PUBLIC_SOURCE_BY_URL = {
     **SCALE_SOURCE_BY_URL,
-    # All Artificial Analysis evals read the same model data page.
+    # Most Artificial Analysis evals read the same model data page.
     AA_MODEL_DATA_URL: AA_SOURCE_TEXT,
+    # The rest read their own eval page.
+    **{
+        PUBLIC_BENCHMARK_EVALS[eval_id].source_url: AA_SOURCE_TEXT
+        for eval_id in AA_EVAL_PAGE_EVAL_IDS
+        if eval_id in AA_EVAL_IDS
+    },
     **{
         PUBLIC_BENCHMARK_EVALS[eval_id].source_url: _vals_page_text(
             "/_astro/benchmark_view_test.json"
@@ -1561,7 +1576,7 @@ def test_vals_ai_extracts_exact_glm_5_3_scores(
         (AA_HLE_EVAL_ID, {"hle": 0.25}, 25.0),
         (AA_IFBENCH_EVAL_ID, {"ifbench": 0.25}, 25.0),
         (AA_INTELLIGENCE_INDEX_EVAL_ID, {"intelligenceIndex": 57.5}, 57.5),
-        (AA_ITBENCH_EVAL_ID, {"itBenchSre": 0.25}, 25.0),
+        (AA_ITBENCH_EVAL_ID, {"itbenchSre": 0.25}, 25.0),
         (AA_LONG_CONTEXT_REASONING_EVAL_ID, {"lcr": 0.25}, 25.0),
         (AA_OMNISCIENCE_EVAL_ID, {"omniscience": -12.5}, -12.5),
         (AA_SCICODE_EVAL_ID, {"scicode": 0.25}, 25.0),
@@ -1601,8 +1616,11 @@ def test_artificial_analysis_evals_read_reviewed_score_fields(
         source_text, _alias_mapping({"test/model": ("test-model",)})
     )
 
-    assert config.fetch_request is not None
-    assert config.fetch_request.url == AA_MODEL_DATA_URL
+    if eval_id in AA_EVAL_PAGE_EVAL_IDS:
+        assert config.fetch_request is None
+    else:
+        assert config.fetch_request is not None
+        assert config.fetch_request.url == AA_MODEL_DATA_URL
     assert [result.score for result in extraction.results] == [
         pytest.approx(expected_score)
     ]

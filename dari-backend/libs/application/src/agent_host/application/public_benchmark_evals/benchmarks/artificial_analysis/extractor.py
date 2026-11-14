@@ -19,7 +19,7 @@ from agent_host.application.public_benchmark_evals.types import (
 FLIGHT_CHUNK_PATTERN = re.compile(
     r'self\.__next_f\.push\(\[1,(?P<chunk>".*?")\]\)</script>', re.DOTALL
 )
-MODELS_ARRAY_PATTERN = re.compile(r'"models":(?=\[)')
+MODELS_ARRAY_PATTERN = re.compile(r'"initialModels":(?=\[)')
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,7 +62,7 @@ OMNISCIENCE_SPEC = ArtificialAnalysisBenchmarkSpec(
     field="omniscience", multiplier=1, cost_eval_slug="omniscience"
 )
 TAU2_TELECOM_SPEC = ArtificialAnalysisBenchmarkSpec(field="tau2", multiplier=100)
-ITBENCH_SPEC = ArtificialAnalysisBenchmarkSpec(field="itBenchSre", multiplier=100)
+ITBENCH_SPEC = ArtificialAnalysisBenchmarkSpec(field="itbenchSre", multiplier=100)
 APEX_AGENTS_SPEC = ArtificialAnalysisBenchmarkSpec(field="apexAgents", multiplier=100)
 
 
