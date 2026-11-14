@@ -45,6 +45,7 @@ from agent_host.execution.oauth_connections import (
     AnthropicClaudeCodeOAuthConnection,
     MetaMuseOAuthConnection,
     OpenAIOAuthConnection,
+    OpenCodeGoConnection,
 )
 from app.auth import SupabaseJwtVerifier
 from app.invitation_emails import build_organization_invitation_email_sender
@@ -84,6 +85,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             OpenAIOAuthConnection(),
             AnthropicClaudeCodeOAuthConnection(),
             MetaMuseOAuthConnection(),
+            OpenCodeGoConnection(),
         )
     )
     organization_credential_service = OrganizationCredentialService(

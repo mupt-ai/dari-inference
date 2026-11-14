@@ -55,6 +55,15 @@ export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
     instructions:
       "Continue to Meta, approve the one-time code with the account that holds your Muse Code subscription, then return here.",
   },
+  {
+    provider: "opencode_go",
+    title: "OpenCode Go",
+    vendor: "OpenCode",
+    instructions:
+      "Continue to OpenCode, approve the one-time code in the workspace that holds your Go subscription, then return here.",
+    buyUrl: "https://opencode.ai/go",
+    billingUrl: "https://opencode.ai/console",
+  },
 ];
 
 export function subscriptionProvider(

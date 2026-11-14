@@ -203,7 +203,7 @@ export type SubscriptionUsage = {
 };
 
 export type SubscriptionOAuthProvider =
-  "openai_codex" | "anthropic_claude_code" | "meta_muse";
+  "openai_codex" | "anthropic_claude_code" | "meta_muse" | "opencode_go";
 
 export type SubscriptionOAuthStart = {
   provider: SubscriptionOAuthProvider;
@@ -366,7 +366,7 @@ export type Router = {
   enabled_models: string[];
   model_providers: Record<string, string>;
   providers: string[];
-  provider_key_sources: Record<string, ProviderKeySource>;
+  provider_key_sources: Record<string, ResolvedProviderKeySource>;
   provider_credential_ids: Record<string, string>;
   provider_auth?: Record<string, ProviderAuthSummary>;
   zdr: boolean;

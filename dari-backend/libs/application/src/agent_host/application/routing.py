@@ -85,7 +85,7 @@ from .routing_model_catalog.schemas import RouterModelSuggestionsFile
 from .routing_request_blobs import routing_request_blob_format
 import agent_host.application.routing_credentials as routing_credentials
 
-SUPPORTED_PROVIDER_KEY_SOURCES = {"user", "managed"}
+SUPPORTED_PROVIDER_KEY_SOURCES = {"user", "managed", "subscription"}
 
 # Provider prompt caches expire after ~5 minutes; older prefix entries are
 # useless for warmth prediction. The routing runtime applies this window
@@ -182,7 +182,11 @@ SUBSCRIPTION_OAUTH_PROVIDERS = {
     "anthropic": SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
     "meta": SubscriptionOAuthProvider.META_MUSE,
     "openai": SubscriptionOAuthProvider.OPENAI_CODEX,
+    "opencode-go": SubscriptionOAuthProvider.OPENCODE_GO,
 }
+# Providers only a personal subscription serves: OpenCode Go is a flat plan with
+# no pay-as-you-go API behind it to fall back to.
+SUBSCRIPTION_ONLY_PROVIDERS = frozenset({"opencode-go"})
 # The only client each provider lets its subscription serve: Claude Code for a
 # Claude subscription, Muse Code for a Muse Code subscription.
 SUBSCRIPTION_CLIENT_HARNESSES = {
@@ -1321,7 +1325,8 @@ class ModelRouterService:
             if resolution.credential is not None:
                 credentials[model_provider] = resolution.credential
                 held_models |= resolution.held_models
-            elif resolution.unavailable:
+            elif resolution.unavailable or model_provider in SUBSCRIPTION_ONLY_PROVIDERS:
+                # Without a connected subscription these have nothing to run on.
                 unavailable_providers.add(model_provider)
         if unavailable_providers or held_models:
             # Models without API fallback leave routing until the subscription
@@ -1829,9 +1834,9 @@ class ModelRouterService:
             }
         credentials: dict[str, routing_credentials.StoredProviderCredential] = {}
         for binding, credential in binding_rows:
-            if binding.source == "managed":
+            if binding.source in ("managed", "subscription"):
                 credentials[binding.provider] = (
-                    routing_credentials.StoredProviderCredential(source="managed")
+                    routing_credentials.StoredProviderCredential(source=binding.source)
                 )
                 continue
             if credential is None or credential.deleted_at is not None:
@@ -1901,6 +1906,20 @@ class ModelRouterService:
         now = datetime.now(tz=UTC)
         stored: dict[str, routing_credentials.StoredProviderCredential] = {}
         for provider, credential in sorted(credentials.items()):
+            if credential.source == "subscription":
+                session.add(
+                    ModelRouterProviderCredentialBinding(
+                        router_id=record.id,
+                        provider=provider,
+                        source="subscription",
+                        credential_id=None,
+                        subscription=True,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                )
+                stored[provider] = credential
+                continue
             if credential.source == "managed":
                 session.add(
                     ModelRouterProviderCredentialBinding(
@@ -2041,7 +2060,34 @@ class ModelRouterService:
     ) -> dict[str, routing_credentials.StoredProviderCredential]:
         provider_key_updates = _normalize_provider_key_updates(provider_keys)
         source_updates = _normalize_provider_key_sources(provider_key_sources)
-        required_providers = set(providers) - custom_key_providers
+        subscription_only = set(providers) & SUBSCRIPTION_ONLY_PROVIDERS
+        # Summaries report these as source "subscription", so clients may echo
+        # it back; anything else configures a key they cannot take.
+        configured_subscription_only = subscription_only & (
+            set(provider_key_updates)
+            | set(provider_credential_updates)
+            | {p for p, source in source_updates.items() if source != "subscription"}
+        )
+        source_updates = {
+            provider: source
+            for provider, source in source_updates.items()
+            if provider not in subscription_only
+        }
+        stray_subscription_sources = {
+            p for p, source in source_updates.items() if source == "subscription"
+        }
+        if stray_subscription_sources:
+            provider = provider_label(sorted(stray_subscription_sources)[0])
+            raise ValueError(
+                f"Provider key source for {provider} must be 'user' or 'managed'."
+            )
+        if configured_subscription_only:
+            provider = provider_label(sorted(configured_subscription_only)[0])
+            raise ValueError(
+                f"{provider} models are served only by personal {provider} "
+                "subscriptions, so they take no provider key."
+            )
+        required_providers = set(providers) - custom_key_providers - subscription_only
         if (
             required_providers
             and current_credentials is None
@@ -2097,6 +2143,10 @@ class ModelRouterService:
                 source_update=source_updates.get(provider),
                 managed_key_supported=managed_key_support.get(provider, False),
                 current=current.get(provider),
+            )
+        for provider in sorted(subscription_only):
+            credentials[provider] = routing_credentials.StoredProviderCredential(
+                source="subscription"
             )
         return credentials
 
@@ -3152,7 +3202,8 @@ def _legacy_api_fallback_models(
     subscription_providers: tuple[str, ...],
 ) -> list[str] | None:
     """Translate the deprecated router-wide fallback switch: on means every
-    model a subscription serves falls back to the API."""
+    model a subscription serves falls back to the API, except those whose
+    provider only a subscription serves."""
     if value is not None or personal_oauth_fallback_enabled is None:
         return value
     if not personal_oauth_fallback_enabled:
@@ -3161,6 +3212,7 @@ def _legacy_api_fallback_models(
         model
         for model, provider in model_providers.items()
         if provider in subscription_providers
+        and provider not in SUBSCRIPTION_ONLY_PROVIDERS
     ]
 
 
@@ -3171,10 +3223,13 @@ def _normalize_subscription_providers(
     current: tuple[str, ...] = (),
 ) -> tuple[str, ...]:
     """Providers served by a personal subscription; stored ones whose models
-    were all removed drop out."""
+    were all removed drop out. Providers only a subscription serves are always
+    included."""
+    required = {provider for provider in providers if provider in SUBSCRIPTION_ONLY_PROVIDERS}
     if value is None:
-        return tuple(provider for provider in current if provider in providers)
-    selected: set[str] = set()
+        kept = {provider for provider in current if provider in providers}
+        return tuple(sorted(kept | required))
+    selected: set[str] = set(required)
     for raw in value:
         provider = normalize_provider_name(raw)
         if provider not in SUBSCRIPTION_OAUTH_PROVIDERS:
@@ -3222,6 +3277,10 @@ def _normalize_subscription_api_fallback_models(
         if model_providers[model] not in subscriptions:
             raise ValueError(
                 f"API fallback model {model!r} is not served by a subscription."
+            )
+        if model_providers[model] in SUBSCRIPTION_ONLY_PROVIDERS:
+            raise ValueError(
+                f"API fallback model {model!r} has no API credential to fall back to."
             )
         selected.add(model)
     return tuple(model for model in models if model in selected)
@@ -3395,5 +3454,5 @@ def _normalize_provider_key_sources(
             raise ValueError(
                 f"Provider key source for {provider_label(name)} must be 'user' or 'managed'."
             )
-        normalized[name] = "managed" if source == "managed" else "user"
+        normalized[name] = source
     return normalized

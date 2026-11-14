@@ -4987,3 +4987,30 @@ def test_chatgpt_subscriptions_execute_against_the_configured_backend(
     assert default["openai/test-model"].base_url == "https://chatgpt.com/backend-api"
     assert local["openai/test-model"].base_url == "http://codex-mock:8080"
     assert local["openai/test-model"].provider == "openai-codex"
+
+
+def test_opencode_go_is_always_served_by_its_subscription_without_api_fallback() -> None:
+    from agent_host.application.routing import (
+        _legacy_api_fallback_models,
+        _normalize_subscription_api_fallback_models,
+        _normalize_subscription_providers,
+    )
+
+    providers = ("fireworks", "opencode-go")
+    assert _normalize_subscription_providers(None, providers=providers) == ("opencode-go",)
+    assert _normalize_subscription_providers([], providers=providers) == ("opencode-go",)
+    assert _normalize_subscription_providers(None, providers=("fireworks",)) == ()
+    # Released CLIs' router-wide fallback switch never covers Go models.
+    assert _legacy_api_fallback_models(
+        None,
+        True,
+        model_providers={"zai-org/GLM-5.3": "opencode-go", "openai/gpt-5.5": "openai"},
+        subscription_providers=("openai", "opencode-go"),
+    ) == ["openai/gpt-5.5"]
+    with pytest.raises(ValueError, match="no API credential"):
+        _normalize_subscription_api_fallback_models(
+            ["zai-org/GLM-5.3"],
+            models=("zai-org/GLM-5.3",),
+            model_providers={"zai-org/GLM-5.3": "opencode-go"},
+            subscription_providers=("opencode-go",),
+        )

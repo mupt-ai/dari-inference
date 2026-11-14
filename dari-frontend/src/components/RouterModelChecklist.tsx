@@ -24,6 +24,7 @@ import type {
 } from "@/lib/auth";
 import {
   SUBSCRIPTION_MODEL_PROVIDERS,
+  SUBSCRIPTION_ONLY_PROVIDERS,
   type ProviderKeyMode,
 } from "@/lib/routerProviderCredentials";
 import {
@@ -737,6 +738,13 @@ function ModelCredentialSourceRows({
     </ControlGroup>
   );
 
+  // OpenCode Go has no API credential to save, manage, or fall back to, so
+  // Saved moves the model to another provider's offering.
+  const subscriptionOnly = SUBSCRIPTION_ONLY_PROVIDERS.has(currentProvider);
+  const keyedOffering = subscriptionOnly
+    ? row.offerings.find((offering) => !SUBSCRIPTION_ONLY_PROVIDERS.has(offering.model.provider))
+    : undefined;
+
   return (
     <>
       <ControlGroup label="Credential Source">
@@ -753,10 +761,12 @@ function ModelCredentialSourceRows({
           <SegmentButton
             selected={mode === "existing"}
             onClick={() => {
-              onProviderSubscriptionChange(currentProvider, false);
-              onProviderKeyModeChange(currentProvider, "existing");
+              const provider = keyedOffering?.model.provider ?? currentProvider;
+              if (provider !== currentProvider) onProviderChange(provider);
+              onProviderSubscriptionChange(provider, false);
+              onProviderKeyModeChange(provider, "existing");
             }}
-            disabled={disabled}
+            disabled={disabled || (subscriptionOnly && !keyedOffering)}
           >
             Saved
           </SegmentButton>
@@ -776,11 +786,13 @@ function ModelCredentialSourceRows({
         <>
           <div className="space-y-1 border-b border-border py-2 text-muted-foreground">
             <p>
-              {currentProvider === "anthropic"
-                ? "Claude subscriptions only serve Claude Code; other clients use the API fallback credential."
-                : currentProvider === "meta"
-                  ? "Muse Code subscriptions only serve Muse Code; other clients use the API fallback credential."
-                  : "Requests use the attributed user's Codex subscription."}
+              {subscriptionOnly
+                ? `${subscription.title} plans serve every client. Users without one connected skip these models.`
+                : currentProvider === "anthropic"
+                  ? "Claude subscriptions only serve Claude Code; other clients use the API fallback credential."
+                  : currentProvider === "meta"
+                    ? "Muse Code subscriptions only serve Muse Code; other clients use the API fallback credential."
+                    : "Requests use the attributed user's Codex subscription."}
             </p>
             {connectedSubscriptionProviders !== null &&
             !connectedSubscriptionProviders.has(currentProvider) ? (
@@ -793,6 +805,8 @@ function ModelCredentialSourceRows({
               </p>
             ) : null}
           </div>
+          {subscriptionOnly ? null : (
+          <>
           <ControlGroup
             label={
               <span className="inline-flex items-center gap-1.5">
@@ -861,6 +875,8 @@ function ModelCredentialSourceRows({
                 savedOptions.filter((option) => option.provider === currentProvider),
               )
             : null}
+          </>
+          )}
         </>
       ) : null}
     </>

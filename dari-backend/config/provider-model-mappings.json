@@ -1670,6 +1670,142 @@
         "cached_input": 0.5,
         "cache_write": 0
       }
+    },
+    {
+      "model_id": "moonshotai/Kimi-K3",
+      "provider": "opencode-go",
+      "native_model_id": "kimi-k3",
+      "base_url": "https://opencode.ai/inference/go/openai/v1",
+      "api": "openai-completions",
+      "context_window": 1048576,
+      "max_output_tokens": 131072,
+      "supported_thinking_levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "default_thinking_level": "max",
+      "thinking_level_aliases": {
+        "off": "low",
+        "minimal": "low",
+        "medium": "high",
+        "xhigh": "max"
+      },
+      "supports_managed_key": false,
+      "cost": {
+        "input": 3,
+        "output": 15,
+        "cached_input": 0.3,
+        "cache_write": 3
+      }
+    },
+    {
+      "model_id": "zai-org/GLM-5.3",
+      "provider": "opencode-go",
+      "native_model_id": "glm-5.3",
+      "base_url": "https://opencode.ai/inference/go/openai/v1",
+      "api": "openai-completions",
+      "context_window": 1000000,
+      "max_output_tokens": 131072,
+      "supported_thinking_levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "thinking_level_aliases": {
+        "off": "low",
+        "minimal": "low",
+        "medium": "high",
+        "xhigh": "max"
+      },
+      "supports_managed_key": false,
+      "cost": {
+        "input": 1.4,
+        "output": 4.4,
+        "cached_input": 0.26,
+        "cache_write": 0
+      }
+    },
+    {
+      "model_id": "zai-org/GLM-5.3-Flash",
+      "provider": "opencode-go",
+      "native_model_id": "glm-5.3-flash",
+      "base_url": "https://opencode.ai/inference/go/openai/v1",
+      "api": "openai-completions",
+      "context_window": 1000000,
+      "max_output_tokens": 131072,
+      "supported_thinking_levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "thinking_level_aliases": {
+        "off": "low",
+        "minimal": "low",
+        "medium": "high",
+        "xhigh": "max"
+      },
+      "supports_managed_key": false,
+      "cost": {
+        "input": 0.15,
+        "output": 0.5,
+        "cached_input": 0.03,
+        "cache_write": 0
+      }
+    },
+    {
+      "model_id": "zai-org/GLM-5.2",
+      "provider": "opencode-go",
+      "native_model_id": "glm-5.2",
+      "base_url": "https://opencode.ai/inference/go/openai/v1",
+      "api": "openai-completions",
+      "context_window": 1000000,
+      "max_output_tokens": 131072,
+      "supported_thinking_levels": [
+        "off",
+        "high",
+        "max"
+      ],
+      "default_thinking_level": "max",
+      "thinking_level_aliases": {
+        "low": "high",
+        "medium": "high"
+      },
+      "supports_managed_key": false,
+      "cost": {
+        "input": 1.4,
+        "output": 4.4,
+        "cached_input": 0.26,
+        "cache_write": 0
+      }
+    },
+    {
+      "model_id": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+      "provider": "opencode-go",
+      "native_model_id": "deepseek-v4.1-flash",
+      "base_url": "https://opencode.ai/inference/go/openai/v1",
+      "api": "openai-completions",
+      "context_window": 1000000,
+      "max_output_tokens": 384000,
+      "supported_thinking_levels": [
+        "off",
+        "high",
+        "max"
+      ],
+      "default_thinking_level": "high",
+      "thinking_level_aliases": {
+        "low": "high",
+        "medium": "high"
+      },
+      "supports_managed_key": false,
+      "cost": {
+        "input": 0.15,
+        "output": 0.6,
+        "cached_input": 0.003,
+        "cache_write": 0
+      }
     }
   ]
 }

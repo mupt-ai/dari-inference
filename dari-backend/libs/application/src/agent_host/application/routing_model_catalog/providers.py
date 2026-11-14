@@ -48,6 +48,13 @@ _PROVIDER_DEFAULTS: Mapping[str, ProviderDefaults] = MappingProxyType(
             base_url="https://api.x.ai/v1",
             api="openai-responses",
         ),
+        # A flat-rate plan for open models, BYOK only. Mappings name each
+        # model's own API path under https://opencode.ai/inference/go/.
+        "opencode-go": ProviderDefaults(
+            label="OpenCode Go",
+            base_url="https://opencode.ai/inference/go/openai/v1",
+            api="openai-completions",
+        ),
         # The base URL pins us-east-1 only when a mapping does not override it;
         # region otherwise follows the mapping's base_url or an inference
         # profile ARN in native_model_id.

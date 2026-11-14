@@ -55,7 +55,9 @@ When the user's subscription is unavailable (held at its usage limit, not connec
 
 A Claude subscription serves only Claude Code, and a Muse Code subscription serves only Muse Code. Requests from other clients use the provider's API fallback credential for every one of its models, with or without **API Fallback**. Meta limits a Muse Code subscription to Muse Code itself: "This credential is for use with Muse Code only" ([Muse Code subscriptions](https://dev.meta.ai/docs/muse-code/subscriptions)). Dari recognizes Muse Code by the `x-client-id` header it sends with every request.
 
-Users connect subscriptions under **Subscriptions & Keys** or with `dari credentials subscription connect <claude-code|codex|muse-code>`. Select the Subscription source in a router manifest with `subscription_providers`; `provider_key_sources` and `provider_credential_ids` choose the API fallback credential:
+An OpenCode Go subscription serves the models a router runs on the OpenCode Go provider, for any client. A Go plan connects by OpenCode's console sign-in, not an API key, so OpenCode Go takes no provider key: its models always use the subscription, have no **API Fallback**, and leave routing for users who have not connected one.
+
+Users connect subscriptions under **Subscriptions & Keys** or with `dari credentials subscription connect <claude-code|codex|muse-code|opencode-go>`. Select the Subscription source in a router manifest with `subscription_providers`; `provider_key_sources` and `provider_credential_ids` choose the API fallback credential:
 
 ```yaml
 name: Team Router

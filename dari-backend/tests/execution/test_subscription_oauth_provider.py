@@ -23,11 +23,13 @@ from agent_host.execution.oauth_connections import (
     AnthropicClaudeCodeOAuthConnection,
     MetaMuseOAuthConnection,
     OpenAIOAuthConnection,
+    OpenCodeGoConnection,
     anthropic,
     authorization,
     encoding,
     http,
     meta,
+    opencode,
     openai,
     tokens,
 )
@@ -760,3 +762,77 @@ async def test_meta_keeps_the_sign_in_refresh_token_and_remints_after_sign_in_ex
     }
     assert bearers == ["Bearer meta-sign-in-token", "Bearer meta-sign-in-token-2"]
     assert refreshed.refresh_token == "refresh:meta-sign-in-refresh"
+
+
+async def test_opencode_go_device_flow_signs_in_to_the_go_workspace(monkeypatch) -> None:
+    posts: list[tuple[str, dict]] = []
+    token_responses = [
+        SubscriptionOAuthProviderError(
+            "pending", error_code="authorization_pending"
+        ),
+        {
+            "access_token": "oc-access",
+            "refresh_token": "oc-refresh",
+            "expires_in": 2592000,
+            "org_id": "org_go",
+        },
+        {"access_token": "oc-access-2", "refresh_token": "oc-refresh-2", "expires_in": 60},
+    ]
+
+    async def fake_post_json(url, payload, *, operation, headers=None):
+        posts.append((url, payload))
+        if url == opencode.DEVICE_CODE_URL:
+            return {
+                "device_code": "dev-1",
+                "user_code": "ABCD-EFGH",
+                "verification_uri_complete": "/console/device?user_code=ABCD-EFGH&client_id=opencode-cli",
+                "expires_in": 600,
+                "interval": 5,
+            }
+        response = token_responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    async def fake_get_json(url, *, operation, headers=None):
+        assert headers == {"Authorization": "Bearer oc-access"} or headers == {
+            "Authorization": "Bearer oc-access-2"
+        }
+        return {"id": "user_1", "email": "dev@example.com"}
+
+    monkeypatch.setattr(opencode, "post_json", fake_post_json)
+    monkeypatch.setattr(opencode, "get_json", fake_get_json)
+    connection = OpenCodeGoConnection()
+
+    started = await connection.start()
+    assert started.authorization_url == (
+        "https://opencode.ai/console/device?user_code=ABCD-EFGH&client_id=opencode-cli"
+    )
+    assert started.user_code == "ABCD-EFGH"
+    assert posts[0][1] == {"client_id": "opencode-cli", "supports_org_scope": True}
+
+    with pytest.raises(ValueError, match="still pending"):
+        await connection.complete(
+            flow_payload=started.flow_payload, authorization_response=""
+        )
+    credential = await connection.complete(
+        flow_payload=started.flow_payload, authorization_response=""
+    )
+    assert credential.provider == SubscriptionOAuthProvider.OPENCODE_GO
+    assert (credential.access_token, credential.refresh_token) == ("oc-access", "oc-refresh")
+    assert credential.account_id == "org_go"
+    assert credential.account_email == "dev@example.com"
+    assert posts[-1][1] == {
+        "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+        "device_code": "dev-1",
+        "client_id": "opencode-cli",
+    }
+
+    # A refresh that omits the workspace keeps the one the sign-in chose.
+    refreshed = await connection.refresh(credential)
+    assert (refreshed.access_token, refreshed.account_id) == ("oc-access-2", "org_go")
+    assert posts[-1][1] == {
+        "grant_type": "refresh_token",
+        "refresh_token": "oc-refresh",
+        "client_id": "opencode-cli",
+    }

@@ -1,5 +1,5 @@
 import type {
-  ProviderKeySource,
+  ResolvedProviderKeySource,
   RouterModelGroup,
   SubscriptionOAuthProvider,
 } from "./auth";
@@ -17,10 +17,15 @@ export const SUBSCRIPTION_MODEL_PROVIDERS: Partial<
   anthropic: { oauthProvider: "anthropic_claude_code", title: "Claude Code" },
   openai: { oauthProvider: "openai_codex", title: "Codex" },
   meta: { oauthProvider: "meta_muse", title: "Muse Code" },
+  "opencode-go": { oauthProvider: "opencode_go", title: "OpenCode Go" },
 };
 
+// Providers only a personal subscription serves: OpenCode Go has no API
+// credential behind the plan, so they take no router key and always use it.
+export const SUBSCRIPTION_ONLY_PROVIDERS = new Set(["opencode-go"]);
+
 type RouterCredentialSnapshot = {
-  provider_key_sources: Record<string, ProviderKeySource>;
+  provider_key_sources: Record<string, ResolvedProviderKeySource>;
   provider_credential_ids: Record<string, string>;
 };
 

@@ -10,6 +10,7 @@ import {
 import {
   initialProviderKeyMode,
   SUBSCRIPTION_MODEL_PROVIDERS,
+  SUBSCRIPTION_ONLY_PROVIDERS,
   type ProviderKeyMode,
 } from "@/lib/routerProviderCredentials";
 import { errorMessage } from "@/lib/utils";
@@ -120,20 +121,24 @@ export function useRouterProviderCredentials({
       ],
     [models, modelProviders],
   );
-  const routerKeyProviders = providers.filter((provider) =>
-    providerRequiresRouterKey(provider, modelGroups, models),
+  const routerKeyProviders = providers.filter(
+    (provider) =>
+      !SUBSCRIPTION_ONLY_PROVIDERS.has(provider) &&
+      providerRequiresRouterKey(provider, modelGroups, models),
   );
   // Only providers that still have enabled models can be served by a
   // subscription, and only their models can fall back to the API.
   const subscriptionProviders = providers.filter(
     (provider) =>
       SUBSCRIPTION_MODEL_PROVIDERS[provider] !== undefined &&
-      subscriptionSelection.includes(provider),
+      (SUBSCRIPTION_ONLY_PROVIDERS.has(provider) ||
+        subscriptionSelection.includes(provider)),
   );
   const subscriptionApiFallbackModels = models.filter(
     (model) =>
       apiFallbackSelection.includes(model) &&
-      subscriptionProviders.includes(modelProviders[model]),
+      subscriptionProviders.includes(modelProviders[model]) &&
+      !SUBSCRIPTION_ONLY_PROVIDERS.has(modelProviders[model]),
   );
   const resolvedProviderKeyModes = useMemo(
     () =>

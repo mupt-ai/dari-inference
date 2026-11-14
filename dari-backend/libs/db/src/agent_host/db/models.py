@@ -661,12 +661,12 @@ class ModelRouterProviderCredentialBinding(Base):
     __tablename__ = "model_router_provider_credential_bindings"
     __table_args__ = (
         CheckConstraint(
-            "(source = 'managed' AND credential_id IS NULL) OR "
+            "(source IN ('managed', 'subscription') AND credential_id IS NULL) OR "
             "(source = 'credential' AND credential_id IS NOT NULL)",
             name="ck_model_router_provider_credentials_source_reference",
         ),
         CheckConstraint(
-            "source in ('managed', 'credential')",
+            "source in ('managed', 'credential', 'subscription')",
             name="ck_model_router_provider_credentials_source_values",
         ),
         Index(

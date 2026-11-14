@@ -32,7 +32,9 @@ from .routing_observability_api import sanitize_routing_request_metadata
 ClientHarness = Literal["claude_code", "muse_code"]
 # Coding agents `dari` launches; each uses its assigned router or the default.
 CodingAgent = Literal["claude_code", "codex", "muse_code", "opencode", "pi", "openclaw", "hermes"]
-ProviderKeySource = Literal["user", "managed"]
+# "subscription" is accepted only for providers a personal subscription alone
+# serves (OpenCode Go), so router summaries round-trip.
+ProviderKeySource = Literal["user", "managed", "subscription"]
 ProviderKeys = dict[str, str]
 ProviderCredentialIds = dict[str, str]
 ProviderKeySources = dict[str, ProviderKeySource]
@@ -527,7 +529,7 @@ class RouterResponseBody(BaseModel):
     enabled_models: list[str]
     model_providers: dict[str, str]
     providers: list[str]
-    provider_key_sources: ProviderKeySources
+    provider_key_sources: ResolvedProviderKeySources
     provider_credential_ids: ProviderCredentialIds
     provider_auth: dict[str, ProviderAuthSummaryBody]
     zdr: bool
@@ -1371,6 +1373,7 @@ class RecordRoutingUsagePayload(BaseModel):
         "openrouter",
         "vercel-ai-gateway",
         "xai",
+        "opencode-go",
         "dari",
         "amazon-bedrock",
     ]

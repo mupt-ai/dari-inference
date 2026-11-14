@@ -1,10 +1,10 @@
 ---
 title: "Subscriptions"
-description: "Serve requests from your Claude Code, ChatGPT, or Muse Code plans, pooled across accounts."
+description: "Serve requests from your Claude Code, ChatGPT, Muse Code, or OpenCode Go plans, pooled across accounts."
 icon: "id-card"
 ---
 
-Instead of an API key, the gateway can serve requests from a personal Claude Code, ChatGPT, or Muse Code subscription. You connect each plan once; the gateway stores it in its database and uses it for routers with `subscriptions: true`.
+Instead of an API key, the gateway can serve requests from a personal Claude Code, ChatGPT, Muse Code, or OpenCode Go subscription. You connect each plan once; the gateway stores it in its database and uses it for routers with `subscriptions: true`.
 
 ## Connect A Plan
 
@@ -18,6 +18,7 @@ dari accounts
 dari credentials subscription connect claude-code
 dari credentials subscription connect codex
 dari credentials subscription connect muse-code
+dari credentials subscription connect opencode-go
 ```
 
 Each provider signs in differently:
@@ -25,6 +26,7 @@ Each provider signs in differently:
 - **Claude Code.** Sign in with Anthropic in your browser, then paste the code it shows back into the terminal.
 - **ChatGPT (`codex`).** Enter the device code shown in the terminal on OpenAI's page. The gateway waits for you to approve it.
 - **Muse Code.** Enter the device code shown in the terminal on Meta's page. The gateway then mints a Model API key for the subscription.
+- **OpenCode Go.** Enter the device code shown in the terminal in the OpenCode console, choosing the workspace that holds your Go subscription. This is the same sign-in `opencode auth login` runs. The plan serves OpenCode Go's open models (`opencode-go/<model>`) to any client.
 
 The CLI names each connection in connection order. Reconnect a plan that has expired with `--reconnect <name>`.
 

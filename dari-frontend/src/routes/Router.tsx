@@ -645,6 +645,7 @@ function compareTime(leftIso: string, rightIso: string): number {
 function providerKeySourceLabel(
   source: ModelRouter["provider_key_sources"][string] | undefined
 ): string {
+  if (source === "subscription") return "Subscription";
   return source === "managed" ? "Managed" : "Your Key";
 }
 
