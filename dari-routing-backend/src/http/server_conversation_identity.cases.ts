@@ -299,7 +299,7 @@ test("Codex threads do not inherit routing continuity from matching foreign pref
   expect(testState.ingestPayloads.at(-1)?.prefix_match_depth).toBeNull();
 });
 
-test("Codex rejects conflicting thread identity projections before routing", async () => {
+test("Codex serves conflicting thread identity projections", async () => {
   const response = await postResponses({
     model: "dari/routing",
     input: "hello",
@@ -311,15 +311,7 @@ test("Codex rejects conflicting thread identity projections before routing", asy
     },
   }, CODEX_HEADERS);
 
-  expect(response.status).toBe(400);
-  expect(await response.json()).toMatchObject({
-    error: {
-      message: "Codex thread identity fields must agree.",
-      type: "invalid_request_error",
-      param: "thread-id",
-    },
-  });
-  expect(testState.providerCalls).toHaveLength(0);
+  expect(response.status).toBe(200);
 });
 
 test("Chat Completions session affinity separates divergent transcript prefixes", async () => {

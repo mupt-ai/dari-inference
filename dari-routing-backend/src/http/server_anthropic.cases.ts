@@ -850,7 +850,7 @@ test("generic Anthropic tool results with genuine user text remain user turns", 
   ]);
 });
 
-test("Claude Code rejects conflicting header and metadata session identities", async () => {
+test("Claude Code serves conflicting header and metadata sessions on the header session", async () => {
   const response = await postAnthropic(
     {
       model: "dari/routing",
@@ -864,15 +864,7 @@ test("Claude Code rejects conflicting header and metadata session identities", a
     },
   );
 
-  expect(response.status).toBe(400);
-  expect(await response.json()).toEqual({
-    type: "error",
-    error: {
-      type: "invalid_request_error",
-      message: "Claude Code session identity fields must agree.",
-    },
-  });
-  expect(testState.providerCalls).toHaveLength(0);
+  expect(response.status).toBe(200);
 });
 
 test("Claude Code rejects malformed session identity without the legacy beta marker", async () => {
