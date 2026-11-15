@@ -1,0 +1,69 @@
+---
+title: "Call Models"
+description: "Use the token like any OpenAI or Anthropic API key."
+icon: "message"
+---
+
+## With linkFetch (Recommended)
+
+```ts
+import { linkFetch } from "@mupt-ai/dari-gateway/link_client";
+
+const dari = linkFetch({
+  gatewayUrl: DARI_GATEWAY_URL, clientId, clientSecret,
+  loadTokens: () => db.loadTokens(userId),
+  saveTokens: (tokens) => db.saveTokens(userId, tokens),
+});
+
+await dari("/v1/chat/completions", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ model: "gpt-5.5", messages: [{ role: "user", content: "Hi" }] }),
+});
+```
+
+It reads your stored tokens on every call, refreshes when needed, and saves new ones. Safe to use from many servers at once.
+
+## With An SDK
+
+Point any OpenAI or Anthropic SDK at Dari, with the access token as the key:
+
+<CodeGroup>
+```ts OpenAI
+const openai = new OpenAI({ baseURL: `${DARI_GATEWAY_URL}/v1`, apiKey: tokens.accessToken });
+```
+
+```ts Anthropic
+const anthropic = new Anthropic({ baseURL: DARI_GATEWAY_URL, apiKey: tokens.accessToken });
+```
+</CodeGroup>
+
+You refresh the token yourself this way. It lasts an hour.
+
+## Endpoints
+
+| Endpoint | Protocol |
+| --- | --- |
+| `POST /v1/chat/completions` | OpenAI Chat Completions |
+| `POST /v1/responses` | OpenAI Responses |
+| `POST /v1/messages` | Anthropic Messages |
+| `GET /v1/models` | Models this user's connection can serve now |
+
+## Model Names
+
+| You send | You get |
+| --- | --- |
+| `dari/routing` | Dari picks the best model the user's plans can serve |
+| `gpt-5.5`, `claude-sonnet-5-5` | Exactly that model |
+| `dari/model/openai/gpt-5.5` | Same, fully named |
+| `openrouter/<id>`, `vercel-ai-gateway/<id>` | Any model on a connected OpenRouter or Vercel key |
+
+Ask for a model the user's plans can't serve and you get `424 model_not_granted`. Check `GET /v1/models` first.
+
+## Response Headers
+
+| Header | Value |
+| --- | --- |
+| `X-Dari-Selected-Model` | The model that answered |
+| `X-Dari-Usage` | Token counts (non-streamed) |
+| `X-Request-Id` | Look up this request's usage later |

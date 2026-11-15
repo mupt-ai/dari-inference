@@ -1,5 +1,7 @@
 """Application-layer exceptions."""
 
+from datetime import datetime
+
 
 class ExpectedUserError(Exception):
     """Marker for errors caused by user input or configuration."""
@@ -13,6 +15,21 @@ class PersonalSubscriptionUnavailableError(UserInputError):
     """Raised when a router requires a personal subscription it cannot use."""
 
     code = "personal_subscription_unavailable"
+
+
+class LinkGrantUnavailableError(PersonalSubscriptionUnavailableError):
+    """Raised when a Dari Link grant's subscriptions serve nothing now.
+
+    ``code`` is ``subscription_exhausted`` (with ``resets_at`` when known),
+    ``subscription_client_mismatch``, or ``model_not_granted``.
+    """
+
+    def __init__(
+        self, code: str, message: str, resets_at: datetime | None = None
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.resets_at = resets_at
 
 
 class OrganizationNotFoundError(LookupError, ExpectedUserError):

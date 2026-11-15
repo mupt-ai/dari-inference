@@ -14,6 +14,7 @@ from agent_host.application import (
     SubscriptionOAuthClient,
     activate_user_subscription,
     active_model_holds,
+    active_user_subscription,
     deserialize_subscription_oauth_credential,
     live_user_subscriptions,
     serialize_subscription_oauth_credential,
@@ -92,21 +93,31 @@ class OrganizationCredentialResolver:
         provider: SubscriptionOAuthProvider,
         *,
         touch_last_used: bool = True,
+        credential_ids: frozenset[str] | None = None,
     ) -> ResolvedOrganizationCredential:
         """Resolve the user's active subscription for a provider.
 
         The active subscription stays in use until it is held; then the next
         one in connection order becomes active. When every subscription is
         held, the result carries no value and the earliest reset.
+
+        `credential_ids` limits the choice to those subscriptions, as for a
+        Dari Link grant, without moving the user's own active subscription.
         """
         records = await live_user_subscriptions(
             session, user_id=user_id, provider=provider
         )
+        if credential_ids is not None:
+            records = [record for record in records if record.id in credential_ids]
         if not records:
             raise OrganizationCredentialNotFoundError(
                 f"No connected {provider.value} subscription credential is available for this user."
             )
-        record = activate_user_subscription(records)
+        record = (
+            activate_user_subscription(records)
+            if credential_ids is None
+            else active_user_subscription(records)
+        )
         if record is None:
             # An exhausted plan needs neither refresh nor a last-used stamp.
             unavailable_until = min(

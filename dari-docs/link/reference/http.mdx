@@ -1,0 +1,69 @@
+---
+title: "HTTP Endpoints"
+description: "For apps not using the JavaScript client. Standard OAuth 2.0 with PKCE."
+icon: "globe"
+---
+
+Discovery: `GET /.well-known/oauth-authorization-server`
+
+| Endpoint | Use |
+| --- | --- |
+| `POST /v1/link/register` | Register an app (RFC 7591) |
+| `GET /v1/link/authorize` | The popup page |
+| `POST /v1/link/token` | Exchange code, refresh, mint child tokens |
+| `POST /v1/link/revoke` | Disconnect (RFC 7009) |
+| `GET /v1/link/grant` | The connection |
+| `GET /v1/link/usage` | Usage |
+| `GET /v1/link/usage/requests/<id>` | One request's usage |
+
+## Authorize
+
+```
+GET /v1/link/authorize
+  ?response_type=code
+  &client_id=lnk_…
+  &redirect_uri=https://myapp.com/dari/callback
+  &state=…
+  &code_challenge=…            # S256
+  &code_challenge_method=S256
+  &response_mode=web_message   # popup: result is postMessage'd to your window
+  &plans=openai_codex api_key  # optional
+  &key_providers=openai        # optional
+  &client=claude_code          # optional
+  &grant_id=lgr_…              # optional: update mode
+```
+
+The popup posts `{"type": "dari-link", "code", "state"}` (or `error`) to your redirect URI's origin.
+
+## Token
+
+<CodeGroup>
+```bash Code
+curl -X POST $DARI_GATEWAY_URL/v1/link/token -u "$CLIENT_ID:$CLIENT_SECRET" \
+  -d grant_type=authorization_code -d code=dlk_code_… \
+  -d redirect_uri=https://myapp.com/dari/callback -d code_verifier=…
+```
+
+```bash Refresh
+curl -X POST $DARI_GATEWAY_URL/v1/link/token -u "$CLIENT_ID:$CLIENT_SECRET" \
+  -d grant_type=refresh_token -d refresh_token=dlk_rt_…
+```
+
+```bash Child Token
+curl -X POST $DARI_GATEWAY_URL/v1/link/token -u "$CLIENT_ID:$CLIENT_SECRET" \
+  -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
+  -d subject_token=dlk_at_… \
+  -d subject_token_type=urn:ietf:params:oauth:token-type:access_token \
+  -d model=gpt-5.5 -d thinking=high -d expires_in=3600
+```
+</CodeGroup>
+
+## Token Prefixes
+
+| Prefix | Token |
+| --- | --- |
+| `dlk_code_` | Authorization code |
+| `dlk_at_` | Access token (1 hour) |
+| `dlk_rt_` | Refresh token |
+| `dlk_ct_` | Child token (up to 12 hours) |
+| `dlk_cs_` | Client secret |

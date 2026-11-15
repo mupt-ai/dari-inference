@@ -1,0 +1,51 @@
+---
+title: "Run A Gateway"
+description: "Host your own Dari Link with the self-hosted gateway."
+icon: "server"
+---
+
+The [self-hosted gateway](/gateway/self-hosting) serves Dari Link out of the box: the popup, the tokens, and the model endpoints.
+
+## Required Settings
+
+```bash
+export DARI_GATEWAY_KEYS=$(openssl rand -hex 24)              # your admin key
+export DARI_GATEWAY_ENCRYPTION_KEY=$(openssl rand -base64 32) # encrypts users' logins and keys
+export DARI_LINK_SESSION_SECRET=$(openssl rand -hex 32)       # signs the cookie that remembers users
+export DARI_GATEWAY_DB=/data/dari-gateway.db
+```
+
+<Warning>
+Without `DARI_GATEWAY_ENCRYPTION_KEY`, the popup refuses to store anyone's subscription or key. Keep it in a secret manager: lose it and every stored connection is unreadable.
+</Warning>
+
+## Rotate The Encryption Key
+
+Put the new key first, keep the old one after it, and restart once:
+
+```bash
+export DARI_GATEWAY_ENCRYPTION_KEY="$NEW_KEY,$OLD_KEY"
+```
+
+On start, the gateway re-encrypts everything with the new key. Then you can drop the old one.
+
+## Allow http Redirects In Development
+
+In `dari-gateway.yaml`:
+
+```yaml
+link:
+  allowHttpRedirectHosts:
+    - "*.example.ts.net"
+```
+
+## What It Stores
+
+| Stored | Encrypted |
+| --- | --- |
+| Users' subscription logins and API keys | Yes (AES-256-GCM) |
+| Apps and connections | — |
+| Routing state (hashes, model choices, token counts) | — |
+| Prompts and responses | **Not stored** |
+
+Users have no Dari account. A signed, HttpOnly cookie remembers what they connected, for a year.

@@ -1,0 +1,46 @@
+---
+title: "Sandboxes And Workers"
+description: "Give a sandbox its own short-lived token, locked to one model."
+icon: "box"
+---
+
+Don't hand your user's access token to a sandbox. Mint a **child token** instead:
+
+```ts
+import { childToken } from "@mupt-ai/dari-gateway/link_client";
+
+const sandbox = await childToken({
+  ...client,
+  loadTokens: () => db.loadTokens(userId),
+  saveTokens: (tokens) => db.saveTokens(userId, tokens),
+  models: [{ model: "gpt-5.5", thinking: "high" }],
+  expiresIn: 6 * 3600,          // up to 12 hours
+  tags: { run: "r1", trial: "7" },
+});
+
+// pass sandbox.accessToken (dlk_ct_…) into the sandbox
+```
+
+## What A Child Token Can Do
+
+| Can | Can't |
+| --- | --- |
+| Call the models you listed (up to 16) | Call any other model, or `dari/routing` |
+| Use the thinking level you pinned | Refresh, or mint more tokens |
+| Tag its requests for usage | Read the grant or usage |
+
+It stops working when it expires or the user disconnects.
+
+## Network
+
+The sandbox only needs HTTPS to your Dari gateway's host. It never talks to OpenAI, Anthropic, or your app.
+
+## Get A Trial's Cost
+
+```ts
+import { usage } from "@mupt-ai/dari-gateway/link_client";
+
+const report = await usage({ fetcher: dari, tags: { trial: "7" } });
+```
+
+See [Usage And Budgets](/link/usage-and-budgets).

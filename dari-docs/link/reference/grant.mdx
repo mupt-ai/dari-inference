@@ -1,0 +1,57 @@
+---
+title: "The Grant"
+description: "What a connection holds, from GET /v1/link/grant."
+icon: "file-code"
+---
+
+```json
+{
+  "grant_id": "lgr_…",
+  "client_id": "lnk_…",
+  "app_name": "My App",
+  "plans": [
+    {
+      "id": "cred_…",
+      "kind": "openai_codex",
+      "title": "ChatGPT",
+      "plan": "ChatGPT Plus/Pro",
+      "label": "me@example.com",
+      "serves": "any_app",
+      "state": "ready",
+      "available_at": null,
+      "usage": [{ "window_minutes": 300, "utilization": 0.42, "resets_at": "…" }],
+      "budget": [],
+      "models": [{ "id": "dari/model/openai/gpt-5.5", "name": "GPT-5.5" }]
+    },
+    {
+      "id": "key_…",
+      "kind": "api_key",
+      "title": "OpenRouter",
+      "provider": "openrouter",
+      "model_prefix": "openrouter/",
+      "label": "Key ending 4f2a",
+      "serves": "any_app",
+      "state": "ready",
+      "models": []
+    }
+  ],
+  "models": [{ "id": "dari/model/openai/gpt-5.5", "name": "GPT-5.5" }],
+  "routes": true,
+  "user": null
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `plans[].kind` | `openai_codex`, `anthropic_claude_code`, `opencode_go`, `meta_muse`, or `api_key` |
+| `plans[].title` | Name to show: "ChatGPT", "Claude", "OpenRouter" |
+| `plans[].serves` | `any_app`, `claude_code_only`, or `muse_code_only` |
+| `plans[].state` | `ready`, `plan_limit`, or `budget_limit` |
+| `plans[].available_at` | When it serves again, if known |
+| `plans[].usage` | Share of each window used, 0 to 1. Empty until the plan's first request |
+| `plans[].model_prefix` | For OpenRouter/Vercel keys: any model id with this prefix works |
+| `models` | What your app can name right now |
+| `routes` | Whether `dari/routing` works |
+| `user` | The Dari account that approved, or `null` on a self-hosted gateway |
+
+The same object comes back from `exchange` and every refresh (in camelCase in the JS client).

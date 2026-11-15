@@ -10,6 +10,10 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.db import (
+    LinkGrant,
+    LinkToken,
+    LinkBudgetUse,
+    LinkUsage,
     ModelRouter,
     Organization,
     OrganizationApiKey,
@@ -178,6 +182,23 @@ class UserErasureService:
             update(OrganizationApiKey)
             .where(personal_key_filter)
             .values(label=ERASED_KEY_LABEL, device_name=None)
+        )
+        # Apps the person linked lose access with their keys, and the usage
+        # their requests left for those apps to read goes too.
+        user_grants = select(LinkGrant.id).where(LinkGrant.user_id == user.id)
+        await session.execute(
+            delete(LinkToken).where(LinkToken.grant_id.in_(user_grants))
+        )
+        await session.execute(
+            delete(LinkUsage).where(LinkUsage.grant_id.in_(user_grants))
+        )
+        await session.execute(
+            delete(LinkBudgetUse).where(LinkBudgetUse.grant_id.in_(user_grants))
+        )
+        await session.execute(
+            update(LinkGrant)
+            .where(LinkGrant.user_id == user.id, LinkGrant.revoked_at.is_(None))
+            .values(revoked_at=now, revoked_by="user", code_hash=None)
         )
         # Attribution must reference a current membership, so clear it before
         # the shared memberships below are deleted.

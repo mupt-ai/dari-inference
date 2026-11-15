@@ -1,5 +1,6 @@
 import { isReasoningEffort, isRecord } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
+import { LINK_GRANT_ERROR_CODES, linkGrantError, type LinkGrantErrorCode } from "@mupt-ai/dari-gateway/models/link_errors";
 import type {
   GatewayPlatform,
   PendingLeaseWrite,
@@ -23,6 +24,7 @@ import {
 import { scrubSecrets } from "@mupt-ai/dari-gateway/telemetry/scrub";
 import { compareRouterSelection } from "../runtime/router_shadow";
 import { hostedLeaseStore } from "./hosted_lease_store";
+import { hostedLink, linkTokenError } from "./hosted_link";
 import { internalBackendFetch } from "./internal_backend";
 
 /** The hosted Dari platform: the control plane's internal API, Sentry, and PostHog. */
@@ -39,6 +41,7 @@ export const hostedPlatform: GatewayPlatform = {
   recordRequest,
   captureRequestError,
   captureOperationalError,
+  link: hostedLink,
 };
 
 // The backend enforces the same limit defensively. Fingerprint lookup variants
@@ -73,7 +76,10 @@ export async function resolveRouter(args: ResolveRouterRequest): Promise<Resolve
   }
   if (!response.ok) {
     if (response.status === 401) {
-      throw new HttpError(401, "Missing or invalid router/API key.", "routing_key_resolution_failed");
+      // A dead Dari Link token says why; any other key is just refused.
+      const payload: unknown = await response.json().catch(() => null);
+      throw linkTokenError(isRecord(payload) ? payload.detail : null)
+        ?? new HttpError(401, "Missing or invalid router/API key.", "routing_key_resolution_failed");
     }
     const expected = await expectedResolutionError(response);
     if (expected) throw expected;
@@ -115,13 +121,16 @@ async function expectedResolutionError(response: Response): Promise<HttpError | 
       ? new HttpError(503, "Dari is busy. Retry shortly.", "database_pool_exhausted", undefined, { "Retry-After": "1" })
       : null;
   }
-  if (
-    code !== "personal_subscription_unavailable"
-    || typeof message !== "string"
-    || !message.trim()
-  ) {
-    return null;
+  if (typeof message !== "string" || !message.trim()) return null;
+  if (typeof code === "string" && (LINK_GRANT_ERROR_CODES as readonly string[]).includes(code)) {
+    const resetsAt = typeof payload.detail.resets_at === "string" ? new Date(payload.detail.resets_at) : null;
+    return linkGrantError(
+      code as LinkGrantErrorCode,
+      message,
+      resetsAt !== null && !Number.isNaN(resetsAt.getTime()) ? resetsAt : null,
+    );
   }
+  if (code !== "personal_subscription_unavailable") return null;
   return new HttpError(424, message, code);
 }
 
@@ -175,11 +184,13 @@ async function writeSessionPin(write: SessionPinKey & SessionPin): Promise<void>
  * fallback for it. A hold on one model leaves that model out of the next
  * resolve instead.
  */
-async function markSubscriptionUnavailable(hold: SubscriptionHold): Promise<boolean> {
+export async function markSubscriptionUnavailable(hold: SubscriptionHold): Promise<boolean> {
   const response = await internalBackendFetch("/internal/routing/subscriptions/unavailable", {
     user_id: hold.userId,
     oauth_provider: hold.limit.oauthProvider,
     ...(hold.credentialId ? { credential_id: hold.credentialId } : {}),
+    // A Link grant fails over only among the plans the user granted.
+    ...(hold.linkGrantId !== undefined ? { link_grant_id: hold.linkGrantId } : {}),
     // A limit on one model holds only that model on the subscription.
     ...(hold.limit.model !== undefined ? { model: hold.limit.model } : {}),
     unavailable_until: hold.limit.resetsAt.toISOString(),
@@ -194,13 +205,14 @@ async function markSubscriptionUnavailable(hold: SubscriptionHold): Promise<bool
 
 // Claude Code and Codex plans report usage on every response; one write per
 // subscription a minute keeps what users see current without a write per
-// request.
+// request. A Dari Link grant's report is always sent: the grant is charged the
+// rise since the plan's previous report against its budget.
 const SUBSCRIPTION_USAGE_INTERVAL_MS = 60_000;
 const subscriptionUsageSentAt = new Map<string, number>();
 
 export async function recordSubscriptionUsage(report: SubscriptionUsageReport, now = Date.now()): Promise<void> {
   const sentAt = subscriptionUsageSentAt.get(report.credentialId);
-  if (sentAt !== undefined && now - sentAt < SUBSCRIPTION_USAGE_INTERVAL_MS) return;
+  if (report.linkGrantId === undefined && sentAt !== undefined && now - sentAt < SUBSCRIPTION_USAGE_INTERVAL_MS) return;
   subscriptionUsageSentAt.set(report.credentialId, now);
   const response = await internalBackendFetch("/internal/routing/subscriptions/usage", {
     user_id: report.userId,
@@ -212,6 +224,7 @@ export async function recordSubscriptionUsage(report: SubscriptionUsageReport, n
       utilization: window.utilization,
       resets_at: window.resetsAt.toISOString(),
     })),
+    ...(report.linkGrantId === undefined ? {} : { link_grant_id: report.linkGrantId }),
   });
   if (!response.ok) {
     throw new Error(`subscription usage ingest failed with status ${response.status}`);

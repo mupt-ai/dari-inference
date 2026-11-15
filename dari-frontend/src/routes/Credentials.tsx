@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useOutletContext } from "react-router-dom";
 
+import { ConnectedApps } from "@/components/ConnectedApps";
 import { ProviderCredentials } from "@/components/ProviderCredentials";
 import {
   SubscriptionCredentials,
@@ -173,6 +174,10 @@ export default function Credentials() {
               onInfo={setInfo}
             />
           )}
+        </section>
+
+        <section>
+          <ConnectedApps organizationId={ctx.currentOrg.id} />
         </section>
 
         <section className="space-y-4">

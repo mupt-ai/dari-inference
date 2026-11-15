@@ -91,6 +91,112 @@ type SubscriptionConnectDialogProps = {
   onInfo: (message: string) => void;
 };
 
+// How often a device-code sign-in asks whether the user approved it. The
+// start response names no interval, so this matches the self-hosted popup.
+export const DEVICE_POLL_MS = 5_000;
+
+// A provider answers "still pending" until the user approves the device code.
+function isPending(message: string): boolean {
+  return /still pending/i.test(message);
+}
+
+// A subscription's sign-in: start it (opening the provider, or leaving that to
+// a link), then finish with the code it shows, or poll a device code until the
+// user approves it there. Shared by the dialog and Dari Link's consent popup.
+export function useSubscriptionOAuth(
+  organizationId: string,
+  provider: SubscriptionOAuthProvider,
+  credentialName?: string,
+) {
+  const [flow, setFlow] = useState<SubscriptionOAuthStart | null>(null);
+  const [response, setResponse] = useState("");
+  const [starting, setStarting] = useState(false);
+  const [completing, setCompleting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function start(providerWindow: Window | null = null) {
+    setStarting(true);
+    setError(null);
+    setResponse("");
+    try {
+      const started = await startSubscriptionOAuth(
+        organizationId,
+        provider,
+        credentialName,
+      );
+      setFlow(started);
+      if (providerWindow) providerWindow.location.href = started.authorization_url;
+    } catch (startError) {
+      providerWindow?.close();
+      setError(errorMessage(startError));
+    } finally {
+      setStarting(false);
+    }
+  }
+
+  async function open() {
+    const providerWindow = window.open("about:blank", "_blank");
+    if (!providerWindow) {
+      setError("Please allow pop-ups for Dari, then try again.");
+      return;
+    }
+    await start(providerWindow);
+  }
+
+  // The saved connection, or null when finishing failed and says why. On
+  // success it stays busy: the caller moves on.
+  async function complete(): Promise<OrganizationCredential | null> {
+    const pasted = response.trim();
+    if (!flow || (!flow.user_code && !pasted)) return null;
+    setCompleting(true);
+    setError(null);
+    try {
+      return await completeSubscriptionOAuth(
+        organizationId,
+        flow.session_token,
+        pasted,
+      );
+    } catch (completionError) {
+      setError(errorMessage(completionError));
+      setCompleting(false);
+      return null;
+    }
+  }
+
+  // One quiet check of a device code: the saved connection once approved,
+  // "pending" while it is not, or null when it failed and says why.
+  async function poll(
+    started: SubscriptionOAuthStart,
+  ): Promise<OrganizationCredential | "pending" | null> {
+    if (Date.parse(started.expires_at) <= Date.now()) {
+      setError("The code expired. Start again to get a new one.");
+      return null;
+    }
+    try {
+      return await completeSubscriptionOAuth(organizationId, started.session_token, "");
+    } catch (pollError) {
+      const message = errorMessage(pollError);
+      if (isPending(message)) return "pending";
+      setError(message);
+      return null;
+    }
+  }
+
+  return {
+    flow,
+    response,
+    setResponse,
+    starting,
+    completing,
+    busy: starting || completing,
+    error,
+    start,
+    open,
+    complete,
+    poll,
+  };
+}
+
 export function SubscriptionConnectDialog({
   organizationId,
   target,
@@ -103,61 +209,14 @@ export function SubscriptionConnectDialog({
     reconnecting?.oauth_provider ??
     (target.mode === "add" ? target.provider : "openai_codex");
   const [name, setName] = useState("");
-  const [activeFlow, setActiveFlow] = useState<SubscriptionOAuthStart | null>(
-    null,
-  );
-  const [authorizationResponse, setAuthorizationResponse] = useState("");
-  const [starting, setStarting] = useState(false);
-  const [completing, setCompleting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const oauth = useSubscriptionOAuth(organizationId, provider, reconnecting?.name);
   const config = subscriptionProvider(provider);
-  const busy = starting || completing;
-
-  async function openProvider() {
-    const providerWindow = window.open("about:blank", "_blank");
-    if (!providerWindow) {
-      setError("Please allow pop-ups for Dari, then try again.");
-      return;
-    }
-
-    setStarting(true);
-    setError(null);
-    setAuthorizationResponse("");
-    try {
-      const flow = await startSubscriptionOAuth(
-        organizationId,
-        provider,
-        reconnecting?.name,
-      );
-      setActiveFlow(flow);
-      providerWindow.location.href = flow.authorization_url;
-    } catch (startError) {
-      providerWindow.close();
-      setError(errorMessage(startError));
-    } finally {
-      setStarting(false);
-    }
-  }
+  const { flow: activeFlow, starting, completing, busy, error } = oauth;
 
   async function finishAuthorization(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const response = authorizationResponse.trim();
-    if (!activeFlow || (!activeFlow.user_code && !response)) return;
-
-    setCompleting(true);
-    setError(null);
-    let saved: OrganizationCredential;
-    try {
-      saved = await completeSubscriptionOAuth(
-        organizationId,
-        activeFlow.session_token,
-        response,
-      );
-    } catch (completionError) {
-      setError(errorMessage(completionError));
-      setCompleting(false);
-      return;
-    }
+    let saved = await oauth.complete();
+    if (!saved) return;
     // The connection is saved; a failed rename must not offer to connect again.
     const label = name.trim();
     let message =
@@ -245,10 +304,8 @@ export function SubscriptionConnectDialog({
                     </span>
                     <Input
                       id="subscription-authorization-response"
-                      value={authorizationResponse}
-                      onChange={(event) =>
-                        setAuthorizationResponse(event.target.value)
-                      }
+                      value={oauth.response}
+                      onChange={(event) => oauth.setResponse(event.target.value)}
                       placeholder="Paste code"
                       autoCapitalize="off"
                       spellCheck={false}
@@ -265,7 +322,7 @@ export function SubscriptionConnectDialog({
                   size="sm"
                   disabled={
                     completing ||
-                    (!activeFlow.user_code && !authorizationResponse.trim())
+                    (!activeFlow.user_code && !oauth.response.trim())
                   }
                 >
                   {completing ? (
@@ -317,7 +374,7 @@ export function SubscriptionConnectDialog({
                   type="button"
                   size="sm"
                   disabled={busy}
-                  onClick={openProvider}
+                  onClick={() => void oauth.open()}
                 >
                   {error ? "Try Again" : `Continue To ${config.vendor}`}
                   <ExternalLink className="ml-2 size-3.5" aria-hidden="true" />

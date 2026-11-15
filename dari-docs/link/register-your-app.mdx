@@ -1,0 +1,49 @@
+---
+title: "Register Your App"
+description: "Get a client ID, once per app."
+icon: "id-badge"
+---
+
+Pick the kind that matches your app.
+
+| Your app | Kind | You get |
+| --- | --- | --- |
+| Has a backend server | Confidential | `client_id` + `client_secret` |
+| Browser-only, desktop, or CLI | Public | `client_id` |
+
+Use confidential whenever you can: its refresh token never rotates, so any number of your servers can share one connection.
+
+## Confidential (Server)
+
+```bash
+curl -X POST $DARI_GATEWAY_URL/v1/link/register \
+  -H "content-type: application/json" \
+  -d '{
+    "client_name": "My App",
+    "redirect_uris": ["https://myapp.com/dari/callback"],
+    "token_endpoint_auth_method": "client_secret_basic"
+  }'
+```
+
+```json
+{ "client_id": "lnk_…", "client_secret": "dlk_cs_…" }
+```
+
+<Warning>The `client_secret` is shown once. Store it like a password.</Warning>
+
+## Public (No Server)
+
+Same call, without `token_endpoint_auth_method`:
+
+```bash
+curl -X POST $DARI_GATEWAY_URL/v1/link/register \
+  -H "content-type: application/json" \
+  -d '{"client_name": "My App", "redirect_uris": ["https://myapp.com/dari/callback"]}'
+```
+
+## Rules For Redirect URIs
+
+- `https://…` anywhere, or `http://localhost` / `http://127.0.0.1` for development.
+- A self-hosted gateway can allow `http` on private dev hosts. See [Run A Gateway](/link/run-a-gateway).
+
+Registering gives you no access by itself. Every user still approves your app.

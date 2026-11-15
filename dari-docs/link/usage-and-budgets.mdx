@@ -1,0 +1,57 @@
+---
+title: "Usage And Budgets"
+description: "See what your app used, and the caps users can set."
+icon: "chart-simple"
+---
+
+## Read Usage
+
+```ts
+import { usage } from "@mupt-ai/dari-gateway/link_client";
+
+const report = await usage({
+  fetcher: dari,                    // your linkFetch
+  tags: { run: "r1" },              // optional filter
+  since: new Date(Date.now() - 86_400_000),
+  groupByTag: "trial",              // optional: totals per trial
+});
+```
+
+```json
+{
+  "requests": 7, "errors": 1,
+  "input_tokens": 70, "output_tokens": 14,
+  "cache_read_tokens": 28, "cache_write_tokens": 2,
+  "by_model": [{ "model": "openai/gpt-5.5", "thinking": "high", "requests": 4 }],
+  "by_tag": [{ "value": "7", "requests": 3 }]
+}
+```
+
+One request's usage: `GET /v1/link/usage/requests/<X-Request-Id>`.
+
+## Tag Requests
+
+Send a header, or set `tags` on a [child token](/link/sandboxes):
+
+```
+X-Dari-Tags: run=r1,trial=7
+```
+
+## Budgets
+
+A connection can be capped to a share of each plan's 5-hour and weekly windows (for example, "50% of my weekly limit"). Users set it on hosted Dari's approval page; on a self-hosted gateway, the operator sets it with the gateway key:
+
+```bash
+curl -X PUT $DARI_GATEWAY_URL/v1/link/grants/<grant id>/budget \
+  -H "Authorization: Bearer $DARI_GATEWAY_KEY" \
+  -d '{"budget": [{"window_minutes": 10080, "max_share": 0.5}]}'
+```
+
+ Once your app hits the cap you get:
+
+```
+424 grant_budget_exhausted
+Retry-After: 3600
+```
+
+Show the user when it resets (`resets_at`), or ask them to raise it.

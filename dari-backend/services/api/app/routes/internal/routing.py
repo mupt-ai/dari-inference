@@ -71,6 +71,11 @@ from app.dependencies import (
     get_routing_usage_recorder,
 )
 from app.settings import Settings
+from agent_host.application.link import (
+    LinkTokenRejectedError,
+    link_grant_has_available_subscription,
+)
+from app.routes.internal.link import link_token_rejected_detail
 from agent_host.application.organizations import OrganizationService
 from agent_host.application.routing_request_costs import request_costs
 from agent_host.application.routing_leases import (
@@ -170,10 +175,19 @@ async def resolve_model_router(
             )
         finally:
             session.info.pop("organization_credential_refresh_commit", None)
+    except LinkTokenRejectedError as exc:
+        raise HTTPException(
+            status_code=401, detail=link_token_rejected_detail(exc)
+        ) from exc
     except PersonalSubscriptionUnavailableError as exc:
+        resets_at = getattr(exc, "resets_at", None)
         raise HTTPException(
             status_code=status.HTTP_424_FAILED_DEPENDENCY,
-            detail={"code": exc.code, "message": str(exc)},
+            detail={
+                "code": exc.code,
+                "message": str(exc),
+                **({} if resets_at is None else {"resets_at": resets_at.isoformat()}),
+            },
         ) from exc
     except (
         OrganizationCredentialNotFoundError,
@@ -217,6 +231,13 @@ async def resolve_model_router(
         provider_auth=resolved.provider_auth,
         provider_key_sources=resolved.provider_key_sources,
         subscription_credential_ids=resolved.subscription_credential_ids,
+        link_grant_id=resolved.link_grant_id,
+        link_models=(
+            None if resolved.link_models is None else list(resolved.link_models)
+        ),
+        link_unavailable=resolved.link_unavailable,
+        link_pins=resolved.link_pins,
+        link_tags=resolved.link_tags,
         zdr=resolved.zdr,
         speculative_routing=resolved.speculative_routing,
         session_pinning=resolved.session_pinning,
@@ -637,6 +658,13 @@ async def mark_subscription_unavailable(
             user_id=payload.user_id,
             held_credential_id=hold.credential_id,
         )
+    if payload.model is None and payload.link_grant_id is not None:
+        # A Link grant may only fail over among the plans the user granted.
+        next_available = await link_grant_has_available_subscription(
+            session,
+            grant_id=payload.link_grant_id,
+            provider=payload.oauth_provider,
+        )
     return RoutingSubscriptionUnavailableResponseBody(
         updated=hold.updated,
         next_available=next_available,
@@ -669,6 +697,7 @@ async def record_subscription_usage(
             )
             for window in payload.windows
         ),
+        link_grant_id=payload.link_grant_id,
     )
 
 

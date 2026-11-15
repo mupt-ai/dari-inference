@@ -19,6 +19,7 @@ import ConversationDetailPage from "@/routes/observability/ConversationDetailPag
 import EvalDetail from "@/routes/EvalDetail";
 import EvalNew from "@/routes/EvalNew";
 import Evals from "@/routes/Evals";
+import LinkAuthorize from "@/routes/LinkAuthorize";
 import Login from "@/routes/Login";
 import Router from "@/routes/Router";
 import RouterDetail from "@/routes/RouterDetail";
@@ -80,6 +81,9 @@ export default function App() {
       {auth.status === "signed_out" ? (
         <Route path="*" element={<RedirectToLogin />} />
       ) : (
+        <>
+        {/* An app's "Connect with Dari" popup: the consent page, without the app shell. */}
+        <Route path="/link/authorize" element={<LinkAuthorize />} />
         <Route element={<AppLayout session={auth.session} />}>
           <Route index element={<Navigate to="/routers" replace />} />
           <Route path="/router" element={<Navigate to="/routers" replace />} />
@@ -133,6 +137,7 @@ export default function App() {
           <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/routers" replace />} />
         </Route>
+        </>
       )}
     </Routes>
   );

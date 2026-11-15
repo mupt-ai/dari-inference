@@ -26,6 +26,7 @@ from agent_host.contracts import (
     ResolvedOrganizationCredential,
     SubscriptionOAuthProvider,
 )
+from agent_host.contracts.helpers.datetimes import normalize_utc
 from agent_host.contracts.managed_llm import managed_llm_credential_for_provider
 from agent_host.db import (
     CodingAgentRouter,
@@ -50,7 +51,15 @@ from .custom_router_config import (
     RouterRolePrompts,
 )
 from .eval_scores import visible_eval_scores_by_eval
+from .link import (
+    LINK_TOKEN_PREFIXES,
+    AuthenticatedLinkGrant,
+    authenticate_link_token,
+    link_grant_over_budget,
+    user_link_plans,
+)
 from .errors import (
+    LinkGrantUnavailableError,
     OrganizationCredentialNotFoundError,
     OrganizationNotFoundError,
     PersonalSubscriptionUnavailableError,
@@ -66,6 +75,7 @@ from .routing_model_catalog import (
     RouterModelCatalogGroup,
     RouterModelCost,
     RouterModelExecutionConfig,
+    built_in_router_model_catalog_entries,
     catalog_document,
     delete_custom_router_model,
     list_router_model_catalog,
@@ -80,6 +90,8 @@ from .routing_model_catalog import (
     router_model_ids,
     upsert_custom_router_model,
 )
+from .routing_model_catalog.gateways import GATEWAYS
+from .routing_model_catalog.loader import built_in_router_model_offerings
 from .routing_model_catalog.providers import endpoint_from_credential
 from .routing_model_catalog.schemas import RouterModelSuggestionsFile
 from .routing_request_blobs import routing_request_blob_format
@@ -120,6 +132,7 @@ class OrganizationCredentialValueResolver(Protocol):
         provider: SubscriptionOAuthProvider,
         *,
         touch_last_used: bool = True,
+        credential_ids: frozenset[str] | None = None,
     ) -> ResolvedOrganizationCredential: ...
 
     async def resolve_by_id(
@@ -290,6 +303,18 @@ class ResolvedModelRouter:
     allow_long_context: bool = False
     lease_context_enabled: bool = True
     selector_image_input_enabled: bool = True
+    # The Dari Link grant whose token resolved this router.
+    link_grant_id: str | None = None
+    # Every model the grant can serve this client now, including catalog
+    # models the router does not list; ``enabled_models`` is what
+    # ``dari/routing`` chooses among.
+    link_models: tuple[str, ...] | None = None
+    # Model or model provider -> why the grant cannot serve it now.
+    link_unavailable: dict[str, dict[str, str | None]] | None = None
+    # A child token's models, each with its pinned thinking level.
+    link_pins: list[dict[str, str | None]] | None = None
+    # Tags a child token carries onto every request it makes.
+    link_tags: dict[str, str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1043,9 +1068,7 @@ class ModelRouterService:
             model_thinking_levels=normalized_model_thinking_levels,
         )
         normalized_role_models = RouterRoleModels.normalize(
-            role_models
-            if role_models is not None
-            else (record.role_models or {}),
+            role_models if role_models is not None else (record.role_models or {}),
             normalized_models,
         )
         custom_key_providers = set(
@@ -1207,6 +1230,28 @@ class ModelRouterService:
         conversation_id: str | None = None,
         client_harness: ClientHarness | None = None,
     ) -> ResolvedModelRouter | None:
+        if plaintext_api_key.startswith(LINK_TOKEN_PREFIXES):
+            # A Dari Link token routes only its grant organization's default
+            # router, on only the grant's subscriptions. A dead token raises
+            # LinkTokenRejectedError.
+            if router_id != DEFAULT_ROUTER_ALIAS:
+                return None
+            grant = await authenticate_link_token(session, plaintext_api_key)
+            if grant is None:
+                return None
+            router = await self._get_default_router(session, grant.organization_id)
+            if router is None:
+                return None
+            return await self._resolved_router(
+                session,
+                router,
+                attributed_user_id=grant.user_id,
+                credential_user_id=grant.user_id,
+                prefix_hashes=prefix_hashes,
+                conversation_id=conversation_id,
+                client_harness=client_harness,
+                link_grant=grant,
+            )
         if router_id == DEFAULT_ROUTER_ALIAS:
             auth = await self._organization_service.authenticate_api_key(
                 session,
@@ -1283,11 +1328,73 @@ class ModelRouterService:
         client_harness: ClientHarness | None = None,
         api_key_id: str | None = None,
         attributed_user_id: str | None = None,
+        link_grant: AuthenticatedLinkGrant | None = None,
     ) -> ResolvedModelRouter:
-        credentials = await self._provider_credentials(session, router)
+        # A Dari Link grant is served by its subscriptions and API keys alone:
+        # none of the router's own credentials.
+        credentials = (
+            {}
+            if link_grant is not None
+            else await self._provider_credentials(session, router)
+        )
         model_settings = await _router_model_settings_for(session, router.id)
         enabled_models = tuple(model for model, _, _ in model_settings)
         model_providers = {model: provider for model, provider, _ in model_settings}
+        routed_models = enabled_models
+        granted: list[OrganizationCredential] = []
+        granted_keys: list[OrganizationCredential] = []
+        # Granted plans at the grant's budget serve it nothing until they reset.
+        over_budget: dict[str, datetime | None] = {}
+        if link_grant is not None:
+            # A grant may also name any other catalog model of its plans'
+            # providers, and each model a granted gateway key maps; a child
+            # token serves only its one model.
+            plans = [
+                record
+                for record in await user_link_plans(session, user_id=link_grant.user_id)
+                if record.id in link_grant.credential_ids
+            ]
+            granted = [r for r in plans if r.credential_kind == "oauth"]
+            granted_keys = [r for r in plans if r.credential_kind != "oauth"]
+            over_budget = await link_grant_over_budget(
+                session,
+                grant_id=link_grant.id,
+                credential_ids=[record.id for record in granted],
+            )
+            served = {_subscription_model_provider(r) for r in granted} | {
+                r.provider or "" for r in granted_keys
+            }
+            catalog_providers = {
+                entry.id: entry.provider
+                for entry in built_in_router_model_catalog_entries()
+                if entry.provider in served
+            }
+            gateway_providers: dict[str, str] = {}
+            for entry in built_in_router_model_offerings():
+                if entry.provider in GATEWAYS and entry.provider in served:
+                    gateway_providers.setdefault(entry.id, entry.provider)
+            enabled_models = tuple(
+                dict.fromkeys((*enabled_models, *catalog_providers, *gateway_providers))
+            )
+            if link_grant.pins is not None:
+                pinned = {model for model, _ in link_grant.pins}
+                enabled_models = tuple(
+                    model for model in enabled_models if model in pinned
+                )
+            # The router's own provider choice for a model it lists stands
+            # when the grant serves it; else the model's own provider, else a
+            # granted gateway.
+            model_providers = {
+                model: _link_model_provider(
+                    model_providers.get(model),
+                    served=served,
+                    fallbacks=(
+                        catalog_providers.get(model),
+                        gateway_providers.get(model),
+                    ),
+                )
+                for model in enabled_models
+            }
         stored_fast_models = tuple(
             model for model, _, fast_mode in model_settings if fast_mode
         )
@@ -1304,6 +1411,11 @@ class ModelRouterService:
             subscription_providers,
             api_fallback_models,
         ) = await _router_subscription_settings(session, router.id)
+        if link_grant is not None:
+            # The user chose the grant's subscriptions, whatever the router
+            # allows, and nothing falls back to the API.
+            subscription_providers = tuple(SUBSCRIPTION_OAUTH_PROVIDERS)
+            api_fallback_models = ()
         execution_providers = {
             model_configs[model].provider for model in routable_models
         }
@@ -1321,14 +1433,73 @@ class ModelRouterService:
                 execution_providers=execution_providers,
                 model_provider=model_provider,
                 oauth_provider=SUBSCRIPTION_OAUTH_PROVIDERS[model_provider],
+                credential_ids=(
+                    link_grant.credential_ids - frozenset(over_budget)
+                    if link_grant is not None
+                    else None
+                ),
             )
             if resolution.credential is not None:
                 credentials[model_provider] = resolution.credential
                 held_models |= resolution.held_models
-            elif resolution.unavailable or model_provider in SUBSCRIPTION_ONLY_PROVIDERS:
+            elif (
+                resolution.unavailable or model_provider in SUBSCRIPTION_ONLY_PROVIDERS
+            ):
                 # Without a connected subscription these have nothing to run on.
                 unavailable_providers.add(model_provider)
-        if unavailable_providers or held_models:
+        # A granted API key serves its provider when no granted subscription
+        # does: a subscription serves first.
+        for record in granted_keys:
+            provider = record.provider or ""
+            if provider in execution_providers and provider not in credentials:
+                credentials[provider] = routing_credentials.StoredProviderCredential(
+                    source="user",
+                    key=(
+                        await self._cipher.decrypt(
+                            record.ciphertext, key_name=record.kms_key_name
+                        )
+                    ).strip(),
+                )
+        link_unavailable: dict[str, dict[str, str | None]] = {}
+        if link_grant is not None:
+            # Only models a granted subscription serves stay.
+            link_unavailable = _link_grant_unavailable(
+                granted,
+                wanted_providers=execution_providers,
+                serving_providers=set(credentials),
+                client_harness=client_harness,
+                over_budget=over_budget,
+            )
+            # A hold may name a model this resolve does not configure.
+            for model in held_models:
+                config = model_configs.get(model)
+                if config is None:
+                    continue
+                link_unavailable[model] = _plans_exhausted(
+                    [
+                        r
+                        for r in granted
+                        if _subscription_model_provider(r) == config.provider
+                    ],
+                    None,
+                )
+            routable_models = tuple(
+                model
+                for model in routable_models
+                if model_configs[model].provider in credentials
+                and model not in held_models
+            )
+            if not routable_models:
+                raise _link_grant_error(
+                    link_unavailable,
+                    pinned_model=(
+                        link_grant.pins[0][0]
+                        if link_grant.pins is not None and len(link_grant.pins) == 1
+                        else None
+                    ),
+                )
+            model_configs = {model: model_configs[model] for model in routable_models}
+        elif unavailable_providers or held_models:
             # Models without API fallback leave routing until the subscription
             # is back; the rest run on the provider's API credential. A model
             # held at its own limit leaves routing while the subscription
@@ -1352,10 +1523,16 @@ class ModelRouterService:
                 )
             # Dropped models must not reach custom rules, prices, or prefix hits.
             model_configs = {model: model_configs[model] for model in routable_models}
-        custom_credentials = await self._custom_provider_credentials(
-            session,
-            organization_id=router.organization_id,
-            model_configs=model_configs,
+        # A Dari Link grant is served by its own plans alone, never the
+        # organization's custom provider credentials.
+        custom_credentials = (
+            {}
+            if link_grant is not None
+            else await self._custom_provider_credentials(
+                session,
+                organization_id=router.organization_id,
+                model_configs=model_configs,
+            )
         )
         credentials = credentials | custom_credentials
         active_credentials = routing_credentials.credentials_for_providers(
@@ -1406,11 +1583,18 @@ class ModelRouterService:
             )
             for model_id, config in runtime_model_configs.items()
         }
+        # `dari/routing` chooses among the router's own models; a grant may
+        # also name any other model its plans serve.
+        routing_models = (
+            routable_models
+            if link_grant is None or link_grant.pins is not None
+            else tuple(model for model in routable_models if model in routed_models)
+        )
         resolved = ResolvedModelRouter(
             organization_id=router.organization_id,
             api_key_id=api_key_id,
             attributed_user_id=attributed_user_id,
-            enabled_models=routable_models,
+            enabled_models=routing_models,
             provider_keys=routing_credentials.with_subscription_provider_aliases(
                 self._resolved_provider_keys(active_credentials),
                 active_credentials,
@@ -1426,7 +1610,8 @@ class ModelRouterService:
                     active_credentials,
                 )
             ),
-            zdr=router.zdr,
+            # A grant that does not save history keeps no request content.
+            zdr=router.zdr or (link_grant is not None and not link_grant.save_history),
             evals=tuple(
                 await self._resolved_organization_evals(
                     session,
@@ -1449,9 +1634,17 @@ class ModelRouterService:
                 router.custom_config_json,
                 model_configs=model_configs,
             ),
-            role_models=RouterRoleModels.from_storage(router.role_models)
-            or RouterRoleModels(),
-            role_prompts=RouterRolePrompts.from_storage(router.role_prompts),
+            # A grant's request is served the model it named, never a role's.
+            role_models=(
+                RouterRoleModels.from_storage(router.role_models) or RouterRoleModels()
+                if link_grant is None
+                else RouterRoleModels()
+            ),
+            role_prompts=(
+                RouterRolePrompts.from_storage(router.role_prompts)
+                if link_grant is None
+                else RouterRolePrompts()
+            ),
             model_thinking_levels=model_thinking_levels,
             fast_models=fast_models,
             model_prices={
@@ -1472,6 +1665,18 @@ class ModelRouterService:
             allow_long_context=router.allow_long_context,
             lease_context_enabled=router.lease_context_enabled,
             selector_image_input_enabled=router.selector_image_input_enabled,
+            link_grant_id=link_grant.id if link_grant is not None else None,
+            link_models=routable_models if link_grant is not None else None,
+            link_unavailable=link_unavailable if link_grant is not None else None,
+            link_pins=(
+                [
+                    {"model": model, "thinking": thinking}
+                    for model, thinking in link_grant.pins
+                ]
+                if link_grant is not None and link_grant.pins is not None
+                else None
+            ),
+            link_tags=link_grant.tags if link_grant is not None else None,
         )
         return resolved
 
@@ -2223,6 +2428,7 @@ class ModelRouterService:
         execution_providers: set[str],
         model_provider: str,
         oauth_provider: SubscriptionOAuthProvider,
+        credential_ids: frozenset[str] | None = None,
     ) -> _AttributedUserOAuthResolution:
         if model_provider not in execution_providers:
             return _AttributedUserOAuthResolution()
@@ -2240,6 +2446,7 @@ class ModelRouterService:
                 session,
                 credential_user_id,
                 oauth_provider,
+                credential_ids=credential_ids,
             )
             if (
                 stored.credential_scope != "user"
@@ -3225,7 +3432,9 @@ def _normalize_subscription_providers(
     """Providers served by a personal subscription; stored ones whose models
     were all removed drop out. Providers only a subscription serves are always
     included."""
-    required = {provider for provider in providers if provider in SUBSCRIPTION_ONLY_PROVIDERS}
+    required = {
+        provider for provider in providers if provider in SUBSCRIPTION_ONLY_PROVIDERS
+    }
     if value is None:
         kept = {provider for provider in current if provider in providers}
         return tuple(sorted(kept | required))
@@ -3456,3 +3665,168 @@ def _normalize_provider_key_sources(
             )
         normalized[name] = source
     return normalized
+
+
+_SUBSCRIPTION_PLAN_LABELS = {
+    SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE: "Claude Pro/Max/Ultra",
+    SubscriptionOAuthProvider.OPENAI_CODEX: "ChatGPT Plus/Pro",
+    SubscriptionOAuthProvider.META_MUSE: "Meta Muse",
+    SubscriptionOAuthProvider.OPENCODE_GO: "OpenCode Go",
+}
+_ONLY_CLIENT_NAMES = {
+    "claude_code": "Claude Code itself",
+    "muse_code": "Muse Code itself",
+}
+
+
+def _subscription_model_provider(record: OrganizationCredential) -> str:
+    """The model provider whose models a subscription serves, such as openai."""
+    oauth = SubscriptionOAuthProvider(record.oauth_provider)
+    return next(
+        provider
+        for provider, candidate in SUBSCRIPTION_OAUTH_PROVIDERS.items()
+        if candidate == oauth
+    )
+
+
+def _link_model_provider(
+    own: str | None, *, served: set[str], fallbacks: tuple[str | None, ...]
+) -> str:
+    """The provider a Dari Link grant runs a model on."""
+    if own is not None and own in served:
+        return own
+    return next((p for p in fallbacks if p is not None), own or "")
+
+
+def _plan_labels(records: list[OrganizationCredential]) -> list[str]:
+    return sorted(
+        {
+            _SUBSCRIPTION_PLAN_LABELS[SubscriptionOAuthProvider(r.oauth_provider)]
+            for r in records
+        }
+    )
+
+
+def _plans_exhausted(
+    records: list[OrganizationCredential], resets_at: datetime | None
+) -> dict[str, str | None]:
+    back = (
+        "" if resets_at is None else f" The first is back at {resets_at.isoformat()}."
+    )
+    return {
+        "code": "subscription_exhausted",
+        "message": f"The {' and '.join(_plan_labels(records))} subscriptions this "
+        f"Dari Link grant may use are at their usage limits.{back}",
+        "resets_at": None if resets_at is None else resets_at.isoformat(),
+    }
+
+
+def _link_grant_unavailable(
+    granted: list[OrganizationCredential],
+    *,
+    wanted_providers: set[str],
+    serving_providers: set[str],
+    client_harness: ClientHarness | None,
+    over_budget: dict[str, datetime | None],
+) -> dict[str, dict[str, str | None]]:
+    """Why each wanted provider with a granted plan serves nothing now.
+
+    Its plans serve only another client, are at the grant's budget, or are all
+    at their usage limits. Mirrors the gateway's self-hosted errors.
+    """
+    unavailable: dict[str, dict[str, str | None]] = {}
+    now = datetime.now(tz=UTC)
+    for provider in {_subscription_model_provider(record) for record in granted}:
+        if provider in serving_providers or provider not in wanted_providers:
+            continue
+        plans = [r for r in granted if _subscription_model_provider(r) == provider]
+        only = SUBSCRIPTION_CLIENT_HARNESSES.get(provider)
+        if only is not None and only != client_harness:
+            reasons = "; ".join(
+                f"{label} plans serve only {_ONLY_CLIENT_NAMES[only]}"
+                for label in _plan_labels(plans)
+            )
+            unavailable[provider] = {
+                "code": "subscription_client_mismatch",
+                "message": f"This Dari Link grant cannot serve this client: {reasons}. "
+                "Ask the user to grant a plan that serves any app, such as a "
+                "ChatGPT plan.",
+            }
+            continue
+        if any(record.id in over_budget for record in plans):
+            # Each plan is back when its budget window or its own limit resets.
+            back = [
+                over_budget.get(record.id)
+                if record.id in over_budget
+                else (
+                    normalize_utc(record.unavailable_until)
+                    if record.unavailable_until is not None
+                    and normalize_utc(record.unavailable_until) > now
+                    else None
+                )
+                for record in plans
+            ]
+            resets_at = (
+                None if any(b is None for b in back) else min(b for b in back if b)
+            )
+            unavailable[provider] = {
+                "code": "grant_budget_exhausted",
+                "message": f"The {' and '.join(_plan_labels(plans))} subscriptions "
+                "this Dari Link grant may use are at the share of their quota the "
+                "user allowed this app."
+                + (
+                    ""
+                    if resets_at is None
+                    else f" The first is back at {resets_at.isoformat()}."
+                ),
+                "resets_at": None if resets_at is None else resets_at.isoformat(),
+            }
+            continue
+        holds = [
+            normalize_utc(record.unavailable_until)
+            for record in plans
+            if record.unavailable_until is not None
+            and normalize_utc(record.unavailable_until) > now
+        ]
+        unavailable[provider] = _plans_exhausted(
+            plans, min(holds) if len(holds) == len(plans) else None
+        )
+    return unavailable
+
+
+def _link_grant_error(
+    unavailable: dict[str, dict[str, str | None]], *, pinned_model: str | None
+) -> LinkGrantUnavailableError:
+    """Why a grant serves nothing at all, or a child token's model does not."""
+    causes = list(unavailable.values())
+    cause = next(
+        (
+            c
+            for code in (
+                "grant_budget_exhausted",
+                "subscription_exhausted",
+                "subscription_client_mismatch",
+            )
+            for c in causes
+            if c["code"] == code
+        ),
+        None,
+    )
+    if cause is not None:
+        resets_at = cause.get("resets_at")
+        return LinkGrantUnavailableError(
+            cause["code"] or "",
+            cause["message"] or "",
+            None if resets_at is None else datetime.fromisoformat(resets_at),
+        )
+    if pinned_model is not None:
+        return LinkGrantUnavailableError(
+            "model_not_granted",
+            f"Model '{pinned_model}' is not available on this Dari Link grant. "
+            "GET /v1/link/grant lists the models it can use.",
+        )
+    return LinkGrantUnavailableError(
+        "model_not_granted",
+        "No subscription this Dari Link grant may use serves a model. "
+        "GET /v1/link/grant shows the grant's plans and models.",
+    )

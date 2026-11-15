@@ -47,6 +47,10 @@ export default function Login() {
     };
   }, [navigate]);
 
+  // Someone an app sent here to connect comes back to its consent page.
+  const connectingApp =
+    window.sessionStorage.getItem("dari.loginNext")?.startsWith("/link/authorize") ??
+    false;
   const redirectTo = `${window.location.origin}/auth/callback${cliLogin ? "?cli_login=1" : ""}`;
 
   const handleGoogleSignIn = async () => {
@@ -99,7 +103,9 @@ export default function Login() {
             <p className="text-sm text-muted-foreground">
               {cliLogin
                 ? "Complete your Dari CLI login."
-                : "Manage your Dari routers."}
+                : connectingApp
+                  ? "Sign in to connect your AI subscriptions."
+                  : "Manage your Dari routers."}
             </p>
           </div>
 

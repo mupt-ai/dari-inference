@@ -1879,3 +1879,237 @@ class RoutingToolResultObservation(Base):
     tool_call_id: Mapped[str] = mapped_column(Text, nullable=False)
     exchange_context_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
     ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class LinkApp(Base):
+    """One app registered for Dari Link: an OAuth client.
+
+    Its id is the OAuth client id. Users approve grants for it at the
+    gateway's authorize endpoint, which redirects only to these URIs. A
+    confidential client also proves ``client_secret_hash``'s secret at the
+    token endpoint; a public client relies on PKCE alone.
+    """
+
+    __tablename__ = "link_apps"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    # Null for an open registration (RFC 7591), which no one owns.
+    organization_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_link_apps_organization_id_organizations",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+        index=True,
+    )
+    created_by_user_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_link_apps_created_by_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=True,
+    )
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    redirect_uris: Mapped[list[str]] = mapped_column(JSON_TYPE, nullable=False)
+    # SHA-256 of a confidential client's secret; null for a public client.
+    client_secret_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    # A disabled app is refused consent and tokens; its grants are revoked.
+    disabled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class LinkGrant(Base):
+    """One user's approval for a Dari Link app to route on chosen subscriptions.
+
+    The grant routes through its organization's default router on only the
+    user's subscriptions in ``credential_ids``. It holds the SHA-256 of its
+    one-time code until the code is redeemed; its tokens are ``LinkToken``
+    rows. Revoking it stops every one of them at once.
+    """
+
+    __tablename__ = "link_grants"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    app_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "link_apps.id",
+            name="fk_link_grants_app_id_link_apps",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_link_grants_user_id_users",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+        index=True,
+    )
+    organization_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_link_grants_organization_id_organizations",
+            ondelete="RESTRICT",
+        ),
+        nullable=False,
+    )
+    credential_ids: Mapped[list[str]] = mapped_column(JSON_TYPE, nullable=False)
+    code_hash: Mapped[str | None] = mapped_column(Text, nullable=True, unique=True)
+    code_challenge: Mapped[str | None] = mapped_column(Text, nullable=True)
+    redirect_uri: Mapped[str | None] = mapped_column(Text, nullable=True)
+    code_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # Who ended the grant: the user, the app, or refresh-token reuse.
+    revoked_by: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The most of each quota window of a granted plan the app may use:
+    # ``[{"window_minutes": int, "max_share": float}]``; None for no limit.
+    budget: Mapped[list[dict[str, float]] | None] = mapped_column(
+        JSON_TYPE, nullable=True
+    )
+    # Whether the grant's requests keep their content; when false they are
+    # stored with zero data retention.
+    save_history: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+
+
+class LinkBudgetUse(Base):
+    """The share of one quota window of a plan a Dari Link grant was charged.
+
+    Keyed by the window's reset, so a window that resets starts from nothing.
+    The charge is the rise in the plan's reported utilization since its
+    previous report, when the grant's request made the report.
+    """
+
+    __tablename__ = "link_budget_use"
+
+    grant_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "link_grants.id",
+            name="fk_link_budget_use_grant_id_link_grants",
+            ondelete="CASCADE",
+        ),
+        primary_key=True,
+    )
+    credential_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    window_minutes: Mapped[int] = mapped_column(Integer, primary_key=True)
+    resets_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), primary_key=True
+    )
+    share: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+class LinkToken(Base):
+    """One token of a Dari Link grant, stored as its SHA-256.
+
+    An ``access`` token lives until ``expires_at``, whatever is issued after
+    it. A ``refresh`` token does not expire; a public client's is rotated
+    (``rotated_at``) when used. A ``child`` token serves only the models in
+    ``pins`` (``[{"model", "thinking"}]``, ``thinking`` null when not pinned)
+    and labels its requests with ``tags``.
+    """
+
+    __tablename__ = "link_tokens"
+    __table_args__ = (
+        CheckConstraint(
+            "kind in ('access', 'refresh', 'child')",
+            name="ck_link_tokens_kind_valid",
+        ),
+    )
+
+    token_hash: Mapped[str] = mapped_column(Text, primary_key=True)
+    grant_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "link_grants.id",
+            name="fk_link_tokens_grant_id_link_grants",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+        index=True,
+    )
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    rotated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    pins: Mapped[list[dict[str, str | None]] | None] = mapped_column(
+        JSON_TYPE, nullable=True
+    )
+    tags: Mapped[dict[str, str] | None] = mapped_column(JSON_TYPE, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
+class LinkUsage(Base):
+    """What one Dari Link request used, readable back by the grant's app.
+
+    Token counts share one meaning across protocols: ``input_tokens`` excludes
+    cache reads and writes. ``tags`` are the request's X-Dari-Tags plus its
+    child token's tags.
+    """
+
+    __tablename__ = "link_usage"
+    __table_args__ = (
+        Index("ix_link_usage_grant_id_received_at", "grant_id", "received_at"),
+    )
+
+    routing_request_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "routing_requests.id",
+            name="fk_link_usage_routing_request_id_routing_requests",
+            ondelete="CASCADE",
+        ),
+        primary_key=True,
+    )
+    grant_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "link_grants.id",
+            name="fk_link_usage_grant_id_link_grants",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+    )
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    model: Mapped[str | None] = mapped_column(Text, nullable=True)
+    thinking: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tags: Mapped[dict[str, str]] = mapped_column(JSON_TYPE, nullable=False)
+    input_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    output_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    cache_read_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    cache_write_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)

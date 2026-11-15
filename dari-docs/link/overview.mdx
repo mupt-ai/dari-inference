@@ -1,0 +1,70 @@
+---
+title: "Dari Link"
+description: "Let your users run your app on their own AI subscriptions and API keys."
+icon: "link"
+---
+
+Dari Link is a **Connect with Dari** button for your app. Your user clicks it, connects their ChatGPT or Claude subscription (or an API key), and your app can call models on their behalf. You never see their credentials, and you don't pay for their usage.
+
+It works like Plaid Link, but for AI plans instead of bank accounts.
+
+## What Your User Sees
+
+<Steps>
+  <Step title="Click Connect with Dari">
+    A small popup opens. No Dari account, no key to paste.
+  </Step>
+  <Step title="Pick what to connect">
+    A subscription (ChatGPT, Claude, OpenCode Go, Meta Muse) or an API key (OpenAI, Anthropic, OpenRouter, and more).
+  </Step>
+  <Step title="Sign in to that provider">
+    The same sign-in they already know.
+  </Step>
+  <Step title="Click Allow">
+    The popup closes. Your app is connected.
+  </Step>
+</Steps>
+
+The next app that uses Dari Link is one click: Dari remembers what they connected.
+
+## Hosted Or Self-Hosted
+
+Point your app at **hosted Dari** (`https://routing.dari.dev`): users sign in to Dari once, and every app that uses Dari Link finds their plans already connected. Or run the [self-hosted gateway](/link/run-a-gateway) for your own users.
+
+On hosted Dari, conversations are not stored unless the user turns on **Save Conversation History** for your app. Dari keeps only routing data.
+
+## What Your App Gets
+
+A token. Use it like an OpenAI or Anthropic API key, against Dari's endpoints:
+
+```bash
+curl $DARI_GATEWAY_URL/v1/chat/completions \
+  -H "Authorization: Bearer dlk_at_…" \
+  -d '{"model": "gpt-5.5", "messages": [{"role": "user", "content": "Hi"}]}'
+```
+
+## How It Fits Together
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant A as Your app
+  participant D as Dari
+  participant P as OpenAI / Anthropic / …
+  U->>A: Click Connect with Dari
+  A->>D: Open popup
+  U->>D: Connect a plan, click Allow
+  D->>A: code
+  A->>D: Exchange code for tokens
+  A->>D: Model requests (Bearer token)
+  D->>P: Served on the user's plan
+```
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/link/quickstart">
+    Working integration in 10 minutes.
+  </Card>
+  <Card title="What Users Can Connect" icon="plug" href="/link/what-users-can-connect">
+    Which plans and keys work with your app.
+  </Card>
+</CardGroup>

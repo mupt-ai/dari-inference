@@ -22,7 +22,7 @@ class UnexpectedInvitationEmailSender:
 
 
 class UnexpectedCredentialResolver:
-    async def resolve_user_oauth(self, *args: object) -> object:
+    async def resolve_user_oauth(self, *args: object, **kwargs: object) -> object:
         raise AssertionError("this test should not resolve subscriptions")
 
     async def resolve_by_id(self, *args: object) -> object:

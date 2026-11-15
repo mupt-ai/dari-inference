@@ -133,6 +133,8 @@ services:
       POSTHOG_API_KEY: ${POSTHOG_API_KEY:-}
       POSTHOG_HOST: ${POSTHOG_HOST:-https://us.i.posthog.com}
       DARI_ENV: ${DARI_ENV:-local}
+      # Hosted Dari Link sends users to this app's consent page.
+      DARI_APP_URL: ${DARI_APP_URL:-}
     ports:
       - "127.0.0.1:${ROUTING_HOST_PORT:-}:8080"
     volumes:

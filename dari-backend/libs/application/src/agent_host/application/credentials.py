@@ -37,6 +37,7 @@ from agent_host.db import RoutingModelCatalogEntry as RoutingModelCatalogRecord
 from agent_host.domain import OrganizationRole, generate_prefixed_id
 
 from .errors import OrganizationCredentialNotFoundError
+from .link_budget import BudgetWindow, charge_link_budget
 from .organizations import _require_admin_membership, _require_membership
 from .routing_credentials import (
     AWS_AUTH_SCHEMES,
@@ -199,6 +200,56 @@ class OrganizationCredentialService:
         session.add(record)
         await session.commit()
         return self._build_summary(record)
+
+    async def add_user_api_key(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: str,
+        provider: str,
+        api_key: str,
+    ) -> OrganizationCredential:
+        """Save one of the user's own provider API keys once the provider accepts it.
+
+        The key is the user's alone, like their subscriptions: it serves only
+        the Dari Link grants they give it to.
+        """
+        provider = normalize_provider_name(provider)
+        value = api_key.strip()
+        if not value:
+            raise ValueError("The API key must be non-empty.")
+        await self._require_accepted_key(
+            provider=provider, auth_scheme="api_key", value=value
+        )
+        now = datetime.now(tz=UTC)
+        credential_id = generate_prefixed_id("cred")
+        record = OrganizationCredential(
+            id=credential_id,
+            organization_id=None,
+            owner_user_id=user_id,
+            scope="user",
+            name=_provider_credential_name(provider, credential_id),
+            label=f"Key ending {value[-4:]}",
+            provider=provider,
+            auth_scheme="api_key",
+            safe_metadata={},
+            payload_version=1,
+            migration_key=None,
+            credential_kind="secret",
+            oauth_provider=None,
+            ciphertext=await self._cipher.encrypt(value),
+            kms_key_name=self._cipher.key_name,
+            value_fingerprint=_value_fingerprint(value),
+            created_by_user_id=user_id,
+            updated_by_user_id=user_id,
+            created_at=now,
+            updated_at=now,
+            last_used_at=None,
+            deleted_at=None,
+        )
+        session.add(record)
+        await session.commit()
+        return record
 
     async def update_provider_credential(
         self,
@@ -513,8 +564,13 @@ class OrganizationCredentialService:
         utilization: float,
         resets_at: datetime,
         windows: tuple[SubscriptionUsageWindow, ...],
+        link_grant_id: str | None = None,
     ) -> bool:
-        """Store how much of its quota a subscription last reported used."""
+        """Store how much of its quota a subscription last reported used.
+
+        When a Dari Link grant's request made the report, the grant is charged
+        the rise since the plan's previous report against its budget.
+        """
         # Locked like a token refresh, so neither write drops the other's keys.
         record = await session.scalar(
             select(OrganizationCredential)
@@ -530,6 +586,22 @@ class OrganizationCredentialService:
         )
         if record is None:
             return False
+        if link_grant_id is not None:
+            await charge_link_budget(
+                session,
+                grant_id=link_grant_id,
+                credential_id=record.id,
+                previous=_reported_windows(record),
+                current=[
+                    BudgetWindow(
+                        minutes=window.minutes,
+                        utilization=window.utilization,
+                        resets_at=window.resets_at,
+                    )
+                    for window in windows
+                ],
+                now=datetime.now(tz=UTC),
+            )
         usage = SubscriptionUsage(
             utilization=utilization,
             resets_at=normalize_utc(resets_at),
@@ -804,11 +876,29 @@ class OrganizationCredentialService:
             subscription_active=active,
             auto_redeem_resets=record.auto_redeem_resets,
             deleted_at=normalize_utc(record.deleted_at),
-            usage=_current_usage(record),
+            usage=current_subscription_usage(record),
         )
 
 
-def _current_usage(record: OrganizationCredential) -> SubscriptionUsage | None:
+def _reported_windows(record: OrganizationCredential) -> list[BudgetWindow]:
+    """Every window the plan last reported, reset or not."""
+    try:
+        reported = json.loads(record.safe_metadata.get("usage_windows", "[]"))
+        return [
+            BudgetWindow(
+                minutes=int(item["minutes"]),
+                utilization=float(item["utilization"]),
+                resets_at=datetime.fromisoformat(item["resets_at"]),
+            )
+            for item in reported
+        ]
+    except (KeyError, ValueError, TypeError):
+        return []
+
+
+def current_subscription_usage(
+    record: OrganizationCredential,
+) -> SubscriptionUsage | None:
     """The last reported usage of every window that has not reset.
 
     A short window resetting leaves the longer ones in force, so the binding

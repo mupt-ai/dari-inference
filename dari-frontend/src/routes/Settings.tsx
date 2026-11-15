@@ -9,6 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { LinkApps } from "@/components/LinkApps";
 import { OrganizationMembersCard } from "@/components/OrganizationMembersCard";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -343,6 +344,8 @@ export default function Settings() {
           actorRole={ctx.currentOrg.role}
           onCurrentUserRoleChanged={ctx.onCurrentUserRoleChanged}
         />
+
+        <LinkApps organizationId={ctx.currentOrg.id} canManage={canInvite} />
 
         <Card className="border-destructive/40">
           <CardHeader>

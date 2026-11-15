@@ -1016,6 +1016,231 @@ test("agent sessions separate main, individual agents and background query lists
   }
 });
 
+test("Connect with Dari: a developer registers an app and a user approves it in a popup", async ({ page, request, baseURL }) => {
+  const session = await createSession(request, "dari-link");
+  await bootstrapUser(request, session.access_token);
+  await signIn(page, session);
+  const redirectUri = `${baseURL}/dari/callback`;
+
+  // The developer registers the app in Settings: no CLI, no key.
+  await page.goto("/settings");
+  await expect(page.getByText("Dari Link Apps", { exact: true })).toBeVisible();
+  await expect(page.getByText("No apps yet. Register one to get a client id.")).toBeVisible();
+  await page.locator("#link-app-name").fill("Bench");
+  await page.locator("#link-app-redirect-uris").fill(redirectUri);
+  await page.getByRole("checkbox").last().check();
+  await page.getByRole("button", { name: "Register App" }).click();
+  await expect(page.getByRole("heading", { name: "Copy Your Client Secret Now" })).toBeVisible();
+  const clientId = await page.getByRole("textbox", { name: "Client ID" }).innerText();
+  expect(clientId).toMatch(/^lnk_/);
+  await expect(page.getByRole("textbox", { name: "Client Secret" })).toContainText("dlk_cs_");
+  await page.screenshot({ path: "browser-test-results/dari-link-app-registered.png", fullPage: true });
+
+  const query = new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    code_challenge: "c".repeat(43),
+    code_challenge_method: "S256",
+    state: "s1",
+  });
+
+  // Someone with nothing connected starts with what connecting means, and
+  // where the app returns. Continue shows what they can connect.
+  await page.goto(`/link/authorize?${query}`);
+  await expect(page.getByRole("heading", { name: "Bench Uses Dari To Connect Your AI Subscriptions" })).toBeVisible();
+  await expect(page.getByText(`Returns to ${new URL(redirectUri).host}`, { exact: true })).toBeVisible();
+  await page.screenshot({ path: "browser-test-results/dari-link-intro.png" });
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Choose What To Connect" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^ChatGPT/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "OpenRouter", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Back" }).click();
+  // Closing denies, returning to the app with the error and its state.
+  const denied = page.waitForRequest((sent) => sent.url().startsWith(`${redirectUri}?`));
+  await page.getByRole("button", { name: "Close" }).click();
+  expect(new URL((await denied).url()).search).toBe("?error=access_denied&state=s1");
+
+  // An app or redirect URI Dari does not know gets nothing sent back.
+  const unknown = new URLSearchParams(query);
+  unknown.set("redirect_uri", "https://attacker.example/cb");
+  await page.goto(`/link/authorize?${unknown}`);
+  await expect(page.getByRole("heading", { name: "Cannot Connect" })).toBeVisible();
+
+  // From here the API is mocked: the app's button opens the page as a
+  // popup, the user adds an OpenRouter key, it starts ticked, and approving
+  // posts the code back.
+  const plan = (extra: { id: string } & Record<string, unknown>) => ({
+    name: "LINK_KEY",
+    label: null,
+    account_email: null,
+    unavailable_until: null,
+    usage: [],
+    budget: [],
+    serves: "any_app",
+    usable: true,
+    ...extra,
+  });
+  const openrouter = plan({ id: "cred_browser_openrouter", kind: "api_key", title: "OpenRouter", provider: "openrouter", label: "Key ending 4f2a" });
+  const codex = plan({ id: "cred_browser_codex", kind: "openai_codex", title: "ChatGPT", provider: "openai_codex", account_email: "plan@example.test" });
+  const linkApi = {
+    plans: [] as Array<ReturnType<typeof plan>>,
+    grant: null as null | { id: string; credential_ids: string[]; budget: unknown[]; save_history: boolean },
+    approved: null as unknown,
+    keys: [] as unknown[],
+    removed: [] as string[],
+  };
+  await page.context().route(/\/v1\/organizations\/[^/]+\/link\/(consent|keys|plans\/[^/?]+)(\?.*)?$/, async (route) => {
+    const sent = route.request();
+    const path = new URL(sent.url()).pathname;
+    if (path.endsWith("/link/keys")) {
+      linkApi.keys.push(sent.postDataJSON());
+      linkApi.plans = [...linkApi.plans, openrouter];
+      await route.fulfill({ status: 201, json: openrouter });
+    } else if (path.includes("/link/plans/")) {
+      const id = decodeURIComponent(path.split("/").pop() ?? "");
+      linkApi.removed.push(id);
+      linkApi.plans = linkApi.plans.filter((item) => item.id !== id);
+      await route.fulfill({ json: { id, removed: true } });
+    } else if (sent.method() === "POST") {
+      linkApi.approved = sent.postDataJSON();
+      await route.fulfill({ json: { code: "dlk_code_browser" } });
+    } else {
+      await route.fulfill({
+        json: {
+          app: { client_id: clientId, name: "Bench", redirect_host: new URL(redirectUri).host },
+          plans: linkApi.plans,
+          connectable: ["openai_codex"],
+          key_providers: [{ id: "openrouter", name: "OpenRouter" }],
+          grant: linkApi.grant,
+        },
+      });
+    }
+  });
+  // A "Manage On Dari" link lands on the Connected Apps section.
+  await page.goto("/credentials?section=connected-apps&grant=lgr_none");
+  await expect(page.getByRole("heading", { name: /^Connected Apps/ })).toBeVisible();
+  await expect(page.getByText("No Connected Apps")).toBeVisible();
+  await expect(page.locator("#connected-apps")).toBeInViewport();
+  await page.evaluate(() => {
+    const posted: unknown[] = [];
+    (window as unknown as { dariLink?: unknown[] }).dariLink = posted;
+    window.addEventListener("message", (event) => {
+      posted.push({ data: event.data, origin: event.origin });
+    });
+  });
+  query.set("response_mode", "web_message");
+  query.set("plans", "openai_codex api_key");
+  query.set("key_providers", "openrouter");
+  const opened = page.waitForEvent("popup");
+  await page.evaluate((url) => void window.open(url, "dari-link", "popup=yes,width=460,height=720"), `/link/authorize?${query}`);
+  const popup = await opened;
+  await expect(popup.getByRole("heading", { name: "Bench Uses Dari To Connect Your AI Subscriptions" })).toBeVisible();
+  await popup.getByRole("button", { name: "Continue" }).click();
+  await popup.getByRole("button", { name: "OpenRouter", exact: true }).click();
+  await expect(popup.getByRole("heading", { name: "Add Your OpenRouter API Key" })).toBeVisible();
+  await expect(popup.getByLabel("API Key")).toHaveAttribute("type", "password");
+  await popup.getByLabel("API Key").fill("sk-or-browser");
+  await popup.getByRole("button", { name: "Add Key" }).click();
+  await expect(popup.getByRole("heading", { name: "Share With Bench" })).toBeVisible();
+  await expect(popup.getByRole("checkbox", { name: "Share OpenRouter Key ending 4f2a" })).toBeChecked();
+  // History is off unless the user turns it on.
+  await expect(popup.getByRole("checkbox", { name: "Save conversation history" })).not.toBeChecked();
+  await popup.screenshot({ path: "browser-test-results/dari-link-consent-popup.png" });
+  const closed = popup.waitForEvent("close");
+  await popup.getByRole("button", { name: "Allow" }).click();
+  await closed;
+  // The steps the user reached, as their own message type, then the result.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { dariLink?: unknown[] }).dariLink)).toEqual([
+    {
+      data: { type: "dari-link-event", version: "1", event: "connect_subscription", state: "s1" },
+      origin: new URL(redirectUri).origin,
+    },
+    {
+      data: { type: "dari-link-event", version: "1", event: "choose_plans", state: "s1" },
+      origin: new URL(redirectUri).origin,
+    },
+    {
+      data: { type: "dari-link", code: "dlk_code_browser", state: "s1" },
+      origin: new URL(redirectUri).origin,
+    },
+  ]);
+  expect(linkApi.keys).toEqual([{ provider: "openrouter", api_key: "sk-or-browser" }]);
+  expect(linkApi.approved).toEqual({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    code_challenge: "c".repeat(43),
+    credential_ids: ["cred_browser_openrouter"],
+    budget: [],
+    clients: [],
+    plans: ["openai_codex", "api_key"],
+    key_providers: ["openrouter"],
+    save_history: false,
+  });
+
+  // Updating a grant starts from what it shares and whether it saves history;
+  // removing a plan asks first, then deletes it.
+  linkApi.plans = [codex, openrouter];
+  linkApi.grant = { id: "lgr_browser", credential_ids: ["cred_browser_codex"], budget: [], save_history: true };
+  query.delete("response_mode");
+  query.set("grant_id", "lgr_browser");
+  await page.goto(`/link/authorize?${query}`);
+  await expect(page.getByRole("heading", { name: "Update Plans For Bench" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Share ChatGPT plan@example.test" })).toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Share OpenRouter Key ending 4f2a" })).not.toBeChecked();
+  await expect(page.getByRole("checkbox", { name: "Save conversation history" })).toBeChecked();
+  await page.getByRole("button", { name: "Remove OpenRouter Key ending 4f2a" }).click();
+  await expect(page.getByRole("heading", { name: "Remove OpenRouter API Key" })).toBeVisible();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Update Plans For Bench" })).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: "Share OpenRouter Key ending 4f2a" })).toHaveCount(0);
+  expect(linkApi.removed).toEqual(["cred_browser_openrouter"]);
+  const saved = page.waitForRequest((sent) => sent.url().startsWith(`${redirectUri}?`));
+  await page.getByRole("button", { name: "Save" }).click();
+  expect(new URL((await saved).url()).searchParams.get("code")).toBe("dlk_code_browser");
+  expect(linkApi.approved).toMatchObject({
+    credential_ids: ["cred_browser_codex"],
+    grant_id: "lgr_browser",
+    save_history: true,
+  });
+  // Let the return to the app finish before the next visit.
+  await page.waitForURL((url) => url.href.startsWith(`${redirectUri}?`));
+
+  // A ChatGPT device code shows as the step opens and is polled until the
+  // user approves it at OpenAI; then the new plan is ticked to share.
+  linkApi.plans = [];
+  linkApi.grant = null;
+  let polls = 0;
+  await page.context().route(/\/v1\/organizations\/[^/]+\/credentials\/oauth\/sessions(\/complete)?$/, async (route) => {
+    if (!route.request().url().endsWith("/complete")) {
+      await route.fulfill({
+        json: {
+          provider: "openai_codex",
+          session_token: "browser-session",
+          authorization_url: "https://auth.openai.com/codex/device",
+          user_code: "ABCD-1234",
+          expires_at: new Date(Date.now() + 900_000).toISOString(),
+        },
+      });
+    } else if (++polls < 2) {
+      await route.fulfill({ status: 400, json: { detail: "OpenAI approval is still pending. Enter the code at OpenAI, then try again." } });
+    } else {
+      linkApi.plans = [codex];
+      await route.fulfill({ json: { id: "cred_browser_codex", name: "OPENAI_CODEX_OAUTH_TOKEN" } });
+    }
+  });
+  query.delete("grant_id");
+  await page.goto(`/link/authorize?${query}`);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: /^ChatGPT/ }).click();
+  await expect(page.getByText("ABCD-1234")).toBeVisible();
+  await expect(page.getByText("Waiting for your approval. This window continues on its own.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open ChatGPT" })).toHaveAttribute("href", "https://auth.openai.com/codex/device");
+  await expect(page.getByRole("heading", { name: "Share With Bench" })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("checkbox", { name: "Share ChatGPT plan@example.test" })).toBeChecked();
+  expect(polls).toBe(2);
+});
+
 async function createSession(
   request: APIRequestContext,
   scenario: string,

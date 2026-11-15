@@ -43,6 +43,8 @@ def init_sentry(
         traces_sample_rate=traces_sample_rate,
         send_default_pii=False,
         include_local_variables=False,
+        # Request bodies carry Dari Link tokens, codes, and client secrets.
+        max_request_body_size="never",
     )
     sentry_sdk.set_tag("service", service)
     logger.info(

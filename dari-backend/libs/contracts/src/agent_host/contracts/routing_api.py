@@ -823,6 +823,19 @@ class ResolveRouterResponseBody(BaseModel):
     # Execution provider -> the user's subscription credential serving it, so
     # a usage-limit hold lands on exactly that subscription.
     subscription_credential_ids: dict[str, str] = Field(default_factory=dict)
+    # Set when a Dari Link token resolved the router: only that grant's
+    # subscriptions serve the request.
+    link_grant_id: str | None = None
+    # Every model the grant can serve this client now, including catalog
+    # models the router does not list; `enabled_models` is what `dari/routing`
+    # chooses among.
+    link_models: list[str] | None = None
+    # Model or model provider -> why the grant cannot serve it now.
+    link_unavailable: dict[str, dict[str, str | None]] | None = None
+    # A child token's models, each with its pinned thinking level.
+    link_pins: list[dict[str, str | None]] | None = None
+    # Tags a child token carries onto every request it makes.
+    link_tags: dict[str, str] | None = None
     zdr: bool = False
     speculative_routing: bool = True
     session_pinning: bool = False
@@ -1007,6 +1020,17 @@ class RoutingToolResultObservationIngest(BaseModel):
     ordinal: int = Field(ge=0)
 
 
+class RoutingRequestLinkIngest(BaseModel):
+    """A Dari Link request's grant, served thinking, and attribution tags."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    grant_id: str = Field(min_length=1, max_length=200)
+    # As X-Dari-Thinking-Level reports it: a level, default, off, or budget:<n>.
+    thinking: str | None = Field(default=None, max_length=64)
+    tags: dict[str, str] = Field(default_factory=dict, max_length=32)
+
+
 class RoutingRequestIngestPayload(BaseModel):
     """Internal fire-and-forget report of one served routing request."""
 
@@ -1081,6 +1105,8 @@ class RoutingRequestIngestPayload(BaseModel):
     )
     prefix_entry: RoutingPrefixEntryIngest | None = None
     touched_prefix_hash: RoutingPrefixHash | None = None
+    # Set for a Dari Link token's request, so its app can read the usage back.
+    link: RoutingRequestLinkIngest | None = None
 
     @field_validator("request_metadata", mode="before")
     @classmethod
@@ -1319,6 +1345,9 @@ class RoutingSubscriptionUnavailablePayload(BaseModel):
     # The one model the subscription refused at its own usage limit; omitted
     # holds the whole subscription.
     model: str | None = Field(default=None, min_length=1, max_length=200)
+    # A Dari Link grant served the request: whether another plan is available
+    # is judged among the grant's subscriptions only.
+    link_grant_id: str | None = None
 
 
 class RoutingSubscriptionUnavailableResponseBody(BaseModel):
@@ -1353,6 +1382,9 @@ class RoutingSubscriptionUsagePayload(BaseModel):
     resets_at: datetime
     # Empty from routing revisions that predate per-window reports.
     windows: list[RoutingSubscriptionUsageWindowPayload] = Field(default_factory=list)
+    # Set when a Dari Link grant's request made the report: the grant is
+    # charged against its budget.
+    link_grant_id: str | None = Field(default=None, min_length=1, max_length=255)
 
 
 class RecordRoutingUsagePayload(BaseModel):

@@ -41,6 +41,7 @@ class FakeUserOAuthResolver:
         session: object,
         user_id: str,
         provider: SubscriptionOAuthProvider,
+        credential_ids: frozenset[str] | None = None,
     ) -> ResolvedOrganizationCredential:
         return ResolvedOrganizationCredential(
             name="OPENAI_CODEX_OAUTH_TOKEN",

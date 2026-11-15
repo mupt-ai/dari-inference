@@ -74,6 +74,7 @@ def test_init_sentry_disables_stack_frame_local_capture() -> None:
         traces_sample_rate=0.25,
         send_default_pii=False,
         include_local_variables=False,
+        max_request_body_size="never",
     )
 
 

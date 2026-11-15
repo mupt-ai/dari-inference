@@ -122,6 +122,51 @@
         ]
       },
       {
+        "tab": "Dari Link",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "link/overview",
+              "link/quickstart"
+            ]
+          },
+          {
+            "group": "Integrate",
+            "pages": [
+              "link/register-your-app",
+              "link/add-the-button",
+              "link/exchange-the-code",
+              "link/call-models"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "link/what-users-can-connect",
+              "link/manage-connections",
+              "link/sandboxes",
+              "link/usage-and-budgets"
+            ]
+          },
+          {
+            "group": "Self-Host",
+            "pages": [
+              "link/run-a-gateway"
+            ]
+          },
+          {
+            "group": "Reference",
+            "pages": [
+              "link/reference/client",
+              "link/reference/http",
+              "link/reference/grant",
+              "link/reference/errors"
+            ]
+          }
+        ]
+      },
+      {
         "tab": "Router Framework",
         "groups": [
           {

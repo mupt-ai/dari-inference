@@ -133,4 +133,10 @@ test("subscription usage reaches the control plane at most once a minute per sub
     resets_at: "2026-11-11T03:00:00.000Z",
     windows: [{ minutes: 300, utilization, resets_at: "2026-11-11T03:00:00.000Z" }],
   })));
+
+  // A Dari Link grant's report is always sent, with its grant, so the grant
+  // is charged against its budget.
+  sent.length = 0;
+  await recordSubscriptionUsage({ ...report(0.7), linkGrantId: "lgr_1" }, 62_000);
+  expect(sent.map((call) => (call.body as { link_grant_id?: string }).link_grant_id)).toEqual(["lgr_1"]);
 });

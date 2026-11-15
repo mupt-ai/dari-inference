@@ -20,6 +20,7 @@ from agent_host.contracts.helpers.strings import (
     clip_optional_string,
 )
 from agent_host.db import (
+    LinkGrant,
     ModelRouter,
     OrganizationApiKey,
     RoutingPrefixEntry,
@@ -37,6 +38,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .link import link_usage_row
 from .routing_log_projection import (
     CONVERSATION_ID_MAX_CHARS,
     MODEL_NAME_MAX_CHARS,
@@ -170,10 +172,22 @@ class RoutingRequestLogService:
             router_id=payload.router_id,
             api_key_id=payload.api_key_id,
         )
-        # A router toggled to ZDR after this request resolved but before its
-        # fire-and-forget report landed must not have content persisted; honor
-        # whichever of the snapshot and the current setting is stricter.
-        zdr = payload.zdr or router.zdr
+        # A router toggled to ZDR (or a Dari Link grant to not saving history)
+        # after this request resolved but before its fire-and-forget report
+        # landed must not have content persisted; honor whichever of the
+        # snapshot and the current setting is stricter.
+        zdr = (
+            payload.zdr
+            or router.zdr
+            or (
+                payload.link is not None
+                and not await session.scalar(
+                    select(LinkGrant.save_history).where(
+                        LinkGrant.id == payload.link.grant_id
+                    )
+                )
+            )
+        )
         if zdr:
             payload = _zdr_scrubbed_request(payload)
 
@@ -182,16 +196,17 @@ class RoutingRequestLogService:
         model_switched = await self._model_switched(session, payload)
         request_pk = generate_prefixed_id("rreq")
         blob_keys = await self._write_blobs(payload, request_pk=request_pk)
-        session.add(
-            build_request_row(
-                payload,
-                zdr=zdr,
-                request_pk=request_pk,
-                blob_keys=blob_keys,
-                blob_bucket=self._bucket,
-                model_switched=model_switched,
-            )
+        request_row = build_request_row(
+            payload,
+            zdr=zdr,
+            request_pk=request_pk,
+            blob_keys=blob_keys,
+            blob_bucket=self._bucket,
+            model_switched=model_switched,
         )
+        session.add(request_row)
+        if payload.link is not None:
+            session.add(link_usage_row(payload.link, request_row))
         # Dari's router fee is taken here, in the same transaction as the
         # request row, so a replayed report can never charge it twice.
         fee = router_fee_event(payload)

@@ -1,0 +1,51 @@
+---
+title: "What Users Can Connect"
+description: "Which plans and keys serve your app."
+icon: "plug"
+---
+
+## Subscriptions
+
+| Plan | `kind` | Serves |
+| --- | --- | --- |
+| ChatGPT (Plus, Pro, …) | `openai_codex` | Any app |
+| OpenCode Go | `opencode_go` | Any app (`opencode-go/…` models) |
+| Claude (Pro, Max, Ultra) | `anthropic_claude_code` | Only apps that run **Claude Code** |
+| Meta Muse | `meta_muse` | Only apps that run **Muse Code** |
+
+Claude and Muse plans only work inside their own coding agents. If your app runs Claude Code itself, say so and the user is offered Claude:
+
+```ts
+DariLink.open(async () => ({ ...options, clients: ["claude_code"] }));
+```
+
+## API Keys
+
+A user can add a key instead of (or as well as) a plan. Any app can use a key.
+
+| Provider | `keyProviders` value |
+| --- | --- |
+| Anthropic | `anthropic` |
+| OpenAI | `openai` |
+| Meta | `meta` |
+| Moonshot AI (self-hosted gateway) | `moonshotai` |
+| Fireworks (hosted Dari) | `fireworks` |
+| xAI | `xai` |
+| OpenRouter | `openrouter` |
+| Vercel AI Gateway | `vercel-ai-gateway` |
+
+Limit the list to what your app can run:
+
+```ts
+DariLink.open(async () => ({ ...options, keyProviders: ["openai", "openrouter"] }));
+```
+
+Usage on a key is billed to the user by that provider. On hosted Dari, an OpenRouter or Vercel key serves the catalog models that gateway carries.
+
+## Many Connections
+
+Users can connect as many plans and keys as they like, including several of one kind. If a plan hits its limit, Dari moves the request to another of the same provider, on the same model.
+
+## Who Pays
+
+The user. Their plan's limits or their key's bill. You pay nothing to the provider.

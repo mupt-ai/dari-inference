@@ -1,0 +1,52 @@
+---
+title: "Manage Connections"
+description: "Let users change or remove what they shared."
+icon: "sliders"
+---
+
+## Check A Connection
+
+Before a long job, see if the user's plans have room. It's cheap: no provider call.
+
+```ts
+const grant = await (await dari("/v1/link/grant")).json();
+```
+
+Each plan in `grant.plans` has a `state`:
+
+| `state` | Means |
+| --- | --- |
+| `ready` | Can serve now |
+| `plan_limit` | Plan hit its own usage limit. `available_at` says when it's back |
+| `budget_limit` | Hit the cap the user set for your app |
+
+A `401 grant_revoked` means the user disconnected. Show **Reconnect**.
+
+## Change What's Shared
+
+Open the popup again with the connection's `grantId`:
+
+```ts
+DariLink.open(async () => ({ ...options, grantId: tokens.grantId }));
+```
+
+The user sees what they shared, ticked, and can add or remove plans. The same `grantId` and tokens keep working. If they open it from another browser, they get a fresh connection instead.
+
+## Disconnect
+
+```ts
+import { revoke } from "@mupt-ai/dari-gateway/link_client";
+
+await revoke({ ...client, token: tokens.refreshToken });
+await db.deleteTokens(userId);
+```
+
+Every token for that connection stops working right away.
+
+## When To Show Reconnect
+
+| You see | Means |
+| --- | --- |
+| `LinkError` `not_linked` | You have no tokens stored |
+| `LinkError` `invalid_grant` on refresh | Connection is gone |
+| `401 grant_revoked` | User or app disconnected |
