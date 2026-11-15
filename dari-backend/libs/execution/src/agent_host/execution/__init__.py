@@ -31,6 +31,7 @@ from .subscription_oauth import (
     SubscriptionOAuthConnection,
     SubscriptionOAuthProviderError,
 )
+from .subscription_usage import SubscriptionUsageReader
 from .managed_keys import (
     MANAGED_ANTHROPIC_CREDENTIAL_NAME,
     MANAGED_FIREWORKS_CREDENTIAL_NAME,
@@ -68,4 +69,5 @@ __all__ = [
     "SubscriptionOAuthClient",
     "SubscriptionOAuthConnection",
     "SubscriptionOAuthProviderError",
+    "SubscriptionUsageReader",
 ]

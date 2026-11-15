@@ -29,6 +29,7 @@ from agent_host.application import (
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
 from agent_host.execution import (
     CodexSubscriptionRecovery,
+    SubscriptionUsageReader,
     CostEventRepository,
     GcsObjectStore,
     GoogleKmsCredentialCipher,
@@ -62,6 +63,7 @@ class ApiDependencies:
     organization_credential_service: OrganizationCredentialService
     organization_credential_oauth_service: OrganizationCredentialOAuthService
     codex_subscription_recovery: CodexSubscriptionRecovery
+    subscription_usage_reader: SubscriptionUsageReader
     model_router_service: ModelRouterService
     routing_activity_service: RoutingActivityService
     routing_conversation_service: RoutingConversationService
@@ -130,6 +132,10 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             resolver=organization_credential_resolver,
             usage_client=HttpCodexUsageClient(settings.codex_backend_url),
         ),
+        subscription_usage_reader=SubscriptionUsageReader(
+            resolver=organization_credential_resolver,
+            credential_service=organization_credential_service,
+        ),
         model_router_service=ModelRouterService(
             cipher=credential_cipher,
             organization_service=organization_service,
@@ -183,6 +189,7 @@ def apply_app_state(
         dependencies.organization_credential_oauth_service
     )
     app.state.codex_subscription_recovery = dependencies.codex_subscription_recovery
+    app.state.subscription_usage_reader = dependencies.subscription_usage_reader
     app.state.model_router_service = dependencies.model_router_service
     app.state.routing_activity_service = dependencies.routing_activity_service
     app.state.routing_conversation_service = dependencies.routing_conversation_service

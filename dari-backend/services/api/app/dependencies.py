@@ -29,7 +29,11 @@ from agent_host.application import (
     RoutingRequestLogService,
     UserErasureService,
 )
-from agent_host.execution import CodexSubscriptionRecovery, RoutingUsageRecorder
+from agent_host.execution import (
+    CodexSubscriptionRecovery,
+    RoutingUsageRecorder,
+    SubscriptionUsageReader,
+)
 from app.auth import SupabaseJwtVerifier, VerifiedSupabaseUser
 from app.settings import Settings, get_settings
 
@@ -166,6 +170,14 @@ def get_codex_subscription_recovery(request: Request) -> CodexSubscriptionRecove
     service = getattr(request.app.state, "codex_subscription_recovery", None)
     if service is None:
         raise RuntimeError("Codex subscription recovery is not configured.")
+    return service
+
+
+def get_subscription_usage_reader(request: Request) -> SubscriptionUsageReader:
+    """Return the OpenCode Go usage reader."""
+    service = getattr(request.app.state, "subscription_usage_reader", None)
+    if service is None:
+        raise RuntimeError("Subscription usage reader is not configured.")
     return service
 
 

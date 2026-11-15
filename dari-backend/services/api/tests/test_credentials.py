@@ -7,9 +7,11 @@ from agent_host.contracts import (
     SubscriptionOAuthAuthorization,
     SubscriptionOAuthCredential,
     SubscriptionOAuthProvider,
+    SubscriptionUsage,
+    SubscriptionUsageWindow,
 )
 from agent_host.db import OrganizationBillingSubscription, OrganizationCredential
-from agent_host.execution import CodexUsage
+from agent_host.execution import CodexUsage, SubscriptionOAuthProviderError
 from tests.helpers import (
     build_test_client,
     install_recording_invitation_email_sender,
@@ -39,6 +41,7 @@ class BlockedCodexUsageClient:
 _DEVICE_CODE_PROVIDERS = {
     SubscriptionOAuthProvider.OPENAI_CODEX,
     SubscriptionOAuthProvider.META_MUSE,
+    SubscriptionOAuthProvider.OPENCODE_GO,
 }
 
 
@@ -527,6 +530,144 @@ def test_subscription_usage_reported_by_routing_shows_until_its_window_resets() 
         assert usage["utilization"] == 0.2
         assert datetime.fromisoformat(usage["resets_at"]) == week_resets_at
         assert [window["minutes"] for window in usage["windows"]] == [10080]
+
+
+def test_listing_with_refresh_usage_reads_opencode_go_plans() -> None:
+    with build_test_client() as client:
+        token = install_test_supabase_user(
+            client.app,
+            token="header.planusage.payload",
+            subject="sup_plan_usage_123",
+            email="plan-usage@example.test",
+            display_name="Plan Usage",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(token))
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        client.app.state.organization_credential_oauth_service._oauth_client = (
+            FakeSubscriptionOAuthClient()
+        )
+        for provider in ("meta_muse", "opencode_go", "anthropic_claude_code"):
+            started = client.post(
+                f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
+                headers=_auth_headers(token),
+                json={"provider": provider},
+            )
+            assert (
+                client.post(
+                    f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
+                    headers=_auth_headers(token),
+                    json={
+                        "session_token": started.json()["session_token"],
+                        "authorization_response": (
+                            "anthropic_claude_code-code"
+                            if provider == "anthropic_claude_code"
+                            else ""
+                        ),
+                    },
+                ).status_code
+                == 200
+            )
+
+        now = datetime.now(tz=UTC).replace(microsecond=0)
+        reader = client.app.state.subscription_usage_reader
+        go_reads: list[tuple[str, str | None]] = []
+
+        async def read_go_usage(
+            access_token: str, workspace: str | None
+        ) -> SubscriptionUsage:
+            go_reads.append((access_token, workspace))
+            return SubscriptionUsage(
+                utilization=0.75,
+                resets_at=now + timedelta(days=20),
+                windows=(
+                    SubscriptionUsageWindow(300, 0.3, now + timedelta(hours=1)),
+                    SubscriptionUsageWindow(10080, 0.5, now + timedelta(days=2)),
+                    SubscriptionUsageWindow(43200, 0.75, now + timedelta(days=20)),
+                ),
+            )
+
+        reader._read_go_usage = read_go_usage
+
+        def listed(refresh: bool) -> dict[str, object]:
+            response = client.get(
+                f"/v1/organizations/{organization_id}/credentials",
+                headers=_auth_headers(token),
+                params={"refresh_usage": "true"} if refresh else None,
+            )
+            assert response.status_code == 200
+            return {
+                item["oauth_provider"]: item["usage"]
+                for item in response.json()["credentials"]
+            }
+
+        # A plain listing never calls the providers.
+        assert listed(refresh=False) == {
+            "meta_muse": None,
+            "opencode_go": None,
+            "anthropic_claude_code": None,
+        }
+        assert go_reads == []
+
+        usage = listed(refresh=True)
+        assert go_reads == [("opencode_go-access", "acct_123")]
+        # The other plans report usage on the responses they serve.
+        assert usage["anthropic_claude_code"] is None
+        assert usage["meta_muse"] is None
+        assert [
+            (window["minutes"], window["utilization"])
+            for window in usage["opencode_go"]["windows"]
+        ] == [(300, 0.3), (10080, 0.5), (43200, 0.75)]
+
+        # Fresh readings are not read again.
+        assert listed(refresh=True) == usage
+        assert len(go_reads) == 1
+
+
+def test_a_failed_plan_usage_read_keeps_the_listing() -> None:
+    with build_test_client() as client:
+        token = install_test_supabase_user(
+            client.app,
+            token="header.planusagefail.payload",
+            subject="sup_plan_usage_fail_123",
+            email="plan-usage-fail@example.test",
+            display_name="Plan Usage Fail",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(token))
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        client.app.state.organization_credential_oauth_service._oauth_client = (
+            FakeSubscriptionOAuthClient()
+        )
+        started = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
+            headers=_auth_headers(token),
+            json={"provider": "opencode_go"},
+        )
+        client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
+            headers=_auth_headers(token),
+            json={
+                "session_token": started.json()["session_token"],
+                "authorization_response": "",
+            },
+        )
+
+        async def refused(
+            access_token: str, workspace: str | None
+        ) -> SubscriptionUsage:
+            raise SubscriptionOAuthProviderError(
+                "OpenCode Go usage read failed with provider status 403."
+            )
+
+        client.app.state.subscription_usage_reader._read_go_usage = refused
+        response = client.get(
+            f"/v1/organizations/{organization_id}/credentials",
+            headers=_auth_headers(token),
+            params={"refresh_usage": "true"},
+        )
+        assert response.status_code == 200
+        [credential] = response.json()["credentials"]
+        assert credential["oauth_provider"] == "opencode_go"
+        assert credential["usage"] is None
 
 
 def test_subscription_model_hold_round_trips_through_the_api() -> None:

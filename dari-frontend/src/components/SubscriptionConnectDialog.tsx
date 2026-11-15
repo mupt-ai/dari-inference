@@ -54,6 +54,8 @@ export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
     vendor: "Meta",
     instructions:
       "Continue to Meta, approve the one-time code with the account that holds your Muse Code subscription, then return here.",
+    buyUrl: "https://accountscenter.meta.com/muse_code/",
+    billingUrl: "https://accountscenter.meta.com/muse_code/",
   },
   {
     provider: "opencode_go",

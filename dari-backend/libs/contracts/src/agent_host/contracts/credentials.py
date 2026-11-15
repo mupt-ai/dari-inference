@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from enum import StrEnum
+import json
 from typing import Any, Literal
 
 
@@ -44,6 +46,44 @@ class SubscriptionUsage:
     utilization: float
     resets_at: datetime
     windows: tuple[SubscriptionUsageWindow, ...] = ()
+
+    @staticmethod
+    def from_windows(
+        windows: Iterable[SubscriptionUsageWindow], *, now: datetime
+    ) -> SubscriptionUsage | None:
+        """Usage from reported windows, dropping any already reset; None if none run."""
+        running = tuple(
+            sorted(
+                (window for window in windows if window.resets_at > now),
+                key=lambda window: window.minutes,
+            )
+        )
+        if not running:
+            return None
+        binding = max(running, key=lambda window: window.utilization)
+        return SubscriptionUsage(
+            utilization=binding.utilization,
+            resets_at=binding.resets_at,
+            windows=running,
+        )
+
+    def metadata(self, *, observed_at: datetime) -> dict[str, str]:
+        """The credential `safe_metadata` keys that store this reading."""
+        return {
+            "usage_utilization": f"{self.utilization:.4f}",
+            "usage_resets_at": self.resets_at.astimezone(UTC).isoformat(),
+            "usage_windows": json.dumps(
+                [
+                    {
+                        "minutes": window.minutes,
+                        "utilization": round(window.utilization, 4),
+                        "resets_at": window.resets_at.astimezone(UTC).isoformat(),
+                    }
+                    for window in self.windows
+                ]
+            ),
+            "usage_observed_at": observed_at.astimezone(UTC).isoformat(),
+        }
 
 
 @dataclass(frozen=True, slots=True)

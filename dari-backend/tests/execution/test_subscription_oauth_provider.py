@@ -764,19 +764,23 @@ async def test_meta_keeps_the_sign_in_refresh_token_and_remints_after_sign_in_ex
     assert refreshed.refresh_token == "refresh:meta-sign-in-refresh"
 
 
-async def test_opencode_go_device_flow_signs_in_to_the_go_workspace(monkeypatch) -> None:
+async def test_opencode_go_device_flow_signs_in_to_the_go_workspace(
+    monkeypatch,
+) -> None:
     posts: list[tuple[str, dict]] = []
     token_responses = [
-        SubscriptionOAuthProviderError(
-            "pending", error_code="authorization_pending"
-        ),
+        SubscriptionOAuthProviderError("pending", error_code="authorization_pending"),
         {
             "access_token": "oc-access",
             "refresh_token": "oc-refresh",
             "expires_in": 2592000,
             "org_id": "org_go",
         },
-        {"access_token": "oc-access-2", "refresh_token": "oc-refresh-2", "expires_in": 60},
+        {
+            "access_token": "oc-access-2",
+            "refresh_token": "oc-refresh-2",
+            "expires_in": 60,
+        },
     ]
 
     async def fake_post_json(url, payload, *, operation, headers=None):
@@ -819,7 +823,10 @@ async def test_opencode_go_device_flow_signs_in_to_the_go_workspace(monkeypatch)
         flow_payload=started.flow_payload, authorization_response=""
     )
     assert credential.provider == SubscriptionOAuthProvider.OPENCODE_GO
-    assert (credential.access_token, credential.refresh_token) == ("oc-access", "oc-refresh")
+    assert (credential.access_token, credential.refresh_token) == (
+        "oc-access",
+        "oc-refresh",
+    )
     assert credential.account_id == "org_go"
     assert credential.account_email == "dev@example.com"
     assert posts[-1][1] == {
@@ -836,3 +843,67 @@ async def test_opencode_go_device_flow_signs_in_to_the_go_workspace(monkeypatch)
         "refresh_token": "oc-refresh",
         "client_id": "opencode-cli",
     }
+
+
+def test_opencode_go_usage_report_reads_every_window() -> None:
+    now = datetime(2026, 10, 24, 12, tzinfo=UTC)
+    usage = opencode.go_usage_from_report(
+        {
+            "usage": {
+                "rolling": {
+                    "status": "ok",
+                    "percent": 42,
+                    "resetsAt": "2026-10-24T17:00:00.000Z",
+                },
+                "weekly": {
+                    "status": "ok",
+                    "percent": 18,
+                    "resetsAt": "2026-10-27T00:00:00.000Z",
+                },
+                # Go refuses on a window it reports rate-limited.
+                "monthly": {
+                    "status": "rate-limited",
+                    "percent": 99.6,
+                    "resetsAt": "2026-11-01T00:00:00.000Z",
+                },
+            }
+        },
+        now=now,
+    )
+    assert usage is not None
+    assert [(window.minutes, window.utilization) for window in usage.windows] == [
+        (300, 0.42),
+        (10080, 0.18),
+        (43200, 1.0),
+    ]
+    assert usage.resets_at == datetime(2026, 11, 1, tzinfo=UTC)
+    assert opencode.go_usage_from_report({"usage": {}}, now=now) is None
+
+
+@pytest.mark.asyncio
+async def test_opencode_go_usage_is_read_for_the_plans_workspace(monkeypatch) -> None:
+    calls: list[tuple[str, dict[str, str] | None]] = []
+
+    async def fake_get_json(url, *, operation, headers=None, timeout=30):  # noqa: ANN001, ANN202
+        calls.append((url, headers, timeout))
+        return {
+            "usage": {
+                "weekly": {
+                    "status": "ok",
+                    "percent": 50,
+                    "resetsAt": "2999-01-01T00:00:00Z",
+                }
+            }
+        }
+
+    monkeypatch.setattr(opencode, "get_json", fake_get_json)
+    usage = await opencode.read_go_usage("oc-access", "wrk_go")
+    assert calls == [
+        (
+            "https://opencode.ai/zen/go/v1/usage",
+            {"Authorization": "Bearer oc-access", "x-opencode-org-id": "wrk_go"},
+            # The accounts view waits on this read.
+            8,
+        )
+    ]
+    assert usage is not None and usage.utilization == 0.5

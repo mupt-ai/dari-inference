@@ -530,20 +530,21 @@ class OrganizationCredentialService:
         )
         if record is None:
             return False
+        usage = SubscriptionUsage(
+            utilization=utilization,
+            resets_at=normalize_utc(resets_at),
+            windows=tuple(
+                SubscriptionUsageWindow(
+                    minutes=window.minutes,
+                    utilization=window.utilization,
+                    resets_at=normalize_utc(window.resets_at),
+                )
+                for window in windows
+            ),
+        )
         record.safe_metadata = {
             **record.safe_metadata,
-            "usage_utilization": f"{utilization:.4f}",
-            "usage_resets_at": normalize_utc(resets_at).isoformat(),
-            "usage_windows": json.dumps(
-                [
-                    {
-                        "minutes": window.minutes,
-                        "utilization": round(window.utilization, 4),
-                        "resets_at": normalize_utc(window.resets_at).isoformat(),
-                    }
-                    for window in windows
-                ]
-            ),
+            **usage.metadata(observed_at=datetime.now(tz=UTC)),
         }
         await session.commit()
         return True
@@ -825,25 +826,16 @@ def _current_usage(record: OrganizationCredential) -> SubscriptionUsage | None:
         if normalize_utc(resets_at) <= now:
             return None
         return SubscriptionUsage(utilization=utilization, resets_at=resets_at)
-    windows = tuple(
-        window
-        for window in (
+    return SubscriptionUsage.from_windows(
+        (
             SubscriptionUsageWindow(
                 minutes=int(item["minutes"]),
                 utilization=float(item["utilization"]),
-                resets_at=datetime.fromisoformat(item["resets_at"]),
+                resets_at=normalize_utc(datetime.fromisoformat(item["resets_at"])),
             )
             for item in reported
-        )
-        if normalize_utc(window.resets_at) > now
-    )
-    if not windows:
-        return None
-    binding = max(windows, key=lambda window: window.utilization)
-    return SubscriptionUsage(
-        utilization=binding.utilization,
-        resets_at=binding.resets_at,
-        windows=windows,
+        ),
+        now=now,
     )
 
 

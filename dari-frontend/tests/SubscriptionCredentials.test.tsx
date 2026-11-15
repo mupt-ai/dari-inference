@@ -120,7 +120,7 @@ test("offers one Add button per plan and an empty state", () => {
   expect(markup.split("Not Connected")).toHaveLength(5);
   expect(markup).toContain('aria-label="Buy Codex Subscription"');
   expect(markup).toContain('aria-label="Buy Claude Code Subscription"');
-  expect(markup).not.toContain('aria-label="Buy Muse Code Subscription"');
+  expect(markup).toContain('aria-label="Buy Muse Code Subscription"');
   expect(markup).toContain('aria-label="Buy OpenCode Go Subscription"');
   expect(markup).not.toContain("<table");
 });
@@ -255,16 +255,53 @@ test("a held five hour window still shows the weekly window's headroom", () => {
   expect(markup).toContain('aria-label="Weekly Usage" aria-valuenow="30"');
 });
 
-test("a held Muse Code plan fills its five hour window, its only one", () => {
+test("a Muse Code plan shows its five hour and weekly windows", () => {
   const markup = render([
     {
       ...CREDENTIAL,
       oauth_provider: "meta_muse",
-      unavailable_until: new Date(Date.now() + 8 * 3600_000).toISOString(),
+      usage: {
+        utilization: 0.61,
+        resets_at: new Date(Date.now() + 80 * 3600_000).toISOString(),
+        windows: [
+          { minutes: 300, utilization: 0.12, resets_at: new Date(Date.now() + 3600_000).toISOString() },
+          { minutes: 10080, utilization: 0.61, resets_at: new Date(Date.now() + 80 * 3600_000).toISOString() },
+        ],
+      },
     },
   ]);
-  expect(markup).toContain('aria-label="5 Hour Usage" aria-valuenow="100"');
-  expect(markup).not.toContain("Weekly Usage");
+  expect(markup).toContain('aria-label="5 Hour Usage" aria-valuenow="12"');
+  expect(markup).toContain('aria-label="Weekly Usage" aria-valuenow="61"');
+});
+
+test("an OpenCode Go plan shows its monthly window, and a hold past a week is that one", () => {
+  const month = new Date(Date.now() + 20 * 86400_000).toISOString();
+  const markup = render([
+    {
+      ...CREDENTIAL,
+      oauth_provider: "opencode_go",
+      usage: {
+        utilization: 0.75,
+        resets_at: month,
+        windows: [
+          { minutes: 300, utilization: 0.3, resets_at: new Date(Date.now() + 3600_000).toISOString() },
+          { minutes: 10080, utilization: 0.5, resets_at: new Date(Date.now() + 2 * 86400_000).toISOString() },
+          { minutes: 43200, utilization: 0.75, resets_at: month },
+        ],
+      },
+    },
+  ]);
+  expect(markup).toContain('aria-label="Weekly Usage" aria-valuenow="50"');
+  expect(markup).toContain('aria-label="Monthly Usage" aria-valuenow="75"');
+
+  const held = render([
+    {
+      ...CREDENTIAL,
+      oauth_provider: "opencode_go",
+      unavailable_until: month,
+    },
+  ]);
+  expect(held).toContain('aria-label="Monthly Usage" aria-valuenow="100"');
 });
 
 test("the weekly window outlives a five hour window that has reset", () => {

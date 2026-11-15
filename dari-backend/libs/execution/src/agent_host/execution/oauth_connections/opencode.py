@@ -14,6 +14,8 @@ from agent_host.contracts import (
     SubscriptionOAuthAuthorization,
     SubscriptionOAuthCredential,
     SubscriptionOAuthProvider,
+    SubscriptionUsage,
+    SubscriptionUsageWindow,
 )
 
 from ..subscription_oauth import SubscriptionOAuthProviderError
@@ -26,6 +28,14 @@ CLIENT_ID = "opencode-cli"
 DEVICE_CODE_URL = f"{CONSOLE_URL}/auth/device/code"
 TOKEN_URL = f"{CONSOLE_URL}/auth/device/token"
 USER_URL = f"{CONSOLE_URL}/api/user"
+# The Go allowance OpenCode's own `/usage` reads, on the inference origin.
+GO_USAGE_URL = "https://opencode.ai/zen/go/v1/usage"
+# Go's windows by their report names; the monthly one follows the billing cycle.
+GO_USAGE_WINDOWS = (
+    ("rolling", 5 * 60),
+    ("weekly", 7 * 24 * 60),
+    ("monthly", 30 * 24 * 60),
+)
 DEVICE_CODE_GRANT = "urn:ietf:params:oauth:grant-type:device_code"
 FLOW_TIMEOUT = timedelta(minutes=10)
 PENDING_CODES = ("authorization_pending", "slow_down")
@@ -123,6 +133,64 @@ async def _credential(
         account_id=org_id if isinstance(org_id, str) and org_id else workspace,
         account_email=await _email(access_token),
     )
+
+
+async def read_go_usage(
+    access_token: str, workspace: str | None
+) -> SubscriptionUsage | None:
+    """How much of each Go window the workspace has used.
+
+    `{usage: {rolling|weekly|monthly: {status: "ok" | "rate-limited", percent,
+    resetsAt}}}`, percent out of 100. Go answers 403 for a workspace without
+    a Go plan, which raises like any provider failure.
+    """
+    report = await get_json(
+        GO_USAGE_URL,
+        operation="OpenCode Go usage read",
+        headers={
+            "Authorization": f"Bearer {access_token}",
+            **({"x-opencode-org-id": workspace} if workspace else {}),
+        },
+        # The accounts view waits on this read.
+        timeout=8,
+    )
+    return go_usage_from_report(report, now=datetime.now(tz=UTC))
+
+
+def go_usage_from_report(
+    report: dict[str, Any], *, now: datetime
+) -> SubscriptionUsage | None:
+    usage = report.get("usage")
+    if not isinstance(usage, dict):
+        return None
+    windows = []
+    for name, minutes in GO_USAGE_WINDOWS:
+        meter = usage.get(name)
+        if not isinstance(meter, dict):
+            continue
+        percent = meter.get("percent")
+        resets_at = meter.get("resetsAt")
+        if isinstance(percent, bool) or not isinstance(percent, int | float):
+            continue
+        if not isinstance(resets_at, str):
+            continue
+        try:
+            reset = datetime.fromisoformat(resets_at)
+        except ValueError:
+            continue
+        windows.append(
+            SubscriptionUsageWindow(
+                minutes=minutes,
+                # A window Go refuses on is at its limit whatever it rounds to.
+                utilization=(
+                    1.0
+                    if meter.get("status") == "rate-limited"
+                    else max(0.0, min(1.0, percent / 100))
+                ),
+                resets_at=reset if reset.tzinfo else reset.replace(tzinfo=UTC),
+            )
+        )
+    return SubscriptionUsage.from_windows(windows, now=now)
 
 
 async def _email(access_token: str) -> str | None:

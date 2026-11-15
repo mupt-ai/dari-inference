@@ -32,7 +32,7 @@ The CLI names each connection in connection order. Reconnect a plan that has exp
 
 ## Manage Plans
 
-`dari accounts` lists each plan with its usage and when its window resets (ChatGPT plans also show their plan and renewal date). Choose one to manage it at the provider, rename, reconnect, mark it available, or disconnect it. The same operations work from scripts:
+`dari accounts` lists each plan with its usage and when each window resets (ChatGPT plans also show their plan and renewal date). Muse Code plans report their five hour and weekly windows at the end of every response. OpenCode Go plans don't report usage on their responses, so opening `dari accounts` reads their five hour, weekly, and monthly windows from OpenCode (at most every minute). Choose one to manage it at the provider, rename, reconnect, mark it available, or disconnect it. The same operations work from scripts:
 
 ```bash
 dari credentials subscription list                       # order, active plan, and holds

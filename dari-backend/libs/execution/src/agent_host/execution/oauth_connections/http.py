@@ -17,9 +17,10 @@ async def get_json(
     *,
     operation: str,
     headers: dict[str, str] | None = None,
+    timeout: float = 30,
 ) -> dict[str, Any]:
     return await asyncio.to_thread(
-        request_json, url, None, "application/json", operation, headers
+        request_json, url, None, "application/json", operation, headers, timeout
     )
 
 
@@ -61,6 +62,7 @@ def request_json(
     content_type: str,
     operation: str,
     headers: dict[str, str] | None = None,
+    timeout: float = 30,
 ) -> dict[str, Any]:
     request = Request(
         url,
@@ -74,7 +76,7 @@ def request_json(
         },
     )
     try:
-        with urlopen(request, timeout=30) as response:  # noqa: S310 - caller fixes URLs
+        with urlopen(request, timeout=timeout) as response:  # noqa: S310 - caller fixes URLs
             raw = response.read()
     except HTTPError as exc:
         raise SubscriptionOAuthProviderError(

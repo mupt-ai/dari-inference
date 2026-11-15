@@ -294,7 +294,7 @@ function SubscriptionRow({
   }
 
   const limits = usageLimits(
-    usageWindows(usage, heldUntil, credential.oauth_provider === "meta_muse"),
+    usageWindows(usage, heldUntil),
     heldUntil ? credential.unavailable_reason : null,
     modelHolds,
   );
@@ -680,22 +680,23 @@ function UsageLimits({ limits }: { limits: UsageLimit[] }) {
 
 const FIVE_HOURS_MINUTES = 5 * 60;
 const WEEK_MINUTES = 7 * 24 * 60;
+const MONTH_MINUTES = 30 * 24 * 60;
 
 // The windows that have not reset. A held subscription's hold ends when the
 // window that ran out resets, so that window shows full. Usage reported
 // before per-window reports, and holds without a matching window, are named
-// by how far off their reset is: only the weekly window resets more than
-// five hours out. Muse Code plans have only the five hour window.
+// by how far off their reset is: only a weekly or monthly window resets more
+// than five hours out, and only OpenCode Go's monthly one more than a week.
 function usageWindows(
   usage: SubscriptionUsage | null,
   heldUntil: string | null,
-  fiveHourOnly: boolean,
 ): SubscriptionUsageWindow[] {
   const now = Date.now();
-  const inferred = (resetsAt: string) =>
-    !fiveHourOnly && Date.parse(resetsAt) - now > FIVE_HOURS_MINUTES * 60_000
-      ? WEEK_MINUTES
-      : FIVE_HOURS_MINUTES;
+  const inferred = (resetsAt: string) => {
+    const left = Date.parse(resetsAt) - now;
+    if (left > WEEK_MINUTES * 60_000) return MONTH_MINUTES;
+    return left > FIVE_HOURS_MINUTES * 60_000 ? WEEK_MINUTES : FIVE_HOURS_MINUTES;
+  };
   let windows = usage
     ? usage.windows.length > 0
       ? usage.windows.filter((window) => Date.parse(window.resets_at) > now)
@@ -724,9 +725,10 @@ function usageWindows(
   return windows;
 }
 
-// A window named by its length: 5 Hour, Weekly, 30 Day.
+// A window named by its length: 5 Hour, Weekly, Monthly, 2 Day.
 function usageWindowLabel(minutes: number): string {
-  if (minutes === 7 * 24 * 60) return "Weekly";
+  if (minutes === WEEK_MINUTES) return "Weekly";
+  if (minutes === MONTH_MINUTES) return "Monthly";
   if (minutes % (24 * 60) === 0) return `${minutes / (24 * 60)} Day`;
   if (minutes % 60 === 0) return `${minutes / 60} Hour`;
   return `${minutes} Minute`;

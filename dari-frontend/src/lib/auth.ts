@@ -539,11 +539,14 @@ export type CredentialsResponse = {
   aws_assume_role: AwsAssumeRoleTrust | null;
 };
 
+// `refreshUsage` reads OpenCode Go plan usage again when the last reading is
+// stale; Go reports usage only when asked.
 export async function listCredentials(
   organizationId: string,
+  { refreshUsage = false }: { refreshUsage?: boolean } = {},
 ): Promise<CredentialsResponse> {
   return apiFetch<CredentialsResponse>(
-    `/v1/organizations/${organizationId}/credentials`,
+    `/v1/organizations/${organizationId}/credentials${refreshUsage ? "?refresh_usage=true" : ""}`,
   );
 }
 

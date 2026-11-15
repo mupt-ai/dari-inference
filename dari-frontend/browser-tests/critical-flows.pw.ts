@@ -279,7 +279,7 @@ test("manages each personal subscription from its menu", async ({ page, request 
     subscription_active: true,
   };
   let listed = [subscription, held, claude];
-  await page.route(/\/v1\/organizations\/[^/]+\/credentials$/, (route) =>
+  await page.route(/\/v1\/organizations\/[^/]+\/credentials(\?[^/]*)?$/, (route) =>
     route.request().method() === "GET"
       ? route.fulfill({
         json: { credentials: listed, personal_subscriptions_allowed: true, aws_assume_role: null },

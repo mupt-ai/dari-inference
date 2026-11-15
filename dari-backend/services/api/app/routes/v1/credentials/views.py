@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -36,7 +36,7 @@ from agent_host.contracts import (
     UpdateProviderCredentialPayload,
     UpdateProviderCredentialRequest,
 )
-from agent_host.execution import SubscriptionOAuthProviderError
+from agent_host.execution import SubscriptionOAuthProviderError, SubscriptionUsageReader
 from app.dependencies import (
     OrganizationRouteAuthContext,
     get_app_settings,
@@ -44,6 +44,7 @@ from app.dependencies import (
     get_organization_credential_service,
     get_organization_credential_oauth_service,
     get_organization_route_auth_context,
+    get_subscription_usage_reader,
 )
 from app.settings import Settings
 
@@ -60,10 +61,22 @@ async def list_credentials(
     credential_service: OrganizationCredentialService = Depends(
         get_organization_credential_service
     ),
+    usage_reader: SubscriptionUsageReader = Depends(get_subscription_usage_reader),
     settings: Settings = Depends(get_app_settings),
+    refresh_usage: Annotated[
+        bool,
+        Query(
+            description=(
+                "Read the caller's OpenCode Go plan usage again when the last "
+                "reading is stale; Go reports usage only on request."
+            ),
+        ),
+    ] = False,
 ) -> OrganizationCredentialsResponseBody:
     """List credentials for one accessible organization."""
     try:
+        if refresh_usage:
+            await usage_reader.refresh_stale(session, user_id=org.user_id)
         credentials = await credential_service.list_credentials(
             session,
             org.organization_id,

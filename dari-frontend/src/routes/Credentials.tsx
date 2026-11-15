@@ -47,7 +47,7 @@ export default function Credentials() {
     setCredentials(null);
     setLoadError(null);
     setAwsAssumeRole(null);
-    listCredentials(ctx.currentOrg.id)
+    listCredentials(ctx.currentOrg.id, { refreshUsage: true })
       .then(
         ({
           credentials: items,
@@ -84,7 +84,7 @@ export default function Credentials() {
     const generation = ++refreshGenerationRef.current;
     const isLatest = () =>
       currentOrgIdRef.current === orgId && refreshGenerationRef.current === generation;
-    listCredentials(orgId)
+    listCredentials(orgId, { refreshUsage: true })
       .then(({ credentials: items }) => {
         if (isLatest()) {
           setCredentials(items);
