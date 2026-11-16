@@ -22,6 +22,8 @@ Some plans also cap a single model family on its own, such as a weekly Opus limi
 
 You can connect several subscriptions under **Subscriptions & Keys** (**Add Subscription**) or with `dari credentials subscription connect claude-code`, and name each one from its menu (**Rename**) or with `dari credentials subscription rename`. Dari uses one at a time: the active subscription serves every request until it hits its usage limit, then Dari holds it until its reset and makes the next one in connection order active. The request that hit the limit returns a retryable error so your agent's retry lands on the next subscription, and routing stays there even after the first resets. API fallback applies only once every connected subscription is held.
 
+Anthropic sometimes grants an account limit resets, the ones Claude Code's `/limit-reset` spends. When every Claude Code subscription is held and you turned on **Use Banked Resets** in a subscription's menu under **Subscriptions & Keys** (or ran `dari credentials subscription auto-reset claude-code on`), Dari claims one of that account's resets, choosing the subscription that would otherwise stay out longest. Banked resets are off by default.
+
 Every following argument is forwarded to Claude Code:
 
 ```bash

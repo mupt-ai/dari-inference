@@ -19,6 +19,12 @@ from .credential_ciphers import (
     GoogleKmsCredentialCipher,
     InsecureTestCredentialCipher,
 )
+from .claude_recovery import (
+    ClaudeResetClient,
+    ClaudeResetGrant,
+    ClaudeSubscriptionRecovery,
+    HttpClaudeResetClient,
+)
 from .codex_recovery import (
     CodexSubscriptionRecovery,
     CodexUsage,
@@ -42,6 +48,10 @@ from .managed_keys import (
 )
 
 __all__ = [
+    "ClaudeResetClient",
+    "ClaudeResetGrant",
+    "ClaudeSubscriptionRecovery",
+    "HttpClaudeResetClient",
     "CodexSubscriptionRecovery",
     "CodexUsage",
     "CodexUsageClient",

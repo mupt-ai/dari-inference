@@ -28,6 +28,7 @@ from agent_host.application import (
 )
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
 from agent_host.execution import (
+    ClaudeSubscriptionRecovery,
     CodexSubscriptionRecovery,
     SubscriptionUsageReader,
     CostEventRepository,
@@ -36,6 +37,7 @@ from agent_host.execution import (
     FileSystemObjectStore,
     InMemoryObjectStore,
     InsecureTestCredentialCipher,
+    HttpClaudeResetClient,
     HttpCodexUsageClient,
     ManagedKeyConfig,
     OrganizationCredentialResolver,
@@ -62,6 +64,7 @@ class ApiDependencies:
     organization_service: OrganizationService
     organization_credential_service: OrganizationCredentialService
     organization_credential_oauth_service: OrganizationCredentialOAuthService
+    claude_subscription_recovery: ClaudeSubscriptionRecovery
     codex_subscription_recovery: CodexSubscriptionRecovery
     subscription_usage_reader: SubscriptionUsageReader
     model_router_service: ModelRouterService
@@ -128,6 +131,10 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             credential_service=organization_credential_service,
             oauth_client=subscription_oauth_client,
         ),
+        claude_subscription_recovery=ClaudeSubscriptionRecovery(
+            resolver=organization_credential_resolver,
+            reset_client=HttpClaudeResetClient(),
+        ),
         codex_subscription_recovery=CodexSubscriptionRecovery(
             resolver=organization_credential_resolver,
             usage_client=HttpCodexUsageClient(settings.codex_backend_url),
@@ -188,6 +195,7 @@ def apply_app_state(
     app.state.organization_credential_oauth_service = (
         dependencies.organization_credential_oauth_service
     )
+    app.state.claude_subscription_recovery = dependencies.claude_subscription_recovery
     app.state.codex_subscription_recovery = dependencies.codex_subscription_recovery
     app.state.subscription_usage_reader = dependencies.subscription_usage_reader
     app.state.model_router_service = dependencies.model_router_service

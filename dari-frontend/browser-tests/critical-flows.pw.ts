@@ -306,7 +306,7 @@ test("manages each personal subscription from its menu", async ({ page, request 
 
   await page.getByRole("button", { name: "Manage max@example.test" }).click();
   await expect(page.getByRole("menuitem", { name: "Mark Available" })).toBeVisible();
-  await expect(page.getByRole("menuitemcheckbox", { name: "Use Banked Resets" })).toHaveCount(0);
+  await expect(page.getByRole("menuitemcheckbox", { name: "Use Banked Resets" })).toBeVisible();
   await page.keyboard.press("Escape");
 
   await page.getByRole("button", { name: "Manage plus@example.test" }).click();

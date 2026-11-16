@@ -223,7 +223,7 @@ class StartSubscriptionOAuthResponseBody(BaseModel):
 
 
 class SetSubscriptionAutoResetPayload(BaseModel):
-    """Let Dari spend a ChatGPT subscription's banked Codex resets, or stop."""
+    """Let Dari spend a ChatGPT or Claude Code subscription's banked resets, or stop."""
 
     model_config = ConfigDict(extra="forbid")
 

@@ -898,7 +898,7 @@ async def test_resolver_sticks_to_one_subscription_until_it_is_exhausted() -> No
 
 
 @pytest.mark.asyncio
-async def test_auto_redeem_resets_is_a_chatgpt_subscription_setting() -> None:
+async def test_auto_redeem_resets_is_a_chatgpt_and_claude_code_setting() -> None:
     engine, factory = await build_database()
     cipher = InsecureTestCredentialCipher()
     credentials = OrganizationCredentialService(
@@ -927,11 +927,19 @@ async def test_auto_redeem_resets_is_a_chatgpt_subscription_setting() -> None:
             )
             assert enabled.auto_redeem_resets is True
             assert enabled.subscription_active is True
+            claude = await credentials.set_auto_redeem_resets(
+                session,
+                "org_123",
+                "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
+                user_id="usr_owner",
+                enabled=True,
+            )
+            assert claude.auto_redeem_resets is True
             with pytest.raises(ValueError):
                 await credentials.set_auto_redeem_resets(
                     session,
                     "org_123",
-                    "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
+                    "META_MUSE_OAUTH_TOKEN",
                     user_id="usr_owner",
                     enabled=True,
                 )

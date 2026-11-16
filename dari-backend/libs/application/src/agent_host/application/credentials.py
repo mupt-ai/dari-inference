@@ -623,7 +623,7 @@ class OrganizationCredentialService:
         user_id: str,
         enabled: bool,
     ) -> OrganizationCredentialSummary:
-        """Let Dari spend one ChatGPT subscription's banked Codex resets."""
+        """Let Dari spend one subscription's banked Codex or Claude Code resets."""
         await _require_membership(
             session,
             organization_id=organization_id,
@@ -638,8 +638,11 @@ class OrganizationCredentialService:
             raise OrganizationCredentialNotFoundError(
                 f"Unknown organization credential {record.name!r}."
             )
-        if record.oauth_provider != SubscriptionOAuthProvider.OPENAI_CODEX.value:
-            raise ValueError("Only ChatGPT subscriptions have banked Codex resets.")
+        if record.oauth_provider not in {
+            SubscriptionOAuthProvider.OPENAI_CODEX.value,
+            SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE.value,
+        }:
+            raise ValueError("Only ChatGPT and Claude Code subscriptions have banked resets.")
         if record.auto_redeem_resets != enabled:
             record.auto_redeem_resets = enabled
             record.updated_at = datetime.now(tz=UTC)

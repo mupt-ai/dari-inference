@@ -366,7 +366,7 @@ test("groups subscriptions by plan in switching order with held ones at their li
   expect(markup.slice(second)).not.toContain("bg-destructive");
 });
 
-test("shows plan badges beside the account name, after Codex banked resets", () => {
+test("shows plan badges beside the account name, after banked resets", () => {
   const markup = render([
     {
       ...CREDENTIAL,
@@ -383,8 +383,9 @@ test("shows plan badges beside the account name, after Codex banked resets", () 
     },
   ]);
 
-  expect(markup.split("Use Banked Resets")).toHaveLength(2);
-  expect(markup).toMatch(/aria-checked="true">Use Banked Resets/);
+  // Claude Code and Codex subscriptions can both spend banked resets.
+  expect(markup.split("Use Banked Resets")).toHaveLength(3);
+  expect(markup.split('aria-checked="true">Use Banked Resets')).toHaveLength(2);
   // The row shows the setting without opening the menu.
   expect(markup.split(">Banked Resets</span>")).toHaveLength(2);
   expect(markup).toMatch(/Banked Resets<\/span><span[^>]*>Plus Plan<\/span>/);

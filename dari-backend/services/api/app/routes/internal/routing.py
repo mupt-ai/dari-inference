@@ -53,6 +53,7 @@ from agent_host.contracts import (
     SubscriptionOAuthProvider,
 )
 from agent_host.execution import (
+    ClaudeSubscriptionRecovery,
     CodexSubscriptionRecovery,
     RoutingUsageRecorder,
     SubscriptionOAuthProviderError,
@@ -60,6 +61,7 @@ from agent_host.execution import (
 from app.dependencies import (
     require_internal_token,
     get_app_settings,
+    get_claude_subscription_recovery,
     get_codex_subscription_recovery,
     get_cost_event_service,
     get_db_session,
@@ -643,6 +645,9 @@ async def mark_subscription_unavailable(
     codex_recovery: CodexSubscriptionRecovery = Depends(
         get_codex_subscription_recovery
     ),
+    claude_recovery: ClaudeSubscriptionRecovery = Depends(
+        get_claude_subscription_recovery
+    ),
 ) -> RoutingSubscriptionUnavailableResponseBody:
     """Hold a user's exhausted subscription, or one of its models, until it resets."""
     require_internal_token(settings, internal_token)
@@ -667,6 +672,14 @@ async def mark_subscription_unavailable(
             user_id=payload.user_id,
             held_credential_id=hold.credential_id,
         )
+    if (
+        payload.model is None
+        and payload.oauth_provider == SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
+        and hold.credential_id is not None
+        and not next_available
+    ):
+        # Claude Code can spend a banked limit reset once the whole pool is held.
+        next_available = await claude_recovery.reconcile(session, user_id=payload.user_id)
     if payload.model is None and payload.link_grant_id is not None:
         # A Link grant may only fail over among the plans the user granted.
         next_available = await link_grant_has_available_subscription(

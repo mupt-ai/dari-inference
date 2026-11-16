@@ -30,6 +30,7 @@ from agent_host.application import (
     UserErasureService,
 )
 from agent_host.execution import (
+    ClaudeSubscriptionRecovery,
     CodexSubscriptionRecovery,
     RoutingUsageRecorder,
     SubscriptionUsageReader,
@@ -170,6 +171,14 @@ def get_codex_subscription_recovery(request: Request) -> CodexSubscriptionRecove
     service = getattr(request.app.state, "codex_subscription_recovery", None)
     if service is None:
         raise RuntimeError("Codex subscription recovery is not configured.")
+    return service
+
+
+def get_claude_subscription_recovery(request: Request) -> ClaudeSubscriptionRecovery:
+    """Return the Claude Code banked-reset reconciler."""
+    service = getattr(request.app.state, "claude_subscription_recovery", None)
+    if service is None:
+        raise RuntimeError("Claude subscription recovery is not configured.")
     return service
 
 

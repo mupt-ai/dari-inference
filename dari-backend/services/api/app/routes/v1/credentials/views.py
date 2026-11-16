@@ -459,7 +459,7 @@ async def set_subscription_auto_reset(
         get_organization_credential_service
     ),
 ) -> OrganizationCredentialResponseBody:
-    """Let Dari spend the caller's ChatGPT subscription's banked Codex resets."""
+    """Let Dari spend the caller's ChatGPT or Claude Code subscription's banked resets."""
     try:
         credential = await credential_service.set_auto_redeem_resets(
             session,

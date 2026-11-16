@@ -293,6 +293,8 @@ function SubscriptionRow({
     }
   }
 
+  const resetPool =
+    credential.oauth_provider === "openai_codex" ? "Codex" : "Claude Code";
   const limits = usageLimits(
     usageWindows(usage, heldUntil),
     heldUntil ? credential.unavailable_reason : null,
@@ -377,10 +379,11 @@ function SubscriptionRow({
                 Mark Available
               </DropdownMenuItem>
             ) : null}
-            {credential.oauth_provider === "openai_codex" ? (
+            {credential.oauth_provider === "openai_codex" ||
+            credential.oauth_provider === "anthropic_claude_code" ? (
               <DropdownMenuCheckboxItem
                 checked={credential.auto_redeem_resets}
-                title="When every Codex subscription is exhausted, spend one of this account's banked resets instead of waiting."
+                title={`When every ${resetPool} subscription is exhausted, spend one of this account's banked resets instead of waiting.`}
                 onCheckedChange={(enabled) =>
                   update(
                     () =>
@@ -390,7 +393,7 @@ function SubscriptionRow({
                         enabled,
                       ),
                     enabled
-                      ? `${displayName} will use banked resets when every Codex subscription is exhausted.`
+                      ? `${displayName} will use banked resets when every ${resetPool} subscription is exhausted.`
                       : `${displayName} will not use banked resets.`,
                   )
                 }

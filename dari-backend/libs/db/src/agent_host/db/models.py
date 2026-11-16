@@ -1174,8 +1174,8 @@ class OrganizationCredential(Base):
         DateTime(timezone=True),
         nullable=True,
     )
-    # The owner lets Dari spend this ChatGPT account's banked Codex resets
-    # when every one of their ChatGPT subscriptions is exhausted.
+    # The owner lets Dari spend this ChatGPT or Claude account's banked resets
+    # when every one of their subscriptions for that provider is exhausted.
     auto_redeem_resets: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
