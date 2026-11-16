@@ -220,6 +220,7 @@ def _subscription_body(record: OrganizationCredential) -> LinkSubscriptionBody:
         # The windows the plan last reported that have not reset.
         usage=[
             LinkUsageWindowBody(
+                model_family=window.model_family,
                 minutes=window.minutes,
                 utilization=window.utilization,
                 resets_at=window.resets_at,

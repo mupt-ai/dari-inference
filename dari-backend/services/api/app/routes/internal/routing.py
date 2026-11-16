@@ -713,6 +713,7 @@ async def record_subscription_usage(
         resets_at=payload.resets_at,
         windows=tuple(
             SubscriptionUsageWindow(
+                model_family=window.model_family,
                 minutes=window.minutes,
                 utilization=window.utilization,
                 resets_at=window.resets_at,

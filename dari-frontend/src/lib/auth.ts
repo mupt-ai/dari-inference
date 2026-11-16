@@ -189,6 +189,7 @@ export type SubscriptionModelHold = {
 };
 
 export type SubscriptionUsageWindow = {
+  model_family?: "fable" | null;
   minutes: number;
   utilization: number;
   resets_at: string;

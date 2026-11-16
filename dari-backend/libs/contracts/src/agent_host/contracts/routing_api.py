@@ -1390,6 +1390,7 @@ class RoutingSubscriptionUsageWindowPayload(BaseModel):
     minutes: int = Field(gt=0)
     utilization: float = Field(ge=0, le=1)
     resets_at: datetime
+    model_family: Literal["fable"] | None = None
 
 
 class RoutingSubscriptionUsagePayload(BaseModel):

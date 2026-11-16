@@ -118,7 +118,10 @@ test("subscription usage reaches the control plane at most once a minute per sub
   const report = (utilization: number) => ({
     userId: "usr_1",
     credentialId: "cred_usage_throttle",
-    usage: { utilization, resetsAt, windows: [{ minutes: 300, utilization, resetsAt }] },
+    usage: { utilization, resetsAt, windows: [
+      { minutes: 300, utilization, resetsAt },
+      { modelFamily: "fable" as const, minutes: 10080, utilization: 0.73, resetsAt },
+    ] },
   });
 
   await recordSubscriptionUsage(report(0.4), 1_000);
@@ -131,6 +134,9 @@ test("subscription usage reaches the control plane at most once a minute per sub
     credential_id: "cred_usage_throttle",
     utilization,
     resets_at: "2026-11-11T03:00:00.000Z",
-    windows: [{ minutes: 300, utilization, resets_at: "2026-11-11T03:00:00.000Z" }],
+    windows: [
+      { minutes: 300, utilization, resets_at: "2026-11-11T03:00:00.000Z" },
+      { model_family: "fable", minutes: 10080, utilization: 0.73, resets_at: "2026-11-11T03:00:00.000Z" },
+    ],
   })));
 });

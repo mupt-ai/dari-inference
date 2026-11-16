@@ -611,13 +611,17 @@ function usageLimits(
 ): UsageLimit[] {
   return [
     ...windows.map((window) => ({
-      key: `window-${window.minutes}`,
-      label: usageWindowLabel(window.minutes),
+      key: `window-${window.model_family ?? "shared"}-${window.minutes}`,
+      label: window.model_family === "fable" ? "Fable Weekly" : usageWindowLabel(window.minutes),
       utilization: window.utilization,
       resetsAt: window.resets_at,
-      reason: window.utilization >= 1 ? heldReason : null,
+      reason: window.utilization >= 1
+        ? window.model_family === "fable" ? "Claude Code Fable usage limit reached." : heldReason
+        : null,
     })),
-    ...modelHolds.map((hold) => ({
+    ...modelHolds.filter((hold) => !windows.some((window) =>
+      window.model_family === "fable" && window.utilization >= 1 && hold.model.startsWith("anthropic/claude-fable-"),
+    )).map((hold) => ({
       key: `model-${hold.model}`,
       label: hold.display_name,
       utilization: 1,
@@ -709,7 +713,7 @@ function usageWindows(
     const held = Date.parse(heldUntil);
     const closest = windows.reduce<SubscriptionUsageWindow | null>(
       (best, window) =>
-        best === null ||
+        window.model_family != null ? best : best === null ||
         Math.abs(Date.parse(window.resets_at) - held) <
           Math.abs(Date.parse(best.resets_at) - held)
           ? window
@@ -721,7 +725,7 @@ function usageWindows(
         ? closest.minutes
         : inferred(heldUntil);
     windows = [
-      ...windows.filter((window) => window.minutes !== minutes),
+      ...windows.filter((window) => window.model_family != null || window.minutes !== minutes),
       { minutes, utilization: 1, resets_at: heldUntil },
     ].sort((a, b) => a.minutes - b.minutes);
   }

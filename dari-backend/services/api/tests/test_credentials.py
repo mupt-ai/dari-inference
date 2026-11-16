@@ -482,7 +482,11 @@ def test_subscription_usage_reported_by_routing_shows_until_its_window_resets() 
         assert connected.json()["usage"] is None
         credential_id = connected.json()["id"]
 
-        def report(user: str, resets_at: datetime) -> int:
+        def report(
+            user: str,
+            resets_at: datetime,
+            windows: list[dict[str, object]] | None = None,
+        ) -> int:
             return client.post(
                 "/internal/routing/subscriptions/usage",
                 headers=internal_headers,
@@ -491,7 +495,9 @@ def test_subscription_usage_reported_by_routing_shows_until_its_window_resets() 
                     "credential_id": credential_id,
                     "utilization": 0.62,
                     "resets_at": resets_at.isoformat(),
-                    "windows": [
+                    "windows": windows
+                    if windows is not None
+                    else [
                         {
                             "minutes": 300,
                             "utilization": 0.62,
@@ -500,6 +506,12 @@ def test_subscription_usage_reported_by_routing_shows_until_its_window_resets() 
                         {
                             "minutes": 10080,
                             "utilization": 0.2,
+                            "resets_at": week_resets_at.isoformat(),
+                        },
+                        {
+                            "model_family": "fable",
+                            "minutes": 10080,
+                            "utilization": 1,
                             "resets_at": week_resets_at.isoformat(),
                         },
                     ],
@@ -522,14 +534,29 @@ def test_subscription_usage_reported_by_routing_shows_until_its_window_resets() 
         assert usage["utilization"] == 0.62
         assert datetime.fromisoformat(usage["resets_at"]) == resets_at
         assert [
-            (window["minutes"], window["utilization"]) for window in usage["windows"]
-        ] == [(300, 0.62), (10080, 0.2)]
+            (window["minutes"], window["utilization"], window["model_family"])
+            for window in usage["windows"]
+        ] == [(300, 0.62, None), (10080, 0.2, None), (10080, 1, "fable")]
+        # Model-specific and shared responses may omit each other's meters.
+        shared = [
+            window for window in usage["windows"] if window["model_family"] is None
+        ]
+        assert report(user_id, resets_at, shared) == 204
+        assert listed_usage()["windows"][-1]["model_family"] == "fable"
+        family = {**usage["windows"][-1], "utilization": 0.8}
+        assert report(user_id, week_resets_at, [family]) == 204
+        usage = listed_usage()
+        assert usage["utilization"] == 0.62
+        assert usage["windows"][-1]["utilization"] == 0.8
         # The five hour window resetting leaves the weekly one in force.
         assert report(user_id, datetime.now(tz=UTC) - timedelta(minutes=1)) == 204
         usage = listed_usage()
         assert usage["utilization"] == 0.2
         assert datetime.fromisoformat(usage["resets_at"]) == week_resets_at
-        assert [window["minutes"] for window in usage["windows"]] == [10080]
+        assert [window["model_family"] for window in usage["windows"]] == [
+            None,
+            "fable",
+        ]
 
 
 def test_listing_with_refresh_usage_reads_opencode_go_plans() -> None:

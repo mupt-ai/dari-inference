@@ -33,6 +33,7 @@ class SubscriptionUsageWindow:
     minutes: int
     utilization: float
     resets_at: datetime
+    model_family: Literal["fable"] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,15 +56,19 @@ class SubscriptionUsage:
         running = tuple(
             sorted(
                 (window for window in windows if window.resets_at > now),
-                key=lambda window: window.minutes,
+                key=lambda window: (window.minutes, window.model_family or ""),
             )
         )
         if not running:
             return None
-        binding = max(running, key=lambda window: window.utilization)
+        binding = max(
+            (window for window in running if window.model_family is None),
+            key=lambda window: window.utilization,
+            default=None,
+        )
         return SubscriptionUsage(
-            utilization=binding.utilization,
-            resets_at=binding.resets_at,
+            utilization=binding.utilization if binding else 0,
+            resets_at=binding.resets_at if binding else running[0].resets_at,
             windows=running,
         )
 
@@ -75,6 +80,7 @@ class SubscriptionUsage:
             "usage_windows": json.dumps(
                 [
                     {
+                        **({"model_family": window.model_family} if window.model_family else {}),
                         "minutes": window.minutes,
                         "utilization": round(window.utilization, 4),
                         "resets_at": window.resets_at.astimezone(UTC).isoformat(),

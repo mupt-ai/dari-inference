@@ -264,7 +264,8 @@ function subscriptionFrom(item: Record<string, unknown>): LinkSubscription {
     unavailableUntil: optionalText(item.unavailable_until),
     usage: list(item.usage ?? []).map((window) => {
       if (typeof window.minutes !== "number" || typeof window.utilization !== "number") throw malformed();
-      return { minutes: window.minutes, utilization: window.utilization, resetsAt: text(window.resets_at) };
+      if (window.model_family != null && window.model_family !== "fable") throw malformed();
+      return { ...(window.model_family === "fable" ? { modelFamily: "fable" as const } : {}), minutes: window.minutes, utilization: window.utilization, resetsAt: text(window.resets_at) };
     }),
   };
 }

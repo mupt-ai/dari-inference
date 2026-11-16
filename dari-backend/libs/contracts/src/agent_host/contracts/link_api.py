@@ -70,6 +70,7 @@ class LinkUsageWindowBody(BaseModel):
     minutes: int
     utilization: float
     resets_at: datetime
+    model_family: Literal["fable"] | None = None
 
 
 class LinkSubscriptionBody(BaseModel):

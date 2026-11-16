@@ -406,12 +406,15 @@ test("shows each usage window until it resets", () => {
         windows: [
           { minutes: 300, utilization: 0.62, resets_at: resetsAt },
           { minutes: 10080, utilization: 0.2, resets_at: weekResetsAt },
+          { model_family: "fable", minutes: 10080, utilization: 0.73, resets_at: weekResetsAt },
         ],
       },
     },
   ]);
   expect(markup).toContain('aria-label="5 Hour Usage" aria-valuenow="62"');
   expect(markup).toContain('aria-label="Weekly Usage" aria-valuenow="20"');
+
+  expect(markup).toContain('aria-label="Fable Weekly Usage" aria-valuenow="73"');
 
   const expired = render([
     {

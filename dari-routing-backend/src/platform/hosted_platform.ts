@@ -225,6 +225,7 @@ export async function recordSubscriptionUsage(report: SubscriptionUsageReport, n
     utilization: report.usage.utilization,
     resets_at: report.usage.resetsAt.toISOString(),
     windows: report.usage.windows.map((window) => ({
+      ...(window.modelFamily === undefined ? {} : { model_family: window.modelFamily }),
       minutes: window.minutes,
       utilization: window.utilization,
       resets_at: window.resetsAt.toISOString(),

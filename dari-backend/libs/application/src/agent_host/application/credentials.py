@@ -600,6 +600,7 @@ class OrganizationCredentialService:
             resets_at=normalize_utc(resets_at),
             windows=tuple(
                 SubscriptionUsageWindow(
+                    model_family=window.model_family,
                     minutes=window.minutes,
                     utilization=window.utilization,
                     resets_at=normalize_utc(window.resets_at),
@@ -607,9 +608,22 @@ class OrganizationCredentialService:
                 for window in windows
             ),
         )
+        now = datetime.now(tz=UTC)
+        if windows:
+            previous = current_subscription_usage(record)
+            reported = {(window.model_family, window.minutes) for window in windows}
+            retained = tuple(
+                window
+                for window in (previous.windows if previous else ())
+                if (window.model_family, window.minutes) not in reported
+            )
+            usage = (
+                SubscriptionUsage.from_windows((*retained, *usage.windows), now=now)
+                or usage
+            )
         record.safe_metadata = {
             **record.safe_metadata,
-            **usage.metadata(observed_at=datetime.now(tz=UTC)),
+            **usage.metadata(observed_at=now),
         }
         await session.commit()
         return True
@@ -899,6 +913,7 @@ def current_subscription_usage(
     return SubscriptionUsage.from_windows(
         (
             SubscriptionUsageWindow(
+                model_family=item.get("model_family"),
                 minutes=int(item["minutes"]),
                 utilization=float(item["utilization"]),
                 resets_at=normalize_utc(datetime.fromisoformat(item["resets_at"])),
