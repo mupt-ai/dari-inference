@@ -262,6 +262,17 @@
       }
     },
     {
+      "id": "meta/muse-spark-open",
+      "display_name": "Muse Spark Open",
+      "default_provider": "fireworks",
+      "average_output_tokens": {
+        "low": 300,
+        "medium": 400,
+        "high": 578,
+        "xhigh": 771
+      }
+    },
+    {
       "id": "meta/muse-spark-1.2",
       "display_name": "Muse Spark 1.2",
       "deprecated": true,
@@ -277,6 +288,17 @@
     {
       "id": "moonshotai/Kimi-K3",
       "display_name": "Kimi K3",
+      "deprecated": true,
+      "default_provider": "fireworks",
+      "average_output_tokens": {
+        "low": 117,
+        "high": 186,
+        "max": 248
+      }
+    },
+    {
+      "id": "moonshotai/Kimi-K3.1-Pro",
+      "display_name": "Kimi K3.1 Pro",
       "default_provider": "fireworks",
       "average_output_tokens": {
         "low": 117,

@@ -312,6 +312,9 @@ def test_org_router_model_catalog_hides_deprecated_by_default() -> None:
     assert "deepseek-ai/DeepSeek-V4.1-Flash" not in model_ids
     assert "deepseek-ai/DeepSeek-V4.1-Flash-1017" in model_ids
     assert "xai/grok-4.7" in model_ids
+    assert "moonshotai/Kimi-K3" not in model_ids
+    assert "moonshotai/Kimi-K3.1-Pro" in model_ids
+    assert "meta/muse-spark-open" in model_ids
     # DeepSeek V4.1 Flash 1017 runs on Dari's managed Fireworks key.
     managed_deepseek = [
         model
@@ -342,6 +345,7 @@ def test_org_router_model_catalog_hides_deprecated_by_default() -> None:
     assert "deepseek-ai/DeepSeek-V4.1-Flash-1017" in model_ids_with_deprecated
     assert "deepseek-ai/DeepSeek-V4-Pro-0813" in model_ids_with_deprecated
     assert "xai/grok-4.6" in model_ids_with_deprecated
+    assert "moonshotai/Kimi-K3" in model_ids_with_deprecated
 
 
 def test_org_router_model_suggestions_are_shared_and_hide_deprecated() -> None:

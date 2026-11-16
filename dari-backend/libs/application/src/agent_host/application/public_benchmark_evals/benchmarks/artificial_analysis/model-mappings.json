@@ -80,6 +80,9 @@
       "xhigh": "muse-ember-xhigh",
       "max": "muse-ember"
     },
+    "meta/muse-spark-open": {
+      "xhigh": "muse-spark-open"
+    },
     "anthropic/claude-fable-5": {
       "max": "claude-fable-5"
     },
@@ -115,6 +118,9 @@
     "moonshotai/Kimi-K3": {
       "low": "kimi-k3-low",
       "max": "kimi-k3"
+    },
+    "moonshotai/Kimi-K3.1-Pro": {
+      "max": "kimi-k3-1-pro"
     },
     "zai-org/GLM-5.3": {
       "max": "glm-5-3"

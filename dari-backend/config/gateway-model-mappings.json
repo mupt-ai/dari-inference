@@ -341,6 +341,31 @@
       }
     },
     {
+      "model_id": "moonshotai/Kimi-K3.1-Pro",
+      "gateway": "openrouter",
+      "native_model_id": "moonshotai/kimi-k3.1-pro",
+      "context_window": 1048576,
+      "max_output_tokens": 131072,
+      "supported_thinking_levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "default_thinking_level": "max",
+      "thinking_level_aliases": {
+        "off": "low",
+        "minimal": "low",
+        "medium": "high",
+        "xhigh": "max"
+      },
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cached_input": 0.2,
+        "cache_write": 0
+      }
+    },
+    {
       "model_id": "zai-org/GLM-5.3",
       "gateway": "openrouter",
       "native_model_id": "z-ai/glm-5.3",
@@ -647,6 +672,31 @@
         "input": 4,
         "output": 20,
         "cached_input": 0.2,
+        "cache_write": 0
+      }
+    },
+    {
+      "model_id": "meta/muse-spark-open",
+      "gateway": "openrouter",
+      "native_model_id": "meta/muse-spark-open",
+      "context_window": 1048576,
+      "max_output_tokens": 131072,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "default_thinking_level": "medium",
+      "thinking_level_aliases": {
+        "off": "low",
+        "minimal": "low",
+        "max": "xhigh"
+      },
+      "cost": {
+        "input": 1.25,
+        "output": 4.25,
+        "cached_input": 0.15,
         "cache_write": 0
       }
     },
@@ -1207,6 +1257,31 @@
       }
     },
     {
+      "model_id": "moonshotai/Kimi-K3.1-Pro",
+      "gateway": "vercel-ai-gateway",
+      "native_model_id": "moonshotai/kimi-k3.1-pro",
+      "context_window": 1000000,
+      "max_output_tokens": 131072,
+      "supported_thinking_levels": [
+        "low",
+        "high",
+        "max"
+      ],
+      "default_thinking_level": "max",
+      "thinking_level_aliases": {
+        "off": "low",
+        "minimal": "low",
+        "medium": "high",
+        "xhigh": "max"
+      },
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cached_input": 0.2,
+        "cache_write": 0
+      }
+    },
+    {
       "model_id": "zai-org/GLM-5.3",
       "gateway": "vercel-ai-gateway",
       "native_model_id": "zai/glm-5.3",
@@ -1515,6 +1590,31 @@
         "input": 4,
         "output": 20,
         "cached_input": 0.2,
+        "cache_write": 0
+      }
+    },
+    {
+      "model_id": "meta/muse-spark-open",
+      "gateway": "vercel-ai-gateway",
+      "native_model_id": "meta/muse-spark-open",
+      "context_window": 1048576,
+      "max_output_tokens": 131072,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh"
+      ],
+      "default_thinking_level": "medium",
+      "thinking_level_aliases": {
+        "off": "low",
+        "minimal": "low",
+        "max": "xhigh"
+      },
+      "cost": {
+        "input": 1.25,
+        "output": 4.25,
+        "cached_input": 0.15,
         "cache_write": 0
       }
     }

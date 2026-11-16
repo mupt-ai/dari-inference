@@ -107,6 +107,10 @@ Caveats:
   `Muse Ember (xhigh)`, maps to `xhigh`. Artificial Analysis publishes no
   separate non-reasoning row; its page says one "may also exist", so none is
   mapped.
+- Kimi K3.1 Pro maps only its dateless `kimi-k3-1-pro` row, which the
+  November 14, 2026 page data records with effort `max`, to `max`. Muse Spark
+  Open maps its `muse-spark-open` row, titled `Muse Spark Open (xhigh)`, to
+  `xhigh`. Neither model publishes other effort rows.
 - Use the exact setting in the model page title. For example, the current bare
   GPT-5.5 slug is titled `GPT-5.5 (xhigh)`, while the current Fable, Opus,
   adaptive Sonnet, DeepSeek, and GLM slugs are titled `max` variants.
