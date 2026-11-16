@@ -60,10 +60,11 @@ ANTHROPIC_AUTH_TOKEN="$DARI_GATEWAY_KEY" \
 ANTHROPIC_API_KEY="" \
 CLAUDE_CODE_GATEWAY_HINT_HEADERS="1" \
 CLAUDE_CODE_SUBAGENT_MODEL="dari/routing" \
+CLAUDE_CODE_AUTO_MODE_MODEL="dari/routing" \
 claude --model dari/routing
 ```
 
-`CLAUDE_CODE_GATEWAY_HINT_HEADERS` lets the gateway tell the main session, subagents, and background requests apart. `CLAUDE_CODE_SUBAGENT_MODEL` keeps subagents on the router.
+`CLAUDE_CODE_GATEWAY_HINT_HEADERS` lets the gateway tell the main session, subagents, and background requests apart. `CLAUDE_CODE_SUBAGENT_MODEL` keeps subagents that name no model on the router, and `CLAUDE_CODE_AUTO_MODE_MODEL` sends auto mode's safety checks to it as background work.
 
 To use a router other than `default`, append its name to the base URL. For a router named `local`:
 
