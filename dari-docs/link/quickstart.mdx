@@ -28,7 +28,7 @@ npm install @mupt-ai/dari-gateway
 
   <Step title="Start a connection on your server">
     ```ts
-    import { createAuthorization } from "@mupt-ai/dari-gateway/link_client";
+    import { createAuthorization } from "@mupt-ai/dari-gateway/link/client";
 
     app.post("/api/dari/start", async (req, res) => {
       const { codeVerifier, codeChallenge, state } = await createAuthorization();
@@ -40,7 +40,7 @@ npm install @mupt-ai/dari-gateway
 
   <Step title="Add the button">
     ```ts
-    import { DariLink } from "@mupt-ai/dari-gateway/link_client";
+    import { DariLink } from "@mupt-ai/dari-gateway/link/client";
 
     DariLink.renderButton(document.getElementById("connect-dari"), {
       onClick: async () => {
@@ -63,7 +63,7 @@ npm install @mupt-ai/dari-gateway
 
   <Step title="Swap the code for tokens">
     ```ts
-    import { exchange } from "@mupt-ai/dari-gateway/link_client";
+    import { exchange } from "@mupt-ai/dari-gateway/link/client";
 
     const client = { gatewayUrl: DARI_GATEWAY_URL, clientId, clientSecret };
 
@@ -80,7 +80,7 @@ npm install @mupt-ai/dari-gateway
 
   <Step title="Call models">
     ```ts
-    import { linkFetch } from "@mupt-ai/dari-gateway/link_client";
+    import { linkFetch } from "@mupt-ai/dari-gateway/link/client";
 
     const dari = linkFetch({
       ...client,

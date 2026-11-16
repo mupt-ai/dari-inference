@@ -71,6 +71,14 @@ class ProviderKeyChecker(Protocol):
     async def rejects(self, *, provider: str, key: str) -> bool: ...
 
 
+@dataclass(frozen=True, slots=True)
+class AcceptedUserApiKey:
+    """A user's provider API key that its provider accepted."""
+
+    provider: str
+    value: str
+
+
 class OrganizationCredentialService:
     """Store and manage encrypted organization credentials."""
 
@@ -200,19 +208,11 @@ class OrganizationCredentialService:
         await session.commit()
         return self._build_summary(record)
 
-    async def add_user_api_key(
-        self,
-        session: AsyncSession,
-        *,
-        user_id: str,
-        provider: str,
-        api_key: str,
-    ) -> OrganizationCredential:
-        """Save one of the user's own provider API keys once the provider accepts it.
-
-        The key is the user's alone, like their subscriptions: it serves only
-        the Dari Link grants they give it to.
-        """
+    async def accept_user_api_key(
+        self, *, provider: str, api_key: str
+    ) -> AcceptedUserApiKey:
+        """A provider API key once its provider accepts it; raises ValueError
+        for a key it refuses."""
         provider = normalize_provider_name(provider)
         value = api_key.strip()
         if not value:
@@ -220,6 +220,21 @@ class OrganizationCredentialService:
         await self._require_accepted_key(
             provider=provider, auth_scheme="api_key", value=value
         )
+        return AcceptedUserApiKey(provider=provider, value=value)
+
+    async def add_user_api_key(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: str,
+        key: AcceptedUserApiKey,
+    ) -> OrganizationCredential:
+        """Save one of the user's own provider API keys, once accepted.
+
+        The key is the user's alone, like their subscriptions: it serves only
+        the Dari Link grants they give it to.
+        """
+        provider, value = key.provider, key.value
         now = datetime.now(tz=UTC)
         credential_id = generate_prefixed_id("cred")
         record = OrganizationCredential(

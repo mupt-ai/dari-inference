@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+import hashlib
 
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -9,17 +10,14 @@ from sqlalchemy.pool import StaticPool
 from agent_host.application import OrganizationCredentialService, OrganizationService
 from agent_host.application.link import (
     LinkGrantError,
-    LinkTokenRejectedError,
-    approve_link_grant,
-    authenticate_link_token,
     disable_link_app,
-    exchange_link_code,
-    link_grant_for_access_token,
-    list_link_grants,
-    refresh_link_grant,
+    link_app_record,
+    link_plans_by_id,
+    live_link_grant,
     register_link_app,
     remove_link_plan,
     rotate_link_app_secret,
+    user_link_plans,
 )
 from agent_host.application.routing import ModelRouterService
 from agent_host.application.routing_model_catalog.loader import (
@@ -32,9 +30,8 @@ from agent_host.execution import (
     OrganizationCredentialResolver,
 )
 from credential_test_support import StaticProviderKeyChecker
+from link_test_support import REDIRECT_URI, app as link_app, grant as link_grant
 from test_link import (
-    CHALLENGE,
-    REDIRECT_URI,
     _connect,
     _NoInvitations,
     _NoManagedKeys,
@@ -96,26 +93,13 @@ async def world():
         await engine.dispose()
 
 
-async def _grant(world, app_id: str, credential_ids: list[str], **options) -> str:
-    session = world["session"]
-    code = await approve_link_grant(
-        session,
+async def _key(world, provider: str, api_key: str):
+    credentials = world["credentials"]
+    return await credentials.add_user_api_key(
+        world["session"],
         user_id=world["user_id"],
-        organization_id=world["organization_id"],
-        client_id=app_id,
-        redirect_uri=REDIRECT_URI,
-        code_challenge=CHALLENGE,
-        credential_ids=credential_ids,
-        **options,
+        key=await credentials.accept_user_api_key(provider=provider, api_key=api_key),
     )
-    tokens = await exchange_link_code(
-        session,
-        client_id=app_id,
-        code=code,
-        redirect_uri=REDIRECT_URI,
-        code_challenge=CHALLENGE,
-    )
-    return tokens.access_token
 
 
 @pytest.mark.asyncio
@@ -132,51 +116,31 @@ async def test_granted_api_keys_serve_their_providers_after_subscriptions(
         provider=SubscriptionOAuthProvider.OPENAI_CODEX,
         access_token="codex",
     )
-    add_key = world["credentials"].add_user_api_key
-    # A key the provider refuses is not saved.
+    # A key the provider refuses is not accepted.
     with pytest.raises(ValueError, match="rejected"):
-        await add_key(session, user_id=user_id, provider="openai", api_key="sk-revoked")
-    openai_key = await add_key(
-        session, user_id=user_id, provider="openai", api_key="sk-openai-user"
-    )
-    anthropic_key = await add_key(
-        session, user_id=user_id, provider="anthropic", api_key="sk-ant-user"
-    )
-    openrouter_key = await add_key(
-        session, user_id=user_id, provider="openrouter", api_key="sk-or-user1234"
-    )
+        await _key(world, "openai", "sk-revoked")
+    openai_key = await _key(world, "openai", "sk-openai-user")
+    anthropic_key = await _key(world, "anthropic", "sk-ant-user")
+    openrouter_key = await _key(world, "openrouter", "sk-or-user1234")
     assert openrouter_key.label == "Key ending 1234"
-    app, _ = await register_link_app(
-        session,
-        organization_id=world["organization_id"],
-        user_id=user_id,
-        name="Notes",
-        redirect_uris=[REDIRECT_URI],
-    )
+    app = await link_app(session, organization_id=world["organization_id"])
 
-    # A key of a provider the app did not ask for is refused.
-    with pytest.raises(LinkGrantError, match="cannot use"):
-        await _grant(
-            world,
-            app.id,
-            [openrouter_key.id],
-            plans=["api_key"],
-            key_providers=["anthropic"],
+    async def resolve(grant_id: str):
+        return await routers.resolve_link_router(
+            session, router_id="default", grant_id=grant_id
         )
-    access_token = await _grant(
-        world,
-        app.id,
-        [codex, openai_key.id, anthropic_key.id],
-        plans=["openai_codex", "api_key"],
-        key_providers=["openai", "anthropic"],
+
+    grant_id = await link_grant(
+        session,
+        user_id=user_id,
+        client_id=app.id,
+        credential_ids=[codex, openai_key.id, anthropic_key.id],
     )
 
     # The Codex plan serves OpenAI first; the Anthropic key serves Claude to
     # any client, and the router's own keys serve nothing. The grant does not
     # save history, so its requests are ZDR.
-    resolved = await routers.resolve_router(
-        session, router_id="default", plaintext_api_key=access_token
-    )
+    resolved = await resolve(grant_id)
     assert resolved is not None
     assert resolved.provider_keys["openai"] == "codex"
     assert resolved.provider_keys["anthropic"] == "sk-ant-user"
@@ -188,23 +152,19 @@ async def test_granted_api_keys_serve_their_providers_after_subscriptions(
     assert resolved.link_models is not None
     assert "anthropic/claude-haiku-5-5" in resolved.link_models
     assert resolved.zdr is True
-    _, _, plans = await link_grant_for_access_token(session, access_token)
-    assert {plan.id for plan in plans} == {codex, openai_key.id, anthropic_key.id}
 
     # With the Codex plan at its limit, the OpenAI key serves.
     held = await session.get(OrganizationCredential, codex)
     held.unavailable_until = datetime.now(tz=UTC) + timedelta(hours=1)
     await session.commit()
-    resolved = await routers.resolve_router(
-        session, router_id="default", plaintext_api_key=access_token
-    )
+    resolved = await resolve(grant_id)
     assert resolved.provider_keys["openai"] == "sk-openai-user"
 
     # A gateway key serves the catalog models its gateway maps, through it.
-    gateway_token = await _grant(world, app.id, [openrouter_key.id], save_history=True)
-    resolved = await routers.resolve_router(
-        session, router_id="default", plaintext_api_key=gateway_token
+    gateway_grant = await link_grant(
+        session, user_id=user_id, client_id=app.id, credential_ids=[openrouter_key.id]
     )
+    resolved = await resolve(gateway_grant)
     assert set(resolved.link_models) == {
         entry.id
         for entry in built_in_router_model_offerings()
@@ -214,33 +174,33 @@ async def test_granted_api_keys_serve_their_providers_after_subscriptions(
         "openrouter"
     }
     assert resolved.provider_keys == {"openrouter": "sk-or-user1234"}
-    assert resolved.zdr is False
 
-    # Removing a plan takes it from every grant; a grant left empty ends.
-    assert await remove_link_plan(
-        session, user_id=user_id, credential_id=openrouter_key.id
-    )
-    assert not await remove_link_plan(
-        session, user_id=user_id, credential_id=openrouter_key.id
-    )
-    with pytest.raises(LinkTokenRejectedError):
-        await authenticate_link_token(session, gateway_token)
+    # A removed plan is forgotten, once, and serves no grant that still names
+    # it; the grant itself is the gateway's to change.
     assert await remove_link_plan(
         session, user_id=user_id, credential_id=anthropic_key.id
     )
-    [(grant, _)] = await list_link_grants(session, user_id=user_id)
-    assert sorted(grant.credential_ids) == sorted([codex, openai_key.id])
+    assert not await remove_link_plan(
+        session, user_id=user_id, credential_id=anthropic_key.id
+    )
+    assert anthropic_key.id not in {
+        plan.id for plan in await user_link_plans(session, user_id=user_id)
+    }
+    assert [
+        plan.id for plan in await link_plans_by_id(session, [anthropic_key.id, codex])
+    ] == [codex]
+    grant, _ = await live_link_grant(session, grant_id)
+    assert anthropic_key.id in grant.credential_ids
+    assert "anthropic" not in (await resolve(grant_id)).provider_keys
 
 
 @pytest.mark.asyncio
-async def test_a_disabled_app_is_refused_and_a_rotated_secret_replaces_the_old(
+async def test_a_disabled_app_ends_its_grants_and_a_rotated_secret_replaces_the_old(
     world,
 ) -> None:
     session = world["session"]
     organization_id = world["organization_id"]
-    key = await world["credentials"].add_user_api_key(
-        session, user_id=world["user_id"], provider="openai", api_key="sk-openai-user"
-    )
+    key = await _key(world, "openai", "sk-openai-user")
     app, secret = await register_link_app(
         session,
         organization_id=organization_id,
@@ -249,22 +209,8 @@ async def test_a_disabled_app_is_refused_and_a_rotated_secret_replaces_the_old(
         redirect_uris=[REDIRECT_URI],
         confidential=True,
     )
-    code = await approve_link_grant(
-        session,
-        user_id=world["user_id"],
-        organization_id=organization_id,
-        client_id=app.id,
-        redirect_uri=REDIRECT_URI,
-        code_challenge=CHALLENGE,
-        credential_ids=[key.id],
-    )
-    tokens = await exchange_link_code(
-        session,
-        client_id=app.id,
-        client_secret=secret,
-        code=code,
-        redirect_uri=REDIRECT_URI,
-        code_challenge=CHALLENGE,
+    grant_id = await link_grant(
+        session, user_id=world["user_id"], client_id=app.id, credential_ids=[key.id]
     )
 
     # Only the organization's own confidential apps rotate.
@@ -289,47 +235,16 @@ async def test_a_disabled_app_is_refused_and_a_rotated_secret_replaces_the_old(
         session, organization_id=organization_id, client_id=app.id
     )
     assert rotated is not None and rotated != secret
-    with pytest.raises(LinkGrantError) as old:
-        await refresh_link_grant(
-            session,
-            client_id=app.id,
-            client_secret=secret,
-            refresh_token=tokens.refresh_token,
-        )
-    assert old.value.code == "invalid_client"
-    await refresh_link_grant(
-        session,
-        client_id=app.id,
-        client_secret=rotated,
-        refresh_token=tokens.refresh_token,
-    )
+    record = await link_app_record(session, app.id)
+    assert record is not None
+    assert record.client_secret_hash == hashlib.sha256(rotated.encode()).hexdigest()
 
-    # Disabling ends every grant and refuses the app consent and tokens.
+    # Disabling ends every grant, and the gateway finds no app to serve.
     assert not await disable_link_app(
         session, organization_id="org_other", client_id=app.id
     )
     assert await disable_link_app(
         session, organization_id=organization_id, client_id=app.id
     )
-    with pytest.raises(LinkTokenRejectedError) as revoked:
-        await authenticate_link_token(session, tokens.access_token)
-    assert revoked.value.code == "grant_revoked"
-    with pytest.raises(LinkGrantError) as refresh:
-        await refresh_link_grant(
-            session,
-            client_id=app.id,
-            client_secret=rotated,
-            refresh_token=tokens.refresh_token,
-        )
-    assert refresh.value.code == "invalid_client"
-    with pytest.raises(LinkGrantError) as consent:
-        await approve_link_grant(
-            session,
-            user_id=world["user_id"],
-            organization_id=organization_id,
-            client_id=app.id,
-            redirect_uri=REDIRECT_URI,
-            code_challenge=CHALLENGE,
-            credential_ids=[key.id],
-        )
-    assert consent.value.code == "invalid_client"
+    assert await live_link_grant(session, grant_id) is None
+    assert await link_app_record(session, app.id) is None

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-import hashlib
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -15,19 +14,10 @@ from agent_host.application import (
 )
 from agent_host.application.errors import LinkGrantUnavailableError
 from agent_host.application.link import (
-    LinkGrantError,
-    LinkTokenRejectedError,
-    approve_link_grant,
-    authenticate_link_token,
-    exchange_link_code,
-    exchange_link_token,
-    link_grant_for_access_token,
+    end_link_grant,
     link_grant_has_available_subscription,
     list_link_grants,
-    refresh_link_grant,
-    register_link_app,
-    revoke_link_grant,
-    revoke_link_token,
+    live_link_grant,
 )
 from agent_host.application.routing import ModelRouterService
 from agent_host.contracts import (
@@ -35,15 +25,13 @@ from agent_host.contracts import (
     SubscriptionOAuthCredential,
     SubscriptionOAuthProvider,
 )
-from agent_host.db import LinkToken, OrganizationCredential, metadata
+from agent_host.db import LinkGrant, OrganizationCredential, metadata
 from agent_host.execution import (
     InsecureTestCredentialCipher,
     OrganizationCredentialResolver,
 )
 from credential_test_support import StaticProviderKeyChecker
-
-REDIRECT_URI = "https://notes.example/callback"
-CHALLENGE = "c" * 43
+from link_test_support import app as link_app, grant as link_grant
 
 
 class _NoOAuthRefresh:
@@ -159,70 +147,24 @@ async def test_a_link_grant_routes_only_on_its_subscriptions() -> None:
                 access_token="claude",
                 **connect,
             )
-            app, client_secret = await register_link_app(
-                session,
-                organization_id=organization_id,
-                user_id=user_id,
-                name="Notes",
-                redirect_uris=[REDIRECT_URI],
+            app = await link_app(
+                session, organization_id=organization_id, user_id=user_id
             )
-            assert client_secret is None
-
-            # Only the user's own subscriptions can be granted.
-            with pytest.raises(LinkGrantError) as foreign:
-                await approve_link_grant(
-                    session,
-                    user_id=user_id,
-                    organization_id=organization_id,
-                    client_id=app.id,
-                    redirect_uri=REDIRECT_URI,
-                    code_challenge=CHALLENGE,
-                    credential_ids=["cred_someone_else"],
-                )
-            assert foreign.value.code == "invalid_request"
-
-            code = await approve_link_grant(
-                session,
-                user_id=user_id,
-                organization_id=organization_id,
-                client_id=app.id,
-                redirect_uri=REDIRECT_URI,
-                code_challenge=CHALLENGE,
-                credential_ids=[codex_b],
+            grant_id = await link_grant(
+                session, user_id=user_id, client_id=app.id, credential_ids=[codex_b]
             )
-            with pytest.raises(LinkGrantError):
-                await exchange_link_code(
-                    session,
-                    client_id=app.id,
-                    code=code,
-                    redirect_uri=REDIRECT_URI,
-                    code_challenge="d" * 43,
-                )
-            tokens = await exchange_link_code(
-                session,
-                client_id=app.id,
-                code=code,
-                redirect_uri=REDIRECT_URI,
-                code_challenge=CHALLENGE,
-            )
-            assert tokens.expires_in == 3600
-            # Codes are single-use.
-            with pytest.raises(LinkGrantError):
-                await exchange_link_code(
-                    session,
-                    client_id=app.id,
-                    code=code,
-                    redirect_uri=REDIRECT_URI,
-                    code_challenge=CHALLENGE,
-                )
             [(grant, _)] = await list_link_grants(session, user_id=user_id)
+            # The grant routes in the user's personal organization.
+            assert grant.id == grant_id
+            assert grant.organization_id == organization_id
+            assert grant.save_history is False
 
             # Claude Code could be served by the Claude subscription or the
             # router's key, but the grant names only the second Codex plan.
-            resolved = await routers.resolve_router(
+            resolved = await routers.resolve_link_router(
                 session,
                 router_id="default",
-                plaintext_api_key=tokens.access_token,
+                grant_id=grant_id,
                 client_harness="claude_code",
             )
             assert resolved is not None
@@ -250,12 +192,10 @@ async def test_a_link_grant_routes_only_on_its_subscriptions() -> None:
                 await session.get(OrganizationCredential, codex_b)
             ).subscription_activated_at is None
 
-            # Named routers are not open to link tokens.
+            # Named routers are not open to grants.
             assert (
-                await routers.resolve_router(
-                    session,
-                    router_id=router.id,
-                    plaintext_api_key=tokens.access_token,
+                await routers.resolve_link_router(
+                    session, router_id=router.id, grant_id=grant_id
                 )
                 is None
             )
@@ -273,80 +213,36 @@ async def test_a_link_grant_routes_only_on_its_subscriptions() -> None:
                 provider=SubscriptionOAuthProvider.OPENAI_CODEX,
             )
             with pytest.raises(LinkGrantUnavailableError) as exhausted:
-                await routers.resolve_router(
+                await routers.resolve_link_router(
                     session,
                     router_id="default",
-                    plaintext_api_key=tokens.access_token,
+                    grant_id=grant_id,
                     client_harness="claude_code",
                 )
             assert exhausted.value.code == "subscription_exhausted"
             assert exhausted.value.resets_at is not None
             assert isinstance(exhausted.value, PersonalSubscriptionUnavailableError)
 
-            # A public client's refresh token rotates, and the access token
-            # issued before it lives on until its own expiry.
-            refreshed = await refresh_link_grant(
-                session, client_id=app.id, refresh_token=tokens.refresh_token
+            # A revoked grant resolves nothing.
+            assert await end_link_grant(
+                session,
+                grant_id=grant_id,
+                by="reuse_detected",
+                now=datetime.now(tz=UTC),
             )
-            assert refreshed.refresh_token != tokens.refresh_token
-            for live in (tokens.access_token, refreshed.access_token):
-                assert await authenticate_link_token(session, live) is not None
-            # The rotated token coming back at once lost a race with its own
-            # rotation: refused, and the grant lives on.
-            with pytest.raises(LinkGrantError) as race:
-                await refresh_link_grant(
-                    session, client_id=app.id, refresh_token=tokens.refresh_token
+            assert (
+                await routers.resolve_link_router(
+                    session, router_id="default", grant_id=grant_id
                 )
-            assert race.value.code == "refresh_race"
-            assert await authenticate_link_token(session, refreshed.access_token)
-            # An expired access token says so.
-            first = await session.get(
-                LinkToken, hashlib.sha256(tokens.access_token.encode()).hexdigest()
+                is None
             )
-            first.expires_at = datetime.now(tz=UTC) - timedelta(seconds=1)
-            await session.commit()
-            with pytest.raises(LinkTokenRejectedError) as expired:
-                await authenticate_link_token(session, tokens.access_token)
-            assert expired.value.code == "link_token_expired"
-            # Coming back after the race window means it leaked, even days
-            # later with tokens issued since: the grant is revoked and its
-            # tokens stop at once.
-            rotated = await session.get(
-                LinkToken, hashlib.sha256(tokens.refresh_token.encode()).hexdigest()
-            )
-            rotated.rotated_at = datetime.now(tz=UTC) - timedelta(days=3)
-            await session.commit()
-            refreshed = await refresh_link_grant(
-                session, client_id=app.id, refresh_token=refreshed.refresh_token
-            )
-            with pytest.raises(LinkGrantError) as leaked:
-                await refresh_link_grant(
-                    session, client_id=app.id, refresh_token=tokens.refresh_token
-                )
-            assert leaked.value.code == "invalid_grant"
-            with pytest.raises(LinkTokenRejectedError) as revoked:
-                await routers.resolve_router(
-                    session,
-                    router_id="default",
-                    plaintext_api_key=refreshed.access_token,
-                )
-            assert revoked.value.code == "grant_revoked"
-            assert revoked.value.revoked_by == "reuse_detected"
-            assert revoked.value.revoked_at is not None
-            with pytest.raises(LinkGrantError):
-                await refresh_link_grant(
-                    session, client_id=app.id, refresh_token=refreshed.refresh_token
-                )
             assert await list_link_grants(session, user_id=user_id) == []
-            assert not await revoke_link_grant(
-                session, user_id=user_id, grant_id=grant.id
-            )
     finally:
         await engine.dispose()
 
 
 @pytest.mark.asyncio
-async def test_a_claude_grant_tells_a_plain_client_why_and_apps_revoke_grants() -> None:
+async def test_a_claude_grant_tells_a_plain_client_why_and_apps_end_grants() -> None:
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
     async with engine.begin() as connection:
         await connection.run_sync(metadata.create_all)
@@ -396,57 +292,22 @@ async def test_a_claude_grant_tells_a_plain_client_why_and_apps_revoke_grants() 
                 access_token="claude",
             )
             # An open registration (RFC 7591) has no owner.
-            app, _ = await register_link_app(
-                session,
-                organization_id=None,
-                user_id=None,
-                name="Open App",
-                redirect_uris=[REDIRECT_URI],
+            app = await link_app(session, name="Open App")
+            grant_id = await link_grant(
+                session, user_id=user_id, client_id=app.id, credential_ids=[claude]
             )
-            assert app.organization_id is None
-            other_app, _ = await register_link_app(
-                session,
-                organization_id=None,
-                user_id=None,
-                name="Other App",
-                redirect_uris=[REDIRECT_URI],
-            )
-            code = await approve_link_grant(
-                session,
-                user_id=user_id,
-                organization_id=organization_id,
-                client_id=app.id,
-                redirect_uri=REDIRECT_URI,
-                code_challenge=CHALLENGE,
-                credential_ids=[claude],
-            )
-            tokens = await exchange_link_code(
-                session,
-                client_id=app.id,
-                code=code,
-                redirect_uri=REDIRECT_URI,
-                code_challenge=CHALLENGE,
-            )
-
-            found = await link_grant_for_access_token(session, tokens.access_token)
-            assert found is not None
-            grant, found_app, subscriptions = found
-            assert found_app.id == app.id
-            assert [record.id for record in subscriptions] == [claude]
 
             # A Claude Code plan serves only Claude Code itself.
             with pytest.raises(LinkGrantUnavailableError) as mismatch:
-                await routers.resolve_router(
-                    session,
-                    router_id="default",
-                    plaintext_api_key=tokens.access_token,
+                await routers.resolve_link_router(
+                    session, router_id="default", grant_id=grant_id
                 )
             assert mismatch.value.code == "subscription_client_mismatch"
             assert "ChatGPT" in str(mismatch.value)
-            resolved = await routers.resolve_router(
+            resolved = await routers.resolve_link_router(
                 session,
                 router_id="default",
-                plaintext_api_key=tokens.access_token,
+                grant_id=grant_id,
                 client_harness="claude_code",
             )
             assert resolved is not None
@@ -454,30 +315,18 @@ async def test_a_claude_grant_tells_a_plain_client_why_and_apps_revoke_grants() 
             # No role's model replaces the one a grant's request names.
             assert resolved.role_models.main is None
 
-            # Another app's revoke does nothing, an unknown client is
-            # refused, and the owner's ends the grant.
-            assert not await revoke_link_token(
-                session, client_id=other_app.id, token=tokens.refresh_token
+            # The app ends the grant: it is no longer live.
+            assert await end_link_grant(
+                session, grant_id=grant_id, by="app", now=datetime.now(tz=UTC)
             )
-            with pytest.raises(LinkGrantError) as unknown_client:
-                await revoke_link_token(
-                    session, client_id="lnk_other", token=tokens.refresh_token
-                )
-            assert unknown_client.value.code == "invalid_client"
-            assert await revoke_link_token(
-                session, client_id=app.id, token=tokens.access_token
-            )
-            with pytest.raises(LinkTokenRejectedError) as revoked:
-                await link_grant_for_access_token(session, tokens.access_token)
-            assert revoked.value.code == "grant_revoked"
-            assert revoked.value.revoked_by == "app"
-            assert (await session.get(type(grant), grant.id)).revoked_at is not None
+            assert await live_link_grant(session, grant_id) is None
+            assert (await session.get(LinkGrant, grant_id)).revoked_by == "app"
     finally:
         await engine.dispose()
 
 
 @pytest.mark.asyncio
-async def test_a_confidential_client_mints_one_model_child_tokens() -> None:
+async def test_a_child_token_serves_only_its_models() -> None:
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
     async with engine.begin() as connection:
         await connection.run_sync(metadata.create_all)
@@ -532,60 +381,21 @@ async def test_a_confidential_client_mints_one_model_child_tokens() -> None:
                 access_token="claude",
                 **connect,
             )
-            app, secret = await register_link_app(
-                session,
-                organization_id=organization_id,
-                user_id=user_id,
-                name="Server",
-                redirect_uris=[REDIRECT_URI],
-                confidential=True,
+            app = await link_app(
+                session, organization_id=organization_id, user_id=user_id
             )
-            assert secret is not None and secret.startswith("dlk_cs_")
-            code = await approve_link_grant(
+            grant_id = await link_grant(
                 session,
                 user_id=user_id,
-                organization_id=organization_id,
                 client_id=app.id,
-                redirect_uri=REDIRECT_URI,
-                code_challenge=CHALLENGE,
                 credential_ids=[codex, claude],
             )
-            exchange = {
-                "client_id": app.id,
-                "code": code,
-                "redirect_uri": REDIRECT_URI,
-                "code_challenge": CHALLENGE,
-            }
-            # A confidential client must prove its secret.
-            for wrong in (None, "dlk_cs_wrong"):
-                with pytest.raises(LinkGrantError) as refused:
-                    await exchange_link_code(session, client_secret=wrong, **exchange)
-                assert refused.value.code == "invalid_client"
-            tokens = await exchange_link_code(session, client_secret=secret, **exchange)
-            client = {"client_id": app.id, "client_secret": secret}
-
-            # Its refresh token never rotates, so any number of instances
-            # refresh the grant, and every access token they hold is live.
-            refreshed = [
-                await refresh_link_grant(
-                    session, refresh_token=tokens.refresh_token, **client
-                )
-                for _ in range(3)
-            ]
-            assert {r.refresh_token for r in refreshed} == {tokens.refresh_token}
-            for issued in (tokens, *refreshed):
-                assert await authenticate_link_token(session, issued.access_token)
-            with pytest.raises(LinkGrantError) as no_secret:
-                await refresh_link_grant(
-                    session, client_id=app.id, refresh_token=tokens.refresh_token
-                )
-            assert no_secret.value.code == "invalid_client"
 
             # The router lists no OpenAI model, so `dari/routing` serves a
             # plain client nothing, yet it may name any OpenAI catalog model;
             # a Claude model is refused with the reason.
-            plain = await routers.resolve_router(
-                session, router_id="default", plaintext_api_key=tokens.access_token
+            plain = await routers.resolve_link_router(
+                session, router_id="default", grant_id=grant_id
             )
             assert plain is not None
             assert plain.enabled_models == ()
@@ -596,17 +406,12 @@ async def test_a_confidential_client_mints_one_model_child_tokens() -> None:
                 == "subscription_client_mismatch"
             )
 
-            child = await exchange_link_token(
+            pinned = await routers.resolve_link_router(
                 session,
-                subject_token=tokens.access_token,
-                models=[("openai/gpt-5.6-sol", "high")],
-                expires_in=12 * 60 * 60,
+                router_id="default",
+                grant_id=grant_id,
+                pins=[("openai/gpt-5.6-sol", "high")],
                 tags={"run": "r1", "trial": "7"},
-                **client,
-            )
-            assert child.access_token.startswith("dlk_ct_")
-            pinned = await routers.resolve_router(
-                session, router_id="default", plaintext_api_key=child.access_token
             )
             assert pinned is not None
             assert pinned.enabled_models == ("openai/gpt-5.6-sol",)
@@ -617,61 +422,22 @@ async def test_a_confidential_client_mints_one_model_child_tokens() -> None:
             assert pinned.link_tags == {"run": "r1", "trial": "7"}
             assert pinned.provider_keys["openai"] == "codex"
 
-            # A child token cannot mint, refresh, or read its grant.
-            with pytest.raises(LinkGrantError) as mint:
-                await exchange_link_token(
-                    session,
-                    subject_token=child.access_token,
-                    models=[("openai/gpt-5.6-sol", None)],
-                    expires_in=60,
-                    tags={},
-                    **client,
-                )
-            assert mint.value.code == "invalid_grant"
-            with pytest.raises(LinkGrantError):
-                await refresh_link_grant(
-                    session, refresh_token=child.access_token, **client
-                )
-            with pytest.raises(LinkGrantError) as read:
-                await link_grant_for_access_token(session, child.access_token)
-            assert read.value.code == "permission_denied"
-
             # A child token pinned to a model its plan cannot serve this
             # client is refused with the reason.
-            claude_child = await exchange_link_token(
-                session,
-                subject_token=tokens.access_token,
-                models=[("anthropic/claude-opus-5", None)],
-                expires_in=60,
-                tags={},
-                **client,
-            )
             with pytest.raises(LinkGrantUnavailableError) as mismatch:
-                await routers.resolve_router(
+                await routers.resolve_link_router(
                     session,
                     router_id="default",
-                    plaintext_api_key=claude_child.access_token,
+                    grant_id=grant_id,
+                    pins=[("anthropic/claude-opus-5", None)],
                 )
             assert mismatch.value.code == "subscription_client_mismatch"
-
-            # Revoking a child token ends only it: a sandbox cannot end the grant.
-            assert await revoke_link_token(
-                session, token=claude_child.access_token, **client
-            )
+            # A child token that names no model serves nothing.
             assert (
-                await authenticate_link_token(session, claude_child.access_token)
+                await routers.resolve_link_router(
+                    session, router_id="default", grant_id=grant_id, pins=[]
+                )
                 is None
             )
-            assert (
-                await authenticate_link_token(session, tokens.access_token) is not None
-            )
-
-            # The child dies with its grant.
-            assert await revoke_link_token(
-                session, token=tokens.refresh_token, **client
-            )
-            with pytest.raises(LinkTokenRejectedError) as dead:
-                await authenticate_link_token(session, child.access_token)
-            assert dead.value.code == "grant_revoked"
     finally:
         await engine.dispose()

@@ -1,6 +1,6 @@
 import { isReasoningEffort, isRecord } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
-import { LINK_GRANT_ERROR_CODES, linkGrantError, type LinkGrantErrorCode } from "@mupt-ai/dari-gateway/models/link_errors";
+import { LINK_GRANT_ERROR_CODES, linkGrantError, type LinkGrantErrorCode } from "@mupt-ai/dari-gateway/link/errors";
 import type {
   GatewayPlatform,
   PendingLeaseWrite,
@@ -12,7 +12,8 @@ import type {
   SubscriptionHold,
   SubscriptionUsageReport,
 } from "@mupt-ai/dari-gateway/platform/platform";
-import { ROUTING_PREFIX_HASHES_MAX_COUNT } from "@mupt-ai/dari-gateway/platform/routing_contract";
+import { DEFAULT_ROUTER_ALIAS, ROUTING_PREFIX_HASHES_MAX_COUNT } from "@mupt-ai/dari-gateway/platform/routing_contract";
+import { linkTokenGrant } from "@mupt-ai/dari-gateway/link/service";
 import { trackBackgroundTelemetry } from "@mupt-ai/dari-gateway/telemetry/background";
 import type { ResolvedRouter } from "@mupt-ai/dari-gateway/types";
 import { captureRouterOutcome } from "../observability/posthog";
@@ -24,7 +25,7 @@ import {
 import { scrubSecrets } from "@mupt-ai/dari-gateway/telemetry/scrub";
 import { compareRouterSelection } from "../runtime/router_shadow";
 import { hostedLeaseStore } from "./hosted_lease_store";
-import { hostedLink, linkTokenError } from "./hosted_link";
+import { hostedLink, hostedLinkStore } from "./hosted_link";
 import { internalBackendFetch } from "./internal_backend";
 
 /** The hosted Dari platform: the control plane's internal API, Sentry, and PostHog. */
@@ -48,8 +49,16 @@ export const hostedPlatform: GatewayPlatform = {
 // are already capped and ordered by their caller; this slice protects other
 // internal callers from exceeding the control-plane contract.
 export async function resolveRouter(args: ResolveRouterRequest): Promise<ResolvedRouter> {
+  // A Dari Link token is checked here, live and within its budget; the
+  // control plane serves its grant's plans.
+  const grant = await linkTokenGrant(hostedLinkStore, args.apiKey);
+  if (grant !== null && args.routerId !== DEFAULT_ROUTER_ALIAS) {
+    throw new HttpError(403, "Dari Link tokens serve only the default router.", "permission_denied");
+  }
   const body = {
-    api_key: args.apiKey,
+    ...(grant === null
+      ? { api_key: args.apiKey }
+      : { link_grant: { id: grant.id, pins: grant.pins ?? null, tags: grant.tags ?? null } }),
     ...(args.prefixHashes?.length
       ? { prefix_hashes: args.prefixHashes.slice(-ROUTING_PREFIX_HASHES_MAX_COUNT) }
       : {}),
@@ -76,10 +85,7 @@ export async function resolveRouter(args: ResolveRouterRequest): Promise<Resolve
   }
   if (!response.ok) {
     if (response.status === 401) {
-      // A dead Dari Link token says why; any other key is just refused.
-      const payload: unknown = await response.json().catch(() => null);
-      throw linkTokenError(isRecord(payload) ? payload.detail : null)
-        ?? new HttpError(401, "Missing or invalid router/API key.", "routing_key_resolution_failed");
+      throw new HttpError(401, "Missing or invalid router/API key.", "routing_key_resolution_failed");
     }
     const expected = await expectedResolutionError(response);
     if (expected) throw expected;

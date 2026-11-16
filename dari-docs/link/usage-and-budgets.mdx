@@ -7,7 +7,7 @@ icon: "chart-simple"
 ## Read Usage
 
 ```ts
-import { usage } from "@mupt-ai/dari-gateway/link_client";
+import { usage } from "@mupt-ai/dari-gateway/link/client";
 
 const report = await usage({
   fetcher: dari,                    // your linkFetch
@@ -39,7 +39,7 @@ X-Dari-Tags: run=r1,trial=7
 
 ## Budgets
 
-A user can cap the tokens your app may use per 5 hours and per week (for example, "500K tokens / week"). One cap covers the whole connection: all its plans and API keys together. Users set it on hosted Dari's Connected Apps page; on a self-hosted gateway, the operator sets it with the gateway key:
+A user can cap the tokens your app may use per 5 hours and per week (for example, "500K tokens / week"). One cap covers the whole connection: all its plans and API keys together. Users set it on the connections page (`/v1/link/connections`). It can also be set with a key: on a self-hosted gateway, the operator's gateway key; on hosted Dari, the user's own personal key.
 
 ```bash
 curl -X PUT $DARI_GATEWAY_URL/v1/link/grants/<grant id>/budget \

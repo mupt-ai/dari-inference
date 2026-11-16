@@ -1,14 +1,19 @@
-"""Dari Link through the internal routes the routing gateway calls and the
-public ones the Dari app's consent page uses."""
+"""Dari Link through the internal storage routes the routing gateway calls and
+the public app registration routes of the Dari app."""
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import secrets
+import time
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from agent_host.db import OrganizationMembership, RoutingRequest
+from agent_host.contracts import SubscriptionOAuthProvider
+from agent_host.db import OrganizationMembership, User
 from agent_host.domain import OrganizationRole
+from agent_host.execution import SubscriptionOAuthProviderError
 from tests.helpers import build_test_client, install_test_supabase_user
 from tests.test_credentials import FakeSubscriptionOAuthClient
 from tests.test_routing_ingest import _ingest_payload
@@ -22,540 +27,94 @@ def _bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_link_grant_lifecycle_and_link_tokens_manage_nothing() -> None:
-    # Test keys stay off so an unknown key is refused, as in production.
-    with build_test_client(
-        allow_test_api_keys=False, routing_log_bucket="test-routing-logs"
-    ) as client:
-        user_token = install_test_supabase_user(
-            client.app,
-            token="header.link.payload",
-            subject="sup_link_123",
-            email="link@example.test",
-        )
-        organization_id = client.post(
-            "/v1/me/bootstrap", headers=_bearer(user_token)
-        ).json()["organizations"][0]["id"]
-        client.app.state.organization_credential_oauth_service._oauth_client = (
-            FakeSubscriptionOAuthClient()
-        )
-        started = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
-            headers=_bearer(user_token),
-            json={"provider": "openai_codex"},
-        )
-        connected = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
-            headers=_bearer(user_token),
-            json={
-                "session_token": started.json()["session_token"],
-                "authorization_response": "",
-            },
-        ).json()
-        personal_key = client.post(
-            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
-            headers=_bearer(user_token),
-            json={"device_name": "laptop"},
-        ).json()["api_key"]
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
 
-        registered = client.post(
-            "/internal/link/apps",
-            headers=INTERNAL,
-            json={
-                "api_key": personal_key,
-                "name": "Notes",
-                "redirect_uris": [REDIRECT_URI],
-            },
-        )
-        assert registered.status_code == 201
-        client_id = registered.json()["client_id"]
-        assert client.post(
-            "/internal/link/apps/lookup",
-            headers=INTERNAL,
-            json={"client_id": client_id},
-        ).json()["app"] == {
-            "client_id": client_id,
-            "name": "Notes",
-            "redirect_uris": [REDIRECT_URI],
-            "confidential": False,
-        }
-        assert client.post(
-            "/internal/link/apps/lookup",
-            headers=INTERNAL,
-            json={"client_id": "lnk_missing"},
-        ).json() == {"app": None}
-        # The user approves on the Dari app, signed in: no key is asked for.
-        consent_url = f"/v1/organizations/{organization_id}/link/consent"
-        consent = client.get(
-            consent_url,
-            headers=_bearer(user_token),
-            params={"client_id": client_id, "redirect_uri": REDIRECT_URI},
-        )
-        assert consent.status_code == 200
-        assert consent.json()["app"] == {
-            "client_id": client_id,
-            "name": "Notes",
-            "redirect_host": "notes.example",
-        }
-        plans = consent.json()["plans"]
-        assert [item["id"] for item in plans] == [connected["id"]]
-        assert (plans[0]["kind"], plans[0]["title"], plans[0]["provider"]) == (
-            "openai_codex",
-            "ChatGPT",
-            "openai_codex",
-        )
-        assert (plans[0]["serves"], plans[0]["usable"]) == ("any_app", True)
-        assert (
-            client.get(
-                consent_url,
-                params={"client_id": client_id, "redirect_uri": REDIRECT_URI},
-            ).status_code
-            == 401
-        )
-        unknown_app = client.get(
-            consent_url,
-            headers=_bearer(user_token),
-            params={
-                "client_id": client_id,
-                "redirect_uri": "https://attacker.example/cb",
-            },
-        )
-        assert unknown_app.status_code == 404
 
-        approval = {
+def _now() -> int:
+    return round(time.time() * 1000)
+
+
+_PREFIXES = {"access": "dlk_at_", "refresh": "dlk_rt_", "child": "dlk_ct_"}
+
+
+def _post(client, path: str, body: dict, status: int = 200) -> dict:
+    response = client.post(f"/internal/link{path}", headers=INTERNAL, json=body)
+    assert response.status_code == status, response.text
+    return response.json()
+
+
+def _save(client, user_id: str, client_id: str, credential_ids: list[str], **fields):
+    """Store an approval as the gateway's consent does; its id and code."""
+    code = f"dlk_code_{secrets.token_urlsafe(16)}"
+    saved = _post(
+        client,
+        "/grants/save",
+        {
+            "user_id": user_id,
+            "client_id": client_id,
+            "redirect_uri": REDIRECT_URI,
+            "code_hash": _hash(code),
+            "code_challenge": CHALLENGE,
+            "code_expires_at": _now() + 600_000,
+            "credential_ids": credential_ids,
+            "now": _now(),
+            **fields,
+        },
+    )
+    return saved["grant_id"], code
+
+
+def _redeem(client, client_id: str, code: str) -> str | None:
+    return _post(
+        client,
+        "/codes/redeem",
+        {
+            "code_hash": _hash(code),
             "client_id": client_id,
             "redirect_uri": REDIRECT_URI,
             "code_challenge": CHALLENGE,
-        }
-        unknown_redirect = client.post(
-            consent_url,
-            headers=_bearer(user_token),
-            json={
-                **approval,
-                "redirect_uri": "https://attacker.example/cb",
-                "credential_ids": [connected["id"]],
-            },
-        )
-        assert unknown_redirect.status_code == 400
-        assert unknown_redirect.json()["detail"] == "Unknown app or redirect URI."
-        code = client.post(
-            consent_url,
-            headers=_bearer(user_token),
-            json={
-                **approval,
-                "credential_ids": [connected["id"]],
-                "budget": [{"window_minutes": 10080, "max_tokens": 500000}],
-            },
-        ).json()["code"]
-        exchange = {
-            "client_id": client_id,
-            "code": code,
-            "redirect_uri": REDIRECT_URI,
-            "code_challenge": CHALLENGE,
-        }
-        tokens = client.post(
-            "/internal/link/token/code", headers=INTERNAL, json=exchange
-        )
-        assert tokens.status_code == 200
-        assert tokens.json()["expires_in"] == 3600
-        replayed = client.post(
-            "/internal/link/token/code", headers=INTERNAL, json=exchange
-        )
-        assert replayed.status_code == 400
-        assert replayed.json()["detail"]["code"] == "invalid_grant"
+            "tokens": [{"token_hash": _hash(code + "rt"), "kind": "refresh"}],
+            "now": _now(),
+        },
+    )["grant_id"]
 
-        refresh = {
-            "client_id": client_id,
-            "refresh_token": tokens.json()["refresh_token"],
-        }
-        refreshed = client.post(
-            "/internal/link/token/refresh", headers=INTERNAL, json=refresh
-        )
-        assert refreshed.status_code == 200
-        access_token = refreshed.json()["access_token"]
-        # A second refresh with the rotated token lost a race: refused, and
-        # the grant lives on.
-        raced = client.post(
-            "/internal/link/token/refresh", headers=INTERNAL, json=refresh
-        )
-        assert raced.status_code == 400
-        assert raced.json()["detail"]["code"] == "refresh_race"
 
-        # A child token serves one model and cannot read the grant.
-        child = client.post(
-            "/internal/link/token/exchange",
-            headers=INTERNAL,
-            json={
-                "client_id": client_id,
-                "subject_token": access_token,
-                "models": [{"model": "openai/gpt-5.6-terra", "thinking": "high"}],
-                "expires_in": 43200,
-                "tags": {"run": "r1"},
-            },
-        )
-        assert child.status_code == 200
-        assert child.json()["access_token"].startswith("dlk_ct_")
-        child_resolved = client.post(
-            "/internal/routing/routers/default/resolve",
-            headers=INTERNAL,
-            json={"api_key": child.json()["access_token"]},
-        ).json()
-        assert child_resolved["enabled_models"] == ["openai/gpt-5.6-terra"]
-        assert child_resolved["link_pins"] == [
-            {"model": "openai/gpt-5.6-terra", "thinking": "high"}
-        ]
-        assert child_resolved["link_tags"] == {"run": "r1"}
-        child_grant = client.post(
-            "/internal/link/grant",
-            headers=INTERNAL,
-            json={"access_token": child.json()["access_token"]},
-        )
-        assert child_grant.status_code == 403
-        assert child_grant.json()["detail"]["code"] == "permission_denied"
-        too_long = client.post(
-            "/internal/link/token/exchange",
-            headers=INTERNAL,
-            json={
-                "client_id": client_id,
-                "subject_token": access_token,
-                "models": [{"model": "openai/gpt-5.6-terra"}],
-                "expires_in": 43201,
-            },
-        )
-        assert too_long.status_code == 422
-
-        # The app sees its grant and the plans it names.
-        grant = client.post(
-            "/internal/link/grant",
-            headers=INTERNAL,
-            json={"access_token": access_token},
-        ).json()["grant"]
-        assert grant["client_id"] == client_id
-        assert grant["app_name"] == "Notes"
-        assert [item["id"] for item in grant["subscriptions"]] == [connected["id"]]
-        assert grant["subscriptions"][0]["unavailable_until"] is None
-        assert "account_email" in grant["subscriptions"][0]
-        # Nothing reported yet: no windows, and no tokens of the budget used.
-        assert grant["subscriptions"][0]["usage"] == []
-        assert grant["budget"] == [
-            {
-                "window_minutes": 10080,
-                "max_tokens": 500000,
-                "used_tokens": 0,
-                "resets_at": None,
-            }
-        ]
-        assert client.post(
-            "/internal/link/grant",
-            headers=INTERNAL,
-            json={"access_token": "dlk_at_unknown"},
-        ).json() == {"grant": None}
-
-        # The routing report of a link request records its usage, which the
-        # app reads back by tag; a child token cannot read it.
-        router_id = client.get(
-            f"/v1/organizations/{organization_id}/routers", headers=_bearer(user_token)
-        ).json()["routers"][0]["id"]
-        for request_id, trial in (("link-usage-1", "1"), ("link-usage-2", "2")):
-            ingested = client.post(
-                "/internal/routing/requests",
-                headers=INTERNAL,
-                json={
-                    **_ingest_payload(
-                        organization_id=organization_id,
-                        router_id=router_id,
-                        request_id=request_id,
-                    ),
-                    "link": {
-                        "grant_id": grant["id"],
-                        "thinking": "high",
-                        "tags": {"run": "r1", "trial": trial},
-                    },
-                },
-            )
-            assert ingested.status_code == 202, ingested.text
-        usage = client.post(
-            "/internal/link/usage",
-            headers=INTERNAL,
-            json={"access_token": access_token, "tags": {"trial": "2"}},
-        ).json()["usage"]
-        assert usage == {
-            "requests": 1,
-            "errors": 0,
-            "input_tokens": 10,
-            "output_tokens": 40,
-            "cache_read_tokens": 2000,
-            "cache_write_tokens": 500,
-            "by_tag": None,
-            "by_model": [
+def _issue(client, grant_id: str, kind: str = "access", **fields) -> str:
+    """A token stored for the grant, as the gateway's protocol would."""
+    token = f"{_PREFIXES[kind]}{secrets.token_urlsafe(16)}"
+    issued = _post(
+        client,
+        "/tokens/issue",
+        {
+            "grant_id": grant_id,
+            "tokens": [
                 {
-                    "model": "openai/gpt-5.6-sol",
-                    "thinking": "high",
-                    "requests": 1,
-                    "errors": 0,
-                    "input_tokens": 10,
-                    "output_tokens": 40,
-                    "cache_read_tokens": 2000,
-                    "cache_write_tokens": 500,
+                    "token_hash": _hash(token),
+                    "kind": kind,
+                    "expires_at": None if kind == "refresh" else _now() + 3_600_000,
+                    **fields,
                 }
             ],
-        }
-        assert (
-            client.post(
-                "/internal/link/usage",
-                headers=INTERNAL,
-                json={"access_token": access_token, "tags": {"run": "r1"}},
-            ).json()["usage"]["requests"]
-            == 2
-        )
-        child_usage = client.post(
-            "/internal/link/usage",
-            headers=INTERNAL,
-            json={"access_token": child.json()["access_token"], "tags": {}},
-        )
-        assert child_usage.status_code == 403
-        assert client.post(
-            "/internal/link/usage",
-            headers=INTERNAL,
-            json={"access_token": "dlk_at_unknown"},
-        ).json() == {"usage": None}
-
-        # A link token is not a Dari key: management routes, the `current`
-        # organization shortcut, named routers, grant management, and the
-        # Auto Router API all refuse it.
-        assert (
-            client.get(
-                "/v1/organizations/current/api-keys", headers=_bearer(access_token)
-            ).status_code
-            == 401
-        )
-        assert (
-            client.get(
-                f"/v1/organizations/{organization_id}/api-keys",
-                headers=_bearer(access_token),
-            ).status_code
-            == 401
-        )
-        routers = client.get(
-            f"/v1/organizations/{organization_id}/routers", headers=_bearer(user_token)
-        ).json()["routers"]
-        assert (
-            client.post(
-                f"/internal/routing/routers/{routers[0]['id']}/resolve",
-                headers=INTERNAL,
-                json={"api_key": access_token},
-            ).status_code
-            == 401
-        )
-        assert (
-            client.post(
-                "/internal/link/grants",
-                headers=INTERNAL,
-                json={"api_key": access_token},
-            ).status_code
-            == 401
-        )
-        assert (
-            client.post(
-                "/internal/routing/auto-router/authorize",
-                headers=INTERNAL,
-                json={"api_key": access_token},
-            ).status_code
-            == 401
-        )
-
-        grants = client.post(
-            "/internal/link/grants", headers=INTERNAL, json={"api_key": personal_key}
-        ).json()["grants"]
-        assert [(grant["app_name"], grant["credential_ids"]) for grant in grants] == [
-            ("Notes", [connected["id"]])
-        ]
-        assert grants[0]["budget"] == [{"window_minutes": 10080, "max_tokens": 500000}]
-        # The user changes the budget; only their own grants.
-        budget = client.post(
-            "/internal/link/grants/budget",
-            headers=INTERNAL,
-            json={
-                "api_key": personal_key,
-                "grant_id": grants[0]["id"],
-                "budget": [{"window_minutes": 300, "max_tokens": 80000}],
-            },
-        )
-        assert budget.json() == {"updated": True}
-        assert client.post(
-            "/internal/link/grants", headers=INTERNAL, json={"api_key": personal_key}
-        ).json()["grants"][0]["budget"] == [
-            {"window_minutes": 300, "max_tokens": 80000}
-        ]
-        assert client.post(
-            "/internal/link/grants/budget",
-            headers=INTERNAL,
-            json={"api_key": personal_key, "grant_id": "lgr_nope", "budget": []},
-        ).json() == {"updated": False}
-        revoked = client.post(
-            "/internal/link/grants/revoke",
-            headers=INTERNAL,
-            json={"api_key": personal_key, "grant_id": grants[0]["id"]},
-        )
-        assert revoked.json() == {"revoked": True}
-        for dead_token in (access_token, child.json()["access_token"]):
-            dead = client.post(
-                "/internal/routing/routers/default/resolve",
-                headers=INTERNAL,
-                json={"api_key": dead_token},
-            )
-            assert dead.status_code == 401
-            assert dead.json()["detail"]["code"] == "grant_revoked"
-            assert dead.json()["detail"]["revoked_by"] == "user"
-            assert dead.json()["detail"]["revoked_at"]
-        assert (
-            client.post(
-                "/internal/link/token/refresh",
-                headers=INTERNAL,
-                json={**refresh, "refresh_token": refreshed.json()["refresh_token"]},
-            ).status_code
-            == 400
-        )
-        assert client.post(
-            "/internal/link/grants", headers=INTERNAL, json={"api_key": personal_key}
-        ).json() == {"grants": []}
-
-        # An app registers itself without a key and revokes its own grant.
-        opened = client.post(
-            "/internal/link/apps",
-            headers=INTERNAL,
-            json={"name": "Open App", "redirect_uris": [REDIRECT_URI]},
-        )
-        assert opened.status_code == 201
-        open_id = opened.json()["client_id"]
-        # A server registers itself the same way as a confidential client.
-        opened_confidential = client.post(
-            "/internal/link/apps",
-            headers=INTERNAL,
-            json={
-                "name": "Open Server",
-                "redirect_uris": [REDIRECT_URI],
-                "confidential": True,
-            },
-        )
-        assert opened_confidential.status_code == 201
-        assert opened_confidential.json()["client_secret"].startswith("dlk_cs_")
-        open_code = client.post(
-            consent_url,
-            headers=_bearer(user_token),
-            json={
-                **approval,
-                "client_id": open_id,
-                "credential_ids": [connected["id"]],
-            },
-        ).json()["code"]
-        open_tokens = client.post(
-            "/internal/link/token/code",
-            headers=INTERNAL,
-            json={**exchange, "client_id": open_id, "code": open_code},
-        ).json()
-        assert client.post(
-            "/internal/link/revoke",
-            headers=INTERNAL,
-            json={"client_id": client_id, "token": open_tokens["refresh_token"]},
-        ).json() == {"revoked": False}
-        assert client.post(
-            "/internal/link/revoke",
-            headers=INTERNAL,
-            json={"client_id": open_id, "token": open_tokens["refresh_token"]},
-        ).json() == {"revoked": True}
-        revoked_grant = client.post(
-            "/internal/link/grant",
-            headers=INTERNAL,
-            json={"access_token": open_tokens["access_token"]},
-        )
-        assert revoked_grant.status_code == 401
-        assert revoked_grant.json()["detail"]["code"] == "grant_revoked"
-        assert revoked_grant.json()["detail"]["revoked_by"] == "app"
-
-        # A confidential client proves its secret and keeps its refresh token.
-        confidential = client.post(
-            "/internal/link/apps",
-            headers=INTERNAL,
-            json={
-                "api_key": personal_key,
-                "name": "Server",
-                "redirect_uris": [REDIRECT_URI],
-                "confidential": True,
-            },
-        ).json()
-        assert confidential["confidential"] is True
-        # A developer may register with an organization key that is no one's own.
-        organization_key = client.post(
-            f"/v1/organizations/{organization_id}/api-keys",
-            headers=_bearer(user_token),
-            json={"label": "Link apps", "key_type": "management"},
-        ).json()["api_key"]
-        developer_app = client.post(
-            "/internal/link/apps",
-            headers=INTERNAL,
-            json={
-                "api_key": organization_key,
-                "name": "Bench",
-                "redirect_uris": [REDIRECT_URI],
-                "confidential": True,
-            },
-        )
-        assert developer_app.status_code == 201
-        assert developer_app.json()["client_secret"].startswith("dlk_cs_")
-        secret = confidential["client_secret"]
-        assert secret.startswith("dlk_cs_")
-        server = {"client_id": confidential["client_id"], "client_secret": secret}
-        server_code = client.post(
-            consent_url,
-            headers=_bearer(user_token),
-            json={
-                **approval,
-                "client_id": confidential["client_id"],
-                "credential_ids": [connected["id"]],
-            },
-        ).json()["code"]
-        server_exchange = {**exchange, **server, "code": server_code}
-        no_secret = client.post(
-            "/internal/link/token/code",
-            headers=INTERNAL,
-            json={**server_exchange, "client_secret": None},
-        )
-        assert no_secret.status_code == 400
-        assert no_secret.json()["detail"]["code"] == "invalid_client"
-        server_tokens = client.post(
-            "/internal/link/token/code", headers=INTERNAL, json=server_exchange
-        ).json()
-        for _ in range(2):
-            again = client.post(
-                "/internal/link/token/refresh",
-                headers=INTERNAL,
-                json={**server, "refresh_token": server_tokens["refresh_token"]},
-            )
-            assert again.status_code == 200
-            assert again.json()["refresh_token"] == server_tokens["refresh_token"]
-            assert again.json()["access_token"] != server_tokens["access_token"]
-        wrong_secret = client.post(
-            "/internal/link/revoke",
-            headers=INTERNAL,
-            json={
-                "client_id": confidential["client_id"],
-                "client_secret": "dlk_cs_wrong",
-                "token": server_tokens["refresh_token"],
-            },
-        )
-        assert wrong_secret.json()["detail"]["code"] == "invalid_client"
+            "now": _now(),
+        },
+    )
+    assert issued == {"result": "ok"}
+    return token
 
 
-def test_link_routes_require_the_internal_token() -> None:
-    with build_test_client() as client:
-        response = client.post(
-            "/internal/link/apps/lookup", json={"client_id": "lnk_1"}
-        )
-    assert response.status_code == 401
+def _record(client, token: str) -> dict | None:
+    return _post(client, "/tokens/record", {"token_hash": _hash(token)})["token"]
+
+
+def _resolve(client, body: dict, router: str = "default"):
+    return client.post(
+        f"/internal/routing/routers/{router}/resolve", headers=INTERNAL, json=body
+    )
 
 
 def _connect(client, organization_id: str, token: str, provider: str) -> dict:
+    """The signed-in user connects a subscription on the Dari app."""
     started = client.post(
         f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
         headers=_bearer(token),
@@ -573,34 +132,577 @@ def _connect(client, organization_id: str, token: str, provider: str) -> dict:
     ).json()
 
 
-def test_the_signed_in_user_connects_apps_and_developers_register_them() -> None:
+def test_the_gateway_stores_grants_and_resolves_them() -> None:
+    # Test keys stay off so an unknown key is refused, as in production.
+    with build_test_client(
+        allow_test_api_keys=False, routing_log_bucket="test-routing-logs"
+    ) as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.link.payload",
+            subject="sup_link_123",
+            email="link@example.test",
+        )
+        boot = client.post("/v1/me/bootstrap", headers=_bearer(user_token)).json()
+        organization_id = boot["organizations"][0]["id"]
+        user_id = boot["user_id"]
+        client.app.state.organization_credential_oauth_service._oauth_client = (
+            FakeSubscriptionOAuthClient()
+        )
+        connected = _connect(client, organization_id, user_token, "openai_codex")
+        personal_key = client.post(
+            f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
+            headers=_bearer(user_token),
+            json={"device_name": "laptop"},
+        ).json()["api_key"]
+        organization_key = client.post(
+            f"/v1/organizations/{organization_id}/api-keys",
+            headers=_bearer(user_token),
+            json={"label": "Link apps", "key_type": "management"},
+        ).json()["api_key"]
+
+        # A personal key names the user who manages their grants.
+        assert _post(client, "/manager", {"api_key": personal_key}) == {
+            "user_id": user_id
+        }
+        _post(client, "/manager", {"api_key": "dak_nope"}, 401)
+
+        # The gateway registers an app as the developer's organization's.
+        client_id = "lnk_notes"
+        secret_hash = _hash("dlk_cs_secret")
+        assert (
+            _post(
+                client,
+                "/apps",
+                {
+                    "client_id": client_id,
+                    "name": "Notes",
+                    "redirect_uris": [REDIRECT_URI],
+                    "client_secret_hash": secret_hash,
+                    "api_key": organization_key,
+                },
+                201,
+            )
+            == {}
+        )
+        assert _post(client, "/apps/record", {"client_id": client_id})["app"] == {
+            "client_id": client_id,
+            "name": "Notes",
+            "redirect_uris": [REDIRECT_URI],
+            "confidential": True,
+            "client_secret_hash": secret_hash,
+        }
+        assert _post(client, "/apps/record", {"client_id": "lnk_missing"}) == {
+            "app": None
+        }
+        listed = client.get(
+            f"/v1/organizations/{organization_id}/link/apps",
+            headers=_bearer(user_token),
+        ).json()["apps"]
+        assert [app["client_id"] for app in listed] == [client_id]
+
+        # The user's plans, as the consent popup shows them.
+        [plan] = _post(client, "/plans", {"user_id": user_id})["plans"]
+        assert plan["id"] == connected["id"]
+        assert (plan["kind"], plan["title"], plan["provider"]) == (
+            "openai_codex",
+            "ChatGPT",
+            "openai_codex",
+        )
+        assert (plan["unavailable_until"], plan["usage"]) == (None, [])
+        assert "account_email" in plan
+
+        budget = [{"window_minutes": 10080, "max_tokens": 500000}]
+        grant_id, code = _save(
+            client, user_id, client_id, [connected["id"]], budget=budget
+        )
+        assert grant_id is not None
+        record = _post(client, "/grants/get", {"grant_id": grant_id})["grant"]
+        assert {k: v for k, v in record.items() if k != "created_at"} == {
+            "id": grant_id,
+            "client_id": client_id,
+            "app_name": "Notes",
+            "user_id": user_id,
+            "credential_ids": [connected["id"]],
+            "budget": budget,
+        }
+        assert _post(client, "/grants/list", {"user_id": user_id})["grants"] == [record]
+        assert _post(client, "/grants/list", {"user_id": None})["grants"] == [record]
+        assert _post(client, "/grants/get", {"grant_id": "lgr_nope"}) == {"grant": None}
+
+        # The code redeems once; the grant's tokens carry its budget.
+        assert _redeem(client, client_id, code) == grant_id
+        assert _redeem(client, client_id, code) is None
+        access_token = _issue(client, grant_id)
+        refresh_token = _issue(client, grant_id, "refresh")
+        token = _record(client, access_token)
+        assert (token["kind"], token["grant_id"], token["client_id"]) == (
+            "access",
+            grant_id,
+            client_id,
+        )
+        assert (token["credential_ids"], token["budget"]) == (
+            [connected["id"]],
+            budget,
+        )
+        assert (token["pins"], token["usable"], token["revoked_at"]) == (
+            None,
+            True,
+            None,
+        )
+        assert _record(client, "dlk_at_unknown") is None
+
+        # The routing service resolves the grant it authenticated, on the
+        # personal organization's default router only.
+        resolved = _resolve(client, {"link_grant": {"id": grant_id}})
+        assert resolved.status_code == 200, resolved.text
+        resolved = resolved.json()
+        assert (resolved["organization_id"], resolved["link_grant_id"]) == (
+            organization_id,
+            grant_id,
+        )
+        assert resolved["zdr"] is True
+        child = _resolve(
+            client,
+            {
+                "link_grant": {
+                    "id": grant_id,
+                    "pins": [{"model": "openai/gpt-5.6-terra", "thinking": "high"}],
+                    "tags": {"run": "r1"},
+                }
+            },
+        ).json()
+        assert child["enabled_models"] == ["openai/gpt-5.6-terra"]
+        assert child["link_pins"] == [
+            {"model": "openai/gpt-5.6-terra", "thinking": "high"}
+        ]
+        assert child["link_tags"] == {"run": "r1"}
+        router_id = resolved["router_id"]
+        assert (
+            _resolve(client, {"link_grant": {"id": grant_id}}, router_id).status_code
+            == 401
+        )
+        assert _resolve(client, {"link_grant": {"id": "lgr_nope"}}).status_code == 401
+        # Exactly one of a key and a grant.
+        for body in ({}, {"api_key": personal_key, "link_grant": {"id": grant_id}}):
+            assert _resolve(client, body).status_code == 422
+
+        # A link token is not a Dari key: management routes, resolve, and the
+        # Auto Router API all refuse it.
+        for path in (
+            "/v1/organizations/current/api-keys",
+            f"/v1/organizations/{organization_id}/api-keys",
+        ):
+            assert client.get(path, headers=_bearer(access_token)).status_code == 401
+        assert _resolve(client, {"api_key": access_token}).status_code == 401
+        _post(client, "/manager", {"api_key": access_token}, 401)
+        assert (
+            client.post(
+                "/internal/routing/auto-router/authorize",
+                headers=INTERNAL,
+                json={"api_key": access_token},
+            ).status_code
+            == 401
+        )
+
+        # The routing report of a link request records its usage, which the
+        # gateway reads back to total it and to hold the grant to its budget.
+        since = _now() - 1000
+        for request_id, trial in (("link-usage-1", "1"), ("link-usage-2", "2")):
+            ingested = client.post(
+                "/internal/routing/requests",
+                headers=INTERNAL,
+                json={
+                    **_ingest_payload(
+                        organization_id=organization_id,
+                        router_id=router_id,
+                        request_id=request_id,
+                    ),
+                    "link": {
+                        "grant_id": grant_id,
+                        "thinking": "high",
+                        "tags": {"run": "r1", "trial": trial},
+                    },
+                },
+            )
+            assert ingested.status_code == 202, ingested.text
+
+        def usage(**query) -> list[dict]:
+            return _post(client, "/grant/usage", {"grant_id": grant_id, **query})[
+                "records"
+            ]
+
+        assert sorted(record["tags"]["trial"] for record in usage()) == ["1", "2"]
+        assert usage(request_id="link-usage-2") == [
+            {
+                "status": "completed",
+                "model": "openai/gpt-5.6-sol",
+                "thinking": "high",
+                "tags": {"run": "r1", "trial": "2"},
+                "input_tokens": 10,
+                "output_tokens": 40,
+                "cache_read_tokens": 2000,
+                "cache_write_tokens": 500,
+            }
+        ]
+        assert usage(until="2000-01-01T00:00:00Z") == []
+        uses = _post(
+            client, "/grants/budget-uses", {"grant_id": grant_id, "since": since}
+        )["uses"]
+        assert [use["tokens"] for use in uses] == [2550, 2550]
+        assert all(use["at"] > since for use in uses)
+        assert _post(
+            client, "/grants/budget-uses", {"grant_id": grant_id, "since": _now()}
+        ) == {"uses": []}
+
+        # The user changes the grant: omitted fields stay, an empty budget is
+        # none, and update mode keeps the same grant and its tokens.
+        claude = _connect(client, organization_id, user_token, "anthropic_claude_code")
+        update = {"grant_id": grant_id, "budget": []}
+        assert _post(client, "/grants/update", update) == {"updated": True}
+        assert _post(
+            client,
+            "/grants/update",
+            {"grant_id": grant_id, "credential_ids": [claude["id"]]},
+        ) == {"updated": True}
+        record = _post(client, "/grants/get", {"grant_id": grant_id})["grant"]
+        assert (record["credential_ids"], record["budget"]) == ([claude["id"]], [])
+        again, code = _save(
+            client,
+            user_id,
+            client_id,
+            [connected["id"], claude["id"]],
+            grant_id=grant_id,
+        )
+        assert again == grant_id
+        assert _redeem(client, client_id, code) == grant_id
+        assert _record(client, access_token)["revoked_at"] is None
+        assert (
+            _save(client, "usr_other", client_id, [claude["id"]], grant_id=grant_id)[0]
+            is None
+        )
+
+        # Plans by id are whoever's they are; a removed one is gone and the
+        # grant that names it is the gateway's to change.
+        by_id = _post(
+            client, "/plans/by-id", {"credential_ids": [claude["id"], "cred_nope"]}
+        )["plans"]
+        assert [plan["id"] for plan in by_id] == [claude["id"]]
+        remove = {"user_id": user_id, "credential_id": claude["id"]}
+        assert _post(client, "/plans/remove", remove) == {"removed": True}
+        assert _post(client, "/plans/remove", remove) == {"removed": False}
+        assert [
+            plan["id"]
+            for plan in _post(client, "/plans", {"user_id": user_id})["plans"]
+        ] == [connected["id"]]
+        assert (
+            claude["id"]
+            in _post(client, "/grants/get", {"grant_id": grant_id})["grant"][
+                "credential_ids"
+            ]
+        )
+
+        # Ending the grant drops its refresh tokens; it resolves nothing.
+        end = {"grant_id": grant_id, "by": "user", "now": _now()}
+        assert _post(client, "/grant/end", end) == {"revoked": True}
+        assert _post(client, "/grant/end", end) == {"revoked": False}
+        assert _record(client, refresh_token) is None
+        assert _record(client, access_token)["revoked_by"] == "user"
+        assert _resolve(client, {"link_grant": {"id": grant_id}}).status_code == 401
+        assert _post(client, "/grants/list", {"user_id": user_id}) == {"grants": []}
+        assert _post(
+            client, "/grants/update", {"grant_id": grant_id, "budget": []}
+        ) == {"updated": False}
+
+        # Deleting a token forgets only it.
+        other, _ = _save(client, user_id, client_id, [connected["id"]])
+        kept = _issue(client, other)
+        gone = _issue(client, other, "child", pins=[{"model": "openai/gpt-5.6-terra"}])
+        response = client.post(
+            "/internal/link/tokens/delete",
+            headers=INTERNAL,
+            json={"token_hash": _hash(gone)},
+        )
+        assert response.status_code == 204
+        assert _record(client, gone) is None
+        assert _record(client, kept) is not None
+
+        # An app registers itself without a key: no one owns it.
+        _post(
+            client,
+            "/apps",
+            {"client_id": "lnk_open", "name": "Open", "redirect_uris": [REDIRECT_URI]},
+            201,
+        )
+        assert (
+            _post(client, "/apps/record", {"client_id": "lnk_open"})["app"][
+                "confidential"
+            ]
+            is False
+        )
+
+
+class _KeyChecker:
+    """The provider refuses exactly these keys."""
+
+    def __init__(self, rejected: set[str]) -> None:
+        self.rejected = rejected
+
+    async def rejects(self, *, provider: str, key: str) -> bool:
+        return key in self.rejected
+
+
+class _LinkOAuthClient(FakeSubscriptionOAuthClient):
+    """A provider whose approval is pending until approved, or that is down."""
+
+    def __init__(self) -> None:
+        self.approved = False
+        self.down = False
+
+    async def start(self, provider: SubscriptionOAuthProvider):
+        if self.down:
+            raise SubscriptionOAuthProviderError("The provider is down.")
+        return await super().start(provider)
+
+    async def complete(self, provider, *, flow_payload, authorization_response):
+        if not self.approved:
+            raise ValueError("OpenAI approval is still pending. Finish approval.")
+        return await super().complete(
+            provider,
+            flow_payload=flow_payload,
+            authorization_response=authorization_response,
+        )
+
+
+def test_a_consumer_gets_an_account_from_their_first_plan() -> None:
+    with build_test_client(
+        allow_test_api_keys=False, routing_log_bucket="test-routing-logs"
+    ) as client:
+        client.app.state.organization_credential_service._key_checker = _KeyChecker(
+            {"sk-or-revoked"}
+        )
+        oauth = _LinkOAuthClient()
+        client.app.state.organization_credential_oauth_service._oauth_client = oauth
+
+        async def users() -> int:
+            async with client.app.state.db_session_factory() as session:
+                return await session.scalar(select(func.count()).select_from(User))
+
+        # A key the provider refuses, or of a provider Link takes none of,
+        # leaves no account behind.
+        for provider, key, message in (
+            ("fal", "sk-fal-1", "Dari Link takes no API keys for fal."),
+            ("openrouter", "sk-or-revoked", "openrouter rejected this API key."),
+        ):
+            refused = _post(
+                client,
+                "/keys",
+                {"user_id": None, "provider": provider, "api_key": key},
+                400,
+            )
+            assert refused["detail"]["code"] == "invalid_request"
+            assert refused["detail"]["message"].startswith(message)
+        assert asyncio.run(users()) == 0
+
+        # The first accepted key makes the consumer's account and personal
+        # organization; their next is added to it.
+        stored = _post(
+            client,
+            "/keys",
+            {"user_id": None, "provider": "openrouter", "api_key": "sk-or-secret-4f2a"},
+        )
+        consumer = stored["user_id"]
+        assert consumer is not None and stored["credential_id"] is not None
+        added = _post(
+            client,
+            "/keys",
+            {"user_id": consumer, "provider": "openai", "api_key": "sk-openai-user"},
+        )
+        assert added["user_id"] == consumer
+        plans = _post(client, "/plans", {"user_id": consumer})["plans"]
+        assert [(plan["kind"], plan["title"], plan["label"]) for plan in plans] == [
+            ("api_key", "OpenRouter", "Key ending 4f2a"),
+            ("api_key", "OpenAI", "Key ending user"),
+        ]
+        assert "sk-or-secret" not in str(plans)
+        assert asyncio.run(users()) == 1
+
+        # Their grant routes through their personal organization's router.
+        _post(
+            client,
+            "/apps",
+            {"client_id": "lnk_app", "name": "App", "redirect_uris": [REDIRECT_URI]},
+            201,
+        )
+        grant_id, _ = _save(client, consumer, "lnk_app", [stored["credential_id"]])
+        resolved = _resolve(client, {"link_grant": {"id": grant_id}})
+        assert resolved.status_code == 200, resolved.text
+        assert resolved.json()["provider_keys"] == {"openrouter": "sk-or-secret-4f2a"}
+
+        # A subscription: the flow is bound to no one, pending until the
+        # user approves it at the provider, and makes an account only then.
+        assert _post(client, "/connect/start", {"kind": "openai_codex"}) | {
+            "session": "-"
+        } == {
+            "session": "-",
+            "authorization_url": "https://auth.example.test/openai_codex",
+            "user_code": "ABCD-EFGH",
+        }
+        session = _post(client, "/connect/start", {"kind": "openai_codex"})["session"]
+        complete = {"user_id": None, "session": session, "authorization_response": ""}
+        assert _post(client, "/connect/complete", complete) == {
+            "user_id": None,
+            "credential_id": None,
+        }
+        assert asyncio.run(users()) == 1
+        oauth.approved = True
+        connected = _post(client, "/connect/complete", complete)
+        assert connected["user_id"] not in (None, consumer)
+        [plan] = _post(client, "/plans", {"user_id": connected["user_id"]})["plans"]
+        assert (plan["id"], plan["kind"]) == (
+            connected["credential_id"],
+            "openai_codex",
+        )
+        # An existing user's subscription joins their plans.
+        session = _post(client, "/connect/start", {"kind": "openai_codex"})["session"]
+        mine = _post(
+            client,
+            "/connect/complete",
+            {"user_id": consumer, "session": session, "authorization_response": ""},
+        )
+        assert mine["user_id"] == consumer
+        assert len(_post(client, "/plans", {"user_id": consumer})["plans"]) == 3
+
+        # A session that is not a Link flow's is refused; a provider that is
+        # down says so.
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.dash.payload",
+            subject="sup_dash",
+            email="dash@example.test",
+        )
+        organization_id = client.post(
+            "/v1/me/bootstrap", headers=_bearer(user_token)
+        ).json()["organizations"][0]["id"]
+        dashboard = client.post(
+            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
+            headers=_bearer(user_token),
+            json={"provider": "openai_codex"},
+        ).json()["session_token"]
+        for token in (dashboard, "not-a-session"):
+            invalid = _post(
+                client,
+                "/connect/complete",
+                {"user_id": None, "session": token},
+                400,
+            )
+            assert invalid["detail"]["code"] == "invalid_request"
+        oauth.down = True
+        down = _post(client, "/connect/start", {"kind": "openai_codex"}, 502)
+        assert down["detail"] == {
+            "code": "provider_error",
+            "message": "The provider is down.",
+        }
+
+
+def test_link_routes_require_the_internal_token() -> None:
+    hashed = {"token_hash": "a" * 64}
+    grant = {"grant_id": "lgr_1"}
+    user = {"user_id": "usr_1"}
+    bodies = {
+        "/apps": {
+            "client_id": "lnk_1",
+            "name": "Notes",
+            "redirect_uris": [REDIRECT_URI],
+        },
+        "/apps/record": {"client_id": "lnk_1"},
+        "/manager": {"api_key": "dak_1"},
+        "/plans": user,
+        "/plans/by-id": {"credential_ids": []},
+        "/plans/remove": {**user, "credential_id": "cred_1"},
+        "/keys": {**user, "provider": "openai", "api_key": "sk-1"},
+        "/connect/start": {"kind": "openai_codex"},
+        "/connect/complete": {**user, "session": "s"},
+        "/grants/list": user,
+        "/grants/get": grant,
+        "/grants/save": {
+            **user,
+            "client_id": "lnk_1",
+            "redirect_uri": REDIRECT_URI,
+            "code_hash": "a" * 64,
+            "code_challenge": CHALLENGE,
+            "code_expires_at": 0,
+            "credential_ids": ["cred_1"],
+            "now": 0,
+        },
+        "/grants/update": grant,
+        "/grants/budget-uses": {**grant, "since": 0},
+        "/codes/redeem": {
+            "code_hash": "a" * 64,
+            "client_id": "lnk_1",
+            "redirect_uri": REDIRECT_URI,
+            "code_challenge": CHALLENGE,
+            "tokens": [{**hashed, "kind": "access"}],
+            "now": 0,
+        },
+        "/tokens/record": hashed,
+        "/tokens/issue": {
+            **grant,
+            "tokens": [{**hashed, "kind": "access"}],
+            "now": 0,
+        },
+        "/tokens/delete": hashed,
+        "/grant/end": {**grant, "by": "app", "now": 0},
+        "/grant/usage": grant,
+    }
+    with build_test_client() as client:
+        for path, body in bodies.items():
+            response = client.post(f"/internal/link{path}", json=body)
+            assert response.status_code == 401, path
+
+
+def test_admins_register_disable_apps_and_rotate_their_secrets() -> None:
     with build_test_client(
         allow_test_api_keys=False, routing_log_bucket="test-routing-logs"
     ) as client:
         owner = install_test_supabase_user(
             client.app,
-            token="header.owner.payload",
-            subject="sup_owner",
-            email="owner@example.test",
+            token="header.admin.payload",
+            subject="sup_admin",
+            email="admin@example.test",
         )
-        outsider = install_test_supabase_user(
+        member = install_test_supabase_user(
             client.app,
-            token="header.outsider.payload",
-            subject="sup_outsider",
-            email="outsider@example.test",
+            token="header.member.payload",
+            subject="sup_member",
+            email="member@example.test",
         )
-        organization_id = client.post(
-            "/v1/me/bootstrap", headers=_bearer(owner)
-        ).json()["organizations"][0]["id"]
-        client.post("/v1/me/bootstrap", headers=_bearer(outsider))
+        boot = client.post("/v1/me/bootstrap", headers=_bearer(owner)).json()
+        organization_id = boot["organizations"][0]["id"]
+        member_id = client.post("/v1/me/bootstrap", headers=_bearer(member)).json()[
+            "user_id"
+        ]
+
+        async def add_member() -> None:
+            async with client.app.state.db_session_factory() as session:
+                session.add(
+                    OrganizationMembership(
+                        organization_id=organization_id,
+                        user_id=member_id,
+                        role=OrganizationRole.MEMBER,
+                    )
+                )
+                await session.commit()
+
+        asyncio.run(add_member())
         client.app.state.organization_credential_oauth_service._oauth_client = (
             FakeSubscriptionOAuthClient()
         )
         codex = _connect(client, organization_id, owner, "openai_codex")
-        claude = _connect(client, organization_id, owner, "anthropic_claude_code")
         link = f"/v1/organizations/{organization_id}/link"
 
-        # A developer registers an app in the Dari app: no CLI, no key.
+        # A developer registers an app on the Dari app: https redirect URIs,
+        # or http on localhost.
         bad = client.post(
             f"{link}/apps",
             headers=_bearer(owner),
@@ -626,521 +728,27 @@ def test_the_signed_in_user_connects_apps_and_developers_register_them() -> None
         ]
         # The secret is shown once.
         assert listed[0]["client_secret"] is None
-        # Someone outside the organization sees and registers no apps, and
-        # consents with only their own plans, whatever organization the path
-        # names.
-        assert client.get(f"{link}/apps", headers=_bearer(outsider)).status_code == 403
-        request = {"client_id": app["client_id"], "redirect_uri": REDIRECT_URI}
-        assert (
-            client.get(
-                f"{link}/consent", headers=_bearer(outsider), params=request
-            ).json()["plans"]
-            == []
-        )
-
-        # The consent page offers the plans the app asked for, and marks a
-        # Claude plan unusable unless the app runs Claude Code.
-        plans = client.get(
-            f"{link}/consent", headers=_bearer(owner), params=request
-        ).json()["plans"]
-        assert {plan["id"]: (plan["serves"], plan["usable"]) for plan in plans} == {
-            codex["id"]: ("any_app", True),
-            claude["id"]: ("claude_code", False),
-        }
-        only_codex = client.get(
-            f"{link}/consent",
-            headers=_bearer(owner),
-            params={**request, "plans": "openai_codex"},
-        ).json()["plans"]
-        assert [plan["id"] for plan in only_codex] == [codex["id"]]
-        runs_claude = client.get(
-            f"{link}/consent",
-            headers=_bearer(owner),
-            params={**request, "client": "claude_code codex"},
-        ).json()["plans"]
-        assert all(plan["usable"] for plan in runs_claude)
-
-        approval = {**request, "code_challenge": CHALLENGE}
-        # A plan the app cannot use, or did not ask for, is refused.
-        for refused in (
-            {"credential_ids": [claude["id"]]},
-            {"credential_ids": [codex["id"]], "plans": ["anthropic_claude_code"]},
-        ):
-            response = client.post(
-                f"{link}/consent", headers=_bearer(owner), json={**approval, **refused}
-            )
-            assert response.status_code == 400
-            assert response.json()["detail"] == (
-                "Bench cannot use one of the plans you chose."
-            )
-        approved = client.post(
-            f"{link}/consent",
-            headers=_bearer(owner),
-            json={
-                **approval,
-                "credential_ids": [codex["id"], claude["id"]],
-                "clients": ["claude_code"],
-                "budget": [{"window_minutes": 10080, "max_tokens": 500000}],
-            },
-        )
-        assert approved.status_code == 200
-        tokens = client.post(
-            "/internal/link/token/code",
-            headers=INTERNAL,
-            json={
-                **approval,
-                "client_secret": app["client_secret"],
-                "code": approved.json()["code"],
-            },
-        )
-        assert tokens.status_code == 200
-
-        # Connected Apps: what the user shared, its budget, and its usage.
-        grants = client.get(f"{link}/grants", headers=_bearer(owner)).json()["grants"]
-        assert len(grants) == 1
-        grant = grants[0]
-        assert grant["app_name"] == "Bench"
-        assert {plan["provider"] for plan in grant["plans"]} == {
-            "openai_codex",
-            "anthropic_claude_code",
-        }
-        assert grant["budget"] == [
-            {
-                "window_minutes": 10080,
-                "max_tokens": 500000,
-                "used_tokens": 0,
-                "resets_at": None,
-            }
-        ]
-        assert grant["usage"]["requests"] == 0
-        router_id = client.get(
-            f"/v1/organizations/{organization_id}/routers", headers=_bearer(owner)
-        ).json()["routers"][0]["id"]
-        ingested = client.post(
-            "/internal/routing/requests",
-            headers=INTERNAL,
-            json={
-                **_ingest_payload(
-                    organization_id=organization_id,
-                    router_id=router_id,
-                    request_id="link-app-usage-1",
-                ),
-                "link": {"grant_id": grant["id"], "thinking": "high", "tags": {}},
-            },
-        )
-        assert ingested.status_code == 202, ingested.text
-        used = client.get(f"{link}/grants", headers=_bearer(owner)).json()["grants"][0]
-        assert used["usage"]["requests"] == 1
-        assert used["usage"]["output_tokens"] > 0
-        assert client.get(f"{link}/grants", headers=_bearer(outsider)).json() == {
-            "grants": []
-        }
-        access_token = tokens.json()["access_token"]
-        # One request's usage, by the gateway's request id.
-        for request_id, count in (("link-app-usage-1", 1), ("nope", 0)):
-            one = client.post(
-                "/internal/link/usage",
-                headers=INTERNAL,
-                json={"access_token": access_token, "request_id": request_id},
-            )
-            assert one.status_code == 200
-            assert one.json()["usage"]["requests"] == count
-        # The app sees who approved the grant.
-        detail = client.post(
-            "/internal/link/grant",
-            headers=INTERNAL,
-            json={"access_token": access_token},
-        ).json()["grant"]
-        assert detail["user"] == {"email": "owner@example.test", "name": "User"}
-
-        # Update mode: the consent page opens on the grant as it stands, and
-        # saving changes it in place; its tokens keep working.
-        updating = {**request, "grant_id": grant["id"]}
-        current = client.get(f"{link}/consent", headers=_bearer(owner), params=updating)
-        assert current.status_code == 200
-        assert sorted(current.json()["grant"]["credential_ids"]) == sorted(
-            [codex["id"], claude["id"]]
-        )
-        assert (
-            client.get(
-                f"{link}/consent",
-                headers=_bearer(owner),
-                params={**request, "grant_id": "lgr_nope"},
-            ).status_code
-            == 404
-        )
-        updated = client.post(
-            f"{link}/consent",
-            headers=_bearer(owner),
-            json={**approval, "grant_id": grant["id"], "credential_ids": [codex["id"]]},
-        )
-        assert updated.status_code == 200
-        assert (
-            client.post(
-                f"{link}/consent",
-                headers=_bearer(owner),
-                json={
-                    **approval,
-                    "grant_id": "lgr_nope",
-                    "credential_ids": [codex["id"]],
-                },
-            ).status_code
-            == 400
-        )
-        after = client.post(
-            "/internal/link/grant",
-            headers=INTERNAL,
-            json={"access_token": access_token},
-        ).json()["grant"]
-        assert after["id"] == grant["id"]
-        assert [item["id"] for item in after["subscriptions"]] == [codex["id"]]
-        more = client.post(
-            "/internal/link/token/code",
-            headers=INTERNAL,
-            json={
-                **approval,
-                "client_secret": app["client_secret"],
-                "code": updated.json()["code"],
-            },
-        )
-        assert more.status_code == 200
-        assert client.get(f"{link}/grants", headers=_bearer(owner)).json()["grants"][0][
-            "credential_ids"
-        ] == [codex["id"]]
-
-        budget = client.put(
-            f"{link}/grants/{grant['id']}/budget",
-            headers=_bearer(owner),
-            json={"budget": []},
-        )
-        assert budget.json() == {"updated": True}
-        assert (
-            client.get(f"{link}/grants", headers=_bearer(owner)).json()["grants"][0][
-                "budget"
-            ]
-            == []
-        )
-        assert (
-            client.put(
-                f"{link}/grants/lgr_nope/budget",
-                headers=_bearer(owner),
-                json={"budget": []},
-            ).status_code
-            == 404
-        )
-        # Only five-hour and weekly windows, each with a positive token cap.
-        for invalid in (
-            {"window_minutes": 60, "max_tokens": 1000},
-            {"window_minutes": 300, "max_tokens": 0},
-        ):
-            assert (
-                client.put(
-                    f"{link}/grants/{grant['id']}/budget",
-                    headers=_bearer(owner),
-                    json={"budget": [invalid]},
-                ).status_code
-                == 422
-            )
-        revoked = client.delete(f"{link}/grants/{grant['id']}", headers=_bearer(owner))
-        assert revoked.json() == {"revoked": True}
-        assert (
-            client.delete(
-                f"{link}/grants/{grant['id']}", headers=_bearer(owner)
-            ).status_code
-            == 404
-        )
-        assert client.get(f"{link}/grants", headers=_bearer(owner)).json() == {
-            "grants": []
-        }
-        dead = client.post(
-            "/internal/routing/routers/default/resolve",
-            headers=INTERNAL,
-            json={"api_key": tokens.json()["access_token"]},
-        )
-        assert dead.status_code == 401
-        assert dead.json()["detail"]["code"] == "grant_revoked"
-
-
-class _KeyChecker:
-    """The provider refuses exactly these keys."""
-
-    def __init__(self, rejected: set[str]) -> None:
-        self.rejected = rejected
-
-    async def rejects(self, *, provider: str, key: str) -> bool:
-        return key in self.rejected
-
-
-def test_link_keys_history_and_the_personal_organization() -> None:
-    with build_test_client(
-        allow_test_api_keys=False, routing_log_bucket="test-routing-logs"
-    ) as client:
-        user = install_test_supabase_user(
-            client.app,
-            token="header.keys.payload",
-            subject="sup_keys",
-            email="keys@example.test",
-        )
-        personal_id = client.post("/v1/me/bootstrap", headers=_bearer(user)).json()[
-            "organizations"
-        ][0]["id"]
-        team_id = client.post(
-            "/v1/organizations", headers=_bearer(user), json={"name": "Team"}
-        ).json()["id"]
-        client.app.state.organization_credential_oauth_service._oauth_client = (
-            FakeSubscriptionOAuthClient()
-        )
-        client.app.state.organization_credential_service._key_checker = _KeyChecker(
-            {"sk-or-revoked"}
-        )
-        codex = _connect(client, personal_id, user, "openai_codex")
-        app = client.post(
-            f"/v1/organizations/{team_id}/link/apps",
-            headers=_bearer(user),
-            json={"name": "Notes", "redirect_uris": [REDIRECT_URI]},
-        ).json()
-        # The consent page may name any of the user's organizations; plans,
-        # keys, and grants are the user's own.
-        link = f"/v1/organizations/{team_id}/link"
-
-        # Only a signed-in user manages Link: an API key is refused.
-        cli_key = client.post(
-            f"/v1/organizations/{personal_id}/managed-cli-key/ensure",
-            headers=_bearer(user),
-            json={"device_name": "laptop"},
-        ).json()["api_key"]
-        for method, path in (
-            ("GET", "/grants"),
-            ("POST", "/keys"),
-            ("DELETE", f"/plans/{codex['id']}"),
-        ):
-            refused = client.request(
-                method,
-                f"/v1/organizations/current/link{path}",
-                headers=_bearer(cli_key),
-                json={"provider": "openrouter", "api_key": "sk-or-1"},
-            )
-            assert refused.status_code == 403, path
-
-        # The user adds an API key once its provider accepts it.
-        for provider, key, detail in (
-            ("fal", "sk-fal-1", "Dari Link takes no API keys for fal."),
-            ("openrouter", "sk-or-revoked", "openrouter rejected this API key."),
-        ):
-            bad = client.post(
-                f"{link}/keys",
-                headers=_bearer(user),
-                json={"provider": provider, "api_key": key},
-            )
-            assert bad.status_code == 400
-            assert bad.json()["detail"].startswith(detail)
-        added = client.post(
-            f"{link}/keys",
-            headers=_bearer(user),
-            json={"provider": "openrouter", "api_key": "sk-or-secret-4f2a"},
-        )
-        assert added.status_code == 201
-        key = added.json()
-        assert (key["kind"], key["provider"], key["title"], key["label"]) == (
-            "api_key",
-            "openrouter",
-            "OpenRouter",
-            "Key ending 4f2a",
-        )
-        assert "sk-or-secret" not in added.text
-
-        # The consent page offers what the app asked for: here, only keys.
-        request = {"client_id": app["client_id"], "redirect_uri": REDIRECT_URI}
-        everything = client.get(
-            f"{link}/consent", headers=_bearer(user), params=request
-        ).json()
-        assert [plan["id"] for plan in everything["plans"]] == [codex["id"], key["id"]]
-        assert everything["connectable"] == ["openai_codex", "opencode_go"]
-        assert {"openai", "openrouter", "vercel-ai-gateway"} <= {
-            provider["id"] for provider in everything["key_providers"]
-        }
-        only_keys = client.get(
-            f"{link}/consent",
-            headers=_bearer(user),
-            params={**request, "plans": "api_key", "key_providers": "openrouter"},
-        ).json()
-        assert [plan["id"] for plan in only_keys["plans"]] == [key["id"]]
-        assert only_keys["connectable"] == []
-        assert only_keys["key_providers"] == [
-            {"id": "openrouter", "name": "OpenRouter"}
-        ]
-
-        approval = {**request, "code_challenge": CHALLENGE}
-        code = client.post(
-            f"{link}/consent",
-            headers=_bearer(user),
-            json={**approval, "credential_ids": [codex["id"], key["id"]]},
-        ).json()["code"]
-        access_token = client.post(
-            "/internal/link/token/code",
-            headers=INTERNAL,
-            json={**approval, "code": code},
-        ).json()["access_token"]
-
-        # The app sees the key as a plan, never the key itself.
-        detail = client.post(
-            "/internal/link/grant",
-            headers=INTERNAL,
-            json={"access_token": access_token},
-        )
-        plans = {plan["id"]: plan for plan in detail.json()["grant"]["subscriptions"]}
-        assert (plans[key["id"]]["kind"], plans[key["id"]]["provider"]) == (
-            "api_key",
-            "openrouter",
-        )
-        assert plans[codex["id"]]["kind"] == "openai_codex"
-        assert "sk-or-secret" not in detail.text
-
-        # The grant routes in the personal organization and, by default,
-        # saves no history.
-        def resolve() -> dict:
-            return client.post(
-                "/internal/routing/routers/default/resolve",
-                headers=INTERNAL,
-                json={"api_key": access_token},
-            ).json()
-
-        resolved = resolve()
-        assert resolved["organization_id"] == personal_id
-        assert resolved["zdr"] is True
-        [grant] = client.get(f"{link}/grants", headers=_bearer(user)).json()["grants"]
-        assert grant["save_history"] is False
-        assert {plan["kind"] for plan in grant["plans"]} == {"openai_codex", "api_key"}
-
-        # A request reported without ZDR is still stored ZDR while the grant
-        # saves no history.
-        ingested = client.post(
-            "/internal/routing/requests",
-            headers=INTERNAL,
-            json={
-                **_ingest_payload(
-                    organization_id=personal_id,
-                    router_id=resolved["router_id"],
-                    request_id="link-zdr-1",
-                ),
-                "link": {"grant_id": grant["id"], "thinking": None, "tags": {}},
-            },
-        )
-        assert ingested.status_code == 202, ingested.text
-
-        async def stored_zdr() -> bool:
-            async with client.app.state.db_session_factory() as session:
-                return await session.scalar(
-                    select(RoutingRequest.zdr).where(
-                        RoutingRequest.request_id == "link-zdr-1"
-                    )
-                )
-
-        assert asyncio.run(stored_zdr()) is True
-
-        history = client.put(
-            f"{link}/grants/{grant['id']}/history",
-            headers=_bearer(user),
-            json={"save_history": True},
-        )
-        assert history.json() == {"updated": True}
-        assert resolve()["zdr"] is False
-        assert (
-            client.put(
-                f"{link}/grants/lgr_nope/history",
-                headers=_bearer(user),
-                json={"save_history": True},
-            ).status_code
-            == 404
-        )
-
-        # Removing a plan takes it from the grant; removing the last ends it.
-        removed = client.delete(f"{link}/plans/{key['id']}", headers=_bearer(user))
-        assert removed.json() == {"id": key["id"], "removed": True}
-        assert client.get(f"{link}/grants", headers=_bearer(user)).json()["grants"][0][
-            "credential_ids"
-        ] == [codex["id"]]
-        client.delete(f"{link}/plans/{codex['id']}", headers=_bearer(user))
-        assert client.get(f"{link}/grants", headers=_bearer(user)).json() == {
-            "grants": []
-        }
-        assert resolve()["detail"]["code"] == "grant_revoked"
-        assert (
-            client.delete(
-                f"{link}/plans/{key['id']}", headers=_bearer(user)
-            ).status_code
-            == 404
-        )
-
-
-def test_admins_disable_apps_and_rotate_their_secrets() -> None:
-    with build_test_client(
-        allow_test_api_keys=False, routing_log_bucket="test-routing-logs"
-    ) as client:
-        owner = install_test_supabase_user(
-            client.app,
-            token="header.admin.payload",
-            subject="sup_admin",
-            email="admin@example.test",
-        )
-        member = install_test_supabase_user(
-            client.app,
-            token="header.member.payload",
-            subject="sup_member",
-            email="member@example.test",
-        )
-        organization_id = client.post(
-            "/v1/me/bootstrap", headers=_bearer(owner)
-        ).json()["organizations"][0]["id"]
-        member_id = client.post("/v1/me/bootstrap", headers=_bearer(member)).json()[
-            "user_id"
-        ]
-
-        async def add_member() -> None:
-            async with client.app.state.db_session_factory() as session:
-                session.add(
-                    OrganizationMembership(
-                        organization_id=organization_id,
-                        user_id=member_id,
-                        role=OrganizationRole.MEMBER,
-                    )
-                )
-                await session.commit()
-
-        asyncio.run(add_member())
-        client.app.state.organization_credential_oauth_service._oauth_client = (
-            FakeSubscriptionOAuthClient()
-        )
-        codex = _connect(client, organization_id, owner, "openai_codex")
-        link = f"/v1/organizations/{organization_id}/link"
-        app = client.post(
-            f"{link}/apps",
-            headers=_bearer(owner),
-            json={
-                "name": "Bench",
-                "redirect_uris": [REDIRECT_URI],
-                "confidential": True,
-            },
-        ).json()
         app_path = f"{link}/apps/{app['client_id']}"
 
         # A member who is not an admin registers, rotates, and disables nothing.
+        assert client.get(f"{link}/apps", headers=_bearer(member)).status_code == 403
         member_key = client.post(
             f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
             headers=_bearer(member),
             json={"device_name": "laptop"},
         ).json()["api_key"]
-        registered = client.post(
-            "/internal/link/apps",
-            headers=INTERNAL,
-            json={
-                "api_key": member_key,
+        sneaky = _post(
+            client,
+            "/apps",
+            {
+                "client_id": "lnk_sneaky",
                 "name": "Sneaky",
                 "redirect_uris": [REDIRECT_URI],
+                "api_key": member_key,
             },
+            403,
         )
-        assert registered.status_code == 403
-        assert registered.json()["detail"]["code"] == "permission_denied"
+        assert sneaky["detail"]["code"] == "permission_denied"
         assert client.delete(app_path, headers=_bearer(member)).status_code == 403
         assert (
             client.post(f"{app_path}/secret", headers=_bearer(member)).status_code
@@ -1161,55 +769,22 @@ def test_admins_disable_apps_and_rotate_their_secrets() -> None:
         assert rotated.status_code == 200
         secret = rotated.json()["client_secret"]
         assert secret.startswith("dlk_cs_") and secret != app["client_secret"]
-        request = {"client_id": app["client_id"], "redirect_uri": REDIRECT_URI}
-        approval = {**request, "code_challenge": CHALLENGE}
-        code = client.post(
-            f"{link}/consent",
-            headers=_bearer(owner),
-            json={**approval, "credential_ids": [codex["id"]]},
-        ).json()["code"]
-        stale = client.post(
-            "/internal/link/token/code",
-            headers=INTERNAL,
-            json={**approval, "code": code, "client_secret": app["client_secret"]},
-        )
-        assert stale.json()["detail"]["code"] == "invalid_client"
-        tokens = client.post(
-            "/internal/link/token/code",
-            headers=INTERNAL,
-            json={**approval, "code": code, "client_secret": secret},
-        ).json()
+        assert _post(client, "/apps/record", {"client_id": app["client_id"]})["app"][
+            "client_secret_hash"
+        ] == _hash(secret)
+        grant_id, _ = _save(client, boot["user_id"], app["client_id"], [codex["id"]])
+        access_token = _issue(client, grant_id)
 
-        # Disabling ends its grants and refuses it everywhere.
+        # Disabling ends its grants and the gateway finds no app to serve.
         disabled = client.delete(app_path, headers=_bearer(owner))
         assert disabled.json() == {"client_id": app["client_id"], "disabled": True}
         assert (
             client.delete(f"{link}/apps/lnk_nope", headers=_bearer(owner)).status_code
             == 404
         )
-        assert client.post(
-            "/internal/link/apps/lookup",
-            headers=INTERNAL,
-            json={"client_id": app["client_id"]},
-        ).json() == {"app": None}
-        assert (
-            client.get(
-                f"{link}/consent", headers=_bearer(owner), params=request
-            ).status_code
-            == 404
-        )
-        refreshed = client.post(
-            "/internal/link/token/refresh",
-            headers=INTERNAL,
-            json={
-                "client_id": app["client_id"],
-                "client_secret": secret,
-                "refresh_token": tokens["refresh_token"],
-            },
-        )
-        assert refreshed.json()["detail"]["code"] == "invalid_client"
+        assert _post(client, "/apps/record", {"client_id": app["client_id"]}) == {
+            "app": None
+        }
+        assert _record(client, access_token)["revoked_by"] == "app"
         [listed] = client.get(f"{link}/apps", headers=_bearer(owner)).json()["apps"]
         assert listed["disabled_at"] is not None
-        assert client.get(f"{link}/grants", headers=_bearer(owner)).json() == {
-            "grants": []
-        }

@@ -71,11 +71,7 @@ from app.dependencies import (
     get_routing_usage_recorder,
 )
 from app.settings import Settings
-from agent_host.application.link import (
-    LinkTokenRejectedError,
-    link_grant_has_available_subscription,
-)
-from app.routes.internal.link import link_token_rejected_detail
+from agent_host.application.link import link_grant_has_available_subscription
 from agent_host.application.organizations import OrganizationService
 from agent_host.application.routing_request_costs import request_costs
 from agent_host.application.routing_leases import (
@@ -165,20 +161,33 @@ async def resolve_model_router(
     session.info["organization_credential_refresh_commit"] = session.commit
     try:
         try:
-            resolved = await service.resolve_router(
-                session,
-                router_id=router_id,
-                plaintext_api_key=payload.api_key,
-                prefix_hashes=payload.prefix_hashes,
-                conversation_id=payload.conversation_id,
-                client_harness=payload.client_harness,
-            )
+            resolved = None
+            if payload.api_key is not None:
+                resolved = await service.resolve_router(
+                    session,
+                    router_id=router_id,
+                    plaintext_api_key=payload.api_key,
+                    prefix_hashes=payload.prefix_hashes,
+                    conversation_id=payload.conversation_id,
+                    client_harness=payload.client_harness,
+                )
+            elif (grant := payload.link_grant) is not None:
+                # The routing service authenticated the grant by its token and
+                # checked its liveness and budget.
+                resolved = await service.resolve_link_router(
+                    session,
+                    router_id=router_id,
+                    grant_id=grant.id,
+                    pins=None
+                    if grant.pins is None
+                    else [(pin.model, pin.thinking) for pin in grant.pins],
+                    tags=grant.tags,
+                    prefix_hashes=payload.prefix_hashes,
+                    conversation_id=payload.conversation_id,
+                    client_harness=payload.client_harness,
+                )
         finally:
             session.info.pop("organization_credential_refresh_commit", None)
-    except LinkTokenRejectedError as exc:
-        raise HTTPException(
-            status_code=401, detail=link_token_rejected_detail(exc)
-        ) from exc
     except PersonalSubscriptionUnavailableError as exc:
         resets_at = getattr(exc, "resets_at", None)
         raise HTTPException(

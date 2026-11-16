@@ -18,6 +18,7 @@ from pydantic import (
 )
 
 from .credentials import SubscriptionOAuthProvider
+from .link_api import LinkPinBody
 from .reasoning_api import ReasoningEffort
 from .routing_billing_api import (
     ResolvedProviderKeySource,
@@ -663,12 +664,26 @@ class RouterRequestsResponseBody(BaseModel):
     next_offset: int | None
 
 
-class ResolveRouterPayload(BaseModel):
-    """Internal request to resolve a router for one routing API key."""
+class ResolveLinkGrant(BaseModel):
+    """A Dari Link grant the routing service already authenticated by its token."""
 
     model_config = ConfigDict(extra="forbid")
 
-    api_key: str = Field(min_length=1)
+    id: str = Field(min_length=1, max_length=255)
+    # A child token's models, each with its pinned thinking; null for an
+    # access token.
+    pins: list[LinkPinBody] | None = Field(default=None, max_length=16)
+    tags: dict[str, str] | None = Field(default=None, max_length=32)
+
+
+class ResolveRouterPayload(BaseModel):
+    """Internal request to resolve a router for one routing API key, or for a
+    Dari Link grant; exactly one of them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    api_key: str | None = Field(default=None, min_length=1)
+    link_grant: ResolveLinkGrant | None = None
     client_harness: ClientHarness | None = None
     prefix_hashes: list[RoutingPrefixHash] | None = Field(
         default=None,
@@ -676,6 +691,12 @@ class ResolveRouterPayload(BaseModel):
     )
     conversation_id: str | None = Field(default=None, min_length=1, max_length=200)
     include_public_eval_catalog: bool = False
+
+    @model_validator(mode="after")
+    def _one_principal(self) -> ResolveRouterPayload:
+        if (self.api_key is None) == (self.link_grant is None):
+            raise ValueError("Send exactly one of api_key and link_grant.")
+        return self
 
 
 class AutoRouterAuthorizePayload(BaseModel):

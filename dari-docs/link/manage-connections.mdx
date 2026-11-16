@@ -33,10 +33,14 @@ DariLink.open(async () => ({ ...options, grantId: tokens.grantId }));
 
 The user sees what they shared, ticked, and can add or remove plans. The same `grantId` and tokens keep working. If they open it from another browser, they get a fresh connection instead.
 
+## Where Users Manage It
+
+Users see every app they connected at `/v1/link/connections` on your gateway, in the browser they connected from: what each app shares and used, its token caps, and **Disconnect**. Link there with `grant.manage_url`.
+
 ## Disconnect
 
 ```ts
-import { revoke } from "@mupt-ai/dari-gateway/link_client";
+import { revoke } from "@mupt-ai/dari-gateway/link/client";
 
 await revoke({ ...client, token: tokens.refreshToken });
 await db.deleteTokens(userId);

@@ -8,7 +8,6 @@ import Admin from "@/routes/Admin";
 import ApiKeys from "@/routes/ApiKeys";
 import AppLayout from "@/routes/AppLayout";
 import AuthCallback from "@/routes/AuthCallback";
-import ConnectedApps from "@/routes/ConnectedApps";
 import Credentials from "@/routes/Credentials";
 import ModelNew, { ModelEdit, ModelView } from "@/routes/ModelNew";
 import Models from "@/routes/Models";
@@ -20,7 +19,6 @@ import ConversationDetailPage from "@/routes/observability/ConversationDetailPag
 import EvalDetail from "@/routes/EvalDetail";
 import EvalNew from "@/routes/EvalNew";
 import Evals from "@/routes/Evals";
-import LinkAuthorize from "@/routes/LinkAuthorize";
 import Login from "@/routes/Login";
 import Router from "@/routes/Router";
 import RouterDetail from "@/routes/RouterDetail";
@@ -83,8 +81,6 @@ export default function App() {
         <Route path="*" element={<RedirectToLogin />} />
       ) : (
         <>
-        {/* An app's "Connect with Dari" popup: the consent page, without the app shell. */}
-        <Route path="/link/authorize" element={<LinkAuthorize />} />
         <Route element={<AppLayout session={auth.session} />}>
           <Route index element={<Navigate to="/routers" replace />} />
           <Route path="/router" element={<Navigate to="/routers" replace />} />
@@ -132,8 +128,7 @@ export default function App() {
           <Route path="/admin" element={<Navigate to="/admin/organizations" replace />} />
           <Route path="/admin/:section" element={<Admin />} />
           <Route path="/api-keys" element={<ApiKeys />} />
-          <Route path="/credentials" element={<CredentialsRoute />} />
-          <Route path="/connected-apps" element={<ConnectedApps />} />
+          <Route path="/credentials" element={<Credentials />} />
           <Route path="/invitations/:invitationId/accept" element={<AcceptInvitation />} />
           <Route path="/usage" element={<Usage />} />
           <Route path="/settings" element={<Settings />} />
@@ -166,19 +161,3 @@ function usePostHogPageViews(): void {
   }, [location.pathname, location.search, location.hash]);
 }
 
-// Dari Link's "Manage On Dari" links once pointed at
-// `/credentials?section=connected-apps&grant=<id>`.
-function CredentialsRoute() {
-  const location = useLocation();
-  const params = new URLSearchParams(location.search);
-  if (params.get("section") === "connected-apps") {
-    const grant = params.get("grant");
-    return (
-      <Navigate
-        to={grant ? `/connected-apps?grant=${encodeURIComponent(grant)}` : "/connected-apps"}
-        replace
-      />
-    );
-  }
-  return <Credentials />;
-}

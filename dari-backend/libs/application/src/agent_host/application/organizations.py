@@ -879,6 +879,26 @@ class OrganizationService:
         await self._create_personal_organization(session, user)
         return await self.list_organizations(session, user.id)
 
+    async def create_link_consumer(self, session: AsyncSession) -> str:
+        """Make the account of a Dari Link consumer and return its user id.
+
+        A consumer never signs in to Dari: the account has a synthetic
+        identity, and its personal organization's initial router is the one
+        its grants route through. Flushed, not committed: the caller commits
+        it with what it stores for the consumer.
+        """
+        user_id = generate_prefixed_id("usr")
+        user = User(
+            id=user_id,
+            supabase_user_id=f"link:{user_id}",
+            email=f"{user_id}@link.dari.invalid",
+            display_name=None,
+        )
+        session.add(user)
+        await session.flush()
+        await self._create_personal_organization(session, user)
+        return user_id
+
     async def _create_personal_organization(
         self,
         session: AsyncSession,

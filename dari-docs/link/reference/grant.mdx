@@ -41,7 +41,7 @@ icon: "file-code"
   ],
   "models": [{ "id": "dari/model/openai/gpt-5.5", "name": "GPT-5.5" }],
   "routes": true,
-  "user": null
+  "manage_url": "https://routing.dari.dev/v1/link/connections#lgr_…"
 }
 ```
 
@@ -59,6 +59,6 @@ icon: "file-code"
 | `plans[].model_prefix` | For OpenRouter/Vercel keys: any model id with this prefix works |
 | `models` | What your app can name right now |
 | `routes` | Whether `dari/routing` works |
-| `user` | The Dari account that approved, or `null` on a self-hosted gateway |
+| `manage_url` | The connections page, where the user manages this connection |
 
 The same object comes back from `exchange` and every refresh (in camelCase in the JS client).

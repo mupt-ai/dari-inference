@@ -7,7 +7,7 @@ icon: "box"
 Don't hand your user's access token to a sandbox. Mint a **child token** instead:
 
 ```ts
-import { childToken } from "@mupt-ai/dari-gateway/link_client";
+import { childToken } from "@mupt-ai/dari-gateway/link/client";
 
 const sandbox = await childToken({
   ...client,
@@ -38,7 +38,7 @@ The sandbox only needs HTTPS to your Dari gateway's host. It never talks to Open
 ## Get A Trial's Cost
 
 ```ts
-import { usage } from "@mupt-ai/dari-gateway/link_client";
+import { usage } from "@mupt-ai/dari-gateway/link/client";
 
 const report = await usage({ fetcher: dari, tags: { trial: "7" } });
 ```

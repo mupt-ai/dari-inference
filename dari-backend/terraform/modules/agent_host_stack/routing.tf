@@ -142,6 +142,11 @@ resource "google_cloud_run_v2_service" "routing" {
       }
 
       env {
+        name  = "DARI_LINK_SESSION_SECRET"
+        value = random_password.link_session_secret.result
+      }
+
+      env {
         name  = "DARI_ROUTING_SELECTOR_MODEL"
         value = "openai/gpt-5.4-nano"
       }

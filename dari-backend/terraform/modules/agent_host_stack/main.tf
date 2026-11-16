@@ -265,6 +265,12 @@ resource "random_password" "routing_internal_token" {
   special = false
 }
 
+# Signs the Dari Link pages' cookies on every routing instance.
+resource "random_password" "link_session_secret" {
+  length  = 48
+  special = false
+}
+
 resource "google_service_account" "api" {
   account_id   = local.api_service_account_id
   display_name = "Agent Host API (${var.environment})"

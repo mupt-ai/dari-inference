@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
 
-import { handleLinkRequest } from "@mupt-ai/dari-gateway/ingress/link";
+import { handleLinkRequest } from "@mupt-ai/dari-gateway/link/endpoints";
+import { linkHash } from "@mupt-ai/dari-gateway/link/grants";
 import type { GatewayPlatform, SubscriptionHold } from "@mupt-ai/dari-gateway/platform/platform";
 
 import { hostedLink } from "./hosted_link";
@@ -20,12 +21,73 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-function answer(status: number, body: unknown, calls: Array<{ url: string; body: unknown }> = []) {
+type Call = { url: string; body: any };
+
+function answer(status: number, body: unknown, calls: Call[] = []) {
   globalThis.fetch = (async (url: string, init: RequestInit) => {
     calls.push({ url, body: JSON.parse(String(init.body)) });
     return Response.json(body, { status });
   }) as unknown as typeof fetch;
   return calls;
+}
+
+// The control plane: each internal Link path (and any other internal path in
+// full) answers with its body, or with the Response given for it.
+function storage(routes: Record<string, unknown>, calls: Call[] = []) {
+  globalThis.fetch = (async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname.replace("/internal/link/", "");
+    calls.push({ url: path, body: JSON.parse(String(init.body)) });
+    if (!(path in routes)) return Response.json({ detail: "unexpected" }, { status: 500 });
+    const route = routes[path];
+    return route instanceof Response ? route : Response.json(route);
+  }) as unknown as typeof fetch;
+  return calls;
+}
+
+const RESOLVE = "/internal/routing/routers/default/resolve";
+const PLAN = {
+  id: "cred_a",
+  kind: "openai_codex",
+  title: "ChatGPT",
+  provider: "openai_codex",
+  name: "OPENAI_CODEX_OAUTH_TOKEN",
+  label: null,
+  account_email: "a@example.com",
+  unavailable_until: null,
+  usage: [],
+};
+const GRANT = {
+  id: "lgr_1",
+  client_id: "lnk_1",
+  app_name: "Notes",
+  user_id: "usr_1",
+  credential_ids: ["cred_a"],
+  created_at: "2026-11-13T00:00:00Z",
+  budget: [],
+};
+
+const APP = { client_id: "lnk_1", name: "Notes", redirect_uris: ["https://app.example/cb"], confidential: false, client_secret_hash: null };
+const SECRET_APP = { ...APP, confidential: true, client_secret_hash: linkHash("dlk_cs_1") };
+const HOUR = 3_600_000;
+
+function token(overrides: Record<string, unknown> = {}) {
+  return {
+    token: {
+      kind: "access",
+      expires_at: Date.now() + HOUR,
+      rotated_at: null,
+      pins: null,
+      tags: null,
+      grant_id: "lgr_1",
+      client_id: "lnk_1",
+      credential_ids: ["cred_a"],
+      budget: [],
+      revoked_at: null,
+      revoked_by: null,
+      usable: true,
+      ...overrides,
+    },
+  };
 }
 
 async function failure(promise: Promise<unknown>): Promise<HttpError> {
@@ -38,27 +100,43 @@ async function failure(promise: Promise<unknown>): Promise<HttpError> {
   throw new Error("expected a failure");
 }
 
-test("a code exchange reaches the control plane and returns its tokens", async () => {
-  const calls = answer(200, { access_token: "dlk_at_1", refresh_token: "dlk_rt_1", expires_in: 3600 });
+test("a code exchange stores only hashes on the control plane and returns the tokens", async () => {
+  const calls = storage({ "apps/record": { app: APP }, "codes/redeem": { grant_id: "lgr_1" } });
   const tokens = await hostedLink.exchangeCode({
     clientId: "lnk_1",
     code: "dlk_code_1",
     redirectUri: "https://app.example/cb",
     codeChallenge: "challenge",
   });
-  expect(tokens).toEqual({ accessToken: "dlk_at_1", refreshToken: "dlk_rt_1", expiresIn: 3600 });
-  expect(calls).toEqual([{
-    url: "http://backend.test/internal/link/token/code",
-    body: { client_id: "lnk_1", code: "dlk_code_1", redirect_uri: "https://app.example/cb", code_challenge: "challenge" },
-  }]);
+  expect(tokens.accessToken).toStartWith("dlk_at_");
+  expect(tokens.refreshToken).toStartWith("dlk_rt_");
+  expect(tokens.expiresIn).toBe(3600);
+  // The code is spent in the same step that stores its tokens.
+  expect(calls.map((call) => call.url)).toEqual(["apps/record", "codes/redeem"]);
+  const issued = calls[1]!.body;
+  expect(issued).toMatchObject({
+    code_hash: linkHash("dlk_code_1"),
+    client_id: "lnk_1",
+    redirect_uri: "https://app.example/cb",
+    code_challenge: "challenge",
+    tokens: [{ kind: "access" }, { kind: "refresh", expires_at: null }],
+  });
+  expect(issued.tokens.map((entry: { token_hash: string }) => entry.token_hash)).toEqual([
+    linkHash(tokens.accessToken),
+    linkHash(tokens.refreshToken),
+  ]);
+  expect(issued.tokens[0].expires_at - issued.now).toBe(HOUR);
+
+  // A code the control plane does not redeem issues nothing.
+  const refused = storage({ "apps/record": { app: APP }, "codes/redeem": { grant_id: null } });
+  expect(await failure(hostedLink.exchangeCode({ clientId: "lnk_1", code: "dlk_code_x", redirectUri: "https://app.example/cb", codeChallenge: "challenge" })))
+    .toMatchObject({ status: 400, code: "invalid_grant" });
+  expect(refused.map((call) => call.url)).toEqual(["apps/record", "codes/redeem"]);
 });
 
 test("control-plane refusals keep their status and code; anything else is a 502", async () => {
-  answer(400, { detail: { code: "invalid_grant", message: "The refresh token is invalid or revoked." } });
-  expect(await failure(hostedLink.refresh({ clientId: "lnk_1", refreshToken: "dlk_rt_old" }))).toMatchObject({
-    status: 400,
-    code: "invalid_grant",
-  });
+  answer(403, { detail: { code: "permission_denied", message: "Use your personal Dari key." } });
+  expect(await failure(hostedLink.grants("dari_org"))).toMatchObject({ status: 403, code: "permission_denied" });
   answer(401, { detail: "Invalid key." });
   expect((await failure(hostedLink.grants("dari_x"))).status).toBe(401);
   answer(500, { detail: "boom" });
@@ -67,9 +145,13 @@ test("control-plane refusals keep their status and code; anything else is a 502"
   expect((await failure(hostedLink.grants("dari_x"))).status).toBe(502);
 });
 
-test("an unknown client id is null", async () => {
-  answer(200, { app: null });
+test("an unknown or disabled client id is null and proves nothing", async () => {
+  storage({ "apps/record": { app: null } });
   expect(await hostedLink.app("lnk_missing")).toBeNull();
+  expect(await failure(hostedLink.refresh({ clientId: "lnk_missing", refreshToken: "dlk_rt_1" }))).toMatchObject({
+    status: 401,
+    code: "invalid_client",
+  });
 });
 
 test("a hold under a Link grant asks the control plane about the grant's plans only", async () => {
@@ -88,35 +170,32 @@ test("a hold under a Link grant asks the control plane about the grant's plans o
 });
 
 test("an app registers without a key, sees its grant, and revokes it", async () => {
-  const calls = answer(201, {
-    client_id: "lnk_open",
-    name: "Open",
-    redirect_uris: ["https://app.example/cb"],
-    confidential: false,
-    client_secret: null,
+  // The gateway makes the client id and the secret; the control plane stores the secret's hash.
+  const calls = storage({ apps: {} });
+  const registered = await hostedLink.registerApp({ name: "Open", redirectUris: ["https://app.example/cb"], confidential: true });
+  expect(registered).toMatchObject({ name: "Open", redirectUris: ["https://app.example/cb"], confidential: true });
+  expect(registered.clientId).toStartWith("lnk_");
+  expect(registered.clientSecret).toStartWith("dlk_cs_");
+  expect(calls[0]).toEqual({
+    url: "apps",
+    body: {
+      client_id: registered.clientId,
+      name: "Open",
+      redirect_uris: ["https://app.example/cb"],
+      client_secret_hash: linkHash(registered.clientSecret!),
+      api_key: null,
+    },
   });
-  expect(await hostedLink.registerApp({ name: "Open", redirectUris: ["https://app.example/cb"] })).toEqual({
-    clientId: "lnk_open",
-    name: "Open",
-    redirectUris: ["https://app.example/cb"],
-    confidential: false,
-  });
-  expect(calls[0]!.body).toEqual({ name: "Open", redirect_uris: ["https://app.example/cb"], confidential: false });
 
-  answer(200, {
-    grant: {
-      id: "lgr_1",
-      client_id: "lnk_open",
-      app_name: "Open",
-      created_at: "2026-11-13T00:00:00Z",
-      subscriptions: [{
-        id: "cred_a",
-        kind: "openai_codex",
-        title: "ChatGPT",
-        provider: "openai_codex",
-        name: "OPENAI_CODEX_OAUTH_TOKEN",
-        label: null,
-        account_email: "a@example.com",
+  // Its budget is counted here from the requests' token totals.
+  const now = Date.now();
+  const reads = storage({
+    "tokens/record": token({ budget: [{ window_minutes: 10080, max_tokens: 500_000 }] }),
+    "grants/get": { grant: { ...GRANT, credential_ids: ["cred_a", "cred_k"], budget: [{ window_minutes: 10080, max_tokens: 500_000 }] } },
+    "grants/budget-uses": { uses: [{ at: now - HOUR, tokens: 312_000 }, { at: now - 2 * HOUR, tokens: 200_000 }] },
+    "plans/by-id": {
+      plans: [{
+        ...PLAN,
         unavailable_until: "2026-11-14T00:00:00Z",
         usage: [{ minutes: 300, utilization: 0.4, resets_at: "2026-11-13T05:00:00Z" }],
       }, {
@@ -130,14 +209,12 @@ test("an app registers without a key, sees its grant, and revokes it", async () 
         unavailable_until: null,
         usage: [],
       }],
-      budget: [{ window_minutes: 10080, max_tokens: 500_000, used_tokens: 512_000, resets_at: "2026-11-16T00:00:00Z" }],
-      user: { email: "me@example.com", name: null },
     },
   });
   expect(await hostedLink.grant("dlk_at_1")).toEqual({
     id: "lgr_1",
-    clientId: "lnk_open",
-    appName: "Open",
+    clientId: "lnk_1",
+    appName: "Notes",
     createdAt: "2026-11-13T00:00:00Z",
     subscriptions: [{
       id: "cred_a",
@@ -158,61 +235,125 @@ test("an app registers without a key, sees its grant, and revokes it", async () 
       unavailableUntil: null,
       usage: [],
     }],
-    budget: [{ windowMinutes: 10080, maxTokens: 500_000, usedTokens: 512_000, resetsAt: "2026-11-16T00:00:00Z" }],
-    // The Dari account that approved it.
-    user: { email: "me@example.com", name: null },
+    budget: [{ windowMinutes: 10080, maxTokens: 500_000, usedTokens: 512_000, resetsAt: new Date(now - 2 * HOUR + 10080 * 60_000).toISOString() }],
   });
-  answer(200, { grant: null });
-  expect(await failure(hostedLink.grant("dlk_at_unknown"))).toMatchObject({ status: 401, code: "authentication_error" });
+  // The control plane sees the token's hash and then the grant's id, never the token.
+  expect(reads.slice(0, 2)).toEqual([
+    { url: "tokens/record", body: { token_hash: linkHash("dlk_at_1") } },
+    { url: "grants/get", body: { grant_id: "lgr_1" } },
+  ]);
+  expect(reads.find((call) => call.url === "grants/budget-uses")!.body).toEqual({ grant_id: "lgr_1", since: expect.any(Number) });
 
-  const revokes = answer(200, { revoked: true });
-  await hostedLink.revokeToken({ clientId: "lnk_open", token: "dlk_rt_1" });
-  expect(revokes).toEqual([{ url: "http://backend.test/internal/link/revoke", body: { client_id: "lnk_open", token: "dlk_rt_1" } }]);
+  // A refresh token revokes its grant; a child token ends only itself.
+  const revokes = storage({ "apps/record": { app: APP }, "tokens/record": token({ kind: "refresh", expires_at: null }), "grant/end": { revoked: true } });
+  await hostedLink.revokeToken({ clientId: "lnk_1", token: "dlk_rt_1" });
+  expect(revokes[2]).toEqual({ url: "grant/end", body: { grant_id: "lgr_1", by: "app", now: expect.any(Number) } });
+  const ended = storage({ "apps/record": { app: APP }, "tokens/record": token({ kind: "child", pins: [{ model: "openai/gpt-5.5", thinking: null }] }), "tokens/delete": {} });
+  await hostedLink.revokeToken({ clientId: "lnk_1", token: "dlk_ct_1" });
+  expect(ended[2]).toEqual({ url: "tokens/delete", body: { token_hash: linkHash("dlk_ct_1") } });
+  // Another client's token is left alone.
+  const other = storage({ "apps/record": { app: APP }, "tokens/record": token({ client_id: "lnk_other" }) });
+  await hostedLink.revokeToken({ clientId: "lnk_1", token: "dlk_at_1" });
+  expect(other.map((call) => call.url)).toEqual(["apps/record", "tokens/record"]);
 });
 
-test("a grant that cannot serve keeps its code and reset time", async () => {
-  answer(424, {
-    detail: { code: "subscription_exhausted", message: "At their usage limits.", resets_at: "2099-01-01T00:00:00+00:00" },
+test("a link token is checked here and resolves its grant, not the token", async () => {
+  // The control plane gets the grant and a child token's pins, never the token.
+  const resolved = { router_id: "rt_1", api_key_id: null, attributed_user_id: "usr_1", enabled_models: [] };
+  const calls = storage({
+    "tokens/record": token({ kind: "child", pins: [{ model: "openai/gpt-5.5", thinking: "high" }], tags: { run: "r1" } }),
+    [RESOLVE]: resolved,
+  });
+  expect(await resolveRouter({ routerId: "default", apiKey: "dlk_ct_1", clientHarness: "codex" })).toMatchObject(resolved);
+  expect(calls[1]).toEqual({
+    url: RESOLVE,
+    body: { link_grant: { id: "lgr_1", pins: [{ model: "openai/gpt-5.5", thinking: "high" }], tags: { run: "r1" } } },
+  });
+  // A link token serves only the default router.
+  storage({ "tokens/record": token() });
+  expect(await failure(resolveRouter({ routerId: "rt_other", apiKey: "dlk_at_1" }))).toMatchObject({ status: 403 });
+
+  // A grant at its budget is refused here until its window rolls on.
+  const now = Date.now();
+  const budgeted = storage({
+    "tokens/record": token({ budget: [{ window_minutes: 300, max_tokens: 1000 }] }),
+    "grants/budget-uses": { uses: [{ at: now - HOUR, tokens: 1200 }] },
+  });
+  const over = await failure(resolveRouter({ routerId: "default", apiKey: "dlk_at_1" }));
+  expect(over).toMatchObject({ status: 424, code: "grant_budget_exhausted", body: { resets_at: new Date(now - HOUR + 300 * 60_000).toISOString() } });
+  expect(budgeted.map((call) => call.url)).toEqual(["tokens/record", "grants/budget-uses"]);
+
+  // What the grant's plans cannot serve keeps its code and reset time.
+  storage({
+    "tokens/record": token(),
+    [RESOLVE]: Response.json(
+      { detail: { code: "subscription_exhausted", message: "At their usage limits.", resets_at: "2099-01-01T00:00:00+00:00" } },
+      { status: 424 },
+    ),
   });
   const error = await failure(resolveRouter({ routerId: "default", apiKey: "dlk_at_1" }));
   expect(error).toMatchObject({ status: 424, code: "subscription_exhausted", body: { resets_at: "2099-01-01T00:00:00.000Z" } });
   expect(error.headers?.["Retry-After"]).toBeDefined();
-  answer(424, { detail: { code: "subscription_client_mismatch", message: "Claude Code only." } });
-  expect(await failure(resolveRouter({ routerId: "default", apiKey: "dlk_at_1" }))).toMatchObject({
-    status: 424,
-    code: "subscription_client_mismatch",
-  });
+
+  // Any other key goes to the control plane as before.
+  const other = storage({ [RESOLVE]: Response.json({ detail: "Missing or invalid router/API key." }, { status: 401 }) });
+  expect((await failure(resolveRouter({ routerId: "default", apiKey: "dari_x" }))).code).toBe("routing_key_resolution_failed");
+  expect(other).toEqual([{ url: RESOLVE, body: { api_key: "dari_x" } }]);
 });
 
 test("a dead link token says why, at resolve and at the grant", async () => {
-  const revoked = { code: "grant_revoked", message: "The user revoked this Dari Link grant.", revoked_by: "user", revoked_at: "2026-11-13T01:00:00+00:00" };
-  answer(401, { detail: revoked });
-  for (const call of [resolveRouter({ routerId: "default", apiKey: "dlk_at_1" }), hostedLink.grant("dlk_at_1")]) {
-    const error = await failure(call);
-    expect(error).toMatchObject({ status: 401, code: "grant_revoked" });
-    expect(error.body).toEqual({ revoked_by: "user", revoked_at: "2026-11-13T01:00:00+00:00" });
-  }
-  answer(401, { detail: { code: "link_token_expired", message: "This Dari Link token expired." } });
+  storage({ "tokens/record": token({ revoked_at: Date.parse("2026-11-13T01:00:00Z"), revoked_by: "user" }) });
+  const atResolve = await failure(resolveRouter({ routerId: "default", apiKey: "dlk_at_1" }));
+  expect(atResolve).toMatchObject({ status: 401, code: "grant_revoked" });
+  expect(atResolve.body).toEqual({ revoked_by: "user", revoked_at: "2026-11-13T01:00:00.000Z" });
+  storage({ "tokens/record": token({ expires_at: Date.now() - 1 }) });
   expect(await failure(resolveRouter({ routerId: "default", apiKey: "dlk_at_1" }))).toMatchObject({
     status: 401,
     code: "link_token_expired",
   });
-  // Any other key is refused as before.
-  answer(401, { detail: "Missing or invalid router/API key." });
-  expect((await failure(resolveRouter({ routerId: "default", apiKey: "dari_x" }))).code).toBe("routing_key_resolution_failed");
+
+  // At the grant, the gateway reads the stored token and says why itself.
+  storage({ "tokens/record": token({ revoked_at: Date.parse("2026-11-13T01:00:00Z"), revoked_by: "user" }) });
+  const atGrant = await failure(hostedLink.grant("dlk_at_1"));
+  expect(atGrant).toMatchObject({ status: 401, code: "grant_revoked" });
+  expect(atGrant.body).toEqual({ revoked_by: "user", revoked_at: "2026-11-13T01:00:00.000Z" });
+  storage({ "tokens/record": token({ expires_at: Date.now() - 1 }) });
+  expect(await failure(hostedLink.grant("dlk_at_1"))).toMatchObject({ status: 401, code: "link_token_expired" });
+  // A grant whose user left its organization, and a token never issued, are unknown.
+  storage({ "tokens/record": token({ usable: false }) });
+  expect(await failure(hostedLink.grant("dlk_at_1"))).toMatchObject({ status: 401, code: "authentication_error" });
+  storage({ "tokens/record": { token: null } });
+  expect(await failure(hostedLink.grant("dlk_at_unknown"))).toMatchObject({ status: 401, code: "authentication_error" });
 });
 
-test("a confidential client's secret and a child token reach the control plane", async () => {
-  // A client without its secret is refused as a 401 at the token endpoint.
-  answer(400, { detail: { code: "invalid_client", message: "Unknown client, or a missing or wrong client secret." } });
-  expect(await failure(hostedLink.refresh({ clientId: "lnk_1", refreshToken: "dlk_rt_1" }))).toMatchObject({
-    status: 401,
-    code: "invalid_client",
-  });
-  answer(400, { detail: { code: "refresh_race", message: "Just rotated." } });
-  expect((await failure(hostedLink.refresh({ clientId: "lnk_1", refreshToken: "dlk_rt_1" }))).code).toBe("refresh_race");
+test("a confidential client proves its secret, and refreshes and child tokens are stored by hash", async () => {
+  // A confidential client without its secret, or with the wrong one, is refused before anything is read.
+  for (const clientSecret of [undefined, "dlk_cs_wrong"]) {
+    const calls = storage({ "apps/record": { app: SECRET_APP } });
+    expect(await failure(hostedLink.refresh({ clientId: "lnk_1", ...(clientSecret ? { clientSecret } : {}), refreshToken: "dlk_rt_1" })))
+      .toMatchObject({ status: 401, code: "invalid_client" });
+    expect(calls.map((call) => call.url)).toEqual(["apps/record"]);
+  }
 
-  const calls = answer(200, { access_token: "dlk_ct_1", expires_in: 43200, grant_id: "lgr_1" });
+  // A public client's refresh rotates the presented token in the same step that stores the new ones.
+  const refresh = { kind: "refresh", expires_at: null };
+  const rotated = storage({ "apps/record": { app: APP }, "tokens/record": token(refresh), "tokens/issue": { result: "ok" } });
+  const tokens = await hostedLink.refresh({ clientId: "lnk_1", refreshToken: "dlk_rt_1" });
+  expect(tokens.refreshToken).not.toBe("dlk_rt_1");
+  expect(rotated[2]!.body).toMatchObject({ rotate: linkHash("dlk_rt_1"), tokens: [{ kind: "access" }, { kind: "refresh" }] });
+  // Losing that step to another request is a race.
+  storage({ "apps/record": { app: APP }, "tokens/record": token(refresh), "tokens/issue": { result: "race" } });
+  expect((await failure(hostedLink.refresh({ clientId: "lnk_1", refreshToken: "dlk_rt_1" }))).code).toBe("refresh_race");
+  // A rotated token presented long after leaked: the grant is revoked.
+  const leaked = storage({ "apps/record": { app: APP }, "tokens/record": token({ ...refresh, rotated_at: Date.now() - HOUR }), "grant/end": { revoked: true } });
+  expect((await failure(hostedLink.refresh({ clientId: "lnk_1", refreshToken: "dlk_rt_1" }))).code).toBe("invalid_grant");
+  expect(leaked[2]).toMatchObject({ url: "grant/end", body: { grant_id: "lgr_1", by: "reuse_detected" } });
+  // A confidential client keeps its refresh token.
+  const kept = storage({ "apps/record": { app: SECRET_APP }, "tokens/record": token(refresh), "tokens/issue": { result: "ok" } });
+  expect((await hostedLink.refresh({ clientId: "lnk_1", clientSecret: "dlk_cs_1", refreshToken: "dlk_rt_1" })).refreshToken).toBe("dlk_rt_1");
+  expect(kept[2]!.body.rotate).toBeUndefined();
+
+  const calls = storage({ "apps/record": { app: SECRET_APP }, "tokens/record": token(), "tokens/issue": { result: "ok" } });
   const child = await hostedLink.exchangeToken({
     clientId: "lnk_1",
     clientSecret: "dlk_cs_1",
@@ -221,75 +362,110 @@ test("a confidential client's secret and a child token reach the control plane",
     expiresIn: 43200,
     tags: { run: "r1" },
   });
-  expect(child).toEqual({ accessToken: "dlk_ct_1", expiresIn: 43200, grantId: "lgr_1" });
-  expect(calls).toEqual([{
-    url: "http://backend.test/internal/link/token/exchange",
-    body: {
-      client_id: "lnk_1",
-      client_secret: "dlk_cs_1",
-      subject_token: "dlk_at_1",
-      models: [{ model: "openai/gpt-5.5", thinking: "high" }, { model: "openai/gpt-5.4", thinking: null }],
-      expires_in: 43200,
+  expect(child).toEqual({ accessToken: expect.stringMatching(/^dlk_ct_/), expiresIn: 43200, grantId: "lgr_1" });
+  expect(calls[2]!.body).toEqual({
+    grant_id: "lgr_1",
+    tokens: [{
+      token_hash: linkHash(child.accessToken),
+      kind: "child",
+      expires_at: calls[2]!.body.now + 43_200_000,
+      pins: [{ model: "openai/gpt-5.5", thinking: "high" }, { model: "openai/gpt-5.4", thinking: null }],
       tags: { run: "r1" },
-    },
-  }]);
+    }],
+    now: expect.any(Number),
+  });
+  // A child token cannot mint.
+  storage({ "apps/record": { app: SECRET_APP }, "tokens/record": token({ kind: "child", pins: [{ model: "openai/gpt-5.5", thinking: null }] }) });
+  expect((await failure(hostedLink.exchangeToken({ clientId: "lnk_1", clientSecret: "dlk_cs_1", subjectToken: "dlk_ct_1", models: [{ model: "openai/gpt-5.5" }], expiresIn: 60, tags: {} }))).code)
+    .toBe("invalid_grant");
 });
 
-test("an authorization request is validated and sent to the Dari app's consent page", async () => {
-  const app = { client_id: "lnk_1", name: "Notes", redirect_uris: ["https://app.example/cb"], confidential: false };
-  const calls = answer(200, { app });
-  const query = new URLSearchParams({
-    response_type: "code",
-    client_id: "lnk_1",
-    redirect_uri: "https://app.example/cb",
-    code_challenge: "c".repeat(43),
-    code_challenge_method: "S256",
-    state: "s1",
-    response_mode: "web_message",
-    client: "codex",
-    plans: "openai_codex api_key",
-    key_providers: "openrouter anthropic",
-  });
-  const platform = { link: hostedLink } as GatewayPlatform;
-  const response = await handleLinkRequest(new Request(`https://routing.test/v1/link/authorize?${query}`), platform);
-  expect(response.status).toBe(303);
-  const location = new URL(response.headers.get("location")!);
-  expect(`${location.origin}${location.pathname}`).toBe("https://app.dari.dev/link/authorize");
-  expect(Object.fromEntries(location.searchParams)).toEqual(Object.fromEntries(query));
-  expect(calls).toEqual([{ url: "http://backend.test/internal/link/apps/lookup", body: { client_id: "lnk_1" } }]);
+test("the approval page runs here: a first key makes the consumer's Dari account", async () => {
+  process.env.DARI_LINK_SESSION_SECRET = "test-secret";
+  try {
+    const query = new URLSearchParams({
+      response_type: "code",
+      client_id: "lnk_1",
+      redirect_uri: "https://app.example/cb",
+      code_challenge: "c".repeat(43),
+      code_challenge_method: "S256",
+      plans: "api_key",
+      key_providers: "openrouter",
+    });
+    const platform = { link: hostedLink } as GatewayPlatform;
+    storage({ "apps/record": { app: APP } });
+    const page = await handleLinkRequest(new Request(`https://routing.test/v1/link/authorize?${query}`), platform);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain("Notes Uses Dari To Connect Your AI API Keys");
 
-  // An unregistered redirect URI is refused here, never sent on.
-  query.set("redirect_uri", "https://evil.example/cb");
-  const refused = await handleLinkRequest(new Request(`https://routing.test/v1/link/authorize?${query}`), platform);
-  expect(refused.status).toBe(400);
+    // No account yet: the key makes one, and the cookie remembers it.
+    const calls = storage({ "apps/record": { app: APP }, keys: { user_id: "usr_new", credential_id: "cred_k" } });
+    const added = await handleLinkRequest(
+      new Request("https://routing.test/v1/link/authorize", {
+        method: "POST",
+        body: new URLSearchParams({ ...Object.fromEntries(query), decision: "add_key", key_provider: "openrouter", api_key: "sk-or-1" }),
+      }),
+      platform,
+    );
+    expect(added.status).toBe(303);
+    expect(calls[1]).toEqual({ url: "keys", body: { user_id: null, provider: "openrouter", api_key: "sk-or-1" } });
+    const cookie = added.headers.getSetCookie().find((value) => value.startsWith("dari_link_user="))!;
+    expect(cookie).toContain("Path=/v1/link/");
 
-  // The gateway takes no approval itself: there is no key to paste.
-  const submit = await handleLinkRequest(
-    new Request("https://routing.test/v1/link/authorize", { method: "POST", body: "decision=signin&api_key=dari_x" }),
-    platform,
-  );
-  expect(submit.status).toBe(404);
+    // That user's plans are theirs; approving stores the grant with a code hash.
+    const key = { ...PLAN, id: "cred_k", kind: "api_key", title: "OpenRouter", provider: "openrouter", account_email: null };
+    const choose = storage({ "apps/record": { app: APP }, plans: { plans: [key] } });
+    const html = await (await handleLinkRequest(
+      new Request(`https://routing.test/v1/link/authorize?${query}`, { headers: { cookie: cookie.split(";")[0]! } }),
+      platform,
+    )).text();
+    expect(choose[1]).toEqual({ url: "plans", body: { user_id: "usr_new" } });
+    const csrf = /name="csrf" value="([^"]+)"/.exec(html)![1]!;
+    const saved = storage({ "apps/record": { app: APP }, plans: { plans: [key] }, "grants/save": { grant_id: "lgr_new" } });
+    const approved = await handleLinkRequest(
+      new Request("https://routing.test/v1/link/authorize", {
+        method: "POST",
+        headers: { cookie: cookie.split(";")[0]! },
+        body: new URLSearchParams({ ...Object.fromEntries(query), decision: "approve", csrf, credential_id: "cred_k" }),
+      }),
+      platform,
+    );
+    const code = new URL(approved.headers.get("location")!).searchParams.get("code")!;
+    expect(code).toStartWith("dlk_code_");
+    expect(saved.find((call) => call.url === "grants/save")!.body).toEqual({
+      user_id: "usr_new",
+      client_id: "lnk_1",
+      redirect_uri: "https://app.example/cb",
+      code_hash: linkHash(code),
+      code_challenge: "c".repeat(43),
+      code_expires_at: expect.any(Number),
+      credential_ids: ["cred_k"],
+      budget: [],
+      now: expect.any(Number),
+    });
+  } finally {
+    delete process.env.DARI_LINK_SESSION_SECRET;
+  }
 
-  process.env.DARI_APP_URL = "https://preview.example/";
-  expect(hostedLink.approval).toEqual({
-    consentUrl: "https://preview.example/link/authorize",
-    connectedAppsUrl: "https://preview.example/connected-apps",
-  });
-  delete process.env.DARI_APP_URL;
+  // Without its cookie secret the deployment connects nothing.
+  expect(() => hostedLink.approval.sessionSecret()).toThrow("not configured");
 });
 
-test("a grant's usage is read from the control plane by tag and time", async () => {
-  const totals = { requests: 2, errors: 1, input_tokens: 20, output_tokens: 4, cache_read_tokens: 8, cache_write_tokens: 1 };
-  const counts = { requests: 2, errors: 1, inputTokens: 20, outputTokens: 4, cacheReadTokens: 8, cacheWriteTokens: 1 };
-  const calls = answer(200, {
-    usage: {
-      ...totals,
-      by_model: [{ model: "openai/gpt-5.5", thinking: "high", ...totals }],
-      by_tag: [{ value: "7", ...totals }],
+test("a grant's usage is totalled here from the control plane's rows", async () => {
+  const row = { status: "completed", model: "openai/gpt-5.5", thinking: "high", input_tokens: 10, output_tokens: 2, cache_read_tokens: 4, cache_write_tokens: 1 };
+  const calls = storage({
+    "tokens/record": token(),
+    "grant/usage": {
+      records: [
+        { ...row, tags: { run: "r1", trial: "7" } },
+        { ...row, status: "provider_error", tags: { run: "r1", trial: "7" } },
+        { ...row, tags: { run: "r2", trial: "8" } },
+      ],
     },
   });
   const since = new Date("2026-11-13T00:00:00.000Z");
   const usage = await hostedLink.usage({ accessToken: "dlk_at_1", tags: { run: "r1" }, since, groupByTag: "trial" });
+  const counts = { requests: 2, errors: 1, inputTokens: 20, outputTokens: 4, cacheReadTokens: 8, cacheWriteTokens: 2 };
   // Hosted Dari cannot say when its counts are complete.
   expect(usage).toEqual({
     ...counts,
@@ -297,29 +473,29 @@ test("a grant's usage is read from the control plane by tag and time", async () 
     byTag: [{ value: "7", ...counts }],
     completeThrough: null,
   });
-  expect(calls).toEqual([{
-    url: "http://backend.test/internal/link/usage",
-    body: { access_token: "dlk_at_1", tags: { run: "r1" }, since: "2026-11-13T00:00:00.000Z", group_by_tag: "trial" },
-  }]);
-
-  // The user sets a grant's budget with their key.
-  const budget = answer(200, { updated: true });
-  expect(await hostedLink.setBudget({ apiKey: "dari_personal", grantId: "lgr_1", budget: [] })).toBe(true);
-  expect(budget[0]).toEqual({
-    url: "http://backend.test/internal/link/grants/budget",
-    body: { api_key: "dari_personal", grant_id: "lgr_1", budget: [] },
-  });
+  expect(calls[1]).toEqual({ url: "grant/usage", body: { grant_id: "lgr_1", since: "2026-11-13T00:00:00.000Z" } });
 
   // One request, by the id its response named.
-  const one = answer(200, { usage: { ...totals, by_model: [] } });
+  const one = storage({ "tokens/record": token(), "grant/usage": { records: [] } });
   await hostedLink.usage({ accessToken: "dlk_at_1", tags: {}, requestId: "req_1" });
-  expect(one[0]!.body).toEqual({ access_token: "dlk_at_1", tags: {}, request_id: "req_1" });
+  expect(one[1]!.body).toEqual({ grant_id: "lgr_1", request_id: "req_1" });
 
-  answer(200, { usage: null });
-  expect(await failure(hostedLink.usage({ accessToken: "dlk_at_x", tags: {} }))).toMatchObject({ status: 401 });
-  answer(403, { detail: { code: "permission_denied", message: "A child token cannot read its grant or its usage." } });
+  // A child token cannot read its grant's usage.
+  storage({ "tokens/record": token({ kind: "child", pins: [{ model: "openai/gpt-5.5", thinking: null }] }) });
   expect(await failure(hostedLink.usage({ accessToken: "dlk_ct_1", tags: {} }))).toMatchObject({
     status: 403,
     code: "permission_denied",
   });
+
+  // The user sets a grant's budget with their personal key; another user's grant is not theirs.
+  const budget = storage({ manager: { user_id: "usr_1" }, "grants/get": { grant: GRANT }, "grants/update": { updated: true } });
+  expect(await hostedLink.setBudget({ apiKey: "dari_personal", grantId: "lgr_1", budget: [{ windowMinutes: 300, maxTokens: 9 }] })).toBe(true);
+  expect(budget).toEqual([
+    { url: "manager", body: { api_key: "dari_personal" } },
+    { url: "grants/get", body: { grant_id: "lgr_1" } },
+    { url: "grants/update", body: { grant_id: "lgr_1", budget: [{ window_minutes: 300, max_tokens: 9 }] } },
+  ]);
+  const someoneElse = storage({ manager: { user_id: "usr_2" }, "grants/get": { grant: GRANT } });
+  expect(await hostedLink.revokeGrant({ apiKey: "dari_other", grantId: "lgr_1" })).toBe(false);
+  expect(someoneElse.map((call) => call.url)).toEqual(["manager", "grants/get"]);
 });

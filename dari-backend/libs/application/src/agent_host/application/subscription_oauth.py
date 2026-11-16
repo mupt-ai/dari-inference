@@ -28,6 +28,16 @@ _SUBSCRIPTION_CREDENTIAL_NAMES = {
     SubscriptionOAuthProvider.OPENCODE_GO: "OPENCODE_GO_OAUTH_TOKEN",
 }
 
+_FLOW_KEYS = {
+    "version",
+    "provider",
+    "organization_id",
+    "user_id",
+    "expires_at",
+    "flow_payload",
+}
+_LINK_FLOW_KEYS = {"version", "link", "provider", "expires_at", "flow_payload"}
+
 
 class SubscriptionOAuthClient(Protocol):
     """Provider-specific OAuth operations used by the application layer."""
@@ -130,11 +140,69 @@ class OrganizationCredentialOAuthService:
             raise ValueError(
                 "Subscription authorization session does not match this user and organization."
             )
+        credential = await self._exchange(state, authorization_response)
+        return await self._store(
+            session,
+            organization_id,
+            user_id=user_id,
+            credential=credential,
+            reconnect_name=state.get("credential_name"),
+        )
+
+    async def start_link(
+        self, provider: SubscriptionOAuthProvider
+    ) -> SubscriptionOAuthStart:
+        """Start a Dari Link flow: no user yet, so the flow is bound to none."""
+        authorization = await self._oauth_client.start(provider)
+        flow_state = {
+            "version": 1,
+            "link": True,
+            "provider": provider.value,
+            "expires_at": authorization.expires_at.timestamp(),
+            "flow_payload": authorization.flow_payload,
+        }
+        session_token = await self._cipher.encrypt(
+            json.dumps(flow_state, separators=(",", ":"), sort_keys=True)
+        )
+        return SubscriptionOAuthStart(
+            provider=provider,
+            session_token=session_token,
+            authorization_url=authorization.authorization_url,
+            user_code=authorization.user_code,
+            expires_at=authorization.expires_at,
+        )
+
+    async def complete_link(
+        self, *, session_token: str, authorization_response: str
+    ) -> SubscriptionOAuthCredential:
+        """The credential a Dari Link flow's provider returns.
+
+        Raises ValueError for an invalid or expired flow, and while a
+        device-code approval is still pending.
+        """
+        state = await self._decode_session_token(session_token, link=True)
+        return await self._exchange(state, authorization_response)
+
+    async def store_link_subscription(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        user_id: str,
+        credential: SubscriptionOAuthCredential,
+    ) -> OrganizationCredentialSummary:
+        """Store a Dari Link flow's credential as one of the user's subscriptions."""
+        return await self._store(
+            session, organization_id, user_id=user_id, credential=credential
+        )
+
+    async def _exchange(
+        self, state: dict[str, Any], authorization_response: str
+    ) -> SubscriptionOAuthCredential:
         if state["expires_at"] <= datetime.now(tz=UTC).timestamp():
             raise ValueError(
                 "Subscription authorization session has expired. Start again."
             )
-
         provider = SubscriptionOAuthProvider(state["provider"])
         credential = await self._oauth_client.complete(
             provider,
@@ -145,22 +213,34 @@ class OrganizationCredentialOAuthService:
             raise RuntimeError(
                 "Subscription OAuth provider returned an invalid credential."
             )
+        return credential
 
+    async def _store(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        user_id: str,
+        credential: SubscriptionOAuthCredential,
+        reconnect_name: str | None = None,
+    ) -> OrganizationCredentialSummary:
         encrypted_value = await self._cipher.encrypt(
             serialize_subscription_oauth_credential(credential)
         )
         stored = await self._credential_service.upsert_oauth_credential(
             session,
             organization_id,
-            name=_SUBSCRIPTION_CREDENTIAL_NAMES[provider],
-            reconnect_name=state.get("credential_name"),
+            name=_SUBSCRIPTION_CREDENTIAL_NAMES[credential.provider],
+            reconnect_name=reconnect_name,
             credential=credential,
             encrypted_value=encrypted_value,
             user_id=user_id,
         )
         return stored.credential
 
-    async def _decode_session_token(self, session_token: str) -> dict[str, Any]:
+    async def _decode_session_token(
+        self, session_token: str, *, link: bool = False
+    ) -> dict[str, Any]:
         try:
             plaintext = await self._cipher.decrypt(
                 session_token,
@@ -171,27 +251,24 @@ class OrganizationCredentialOAuthService:
             raise ValueError("Invalid subscription authorization session.") from exc
         if not isinstance(decoded, dict):
             raise ValueError("Invalid subscription authorization session.")
-        required = {
-            "version",
-            "provider",
-            "organization_id",
-            "user_id",
-            "expires_at",
-            "flow_payload",
-        }
-        # Sessions started before reconnect targeting carry no credential_name.
-        if set(decoded) - {"credential_name"} != required or decoded.get(
-            "version"
-        ) != 1:
+        if decoded.get("version") != 1:
             raise ValueError("Invalid subscription authorization session.")
-        if decoded.get("credential_name") is not None and not isinstance(
-            decoded["credential_name"], str
-        ):
-            raise ValueError("Invalid subscription authorization session.")
-        if not isinstance(decoded.get("organization_id"), str) or not isinstance(
-            decoded.get("user_id"), str
-        ):
-            raise ValueError("Invalid subscription authorization session.")
+        if link:
+            # A Dari Link flow is bound to no user or organization.
+            if set(decoded) != _LINK_FLOW_KEYS or decoded["link"] is not True:
+                raise ValueError("Invalid subscription authorization session.")
+        else:
+            # Sessions started before reconnect targeting carry no credential_name.
+            if set(decoded) - {"credential_name"} != _FLOW_KEYS:
+                raise ValueError("Invalid subscription authorization session.")
+            if decoded.get("credential_name") is not None and not isinstance(
+                decoded["credential_name"], str
+            ):
+                raise ValueError("Invalid subscription authorization session.")
+            if not isinstance(decoded.get("organization_id"), str) or not isinstance(
+                decoded.get("user_id"), str
+            ):
+                raise ValueError("Invalid subscription authorization session.")
         if not isinstance(decoded.get("expires_at"), (int, float)) or not isinstance(
             decoded.get("flow_payload"), dict
         ):

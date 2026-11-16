@@ -1,198 +1,225 @@
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
-import { LINK_TOKEN_ERROR_CODES, linkGrantRevoked, linkTokenExpired } from "@mupt-ai/dari-gateway/models/link_errors";
+import { budgetBody } from "@mupt-ai/dari-gateway/link/budget";
+import { SUBSCRIPTION_PLAN_LABELS } from "@mupt-ai/dari-gateway/link/errors";
+import type { LinkTokenIssue, LinkTokenKind } from "@mupt-ai/dari-gateway/link/grants";
+import { LINK_KEY_PROVIDERS } from "@mupt-ai/dari-gateway/link/key_providers";
+import { type LinkGrantRecord, type LinkStore, type LinkUsers, linkPlatform } from "@mupt-ai/dari-gateway/link/service";
 import type {
   LinkApp,
   LinkBudget,
-  LinkClient,
+  LinkPlanAdded,
   LinkPlatform,
   LinkSubscription,
-  LinkTokens,
-  LinkUsageTotals,
 } from "@mupt-ai/dari-gateway/platform/platform";
+import type { SubscriptionKind } from "@mupt-ai/dari-gateway/types";
 import { internalBackendFetch } from "./internal_backend";
 
 /**
- * Dari Link on the control plane: apps, grants, and tokens live in the
- * backend, which authenticates the user's management key and the app's
- * client secret. Users approve grants on the Dari app's consent page. Link tokens resolve through the ordinary router resolve. An
- * app registered without a key (RFC 7591) has no owner.
+ * The control plane as Dari Link's storage: each call is one atomic step over
+ * the Link tables, and the rules are the gateway's (link/service.ts). Times
+ * cross as epoch milliseconds.
  */
-export const hostedLink: LinkPlatform = {
-  // Users approve on the Dari app, signed in to it; DARI_APP_URL points a
-  // deployment at its own app.
-  get approval() {
-    const appUrl = process.env.DARI_APP_URL?.trim().replace(/\/+$/, "") || "https://app.dari.dev";
-    return {
-      consentUrl: `${appUrl}/link/authorize`,
-      connectedAppsUrl: `${appUrl}/connected-apps`,
-    };
+export const hostedLinkStore: LinkStore = {
+  async appRecord(clientId) {
+    const body = await linkCall("/internal/link/apps/record", { client_id: clientId });
+    if (body.app === null) return null;
+    const app = record(body.app);
+    return { ...appFrom(app), clientSecretHash: optionalText(app.client_secret_hash) };
   },
-  async registerApp({ apiKey, name, redirectUris, confidential }) {
-    const body = await linkCall("/internal/link/apps", {
-      ...(apiKey === undefined ? {} : { api_key: apiKey }),
-      name,
-      redirect_uris: redirectUris,
-      confidential: confidential === true,
+  async redeemCode({ codeHash, clientId, redirectUri, codeChallenge, tokens, now }) {
+    const body = await linkCall("/internal/link/codes/redeem", {
+      code_hash: codeHash,
+      client_id: clientId,
+      redirect_uri: redirectUri,
+      code_challenge: codeChallenge,
+      tokens: tokens.map(tokenBody),
+      now,
     });
+    return optionalText(body.grant_id);
+  },
+  async tokenRecord(tokenHash) {
+    const body = await linkCall("/internal/link/tokens/record", { token_hash: tokenHash });
+    if (body.token === null) return null;
+    const token = record(body.token);
     return {
-      ...appFrom(body),
-      ...(typeof body.client_secret === "string" ? { clientSecret: body.client_secret } : {}),
+      kind: text(token.kind) as LinkTokenKind,
+      expiresAt: optionalNumber(token.expires_at),
+      rotatedAt: optionalNumber(token.rotated_at),
+      pins: token.pins === null
+        ? null
+        : list(token.pins).map((pin) => ({ model: text(pin.model), thinking: optionalText(pin.thinking) })),
+      tags: token.tags === null ? null : record(token.tags) as Record<string, string>,
+      grantId: text(token.grant_id),
+      clientId: text(token.client_id),
+      credentialIds: textList(token.credential_ids),
+      budget: budgetFrom(token.budget),
+      revokedAt: optionalNumber(token.revoked_at),
+      revokedBy: optionalText(token.revoked_by),
+      usable: token.usable === true,
     };
   },
-  async app(clientId) {
-    const body = await linkCall("/internal/link/apps/lookup", { client_id: clientId });
-    return body.app === null ? null : appFrom(body.app);
-  },
-  async exchangeCode(request) {
-    return tokensFrom(await linkCall("/internal/link/token/code", {
-      ...clientFrom(request),
-      code: request.code,
-      redirect_uri: request.redirectUri,
-      code_challenge: request.codeChallenge,
-    }));
-  },
-  async refresh(request) {
-    return tokensFrom(await linkCall("/internal/link/token/refresh", {
-      ...clientFrom(request),
-      refresh_token: request.refreshToken,
-    }));
-  },
-  async exchangeToken(request) {
-    const body = await linkCall("/internal/link/token/exchange", {
-      ...clientFrom(request),
-      subject_token: request.subjectToken,
-      models: request.models.map((entry) => ({ model: entry.model, thinking: entry.thinking ?? null })),
-      expires_in: request.expiresIn,
-      tags: request.tags,
+  async issueTokens({ grantId, tokens, rotate, now }) {
+    const body = await linkCall("/internal/link/tokens/issue", {
+      grant_id: grantId,
+      tokens: tokens.map(tokenBody),
+      ...(rotate === undefined ? {} : { rotate }),
+      now,
     });
-    if (typeof body.expires_in !== "number") throw malformed();
-    return { accessToken: text(body.access_token), expiresIn: body.expires_in, grantId: text(body.grant_id) };
+    if (body.result !== "ok" && body.result !== "race" && body.result !== "revoked") throw malformed();
+    return body.result;
   },
-  async grant(accessToken) {
-    const body = await linkCall("/internal/link/grant", { access_token: accessToken });
-    if (body.grant === null) {
-      throw new HttpError(401, "Missing or invalid Dari Link access token.", "authentication_error");
-    }
-    const grant = record(body.grant);
-    return {
-      id: text(grant.id),
-      clientId: text(grant.client_id),
-      appName: text(grant.app_name),
-      createdAt: text(grant.created_at),
-      subscriptions: list(grant.subscriptions).map(subscriptionFrom),
-      budget: list(grant.budget ?? []).map((standing) => {
-        if (typeof standing.used_tokens !== "number") throw malformed();
-        return { ...budgetEntryFrom(standing), usedTokens: standing.used_tokens, resetsAt: optionalText(standing.resets_at) };
-      }),
-      user: userFrom(grant.user),
-    };
+  async deleteToken(tokenHash) {
+    await linkCall("/internal/link/tokens/delete", { token_hash: tokenHash });
   },
-  async usage({ accessToken, tags, since, until, groupByTag, requestId }) {
-    const body = await linkCall("/internal/link/usage", {
-      access_token: accessToken,
-      tags,
+  async revokeGrant(grantId, by, now) {
+    const body = await linkCall("/internal/link/grant/end", { grant_id: grantId, by, now });
+    return body.revoked === true;
+  },
+  async usageRecords(grantId, { since, until, requestId }) {
+    const body = await linkCall("/internal/link/grant/usage", {
+      grant_id: grantId,
       ...(requestId === undefined ? {} : { request_id: requestId }),
       ...(since === undefined ? {} : { since: since.toISOString() }),
       ...(until === undefined ? {} : { until: until.toISOString() }),
-      ...(groupByTag === undefined ? {} : { group_by_tag: groupByTag }),
     });
-    if (body.usage === null) {
-      throw new HttpError(401, "Missing or invalid Dari Link access token.", "authentication_error");
-    }
-    const usage = record(body.usage);
-    return {
-      ...usageTotalsFrom(usage),
-      byModel: list(usage.by_model).map((entry) => ({
-        model: text(entry.model),
-        thinking: optionalText(entry.thinking),
-        ...usageTotalsFrom(entry),
-      })),
-      ...(usage.by_tag === undefined || usage.by_tag === null
-        ? {}
-        : {
-            byTag: list(usage.by_tag).map((entry) => ({ value: optionalText(entry.value), ...usageTotalsFrom(entry) })),
-          }),
-      // Requests are recorded from several instances after they finish, so
-      // the hosted platform cannot say when its counts are complete.
-      completeThrough: null,
-    };
-  },
-  async revokeToken(request) {
-    await linkCall("/internal/link/revoke", { ...clientFrom(request), token: request.token });
-  },
-  async grants(apiKey) {
-    const body = await linkCall("/internal/link/grants", { api_key: apiKey });
-    return list(body.grants).map((item) => ({
-      id: text(item.id),
-      clientId: text(item.client_id),
-      appName: text(item.app_name),
-      credentialIds: list(item.credential_ids, (id): id is string => typeof id === "string"),
-      createdAt: text(item.created_at),
-      budget: budgetFrom(item.budget),
+    return list(body.records).map((entry) => ({
+      status: optionalText(entry.status),
+      model: optionalText(entry.model),
+      thinking: optionalText(entry.thinking),
+      tags: record(entry.tags) as Record<string, string>,
+      inputTokens: count(entry.input_tokens),
+      outputTokens: count(entry.output_tokens),
+      cacheReadTokens: count(entry.cache_read_tokens),
+      cacheWriteTokens: count(entry.cache_write_tokens),
     }));
   },
-  async setBudget({ apiKey, grantId, budget }) {
-    const body = await linkCall("/internal/link/grants/budget", {
-      api_key: apiKey,
+  async grants(subject) {
+    return list((await linkCall("/internal/link/grants/list", { user_id: subject })).grants).map(grantFrom);
+  },
+  async grant(grantId) {
+    const body = await linkCall("/internal/link/grants/get", { grant_id: grantId });
+    return body.grant === null ? null : grantFrom(body.grant);
+  },
+  async saveGrant(request) {
+    const body = await linkCall("/internal/link/grants/save", {
+      ...(request.grantId === undefined ? {} : { grant_id: request.grantId }),
+      user_id: request.subject,
+      client_id: request.clientId,
+      redirect_uri: request.redirectUri,
+      code_hash: request.codeHash,
+      code_challenge: request.codeChallenge,
+      code_expires_at: request.codeExpiresAt,
+      credential_ids: request.credentialIds,
+      budget: budgetBody(request.budget),
+      now: request.now,
+    });
+    return optionalText(body.grant_id);
+  },
+  async updateGrant(grantId, change) {
+    const body = await linkCall("/internal/link/grants/update", {
       grant_id: grantId,
-      budget: budgetBody(budget),
+      ...(change.credentialIds === undefined ? {} : { credential_ids: change.credentialIds }),
+      ...(change.budget === undefined ? {} : { budget: budgetBody(change.budget) }),
     });
     return body.updated === true;
   },
-  async revokeGrant({ apiKey, grantId }) {
-    const body = await linkCall("/internal/link/grants/revoke", { api_key: apiKey, grant_id: grantId });
-    return body.revoked === true;
+  async budgetUses(grantId, since) {
+    const body = await linkCall("/internal/link/grants/budget-uses", { grant_id: grantId, since });
+    return list(body.uses).map((use) => ({ at: new Date(count(use.at)), tokens: count(use.tokens) }));
   },
 };
 
 /**
- * The 401 a dead link token gets, from the control plane's detail: why, and
- * for a revoked grant who ended it and when. Null for any other 401.
+ * Link's users on hosted Dari: Dari accounts. A consumer never signs in; their
+ * first plan or key makes their account, and the pages' cookie remembers it.
  */
-export function linkTokenError(detail: unknown): HttpError | null {
-  if (
-    !isRecord(detail)
-    || typeof detail.code !== "string"
-    || typeof detail.message !== "string"
-    || !(LINK_TOKEN_ERROR_CODES as readonly string[]).includes(detail.code)
-  ) {
-    return null;
-  }
-  return detail.code === "grant_revoked"
-    ? linkGrantRevoked(optionalText(detail.revoked_by), optionalText(detail.revoked_at))
-    : linkTokenExpired();
-}
+export const hostedLinkUsers: LinkUsers = {
+  sessionSecret() {
+    const secret = process.env.DARI_LINK_SESSION_SECRET?.trim();
+    if (!secret) throw new HttpError(503, "Dari Link is not configured on this deployment.", "link_not_configured");
+    return secret;
+  },
+  connectable: Object.keys(SUBSCRIPTION_PLAN_LABELS) as SubscriptionKind[],
+  keyProviders: LINK_KEY_PROVIDERS,
+  async registerApp(app, apiKey) {
+    await linkCall("/internal/link/apps", {
+      client_id: app.clientId,
+      name: app.name,
+      redirect_uris: app.redirectUris,
+      client_secret_hash: app.clientSecretHash,
+      api_key: apiKey ?? null,
+    });
+  },
+  async manager(apiKey) {
+    return text((await linkCall("/internal/link/manager", { api_key: apiKey })).user_id);
+  },
+  // Requests are recorded from several instances after they finish, so the
+  // hosted platform cannot say when its counts are complete.
+  completeThrough: () => null,
+  async plans(subject) {
+    return list((await linkCall("/internal/link/plans", { user_id: subject })).plans).map(subscriptionFrom);
+  },
+  async plansWithIds(ids) {
+    if (ids.length === 0) return [];
+    return list((await linkCall("/internal/link/plans/by-id", { credential_ids: ids })).plans).map(subscriptionFrom);
+  },
+  async addKey(subject, provider, apiKey) {
+    return planAdded(await linkCall("/internal/link/keys", { user_id: subject, provider, api_key: apiKey }));
+  },
+  async startConnect(kind) {
+    const body = await linkCall("/internal/link/connect/start", { kind });
+    return { session: text(body.session), authorizationUrl: text(body.authorization_url), userCode: optionalText(body.user_code) };
+  },
+  async completeConnect(subject, session, authorizationResponse) {
+    const body = await linkCall("/internal/link/connect/complete", {
+      user_id: subject,
+      session,
+      authorization_response: authorizationResponse,
+    });
+    // Null while the provider still waits on the user.
+    return body.credential_id === null ? null : planAdded(body);
+  },
+  async removePlan(subject, credentialId) {
+    return (await linkCall("/internal/link/plans/remove", { user_id: subject, credential_id: credentialId })).removed === true;
+  },
+};
 
-// The backend answers 401 for a key that cannot act (with a detail naming why
-// for a dead link token), and 400, 403, or 404 with
-// `{"detail": {"code", "message"}}` for a request it refuses. A confidential
-// client without its secret is `invalid_client`, a 401 at the token endpoint.
+/** Dari Link on hosted Dari: the gateway's rules over the control plane's storage. */
+export const hostedLink: LinkPlatform = linkPlatform(hostedLinkStore, hostedLinkUsers);
+
+// The backend answers 401 for a key that cannot act, and 400, 403, or 404 with
+// `{"detail": {"code", "message"}}` for a request it refuses.
 async function linkCall(path: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
   try {
     const response = await internalBackendFetch(path, body);
+    if (response.status === 204) return {};
     const payload: unknown = await response.json().catch(() => null);
     if (response.ok && isRecord(payload)) return payload;
     const detail = isRecord(payload) && isRecord(payload.detail) ? payload.detail : null;
-    if (response.status === 401) {
-      throw linkTokenError(detail) ?? new HttpError(401, "Missing or invalid Dari API key.", "authentication_error");
-    }
+    if (response.status === 401) throw new HttpError(401, "Missing or invalid Dari API key.", "authentication_error");
     if (
       [400, 403, 404].includes(response.status)
       && typeof detail?.code === "string"
       && typeof detail.message === "string"
     ) {
-      throw new HttpError(detail.code === "invalid_client" ? 401 : response.status, detail.message, detail.code);
+      throw new HttpError(response.status, detail.message, detail.code);
     }
     throw malformed();
   } catch (error) {
     if (error instanceof HttpError) throw error;
-    throw new HttpError(502, "Dari Link request failed.", "link_backend_failed");
+    throw malformed();
   }
 }
 
-function clientFrom(client: LinkClient): { client_id: string; client_secret?: string } {
-  return { client_id: client.clientId, ...(client.clientSecret ? { client_secret: client.clientSecret } : {}) };
+function tokenBody(token: LinkTokenIssue) {
+  return {
+    token_hash: token.tokenHash,
+    kind: token.kind,
+    expires_at: token.expiresAt,
+    ...(token.pins === undefined ? {} : { pins: token.pins }),
+    ...(token.tags === undefined ? {} : { tags: token.tags }),
+  };
 }
 
 function appFrom(value: unknown): LinkApp {
@@ -200,9 +227,26 @@ function appFrom(value: unknown): LinkApp {
   return {
     clientId: text(app.client_id),
     name: text(app.name),
-    redirectUris: list(app.redirect_uris, (uri): uri is string => typeof uri === "string"),
+    redirectUris: textList(app.redirect_uris),
     confidential: app.confidential === true,
   };
+}
+
+function grantFrom(value: unknown): LinkGrantRecord {
+  const grant = record(value);
+  return {
+    id: text(grant.id),
+    clientId: text(grant.client_id),
+    appName: text(grant.app_name),
+    subject: optionalText(grant.user_id),
+    credentialIds: textList(grant.credential_ids),
+    createdAt: text(grant.created_at),
+    budget: budgetFrom(grant.budget),
+  };
+}
+
+function planAdded(body: Record<string, unknown>): LinkPlanAdded {
+  return { subject: text(body.user_id), credentialId: text(body.credential_id) };
 }
 
 // The control plane names an API key by kind `api_key`, the provider it is a
@@ -225,47 +269,24 @@ function subscriptionFrom(item: Record<string, unknown>): LinkSubscription {
   };
 }
 
-function userFrom(value: unknown): { email: string | null; name: string | null } | null {
-  if (value === undefined || value === null) return null;
-  const user = record(value);
-  return { email: optionalText(user.email), name: optionalText(user.name) };
-}
-
-function budgetBody(budget: readonly LinkBudget[]) {
-  return budget.map((entry) => ({ window_minutes: entry.windowMinutes, max_tokens: entry.maxTokens }));
-}
-
 function budgetFrom(value: unknown): LinkBudget[] {
-  return list(value ?? []).map(budgetEntryFrom);
+  return list(value ?? []).map((entry) => {
+    if (typeof entry.window_minutes !== "number" || typeof entry.max_tokens !== "number") throw malformed();
+    return { windowMinutes: entry.window_minutes, maxTokens: entry.max_tokens };
+  });
 }
 
-function budgetEntryFrom(entry: Record<string, unknown>): LinkBudget {
-  if (typeof entry.window_minutes !== "number" || typeof entry.max_tokens !== "number") throw malformed();
-  return { windowMinutes: entry.window_minutes, maxTokens: entry.max_tokens };
+function count(value: unknown): number {
+  if (typeof value !== "number") throw malformed();
+  return value;
 }
 
-function usageTotalsFrom(value: Record<string, unknown>): LinkUsageTotals {
-  const count = (field: unknown) => {
-    if (typeof field !== "number") throw malformed();
-    return field;
-  };
-  return {
-    requests: count(value.requests),
-    errors: count(value.errors),
-    inputTokens: count(value.input_tokens),
-    outputTokens: count(value.output_tokens),
-    cacheReadTokens: count(value.cache_read_tokens),
-    cacheWriteTokens: count(value.cache_write_tokens),
-  };
+function optionalNumber(value: unknown): number | null {
+  return typeof value === "number" ? value : null;
 }
 
 function optionalText(value: unknown): string | null {
   return typeof value === "string" ? value : null;
-}
-
-function tokensFrom(body: Record<string, unknown>): LinkTokens {
-  if (typeof body.expires_in !== "number") throw malformed();
-  return { accessToken: text(body.access_token), refreshToken: text(body.refresh_token), expiresIn: body.expires_in };
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -273,11 +294,13 @@ function record(value: unknown): Record<string, unknown> {
   return value;
 }
 
-function list<T = Record<string, unknown>>(
-  value: unknown,
-  item: (entry: unknown) => entry is T = isRecord as (entry: unknown) => entry is T,
-): T[] {
-  if (!Array.isArray(value) || !value.every(item)) throw malformed();
+function list(value: unknown): Record<string, unknown>[] {
+  if (!Array.isArray(value) || !value.every(isRecord)) throw malformed();
+  return value;
+}
+
+function textList(value: unknown): string[] {
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string")) throw malformed();
   return value;
 }
 

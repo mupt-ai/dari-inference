@@ -91,18 +91,8 @@ type SubscriptionConnectDialogProps = {
   onInfo: (message: string) => void;
 };
 
-// How often a device-code sign-in asks whether the user approved it. The
-// start response names no interval, so this matches the self-hosted popup.
-export const DEVICE_POLL_MS = 5_000;
-
-// A provider answers "still pending" until the user approves the device code.
-function isPending(message: string): boolean {
-  return /still pending/i.test(message);
-}
-
-// A subscription's sign-in: start it (opening the provider, or leaving that to
-// a link), then finish with the code it shows, or poll a device code until the
-// user approves it there. Shared by the dialog and Dari Link's consent popup.
+// A subscription's sign-in: open the provider, then finish with the code it
+// shows.
 export function useSubscriptionOAuth(
   organizationId: string,
   provider: SubscriptionOAuthProvider,
@@ -163,25 +153,6 @@ export function useSubscriptionOAuth(
     }
   }
 
-  // One quiet check of a device code: the saved connection once approved,
-  // "pending" while it is not, or null when it failed and says why.
-  async function poll(
-    started: SubscriptionOAuthStart,
-  ): Promise<OrganizationCredential | "pending" | null> {
-    if (Date.parse(started.expires_at) <= Date.now()) {
-      setError("The code expired. Start again to get a new one.");
-      return null;
-    }
-    try {
-      return await completeSubscriptionOAuth(organizationId, started.session_token, "");
-    } catch (pollError) {
-      const message = errorMessage(pollError);
-      if (isPending(message)) return "pending";
-      setError(message);
-      return null;
-    }
-  }
-
   return {
     flow,
     response,
@@ -190,10 +161,8 @@ export function useSubscriptionOAuth(
     completing,
     busy: starting || completing,
     error,
-    start,
     open,
     complete,
-    poll,
   };
 }
 

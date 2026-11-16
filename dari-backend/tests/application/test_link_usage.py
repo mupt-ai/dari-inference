@@ -1,16 +1,16 @@
-"""A Dari Link app reads back what its grant's requests used."""
+"""Dari Link requests are recorded, and their rows read back for the gateway
+to total and to hold a grant to its budget."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-import hashlib
 
 import pytest
 from sqlalchemy import select
 
-from agent_host.application.link import LinkGrantError, link_usage
+from agent_host.application.link import link_grant_budget_uses, link_usage_records
 from agent_host.contracts import RoutingRequestLinkIngest
-from agent_host.db import LinkApp, LinkGrant, LinkToken, LinkUsage
+from agent_host.db import LinkApp, LinkGrant, LinkUsage
 from routing_logs_test_support import (
     LogEnv,
     env_payload,
@@ -18,8 +18,6 @@ from routing_logs_test_support import (
 )
 
 RECEIVED_AT = datetime(2026, 11, 13, 12, tzinfo=UTC)
-ACCESS_TOKEN = "dlk_at_usage"
-CHILD_TOKEN = "dlk_ct_usage"
 
 
 async def _grant(env: LogEnv) -> str:
@@ -37,21 +35,6 @@ async def _grant(env: LogEnv) -> str:
             credential_ids=["cred_1"],
         )
     )
-    expires_at = datetime.now(tz=UTC) + timedelta(hours=1)
-    for token, kind in ((ACCESS_TOKEN, "access"), (CHILD_TOKEN, "child")):
-        env.session.add(
-            LinkToken(
-                token_hash=hashlib.sha256(token.encode()).hexdigest(),
-                grant_id="lgr_usage",
-                kind=kind,
-                expires_at=expires_at,
-                pins=(
-                    [{"model": "openai/gpt-5.5", "thinking": None}]
-                    if kind == "child"
-                    else None
-                ),
-            )
-        )
     await env.session.commit()
     return "lgr_usage"
 
@@ -86,7 +69,7 @@ async def _record(
 
 
 @pytest.mark.asyncio
-async def test_link_requests_are_recorded_and_read_back_by_tag_and_time(
+async def test_link_requests_are_recorded_and_read_back_by_time_and_request(
     log_env: LogEnv,
 ) -> None:
     await _grant(log_env)
@@ -117,71 +100,59 @@ async def test_link_requests_are_recorded_and_read_back_by_tag_and_time(
     assert one.model == "anthropic/claude-fable-5"
     assert one.input_tokens > 0 and one.output_tokens > 0
 
-    everything = await link_usage(
-        log_env.session, ACCESS_TOKEN, tags={}, since=None, until=None
-    )
-    assert everything is not None
-    assert everything.totals.requests == 3
-    assert everything.totals.errors == 1
-    assert everything.by_tag is None
-    assert everything.totals.input_tokens == sum(row.input_tokens for row in rows)
-    assert everything.totals.cache_read_tokens == sum(
-        row.cache_read_tokens for row in rows
-    )
-    assert [(entry.thinking, entry.requests) for entry in everything.by_model] == [
-        ("high", 2),
-        ("budget:8000", 1),
-    ]
-
-    run1 = await link_usage(
-        log_env.session, ACCESS_TOKEN, tags={"run": "r1"}, since=None, until=None
-    )
-    assert run1 is not None and run1.totals.requests == 2
-    by_run = await link_usage(
-        log_env.session,
-        ACCESS_TOKEN,
-        tags={},
-        since=None,
-        until=None,
-        group_by_tag="trial",
-    )
-    assert by_run is not None and by_run.by_tag is not None
-    assert [(e.value, e.requests, e.errors) for e in by_run.by_tag] == [
-        (None, 1, 0),
-        ("1", 1, 0),
-        ("2", 1, 1),
-    ]
-    trial2 = await link_usage(
-        log_env.session,
-        ACCESS_TOKEN,
-        tags={"run": "r1", "trial": "2"},
-        since=None,
-        until=None,
-    )
-    assert trial2 is not None and trial2.totals.requests == 1
-    later = await link_usage(
-        log_env.session,
-        ACCESS_TOKEN,
-        tags={},
-        since=RECEIVED_AT + timedelta(minutes=30),
-        until=None,
-    )
-    assert later is not None and later.totals.requests == 1
-    earlier = await link_usage(
-        log_env.session,
-        ACCESS_TOKEN,
-        tags={},
-        since=None,
-        until=RECEIVED_AT + timedelta(minutes=30),
-    )
-    assert earlier is not None and earlier.totals.requests == 2
-
-    assert (
-        await link_usage(
-            log_env.session, "dlk_at_unknown", tags={}, since=None, until=None
+    async def records(**query):
+        options = {"since": None, "until": None, "request_id": None} | query
+        return await link_usage_records(
+            log_env.session, grant_id="lgr_usage", **options
         )
-        is None
+
+    everything = await records()
+    assert {
+        (row.tags.get("trial"), row.thinking, status) for row, status in everything
+    } == {
+        ("1", "high", "completed"),
+        ("2", "high", "provider_error"),
+        (None, "budget:8000", "completed"),
+    }
+    later = await records(since=RECEIVED_AT + timedelta(minutes=30))
+    assert [row.tags for row, _ in later] == [{"run": "r2"}]
+    earlier = await records(until=RECEIVED_AT + timedelta(minutes=30))
+    assert len(earlier) == 2
+    [(only, status)] = await records(request_id="u-2")
+    assert only.tags == {"run": "r1", "trial": "2"}
+    assert status == "provider_error"
+    assert await records(request_id="plain") == []
+
+    # A budget counts every token of each request received after `since`.
+    uses = await link_grant_budget_uses(
+        log_env.session, grant_id="lgr_usage", since=RECEIVED_AT
     )
-    with pytest.raises(LinkGrantError) as refused:
-        await link_usage(log_env.session, CHILD_TOKEN, tags={}, since=None, until=None)
-    assert refused.value.code == "permission_denied"
+    assert uses == [
+        (
+            RECEIVED_AT + timedelta(hours=1),
+            one.input_tokens
+            + one.output_tokens
+            + one.cache_read_tokens
+            + one.cache_write_tokens,
+        )
+    ]
+    assert (
+        len(
+            await link_grant_budget_uses(
+                log_env.session,
+                grant_id="lgr_usage",
+                since=RECEIVED_AT - timedelta(seconds=1),
+            )
+        )
+        == 3
+    )
+    assert (
+        await link_usage_records(
+            log_env.session,
+            grant_id="lgr_other",
+            since=None,
+            until=None,
+            request_id=None,
+        )
+        == []
+    )

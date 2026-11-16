@@ -52,10 +52,8 @@ from .custom_router_config import (
 )
 from .eval_scores import visible_eval_scores_by_eval
 from .link import (
-    LINK_TOKEN_PREFIXES,
     AuthenticatedLinkGrant,
-    authenticate_link_token,
-    link_grant_over_budget_until,
+    authenticated_link_grant,
     user_link_plans,
 )
 from .errors import (
@@ -1230,28 +1228,6 @@ class ModelRouterService:
         conversation_id: str | None = None,
         client_harness: ClientHarness | None = None,
     ) -> ResolvedModelRouter | None:
-        if plaintext_api_key.startswith(LINK_TOKEN_PREFIXES):
-            # A Dari Link token routes only its grant organization's default
-            # router, on only the grant's subscriptions. A dead token raises
-            # LinkTokenRejectedError.
-            if router_id != DEFAULT_ROUTER_ALIAS:
-                return None
-            grant = await authenticate_link_token(session, plaintext_api_key)
-            if grant is None:
-                return None
-            router = await self._get_default_router(session, grant.organization_id)
-            if router is None:
-                return None
-            return await self._resolved_router(
-                session,
-                router,
-                attributed_user_id=grant.user_id,
-                credential_user_id=grant.user_id,
-                prefix_hashes=prefix_hashes,
-                conversation_id=conversation_id,
-                client_harness=client_harness,
-                link_grant=grant,
-            )
         if router_id == DEFAULT_ROUTER_ALIAS:
             auth = await self._organization_service.authenticate_api_key(
                 session,
@@ -1284,6 +1260,46 @@ class ModelRouterService:
             prefix_hashes=prefix_hashes,
             conversation_id=conversation_id,
             client_harness=client_harness,
+        )
+
+    async def resolve_link_router(
+        self,
+        session: AsyncSession,
+        *,
+        router_id: str,
+        grant_id: str,
+        pins: list[tuple[str, str | None]] | None = None,
+        tags: dict[str, str] | None = None,
+        prefix_hashes: list[str] | None = None,
+        conversation_id: str | None = None,
+        client_harness: ClientHarness | None = None,
+    ) -> ResolvedModelRouter | None:
+        """Resolve for a Dari Link grant the routing service authenticated by
+        one of its tokens (a child token's ``pins`` and ``tags`` with it).
+
+        A grant routes only its organization's default router, on only the
+        grant's plans. None for any other router and for a grant that is not
+        live.
+        """
+        if router_id != DEFAULT_ROUTER_ALIAS:
+            return None
+        grant = await authenticated_link_grant(
+            session, grant_id=grant_id, pins=pins, tags=tags
+        )
+        if grant is None:
+            return None
+        router = await self._get_default_router(session, grant.organization_id)
+        if router is None:
+            return None
+        return await self._resolved_router(
+            session,
+            router,
+            attributed_user_id=grant.user_id,
+            credential_user_id=grant.user_id,
+            prefix_hashes=prefix_hashes,
+            conversation_id=conversation_id,
+            client_harness=client_harness,
+            link_grant=grant,
         )
 
     async def resolve_router_for_organization(
@@ -1344,15 +1360,6 @@ class ModelRouterService:
         granted: list[OrganizationCredential] = []
         granted_keys: list[OrganizationCredential] = []
         if link_grant is not None:
-            # A grant at its token budget serves nothing until its window rolls on.
-            back = await link_grant_over_budget_until(session, link_grant.id)
-            if back is not None:
-                raise LinkGrantUnavailableError(
-                    "grant_budget_exhausted",
-                    "This Dari Link grant used the most tokens the user allowed "
-                    f"this app. It is back at {back.isoformat()}.",
-                    back,
-                )
             # A grant may also name any other catalog model of its plans'
             # providers, and each model a granted gateway key maps; a child
             # token serves only its one model.

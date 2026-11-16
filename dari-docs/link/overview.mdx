@@ -29,9 +29,11 @@ The next app that uses Dari Link is one click: Dari remembers what they connecte
 
 ## Hosted Or Self-Hosted
 
-Point your app at **hosted Dari** (`https://routing.dari.dev`): users sign in to Dari once, and every app that uses Dari Link finds their plans already connected. Or run the [self-hosted gateway](/link/run-a-gateway) for your own users.
+Point your app at **hosted Dari** (`https://routing.dari.dev`), or run the [self-hosted gateway](/link/run-a-gateway) for your own users. Both serve the same popup and the same rules. Users never sign in to Dari: their first plan makes their connection, and the browser remembers it, so every app that uses Dari Link finds their plans already connected.
 
-On hosted Dari, conversations are not stored unless the user turns on **Save Conversation History** for your app. Dari keeps only routing data.
+Users see and manage what they connected at `/v1/link/connections` on the same host.
+
+Conversations are not stored. Dari keeps only routing data.
 
 ## What Your App Gets
 

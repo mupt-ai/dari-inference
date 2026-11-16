@@ -1,8 +1,8 @@
 """Dari Link contracts.
 
-Most are internal, between the routing gateway and the API. The rest are the
-public ones the Dari app's consent page, Connected Apps list, and app
-registration use under ``/v1/organizations/{organization_id}/link``.
+Most are internal: the storage the routing gateway's Link runs on, under
+``/internal/link``. The rest are the public ones the Dari app's app
+registration uses under ``/v1/organizations/{organization_id}/link``.
 """
 
 from datetime import datetime
@@ -10,10 +10,16 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .credentials import SubscriptionOAuthProvider
+
 _ID = Field(min_length=1, max_length=255)
+_OPTIONAL_ID = Field(default=None, min_length=1, max_length=255)
 _SECRET = Field(min_length=1, max_length=4096)
 _OPTIONAL_SECRET = Field(default=None, min_length=1, max_length=4096)
 _URI = Field(min_length=1, max_length=2048)
+# Secrets arrive as their SHA-256; times are epoch milliseconds.
+_HASH = Field(min_length=64, max_length=64)
+_MILLISECONDS = Field(ge=0)
 
 
 class LinkApiKeyPayload(BaseModel):
@@ -24,25 +30,18 @@ class LinkApiKeyPayload(BaseModel):
     api_key: str = _SECRET
 
 
-class LinkClientPayload(BaseModel):
-    """A request from an app; a confidential one sends its secret."""
+class LinkAppRegisterPayload(BaseModel):
+    """Store an app the gateway registered: owned by the key's organization,
+    or open (RFC 7591) without one."""
 
     model_config = ConfigDict(extra="forbid")
 
     client_id: str = _ID
-    client_secret: str | None = _OPTIONAL_SECRET
-
-
-class LinkAppRegisterPayload(BaseModel):
-    """An app registration: as the key's user, or open (RFC 7591) without one."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    api_key: str | None = _OPTIONAL_SECRET
     name: str = Field(min_length=1, max_length=100)
     redirect_uris: list[str] = Field(min_length=1, max_length=10)
-    # A confidential client gets a secret, returned this once.
-    confidential: bool = False
+    # SHA-256 of a confidential client's secret; null for a public client.
+    client_secret_hash: str | None = Field(default=None, min_length=64, max_length=64)
+    api_key: str | None = _OPTIONAL_SECRET
 
 
 class LinkAppLookupPayload(BaseModel):
@@ -56,61 +55,8 @@ class LinkBudgetEntry(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    # Five hours or one week.
-    window_minutes: Literal[300, 10080]
+    window_minutes: int = Field(gt=0)
     max_tokens: int = Field(gt=0)
-
-
-class LinkCodeExchangePayload(LinkClientPayload):
-    code: str = _SECRET
-    redirect_uri: str = _URI
-    # The S256 challenge of the verifier the client presented.
-    code_challenge: str = Field(min_length=43, max_length=43)
-
-
-class LinkRefreshPayload(LinkClientPayload):
-    refresh_token: str = _SECRET
-
-
-class LinkChildModel(BaseModel):
-    """One model a child token serves, at ``thinking`` when pinned."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    model: str = Field(min_length=1, max_length=200)
-    thinking: str | None = Field(default=None, min_length=1, max_length=32)
-
-
-class LinkTokenExchangePayload(LinkClientPayload):
-    """RFC 8693: trade the grant's access token for a one-model child token."""
-
-    subject_token: str = _SECRET
-    models: list[LinkChildModel] = Field(min_length=1, max_length=16)
-    expires_in: int = Field(ge=60, le=12 * 60 * 60)
-    tags: dict[str, str] = Field(default_factory=dict, max_length=32)
-
-
-class LinkGrantRevokePayload(LinkApiKeyPayload):
-    grant_id: str = _ID
-
-
-class LinkGrantBudgetPayload(LinkApiKeyPayload):
-    """Replace one of the user's grants' budget; an empty list removes it."""
-
-    grant_id: str = _ID
-    budget: list[LinkBudgetEntry] = Field(max_length=2)
-
-
-class LinkAccessTokenPayload(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    access_token: str = _SECRET
-
-
-class LinkTokenRevokePayload(LinkClientPayload):
-    """RFC 7009: the client revokes the grant one of its tokens belongs to."""
-
-    token: str = _SECRET
 
 
 class LinkAppBody(BaseModel):
@@ -120,26 +66,10 @@ class LinkAppBody(BaseModel):
     confidential: bool
 
 
-class LinkAppRegisteredBody(LinkAppBody):
-    client_secret: str | None = None
-
-
-class LinkAppLookupResponseBody(BaseModel):
-    app: LinkAppBody | None
-
-
 class LinkUsageWindowBody(BaseModel):
     minutes: int
     utilization: float
     resets_at: datetime
-
-
-class LinkBudgetStandingBody(BaseModel):
-    window_minutes: int
-    max_tokens: int
-    used_tokens: int
-    # At the cap: when enough of the window rolls off to be under it.
-    resets_at: datetime | None
 
 
 class LinkSubscriptionBody(BaseModel):
@@ -162,35 +92,27 @@ class LinkSubscriptionBody(BaseModel):
     usage: list[LinkUsageWindowBody] = Field(default_factory=list)
 
 
-class LinkCodeResponseBody(BaseModel):
-    code: str
-
-
-class LinkTokensResponseBody(BaseModel):
-    access_token: str
-    refresh_token: str
-    expires_in: int
-
-
-class LinkChildTokenResponseBody(BaseModel):
-    access_token: str
-    expires_in: int
-    grant_id: str
+class LinkPlansResponseBody(BaseModel):
+    plans: list[LinkSubscriptionBody]
 
 
 class LinkGrantBody(BaseModel):
     id: str
     client_id: str
     app_name: str
+    user_id: str
     credential_ids: list[str]
     created_at: datetime
     budget: list[LinkBudgetEntry] = Field(default_factory=list)
-    # False: the grant's requests are stored with zero data retention.
-    save_history: bool
 
 
 class LinkGrantsResponseBody(BaseModel):
     grants: list[LinkGrantBody]
+
+
+class LinkGrantResponseBody(BaseModel):
+    # Null for an unknown or revoked grant.
+    grant: LinkGrantBody | None
 
 
 class LinkGrantRevokeResponseBody(BaseModel):
@@ -201,192 +123,241 @@ class LinkGrantUpdateResponseBody(BaseModel):
     updated: bool
 
 
-class LinkGrantUserBody(BaseModel):
-    """The Dari account that approved a grant."""
-
-    email: str
-    name: str | None
+class LinkAppRecordBody(LinkAppBody):
+    # SHA-256 of a confidential client's secret; null for a public client.
+    client_secret_hash: str | None
 
 
-class LinkGrantDetailBody(BaseModel):
-    id: str
+class LinkAppRecordResponseBody(BaseModel):
+    # Null for an unknown or disabled app.
+    app: LinkAppRecordBody | None
+
+
+class LinkCodeRedeemPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code_hash: str = _HASH
+    client_id: str = _ID
+    redirect_uri: str = _URI
+    # The S256 challenge of the code verifier the client presented.
+    code_challenge: str = Field(min_length=43, max_length=43)
+    # The grant's first tokens, stored in the same step.
+    tokens: list["LinkTokenIssueBody"] = Field(min_length=1, max_length=2)
+    now: int = _MILLISECONDS
+
+
+class LinkCodeRedeemResponseBody(BaseModel):
+    # Null when no live grant's unexpired code matches.
+    grant_id: str | None
+
+
+class LinkTokenHashPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    token_hash: str = _HASH
+
+
+class LinkPinBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    model: str = Field(min_length=1, max_length=200)
+    thinking: str | None = Field(default=None, min_length=1, max_length=32)
+
+
+LinkTokenKind = Literal["access", "refresh", "child"]
+
+
+class LinkTokenRecordBody(BaseModel):
+    kind: LinkTokenKind
+    expires_at: int | None
+    rotated_at: int | None
+    # A child token's models; null for any other token.
+    pins: list[LinkPinBody] | None
+    tags: dict[str, str] | None
+    grant_id: str
     client_id: str
-    app_name: str
-    created_at: datetime
-    subscriptions: list[LinkSubscriptionBody]
-    # Each budget window as it stands.
-    budget: list[LinkBudgetStandingBody] = Field(default_factory=list)
-    user: LinkGrantUserBody | None = None
+    credential_ids: list[str]
+    budget: list[LinkBudgetEntry]
+    revoked_at: int | None
+    revoked_by: str | None
+    # False once the grant's user left its organization.
+    usable: bool
 
 
-class LinkGrantLookupResponseBody(BaseModel):
-    grant: LinkGrantDetailBody | None
+class LinkTokenRecordResponseBody(BaseModel):
+    token: LinkTokenRecordBody | None
 
 
-class LinkUsageQueryPayload(LinkAccessTokenPayload):
-    """What a grant's requests used: every tag must match; received in [since, until)."""
+class LinkTokenIssueBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
-    tags: dict[str, str] = Field(default_factory=dict, max_length=32)
+    token_hash: str = _HASH
+    kind: LinkTokenKind
+    expires_at: int | None = Field(default=None, ge=0)
+    pins: list[LinkPinBody] | None = Field(default=None, min_length=1, max_length=16)
+    tags: dict[str, str] | None = Field(default=None, max_length=32)
+
+
+class LinkTokensIssuePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    grant_id: str = _ID
+    tokens: list[LinkTokenIssueBody] = Field(min_length=1, max_length=2)
+    # The refresh token to mark rotated in the same step.
+    rotate: str | None = Field(default=None, min_length=64, max_length=64)
+    now: int = _MILLISECONDS
+
+
+class LinkTokensIssueResponseBody(BaseModel):
+    result: Literal["ok", "race", "revoked"]
+
+
+class LinkGrantIdPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    grant_id: str = _ID
+
+
+class LinkGrantEndPayload(LinkGrantIdPayload):
+    by: Literal["user", "app", "reuse_detected"]
+    now: int = _MILLISECONDS
+
+
+class LinkUsageRecordsPayload(LinkGrantIdPayload):
+    # Inclusive lower and exclusive upper bound on when a request was received.
     since: datetime | None = None
     until: datetime | None = None
-    # Also total by this tag's values.
-    group_by_tag: str | None = Field(default=None, min_length=1, max_length=64)
-    # Only this request: the gateway's ``X-Request-Id`` for it.
+    # Only the request the gateway answered with this ``X-Request-Id``.
     request_id: str | None = Field(default=None, min_length=1, max_length=200)
 
 
-class LinkUsageTotalsBody(BaseModel):
-    requests: int
-    # Requests the provider or Dari failed; they count in ``requests`` too.
-    errors: int
+class LinkUsageRecordBody(BaseModel):
+    status: str
+    model: str | None
+    thinking: str | None
+    tags: dict[str, str]
     input_tokens: int
     output_tokens: int
     cache_read_tokens: int
     cache_write_tokens: int
 
 
-class LinkModelUsageBody(LinkUsageTotalsBody):
-    model: str
-    thinking: str | None
+class LinkUsageRecordsResponseBody(BaseModel):
+    records: list[LinkUsageRecordBody]
 
 
-class LinkTagUsageBody(LinkUsageTotalsBody):
-    value: str | None
+class LinkManagerResponseBody(BaseModel):
+    user_id: str
 
 
-class LinkUsageBody(LinkUsageTotalsBody):
-    by_model: list[LinkModelUsageBody]
-    # With ``group_by_tag``: one entry per value of the tag.
-    by_tag: list[LinkTagUsageBody] | None = None
+class LinkGrantsListPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Null lists every user's grants.
+    user_id: str | None = _OPTIONAL_ID
 
 
-class LinkUsageResponseBody(BaseModel):
-    # None for a token that is not a grant's.
-    usage: LinkUsageBody | None
-
-
-# Public: the Dari app's consent page, Connected Apps, and app registration.
-
-LinkPlanAudience = Literal["any_app", "claude_code", "muse_code"]
-
-
-class LinkConsentPlanBody(LinkSubscriptionBody):
-    """One of the user's plans the app asked to connect."""
-
-    # Who the plan serves: any app, or only an app that runs that client.
-    serves: LinkPlanAudience
-    # False when the plan serves only a client the app does not run.
-    usable: bool
-
-
-class LinkConsentAppBody(BaseModel):
-    client_id: str
-    name: str
-    # The host the user is sent back to.
-    redirect_host: str
-
-
-class LinkConsentGrantBody(BaseModel):
-    """Update mode: the grant the request changes, as it stands."""
-
-    id: str
-    credential_ids: list[str]
-    budget: list[LinkBudgetEntry] = Field(default_factory=list)
-    save_history: bool
-
-
-class LinkKeyProviderBody(BaseModel):
-    """A model provider or gateway whose API key the user may add."""
-
-    id: str
-    name: str
-
-
-class LinkConsentResponseBody(BaseModel):
-    """What the consent page shows for one authorization request."""
-
-    app: LinkConsentAppBody
-    # The user's subscriptions and API keys the app asked for.
-    plans: list[LinkConsentPlanBody]
-    # The kinds of subscription the app can use that the user may connect.
-    connectable: list[str]
-    # The providers the user may add an API key for.
-    key_providers: list[LinkKeyProviderBody]
-    # Set in update mode.
-    grant: LinkConsentGrantBody | None = None
-
-
-class LinkConsentApprovePayload(BaseModel):
-    """The signed-in user approves an authorization request."""
+class LinkGrantSavePayload(BaseModel):
+    """Insert a grant, or with ``grant_id`` update that one in place."""
 
     model_config = ConfigDict(extra="forbid")
 
+    grant_id: str | None = _OPTIONAL_ID
+    user_id: str = _ID
     client_id: str = _ID
     redirect_uri: str = _URI
+    code_hash: str = _HASH
     code_challenge: str = Field(min_length=43, max_length=43)
+    code_expires_at: int = _MILLISECONDS
     credential_ids: list[str] = Field(min_length=1, max_length=50)
-    budget: list[LinkBudgetEntry] = Field(default_factory=list, max_length=2)
-    # The clients the app says it runs, the plan kinds it asked to connect,
-    # and the providers whose API keys it asked for.
-    clients: list[str] = Field(default_factory=list, max_length=16)
-    plans: list[str] = Field(default_factory=list, max_length=16)
-    key_providers: list[str] = Field(default_factory=list, max_length=16)
-    # Update mode: change this grant of the user's for the app in place.
-    grant_id: str | None = Field(default=None, min_length=1, max_length=64)
-    # False: every request the grant serves is stored with zero data
-    # retention. True: stored like the user's own traffic.
-    save_history: bool = False
+    budget: list[LinkBudgetEntry] = Field(default_factory=list, max_length=8)
+    now: int = _MILLISECONDS
+
+
+class LinkGrantSaveResponseBody(BaseModel):
+    # Null when the grant to update is not the user's live grant for the app.
+    grant_id: str | None
+
+
+class LinkGrantUpdatePayload(LinkGrantIdPayload):
+    """Omitted fields are unchanged; an empty budget removes it."""
+
+    credential_ids: list[str] | None = Field(default=None, max_length=50)
+    budget: list[LinkBudgetEntry] | None = Field(default=None, max_length=8)
+
+
+class LinkBudgetUsesPayload(LinkGrantIdPayload):
+    since: int = _MILLISECONDS
+
+
+class LinkBudgetUseBody(BaseModel):
+    at: int
+    tokens: int
+
+
+class LinkBudgetUsesResponseBody(BaseModel):
+    uses: list[LinkBudgetUseBody]
+
+
+class LinkUserIdPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str = _ID
+
+
+class LinkPlansByIdPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    credential_ids: list[str] = Field(max_length=200)
+
+
+class LinkPlanRemovePayload(LinkUserIdPayload):
+    credential_id: str = _ID
+
+
+class LinkPlanRemoveResponseBody(BaseModel):
+    removed: bool
 
 
 class LinkKeyAddPayload(BaseModel):
-    """The signed-in user adds one of their own provider API keys."""
+    """Store one of a user's provider API keys; no user makes a consumer account."""
 
     model_config = ConfigDict(extra="forbid")
 
+    user_id: str | None = _OPTIONAL_ID
     provider: str = Field(min_length=1, max_length=120)
     api_key: str = _SECRET
 
 
-class LinkPlanRemoveResponseBody(BaseModel):
-    id: str
-    removed: bool
+class LinkPlanStoredBody(BaseModel):
+    # Both null while a device-code approval is still pending.
+    user_id: str | None
+    credential_id: str | None
 
 
-class LinkGrantHistoryPayload(BaseModel):
-    """Choose whether a grant's requests keep their content."""
-
+class LinkConnectStartPayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    save_history: bool
+    kind: SubscriptionOAuthProvider
 
 
-class LinkGrantPlanBody(BaseModel):
-    id: str
-    kind: str
-    title: str
-    provider: str
-    label: str | None
-    account_email: str | None
+class LinkConnectStartResponseBody(BaseModel):
+    # The encrypted flow state the gateway hands back to complete.
+    session: str
+    authorization_url: str
+    user_code: str | None
 
 
-class LinkConnectedAppBody(BaseModel):
-    """One of the user's grants, with the plans it shares and what it used."""
+class LinkConnectCompletePayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
 
-    id: str
-    client_id: str
-    app_name: str
-    credential_ids: list[str]
-    created_at: datetime
-    # Each budget window as it stands.
-    budget: list[LinkBudgetStandingBody] = Field(default_factory=list)
-    # False: the grant's requests are stored with zero data retention.
-    save_history: bool
-    plans: list[LinkGrantPlanBody]
-    usage: LinkUsageTotalsBody
+    user_id: str | None = _OPTIONAL_ID
+    session: str = Field(min_length=1)
+    # Empty for a device-code flow.
+    authorization_response: str = ""
 
 
-class LinkConnectedAppsResponseBody(BaseModel):
-    grants: list[LinkConnectedAppBody]
+# Public: app registration on the Dari app.
 
 
 class LinkAppRegisterPublicPayload(BaseModel):
@@ -415,11 +386,3 @@ class LinkAppDisableResponseBody(BaseModel):
 
 class LinkRegisteredAppsResponseBody(BaseModel):
     apps: list[LinkRegisteredAppBody]
-
-
-class LinkGrantBudgetPublicPayload(BaseModel):
-    """Replace a grant's budget; an empty list removes it."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    budget: list[LinkBudgetEntry] = Field(max_length=2)
