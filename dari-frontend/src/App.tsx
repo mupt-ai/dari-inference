@@ -1,13 +1,10 @@
-import { useEffect } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route } from "react-router-dom";
 
-import { useAuthState } from "@/lib/auth";
-import { capturePostHogPageView, resetPostHog } from "@/lib/posthog";
 import AcceptInvitation from "@/routes/AcceptInvitation";
 import Admin from "@/routes/Admin";
 import ApiKeys from "@/routes/ApiKeys";
 import AppLayout from "@/routes/AppLayout";
-import AuthCallback from "@/routes/AuthCallback";
+import { AuthRoutes } from "@/routes/AuthRoutes";
 import Credentials from "@/routes/Credentials";
 import ModelNew, { ModelEdit, ModelView } from "@/routes/ModelNew";
 import Models from "@/routes/Models";
@@ -19,7 +16,6 @@ import ConversationDetailPage from "@/routes/observability/ConversationDetailPag
 import EvalDetail from "@/routes/EvalDetail";
 import EvalNew from "@/routes/EvalNew";
 import Evals from "@/routes/Evals";
-import Login from "@/routes/Login";
 import Router from "@/routes/Router";
 import RouterDetail from "@/routes/RouterDetail";
 import RouterNew from "@/routes/RouterNew";
@@ -27,61 +23,10 @@ import Settings from "@/routes/Settings";
 import Usage from "@/routes/Usage";
 
 export default function App() {
-  const location = useLocation();
-  const auth = useAuthState();
-
-  useEffect(() => {
-    if (auth.status === "signed_out") {
-      resetPostHog();
-    }
-  }, [auth.status]);
-
-  usePostHogPageViews();
-
-  if (auth.status === "loading") {
-    return (
-      <div className="flex h-screen items-center justify-center text-muted-foreground">
-        Loading…
-      </div>
-    );
-  }
-
-  if (auth.status === "error") {
-    if (location.pathname === "/login") {
-      return <Login />;
-    }
-    if (location.pathname === "/auth/callback") {
-      return <AuthCallback />;
-    }
-
-    return (
-      <div className="flex h-screen items-center justify-center bg-background px-6">
-        <div className="max-w-md border border-border bg-card p-6 text-sm">
-          <h1 className="mb-2 text-base font-medium text-foreground">
-            Could Not Load Authentication
-          </h1>
-          <p className="mb-4 text-muted-foreground">{auth.message}</p>
-          <button
-            type="button"
-            onClick={auth.retry}
-            className="rounded-md border border-input px-3 py-1.5 font-medium text-foreground hover:bg-accent"
-          >
-            Retry
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <Routes>
-      <Route path="/auth/callback" element={<AuthCallback />} />
-      <Route path="/login" element={<Login />} />
-      {auth.status === "signed_out" ? (
-        <Route path="*" element={<RedirectToLogin />} />
-      ) : (
-        <>
-        <Route element={<AppLayout session={auth.session} />}>
+    <AuthRoutes>
+      {(session) => (
+        <Route element={<AppLayout session={session} />}>
           <Route index element={<Navigate to="/routers" replace />} />
           <Route path="/router" element={<Navigate to="/routers" replace />} />
           <Route path="/router/new" element={<Navigate to="/routers/new" replace />} />
@@ -134,30 +79,7 @@ export default function App() {
           <Route path="/settings" element={<Settings />} />
           <Route path="*" element={<Navigate to="/routers" replace />} />
         </Route>
-        </>
       )}
-    </Routes>
+    </AuthRoutes>
   );
 }
-
-function RedirectToLogin() {
-  const location = useLocation();
-
-  useEffect(() => {
-    const next = `${location.pathname}${location.search}${location.hash}`;
-    if (next !== "/login") {
-      window.sessionStorage.setItem("dari.loginNext", next);
-    }
-  }, [location.hash, location.pathname, location.search]);
-
-  return <Navigate to="/login" replace />;
-}
-
-function usePostHogPageViews(): void {
-  const location = useLocation();
-
-  useEffect(() => {
-    capturePostHogPageView();
-  }, [location.pathname, location.search, location.hash]);
-}
-

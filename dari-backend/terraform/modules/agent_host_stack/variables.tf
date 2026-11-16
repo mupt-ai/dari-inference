@@ -300,6 +300,24 @@ variable "web_ssl_certificate_id" {
   default     = null
 }
 
+variable "console_hostnames" {
+  description = "Public hostnames for the developer console (e.g. console.dari.dev). Routed to var.console_backend_bucket_id and allowed to call the API."
+  type        = list(string)
+  default     = []
+}
+
+variable "console_backend_bucket_id" {
+  description = "Backend bucket resource ID (from landing_page_stack) serving console_hostnames."
+  type        = string
+  default     = null
+}
+
+variable "console_ssl_certificate_ids" {
+  description = "Managed SSL certificate resource IDs for console_hostnames."
+  type        = list(string)
+  default     = []
+}
+
 variable "landing_page_hostnames" {
   description = "Public hostnames for the standalone landing page (e.g. dari.dev and www.dari.dev)."
   type        = list(string)

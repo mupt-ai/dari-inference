@@ -205,8 +205,6 @@ class RoutingRequestLogService:
             model_switched=model_switched,
         )
         session.add(request_row)
-        if payload.link is not None:
-            session.add(link_usage_row(payload.link, request_row))
         # Dari's router fee is taken here, in the same transaction as the
         # request row, so a replayed report can never charge it twice.
         fee = router_fee_event(payload)
@@ -244,6 +242,11 @@ class RoutingRequestLogService:
         # cleaning up this attempt's blobs is right in every case, because a
         # row that never commits must not leave orphans behind.
         try:
+            if payload.link is not None:
+                # No relationship orders these two inserts, and the usage
+                # row's foreign key needs the request's row first.
+                await session.flush()
+                session.add(link_usage_row(payload.link, request_row))
             await self._apply_prefix_state(
                 session,
                 router_id=payload.router_id,

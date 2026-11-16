@@ -792,11 +792,15 @@ jobs:
         run: |
           set -euo pipefail
           WEB_BUCKET=$(terraform output -raw web_frontend_bucket_name)
+          CONSOLE_BUCKET=$(terraform output -raw console_bucket_name)
+          WEB_BASE_URL=$(terraform output -raw web_frontend_base_url)
           LANDING_BUCKET=$(terraform output -raw landing_page_bucket_name)
           API_BASE_URL=$(terraform output -raw api_base_url)
           ROUTING_BASE_URL=$(terraform output -raw routing_base_url)
           URL_MAP=$(terraform output -raw web_frontend_url_map_name)
           echo "web_bucket=${WEB_BUCKET}" >> "$GITHUB_OUTPUT"
+          echo "console_bucket=${CONSOLE_BUCKET}" >> "$GITHUB_OUTPUT"
+          echo "web_base_url=${WEB_BASE_URL}" >> "$GITHUB_OUTPUT"
           echo "landing_bucket=${LANDING_BUCKET}" >> "$GITHUB_OUTPUT"
           if [ "${{ inputs.target_environment }}" = "prod" ]; then
             BUSINESS_LANDING_BUCKET=$(terraform output -raw business_landing_page_bucket_name)
@@ -839,6 +843,31 @@ jobs:
             --cache-control="public, max-age=31536000, immutable"
 
           gcloud storage cp dari-frontend/dist/index.html "gs://${BUCKET}/index.html" \
+            --cache-control="no-cache, must-revalidate"
+
+      # The developer console is a second bundle over the app's sources.
+      - name: Build console bundle
+        working-directory: dari-frontend
+        env:
+          VITE_API_URL: ${{ steps.targets.outputs.api_base_url }}
+          VITE_ROUTING_URL: ${{ steps.targets.outputs.routing_base_url }}
+          VITE_APP_URL: ${{ steps.targets.outputs.web_base_url }}
+          VITE_POSTHOG_KEY: ${{ secrets.POSTHOG_API_KEY }}
+        run: bun run build:console
+
+      - name: Sync console build output to GCS bucket
+        env:
+          BUCKET: ${{ steps.targets.outputs.console_bucket }}
+        run: |
+          set -euo pipefail
+          gcloud storage rsync dari-frontend/dist-console "gs://${BUCKET}" \
+            --recursive \
+            --exclude='^index\.html$'
+
+          gcloud storage objects update "gs://${BUCKET}/assets/**" \
+            --cache-control="public, max-age=31536000, immutable"
+
+          gcloud storage cp dari-frontend/dist-console/index.html "gs://${BUCKET}/index.html" \
             --cache-control="no-cache, must-revalidate"
 
       - name: Install landing page dependencies

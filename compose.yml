@@ -167,6 +167,28 @@ services:
       - web-node-modules:/app/dari-frontend/node_modules
     restart: unless-stopped
 
+  # The developer console: the app's image serving its second bundle.
+  console:
+    build:
+      context: .
+      dockerfile: dari-frontend/Dockerfile.dev
+    command: ["bun", "run", "dev:console", "--host", "0.0.0.0"]
+    depends_on:
+      - api
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-}
+      VITE_ROUTING_URL: ${VITE_ROUTING_URL:-}
+      VITE_APP_URL: ${VITE_APP_URL:-}
+      VITE_API_PROXY_TARGET: http://api:8080
+      VITE_ROUTING_PROXY_TARGET: http://routing:8080
+      VITE_ALLOWED_HOSTS: ${VITE_ALLOWED_HOSTS:-}
+    ports:
+      - "127.0.0.1:${CONSOLE_HOST_PORT:-}:5174"
+    volumes:
+      - ./dari-frontend:/app/dari-frontend
+      - web-node-modules:/app/dari-frontend/node_modules
+    restart: unless-stopped
+
   landing:
     build:
       context: ./dari-landing-page

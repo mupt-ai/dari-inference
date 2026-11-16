@@ -10,7 +10,7 @@ This is the sole repository-owned `AGENTS.md` for the Dari monorepo. Root `CLAUD
 ## Project boundaries
 
 - `dari-backend/` — private FastAPI control plane, shared Python libraries, and Terraform.
-- `dari-frontend/` — authenticated Vite/React app.
+- `dari-frontend/` — authenticated Vite/React app (`app.dari.dev`), and the Dari Link developer console (`console.dari.dev`): a second bundle over the same sources, entered at `console/index.html` with its pages in `src/console/`.
 - `dari-landing-page/` — `dari.dev` developer marketing site.
 - `dari-business-landing-page/` — `usedari.com` business marketing site.
 - `dari-pareto/` — public Apache-2.0 React package, published as `@mupt-ai/dari-pareto`; renders static and interactive Pareto frontier plots from consumer-supplied data.
@@ -65,7 +65,7 @@ Run commands from the relevant subproject:
 ```bash
 (cd dari-backend && bash scripts/run_predeploy_checks.sh)
 (cd dari && go vet ./... && go test -race ./... && go build ./...)
-(cd dari-frontend && bun install --frozen-lockfile && bun run typecheck && bun run test && bun run build)
+(cd dari-frontend && bun install --frozen-lockfile && bun run typecheck && bun run test && bun run build && bun run build:console)
 (cd dari-frontend && bunx playwright install chromium && bun run test:browser)
 (cd dari-landing-page && bun install --frozen-lockfile && bun run typecheck && bun run build)
 (cd dari-business-landing-page && bun install --frozen-lockfile && bun run typecheck && bun run build)

@@ -355,6 +355,28 @@ def test_the_gateway_stores_grants_and_resolves_them() -> None:
             client, "/grants/budget-uses", {"grant_id": grant_id, "since": _now()}
         ) == {"uses": []}
 
+        # The developer sees who connected to their apps and what they used.
+        connections = client.get(
+            f"/v1/organizations/{organization_id}/link/connections",
+            headers=_bearer(user_token),
+        ).json()
+        assert (
+            connections["total"],
+            connections["requests"],
+            connections["tokens"],
+        ) == (1, 2, 5100)
+        [connection] = connections["connections"]
+        assert (
+            connection["grant_id"],
+            connection["client_id"],
+            connection["app_name"],
+            connection["requests"],
+            connection["tokens"],
+        ) == (grant_id, client_id, "Notes", 2, 5100)
+        assert connection["last_used_at"] is not None
+        assert [plan["kind"] for plan in connection["plans"]] == ["openai_codex"]
+        assert "user_id" not in connection
+
         # The user changes the grant: omitted fields stay, an empty budget is
         # none, and update mode keeps the same grant and its tokens.
         claude = _connect(client, organization_id, user_token, "anthropic_claude_code")
@@ -732,6 +754,10 @@ def test_admins_register_disable_apps_and_rotate_their_secrets() -> None:
 
         # A member who is not an admin registers, rotates, and disables nothing.
         assert client.get(f"{link}/apps", headers=_bearer(member)).status_code == 403
+        assert (
+            client.get(f"{link}/connections", headers=_bearer(member)).status_code
+            == 403
+        )
         member_key = client.post(
             f"/v1/organizations/{organization_id}/managed-cli-key/ensure",
             headers=_bearer(member),
@@ -788,3 +814,10 @@ def test_admins_register_disable_apps_and_rotate_their_secrets() -> None:
         assert _record(client, access_token)["revoked_by"] == "app"
         [listed] = client.get(f"{link}/apps", headers=_bearer(owner)).json()["apps"]
         assert listed["disabled_at"] is not None
+        # A disabled app's connections ended with it.
+        assert client.get(f"{link}/connections", headers=_bearer(owner)).json() == {
+            "connections": [],
+            "total": 0,
+            "requests": 0,
+            "tokens": 0,
+        }

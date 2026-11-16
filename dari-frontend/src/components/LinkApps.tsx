@@ -1,10 +1,9 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Check, Copy, X } from "lucide-react";
+import { Check, Copy, Plus, X } from "lucide-react";
 
 import { HelpTooltip } from "@/components/EvalFormSections";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import {
   disableLinkApp,
@@ -13,7 +12,7 @@ import {
   rotateLinkAppSecret,
   type LinkRegisteredApp,
 } from "@/lib/link";
-import { copyTextToClipboard, errorMessage, formatDate } from "@/lib/utils";
+import { cn, copyTextToClipboard, errorMessage, formatDate } from "@/lib/utils";
 
 // Redirect URIs as a developer types them: one per line.
 export function parseRedirectUris(value: string): string[] {
@@ -32,8 +31,8 @@ export function LinkApps({
   const [apps, setApps] = useState<LinkRegisteredApp[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [name, setName] = useState("");
-  const [redirectUris, setRedirectUris] = useState("");
-  const [confidential, setConfidential] = useState(false);
+  const [redirectUris, setRedirectUris] = useState<string[]>([""]);
+  const [confidential, setConfidential] = useState(true);
   const [registering, setRegistering] = useState(false);
   const [registerError, setRegisterError] = useState<string | null>(null);
   const [issued, setIssued] = useState<LinkRegisteredApp | null>(null);
@@ -85,7 +84,7 @@ export function LinkApps({
 
   async function register(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const uris = parseRedirectUris(redirectUris);
+    const uris = parseRedirectUris(redirectUris.join("\n"));
     if (!name.trim() || uris.length === 0) return;
     setRegistering(true);
     setRegisterError(null);
@@ -101,8 +100,8 @@ export function LinkApps({
       ]);
       setIssued(app);
       setName("");
-      setRedirectUris("");
-      setConfidential(false);
+      setRedirectUris([""]);
+      setConfidential(true);
     } catch (error) {
       setRegisterError(errorMessage(error));
     } finally {
@@ -116,9 +115,9 @@ export function LinkApps({
         <CardTitle className="inline-flex items-center gap-1.5">
           Dari Link Apps
           <HelpTooltip label="About Dari Link Apps">
-            Register your app to add a Connect with Dari button. Its users sign
-            in to Dari and let your app use their Claude or ChatGPT
-            subscriptions; your app gets tokens that route on those plans.
+            Register your app to add a Connect with Dari button. Its users
+            connect their AI subscriptions or API keys in a popup, with no Dari
+            account; your app gets tokens that route on what they connected.
           </HelpTooltip>
         </CardTitle>
       </CardHeader>
@@ -171,44 +170,101 @@ export function LinkApps({
                     placeholder="Notes"
                   />
                 </label>
-                <label
-                  htmlFor="link-app-redirect-uris"
-                  className="block space-y-1.5"
-                >
+                <div className="space-y-1.5">
                   <span className="inline-flex items-center gap-1.5 text-xs text-faint">
                     Redirect URIs
                     <HelpTooltip label="About Redirect URIs" compact>
-                      Where Dari may send the user back, one per line. Each is
-                      https, or http on localhost.
+                      Where Dari may send the user back. Each is https, or http
+                      on localhost.
                     </HelpTooltip>
                   </span>
-                  <textarea
-                    id="link-app-redirect-uris"
-                    value={redirectUris}
-                    rows={2}
-                    disabled={registering}
-                    onChange={(event) => setRedirectUris(event.target.value)}
-                    placeholder="https://app.example.com/dari/callback"
-                    spellCheck={false}
-                    className="min-h-9 w-full resize-y rounded-md border border-input bg-background px-3 py-2 font-mono text-xs outline-none transition-colors placeholder:text-faint focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
-                  />
-                </label>
+                  <div className="flex flex-col gap-2">
+                    {redirectUris.map((uri, index) => (
+                      <div key={index} className="flex items-center gap-2">
+                        <Input
+                          aria-label={`Redirect URI ${index + 1}`}
+                          value={uri}
+                          disabled={registering}
+                          spellCheck={false}
+                          placeholder="https://app.example.com/dari/callback"
+                          className="font-mono text-xs"
+                          onChange={(event) =>
+                            setRedirectUris((current) =>
+                              current.map((item, i) =>
+                                i === index ? event.target.value : item,
+                              ),
+                            )
+                          }
+                        />
+                        {redirectUris.length > 1 ? (
+                          <button
+                            type="button"
+                            aria-label={`Remove Redirect URI ${index + 1}`}
+                            disabled={registering}
+                            onClick={() =>
+                              setRedirectUris((current) =>
+                                current.filter((_, i) => i !== index),
+                              )
+                            }
+                            className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+                          >
+                            <X className="size-4" aria-hidden="true" />
+                          </button>
+                        ) : null}
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      disabled={registering}
+                      onClick={() => setRedirectUris((current) => [...current, ""])}
+                      className="inline-flex h-8 items-center gap-1.5 self-start rounded-md px-2 text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+                    >
+                      <Plus className="size-3.5" aria-hidden="true" />
+                      Add Redirect URI
+                    </button>
+                  </div>
+                </div>
               </div>
-              <label className="inline-flex items-center gap-2 text-[13px]">
-                <Checkbox
-                  checked={confidential}
-                  disabled={registering}
-                  onChange={(event) => setConfidential(event.target.checked)}
-                />
-                <span className="inline-flex items-center gap-1.5">
-                  Server App With A Client Secret
-                  <HelpTooltip label="About Client Secrets" compact>
-                    For an app with a backend. It proves the secret when it
-                    exchanges and refreshes tokens, so any number of servers can
-                    refresh at once. Leave off for a browser-only or native app.
+              <div className="space-y-1.5">
+                <span className="inline-flex items-center gap-1.5 text-xs text-faint">
+                  App Type
+                  <HelpTooltip label="About App Types" compact>
+                    A server app has a backend and gets a client secret. It
+                    proves the secret when it exchanges and refreshes tokens,
+                    so any number of servers can refresh at once. Choose
+                    Browser Or Native for an app with no backend.
                   </HelpTooltip>
                 </span>
-              </label>
+                <div
+                  role="radiogroup"
+                  aria-label="App Type"
+                  className="flex w-fit divide-x divide-border overflow-hidden rounded-md border border-input text-[13px]"
+                >
+                  {(
+                    [
+                      [true, "Server"],
+                      [false, "Browser Or Native"],
+                    ] as const
+                  ).map(([value, label]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      role="radio"
+                      aria-checked={confidential === value}
+                      disabled={registering}
+                      onClick={() => setConfidential(value)}
+                      className={cn(
+                        "px-2.5 py-1 transition-colors disabled:opacity-50",
+                        confidential === value
+                          ? "bg-foreground/15 text-foreground"
+                          : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               {registerError ? (
                 <p role="alert" className="text-xs text-destructive-foreground">
                   {registerError}
@@ -221,7 +277,7 @@ export function LinkApps({
                 disabled={
                   registering ||
                   !name.trim() ||
-                  parseRedirectUris(redirectUris).length === 0
+                  parseRedirectUris(redirectUris.join("\n")).length === 0
                 }
               >
                 {registering ? "Registering…" : "Register App"}
@@ -289,7 +345,7 @@ export function LinkAppsTable({
                 </code>
               </td>
               <td className="px-3 py-2 text-muted-foreground">
-                {app.confidential ? "Server" : "Public"}
+                {app.confidential ? "Server" : "Browser Or Native"}
               </td>
               <td className="px-3 py-2">
                 {app.redirect_uris.map((uri) => (

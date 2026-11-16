@@ -1027,8 +1027,8 @@ test("Dari Link: a developer registers an app in Settings", async ({ page, reque
   await expect(page.getByText("Dari Link Apps", { exact: true })).toBeVisible();
   await expect(page.getByText("No apps yet. Register one to get a client id.")).toBeVisible();
   await page.locator("#link-app-name").fill("Bench");
-  await page.locator("#link-app-redirect-uris").fill(redirectUri);
-  await page.getByRole("checkbox").last().check();
+  await page.getByLabel("Redirect URI 1").fill(redirectUri);
+  await page.getByRole("radio", { name: "Server" }).click();
   await page.getByRole("button", { name: "Register App" }).click();
   await expect(page.getByRole("heading", { name: "Copy Your Client Secret Now" })).toBeVisible();
   const clientId = await page.getByRole("textbox", { name: "Client ID" }).innerText();

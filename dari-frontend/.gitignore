@@ -1,5 +1,6 @@
 node_modules
 dist
+dist-console
 dist-ssr
 browser-test-results
 playwright-report

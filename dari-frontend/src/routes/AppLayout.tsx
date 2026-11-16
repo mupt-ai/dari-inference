@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useState, type ComponentType } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 import {
   Link,
   NavLink,
@@ -136,6 +142,101 @@ async function resolveBootstrappedAccount(
 }
 
 export default function AppLayout({ session }: { session: Session }) {
+  return (
+    <AccountLayout
+      session={session}
+      home="/routers"
+      nav={({ user, currentOrg }) => (
+        <>
+          <SidebarGroup>
+            <SidebarGroupLabel>Gateway</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <SidebarNavItem
+                  to="/credentials"
+                  label="Subscriptions & Keys"
+                  icon={Lock}
+                />
+                <SidebarNavItem to="/routers" label="Routers" icon={RouteIcon} />
+                {canViewOrganizationActivity(currentOrg.role) ? (
+                  <SidebarNavItem
+                    to="/activity"
+                    label="Activity"
+                    icon={ChartSpline}
+                  />
+                ) : null}
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+          {user.is_admin ? (
+            <SidebarGroup>
+              <SidebarGroupLabel>Admin</SidebarGroupLabel>
+              <SidebarGroupContent>
+                <SidebarMenu>
+                  <SidebarNavItem
+                    to="/admin/organizations"
+                    label="Organizations"
+                    icon={Building2}
+                  />
+                </SidebarMenu>
+              </SidebarGroupContent>
+            </SidebarGroup>
+          ) : null}
+          <SidebarGroup>
+            <SidebarGroupLabel>Organization</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <SidebarNavItem
+                  to="/usage"
+                  label="Usage"
+                  icon={ChartNoAxesColumn}
+                />
+                <SidebarNavItem to="/api-keys" label="API Keys" icon={Key} />
+                <SidebarNavItem to="/models" label="Models" icon={Cpu} />
+                <SidebarNavItem to="/evals" label="Evals" icon={Trophy} />
+                <SidebarNavItem
+                  to="/settings"
+                  label="Settings"
+                  icon={SettingsIcon}
+                />
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+          <SidebarGroup>
+            <SidebarGroupLabel>Resources</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <SidebarMenu>
+                <SidebarExternalNavItem
+                  href="https://docs.dari.dev"
+                  label="Documentation"
+                  icon={BookOpen}
+                />
+              </SidebarMenu>
+            </SidebarGroupContent>
+          </SidebarGroup>
+        </>
+      )}
+    />
+  );
+}
+
+/**
+ * The signed-in shell: loads the account and its organizations, and frames the
+ * pages with a sidebar whose items are the caller's.
+ */
+export function AccountLayout({
+  session,
+  home,
+  product,
+  nav,
+}: {
+  session: Session;
+  // Where the wordmark leads.
+  home: string;
+  // Named beside the wordmark when this is not the main app.
+  product?: string;
+  nav: (ctx: AppContext) => ReactNode;
+}) {
   const navigate = useNavigate();
   const location = useLocation();
   const [user, setUser] = useState<BootstrappedUser | null>(null);
@@ -333,81 +434,18 @@ export default function AppLayout({ session }: { session: Session }) {
     <SidebarProvider className="h-svh overflow-hidden">
       <Sidebar className="z-30 border-r border-border">
         <SidebarHeader className="flex h-14 shrink-0 flex-row items-center border-b border-border px-4">
-          <Link
-            to="/routers"
-            className="flex items-center gap-2.5 font-wordmark text-base font-medium tracking-[-0.01em]"
-          >
+          <Link to={home} className="flex items-center gap-2.5">
             <img src="/logo-mark.svg" alt="" width={24} height={24} />
-            dari.dev
+            <span className="font-wordmark text-base font-medium tracking-[-0.01em]">
+              dari.dev
+            </span>
+            {product ? (
+              <span className="text-[13px] text-muted-foreground">{product}</span>
+            ) : null}
           </Link>
         </SidebarHeader>
         <SidebarContent>
-          <SidebarGroup>
-            <SidebarGroupLabel>Gateway</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                <SidebarNavItem
-                  to="/credentials"
-                  label="Subscriptions & Keys"
-                  icon={Lock}
-                />
-                <SidebarNavItem to="/routers" label="Routers" icon={RouteIcon} />
-                {canViewOrganizationActivity(currentOrg.role) ? (
-                  <SidebarNavItem
-                    to="/activity"
-                    label="Activity"
-                    icon={ChartSpline}
-                  />
-                ) : null}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-          {user.is_admin ? (
-            <SidebarGroup>
-              <SidebarGroupLabel>Admin</SidebarGroupLabel>
-              <SidebarGroupContent>
-                <SidebarMenu>
-                  <SidebarNavItem
-                    to="/admin/organizations"
-                    label="Organizations"
-                    icon={Building2}
-                  />
-                </SidebarMenu>
-              </SidebarGroupContent>
-            </SidebarGroup>
-          ) : null}
-          <SidebarGroup>
-            <SidebarGroupLabel>Organization</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                <SidebarNavItem
-                  to="/usage"
-                  label="Usage"
-                  icon={ChartNoAxesColumn}
-                />
-                <SidebarNavItem to="/api-keys" label="API Keys" icon={Key} />
-                <SidebarNavItem to="/models" label="Models" icon={Cpu} />
-                <SidebarNavItem to="/evals" label="Evals" icon={Trophy} />
-                <SidebarNavItem
-                  to="/settings"
-                  label="Settings"
-                  icon={SettingsIcon}
-                />
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-          <SidebarGroup>
-            <SidebarGroupLabel>Resources</SidebarGroupLabel>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                <SidebarExternalNavItem
-                  href="https://docs.dari.dev"
-                  label="Documentation"
-                  icon={BookOpen}
-                />
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
+          {nav(ctx)}
         </SidebarContent>
         <SidebarFooter className="border-t border-border p-3">
           <OrgSwitcher
@@ -458,7 +496,7 @@ export default function AppLayout({ session }: { session: Session }) {
 
 type IconComponent = ComponentType<{ className?: string }>;
 
-function SidebarNavItem({
+export function SidebarNavItem({
   to,
   label,
   icon: Icon,
@@ -483,7 +521,7 @@ function SidebarNavItem({
   );
 }
 
-function SidebarExternalNavItem({
+export function SidebarExternalNavItem({
   href,
   label,
   icon: Icon,

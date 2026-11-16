@@ -251,6 +251,17 @@ PR Terraform plans set `TF_VAR_manage_runtime_secret_versions=false`, so they do
 - The deployment workflow builds and syncs the business site only for production. Unknown
   paths use the bucket's `404.html` error page.
 
+## Developer console
+
+- `console.dari.dev` (prod) and `dev-console.dari.dev` (dev) serve the Dari Link developer console from the
+  `console` bucket, on the shared load balancer. The deployment workflow builds it from
+  `dari-frontend` (`bun run build:console`) and syncs it beside the app.
+- Each hostname needs a DNS record pointing to the shared load balancer IP
+  (`web_frontend_load_balancer_ip_address`) before its Google-managed certificate can become
+  active, and its `/auth/callback` URL in the Supabase project's redirect allowlist before sign-in
+  works there.
+- Its origin is added to the API's CORS allowlist from `console_hostnames`.
+
 ## Database migrations
 
 - Alembic migrations live in `libs/db/alembic`.

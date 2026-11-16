@@ -55,3 +55,31 @@ export async function registerLinkApp(
     { method: "POST", body: payload },
   );
 }
+
+// One user's live connection to one of the organization's apps. A user is
+// named only by their connection (the grant id the app also holds).
+export type LinkConnection = {
+  grant_id: string;
+  client_id: string;
+  app_name: string;
+  connected_at: string;
+  plans: { kind: string; title: string; label: string | null }[];
+  requests: number;
+  // Input + output + cache read + cache write.
+  tokens: number;
+  last_used_at: string | null;
+};
+
+// The newest connections, and totals over every live one.
+export type LinkConnectionsPage = {
+  connections: LinkConnection[];
+  total: number;
+  requests: number;
+  tokens: number;
+};
+
+export async function listLinkConnections(
+  organizationId: string,
+): Promise<LinkConnectionsPage> {
+  return apiFetch(`/v1/organizations/${organizationId}/link/connections`);
+}

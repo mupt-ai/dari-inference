@@ -22,7 +22,7 @@ import secrets
 from typing import Literal
 from urllib.parse import urlsplit
 
-from sqlalchemy import ColumnElement, and_, delete, or_, select, update
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application.credentials import live_user_subscriptions
@@ -357,6 +357,108 @@ async def list_link_grants(
     if user_id is not None:
         query = query.where(LinkGrant.user_id == user_id)
     return [(grant, app) for grant, app in (await session.execute(query)).all()]
+
+
+@dataclass(frozen=True)
+class LinkConnection:
+    """A live grant of one of an organization's apps, and what it has used."""
+
+    grant: LinkGrant
+    app: LinkApp
+    plans: list[OrganizationCredential]
+    requests: int
+    # Input + output + cache read + cache write, as a budget counts them.
+    tokens: int
+    last_used_at: datetime | None
+
+
+@dataclass(frozen=True)
+class LinkConnectionTotals:
+    """Every live grant of an organization's apps, and what they used."""
+
+    connections: int
+    requests: int
+    tokens: int
+
+
+async def list_link_connections(
+    session: AsyncSession, *, organization_id: str, limit: int
+) -> tuple[list[LinkConnection], LinkConnectionTotals]:
+    """The newest live grants of the organization's apps, each with its plans
+    and what its requests used; and the totals over every live grant."""
+    live = and_(
+        LinkApp.organization_id == organization_id, LinkGrant.revoked_at.is_(None)
+    )
+    tokens_used = (
+        LinkUsage.input_tokens
+        + LinkUsage.output_tokens
+        + LinkUsage.cache_read_tokens
+        + LinkUsage.cache_write_tokens
+    )
+    connections = await session.scalar(
+        select(func.count())
+        .select_from(LinkGrant)
+        .join(LinkApp, LinkApp.id == LinkGrant.app_id)
+        .where(live)
+    )
+    requests, tokens = (
+        await session.execute(
+            select(func.count(), func.sum(tokens_used))
+            .select_from(LinkUsage)
+            .join(LinkGrant, LinkGrant.id == LinkUsage.grant_id)
+            .join(LinkApp, LinkApp.id == LinkGrant.app_id)
+            .where(live)
+        )
+    ).one()
+    used = (
+        select(
+            LinkUsage.grant_id,
+            func.count().label("requests"),
+            func.sum(tokens_used).label("tokens"),
+            func.max(LinkUsage.received_at).label("last_used_at"),
+        )
+        .group_by(LinkUsage.grant_id)
+        .subquery()
+    )
+    rows = (
+        await session.execute(
+            select(
+                LinkGrant, LinkApp, used.c.requests, used.c.tokens, used.c.last_used_at
+            )
+            .join(LinkApp, LinkApp.id == LinkGrant.app_id)
+            .outerjoin(used, used.c.grant_id == LinkGrant.id)
+            .where(live)
+            .order_by(LinkGrant.created_at.desc(), LinkGrant.id.desc())
+            .limit(limit)
+        )
+    ).all()
+    plans = {
+        plan.id: plan
+        for plan in await link_plans_by_id(
+            session,
+            list({id for grant, *_ in rows for id in grant.credential_ids}),
+        )
+    }
+    return (
+        [
+            LinkConnection(
+                grant=grant,
+                app=app,
+                plans=[plans[id] for id in grant.credential_ids if id in plans],
+                requests=int(requests or 0),
+                tokens=int(tokens or 0),
+                last_used_at=(
+                    None if last_used_at is None else normalize_utc(last_used_at)
+                ),
+            )
+            for grant, app, requests, tokens, last_used_at in rows
+        ],
+        LinkConnectionTotals(
+            connections=int(connections or 0),
+            requests=int(requests or 0),
+            tokens=int(tokens or 0),
+        ),
+    )
 
 
 async def live_link_grant(

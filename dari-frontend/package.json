@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:console": "vite --config vite.console.config.ts",
     "build": "tsc -b && vite build",
+    "build:console": "tsc -b && vite build --config vite.console.config.ts",
     "typecheck": "tsc -b --noEmit",
     "test": "bun test tests",
     "test:browser": "bash browser-tests/run.sh",

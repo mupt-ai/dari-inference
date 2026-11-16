@@ -155,6 +155,9 @@ jobs:
       - name: build
         run: bun run build
 
+      - name: build console
+        run: bun run build:console
+
   frontend-browser-smoke:
     name: frontend-browser-smoke (non-blocking)
     runs-on: blacksmith-4vcpu-ubuntu-2404

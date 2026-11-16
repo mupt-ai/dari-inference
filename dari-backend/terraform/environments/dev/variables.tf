@@ -152,6 +152,12 @@ variable "web_hostname" {
   default     = "dev-app.dari.dev"
 }
 
+variable "console_hostnames" {
+  description = "Public dev hostnames served by the developer console bucket."
+  type        = list(string)
+  default     = ["dev-console.dari.dev"]
+}
+
 variable "landing_page_hostnames" {
   description = "Public dev hostnames served by the standalone landing page bucket."
   type        = list(string)

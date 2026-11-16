@@ -26,6 +26,9 @@ module "agent_host_stack" {
   web_hostname                       = var.web_hostname
   web_backend_bucket_id              = module.web_frontend.backend_bucket_id
   web_ssl_certificate_id             = module.web_frontend.ssl_certificate_id
+  console_hostnames                  = var.console_hostnames
+  console_backend_bucket_id          = module.console.backend_bucket_id
+  console_ssl_certificate_ids        = module.console.ssl_certificate_ids
   landing_page_hostnames             = var.landing_page_hostnames
   landing_page_backend_bucket_id     = module.landing_page.backend_bucket_id
   landing_page_ssl_certificate_ids   = module.landing_page.ssl_certificate_ids
@@ -98,6 +101,18 @@ module "web_frontend" {
   region       = var.region
   environment  = var.environment
   web_hostname = var.web_hostname
+}
+
+# The developer console: a static bundle with the app's single-page fallback.
+module "console" {
+  source = "../../modules/landing_page_stack"
+
+  project_id              = var.project_id
+  region                  = var.region
+  environment             = var.environment
+  site_name               = "console"
+  hostnames               = var.console_hostnames
+  manage_project_services = false
 }
 
 module "landing_page" {

@@ -387,3 +387,35 @@ class LinkAppDisableResponseBody(BaseModel):
 
 class LinkRegisteredAppsResponseBody(BaseModel):
     apps: list[LinkRegisteredAppBody]
+
+
+class LinkConnectionPlanBody(BaseModel):
+    # A subscription's kind, such as ``openai_codex``, or ``api_key``.
+    kind: str
+    # "ChatGPT", or a key's provider, "OpenRouter".
+    title: str
+    # The user's name for it, else its account; as the app's grant shows it.
+    label: str | None
+
+
+class LinkConnectionBody(BaseModel):
+    """One user's live connection to one of the organization's apps."""
+
+    grant_id: str
+    client_id: str
+    app_name: str
+    connected_at: datetime
+    plans: list[LinkConnectionPlanBody]
+    requests: int
+    # Input + output + cache read + cache write.
+    tokens: int
+    last_used_at: datetime | None
+
+
+class LinkConnectionsResponseBody(BaseModel):
+    # The newest connections, at most the route's limit.
+    connections: list[LinkConnectionBody]
+    # Every live connection, shown or not, and what they all used.
+    total: int
+    requests: int
+    tokens: int

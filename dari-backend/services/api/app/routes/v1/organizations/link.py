@@ -1,8 +1,9 @@
 """Dari Link apps: the organization's owners and admins register and manage
-them on the Dari app, signed in or with an organization key.
+them, and see the connections users made to them, signed in or with an
+organization key.
 
-Everything else in Link (consent, plans, connected apps) is the routing
-gateway's, which stores it through ``app.routes.internal.link``.
+Everything else in Link (consent, plans, a user's own connections) is the
+routing gateway's, which stores it through ``app.routes.internal.link``.
 """
 
 from __future__ import annotations
@@ -17,7 +18,10 @@ from agent_host.application.errors import (
 from agent_host.application.link import (
     LinkGrantError,
     disable_link_app,
+    link_plan_kind,
+    link_plan_title,
     list_link_apps,
+    list_link_connections,
     register_link_app,
     rotate_link_app_secret,
 )
@@ -25,6 +29,9 @@ from agent_host.application.organizations import OrganizationService
 from agent_host.contracts.link_api import (
     LinkAppDisableResponseBody,
     LinkAppRegisterPublicPayload,
+    LinkConnectionBody,
+    LinkConnectionPlanBody,
+    LinkConnectionsResponseBody,
     LinkRegisteredAppBody,
     LinkRegisteredAppsResponseBody,
 )
@@ -156,3 +163,47 @@ async def rotate_app_secret(
     if client_secret is None or app is None:
         raise HTTPException(status_code=404, detail=f"No app {client_id}.")
     return _registered_app_body(app, client_secret)
+
+
+# Enough for a page; `total` says when there are more.
+_CONNECTIONS_LIMIT = 200
+
+
+@router.get("/connections", response_model=LinkConnectionsResponseBody)
+async def list_connections(
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    organizations: OrganizationService = Depends(get_organization_service),
+) -> LinkConnectionsResponseBody:
+    """The live connections users made to this organization's apps, newest
+    first: what each connected and has used. A user is named only by their
+    connection, never by their Dari account."""
+    await _require_admin(session, organizations, org)
+    connections, totals = await list_link_connections(
+        session, organization_id=org.organization_id, limit=_CONNECTIONS_LIMIT
+    )
+    return LinkConnectionsResponseBody(
+        connections=[
+            LinkConnectionBody(
+                grant_id=connection.grant.id,
+                client_id=connection.app.id,
+                app_name=connection.app.name,
+                connected_at=connection.grant.created_at,
+                plans=[
+                    LinkConnectionPlanBody(
+                        kind=link_plan_kind(plan),
+                        title=link_plan_title(plan),
+                        label=plan.label or plan.safe_metadata.get("account_email"),
+                    )
+                    for plan in connection.plans
+                ],
+                requests=connection.requests,
+                tokens=connection.tokens,
+                last_used_at=connection.last_used_at,
+            )
+            for connection in connections
+        ],
+        total=totals.connections,
+        requests=totals.requests,
+        tokens=totals.tokens,
+    )

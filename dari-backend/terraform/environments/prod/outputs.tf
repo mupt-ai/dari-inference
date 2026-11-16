@@ -123,6 +123,14 @@ output "web_frontend_url_map_name" {
   value = module.agent_host_stack.web_url_map_name
 }
 
+output "console_bucket_name" {
+  value = module.console.bucket_name
+}
+
+output "console_base_url" {
+  value = module.console.base_url
+}
+
 output "landing_page_bucket_name" {
   value = module.landing_page.bucket_name
 }
