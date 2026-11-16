@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent_host.db import (
     LinkGrant,
     LinkToken,
-    LinkBudgetUse,
     LinkUsage,
     ModelRouter,
     Organization,
@@ -191,9 +190,6 @@ class UserErasureService:
         )
         await session.execute(
             delete(LinkUsage).where(LinkUsage.grant_id.in_(user_grants))
-        )
-        await session.execute(
-            delete(LinkBudgetUse).where(LinkBudgetUse.grant_id.in_(user_grants))
         )
         await session.execute(
             update(LinkGrant)

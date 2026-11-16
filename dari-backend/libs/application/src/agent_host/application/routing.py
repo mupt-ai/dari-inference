@@ -55,7 +55,7 @@ from .link import (
     LINK_TOKEN_PREFIXES,
     AuthenticatedLinkGrant,
     authenticate_link_token,
-    link_grant_over_budget,
+    link_grant_over_budget_until,
     user_link_plans,
 )
 from .errors import (
@@ -1343,9 +1343,16 @@ class ModelRouterService:
         routed_models = enabled_models
         granted: list[OrganizationCredential] = []
         granted_keys: list[OrganizationCredential] = []
-        # Granted plans at the grant's budget serve it nothing until they reset.
-        over_budget: dict[str, datetime | None] = {}
         if link_grant is not None:
+            # A grant at its token budget serves nothing until its window rolls on.
+            back = await link_grant_over_budget_until(session, link_grant.id)
+            if back is not None:
+                raise LinkGrantUnavailableError(
+                    "grant_budget_exhausted",
+                    "This Dari Link grant used the most tokens the user allowed "
+                    f"this app. It is back at {back.isoformat()}.",
+                    back,
+                )
             # A grant may also name any other catalog model of its plans'
             # providers, and each model a granted gateway key maps; a child
             # token serves only its one model.
@@ -1356,11 +1363,6 @@ class ModelRouterService:
             ]
             granted = [r for r in plans if r.credential_kind == "oauth"]
             granted_keys = [r for r in plans if r.credential_kind != "oauth"]
-            over_budget = await link_grant_over_budget(
-                session,
-                grant_id=link_grant.id,
-                credential_ids=[record.id for record in granted],
-            )
             served = {_subscription_model_provider(r) for r in granted} | {
                 r.provider or "" for r in granted_keys
             }
@@ -1434,9 +1436,7 @@ class ModelRouterService:
                 model_provider=model_provider,
                 oauth_provider=SUBSCRIPTION_OAUTH_PROVIDERS[model_provider],
                 credential_ids=(
-                    link_grant.credential_ids - frozenset(over_budget)
-                    if link_grant is not None
-                    else None
+                    link_grant.credential_ids if link_grant is not None else None
                 ),
             )
             if resolution.credential is not None:
@@ -1468,7 +1468,6 @@ class ModelRouterService:
                 wanted_providers=execution_providers,
                 serving_providers=set(credentials),
                 client_harness=client_harness,
-                over_budget=over_budget,
             )
             # A hold may name a model this resolve does not configure.
             for model in held_models:
@@ -3727,12 +3726,10 @@ def _link_grant_unavailable(
     wanted_providers: set[str],
     serving_providers: set[str],
     client_harness: ClientHarness | None,
-    over_budget: dict[str, datetime | None],
 ) -> dict[str, dict[str, str | None]]:
     """Why each wanted provider with a granted plan serves nothing now.
 
-    Its plans serve only another client, are at the grant's budget, or are all
-    at their usage limits. Mirrors the gateway's self-hosted errors.
+    Its plans serve only another client, or are all at their usage limits. Mirrors the gateway's self-hosted errors.
     """
     unavailable: dict[str, dict[str, str | None]] = {}
     now = datetime.now(tz=UTC)
@@ -3751,35 +3748,6 @@ def _link_grant_unavailable(
                 "message": f"This Dari Link grant cannot serve this client: {reasons}. "
                 "Ask the user to grant a plan that serves any app, such as a "
                 "ChatGPT plan.",
-            }
-            continue
-        if any(record.id in over_budget for record in plans):
-            # Each plan is back when its budget window or its own limit resets.
-            back = [
-                over_budget.get(record.id)
-                if record.id in over_budget
-                else (
-                    normalize_utc(record.unavailable_until)
-                    if record.unavailable_until is not None
-                    and normalize_utc(record.unavailable_until) > now
-                    else None
-                )
-                for record in plans
-            ]
-            resets_at = (
-                None if any(b is None for b in back) else min(b for b in back if b)
-            )
-            unavailable[provider] = {
-                "code": "grant_budget_exhausted",
-                "message": f"The {' and '.join(_plan_labels(plans))} subscriptions "
-                "this Dari Link grant may use are at the share of their quota the "
-                "user allowed this app."
-                + (
-                    ""
-                    if resets_at is None
-                    else f" The first is back at {resets_at.isoformat()}."
-                ),
-                "resets_at": None if resets_at is None else resets_at.isoformat(),
             }
             continue
         holds = [
@@ -3803,7 +3771,6 @@ def _link_grant_error(
         (
             c
             for code in (
-                "grant_budget_exhausted",
                 "subscription_exhausted",
                 "subscription_client_mismatch",
             )

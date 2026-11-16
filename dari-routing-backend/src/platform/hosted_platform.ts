@@ -205,14 +205,13 @@ export async function markSubscriptionUnavailable(hold: SubscriptionHold): Promi
 
 // Claude Code and Codex plans report usage on every response; one write per
 // subscription a minute keeps what users see current without a write per
-// request. A Dari Link grant's report is always sent: the grant is charged the
-// rise since the plan's previous report against its budget.
+// request.
 const SUBSCRIPTION_USAGE_INTERVAL_MS = 60_000;
 const subscriptionUsageSentAt = new Map<string, number>();
 
 export async function recordSubscriptionUsage(report: SubscriptionUsageReport, now = Date.now()): Promise<void> {
   const sentAt = subscriptionUsageSentAt.get(report.credentialId);
-  if (report.linkGrantId === undefined && sentAt !== undefined && now - sentAt < SUBSCRIPTION_USAGE_INTERVAL_MS) return;
+  if (sentAt !== undefined && now - sentAt < SUBSCRIPTION_USAGE_INTERVAL_MS) return;
   subscriptionUsageSentAt.set(report.credentialId, now);
   const response = await internalBackendFetch("/internal/routing/subscriptions/usage", {
     user_id: report.userId,
@@ -224,7 +223,6 @@ export async function recordSubscriptionUsage(report: SubscriptionUsageReport, n
       utilization: window.utilization,
       resets_at: window.resetsAt.toISOString(),
     })),
-    ...(report.linkGrantId === undefined ? {} : { link_grant_id: report.linkGrantId }),
   });
   if (!response.ok) {
     throw new Error(`subscription usage ingest failed with status ${response.status}`);

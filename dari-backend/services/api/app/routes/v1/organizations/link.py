@@ -43,6 +43,7 @@ from agent_host.application.link import (
     remove_link_plan,
     revoke_link_grant,
     rotate_link_app_secret,
+    link_grant_budget_standings,
     set_link_grant_budget,
     set_link_grant_history,
     user_link_grant,
@@ -82,7 +83,12 @@ from app.dependencies import (
     get_organization_route_auth_context,
     get_organization_service,
 )
-from app.routes.internal.link import app_body, budget_entries, subscription_body
+from app.routes.internal.link import (
+    app_body,
+    budget_entries,
+    budget_standings_body,
+    subscription_body,
+)
 
 router = APIRouter(prefix="/organizations/{organization_id}/link", tags=["link"])
 
@@ -269,7 +275,7 @@ async def approve(
             code_challenge=payload.code_challenge,
             credential_ids=payload.credential_ids,
             budget=[
-                (entry.window_minutes, entry.max_share) for entry in payload.budget
+                (entry.window_minutes, entry.max_tokens) for entry in payload.budget
             ],
             clients=payload.clients,
             plans=payload.plans,
@@ -352,7 +358,9 @@ async def list_grants(
                 app_name=app.name,
                 credential_ids=list(grant.credential_ids),
                 created_at=grant.created_at,
-                budget=budget_entries(grant.budget),
+                budget=budget_standings_body(
+                    await link_grant_budget_standings(session, grant)
+                ),
                 save_history=grant.save_history,
                 # A plan disconnected since the grant is no longer shared.
                 plans=[plans[i] for i in grant.credential_ids if i in plans],
@@ -389,7 +397,7 @@ async def set_grant_budget(
             user_id=org.user_id,
             grant_id=grant_id,
             budget=[
-                (entry.window_minutes, entry.max_share) for entry in payload.budget
+                (entry.window_minutes, entry.max_tokens) for entry in payload.budget
             ],
         )
     except LinkGrantError as exc:

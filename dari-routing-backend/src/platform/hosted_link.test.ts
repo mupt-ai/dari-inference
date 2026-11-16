@@ -119,7 +119,6 @@ test("an app registers without a key, sees its grant, and revokes it", async () 
         account_email: "a@example.com",
         unavailable_until: "2026-11-14T00:00:00Z",
         usage: [{ minutes: 300, utilization: 0.4, resets_at: "2026-11-13T05:00:00Z" }],
-        budget: [{ window_minutes: 10080, max_share: 0.5, used_share: 0.2, resets_at: "2026-11-16T00:00:00Z" }],
       }, {
         id: "cred_k",
         kind: "api_key",
@@ -130,9 +129,8 @@ test("an app registers without a key, sees its grant, and revokes it", async () 
         account_email: null,
         unavailable_until: null,
         usage: [],
-        budget: [],
       }],
-      budget: [{ window_minutes: 10080, max_share: 0.5 }],
+      budget: [{ window_minutes: 10080, max_tokens: 500_000, used_tokens: 512_000, resets_at: "2026-11-16T00:00:00Z" }],
       user: { email: "me@example.com", name: null },
     },
   });
@@ -149,7 +147,6 @@ test("an app registers without a key, sees its grant, and revokes it", async () 
       accountEmail: "a@example.com",
       unavailableUntil: "2026-11-14T00:00:00Z",
       usage: [{ minutes: 300, utilization: 0.4, resetsAt: "2026-11-13T05:00:00Z" }],
-      budget: [{ windowMinutes: 10080, maxShare: 0.5, usedShare: 0.2, resetsAt: "2026-11-16T00:00:00Z" }],
     }, {
       // An API key: the gateway's `api_key` provider, named for its provider.
       id: "cred_k",
@@ -160,9 +157,8 @@ test("an app registers without a key, sees its grant, and revokes it", async () 
       accountEmail: null,
       unavailableUntil: null,
       usage: [],
-      budget: [],
     }],
-    budget: [{ windowMinutes: 10080, maxShare: 0.5 }],
+    budget: [{ windowMinutes: 10080, maxTokens: 500_000, usedTokens: 512_000, resetsAt: "2026-11-16T00:00:00Z" }],
     // The Dari account that approved it.
     user: { email: "me@example.com", name: null },
   });
@@ -277,7 +273,7 @@ test("an authorization request is validated and sent to the Dari app's consent p
   process.env.DARI_APP_URL = "https://preview.example/";
   expect(hostedLink.approval).toEqual({
     consentUrl: "https://preview.example/link/authorize",
-    connectedAppsUrl: "https://preview.example/credentials?section=connected-apps",
+    connectedAppsUrl: "https://preview.example/connected-apps",
   });
   delete process.env.DARI_APP_URL;
 });

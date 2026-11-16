@@ -6,10 +6,10 @@ import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import StaticPool
 
-from agent_host.application import OrganizationCredentialService, OrganizationService
-from agent_host.application.credentials import current_subscription_usage
+from agent_host.application import OrganizationService
 from agent_host.application.errors import LinkGrantUnavailableError
 from agent_host.application.link import (
+    LinkGrantError,
     approve_link_grant,
     exchange_link_code,
     exchange_link_token,
@@ -18,16 +18,14 @@ from agent_host.application.link import (
     register_link_app,
     set_link_grant_budget,
 )
-from agent_host.application.link_budget import BudgetWindow, budget_charges
+from agent_host.application.link_budget import parse_budget
 from agent_host.application.routing import ModelRouterService
 from agent_host.contracts import BootstrapUserRequest, SubscriptionOAuthProvider
-from agent_host.db import OrganizationCredential, metadata
-from agent_host.contracts.credentials import SubscriptionUsageWindow
+from agent_host.db import LinkUsage, metadata
 from agent_host.execution import (
     InsecureTestCredentialCipher,
     OrganizationCredentialResolver,
 )
-from credential_test_support import StaticProviderKeyChecker
 from test_link import (
     CHALLENGE,
     REDIRECT_URI,
@@ -37,46 +35,18 @@ from test_link import (
     _NoOAuthRefresh,
 )
 
+FIVE_HOURS = 300
 WEEK = 7 * 24 * 60
-NOW = datetime.now(tz=UTC)
-RESET = NOW + timedelta(days=3)
-
-
-def _window(utilization: float, resets_at: datetime = RESET) -> BudgetWindow:
-    return BudgetWindow(minutes=WEEK, utilization=utilization, resets_at=resets_at)
-
-
-def test_a_grant_is_charged_the_rise_its_report_shows() -> None:
-    # The rise within one window.
-    assert budget_charges([_window(0.10)], [_window(0.25)]) == [
-        (WEEK, RESET, pytest.approx(0.15))
-    ]
-    # A reset that moved by seconds is the same window.
-    assert budget_charges(
-        [_window(0.10)], [_window(0.20, RESET + timedelta(seconds=30))]
-    )[0][2] == pytest.approx(0.10)
-    # A window that reset since: everything used in the new one.
-    later = RESET + timedelta(days=7)
-    assert budget_charges([_window(0.90)], [_window(0.05, later)]) == [
-        (WEEK, later, 0.05)
-    ]
-    # No baseline, no fall, and no older window: nothing.
-    assert budget_charges([], [_window(0.40)]) == []
-    assert budget_charges([_window(0.40)], [_window(0.30)]) == []
-    assert budget_charges([_window(0.40, later)], [_window(0.50)]) == []
 
 
 @pytest.mark.asyncio
-async def test_a_grant_stops_at_its_budget_until_the_window_resets() -> None:
+async def test_a_grant_stops_at_its_token_budget_until_its_window_rolls_on() -> None:
     engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
     async with engine.begin() as connection:
         await connection.run_sync(metadata.create_all)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     cipher = InsecureTestCredentialCipher()
     organizations = OrganizationService(invitation_email_sender=_NoInvitations())
-    credentials = OrganizationCredentialService(
-        cipher=cipher, key_checker=StaticProviderKeyChecker()
-    )
     routers = ModelRouterService(
         cipher=cipher,
         organization_service=organizations,
@@ -131,7 +101,7 @@ async def test_a_grant_stops_at_its_budget_until_the_window_resets() -> None:
                 redirect_uri=REDIRECT_URI,
                 code_challenge=CHALLENGE,
                 credential_ids=[codex],
-                budget=[(WEEK, 0.5)],
+                budget=[(WEEK, 1000)],
             )
             tokens = await exchange_link_code(
                 session,
@@ -141,23 +111,22 @@ async def test_a_grant_stops_at_its_budget_until_the_window_resets() -> None:
                 code_challenge=CHALLENGE,
             )
             [(grant, _)] = await list_link_grants(session, user_id=user_id)
-            assert grant.budget == [{"window_minutes": WEEK, "max_share": 0.5}]
+            assert grant.budget == [{"window_minutes": WEEK, "max_tokens": 1000}]
+            now = datetime.now(tz=UTC)
 
-            async def report(
-                utilization: float, *, linked: bool, resets_at: datetime = RESET
-            ) -> None:
-                await credentials.record_user_oauth_usage(
-                    session,
-                    user_id=user_id,
-                    credential_id=codex,
-                    utilization=utilization,
-                    resets_at=resets_at,
-                    windows=(
-                        SubscriptionUsageWindow(
-                            minutes=WEEK, utilization=utilization, resets_at=resets_at
-                        ),
-                    ),
-                    link_grant_id=grant.id if linked else None,
+            def use(request_id: str, ago: timedelta, tokens: int) -> None:
+                # Every kind of token counts: 100 input, then the rest split.
+                session.add(
+                    LinkUsage(
+                        routing_request_id=request_id,
+                        grant_id=grant.id,
+                        received_at=now - ago,
+                        tags={},
+                        input_tokens=100,
+                        output_tokens=tokens - 300,
+                        cache_read_tokens=100,
+                        cache_write_tokens=100,
+                    )
                 )
 
             async def resolve():
@@ -165,49 +134,51 @@ async def test_a_grant_stops_at_its_budget_until_the_window_resets() -> None:
                     session, router_id="default", plaintext_api_key=tokens.access_token
                 )
 
-            # The user's own use sets the baseline; only the grant's rises count.
-            await report(0.10, linked=False)
-            await report(0.40, linked=True)
-            await report(0.45, linked=False)
-            await session.refresh(grant)
-            [standing] = (await link_grant_budget_standings(session, grant))[codex]
-            assert standing.used_share == pytest.approx(0.30)
-            assert standing.resets_at == RESET
+            # Older than the week: never counted.
+            use("req_old", timedelta(days=8), 5000)
+            use("req_1", timedelta(days=3), 600)
+            await session.commit()
+            [standing] = await link_grant_budget_standings(session, grant)
+            assert (standing.used_tokens, standing.resets_at) == (600, None)
             assert (await resolve()).provider_keys["openai"] == "codex"
-            # The plan reports its windows on the grant's detail.
-            record = await session.get(OrganizationCredential, codex)
-            assert record is not None
-            usage = current_subscription_usage(record)
-            assert usage is not None and usage.windows[0].utilization == pytest.approx(
-                0.45
-            )
 
-            # Past half of the week, the grant gets nothing until it resets.
-            await report(0.70, linked=True)
+            # At the cap, the whole grant is refused until enough of the
+            # window rolls off: once req_1 ages out, 500 is under 1000.
+            use("req_2", timedelta(days=1), 500)
+            await session.commit()
+            [standing] = await link_grant_budget_standings(session, grant)
+            assert standing.used_tokens == 1100
+            back = now - timedelta(days=3) + timedelta(minutes=WEEK)
+            assert standing.resets_at == back
             with pytest.raises(LinkGrantUnavailableError) as capped:
                 await resolve()
             assert capped.value.code == "grant_budget_exhausted"
-            assert capped.value.resets_at == RESET
+            assert capped.value.resets_at == back
 
-            # The user lifts the budget; the app's tokens serve again.
+            # A five-hour cap counts only the last five hours.
             assert await set_link_grant_budget(
-                session, user_id=user_id, grant_id=grant.id, budget=[]
+                session,
+                user_id=user_id,
+                grant_id=grant.id,
+                budget=[(FIVE_HOURS, 400), (WEEK, 5000)],
             )
+            await session.refresh(grant)
+            standings = await link_grant_budget_standings(session, grant)
+            assert [(s.used_tokens, s.resets_at) for s in standings] == [
+                (0, None),
+                (1100, None),
+            ]
             assert (await resolve()).link_grant_id == grant.id
+
+            # Only five-hour and weekly windows, with positive caps.
+            for invalid in ([(60, 100)], [(WEEK, 0)], [(WEEK, 1), (WEEK, 2)]):
+                with pytest.raises(LinkGrantError):
+                    await set_link_grant_budget(
+                        session, user_id=user_id, grant_id=grant.id, budget=invalid
+                    )
             assert not await set_link_grant_budget(
                 session, user_id="someone-else", grant_id=grant.id, budget=[]
             )
-
-            # A new window starts from nothing.
-            assert await set_link_grant_budget(
-                session, user_id=user_id, grant_id=grant.id, budget=[(WEEK, 0.5)]
-            )
-            await report(0.10, linked=True, resets_at=RESET + timedelta(days=7))
-            await session.refresh(grant)
-            standings = await link_grant_budget_standings(session, grant)
-            assert (
-                sum(s.used_share for s in standings[codex]) >= 0.5
-            )  # old window still live
 
             # A child token serves several models, each at its own level.
             child = await exchange_link_token(
@@ -235,3 +206,12 @@ async def test_a_grant_stops_at_its_budget_until_the_window_resets() -> None:
             ]
     finally:
         await engine.dispose()
+
+
+def test_a_share_of_plan_limit_from_before_token_caps_is_no_limit() -> None:
+    assert parse_budget(
+        [
+            {"window_minutes": 10080, "max_share": 0.5},
+            {"window_minutes": 300, "max_tokens": 1000},
+        ]
+    ) == [(300, 1000)]

@@ -1986,9 +1986,9 @@ class LinkGrant(Base):
     )
     # Who ended the grant: the user, the app, or refresh-token reuse.
     revoked_by: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # The most of each quota window of a granted plan the app may use:
-    # ``[{"window_minutes": int, "max_share": float}]``; None for no limit.
-    budget: Mapped[list[dict[str, float]] | None] = mapped_column(
+    # The most tokens the app may use per rolling window, across the grant:
+    # ``[{"window_minutes": 300 | 10080, "max_tokens": int}]``; None for no limit.
+    budget: Mapped[list[dict[str, int]] | None] = mapped_column(
         JSON_TYPE, nullable=True
     )
     # Whether the grant's requests keep their content; when false they are
@@ -1996,33 +1996,6 @@ class LinkGrant(Base):
     save_history: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=false()
     )
-
-
-class LinkBudgetUse(Base):
-    """The share of one quota window of a plan a Dari Link grant was charged.
-
-    Keyed by the window's reset, so a window that resets starts from nothing.
-    The charge is the rise in the plan's reported utilization since its
-    previous report, when the grant's request made the report.
-    """
-
-    __tablename__ = "link_budget_use"
-
-    grant_id: Mapped[str] = mapped_column(
-        Text,
-        ForeignKey(
-            "link_grants.id",
-            name="fk_link_budget_use_grant_id_link_grants",
-            ondelete="CASCADE",
-        ),
-        primary_key=True,
-    )
-    credential_id: Mapped[str] = mapped_column(Text, primary_key=True)
-    window_minutes: Mapped[int] = mapped_column(Integer, primary_key=True)
-    resets_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), primary_key=True
-    )
-    share: Mapped[float] = mapped_column(Float, nullable=False)
 
 
 class LinkToken(Base):

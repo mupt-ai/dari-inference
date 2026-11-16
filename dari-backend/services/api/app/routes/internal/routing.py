@@ -697,7 +697,6 @@ async def record_subscription_usage(
             )
             for window in payload.windows
         ),
-        link_grant_id=payload.link_grant_id,
     )
 
 

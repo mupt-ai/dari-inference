@@ -25,7 +25,7 @@ export const hostedLink: LinkPlatform = {
     const appUrl = process.env.DARI_APP_URL?.trim().replace(/\/+$/, "") || "https://app.dari.dev";
     return {
       consentUrl: `${appUrl}/link/authorize`,
-      connectedAppsUrl: `${appUrl}/credentials?section=connected-apps`,
+      connectedAppsUrl: `${appUrl}/connected-apps`,
     };
   },
   async registerApp({ apiKey, name, redirectUris, confidential }) {
@@ -81,7 +81,10 @@ export const hostedLink: LinkPlatform = {
       appName: text(grant.app_name),
       createdAt: text(grant.created_at),
       subscriptions: list(grant.subscriptions).map(subscriptionFrom),
-      budget: budgetFrom(grant.budget),
+      budget: list(grant.budget ?? []).map((standing) => {
+        if (typeof standing.used_tokens !== "number") throw malformed();
+        return { ...budgetEntryFrom(standing), usedTokens: standing.used_tokens, resetsAt: optionalText(standing.resets_at) };
+      }),
       user: userFrom(grant.user),
     };
   },
@@ -219,21 +222,6 @@ function subscriptionFrom(item: Record<string, unknown>): LinkSubscription {
       if (typeof window.minutes !== "number" || typeof window.utilization !== "number") throw malformed();
       return { minutes: window.minutes, utilization: window.utilization, resetsAt: text(window.resets_at) };
     }),
-    budget: list(item.budget ?? []).map((standing) => {
-      if (
-        typeof standing.window_minutes !== "number"
-        || typeof standing.max_share !== "number"
-        || typeof standing.used_share !== "number"
-      ) {
-        throw malformed();
-      }
-      return {
-        windowMinutes: standing.window_minutes,
-        maxShare: standing.max_share,
-        usedShare: standing.used_share,
-        resetsAt: optionalText(standing.resets_at),
-      };
-    }),
   };
 }
 
@@ -244,14 +232,16 @@ function userFrom(value: unknown): { email: string | null; name: string | null }
 }
 
 function budgetBody(budget: readonly LinkBudget[]) {
-  return budget.map((entry) => ({ window_minutes: entry.windowMinutes, max_share: entry.maxShare }));
+  return budget.map((entry) => ({ window_minutes: entry.windowMinutes, max_tokens: entry.maxTokens }));
 }
 
 function budgetFrom(value: unknown): LinkBudget[] {
-  return list(value ?? []).map((entry) => {
-    if (typeof entry.window_minutes !== "number" || typeof entry.max_share !== "number") throw malformed();
-    return { windowMinutes: entry.window_minutes, maxShare: entry.max_share };
-  });
+  return list(value ?? []).map(budgetEntryFrom);
+}
+
+function budgetEntryFrom(entry: Record<string, unknown>): LinkBudget {
+  if (typeof entry.window_minutes !== "number" || typeof entry.max_tokens !== "number") throw malformed();
+  return { windowMinutes: entry.window_minutes, maxTokens: entry.max_tokens };
 }
 
 function usageTotalsFrom(value: Record<string, unknown>): LinkUsageTotals {

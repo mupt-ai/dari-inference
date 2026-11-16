@@ -18,7 +18,8 @@ Each plan in `grant.plans` has a `state`:
 | --- | --- |
 | `ready` | Can serve now |
 | `plan_limit` | Plan hit its own usage limit. `available_at` says when it's back |
-| `budget_limit` | Hit the cap the user set for your app |
+
+The grant itself has a `state` too: `budget_limit` when your app used its token cap, until `grant.available_at`.
 
 A `401 grant_revoked` means the user disconnected. Show **Reconnect**.
 

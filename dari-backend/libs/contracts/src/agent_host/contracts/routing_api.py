@@ -1382,9 +1382,6 @@ class RoutingSubscriptionUsagePayload(BaseModel):
     resets_at: datetime
     # Empty from routing revisions that predate per-window reports.
     windows: list[RoutingSubscriptionUsageWindowPayload] = Field(default_factory=list)
-    # Set when a Dari Link grant's request made the report: the grant is
-    # charged against its budget.
-    link_grant_id: str | None = Field(default=None, min_length=1, max_length=255)
 
 
 class RecordRoutingUsagePayload(BaseModel):

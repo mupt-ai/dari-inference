@@ -17,7 +17,7 @@ icon: "triangle-exclamation"
 | 403 | `permission_denied` | Child tokens can't read grants or usage |
 | 424 | `model_not_granted` | User's plans can't serve that model. Check `GET /v1/models` |
 | 424 | `subscription_exhausted` | Plans at their limit. Wait for `resets_at` |
-| 424 | `grant_budget_exhausted` | Hit the user's cap for your app. Wait for `resets_at` |
+| 424 | `grant_budget_exhausted` | Used the user's token cap for your app. Wait for `resets_at` |
 | 424 | `subscription_client_mismatch` | Plan only serves Claude Code or Muse Code. Ask for another plan |
 | 5xx | `link_request_failed` | Retry. Report the `request_id` |
 

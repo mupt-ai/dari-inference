@@ -57,14 +57,24 @@ const utils = await import("../src/lib/utils");
 mock.module("@/lib/utils", () => utils);
 const link = await import("../src/lib/link");
 mock.module("@/lib/link", () => link);
+// Render menu items inline so the static markup shows each card's actions.
+const dropdown = await import("../src/components/ui/dropdown-menu");
+mock.module("@/components/ui/dropdown-menu", () => ({
+  ...dropdown,
+  DropdownMenu: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  DropdownMenuTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  DropdownMenuContent: ({ children }: { children: React.ReactNode }) => <menu>{children}</menu>,
+  DropdownMenuItem: ({ children }: { children: React.ReactNode }) => <li>{children}</li>,
+}));
 const logo = await import("../src/components/LinkLogo");
 mock.module("@/components/LinkLogo", () => logo);
 const connectDialog = await import("../src/components/SubscriptionConnectDialog");
 mock.module("@/components/SubscriptionConnectDialog", () => connectDialog);
 
 const {
-  linkBudgetFromPercents,
-  linkBudgetPercents,
+  formatTokenCount,
+  linkBudgetFields,
+  linkBudgetFromFields,
   linkInitialChoice,
   linkPlanNotes,
   linkReturn,
@@ -82,7 +92,7 @@ const {
   LinkSubscriptionStep,
   LinkSubscriptionView,
 } = await import("../src/components/LinkPopup");
-const { ConnectedAppsTable, connectedAppLimit } =
+const { ConnectedAppCards, connectedAppLimits } =
   await import("../src/components/ConnectedApps");
 const { LinkAppsTable, parseRedirectUris } =
   await import("../src/components/LinkApps");
@@ -215,25 +225,40 @@ test("returns the result to the popup's opener, or on the redirect URI", () => {
   });
 });
 
-test("turns limit percents into a budget and back", () => {
-  expect(linkBudgetFromPercents({ 300: "50", 10080: "" })).toEqual([
-    { window_minutes: 300, max_share: 0.5 },
+test("turns token limits into a budget and back", () => {
+  expect(linkBudgetFromFields({ 300: "100K", 10080: "" })).toEqual([
+    { window_minutes: 300, max_tokens: 100_000 },
   ]);
-  // 100 percent is no limit.
-  expect(linkBudgetFromPercents({ 300: "100" })).toEqual([]);
-  for (const bad of ["0", "101", "5.5", "half"]) {
-    expect(linkBudgetFromPercents({ 300: bad })).toBeNull();
+  expect(linkBudgetFromFields({ 300: "2500", 10080: "1.5m" })).toEqual([
+    { window_minutes: 300, max_tokens: 2500 },
+    { window_minutes: 10080, max_tokens: 1_500_000 },
+  ]);
+  for (const bad of ["0", "-5", "half", "5x"]) {
+    expect(linkBudgetFromFields({ 300: bad })).toBeNull();
   }
+  // The editor shows the exact cap, so saving unchanged keeps it.
+  expect(linkBudgetFields([{ window_minutes: 10080, max_tokens: 1_250_000 }])).toEqual({
+    10080: "1,250,000",
+  });
+  expect(linkBudgetFromFields(linkBudgetFields([{ window_minutes: 300, max_tokens: 100_500 }]))).toEqual([
+    { window_minutes: 300, max_tokens: 100_500 },
+  ]);
+  expect([999, 1200, 312_000, 2_000_000].map(formatTokenCount)).toEqual([
+    "999",
+    "1.2K",
+    "312K",
+    "2M",
+  ]);
+  expect(connectedAppLimits([])).toEqual([]);
   expect(
-    linkBudgetPercents([{ window_minutes: 10080, max_share: 0.25 }]),
-  ).toEqual({ 10080: "25" });
-  expect(connectedAppLimit([])).toBe("No Limit");
-  expect(
-    connectedAppLimit([
-      { window_minutes: 10080, max_share: 0.25 },
-      { window_minutes: 300, max_share: 0.5 },
+    connectedAppLimits([
+      { window_minutes: 10080, max_tokens: 500_000, used_tokens: 312_000, resets_at: null },
+      { window_minutes: 300, max_tokens: 100_000, used_tokens: 120_000, resets_at: "2026-11-16T00:00:00Z" },
     ]),
-  ).toBe("50% 5-Hour · 25% Weekly");
+  ).toEqual([
+    { minutes: 300, name: "Per 5 Hours", summary: "120K of 100K in 5 hours", percent: 100, atCap: true },
+    { minutes: 10080, name: "Per Week", summary: "312K of 500K this week", percent: 62, atCap: false },
+  ]);
 });
 
 test("a new connection ticks every usable plan; an update starts from its grant", () => {
@@ -555,7 +580,7 @@ test("the popup tells its opener each step, as its own message type", () => {
 
 test("connected apps list what each shares, used, and whether it saves history", () => {
   const markup = renderToStaticMarkup(
-    <ConnectedAppsTable
+    <ConnectedAppCards
       apps={[
         {
           id: "lgr_1",
@@ -563,7 +588,9 @@ test("connected apps list what each shares, used, and whether it saves history",
           app_name: "Notes",
           credential_ids: ["cred_codex"],
           created_at: "2026-11-01T10:00:00Z",
-          budget: [{ window_minutes: 10080, max_share: 0.5 }],
+          budget: [
+            { window_minutes: 10080, max_tokens: 500_000, used_tokens: 312_000, resets_at: null },
+          ],
           save_history: true,
           plans: [
             {
@@ -592,24 +619,25 @@ test("connected apps list what each shares, used, and whether it saves history",
     />,
   );
   // A "Manage On Dari" link marks the app it named.
-  expect(markup).toMatch(/<tr aria-current="true" class="bg-accent">/);
+  expect(markup).toMatch(/<article[^>]*aria-current="true"/);
   expect(markup).toContain("Notes");
-  expect(markup).toContain("me@example.test");
-  expect(markup).toContain("1.2K");
-  expect(markup).toContain("1.5K");
-  expect(markup).toContain("50% Weekly");
+  expect(markup).toContain("ChatGPT · me@example.test");
+  expect(markup.replace(/<!-- -->/g, "")).toContain("1.2K requests · 1.5K tokens");
+  expect(markup).toContain("Per Week");
+  expect(markup).toContain("312K of 500K this week");
+  expect(markup).toContain("Edit Usage Limit");
   expect(markup).toContain("Disconnect");
   expect(checkbox(markup, "Save conversation history for Notes")).toContain('checked=""');
   expect(
     renderToStaticMarkup(
-      <ConnectedAppsTable
+      <ConnectedAppCards
         apps={[]}
         onEditLimit={() => undefined}
         onSaveHistoryChange={() => undefined}
         onDisconnect={() => undefined}
       />,
     ),
-  ).toContain("No Connected Apps");
+  ).toContain("No Apps Connected");
 });
 
 test("registered apps show their client id and redirect URIs", () => {

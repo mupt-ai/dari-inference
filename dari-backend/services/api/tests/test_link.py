@@ -144,7 +144,7 @@ def test_link_grant_lifecycle_and_link_tokens_manage_nothing() -> None:
             json={
                 **approval,
                 "credential_ids": [connected["id"]],
-                "budget": [{"window_minutes": 10080, "max_share": 0.5}],
+                "budget": [{"window_minutes": 10080, "max_tokens": 500000}],
             },
         ).json()["code"]
         exchange = {
@@ -235,14 +235,13 @@ def test_link_grant_lifecycle_and_link_tokens_manage_nothing() -> None:
         assert [item["id"] for item in grant["subscriptions"]] == [connected["id"]]
         assert grant["subscriptions"][0]["unavailable_until"] is None
         assert "account_email" in grant["subscriptions"][0]
-        # Nothing reported yet: no windows, and nothing of the budget used.
+        # Nothing reported yet: no windows, and no tokens of the budget used.
         assert grant["subscriptions"][0]["usage"] == []
-        assert grant["budget"] == [{"window_minutes": 10080, "max_share": 0.5}]
-        assert grant["subscriptions"][0]["budget"] == [
+        assert grant["budget"] == [
             {
                 "window_minutes": 10080,
-                "max_share": 0.5,
-                "used_share": 0.0,
+                "max_tokens": 500000,
+                "used_tokens": 0,
                 "resets_at": None,
             }
         ]
@@ -371,7 +370,7 @@ def test_link_grant_lifecycle_and_link_tokens_manage_nothing() -> None:
         assert [(grant["app_name"], grant["credential_ids"]) for grant in grants] == [
             ("Notes", [connected["id"]])
         ]
-        assert grants[0]["budget"] == [{"window_minutes": 10080, "max_share": 0.5}]
+        assert grants[0]["budget"] == [{"window_minutes": 10080, "max_tokens": 500000}]
         # The user changes the budget; only their own grants.
         budget = client.post(
             "/internal/link/grants/budget",
@@ -379,13 +378,15 @@ def test_link_grant_lifecycle_and_link_tokens_manage_nothing() -> None:
             json={
                 "api_key": personal_key,
                 "grant_id": grants[0]["id"],
-                "budget": [{"window_minutes": 300, "max_share": 0.8}],
+                "budget": [{"window_minutes": 300, "max_tokens": 80000}],
             },
         )
         assert budget.json() == {"updated": True}
         assert client.post(
             "/internal/link/grants", headers=INTERNAL, json={"api_key": personal_key}
-        ).json()["grants"][0]["budget"] == [{"window_minutes": 300, "max_share": 0.8}]
+        ).json()["grants"][0]["budget"] == [
+            {"window_minutes": 300, "max_tokens": 80000}
+        ]
         assert client.post(
             "/internal/link/grants/budget",
             headers=INTERNAL,
@@ -679,7 +680,7 @@ def test_the_signed_in_user_connects_apps_and_developers_register_them() -> None
                 **approval,
                 "credential_ids": [codex["id"], claude["id"]],
                 "clients": ["claude_code"],
-                "budget": [{"window_minutes": 10080, "max_share": 0.5}],
+                "budget": [{"window_minutes": 10080, "max_tokens": 500000}],
             },
         )
         assert approved.status_code == 200
@@ -703,7 +704,14 @@ def test_the_signed_in_user_connects_apps_and_developers_register_them() -> None
             "openai_codex",
             "anthropic_claude_code",
         }
-        assert grant["budget"] == [{"window_minutes": 10080, "max_share": 0.5}]
+        assert grant["budget"] == [
+            {
+                "window_minutes": 10080,
+                "max_tokens": 500000,
+                "used_tokens": 0,
+                "resets_at": None,
+            }
+        ]
         assert grant["usage"]["requests"] == 0
         router_id = client.get(
             f"/v1/organizations/{organization_id}/routers", headers=_bearer(owner)
@@ -820,6 +828,19 @@ def test_the_signed_in_user_connects_apps_and_developers_register_them() -> None
             ).status_code
             == 404
         )
+        # Only five-hour and weekly windows, each with a positive token cap.
+        for invalid in (
+            {"window_minutes": 60, "max_tokens": 1000},
+            {"window_minutes": 300, "max_tokens": 0},
+        ):
+            assert (
+                client.put(
+                    f"{link}/grants/{grant['id']}/budget",
+                    headers=_bearer(owner),
+                    json={"budget": [invalid]},
+                ).status_code
+                == 422
+            )
         revoked = client.delete(f"{link}/grants/{grant['id']}", headers=_bearer(owner))
         assert revoked.json() == {"revoked": True}
         assert (

@@ -16,6 +16,7 @@ import {
   Cpu,
   Key,
   Lock,
+  Plug,
   Route as RouteIcon,
   Settings as SettingsIcon,
   Trophy,
@@ -346,12 +347,17 @@ export default function AppLayout({ session }: { session: Session }) {
             <SidebarGroupLabel>Gateway</SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
-                <SidebarNavItem to="/routers" label="Routers" icon={RouteIcon} />
                 <SidebarNavItem
                   to="/credentials"
                   label="Subscriptions & Keys"
                   icon={Lock}
                 />
+                <SidebarNavItem
+                  to="/connected-apps"
+                  label="Connected Apps"
+                  icon={Plug}
+                />
+                <SidebarNavItem to="/routers" label="Routers" icon={RouteIcon} />
                 {canViewOrganizationActivity(currentOrg.role) ? (
                   <SidebarNavItem
                     to="/activity"

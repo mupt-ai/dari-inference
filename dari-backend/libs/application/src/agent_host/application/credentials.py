@@ -37,7 +37,6 @@ from agent_host.db import RoutingModelCatalogEntry as RoutingModelCatalogRecord
 from agent_host.domain import OrganizationRole, generate_prefixed_id
 
 from .errors import OrganizationCredentialNotFoundError
-from .link_budget import BudgetWindow, charge_link_budget
 from .organizations import _require_admin_membership, _require_membership
 from .routing_credentials import (
     AWS_AUTH_SCHEMES,
@@ -564,13 +563,8 @@ class OrganizationCredentialService:
         utilization: float,
         resets_at: datetime,
         windows: tuple[SubscriptionUsageWindow, ...],
-        link_grant_id: str | None = None,
     ) -> bool:
-        """Store how much of its quota a subscription last reported used.
-
-        When a Dari Link grant's request made the report, the grant is charged
-        the rise since the plan's previous report against its budget.
-        """
+        """Store how much of its quota a subscription last reported used."""
         # Locked like a token refresh, so neither write drops the other's keys.
         record = await session.scalar(
             select(OrganizationCredential)
@@ -586,22 +580,6 @@ class OrganizationCredentialService:
         )
         if record is None:
             return False
-        if link_grant_id is not None:
-            await charge_link_budget(
-                session,
-                grant_id=link_grant_id,
-                credential_id=record.id,
-                previous=_reported_windows(record),
-                current=[
-                    BudgetWindow(
-                        minutes=window.minutes,
-                        utilization=window.utilization,
-                        resets_at=window.resets_at,
-                    )
-                    for window in windows
-                ],
-                now=datetime.now(tz=UTC),
-            )
         usage = SubscriptionUsage(
             utilization=utilization,
             resets_at=normalize_utc(resets_at),
@@ -878,22 +856,6 @@ class OrganizationCredentialService:
             deleted_at=normalize_utc(record.deleted_at),
             usage=current_subscription_usage(record),
         )
-
-
-def _reported_windows(record: OrganizationCredential) -> list[BudgetWindow]:
-    """Every window the plan last reported, reset or not."""
-    try:
-        reported = json.loads(record.safe_metadata.get("usage_windows", "[]"))
-        return [
-            BudgetWindow(
-                minutes=int(item["minutes"]),
-                utilization=float(item["utilization"]),
-                resets_at=datetime.fromisoformat(item["resets_at"]),
-            )
-            for item in reported
-        ]
-    except (KeyError, ValueError, TypeError):
-        return []
 
 
 def current_subscription_usage(

@@ -21,7 +21,8 @@ class LinkGrantUnavailableError(PersonalSubscriptionUnavailableError):
     """Raised when a Dari Link grant's subscriptions serve nothing now.
 
     ``code`` is ``subscription_exhausted`` (with ``resets_at`` when known),
-    ``subscription_client_mismatch``, or ``model_not_granted``.
+    ``grant_budget_exhausted`` (with ``resets_at``), ``subscription_client_mismatch``,
+    or ``model_not_granted``.
     """
 
     def __init__(

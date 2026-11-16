@@ -1076,7 +1076,6 @@ test("Connect with Dari: a developer registers an app and a user approves it in 
     account_email: null,
     unavailable_until: null,
     usage: [],
-    budget: [],
     serves: "any_app",
     usable: true,
     ...extra,
@@ -1117,11 +1116,11 @@ test("Connect with Dari: a developer registers an app and a user approves it in 
       });
     }
   });
-  // A "Manage On Dari" link lands on the Connected Apps section.
+  // An old "Manage On Dari" link lands on the Connected Apps page.
   await page.goto("/credentials?section=connected-apps&grant=lgr_none");
-  await expect(page.getByRole("heading", { name: /^Connected Apps/ })).toBeVisible();
-  await expect(page.getByText("No Connected Apps")).toBeVisible();
-  await expect(page.locator("#connected-apps")).toBeInViewport();
+  await expect(page).toHaveURL(/\/connected-apps\?grant=lgr_none$/);
+  await expect(page.getByRole("heading", { name: "Connected Apps", level: 1 })).toBeVisible();
+  await expect(page.getByText("No Apps Connected")).toBeVisible();
   await page.evaluate(() => {
     const posted: unknown[] = [];
     (window as unknown as { dariLink?: unknown[] }).dariLink = posted;
@@ -1181,7 +1180,9 @@ test("Connect with Dari: a developer registers an app and a user approves it in 
   // Updating a grant starts from what it shares and whether it saves history;
   // removing a plan asks first, then deletes it.
   linkApi.plans = [codex, openrouter];
-  linkApi.grant = { id: "lgr_browser", credential_ids: ["cred_browser_codex"], budget: [], save_history: true };
+  // The popup does not edit the token limit; an update keeps it.
+  const tokenLimit = [{ window_minutes: 10080, max_tokens: 500_000 }];
+  linkApi.grant = { id: "lgr_browser", credential_ids: ["cred_browser_codex"], budget: tokenLimit, save_history: true };
   query.delete("response_mode");
   query.set("grant_id", "lgr_browser");
   await page.goto(`/link/authorize?${query}`);
@@ -1201,6 +1202,7 @@ test("Connect with Dari: a developer registers an app and a user approves it in 
   expect(linkApi.approved).toMatchObject({
     credential_ids: ["cred_browser_codex"],
     grant_id: "lgr_browser",
+    budget: tokenLimit,
     save_history: true,
   });
   // Let the return to the app finish before the next visit.

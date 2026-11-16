@@ -10,7 +10,15 @@ import type {
 
 export type LinkPlanAudience = "any_app" | "claude_code" | "muse_code";
 
-export type LinkBudgetEntry = { window_minutes: number; max_share: number };
+// The most tokens an app may use per rolling window, across its whole grant.
+export type LinkBudgetEntry = { window_minutes: number; max_tokens: number };
+
+// A budget window as it stands: the tokens the app used in it, and, at the
+// cap, when enough rolls off to serve again.
+export type LinkBudgetStanding = LinkBudgetEntry & {
+  used_tokens: number;
+  resets_at: string | null;
+};
 
 // One of the user's subscriptions or Link API keys, as the consent page
 // lists it. `provider` is the plan kind for a subscription, or the key's
@@ -64,7 +72,7 @@ export type LinkConnectedApp = {
   app_name: string;
   credential_ids: string[];
   created_at: string;
-  budget: LinkBudgetEntry[];
+  budget: LinkBudgetStanding[];
   // Whether the app's conversations are stored and shown in Activity.
   save_history: boolean;
   plans: Array<{
@@ -103,10 +111,10 @@ export const LINK_KINDS: Record<
   opencode_go: { name: "OpenCode Go", plan: "Go plan", at: "OpenCode" },
 };
 
-// The quota windows a budget can cap, as Claude and ChatGPT plans report them.
+// The rolling windows a budget can cap.
 export const LINK_BUDGET_WINDOWS = [
-  { minutes: 5 * 60, label: "5-Hour Window" },
-  { minutes: 7 * 24 * 60, label: "Weekly Window" },
+  { minutes: 5 * 60, label: "Per 5 Hours", span: "in 5 hours" },
+  { minutes: 7 * 24 * 60, label: "Per Week", span: "this week" },
 ] as const;
 
 export type LinkAuthorizeRequest = {
@@ -231,36 +239,54 @@ export function linkReturn(
   return { kind: "redirect", url: url.toString() };
 }
 
-// Percent fields to a budget: blank or 100 is no limit for that window. Null
-// when a field is not a whole percent from 1 to 100.
-export function linkBudgetFromPercents(
-  percents: Record<number, string>,
+// A token count the way people write it: 500K, 1.5M, 2000.
+export function formatTokenCount(tokens: number): string {
+  for (const [size, unit] of [
+    [1e9, "B"],
+    [1e6, "M"],
+    [1e3, "K"],
+  ] as const) {
+    if (tokens >= size) {
+      return `${Number((tokens / size).toFixed(tokens >= size * 100 ? 0 : 1))}${unit}`;
+    }
+  }
+  return String(tokens);
+}
+
+// A typed token count: a whole number, optionally with K, M or B (500K,
+// 1.5M). Null when it is not one, or not above zero.
+export function parseTokenCount(value: string): number | null {
+  const match = /^(\d+(?:\.\d+)?)\s*([kmb])?$/i.exec(value.trim().replaceAll(",", ""));
+  if (match === null) return null;
+  const scale = { k: 1e3, m: 1e6, b: 1e9 }[
+    (match[2] ?? "").toLowerCase() as "k" | "m" | "b"
+  ] ?? 1;
+  const tokens = Math.round(Number(match[1]) * scale);
+  return tokens > 0 ? tokens : null;
+}
+
+// Token fields to a budget: blank is no limit for that window. Null when a
+// field is not a token count.
+export function linkBudgetFromFields(
+  fields: Record<number, string>,
 ): LinkBudgetEntry[] | null {
   const budget: LinkBudgetEntry[] = [];
   for (const window of LINK_BUDGET_WINDOWS) {
-    const value = (percents[window.minutes] ?? "").trim();
+    const value = (fields[window.minutes] ?? "").trim();
     if (value === "") continue;
-    if (!/^\d{1,3}$/.test(value) || Number(value) < 1 || Number(value) > 100) {
-      return null;
-    }
-    if (Number(value) < 100) {
-      budget.push({
-        window_minutes: window.minutes,
-        max_share: Number(value) / 100,
-      });
-    }
+    const tokens = parseTokenCount(value);
+    if (tokens === null) return null;
+    budget.push({ window_minutes: window.minutes, max_tokens: tokens });
   }
   return budget;
 }
 
-export function linkBudgetPercents(
+export function linkBudgetFields(
   budget: LinkBudgetEntry[],
 ): Record<number, string> {
   return Object.fromEntries(
-    budget.map((entry) => [
-      entry.window_minutes,
-      String(Math.round(entry.max_share * 100)),
-    ]),
+    // The exact count: a compact one ("1.3M") would change the cap on save.
+    budget.map((entry) => [entry.window_minutes, entry.max_tokens.toLocaleString("en-US")]),
   );
 }
 

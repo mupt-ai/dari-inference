@@ -33,7 +33,7 @@ from agent_host.application.link import (
     set_link_grant_budget,
 )
 from agent_host.application.credentials import current_subscription_usage
-from agent_host.application.link_budget import BudgetStanding
+from agent_host.application.link_budget import BudgetStanding, parse_budget
 from agent_host.application.errors import (
     OrganizationAccessError,
     OrganizationNotFoundError,
@@ -165,9 +165,7 @@ def link_token_rejected_detail(exc: LinkTokenRejectedError) -> dict[str, str]:
     }
 
 
-def subscription_body(
-    record: OrganizationCredential, budget: list[BudgetStanding] | None = None
-) -> LinkSubscriptionBody:
+def subscription_body(record: OrganizationCredential) -> LinkSubscriptionBody:
     until = record.unavailable_until
     usage = current_subscription_usage(record)
     return LinkSubscriptionBody(
@@ -192,24 +190,29 @@ def subscription_body(
             )
             for window in (usage.windows if usage is not None else ())
         ],
-        budget=[
-            LinkBudgetStandingBody(
-                window_minutes=standing.window_minutes,
-                max_share=standing.max_share,
-                used_share=round(standing.used_share, 4),
-                resets_at=standing.resets_at,
-            )
-            for standing in budget or []
-        ],
     )
 
 
-def budget_entries(value: list[dict[str, float]] | None) -> list[LinkBudgetEntry]:
+def budget_entries(value: list[dict[str, int]] | None) -> list[LinkBudgetEntry]:
     return [
-        LinkBudgetEntry(
-            window_minutes=int(entry["window_minutes"]), max_share=entry["max_share"]
+        LinkBudgetEntry.model_validate(
+            {"window_minutes": minutes, "max_tokens": tokens}
         )
-        for entry in value or []
+        for minutes, tokens in parse_budget(value)
+    ]
+
+
+def budget_standings_body(
+    standings: list[BudgetStanding],
+) -> list[LinkBudgetStandingBody]:
+    return [
+        LinkBudgetStandingBody(
+            window_minutes=standing.window_minutes,
+            max_tokens=standing.max_tokens,
+            used_tokens=standing.used_tokens,
+            resets_at=standing.resets_at,
+        )
+        for standing in standings
     ]
 
 
@@ -443,10 +446,8 @@ async def lookup_grant(
             client_id=app.id,
             app_name=app.name,
             created_at=grant.created_at,
-            subscriptions=[
-                subscription_body(record, standings.get(record.id)) for record in plans
-            ],
-            budget=budget_entries(grant.budget),
+            subscriptions=[subscription_body(record) for record in plans],
+            budget=budget_standings_body(standings),
             user=None
             if user is None
             else LinkGrantUserBody(email=user.email, name=user.display_name),
@@ -534,7 +535,7 @@ async def set_grant_budget(
             user_id=user_id,
             grant_id=payload.grant_id,
             budget=[
-                (entry.window_minutes, entry.max_share) for entry in payload.budget
+                (entry.window_minutes, entry.max_tokens) for entry in payload.budget
             ],
         )
     except LinkGrantError as exc:

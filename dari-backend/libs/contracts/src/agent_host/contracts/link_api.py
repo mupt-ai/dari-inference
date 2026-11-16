@@ -52,12 +52,13 @@ class LinkAppLookupPayload(BaseModel):
 
 
 class LinkBudgetEntry(BaseModel):
-    """The most of one quota window of each granted plan the app may use."""
+    """The most tokens the app may use in a rolling window, across the grant."""
 
     model_config = ConfigDict(extra="forbid")
 
-    window_minutes: int = Field(gt=0)
-    max_share: float = Field(gt=0, le=1)
+    # Five hours or one week.
+    window_minutes: Literal[300, 10080]
+    max_tokens: int = Field(gt=0)
 
 
 class LinkCodeExchangePayload(LinkClientPayload):
@@ -97,7 +98,7 @@ class LinkGrantBudgetPayload(LinkApiKeyPayload):
     """Replace one of the user's grants' budget; an empty list removes it."""
 
     grant_id: str = _ID
-    budget: list[LinkBudgetEntry] = Field(max_length=8)
+    budget: list[LinkBudgetEntry] = Field(max_length=2)
 
 
 class LinkAccessTokenPayload(BaseModel):
@@ -135,8 +136,9 @@ class LinkUsageWindowBody(BaseModel):
 
 class LinkBudgetStandingBody(BaseModel):
     window_minutes: int
-    max_share: float
-    used_share: float
+    max_tokens: int
+    used_tokens: int
+    # At the cap: when enough of the window rolls off to be under it.
     resets_at: datetime | None
 
 
@@ -158,8 +160,6 @@ class LinkSubscriptionBody(BaseModel):
     unavailable_until: datetime | None
     # Quota windows the plan last reported; empty when none are stored.
     usage: list[LinkUsageWindowBody] = Field(default_factory=list)
-    # In a grant's detail: each of the grant's budget windows for this plan.
-    budget: list[LinkBudgetStandingBody] = Field(default_factory=list)
 
 
 class LinkCodeResponseBody(BaseModel):
@@ -214,7 +214,8 @@ class LinkGrantDetailBody(BaseModel):
     app_name: str
     created_at: datetime
     subscriptions: list[LinkSubscriptionBody]
-    budget: list[LinkBudgetEntry] = Field(default_factory=list)
+    # Each budget window as it stands.
+    budget: list[LinkBudgetStandingBody] = Field(default_factory=list)
     user: LinkGrantUserBody | None = None
 
 
@@ -324,7 +325,7 @@ class LinkConsentApprovePayload(BaseModel):
     redirect_uri: str = _URI
     code_challenge: str = Field(min_length=43, max_length=43)
     credential_ids: list[str] = Field(min_length=1, max_length=50)
-    budget: list[LinkBudgetEntry] = Field(default_factory=list, max_length=8)
+    budget: list[LinkBudgetEntry] = Field(default_factory=list, max_length=2)
     # The clients the app says it runs, the plan kinds it asked to connect,
     # and the providers whose API keys it asked for.
     clients: list[str] = Field(default_factory=list, max_length=16)
@@ -368,9 +369,18 @@ class LinkGrantPlanBody(BaseModel):
     account_email: str | None
 
 
-class LinkConnectedAppBody(LinkGrantBody):
+class LinkConnectedAppBody(BaseModel):
     """One of the user's grants, with the plans it shares and what it used."""
 
+    id: str
+    client_id: str
+    app_name: str
+    credential_ids: list[str]
+    created_at: datetime
+    # Each budget window as it stands.
+    budget: list[LinkBudgetStandingBody] = Field(default_factory=list)
+    # False: the grant's requests are stored with zero data retention.
+    save_history: bool
     plans: list[LinkGrantPlanBody]
     usage: LinkUsageTotalsBody
 
@@ -412,4 +422,4 @@ class LinkGrantBudgetPublicPayload(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    budget: list[LinkBudgetEntry] = Field(max_length=8)
+    budget: list[LinkBudgetEntry] = Field(max_length=2)

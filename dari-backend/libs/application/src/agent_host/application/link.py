@@ -42,9 +42,9 @@ from agent_host.application.routing_model_catalog import (
 from agent_host.application.routing_model_catalog.gateways import GATEWAYS
 from agent_host.application.link_budget import (
     BudgetStanding,
+    budget_json,
     link_budget_standings,
     over_budget_until,
-    parse_budget,
     valid_budget,
 )
 from agent_host.contracts import RoutingRequestLinkIngest, SubscriptionOAuthProvider
@@ -328,7 +328,7 @@ async def approve_link_grant(
     redirect_uri: str,
     code_challenge: str,
     credential_ids: list[str],
-    budget: list[tuple[int, float]] | None = None,
+    budget: list[tuple[int, int]] | None = None,
     clients: list[str] | None = None,
     plans: list[str] | None = None,
     key_providers: list[str] | None = None,
@@ -383,7 +383,7 @@ async def approve_link_grant(
                 "invalid_request", f"You have no connection to {app.name} by that id."
             )
         grant.credential_ids = sorted(chosen)
-        grant.budget = _budget_json(budget or [])
+        grant.budget = budget_json(budget or [])
         grant.save_history = save_history
         grant.code_hash = _hash(code)
         grant.code_challenge = code_challenge
@@ -402,7 +402,7 @@ async def approve_link_grant(
             code_challenge=code_challenge,
             redirect_uri=redirect_uri,
             code_expires_at=datetime.now(tz=UTC) + _CODE_TTL,
-            budget=_budget_json(budget or []),
+            budget=budget_json(budget or []),
             save_history=save_history,
         )
     )
@@ -559,54 +559,30 @@ async def link_grant_has_available_subscription(
         session, user_id=grant.user_id, provider=provider
     )
     now = datetime.now(tz=UTC)
-    granted = [record for record in records if record.id in grant.credential_ids]
-    # A plan at the grant's budget cannot serve its retry either.
-    over_budget = await link_grant_over_budget(
-        session, grant_id=grant_id, credential_ids=[record.id for record in granted]
-    )
     return any(
-        record.id not in over_budget
-        and (
-            record.unavailable_until is None
-            or normalize_utc(record.unavailable_until) <= now
-        )
-        for record in granted
+        record.unavailable_until is None
+        or normalize_utc(record.unavailable_until) <= now
+        for record in records
+        if record.id in grant.credential_ids
     )
 
 
-async def link_grant_over_budget(
-    session: AsyncSession, *, grant_id: str, credential_ids: list[str]
-) -> dict[str, datetime | None]:
-    """Each of the plans at the grant's budget, and when it is back (None: unknown)."""
+async def link_grant_over_budget_until(
+    session: AsyncSession, grant_id: str
+) -> datetime | None:
+    """None while the grant is within its token budget; else when it is back."""
     grant = await session.get(LinkGrant, grant_id)
-    budget = parse_budget(None if grant is None else grant.budget)
-    if not budget:
-        return {}
-    standings = await link_budget_standings(
-        session,
-        grant_id=grant_id,
-        budget=budget,
-        credential_ids=credential_ids,
-        now=datetime.now(tz=UTC),
-    )
-    over: dict[str, datetime | None] = {}
-    for credential_id, plan in standings.items():
-        at_cap, until = over_budget_until(plan)
-        if at_cap:
-            over[credential_id] = until
-    return over
+    if grant is None:
+        return None
+    return over_budget_until(await link_grant_budget_standings(session, grant))
 
 
 async def link_grant_budget_standings(
     session: AsyncSession, grant: LinkGrant
-) -> dict[str, list[BudgetStanding]]:
-    """Each of the grant's budget windows as it stands for each granted plan."""
+) -> list[BudgetStanding]:
+    """Each of the grant's budget windows as it stands now."""
     return await link_budget_standings(
-        session,
-        grant_id=grant.id,
-        budget=parse_budget(grant.budget),
-        credential_ids=list(grant.credential_ids),
-        now=datetime.now(tz=UTC),
+        session, grant_id=grant.id, budget=grant.budget, now=datetime.now(tz=UTC)
     )
 
 
@@ -615,7 +591,7 @@ async def set_link_grant_budget(
     *,
     user_id: str,
     grant_id: str,
-    budget: list[tuple[int, float]],
+    budget: list[tuple[int, int]],
 ) -> bool:
     """Replace one of the user's live grants' budget; ``[]`` removes it.
 
@@ -626,7 +602,7 @@ async def set_link_grant_budget(
     grant = await session.get(LinkGrant, grant_id)
     if grant is None or grant.user_id != user_id or grant.revoked_at is not None:
         return False
-    grant.budget = _budget_json(budget)
+    grant.budget = budget_json(budget)
     await session.commit()
     return True
 
@@ -682,13 +658,6 @@ async def remove_link_plan(
             await _revoke(session, grant, "user")
     await session.commit()
     return True
-
-
-def _budget_json(budget: list[tuple[int, float]]) -> list[dict[str, float]] | None:
-    return [
-        {"window_minutes": minutes, "max_share": share}
-        for minutes, share in sorted(budget)
-    ] or None
 
 
 async def authenticate_link_token(
