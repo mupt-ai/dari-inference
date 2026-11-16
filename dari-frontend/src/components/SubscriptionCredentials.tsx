@@ -734,12 +734,16 @@ function usageWindowLabel(minutes: number): string {
   return `${minutes} Minute`;
 }
 
-// Today's resets show the time; later ones show the day.
+// Today's resets show the time, this week's the weekday, later ones the date:
+// a weekday alone does not say which week a monthly window resets in.
 function formatResetTime(value: string): string {
   const date = new Date(value);
-  return date.toDateString() === new Date().toDateString()
-    ? date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
-    : date.toLocaleDateString(undefined, { weekday: "short", hour: "numeric" });
+  if (date.toDateString() === new Date().toDateString()) {
+    return date.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  }
+  return date.getTime() - Date.now() < WEEK_MINUTES * 60_000
+    ? date.toLocaleDateString(undefined, { weekday: "short", hour: "numeric" })
+    : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 function activeUsage(
