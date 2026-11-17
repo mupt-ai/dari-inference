@@ -446,6 +446,8 @@ test("the approval page runs here: the user signs in with Dari, then adds a key"
     const toSignIn = await addKey();
     const signIn = new URL(toSignIn.headers.get("location")!);
     expect(`${signIn.origin}${signIn.pathname}`).toBe("https://app.test/link/sign-in");
+    // Signing out of Link ends the Dari sign-in there too.
+    expect(hostedLink.approval.signIn!.signOutUrl()).toBe("https://app.test/link/sign-out");
     const pending = toSignIn.headers.getSetCookie()[0]!.split(";")[0]!;
     const redeemed = storage({
       "sign-in/redeem": { sign_in: { user_id: "usr_me", state: signIn.searchParams.get("state"), issued_at: Date.now() } },

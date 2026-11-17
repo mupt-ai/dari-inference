@@ -5,6 +5,7 @@ import type { Session } from "@supabase/supabase-js";
 import { loginPath, useAuthState } from "@/lib/auth";
 import { capturePostHogPageView, resetPostHog } from "@/lib/posthog";
 import AuthCallback from "@/routes/AuthCallback";
+import LinkSignOut from "@/routes/LinkSignOut";
 import Login from "@/routes/Login";
 
 /**
@@ -44,6 +45,9 @@ export function AuthRoutes({
     if (location.pathname === "/auth/callback") {
       return <AuthCallback />;
     }
+    if (location.pathname === "/link/sign-out") {
+      return <LinkSignOut />;
+    }
 
     return (
       <div className="flex h-screen items-center justify-center bg-background px-6">
@@ -68,6 +72,8 @@ export function AuthRoutes({
     <Routes>
       <Route path="/auth/callback" element={<AuthCallback />} />
       <Route path="/login" element={<Login />} />
+      {/* Dari Link's sign-out works whether or not anyone is signed in. */}
+      <Route path="/link/sign-out" element={<LinkSignOut />} />
       {auth.status === "signed_out" ? (
         <Route path="*" element={<RedirectToLogin />} />
       ) : (

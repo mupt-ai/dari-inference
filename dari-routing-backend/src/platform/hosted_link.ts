@@ -128,6 +128,13 @@ export const hostedLinkStore: LinkStore = {
   },
 };
 
+// The Dari web app, where Link users sign in and out.
+function webAppUrl(): string {
+  const app = process.env.DARI_WEB_APP_URL?.trim().replace(/\/+$/, "");
+  if (!app) throw new HttpError(503, "Dari Link is not configured on this deployment.", "link_not_configured");
+  return app;
+}
+
 /**
  * Link's users on hosted Dari: Dari accounts. A user signs in with Dari (the
  * app's `/link/sign-in` page), so their plans are the ones their account
@@ -142,11 +149,8 @@ export const hostedLinkUsers: LinkUsers = {
     return secret;
   },
   signIn: {
-    url() {
-      const app = process.env.DARI_WEB_APP_URL?.trim().replace(/\/+$/, "");
-      if (!app) throw new HttpError(503, "Dari Link is not configured on this deployment.", "link_not_configured");
-      return `${app}/link/sign-in`;
-    },
+    url: () => `${webAppUrl()}/link/sign-in`,
+    signOutUrl: () => `${webAppUrl()}/link/sign-out`,
     async redeem(ticket) {
       const body = await linkCall("/internal/link/sign-in/redeem", { ticket });
       if (body.sign_in === null) return null;
