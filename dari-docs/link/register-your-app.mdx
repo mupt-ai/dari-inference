@@ -4,6 +4,8 @@ description: "Get a client ID, once per app."
 icon: "id-badge"
 ---
 
+Register in the console at [console.dari.dev](https://console.dari.dev) (Apps), or send the request below with an organization's API key. Hosted Dari requires the key, so every app belongs to an organization and shows up there. Self-hosted gateways may allow open registration.
+
 Pick the kind that matches your app.
 
 | Your app | Kind | You get |
@@ -17,6 +19,7 @@ Use confidential whenever you can: its refresh token never rotates, so any numbe
 
 ```bash
 curl -X POST $DARI_GATEWAY_URL/v1/link/register \
+  -H "authorization: Bearer $DARI_API_KEY" \
   -H "content-type: application/json" \
   -d '{
     "client_name": "My App",
@@ -37,6 +40,7 @@ Same call, without `token_endpoint_auth_method`:
 
 ```bash
 curl -X POST $DARI_GATEWAY_URL/v1/link/register \
+  -H "authorization: Bearer $DARI_API_KEY" \
   -H "content-type: application/json" \
   -d '{"client_name": "My App", "redirect_uris": ["https://myapp.com/dari/callback"]}'
 ```
@@ -47,3 +51,5 @@ curl -X POST $DARI_GATEWAY_URL/v1/link/register \
 - A self-hosted gateway can allow `http` on private dev hosts. See [Run A Gateway](/link/run-a-gateway).
 
 Registering gives you no access by itself. Every user still approves your app.
+
+Without a key, hosted Dari answers `401`. Self-hosted gateways that allow open registration answer without one.

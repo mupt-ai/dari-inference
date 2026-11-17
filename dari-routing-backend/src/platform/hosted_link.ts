@@ -135,6 +135,8 @@ export const hostedLinkStore: LinkStore = {
  * first plan or key makes their account, and the pages' cookie remembers it.
  */
 export const hostedLinkUsers: LinkUsers = {
+  // An app belongs to the organization whose key registers it.
+  openRegistration: false,
   sessionSecret() {
     const secret = process.env.DARI_LINK_SESSION_SECRET?.trim();
     if (!secret) throw new HttpError(503, "Dari Link is not configured on this deployment.", "link_not_configured");

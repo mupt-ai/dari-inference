@@ -169,10 +169,20 @@ test("a hold under a Link grant asks the control plane about the grant's plans o
   });
 });
 
-test("an app registers without a key, sees its grant, and revokes it", async () => {
+test("an app registers with an organization key, and only with one", async () => {
+  // Hosted Dari needs the key, so every app belongs to an organization.
+  await expect(hostedLink.registerApp({ name: "Open", redirectUris: ["https://app.example/cb"], confidential: true })).rejects.toMatchObject({
+    status: 401,
+  });
+
   // The gateway makes the client id and the secret; the control plane stores the secret's hash.
   const calls = storage({ apps: {} });
-  const registered = await hostedLink.registerApp({ name: "Open", redirectUris: ["https://app.example/cb"], confidential: true });
+  const registered = await hostedLink.registerApp({
+    apiKey: "dak_org",
+    name: "Open",
+    redirectUris: ["https://app.example/cb"],
+    confidential: true,
+  });
   expect(registered).toMatchObject({ name: "Open", redirectUris: ["https://app.example/cb"], confidential: true });
   expect(registered.clientId).toStartWith("lnk_");
   expect(registered.clientSecret).toStartWith("dlk_cs_");
@@ -183,7 +193,7 @@ test("an app registers without a key, sees its grant, and revokes it", async () 
       name: "Open",
       redirect_uris: ["https://app.example/cb"],
       client_secret_hash: linkHash(registered.clientSecret!),
-      api_key: null,
+      api_key: "dak_org",
     },
   });
 

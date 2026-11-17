@@ -8,7 +8,7 @@ Discovery: `GET /.well-known/oauth-authorization-server`
 
 | Endpoint | Use |
 | --- | --- |
-| `POST /v1/link/register` | Register an app (RFC 7591) |
+| `POST /v1/link/register` | Register an app (RFC 7591). Hosted Dari needs `Authorization: Bearer <organization API key>` |
 | `GET /v1/link/authorize` | The popup page |
 | `POST /v1/link/token` | Exchange code, refresh, mint child tokens |
 | `POST /v1/link/revoke` | Disconnect (RFC 7009) |

@@ -16,6 +16,7 @@ npm install @mupt-ai/dari-gateway
   <Step title="Register your app (once)">
     ```bash
     curl -X POST $DARI_GATEWAY_URL/v1/link/register \
+      -H "authorization: Bearer $DARI_API_KEY" \
       -H "content-type: application/json" \
       -d '{
         "client_name": "My App",
