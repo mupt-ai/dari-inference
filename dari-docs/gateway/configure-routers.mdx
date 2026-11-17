@@ -4,7 +4,7 @@ description: "Reference for dari-gateway.yaml: routers, their models and thinkin
 icon: "sliders"
 ---
 
-The gateway reads one YAML (or JSON) file that defines its routers and any custom provider endpoints. Each router is an endpoint with its own list of models. The file holds no secrets: gateway keys, provider keys, and subscriptions live in the environment and the gateway database. A router's model lists can also be [changed from the CLI](#change-models-from-the-cli) while the gateway runs.
+The gateway reads one YAML (or JSON) file that defines its routers and any custom provider endpoints. The file holds no secrets. Gateway keys, provider keys, and subscriptions live in the environment and the gateway database.
 
 ## A Complete Example
 
@@ -37,7 +37,7 @@ providers:                       # endpoints outside the built-in catalog
 
 ## Routers
 
-Each key under `routers` is a router id. The `default` router serves `/v1/...`. Any other router serves `/<id>/v1/...`, so `local` above serves `/local/v1/...`. Router ids may use letters, digits, `-`, and `_`.
+Each key under `routers` is a router id. `default` serves `/v1/...`. Any other router serves `/<id>/v1/...`, so `local` above serves `/local/v1/...`. Ids may use letters, digits, `-`, and `_`.
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
@@ -51,7 +51,7 @@ Each key under `routers` is a router id. The `default` router serves `/v1/...`. 
 
 ### Models And Thinking Levels
 
-A model id is `provider/model`, the same form that `dari/model/<id>` uses. The [Models](/gateway/models) page lists the ids the gateway serves.
+A model id is `provider/model`, the same form `dari/model/<id>` uses. The [Models](/gateway/models) page lists them.
 
 ```yaml
 models:
@@ -60,13 +60,13 @@ models:
     thinking: [medium, high]             # only these levels are offered
 ```
 
-`thinking` restricts the levels the router offers for that model. Valid levels are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`. Leave it out to offer every level the model supports. Each model's accepted levels are listed by `GET /v1/models?detail=1`; `medium` and `high` work for every model on the [Models](/gateway/models) page.
-
-A model may appear once per router. To offer the same model at different levels, list it once with the levels you want.
+- `thinking` limits the levels offered. Valid levels are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`. Leave it out to offer every level the model supports.
+- `GET /v1/models?detail=1` lists the levels each model accepts. `medium` and `high` work for every model on the [Models](/gateway/models) page.
+- A model can appear once per router. To offer it at several levels, list it once with those levels.
 
 ### Models Per Coding Agent
 
-Every coding agent is offered the router's `models`, less the ones no credential can serve it. A Claude Code subscription serves only Claude Code and a Muse Code subscription only Muse Code, so without an API key for the provider, their models are listed only for that agent.
+Each coding agent is offered `models`, less the ones no credential can serve it. A Claude Code or Muse Code subscription serves only its own agent. Without an API key for that provider, its models are listed only for that agent.
 
 To give one agent a different list, add it under `agentModels`:
 
@@ -85,40 +85,35 @@ routers:
           thinking: [high]
 ```
 
-The agents are `claude_code`, `codex`, `muse_code`, `opencode`, `pi`, `openclaw`, and `hermes`. An agent's list replaces `models` for that agent: it is what the agent's model picker shows, what `dari/routing` chooses among, and what `dari/model/<id>` accepts. It need not be a subset of `models`, and each entry takes `thinking` like any other. Agents without a list, and every other client, are served `models`.
-
-The gateway recognizes an agent by its requests. Claude Code, Codex, Muse Code, and OpenCode send headers of their own that name them, and Pi sends them through the extension `dari pi` installs. OpenClaw and Hermes are set up by `dari openclaw` and `dari hermes` to name themselves in an `x-dari-client-harness` header; run the launcher again after upgrading the CLI to add it. Any other client can name an agent in the same header, except `claude_code` and `muse_code`: their subscriptions serve only the agent itself, so the gateway takes those two only from the agent's own headers.
+The agents are `claude_code`, `codex`, `muse_code`, `opencode`, `pi`, `openclaw`, and `hermes`. An agent's list replaces `models` for that agent. It is what the agent's picker shows, what `dari/routing` chooses among, and what `dari/model/<id>` accepts. The list need not be a subset of `models`, and entries take `thinking` as usual. Agents without a list, and every other client, get `models`.
 
 ### Change Models From The CLI
 
-`dari gateway models` changes a running gateway's model lists, whether the CLI runs the gateway on your machine or your team runs it on a server. It needs only the gateway's URL and one of its keys, as the [launchers](/gateway/coding-agents) do.
+`dari gateway models` changes a running gateway's model lists. It works against a gateway on your machine or on a server, and needs only its URL and one of its keys.
 
 ```bash
-dari gateway models                            # pick the default router's models
-dari gateway models --agent codex              # pick a list for one coding agent
+dari gateway models
 dari gateway models anthropic/claude-sonnet-5-5 openai/gpt-6.1-sol=medium,high
 dari gateway models --agent codex openai/gpt-6.1-sol
-dari gateway models --agent codex --reset      # back to the config file
+dari gateway models --agent codex --reset
 ```
 
-Without model arguments the command opens a picker, or prints the current list when there is no terminal. With them it sets the list in the order given; `=medium,high` restricts a model's thinking levels. Agents are named as their launchers are: `claude`, `codex`, `muse`, `opencode`, `pi`, `openclaw`, and `hermes`.
+Without model arguments, the command opens a picker, or prints the current list when there is no terminal. With them, it sets the list in the order given. `=medium,high` restricts a model's thinking levels. `--agent` sets one coding agent's list, and `--reset` returns it to the config file. Agent names match the launchers: `claude`, `codex`, `muse`, `opencode`, `pi`, `openclaw`, and `hermes`.
 
-The gateway saves the list in its [database](/gateway/operations#storage) and serves it from the next request, with no restart. A saved list takes the place of the same list in the config file, and the file itself is never rewritten. `--reset` forgets the saved list, so the file's is served again. At startup the gateway logs which routers serve saved lists as `saved_model_lists`.
-
-Any gateway key can change the lists, as any gateway key can connect a subscription. The command covers the `default` router; the [HTTP API](/gateway/api#model-lists) reaches the others.
+The command covers the `default` router. Use the [HTTP API](/gateway/api#model-lists) for the others. Any gateway key can change the lists.
 
 ## Choosing A Model Per Request
 
-Clients choose how a router picks a model by sending one of two values in the `model` field:
+Clients choose how a router picks a model with the `model` field:
 
 - **`dari/routing`** lets the router choose. With `DARI_AUTO_ROUTING_API_KEY` set, Dari Auto Routing picks among the router's models for each request. Without it, the router serves its first model that has a credential, and moves down the list when a provider fails.
-- **`dari/model/<id>`** serves exactly that model, with no selection. The model must be in the list the router serves the client, which is `models` or the sending agent's `agentModels` list, or the request fails with `model_not_enabled`. The client's thinking level is used when the model supports it.
+- **`dari/model/<id>`** serves exactly that model. The model must be in the list the router serves that client (`models`, or the sending agent's `agentModels` list), or the request fails with `model_not_enabled`. The client's thinking level is used when the model supports it.
 
 Auto Routing sends the conversation context to Dari for each selection. See [Data Handling](/gateway/operations#data-handling).
 
 ## Custom Provider Endpoints
 
-Built-in providers need no entry in `providers`: their endpoints and API keys come from the model catalog and each provider's standard variable. Add an entry for any other server, such as vLLM, Ollama, or another OpenAI-compatible endpoint:
+Built-in providers need no entry. Their endpoints and keys come from the model catalog and each provider's standard variable. Add one for any other server, such as vLLM, Ollama, or another OpenAI-compatible endpoint:
 
 ```yaml
 providers:
@@ -134,11 +129,11 @@ providers:
 | `api` | `openai-completions` | The wire API the endpoint speaks: `openai-completions`, `anthropic-messages`, or `openai-responses`. |
 | `apiKeyEnv` | None | The environment variable that holds the endpoint's API key. Omit it for an endpoint that takes no key. |
 
-Every model with the provider's prefix uses the endpoint. The provider id is the part before the first slash, so `local/qwen3-coder` above uses this endpoint. Provider ids may use lowercase letters, digits, `.`, and `-`.
+Models with the provider's prefix use the endpoint. The provider id is the part before the first slash, so `local/qwen3-coder` above uses this one. Ids may use lowercase letters, digits, `.`, and `-`.
 
 ## Validation
 
-The gateway refuses to start if the file is invalid. It reports the first problem it finds, for example:
+The gateway refuses to start on an invalid file and reports the first problem it finds, for example:
 
 - No `routers` map, or no routers in it.
 - A router with an empty or missing `models` list.
@@ -148,4 +143,13 @@ The gateway refuses to start if the file is invalid. It reports the first proble
 - `retries` outside `0` to `5`, or a boolean setting that is not `true` or `false`.
 - A `providers` entry without a `baseUrl`.
 
-When a router lists a provider with no credential, the gateway logs a warning at startup. Those models are not served until a key or subscription for their provider is set.
+## Details
+
+<AccordionGroup>
+  <Accordion title="Saved model lists">
+    `dari gateway models` saves the list in the gateway database, and the gateway serves it from the next request with no restart. A saved list replaces the config file's list for that router, and the file is never rewritten. `--reset` removes the saved list, and startup logs routers with saved lists as `saved_model_lists`.
+  </Accordion>
+  <Accordion title="How the gateway recognizes an agent">
+    Claude Code, Codex, Muse Code, and OpenCode send headers that name them, and Pi sends them through the extension `dari pi` installs. OpenClaw and Hermes name themselves in an `x-dari-client-harness` header once `dari openclaw` or `dari hermes` sets them up, so run the launcher again after upgrading the CLI. Other clients can name an agent in that header, except `claude_code` and `muse_code`: their subscriptions serve only that agent, so the gateway takes those two only from the agent's own headers.
+  </Accordion>
+</AccordionGroup>

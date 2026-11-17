@@ -4,21 +4,25 @@ description: "Launch Claude Code, Codex, OpenCode, Pi, OpenClaw, and Hermes agai
 icon: "terminal"
 ---
 
-The [Dari CLI](/install-cli) launchers work the same against a self-hosted gateway as against the hosted service. With a gateway selected, the launchers send the agent to it and make no calls to Dari's hosted API.
+The [Dari CLI](/install-cli) launchers work the same against a gateway as against hosted Dari. With a gateway selected, they make no calls to Dari's hosted API.
 
 ## Choose The Gateway
 
-The first launch on a machine that has not signed in asks where agents route, and `dari gateway setup` asks again:
+`dari gateway setup` picks where agents route. The first launch on a machine asks the same question.
 
-- **Hosted.** Dari runs the gateway, with team sharing, Activity analytics, and Dari billing. This is the only mode with observability.
-- **Fully local.** The CLI installs this gateway's standalone binary and runs it in the background on `127.0.0.1:7340`, with no config file. Only that machine can use it. Manage it with `dari gateway status`, `start`, `stop`, `restart`, and `auto-routing`.
+- **Hosted.** Dari runs the gateway, with team sharing, Activity analytics, and Dari billing.
+- **Fully local.** The CLI installs the gateway's standalone binary and runs it in the background on `127.0.0.1:7340`, with no config file. Only this machine can use it.
 - **Self-hosted.** Enter the URL of a gateway your team runs and one of its `DARI_GATEWAY_KEYS`.
 
-`dari gateway models` [chooses the models](/gateway/configure-routers#change-models-from-the-cli) a local or self-hosted gateway serves.
+Manage a local gateway with `dari gateway status`, `start`, and `stop`. Launches install, update, and restart it as needed, and `dari accounts auto-routing` sets its auto-routing key. Use `dari gateway models` to [choose the models](/gateway/configure-routers#change-models-from-the-cli) a local or self-hosted gateway serves.
 
-Switching modes with `dari gateway setup` moves every agent already set up (Claude Code, Codex, Pi, OpenCode, the Claude and Codex apps, OpenClaw, and Hermes) to the new mode at once, and remembers a self-hosted gateway so switching back is one choice. Accounts stay with the mode they were connected in, so when the new gateway has none, setup opens `dari accounts` to connect them.
+Switching modes moves every agent you set up (Claude Code, Codex, Pi, OpenCode, the Claude and Codex apps, OpenClaw, and Hermes) to the new mode at once. A self-hosted gateway is remembered, so switching back is one choice.
 
-`dari accounts` opens the Accounts page for whichever gateway agents route through: each subscription's plan, usage, and renewal, with options to buy or connect another, rename, reconnect, or disconnect one. On a local gateway it also saves provider API keys (Anthropic, OpenAI, DeepSeek, xAI, Meta, and Fireworks) and the Dari API key auto-routing uses. A launch with nothing connected opens the same page first. A local gateway serves only the API keys saved there, never provider keys exported in your shell.
+## Accounts
+
+`dari accounts` opens the Accounts page for the gateway your agents route through. It shows each subscription's plan, usage, and renewal, and lets you connect, rename, reconnect, or disconnect one. A launch with nothing connected opens this page first.
+
+On a local gateway, the CLI also saves provider API keys (Anthropic, OpenAI, DeepSeek, xAI, Meta, and Fireworks) and the Dari API key that auto routing uses, and starts the gateway with them in its environment. A local gateway serves only those keys, never provider keys exported in your shell.
 
 ## Launch An Agent
 
@@ -36,7 +40,7 @@ dari openclaw
 dari hermes
 ```
 
-Arguments after the agent name go to the agent, as they do for the hosted launchers:
+Arguments after the agent name go to the agent:
 
 ```bash
 dari claude --print "Review this diff"
@@ -44,15 +48,13 @@ dari claude --print "Review this diff"
 
 ## What You See
 
-- **Model picker.** The agent lists the models of the gateway's router, starting on `dari/routing`. Pick a model to pin it with `dari/model/<id>`. A router can give each agent [its own list](/gateway/configure-routers#models-per-coding-agent); choose one with `dari gateway models --agent <agent>`.
-- **Status line.** Shows the model that served the turn and its thinking level, as it does with the hosted service.
-- **Activity link.** Omitted. Activity only covers hosted routing, so use hosted mode if you need usage observability.
-
-The launchers use the gateway's `default` router. To use another router, point the agent at its path, as described below.
+- **Model picker.** The agent lists the models of the gateway's `default` router, starting on `dari/routing`. Pick a model to pin it with `dari/model/<id>`. A router can give each agent [its own list](/gateway/configure-routers#models-per-coding-agent) with `dari gateway models --agent <agent>`.
+- **Status line.** Shows the model that served the turn and its thinking level.
+- **Activity link.** Omitted. Activity covers only hosted routing, so use hosted mode if you need usage observability.
 
 ## Point Claude Code At The Gateway Yourself
 
-If you run Claude Code without the launcher, set the same variables the launcher sets. Claude Code appends `/v1/messages` to the base URL itself:
+Without the launcher, set the same variables it sets. Claude Code appends `/v1/messages` to the base URL itself:
 
 ```bash
 ANTHROPIC_BASE_URL="http://127.0.0.1:8080" \
@@ -64,7 +66,11 @@ CLAUDE_CODE_AUTO_MODE_MODEL="dari/routing" \
 claude --model dari/routing
 ```
 
-`CLAUDE_CODE_GATEWAY_HINT_HEADERS` lets the gateway tell the main session, subagents, and background requests apart. `CLAUDE_CODE_SUBAGENT_MODEL` keeps subagents that name no model on the router, and `CLAUDE_CODE_AUTO_MODE_MODEL` sends auto mode's safety checks to it as background work.
+| Variable | Purpose |
+| --- | --- |
+| `CLAUDE_CODE_GATEWAY_HINT_HEADERS` | Lets the gateway tell the main session, subagents, and background requests apart. |
+| `CLAUDE_CODE_SUBAGENT_MODEL` | Keeps subagents that name no model on the router. |
+| `CLAUDE_CODE_AUTO_MODE_MODEL` | Sends auto mode's safety checks to the router as background work. |
 
 To use a router other than `default`, append its name to the base URL. For a router named `local`:
 
@@ -74,7 +80,7 @@ ANTHROPIC_BASE_URL="http://127.0.0.1:8080/local" ...
 
 ## Other Clients
 
-Any client that speaks one of the gateway's protocols can use it. Point the client at the gateway's `/v1` path, or `/<router>/v1` for another router, and use a gateway key as its API key:
+Any client that speaks one of the gateway's protocols can use it. Point the client at `/v1`, or `/<router>/v1` for another router, and use a gateway key as its API key.
 
 | Protocol | Path |
 | --- | --- |
@@ -82,8 +88,16 @@ Any client that speaks one of the gateway's protocols can use it. Point the clie
 | OpenAI Chat Completions | `/v1/chat/completions` |
 | OpenAI Responses | `/v1/responses` |
 
-Send `model: "dari/routing"` to let the router choose, or `model: "dari/model/<id>"` to pin a model from the router. See [HTTP API](/gateway/api) for the full request and response contract.
+Send `model: "dari/routing"` to let the router choose, or `model: "dari/model/<id>"` to pin a model. See [HTTP API](/gateway/api) for the full request and response contract.
 
 ## Hosted-Only Commands
 
-These need hosted Dari and are unavailable with a local or self-hosted gateway: `dari activity` (the usage and observability reports), `dari router request-costs`, and subscription `auto-reset`.
+These need hosted Dari and do not work with a local or self-hosted gateway: `dari activity` (usage and observability reports), `dari router request-costs`, and subscription `auto-reset`.
+
+## Details
+
+<AccordionGroup>
+  <Accordion title="Accounts when switching modes">
+    Accounts stay with the mode they were connected in. If the new gateway has none, `dari gateway setup` opens `dari accounts` so you can connect them.
+  </Accordion>
+</AccordionGroup>

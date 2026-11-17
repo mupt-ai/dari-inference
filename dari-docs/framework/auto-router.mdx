@@ -27,9 +27,14 @@ const router = createRouter({
 
 Auto Router supplies a default selector endpoint and selector model. You can override the endpoint for testing. `createAutoRouter` does not accept a custom selector, selector model, or custom-rule strategy; those belong to `createDariRoutingPolicy` under `/policy-engine`.
 
-## What leaves your process
+## What Leaves Your Process
 
-The selection request contains the conversation and eligible candidates. It does not contain provider credentials, request metadata, user identity, or encrypted reasoning continuations. Images are represented by an omission placeholder. Readable message content, tool arguments/results, and readable reasoning may be sent to Dari for selection. Review this data flow before enabling it for sensitive traffic.
+- **Sent:** the conversation and the eligible candidates.
+- **Not sent:** provider credentials, request metadata, user identity, or encrypted reasoning continuations.
+- **Images:** replaced by an omission placeholder.
+- **May be sent:** readable message content, tool arguments and results, and readable reasoning.
+
+Review this data flow before you enable Auto Router for sensitive traffic.
 
 ## Selection leases
 
@@ -48,7 +53,9 @@ createAutoRouter({
 });
 ```
 
-Pricing and output-token averages are optional here because the hosted Dari Auto Router owns its accounting. If you use self-hosted `createDariRoutingPolicy`, you must provide both yourself. The endpoint client posts to `/select` and accepts an endpoint that already ends in `/select`.
+- `pricing` and output-token averages are optional. The hosted Auto Router does its own accounting.
+- If you use self-hosted `createDariRoutingPolicy` instead, you must provide both yourself.
+- The endpoint client posts to `/select`. An endpoint that already ends in `/select` also works.
 
 ## Choosing an approach
 

@@ -4,17 +4,15 @@ description: "Run OpenCode through a Dari Router."
 icon: "terminal"
 ---
 
-Install the [Dari CLI](/install-cli), then launch OpenCode through your organization's default router:
+Install the [Dari CLI](/install-cli), then run:
 
 ```bash
 dari opencode
 ```
 
-On first use, Dari signs you in if needed, creates and privately caches a Routing key, and offers to connect a ChatGPT subscription or use Dari managed billing. It then starts the installed `opencode` executable with session-local configuration. Your OpenCode config files are left intact.
+The first launch signs you in and opens an **Accounts** page. Connect one or more ChatGPT subscriptions, an API key (Vercel AI Gateway, OpenRouter, or direct provider keys), or use Dari credits. After that, `dari opencode` goes straight to OpenCode on your default router. Your OpenCode config files are left alone.
 
-On first launch, setup opens an **Accounts** page where you can connect one or more ChatGPT subscriptions, connect an API key (Vercel AI Gateway, OpenRouter, or direct provider keys), or choose Dari managed billing. Later launches go straight to the agent; run `dari accounts` to open the page again. Without the Autorouting plan, OpenCode starts on your router's first model and `/models` switches between them; run `dari accounts` and choose **Get auto-routing** to subscribe so Dari picks for you. In the model picker, each model shows what pays for it (a subscription, an API key, or Dari credits), preferring a subscription; press `s` to change it.
-
-Every following argument is forwarded to OpenCode:
+Arguments are passed through to OpenCode:
 
 ```bash
 dari opencode run "Explain this repository"
@@ -22,23 +20,31 @@ dari opencode run -f screenshot.png "What is wrong with this layout?"
 dari opencode ./my-project
 ```
 
-The launcher supplies its configuration through `OPENCODE_CONFIG_CONTENT`, replacing any value you set for that variable. It adds a Dari provider with the `dari/routing` model, a one-million-token context window, and image input, and pins OpenCode's built-in agents (including Scout), subagents, and title, summary, and compaction tasks to `dari/routing`. OpenCode sends its session ID as the `x-session-affinity` header, so requests from one session group under the same conversation in **Activity**. Subagents appear in that conversation's **Subagents** view, each with its own routing lease. The launcher's plugin also labels title generation as **Auxiliary** and context compaction as **Compaction**, both served by the cheapest routable model. Dari chooses the model and reasoning level per request.
+## Choose A Model
 
-OpenCode normally connects to a shared background service, which would not see session-local configuration. Interactive, `run`, `mini`, `api`, `models`, and `stats` launches therefore add `--standalone` to start a private server. `--server` and `pair` are rejected because they use a server Dari cannot configure; run `dari opencode serve` to connect other clients. Management commands such as `service`, `session`, and `auth` run without Dari's configuration, so OpenCode's long-lived background service never picks it up. `--help` and `--version` skip sign-in and onboarding.
+Switch models with `/models`. Each model shows what pays for it: a subscription, an API key, or Dari credits. Press `s` in the setup model picker to change it.
 
-A launcher plugin shows the routing state in OpenCode's prompt footer: the model that served the turn, its thinking level when one is enabled, how many turns remain on the current routing lease (or `pinned` when [Session Pinning](/router/session-pinning) holds the model), and a link to the turn's conversation in Activity. Routing values come from the `X-Dari-Selected-Model`, `X-Dari-Thinking-Level`, `X-Dari-Lease-Turns-Remaining`, and `X-Dari-Session-Pinned` response headers, and the link from `X-Request-Id`.
+**Dari Routing** (`dari/routing`) picks the model and reasoning level for each request. It needs the Autorouting plan ($20/month for individuals); run `dari accounts` and choose **Get auto-routing**. Without it, OpenCode starts on your router's first model.
 
-Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key. Set `DARI_OPENCODE_PATH` when `opencode` is not on `PATH`.
+The prompt footer shows the model that served the turn, its thinking level, turns left on the routing lease (or `pinned` under [Session Pinning](/router/session-pinning)), and a link to the turn in **Activity**.
 
-## Manual Configuration
+## Usage Limits
 
-If you do not want to use the launcher, create a [Routing API key](/api-keys#create-a-routing-key):
+When a subscription hits its limit, Dari pauses it until it resets and moves to your next subscription or API key. See [Usage Limits](/router/configure-provider-keys#usage-limits).
+
+## Use Another Router
+
+Edit the default router, or [make a new one](/router/overview#use-another-router), then assign it to OpenCode:
 
 ```bash
-export DARI_ROUTING_API_KEY="dari_..."
+dari router assign-agent <router_id> opencode
 ```
 
-Add this provider to `~/.config/opencode/opencode.json`:
+You can also add **OpenCode** to the router's card on the **Routers** page. The **X** on the card moves it back.
+
+## Manual Setup
+
+To skip the launcher, create a [Routing key](/api-keys#create-a-routing-key), export it as `DARI_ROUTING_API_KEY`, and add this to `~/.config/opencode/opencode.json`:
 
 ```json
 {
@@ -69,12 +75,21 @@ Add this provider to `~/.config/opencode/opencode.json`:
 }
 ```
 
-`"reasoning": false` keeps OpenCode from sending a fixed reasoning level; Dari still chooses one per request. The routing status footer is available only through the launcher.
+For another router, set `baseURL` to `https://routing.dari.dev/<router_id>/v1` and `limit.context` to the smallest window among its models. `"reasoning": false` lets Dari choose the reasoning level. The status footer works only through the launcher.
 
-To use a different model set, edit the default router or [Create A Router](/router/create-a-router). To launch `dari opencode` on that router, add **OpenCode** to its card on the **Routers** page or run `dari router assign-agent <router_id> opencode`; the **X** on the card moves it back to the default router. With manual configuration instead, point `baseURL` at `https://routing.dari.dev/{router_id}/v1` and set `limit.context` to the smallest window among its enabled models.
+## Details
 
-## Setup Across Computers
-
-The CLI loads your router configuration and subscription preferences from the server. A new computer reuses the existing models and thinking levels rather than applying launcher presets again. Subscription opt-outs are saved per organization, user, and launcher. Local files cache authentication and Routing keys, not setup completion.
-
-Use the dashboard or `dari router update` to change the shared model configuration. Run `dari accounts` to manage connected accounts, see each plan's usage, or buy another.
+<AccordionGroup>
+  <Accordion title="Agents, subagents, and background tasks">
+    The launcher pins OpenCode's built-in agents (including Scout), subagents, and title, summary, and compaction tasks to `dari/routing`. Title generation shows as **Auxiliary** and compaction as **Compaction**, both on the cheapest routable model. Subagents appear in the conversation's [Subagents view](/router/model-activity/conversations#agent-sessions).
+  </Accordion>
+  <Accordion title="Standalone server">
+    The launcher adds `--standalone` so OpenCode starts a private server that sees Dari's configuration. `--server` and `pair` are rejected; run `dari opencode serve` to connect other clients. `service`, `session`, and `auth` run without Dari's configuration.
+  </Accordion>
+  <Accordion title="OPENCODE_CONFIG_CONTENT">
+    The launcher passes its configuration through `OPENCODE_CONFIG_CONTENT`, replacing any value you set.
+  </Accordion>
+  <Accordion title="Your own key, binary path, and other computers">
+    Set `DARI_ROUTING_API_KEY` to use an existing key, and `DARI_OPENCODE_PATH` when `opencode` is not on `PATH`. Router and subscription settings are stored in Dari, so a new computer reuses them after sign-in.
+  </Accordion>
+</AccordionGroup>

@@ -1,31 +1,50 @@
 ---
-title: "How Routing Works"
-description: "Understand Dari's managed router and default endpoint."
+title: "Routers"
+description: "The models your coding agents can use."
 icon: "route"
 ---
 
-Dari gives your application one hosted endpoint for multiple models. For each request, the router chooses an eligible model and reasoning level, calls the provider, and returns the response in the protocol you sent.
+A router is a list of models your coding agent can use. Each request goes to the agent's router, and the router picks one of its models.
 
-Dari manages authentication, provider execution, routing state, retries, telemetry, and billing.
+## You Already Have One
 
-## Default Router
+You don't need to create a router. The first launch of a coding agent sets one up and asks which models to use:
 
-Every organization has a default router at `/v1`. It works immediately with Dari-managed provider credentials, and its model set can change over time.
+| Agent | Router |
+| --- | --- |
+| Claude Code, Codex, Muse Code | Their own: **Dari Claude Code**, **Dari Codex**, **Dari Muse Code** |
+| OpenCode, Pi, OpenClaw, Hermes | Your organization's default router |
 
-The default router accepts:
+A router named **(Managed)**, such as **Dari Codex (Managed)**, was set up without a subscription and runs on API keys or Dari credits.
 
-- [Chat Completions API](/router/send-chat-completions)
-- [OpenAI Responses API](/router/send-responses)
-- [Anthropic Messages API](/router/send-anthropic-messages)
+## Change Models
 
-Create another router when you need a different model set, provider keys, or routing rules. You can use its `rtr_...` endpoint directly or make it the new default.
+Open **Routers** in the [Dari Dashboard](https://app.dari.dev), choose the router, and pick models on its **Models & Keys** tab. From the CLI:
 
-## Router Selection
+```bash
+dari router list
+dari router update <router_id> --model anthropic/claude-opus-5-5,openai/gpt-6.1-sol
+```
 
-A router first removes models that cannot handle the request—for example, models without the required tool, image, streaming, or reasoning support. Its routing policy then chooses among the remaining model and reasoning-level pairs.
+`dari router models` lists every model you can add. Relaunch your agent to see the new list. OpenClaw, Hermes, and the desktop apps need their setup run again.
 
-New routers use [Speculative Routing](/router/speculative-routing) by default to reduce latency on eligible follow-up turns. Turn on [Session Pinning](/router/session-pinning) to route once per session and keep that model for the whole session.
+## How It Picks
 
-## Self-Hosting
+The router first drops models that can't handle the request, such as a model without image input for a request with an image. Then:
 
-Use the [Router Framework](/framework/overview) when you want to host the endpoint and own provider credentials, routing policies, state, and operations yourself.
+- **Dari Routing** picks the best remaining model for each turn, using each model's evals. It needs the Autorouting plan.
+- **A specific model** you chose with `/model` serves every turn.
+
+By default, Dari Routing picks every turn. Setup also offers **once per session**, which picks when a session starts and keeps that model. See [Session Pinning](/router/session-pinning).
+
+## Use Another Router
+
+To move an agent onto a different router, add the agent on that router's card on the **Routers** page, or run:
+
+```bash
+dari router assign-agent <router_id> claude
+```
+
+Agent names are `claude`, `codex`, `muse`, `opencode`, `pi`, `openclaw`, and `hermes`. Assign the agent to the default router to undo it.
+
+To make a new router, choose **Create Router** on the **Routers** page, or use [Router YAML](/router/create-a-router).

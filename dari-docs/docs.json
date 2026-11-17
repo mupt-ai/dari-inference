@@ -15,23 +15,14 @@
   "navigation": {
     "tabs": [
       {
-        "tab": "Managed Platform",
+        "tab": "Documentation",
         "groups": [
           {
             "group": "Get Started",
             "pages": [
               "index",
-              "install-cli",
-              "router/quickstart"
-            ]
-          },
-          {
-            "group": "Configure Routers",
-            "pages": [
-              "router/create-a-router",
-              "router/configure-models",
-              "router/configure-provider-keys",
-              "evals/overview"
+              "quickstart",
+              "install-cli"
             ]
           },
           {
@@ -47,161 +38,121 @@
             ]
           },
           {
-            "group": "Router APIs",
+            "group": "Routers",
             "pages": [
-              "router/send-chat-completions",
-              "router/send-responses",
-              "router/send-anthropic-messages"
-            ]
-          },
-          {
-            "group": "How Routing Works",
-            "pages": [
+              "router/configure-provider-keys",
               "router/overview",
-              "router/speculative-routing",
-              "router/session-pinning"
+              {
+                "group": "Activity",
+                "icon": "chart-line",
+                "root": "router/model-activity",
+                "pages": [
+                  "router/model-activity/models-routing",
+                  "router/model-activity/people-keys",
+                  "router/model-activity/conversations",
+                  "router/model-activity/tools-and-skills"
+                ]
+              },
+              {
+                "group": "Advanced",
+                "icon": "sliders",
+                "pages": [
+                  "router/create-a-router",
+                  "router/cloud-providers",
+                  "evals/overview",
+                  "router/speculative-routing",
+                  "router/session-pinning",
+                  "routing/context-limits"
+                ]
+              }
             ]
           },
           {
-            "group": "Model Activity",
+            "group": "Developers",
             "pages": [
-              "router/model-activity",
-              "router/model-activity/models-routing",
-              "router/model-activity/people-keys",
-              "router/model-activity/conversations",
-              "router/model-activity/tools-and-skills"
-            ]
-          },
-          {
-            "group": "Account And Access",
-            "pages": [
+              "router/quickstart",
+              "api-keys",
               "authentication",
-              "api-keys"
+              {
+                "group": "Send Requests",
+                "icon": "paper-plane",
+                "pages": [
+                  "router/send-chat-completions",
+                  "router/send-responses",
+                  "router/send-anthropic-messages"
+                ]
+              },
+              {
+                "group": "Dari Link",
+                "icon": "link",
+                "root": "link/overview",
+                "pages": [
+                  "link/quickstart",
+                  {
+                    "group": "Integrate",
+                    "icon": "plug",
+                    "pages": [
+                      "link/register-your-app",
+                      "link/add-the-button",
+                      "link/exchange-the-code",
+                      "link/call-models"
+                    ]
+                  },
+                  {
+                    "group": "Guides",
+                    "icon": "book-open",
+                    "pages": [
+                      "link/what-users-can-connect",
+                      "link/manage-connections",
+                      "link/sandboxes",
+                      "link/usage-and-budgets",
+                      "link/run-a-gateway"
+                    ]
+                  }
+                ]
+              },
+              {
+                "group": "Self-Hosted Gateway",
+                "icon": "server",
+                "root": "gateway/self-hosting",
+                "pages": [
+                  "gateway/quickstart",
+                  "gateway/configure-routers",
+                  "gateway/provider-keys",
+                  "gateway/subscriptions",
+                  "gateway/models",
+                  "gateway/coding-agents",
+                  "gateway/api",
+                  "gateway/operations",
+                  "gateway/embedding"
+                ]
+              },
+              {
+                "group": "Router Framework",
+                "icon": "code",
+                "root": "framework/overview",
+                "pages": [
+                  "framework/quickstart",
+                  "framework/models",
+                  "framework/policies",
+                  "framework/custom-executors",
+                  "framework/protocols-and-streaming",
+                  "framework/prompt-caching",
+                  "framework/auto-router",
+                  "framework/operations",
+                  "framework/speculative-routing",
+                  "framework/decision-pipeline"
+                ]
+              }
             ]
           }
         ]
       },
       {
-        "tab": "Self-Hosted Gateway",
+        "tab": "API Reference",
         "groups": [
           {
-            "group": "Get Started",
-            "pages": [
-              "gateway/self-hosting",
-              "gateway/quickstart"
-            ]
-          },
-          {
-            "group": "Configure",
-            "pages": [
-              "gateway/configure-routers",
-              "gateway/provider-keys",
-              "gateway/subscriptions",
-              "gateway/models"
-            ]
-          },
-          {
-            "group": "Use It",
-            "pages": [
-              "gateway/coding-agents",
-              "gateway/api"
-            ]
-          },
-          {
-            "group": "Operate",
-            "pages": [
-              "gateway/operations"
-            ]
-          },
-          {
-            "group": "Advanced",
-            "pages": [
-              "gateway/embedding"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "Dari Link",
-        "groups": [
-          {
-            "group": "Get Started",
-            "pages": [
-              "link/overview",
-              "link/quickstart"
-            ]
-          },
-          {
-            "group": "Integrate",
-            "pages": [
-              "link/register-your-app",
-              "link/add-the-button",
-              "link/exchange-the-code",
-              "link/call-models"
-            ]
-          },
-          {
-            "group": "Guides",
-            "pages": [
-              "link/what-users-can-connect",
-              "link/manage-connections",
-              "link/sandboxes",
-              "link/usage-and-budgets"
-            ]
-          },
-          {
-            "group": "Self-Host",
-            "pages": [
-              "link/run-a-gateway"
-            ]
-          },
-          {
-            "group": "Reference",
-            "pages": [
-              "link/reference/client",
-              "link/reference/http",
-              "link/reference/grant",
-              "link/reference/errors"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "Router Framework",
-        "groups": [
-          {
-            "group": "Get Started",
-            "pages": [
-              "framework/overview",
-              "framework/quickstart"
-            ]
-          },
-          {
-            "group": "Build A Router",
-            "pages": [
-              "framework/models",
-              "framework/policies",
-              "framework/custom-executors",
-              "framework/protocols-and-streaming",
-              "framework/prompt-caching",
-              "framework/auto-router"
-            ]
-          },
-          {
-            "group": "Advanced",
-            "pages": [
-              "framework/operations",
-              "framework/speculative-routing",
-              "framework/decision-pipeline"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "Managed API Reference",
-        "groups": [
-          {
-            "group": "Router APIs",
+            "group": "Router API",
             "pages": [
               "api-reference/router/overview",
               "api-reference/router/chat-completions",
@@ -214,13 +165,27 @@
             "group": "Management API",
             "pages": [
               "api-reference/managed/overview",
-              "api-reference/managed/activity",
-              "api-reference/managed/activity/filter-options",
-              "api-reference/managed/activity/overview",
-              "api-reference/managed/activity/models",
-              "api-reference/managed/activity/people",
-              "api-reference/managed/activity/conversations",
-              "api-reference/managed/activity/tools-and-skills"
+              {
+                "group": "Activity",
+                "root": "api-reference/managed/activity",
+                "pages": [
+                  "api-reference/managed/activity/filter-options",
+                  "api-reference/managed/activity/overview",
+                  "api-reference/managed/activity/models",
+                  "api-reference/managed/activity/people",
+                  "api-reference/managed/activity/conversations",
+                  "api-reference/managed/activity/tools-and-skills"
+                ]
+              }
+            ]
+          },
+          {
+            "group": "Dari Link",
+            "pages": [
+              "link/reference/client",
+              "link/reference/http",
+              "link/reference/grant",
+              "link/reference/errors"
             ]
           }
         ]
@@ -228,10 +193,6 @@
     ]
   },
   "redirects": [
-    {
-      "source": "/quickstart",
-      "destination": "/router/quickstart"
-    },
     {
       "source": "/router/api-reference",
       "destination": "/api-reference/router/overview"
@@ -247,6 +208,10 @@
     {
       "source": "/router/use-tool-calls",
       "destination": "/router/send-chat-completions#tool-calls"
+    },
+    {
+      "source": "/router/configure-models",
+      "destination": "/router/create-a-router"
     }
   ]
 }

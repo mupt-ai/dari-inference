@@ -4,30 +4,42 @@ description: "Run OpenClaw through a Dari Router."
 icon: "terminal"
 ---
 
-Install the [Dari CLI](/install-cli), set OpenClaw up once to route through your organization's default router, then launch it:
+Install the [Dari CLI](/install-cli), set OpenClaw up once, then launch it:
 
 ```bash
 dari openclaw --setup-cli
 dari openclaw
 ```
 
-OpenClaw runs every chat, channel, and scheduled task through one long-lived Gateway that reads `~/.openclaw/openclaw.json`, so a single launch cannot route only itself. `dari openclaw --setup-cli` writes Dari into OpenClaw's config instead and exits; `dari openclaw` starts the installed `openclaw` executable with every following argument and refuses to start until setup has run. Launches never change the config. The write goes through `openclaw config patch`, which validates it and hot-reloads a running Gateway, so your channels route through Dari too. Your other providers, channels, and settings are kept.
+Setup signs you in and opens an **Accounts** page. Connect one or more ChatGPT subscriptions, an API key (Vercel AI Gateway, OpenRouter, or direct provider keys), or use Dari credits. Arguments after `dari openclaw` are passed through to OpenClaw.
 
-Setup adds a `dari` provider under `models.providers` that offers your router's models and makes `dari/dari/routing` (or your router's first model, without Autorouting) the primary model in `agents.defaults.model`. Fallbacks you configured stay in place. The model setup replaced is saved in `~/.openclaw/dari-setup.json`. To undo it and restore your previous primary model:
+OpenClaw runs everything through one long-lived Gateway, so setup writes Dari into `~/.openclaw/openclaw.json` instead of configuring one launch. Launches never change the config, and `dari openclaw` refuses to start until setup has run. A running Gateway reloads the change, so your channels and scheduled tasks route through Dari too. Your other providers, channels, settings, and fallbacks are kept.
+
+Run `dari openclaw --setup-cli` again after you change your router's models. To undo it and restore your previous primary model, run `dari openclaw --remove-setup`.
+
+## Choose A Model
+
+Switch models with `/model`, or pick `dari/dari/model/<model>`. Setup makes `dari/dari/routing` the primary model.
+
+**Dari Routing** picks the model for each request. It needs the Autorouting plan ($20/month for individuals); run `dari accounts` and choose **Get auto-routing** (or press `a` in the setup model picker). Without it, the primary model is your router's first model.
+
+## Usage Limits
+
+When a subscription hits its limit, Dari pauses it until it resets and moves to your next subscription or API key. See [Usage Limits](/router/configure-provider-keys#usage-limits).
+
+## Use Another Router
+
+Edit the default router, or [make a new one](/router/overview#use-another-router), then assign it to OpenClaw:
 
 ```bash
-dari openclaw --remove-setup
+dari router assign-agent <router_id> openclaw
 ```
 
-On first use, Dari signs you in if needed and creates and privately caches a Routing key, which setup writes as the provider's `apiKey`. Gateway includes personal subscriptions, Dari managed billing, and bring-your-own provider keys; the $20/month individual Autorouting plan unlocks the `dari/routing` router. Gateway serves any model enabled on your router: switch between them with `/model`, or pick `dari/dari/model/<model>`. To subscribe, run `dari accounts` and choose **Get auto-routing** (or press `a` in the setup model picker).
+You can also add **OpenClaw** to the router's card on the **Routers** page. The **X** on the card moves it back.
 
-On first setup, Dari opens an **Accounts** page where you can connect one or more ChatGPT subscriptions, connect an API key (Vercel AI Gateway, OpenRouter, or direct provider keys), or choose Dari managed billing. Run `dari accounts` to open it again. Run `dari openclaw --setup-cli` again after changing the router's models.
+## Manual Setup
 
-OpenClaw sends Chat Completions requests through the router at `/v1`. Setup configures a one-million-token context window and turns on prompt cache keys and session-affinity headers, which group all requests from one OpenClaw session under the same conversation in **Activity**.
-
-## Manual Configuration
-
-If you do not want to use the launcher, create a [Routing API key](/api-keys#create-a-routing-key) and patch it into OpenClaw's config:
+To skip the launcher, create a [Routing key](/api-keys#create-a-routing-key) and patch it into OpenClaw's config:
 
 ```bash
 openclaw config patch --stdin --replace-path models.providers.dari <<'EOF'
@@ -57,6 +69,18 @@ openclaw config patch --stdin --replace-path models.providers.dari <<'EOF'
 EOF
 ```
 
-`"reasoning": false` keeps OpenClaw from sending a fixed reasoning level; Dari still chooses one per request. Explicit `dari/model/<id>` entries set `"reasoning": true` and `compat.supportsReasoningEffort`, so the thinking level chosen in OpenClaw is used.
+For another router, set `baseUrl` to `https://routing.dari.dev/<router_id>/v1`.
 
-To use a different model set, edit the default router or [Create A Router](/router/create-a-router). To launch `dari openclaw` on that router, add **OpenClaw** to its card on the **Routers** page or run `dari router assign-agent <router_id> openclaw`; the **X** on the card moves it back to the default router. With manual configuration instead, point `baseUrl` at `https://routing.dari.dev/{router_id}/v1`.
+## Details
+
+<AccordionGroup>
+  <Accordion title="What setup writes">
+    Setup runs `openclaw config patch`, adding a `dari` provider under `models.providers` with your router's models and Routing key, and setting the primary model in `agents.defaults.model`. The model setup it replaced is saved in `~/.openclaw/dari-setup.json`.
+  </Accordion>
+  <Accordion title="Reasoning effort">
+    `"reasoning": false` on `dari/routing` lets Dari choose the reasoning level. Specific `dari/model/<id>` entries set `"reasoning": true` and `compat.supportsReasoningEffort`, so the level you pick in OpenClaw is used.
+  </Accordion>
+  <Accordion title="Sessions in Activity">
+    Setup sets a one-million-token context window and turns on prompt cache keys and session-affinity headers, so each OpenClaw session shows as one conversation in **Activity**.
+  </Accordion>
+</AccordionGroup>

@@ -4,50 +4,56 @@ description: "Run Pi through a Dari Router."
 icon: "terminal"
 ---
 
-Install the [Dari CLI](/install-cli), then launch Pi through your organization's default router:
+Install the [Dari CLI](/install-cli), then run:
 
 ```bash
 dari pi
 ```
 
-On first use, Dari signs you in if needed, creates and privately caches a Routing key, and starts the installed `pi` executable with an invocation-local Dari provider extension. Your existing Pi configuration is left intact. Gateway includes personal subscriptions, Dari managed billing, and bring-your-own provider keys; the $20/month individual Autorouting plan unlocks the `dari/routing` router. Gateway serves any model enabled on your router: switch between them with `/model`, or request `dari/model/<model>` directly. Autorouting is the `dari/routing` option, which picks a model per request; it appears in `/model` only with the Autorouting plan, and the launcher starts on your router's first model without it. To subscribe, run `dari accounts` and choose **Get auto-routing** (or press `a` in the setup model picker); it opens the Usage page and picks up the plan once it is active.
+The first launch signs you in and opens an **Accounts** page. Connect one or more ChatGPT subscriptions, an API key (Vercel AI Gateway, OpenRouter, or direct provider keys), or use Dari credits. After that, `dari pi` goes straight to Pi on your default router. Your Pi configuration is left alone.
 
-On first launch, setup opens an **Accounts** page where you can connect one or more ChatGPT subscriptions, connect an API key (Vercel AI Gateway, OpenRouter, or direct provider keys), or choose Dari managed billing. Later launches go straight to the agent; run `dari accounts` to open the page again. In the model picker, each model shows what pays for it (a subscription, an API key, or Dari credits), preferring a subscription; press `s` to change it.
-
-Every following argument is forwarded to Pi:
+Arguments are passed through to Pi:
 
 ```bash
 dari pi -p "Review this repository"
 dari pi --tools read,grep,find,ls
 ```
 
-Pi sends Chat Completions requests through your organization's default router at `/v1`. The launcher configures a one-million-token context window and session-affinity headers, which keep long sessions from compacting too early and group all requests from one session under the same conversation in **Activity**. Dari chooses the model and reasoning level per request.
+## Choose A Model
 
-The launcher's extension also shows the routing state in Pi's footer: the model that served the turn, its thinking level when one is enabled, how many turns remain on the current routing lease (or `pinned` when [Session Pinning](/router/session-pinning) holds the model), and a link to the turn's conversation in Activity. Routing values come from the `X-Dari-Selected-Model`, `X-Dari-Thinking-Level`, `X-Dari-Lease-Turns-Remaining`, and `X-Dari-Session-Pinned` response headers, and the link from `X-Request-Id`. The lease header is present only while a lease is active.
+Switch models with `/model`, or request `dari/model/<model>` directly. Each model shows what pays for it: a subscription, an API key, or Dari credits. Press `s` in the setup model picker to change it.
 
-Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key.
+**Dari Routing** (`dari/routing`) picks the model and reasoning level for each request. It needs the Autorouting plan ($20/month for individuals); run `dari accounts` and choose **Get auto-routing** (or press `a` in the setup model picker). Without it, Pi starts on your router's first model.
+
+The footer shows the model that served the turn, its thinking level, turns left on the routing lease (or `pinned` under [Session Pinning](/router/session-pinning)), and a link to the turn in **Activity**.
+
+## Usage Limits
+
+When a subscription hits its limit, Dari pauses it until it resets and moves to your next subscription or API key. See [Usage Limits](/router/configure-provider-keys#usage-limits).
+
+## Use Another Router
+
+Edit the default router, or [make a new one](/router/overview#use-another-router), then assign it to Pi:
+
+```bash
+dari router assign-agent <router_id> pi
+```
+
+You can also add **Pi** to the router's card on the **Routers** page. The **X** on the card moves it back.
 
 ## Web Search
 
-The launcher's extension gives Pi a `web_search` tool when your router has an OpenAI or Claude model. The search runs inside the provider, as OpenAI's or Anthropic's own web search, so there is no search API key to set up. The tool returns a short summary and the result links to the model your session is on.
+When your router has an OpenAI or Claude model, the launcher gives Pi a `web_search` tool. Searches run on OpenAI's or Anthropic's own web search, so there's no search key to set up. Dari serves each one on the cheapest model that can search, whichever model your session is on.
 
-Dari serves each search on the cheapest model on the router that can search, whichever model the session uses, with or without the Autorouting plan. OpenAI is tried first, then Claude: when one cannot serve the search, for example a plan at its usage limit, the other does. A ChatGPT subscription, an OpenAI or Anthropic API key, or Dari managed billing can pay for it. A Claude subscription cannot, since Claude plans serve only Claude Code.
-
-The tool is offered in sessions on a Dari model, routed or fixed; a session on another provider's model is left as it is. If another Pi extension already provides a `web_search` tool, Dari leaves it in place and adds none. To launch without the tool:
+A ChatGPT subscription, an API key, or Dari credits can pay for searches. A Claude subscription can't, since it serves only Claude Code. To launch without the tool:
 
 ```bash
 dari pi --exclude-tools web_search
 ```
 
-## Manual Configuration
+## Manual Setup
 
-If you do not want to use the launcher, create a [Routing API key](/api-keys#create-a-routing-key):
-
-```bash
-export DARI_ROUTING_API_KEY="dari_..."
-```
-
-Add this provider to `~/.pi/agent/models.json`:
+To skip the launcher, create a [Routing key](/api-keys#create-a-routing-key), export it as `DARI_ROUTING_API_KEY`, and add this to `~/.pi/agent/models.json`:
 
 ```json
 {
@@ -77,17 +83,23 @@ Add this provider to `~/.pi/agent/models.json`:
 pi --provider dari --model dari/routing
 ```
 
-`"reasoning": false` keeps Pi from sending a fixed reasoning level; Dari still chooses one per request. `"contextWindow"` sets the window the client assumes; the default router's models range from 200,000 to over 1,000,000 tokens. `"sendSessionAffinityHeaders": true` gives Dari a stable session identifier even after compaction rewrites message history.
-
-To use a different model set, edit the default router or [Create A Router](/router/create-a-router) with public or [Custom Models](/router/configure-models#custom-models). To launch `dari pi` on that router, add **Pi** to its card on the **Routers** page or run `dari router assign-agent <router_id> pi`; the **X** on the card moves it back to the default router. With manual configuration instead, point `baseUrl` at `https://routing.dari.dev/{router_id}/v1`, and set `contextWindow` to the smallest window among its enabled models. Query its reported value with:
+For another router, set `baseUrl` to `https://routing.dari.dev/<router_id>/v1` and `contextWindow` to the smallest window among its models. To see the router's reported value:
 
 ```bash
 curl -H "Authorization: Bearer $DARI_ROUTING_API_KEY" \
-  https://routing.dari.dev/{router_id}/v1/models
+  https://routing.dari.dev/<router_id>/v1/models
 ```
 
-## Setup Across Computers
+## Details
 
-The CLI loads your router configuration and subscription preferences from the server. A new computer reuses the existing models and thinking levels rather than applying launcher presets again. Subscription opt-outs are saved per organization, user, and launcher. Local files cache authentication and Routing keys, not setup completion.
-
-Use the dashboard or `dari router update` to change the shared model configuration. Run `dari accounts` to manage connected accounts, see each plan's usage, or buy another.
+<AccordionGroup>
+  <Accordion title="Web search details">
+    OpenAI is tried first, then Claude, so a plan at its usage limit doesn't stop searches. Search works with or without the Autorouting plan. The tool is offered only in sessions on a Dari model, and if another Pi extension already provides `web_search`, Dari leaves it in place.
+  </Accordion>
+  <Accordion title="What the config fields do">
+    `"reasoning": false` lets Dari choose the reasoning level. `contextWindow` is the window Pi assumes; the default router's models range from 200,000 to over 1,000,000 tokens, and a large value keeps long sessions from compacting early. `sendSessionAffinityHeaders` keeps one session grouped as one conversation in **Activity**, even after compaction.
+  </Accordion>
+  <Accordion title="Your own key and other computers">
+    Set `DARI_ROUTING_API_KEY` to use an existing key instead of the one the CLI creates. Router and subscription settings are stored in Dari, so a new computer reuses them after sign-in.
+  </Accordion>
+</AccordionGroup>

@@ -28,16 +28,21 @@ Send standard OpenAI `tools` and `tool_choice` fields. If the selected model cal
 
 ## Conversations and Leases
 
-The router groups requests into conversations. It remembers which model served earlier turns, and a routing policy can keep later turns on that model for a few turns (a lease). Send the same identity on every turn of one conversation, using either:
+The router groups requests into conversations and remembers which model served earlier turns. A routing policy can keep later turns on that model for a few turns. This is a lease.
+
+Send the same identity on every turn of one conversation, using either:
 
 - the `x-session-affinity` header, or
 - the `prompt_cache_key` body field.
 
-If you send both, the header wins. Use a unique value for each run or session. Two runs that send the same value share one conversation, so one run can inherit the other's routing state.
+If you send both, the header wins. Use a unique value for each run or session. Two runs that send the same value share one conversation, so one can inherit the other's routing state.
 
-If you send neither, the router matches the request's message history against earlier requests. Identical runs, such as retries of the same task, can then match each other, and the most recently active run wins. Rewriting earlier messages starts a new conversation.
+If you send neither, the router matches each request's message history against earlier requests:
 
-The conversation is keyed on the system and tools head plus the message prefix, so compaction that keeps the earlier messages intact stays in the same conversation. Lease position is counted from the assistant messages in each request, so removing assistant turns moves when the next routing decision happens.
+- Identical runs, such as retries of the same task, can match each other. The most recently active run wins.
+- Rewriting earlier messages starts a new conversation.
+- Compaction that keeps earlier messages intact stays in the same conversation. The conversation is keyed on the system and tools head plus the message prefix.
+- Lease position counts the assistant messages in each request. Removing assistant turns moves when the next routing decision happens.
 
 ```bash
 curl "https://routing.dari.dev/v1/chat/completions" \

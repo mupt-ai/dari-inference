@@ -4,7 +4,7 @@ description: "Route once per session and keep that model for the whole session."
 icon: "thumbtack"
 ---
 
-Session pinning makes routing decisions per session instead of per turn. The first turn of a session is routed normally, and every later turn of that session runs on the same model and reasoning level without consulting the routing policy again.
+With session pinning, the first turn of a session is routed normally. Every later turn in that session uses the same model and reasoning level, without routing again.
 
 ```text
 Session start ──► routing policy ──► pin model + reasoning level
@@ -14,9 +14,22 @@ Subagent start ─► routing policy ──► its own pin
 
 While pinning is on, [Speculative Routing](/router/speculative-routing) and routing leases do not apply to pinned sessions.
 
-## Sessions and Subagents
+## Turn It On
 
-Each subagent is routed on its own when it starts, then keeps its model. Dari identifies sessions and subagents from the identity each client sends:
+Session pinning is off by default.
+
+```bash
+dari router update <router_id> --session-pinning
+```
+
+- **CLI:** pass `--session-pinning` to `dari router create` or `dari router update`, or set `session_pinning: true` in `router.yml`. Use `--session-pinning=false` on update to turn it off.
+- **Dashboard:** open the router in the [Dari Dashboard](https://app.dari.dev), expand **Advanced Settings**, and turn on **Pin Model Per Session**.
+- **API:** set `session_pinning` to `true` when you create or update a router.
+- **Self-hosted gateway:** set `sessionPinning: true` on the router in `dari-gateway.yaml`. Pins are stored in the gateway's SQLite database.
+
+## Sessions And Subagents
+
+Each subagent is routed when it starts, then keeps its own model. Dari identifies sessions from the identity each client sends:
 
 | Client | Session | Subagents |
 | --- | --- | --- |
@@ -25,36 +38,29 @@ Each subagent is routed on its own when it starts, then keeps its model. Dari id
 | OpenCode | `x-session-affinity` session | Each child session |
 | Pi, OpenClaw, Hermes Agent, and other OpenAI-compatible clients | `x-session-affinity` or `prompt_cache_key` | Each distinct session identity |
 
-Claude Code names its subagents only when `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` is set. `dari claude`, and `dari claude --setup-cli` and `--setup-desktop` for plain `claude` and the Claude desktop app, set it for you; without it, Claude Code is pinned per conversation, so subagents still get their own decision but the main session is routed again after compaction.
-
-Clients that send no session identity are pinned per conversation, using the same conversation grouping Dari uses for [leases](/router/send-chat-completions#conversations-and-leases).
-
-Pins are keyed by session identity rather than by transcript content, so they survive compaction and idle gaps.
+Pins are keyed by session identity, not transcript content. They survive compaction and idle gaps.
 
 ## What Is Not Pinned
 
-- Background requests, such as conversation titles, compaction summaries, and side replies, keep their usual routing and never read or change a pin.
+- Background requests, such as conversation titles, compaction summaries, and side replies, keep their usual routing. They never read or change a pin.
 - Requests for an explicit model, such as `dari/model/<id>`, run on that model and leave the session's pin unchanged.
 
 ## When The Pinned Model Is Unavailable
 
-If the pinned model and reasoning level can no longer serve a request—for example, the model was disabled, credits for it are exhausted, or the request includes an image and the pinned model is text-only—Dari routes that request normally and moves the pin to the new choice.
+If the pinned model cannot serve a request, Dari routes that request normally and moves the pin to the new choice. This happens when the model is disabled, its credits are used up, or the request includes an image and the pinned model is text-only.
 
 ## Response Metadata
 
-Every response served by a pin, including the turn that created it, includes the `X-Dari-Session-Pinned: true` header. Anthropic Messages responses also set `dari_routing.session_pinned` to `true`. Pinned responses do not include `X-Dari-Lease-Turns-Remaining`.
+- Every response served by a pin, including the turn that created it, sends `X-Dari-Session-Pinned: true`.
+- Anthropic Messages responses also set `dari_routing.session_pinned` to `true`.
+- Pinned responses do not include `X-Dari-Lease-Turns-Remaining`.
+- In [Activity](/router/model-activity), turns served by a pin show a **Pinned** decision source.
 
-In **Activity**, turns served by a pin show a **Pinned** decision source.
-
-## Configuration
-
-Session pinning is off by default.
-
-- **Dashboard:** open the router in the [Dari Dashboard](https://app.dari.dev), expand **Advanced Settings**, and turn on **Pin Model Per Session**.
-- **CLI:** pass `--session-pinning` to `dari router create` or `dari router update`, or set `session_pinning: true` in `router.yml`. Pass `--session-pinning=false` on update to turn it off.
-- **API:** set `session_pinning` to `true` when creating or updating a router.
-- **Self-hosted gateway:** set `sessionPinning: true` on the router in `dari-gateway.yaml`. Pins are stored in the gateway's SQLite database.
-
-```bash
-dari router update <router_id> --session-pinning
-```
+<AccordionGroup>
+  <Accordion title="Claude Code subagent names">
+    Claude Code names its subagents only when `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` is set. `dari claude`, `dari claude --setup-cli`, and `dari claude --setup-desktop` set it for you. Without it, Claude Code is pinned per conversation. Subagents still get their own decision, but the main session is routed again after compaction.
+  </Accordion>
+  <Accordion title="Clients without a session ID">
+    Clients that send no session identity are pinned per conversation, using the same grouping as [leases](/router/send-chat-completions#conversations-and-leases).
+  </Accordion>
+</AccordionGroup>

@@ -45,3 +45,14 @@ dari activity conversations get <conversation_ref> \
 ```
 
 Conversation detail includes the selected model and provider for each step, usage and cost, completion state, route changes, and retained-payload availability.
+
+## Agent Sessions
+
+Coding agents that send request-class headers, such as Claude Code through `dari claude`, split a conversation into separate streams. Main, subagent, and workflow-agent loops are each routed on their own. Filter one with `--request-class` and `--agent-id`:
+
+```bash
+dari activity conversations get <conversation_ref> --request-class main
+dari activity conversations get <conversation_ref> --request-class subagent --agent-id agent_...
+```
+
+In the dashboard, open **Activity → Agent Sessions**. **Auxiliary**, **Compaction**, and **Side Replies** list background requests, which skip routing and run on the cheapest model. Requests without a recognized class appear under **Unknown**.

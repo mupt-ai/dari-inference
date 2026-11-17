@@ -4,9 +4,9 @@ description: "Choose an eligible model with a local function, selector, or hoste
 icon: "brain"
 ---
 
-A policy receives the normalized request and the candidates that survived capability filtering. It returns a model ID and may choose a reasoning effort.
+A policy receives the normalized request and the candidates that passed capability filtering. It returns a model ID and may choose a reasoning effort.
 
-## A local policy
+## A Local Policy
 
 ```ts
 import type { RoutingPolicy } from "@mupt-ai/dari-router";
@@ -25,13 +25,15 @@ const policy: RoutingPolicy = ({ request, candidates }) => {
 };
 ```
 
-Policies may be synchronous or asynchronous. Router Core validates the returned model and reasoning effort. Omit `reasoningEffort` to use the candidate's default. The TypeScript field is `reasoningEffort`; wire JSON uses `reasoning_effort`.
+- Policies can be synchronous or asynchronous.
+- Router Core validates the returned model and reasoning effort.
+- Omit `reasoningEffort` to use the candidate's default.
+- The TypeScript field is `reasoningEffort`. Wire JSON uses `reasoning_effort`.
 
-## Inspect or serve a selection
+## Inspect Or Serve A Selection
 
-`router.evaluatePolicy(request)` is stateless: it runs the policy without reading or writing leases and without firing hooks. Use it for previews, logs, or tests.
-
-`router.select(request)` is the authoritative serving primitive. It reads an existing lease, applies a new lease returned by the policy, and fires `onSelection`. `router.fetch()` uses the same semantics.
+- `router.evaluatePolicy(request)` runs the policy without reading or writing leases and without firing hooks. Use it for previews, logs, or tests.
+- `router.select(request)` is the authoritative call. It reads an existing lease, applies any new lease the policy returns, and fires `onSelection`. `router.fetch()` uses the same rules.
 
 ```ts
 import { openAIChatRequest } from "@mupt-ai/dari-router/protocols";
@@ -46,9 +48,9 @@ const servingSelection = await router.select(request);
 console.log(preview.decision, servingSelection.decision);
 ```
 
-## Self-hosted selector policy
+## Self-Hosted Selector Policy
 
-The advanced `createDariRoutingPolicy` uses a selector model (an LLM that answers routing questions) and the deterministic policy engine to assemble evidence, ask the selector, and validate its answer. It is public from `/policy-engine` because it is more opinionated than the core policy interface.
+Use `createDariRoutingPolicy` for the advanced self-hosted pipeline. It calls a selector model, an LLM that answers routing questions, and uses the deterministic policy engine to build the evidence, check the answer, and validate it. It is exported from `/policy-engine` because it is more opinionated than the core policy interface.
 
 ```ts
 import { createRouter, type RouterExecutor } from "@mupt-ai/dari-router";
@@ -75,11 +77,13 @@ const router = createRouter({
 });
 ```
 
-`selector` is the only place the selector model is called. It is an option of `createDariRoutingPolicy`, not of `createRouter`.
+- `selector` is the only place the selector model is called. It is an option of `createDariRoutingPolicy`, not of `createRouter`.
+- You must supply your own pricing and observed output-token averages. Router Core does not ship or infer them.
+- Cache state and model metadata are optional. If cache state is unknown, the engine makes no cache-savings claim.
 
-For self-hosted `createDariRoutingPolicy`, provide your own pricing and observed output-token averages. Router Core does not ship or infer them. Cache state and model metadata remain optional; unknown cache state means the engine makes no cache-savings claim.
+### Filter Evals Per Request
 
-`evals` also accepts a callback, so a large benchmark pool can be filtered per request. `selectRelevantEvals` asks [TypeSafe's Jev](https://docs.typesafe.ai/introduction) one yes/no question per card (does this benchmark measure the kind of work the agent is doing?) and keeps the cards whose relevance probability exceeds `JEV_EVAL_RELEVANCE_THRESHOLD` (0.3). This is the same filter the Managed Router applies.
+`evals` also accepts a callback, so a large benchmark pool can be filtered for each request. `selectRelevantEvals` asks [TypeSafe's Jev](https://docs.typesafe.ai/introduction) one yes or no question per card: does this benchmark measure the kind of work the agent is doing? It keeps the cards whose relevance probability is above `JEV_EVAL_RELEVANCE_THRESHOLD` (0.3). The Managed Router uses the same filter.
 
 ```ts
 import { resolveJevConfig, selectRelevantEvals } from "@mupt-ai/dari-router/policy-engine";
@@ -109,7 +113,7 @@ const policy = createDariRoutingPolicy({
 });
 ```
 
-## Custom rules
+## Custom Rules
 
 ```ts
 const policy = createDariRoutingPolicy({
@@ -128,4 +132,7 @@ const policy = createDariRoutingPolicy({
 });
 ```
 
-Custom rules steer the selector without narrowing the candidates: a request no rule matches is routed among every candidate as usual. The selector request is the same one every router uses with a short rules section appended to its system prompt. The selector must return an eligible model and effort. For a fully local deterministic policy, write a `RoutingPolicy` directly; for full preparation/finalization control, use the [advanced policy engine](/framework/decision-pipeline).
+- Rules steer the selector without narrowing the candidates. A request that no rule matches is routed among every candidate.
+- The selector request is the same one every router uses, with a short rules section added to its system prompt.
+- The selector must return an eligible model and effort.
+- For a fully local, deterministic policy, write a `RoutingPolicy` directly. For full control of preparation and finalization, use the [advanced policy engine](/framework/decision-pipeline).

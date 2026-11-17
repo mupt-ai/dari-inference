@@ -4,60 +4,54 @@ description: "Run Codex through a Dari Router."
 icon: "terminal"
 ---
 
-Install the [Dari CLI](/install-cli), then launch Codex through its own Dari router:
+Install the [Dari CLI](/install-cli), then run:
 
 ```bash
 dari codex
 ```
 
-On first use, Dari signs you in if needed, creates and privately caches a Routing key, and starts the installed `codex` executable with invocation-local Dari provider settings. Your existing Codex configuration is left intact.
+The first launch signs you in and opens an **Accounts** page. Connect one or more ChatGPT subscriptions, an API key (Vercel AI Gateway, OpenRouter, or direct provider keys), or use Dari credits. Setup then asks which models Codex can use and [when Dari picks the model](/router/session-pinning), and creates a **Dari Codex** router (**Dari Codex (Managed)** without a ChatGPT subscription). After that, `dari codex` goes straight to Codex. Your own Codex configuration is left alone.
 
-A personal OpenAI subscription connected under **Subscriptions & Keys** is available through Gateway. Autorouting is a separate $20/month plan for individuals that unlocks the `dari/routing` router; teams and enterprise should contact us. Gateway serves any model enabled on your router: switch between them with `/model`, or request `dari/model/<model>` directly. Autorouting is the `dari/routing` option, which picks a model per request; it appears in `/model` only with the Autorouting plan, and the launcher starts on your router's first model without it. To subscribe, run `dari accounts` and choose **Get auto-routing** (or press `a` in the setup model picker); it opens the Usage page and picks up the plan once it is active.
-
-On first launch, setup opens an **Accounts** page where you can connect one or more ChatGPT subscriptions, connect an API key (Vercel AI Gateway, OpenRouter, or direct provider keys), or choose Dari managed billing. It then asks which models Codex can use and [when Dari picks the model](/router/session-pinning), and creates a **Dari Codex** router (**Dari Codex (Managed)** without a ChatGPT subscription). Later launches go straight to the agent; run `dari accounts` to open the Accounts page again. In the model picker, each model shows what pays for it (a subscription, an API key, or Dari credits), preferring a subscription; press `s` to change it.
-
-When your ChatGPT subscription hits its usage limit, Dari records the reset time OpenAI reports and stops sending it requests until then. OpenAI models with **API Fallback** turned on keep running on the router's OpenAI API fallback credential; the others pause until the subscription is available again, and if none remain the request is refused. Turn on **API Fallback** per model on the router's **Models & Keys** tab or with `dari router update <router_id> --api-fallback <model>`; see [Personal Subscriptions](/router/configure-provider-keys#personal-subscriptions). The **Subscriptions & Keys** page shows the hold, and **Mark Available** in the subscription's menu (or `dari accounts subscription mark-available codex`) clears it early.
-
-Some models have their own usage limit on a ChatGPT plan. When OpenAI reports that only that model's limit is reached, Dari holds just that model on the subscription until its reset: the request that hit it returns a retryable error, and the retry routes to the router's other models on the same subscription. The held model shows under the subscription on **Subscriptions & Keys** and in `dari accounts`, and **Mark Available** clears it too.
-
-You can connect several subscriptions under **Subscriptions & Keys** (**Add Subscription**) or with `dari accounts subscription connect codex`, and name each one from its menu (**Rename**) or with `dari accounts subscription rename`. Dari uses one at a time: the active subscription serves every request until it hits its usage limit, then Dari holds it until its reset and makes the next one in connection order active. The request that hit the limit returns a retryable error so your agent's retry lands on the next subscription, and routing stays there even after the first resets. API fallback applies only once every connected subscription is held.
-
-For ChatGPT subscriptions Dari also reads Codex's own usage report when a subscription hits its limit, so the hold lasts until the window that actually blocked it resets (for example the weekly window rather than the 5-hour one). When every ChatGPT subscription is held, Dari brings back one Codex already allows again. If none is allowed, and you turned on **Use Banked Resets** in a subscription's menu under **Subscriptions & Keys** (or ran `dari accounts subscription auto-reset codex on`), Dari spends one of that account's banked Codex resets, choosing the subscription that would otherwise stay out longest. Banked resets are off by default.
-
-Every following argument is forwarded to Codex:
+Arguments are passed through to Codex:
 
 ```bash
 dari codex exec "Fix the failing tests"
 dari codex --sandbox workspace-write
 ```
 
-Codex sends Responses requests through its Dari Codex router at `/{router_id}/v1`. The launcher selects `dari/routing` and disables unsupported reasoning summaries. Codex may still copy a global reasoning-effort preference into the request, but Dari treats that model-specific preference as automatic so the router can choose the reasoning level per request. On an explicit `dari/model/<id>`, the reasoning effort chosen in `/model` is used. Check **Activity** in the dashboard to see each selection.
+## Choose A Model
 
-Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key.
+Switch models with `/model`, or request `dari/model/<model>` directly. Each model shows what pays for it: a subscription, an API key, or Dari credits. Press `s` in the setup model picker to change it.
+
+**Dari Routing** (`dari/routing`) picks the model for each request. It needs the Autorouting plan ($20/month for individuals); run `dari accounts` and choose **Get auto-routing** (or press `a` in the setup model picker). Without it, Codex starts on your router's first model. Check **Activity** to see each selection.
+
+## Usage Limits
+
+When a ChatGPT subscription hits its limit, Dari pauses it until it resets and moves to your next subscription, or to the API key for models with **API Fallback** on. See [Usage Limits](/router/configure-provider-keys#usage-limits).
+
+## Use Another Router
+
+Edit the Dari Codex router, or [make a new one](/router/overview#use-another-router), then assign it to Codex:
+
+```bash
+dari router assign-agent <router_id> codex
+```
+
+You can also add **Codex** to the router's card on the **Routers** page. Assign the default router to move it back.
 
 ## Desktop App
 
-The Codex desktop app does not run through the launcher, and `dari codex` itself never changes your Codex config. Configure it once:
+`dari codex` never changes your Codex config. To make the Codex desktop app route through Dari, set it up once:
 
 ```bash
 dari codex --setup-desktop
 ```
 
-Setup runs the same sign-in, router, and account onboarding as `dari codex`, then writes Dari into the app's configuration and exits. The app shares that configuration with plain `codex`, so `--setup-cli` does the same and either sets up both. Restart the app to apply it. The app's model picker shows the same models as the launcher; run setup again after changing the router's models. To undo it, run `dari codex --remove-setup`.
+The app shares its config with plain `codex`, so this sets up both, and `--setup-cli` does the same. Restart the app afterward. Run setup again after you change your router's models, and `dari codex --remove-setup` to undo it.
 
-Setup makes Dari the default provider in `~/.codex/config.toml`, which the Codex app shares with the `codex` CLI, and writes the router's model menu to `~/.codex/dari-models.json`. Top-level keys it replaces, such as `model`, are commented out and restored when you remove setup.
+## Manual Setup
 
-The Routing key is stored in that configuration because desktop apps do not inherit shell environment variables.
-
-## Manual Configuration
-
-If you do not want to use the launcher, create a [Routing API key](/api-keys#create-a-routing-key):
-
-```bash
-export DARI_ROUTING_API_KEY="dari_..."
-```
-
-With Codex 0.134.0 or later, create `~/.codex/dari.config.toml`. The `dari` filename matches the profile name used below:
+To skip the launcher, create a [Routing key](/api-keys#create-a-routing-key) and export it as `DARI_ROUTING_API_KEY`. With Codex 0.134.0 or later, create `~/.codex/dari.config.toml` (the filename matches the profile name):
 
 ```toml
 model = "dari/routing"
@@ -75,10 +69,18 @@ wire_api = "responses"
 codex --profile dari
 ```
 
-To use a different model set, edit the Dari Codex router, or [Create A Router](/router/create-a-router) with public or [Custom Models](/router/configure-models#custom-models). To launch `dari codex` on that router, add **Codex** to its card on the **Routers** page or run `dari router assign-agent <router_id> codex`; the **X** on the card, or assigning it to the default router, moves it back. You can also use the manual configuration with `base_url` at `https://routing.dari.dev/{router_id}/v1`.
+For another router, use `https://routing.dari.dev/<router_id>/v1` as `base_url`.
 
-## Setup Across Computers
+## Details
 
-The CLI loads your router configuration and subscription preferences from the server. A new computer reuses the existing models and thinking levels rather than applying launcher presets again. Subscription opt-outs are saved per organization, user, and launcher. Local files cache authentication and Routing keys, not setup completion.
-
-Use the dashboard or `dari router update` to change the shared model configuration. Run `dari accounts` to manage connected accounts, see each plan's usage, or buy another.
+<AccordionGroup>
+  <Accordion title="Reasoning effort">
+    The launcher disables reasoning summaries, which are unsupported. On Dari Routing, the router picks the reasoning level even if Codex sends a global effort preference. On a specific `dari/model/<id>`, the effort you pick in `/model` is used.
+  </Accordion>
+  <Accordion title="What desktop setup changes">
+    Setup makes Dari the default provider in `~/.codex/config.toml`, which the app shares with the `codex` CLI, and writes the model menu to `~/.codex/dari-models.json`. Top-level keys it replaces, such as `model`, are commented out and restored on `--remove-setup`. The Routing key is stored there because desktop apps don't inherit shell variables.
+  </Accordion>
+  <Accordion title="Your own key and other computers">
+    Set `DARI_ROUTING_API_KEY` to use an existing key instead of the one the CLI creates. Router and subscription settings are stored in Dari, so a new computer reuses them after sign-in. Run `dari accounts` to manage accounts and see each plan's usage.
+  </Accordion>
+</AccordionGroup>

@@ -4,31 +4,59 @@ description: "Run Meta's Muse Code through a Dari Router."
 icon: "terminal"
 ---
 
-Install the [Dari CLI](/install-cli) and [Muse Code](https://dev.meta.ai/docs/muse-code), then launch Muse Code through its own Dari router:
+Install the [Dari CLI](/install-cli) and [Muse Code](https://dev.meta.ai/docs/muse-code), then run:
 
 ```bash
 dari muse
 ```
 
-On first use, Dari signs you in if needed, creates and privately caches a Routing key, and starts the installed `muse` executable pointed at your router. Your Muse Code settings and sign-in are left intact: the launcher passes the Routing key as `META_API_KEY` and sets the router's endpoint for that run only. Gateway serves any model enabled on your router: switch between them with `/model`, or request `dari/model/<model>` directly. Autorouting is the `dari/routing` option, which picks a model per request; it appears in `/model` only with the Autorouting plan.
+The first launch signs you in and opens an **Accounts** page. Connect a Muse Code subscription, an API key, or use Dari credits. Setup then asks which models Muse Code can use (starting from Muse Wonder 1.0, Muse Spark 1.3, and Muse Ember) and [when Dari picks the model](/router/session-pinning), and creates a **Dari Muse Code** router (**Dari Muse Code (Managed)** without a subscription). After that, `dari muse` goes straight to Muse Code. Your Muse Code settings and sign-in are left alone.
 
-On first launch, setup opens an **Accounts** page where you can connect a Muse Code subscription, connect an API key, or choose Dari managed billing. It then asks which models Muse Code can use, starting from Muse Wonder 1.0, Muse Spark 1.3, and Muse Ember, and [when Dari picks the model](/router/session-pinning), and creates a **Dari Muse Code** router (**Dari Muse Code (Managed)** without a subscription). A Muse Code subscription serves only Muse Code, so the other launchers never use it, and it needs at least one selected model served directly by Meta. Later launches go straight to Muse Code; run `dari accounts` to connect another one, or use `dari accounts subscription connect muse-code`. When every connected subscription is at its usage limit, Meta models with **API Fallback** keep running on the router's Meta API credential; see [Personal Subscriptions](/router/configure-provider-keys#personal-subscriptions). In the model picker, each model shows what pays for it (a subscription, an API key, or Dari credits), preferring a subscription; press `s` to change it.
-
-Every following argument is forwarded to Muse Code:
+Arguments are passed through to Muse Code:
 
 ```bash
 dari muse "Review this repository"
 dari muse exec "Summarize the open TODOs"
 ```
 
-In Muse Code's interactive view, the launcher adds a status row under Muse Code's own: the model that served the turn, its thinking level when one is enabled, how many turns remain on the current routing lease (or `pinned` when [Session Pinning](/router/session-pinning) holds the model), and a link to the turn's conversation in Activity. Routing values come from the `X-Dari-Selected-Model`, `X-Dari-Thinking-Level`, `X-Dari-Lease-Turns-Remaining`, and `X-Dari-Session-Pinned` response headers, and the link from `X-Request-Id`. The launcher reads them through a local proxy that forwards Muse Code's requests to your router, and reserves the terminal's last row for them. Headless runs such as `dari muse exec` get no status row.
+## Choose A Model
 
-Muse Code sends its reasoning effort on every request. On `dari/routing`, Dari ignores it so the router chooses the reasoning level; on an explicit `dari/model/<id>`, the chosen effort is used.
+Switch models with `/model`, or request `dari/model/<model>` directly. Each model shows what pays for it: a subscription, an API key, or Dari credits. Press `s` in the setup model picker to change it.
 
-Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key, or `DARI_MUSE_PATH` to launch a specific `muse` executable.
+**Dari Routing** (`dari/routing`) picks the model for each request. It needs the Autorouting plan ($20/month for individuals); run `dari accounts` and choose **Get auto-routing**.
 
-## Setup Across Computers
+In the interactive view, a status row shows the model that served the turn, its thinking level, turns left on the routing lease (or `pinned` under [Session Pinning](/router/session-pinning)), and a link to the turn in **Activity**. Headless runs such as `dari muse exec` have no status row.
 
-The CLI loads your router configuration and subscription preferences from the server. A new computer reuses the existing models and thinking levels rather than applying launcher presets again. Subscription opt-outs are saved per organization, user, and launcher. Local files cache authentication and Routing keys, not setup completion.
+## Subscriptions
 
-Use the dashboard or `dari router update` to change the Dari Muse Code router's models. To launch `dari muse` on another router, add **Muse Code** to its card on the **Routers** page or run `dari router assign-agent <router_id> muse`; the **X** on the card, or assigning it to the default router, moves it back. Run `dari accounts` to manage connected accounts, see each plan's usage, or buy another.
+A Muse Code subscription serves only Muse Code; other launchers never use it. It needs at least one selected model served directly by Meta. To connect another:
+
+```bash
+dari accounts subscription connect muse-code
+```
+
+When every subscription is at its limit, Meta models with **API Fallback** keep running on the router's Meta API key. See [Usage Limits](/router/configure-provider-keys#usage-limits).
+
+## Use Another Router
+
+Change the Dari Muse Code router's models in the dashboard or with `dari router update`. To use another router:
+
+```bash
+dari router assign-agent <router_id> muse
+```
+
+You can also add **Muse Code** to the router's card on the **Routers** page. Assign the default router to move it back.
+
+## Details
+
+<AccordionGroup>
+  <Accordion title="Reasoning effort">
+    Muse Code sends a reasoning effort on every request. On Dari Routing, Dari ignores it and picks the level. On a specific `dari/model/<id>`, your effort is used.
+  </Accordion>
+  <Accordion title="How the launcher connects">
+    The launcher passes the Routing key as `META_API_KEY` and sets the router's endpoint for that run only. A local proxy forwards requests to your router and reads the status row's values; it reserves the terminal's last row.
+  </Accordion>
+  <Accordion title="Your own key, binary path, and other computers">
+    Set `DARI_ROUTING_API_KEY` to use an existing key, or `DARI_MUSE_PATH` to launch a specific `muse` executable. Router and subscription settings are stored in Dari, so a new computer reuses them after sign-in.
+  </Accordion>
+</AccordionGroup>

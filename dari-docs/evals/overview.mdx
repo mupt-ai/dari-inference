@@ -4,7 +4,9 @@ description: "Add benchmark scores as evidence for model selection."
 icon: "trophy"
 ---
 
-Router evals are model scorecards. Create one from **Evals** in the dashboard or upload a CSV with the Dari CLI:
+Router evals are model scorecards. Routers use them as evidence when they choose a model. Create one from **Evals** in the dashboard, or upload a CSV with the Dari CLI.
+
+## Upload A Scorecard
 
 ```csv
 model_id,score,thinking_level,notes
@@ -13,7 +15,10 @@ openai/gpt-6.1-sol,82,off,Non-reasoning run
 anthropic/claude-sonnet-5-5,81,,Generic score
 ```
 
-`model_id` and `score` must be the first two columns. Higher scores are better. `thinking_level` and `notes` are optional. The CLI also accepts an optional `metadata_json` column containing a JSON object. Model IDs must exactly match the provider-prefixed IDs enabled on the router, and each model/level pair must be unique.
+- `model_id` and `score` must be the first two columns. Higher scores are better.
+- `thinking_level` and `notes` are optional. The CLI also accepts an optional `metadata_json` column containing a JSON object.
+- Model IDs must exactly match the provider-prefixed IDs enabled on the router.
+- Each model and thinking level pair must be unique.
 
 ```bash
 dari eval create \
@@ -24,21 +29,39 @@ dari eval create \
   --file scores.csv
 ```
 
-Use `--file -` to read CSV data from standard input. The command validates the CSV before creating the scorecard and prints the created eval as JSON.
+The command validates the CSV before it creates the scorecard, then prints the eval as JSON. Use `--file -` to read CSV from standard input.
 
-Put a `cost_per_task_usd` number in a row's `metadata_json` to record what the model cost per task. When two or more rows have one, the eval page plots score against cost per task and marks the Pareto frontier: the models no other model beats on both. `dari eval list` returns each eval's `picks`, its cheapest and best-scoring rows.
+## Compare Cost
 
-**Public Evals** are synced by Dari from public leaderboards. They include [SelfBench](https://selfbench.dev) releases: coding tasks rebuilt from real repositories' merged pull requests, each scored with accuracy and cost per task.
+Put a `cost_per_task_usd` number in a row's `metadata_json` to record what the model costs per task. When two or more rows have one, the eval page plots score against cost and marks the Pareto frontier: the models that no other model beats on both.
 
-Filter scorecards by model from the filter button on **Evals**, or with the CLI. A scorecard matches when it scores every listed model. Add thinking levels after a colon to require a score at any of those levels for that model:
+`dari eval list` returns each eval's `picks`: its cheapest and best-scoring rows.
+
+## Public Evals
+
+Dari syncs **Public Evals** from public leaderboards. They include [SelfBench](https://selfbench.dev) releases: coding tasks rebuilt from merged pull requests in real repositories, scored by accuracy and cost per task.
+
+## Filter By Model
+
+Filter scorecards by model with the filter button on **Evals**, or with the CLI. A scorecard matches only if it scores every listed model. Add thinking levels after a colon to require a score at one of those levels:
 
 ```bash
 dari eval list --model anthropic/claude-fable-5-1:medium,high --model openai/gpt-6.1-sol
 ```
 
-Every router uses your evals automatically. For each routing decision, every eval your organization owns plus the Public Evals are candidates, and Dari asks Jev which ones measure the kind of work the request is doing; evals Jev rates more than 30% likely to be relevant inform that decision. Dari prefers a score matching both model and reasoning level, then falls back to that model's row with a blank level. Scores inform selection; they do not define a fixed formula.
+## How Routers Use Evals
 
-Eval score imputation is on by default for new routers. Turn it off or back on from the CLI:
+Every router uses your evals automatically. For each routing decision:
+
+- The candidates are every eval your organization owns, plus the Public Evals.
+- Dari asks Jev which candidates measure the kind of work the request is doing. Evals that Jev rates more than 30% likely to be relevant inform the decision.
+- For each model, Dari prefers the score that matches both the model and reasoning level. It falls back to the model's row with a blank level.
+
+Scores inform selection. They do not feed a fixed formula.
+
+## Score Imputation
+
+Score imputation is on by default for new routers. Turn it on or off from the CLI:
 
 ```bash
 dari router update <router-id-or-endpoint> --eval-score-imputation=false

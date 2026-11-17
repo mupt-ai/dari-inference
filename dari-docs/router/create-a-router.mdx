@@ -1,14 +1,10 @@
 ---
-title: "Create A Router"
-description: "Create an endpoint that routes across your enabled models."
-icon: "circle-plus"
+title: "Router YAML"
+description: "Define a router in a file for full control, and keep it in source control."
+icon: "file-code"
 ---
 
-Create a router from a local YAML manifest with the Dari CLI. This is the easiest way to keep a router configuration in source control.
-
-## YAML
-
-Create `router.yml`:
+Most people never need this: coding agents set up their own routers, and the dashboard covers everyday changes. Use a router file when you want every setting in one place, or want to track changes in source control.
 
 ```yaml
 name: Production Router
@@ -20,18 +16,61 @@ provider_key_sources:
   anthropic: managed
 ```
 
-Sign in and create the router:
-
 ```bash
-dari auth login
 dari router create ./router.yml
+dari router get <router_id>
 ```
 
-Every request is routed across the enabled models using each model's evals. For BYOK providers, first [save an organization provider credential](/router/configure-provider-keys), then reference its stable ID with `provider_credential_ids`. The CLI uses the platform default and enables speculative routing. Add `session_pinning: true` to keep one model per session; see [Session Pinning](/router/session-pinning). Add `native_compaction: true` to let Codex compact context server-side with the provider's native compaction; requests carrying compaction state are then routed only to models that support it.
+The router's endpoint looks like `https://routing.dari.dev/rtr_123/chat/completions`. New routers have [Speculative Routing](/router/speculative-routing) on.
+
+## Models
+
+`enabled_models` lists the models the router may pick. `dari router models` shows the catalog and each model's default provider.
+
+Limit a model's reasoning levels with `model_thinking_levels`. Levels are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`. Leave a model out to allow every level it supports.
+
+```yaml
+model_thinking_levels:
+  openai/gpt-6.1-sol: [low, medium, high]
+```
+
+## Credentials
+
+Each provider uses Dari's key (`managed`) or a saved API key. Save the key first on [Subscriptions And API Keys](/router/configure-provider-keys), then reference its `cred_...` ID:
+
+```yaml
+provider_key_sources:
+  openai: managed
+provider_credential_ids:
+  anthropic: cred_...
+```
+
+To serve a model through a gateway or your own cloud account instead of its default provider, bind it with `model_providers`. Gateways, Amazon Bedrock, and Microsoft Azure need a saved key. See [Cloud Providers](/router/cloud-providers) for Bedrock and Azure.
+
+```yaml
+model_providers:
+  openai/gpt-6-astra: openrouter
+  xai/grok-4.7: vercel-ai-gateway
+provider_credential_ids:
+  openrouter: cred_...
+  vercel-ai-gateway: cred_...
+```
+
+## Subscriptions
+
+`subscription_providers` serves those providers' models from each person's own subscription. The provider's credential above becomes the fallback, used only by models in `subscription_api_fallback_models`.
+
+```yaml
+subscription_providers:
+  - openai
+  - anthropic
+subscription_api_fallback_models:
+  - openai/gpt-6.1-sol
+```
 
 ## Role Models
 
-Pin the main agent or subagents to one enabled model. A pinned role is served that model directly, without routing, whatever model the client asked for. Subagents include Claude Code workflow agents. Leave a role unset to route it. `role_prompts` appends text to the end of a role's system prompt on every request, routed or fixed, for example to nudge the main agent to delegate. Background requests such as compaction get neither.
+Pin the main agent or subagents to one model. A pinned role always gets that model, whatever the client asks for. Leave a role `null` to route it. `role_prompts` adds text to the end of a role's system prompt.
 
 ```yaml
 role_models:
@@ -41,9 +80,11 @@ role_prompts:
   main: Delegate codebase exploration and independent edits to subagents.
 ```
 
+Subagents include Claude Code workflow agents. Background requests, such as compaction, get neither.
+
 ## Routing Instructions
 
-Dari already routes with each model's evals. Add natural-language rules to steer it; they apply only to roles left on routing. A request no rule matches is routed among every enabled model as usual:
+Steer Dari Routing with plain-language rules. A request no rule matches is routed among all enabled models.
 
 ```yaml
 custom_config:
@@ -53,28 +94,17 @@ custom_config:
       thinking_level: high
 ```
 
-## Get The Endpoint
+## Other Settings
 
-The command returns a router ID. Use it to retrieve the endpoint:
+| Key | Effect |
+| --- | --- |
+| `session_pinning: true` | Pick once per session. See [Session Pinning](/router/session-pinning). |
+| `native_compaction: true` | Let Codex compact context with the provider's native compaction. Requests that carry compaction state route only to models that support it. |
 
-```bash
-dari router get <router_id>
-```
+## Custom Models
 
-## Dashboard
+To add an OpenAI-compatible model that isn't in the catalog, open **Models** in the [Dari Dashboard](https://app.dari.dev) and choose **Add Model**. Enter its base URL, model ID, context limit, pricing, and API key. Custom models are private to your organization.
 
-For a quick setup, open **Routers** in the [Dari Dashboard](https://app.dari.dev), select **Create Router**, choose your models, role models, routing instructions, and saved provider credentials, and copy the endpoint from the router detail page. The dashboard is also where you can disable speculative routing or turn on session pinning under **Advanced Settings**.
+## CLI Flags
 
-A router endpoint looks like this:
-
-```text
-https://routing.dari.dev/rtr_123/chat/completions
-```
-
-## Next Steps
-
-- [Configure Models](/router/configure-models)
-- [Configure Provider Credentials](/router/configure-provider-keys)
-- [Speculative Routing](/router/speculative-routing)
-- [Session Pinning](/router/session-pinning)
-- [Router Evals](/evals/overview)
+`dari router create <name>` and `dari router update <router_id>` take flags for most of these settings, such as `--model`, `--provider-credential`, `--managed-key`, `--subscription`, `--api-fallback`, `--main-model`, `--subagent-model`, `--main-prompt`, and `--session-pinning`. On update, list flags replace the current list, and an empty value clears it. `model_providers` has no flag, so use a file.

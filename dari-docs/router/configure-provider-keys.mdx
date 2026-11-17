@@ -1,159 +1,76 @@
 ---
-title: "Configure Provider Credentials"
-description: "Save provider authentication once, then select it for routers and custom models."
-icon: "shield-halved"
+title: "Subscriptions And API Keys"
+description: "Connect the plans and keys that pay for your models."
+icon: "key"
 ---
 
-Provider credentials belong to your organization, not to an individual router. Save each API key, AWS credential, or Azure resource key once on the **Subscriptions & Keys** page, then select it anywhere that provider is used.
+Every model your agent uses is paid for by one of three things:
 
-Each built-in router provider uses one of three sources:
+- **A subscription** you already have, such as Claude Code or ChatGPT.
+- **An API key** from a provider, OpenRouter, or Vercel AI Gateway.
+- **Dari credits**, when you have neither.
 
-- **Subscription** uses the personal subscription of the user each request is attributed to. It is offered for OpenAI (ChatGPT subscriptions), Anthropic (Claude subscriptions, which serve Claude Code only), and Meta (Muse Code subscriptions, which serve Muse Code only).
-- **Saved Credential** uses an organization credential you created for that provider.
-- **Managed** uses Dari's provider account when the provider supports it.
+Dari prefers a subscription when one can serve the model.
 
-Gateways (OpenRouter and Vercel AI Gateway), Amazon Bedrock, and Microsoft Azure are BYOK-only. Custom models also select a saved credential for their provider.
+## Add A Subscription
 
-## Save An API Key
+Run `dari accounts` and choose **Add a subscription**, or open **Subscriptions & Keys** in the [Dari Dashboard](https://app.dari.dev) and choose **Add Subscription**.
 
-In the dashboard, open **Subscriptions & Keys**, find the provider section, and choose **Add**. The value is write-only after save.
+| Subscription | Serves |
+| --- | --- |
+| Claude Code | Claude models, in Claude Code only |
+| ChatGPT | OpenAI models, in any agent |
+| Muse Code | Meta models, in Muse Code only |
+| OpenCode Go | OpenCode Go models, in any agent |
 
-You can also use the CLI without putting the secret in shell history:
+Subscriptions are personal. Each person on your team connects their own, and their requests use it.
 
-```bash
-printf '%s' "$OPENROUTER_API_KEY" | \
-  dari accounts provider add openrouter "OpenRouter Production" --value-stdin
-```
+Connect more than one to pool them. Dari uses one at a time and moves to the next when it hits its limit.
 
-The response includes a stable credential ID such as `cred_...`. Select it in a router manifest:
+## Add An API Key
 
-```yaml
-name: Production Router
-enabled_models:
-  - openai/gpt-6-astra
-model_providers:
-  openai/gpt-6-astra: openrouter
-provider_credential_ids:
-  openrouter: cred_...
-```
+Run `dari accounts`, or open **Subscriptions & Keys** in the dashboard, find the provider, and choose **Add**. API keys belong to your organization, and any of its routers can use them.
 
-```bash
-dari router create ./router.yml
-```
-
-Model IDs stay in the model owner's namespace (`openai/...`), and `model_providers` picks the gateway that serves them. The CLI has no flag for this, so use a manifest.
-
-## Personal Subscriptions
-
-A Subscription provider still has an **API Fallback Credential**: a saved credential or the managed key, Managed by default. It serves only models with **API Fallback** turned on. Turn it on per model under the provider's models on the router's **Models & Keys** tab.
-
-When the user's subscription is unavailable (held at its usage limit, not connected, or invalid), or the request is not attributed to a user:
-
-- Models with **API Fallback** keep running on the API fallback credential.
-- Models without it leave routing until the subscription is back.
-- If no model remains, the request fails with `424 personal_subscription_unavailable`.
-
-A Claude subscription serves only Claude Code, and a Muse Code subscription serves only Muse Code. Requests from other clients use the provider's API fallback credential for every one of its models, with or without **API Fallback**. Meta limits a Muse Code subscription to Muse Code itself: "This credential is for use with Muse Code only" ([Muse Code subscriptions](https://dev.meta.ai/docs/muse-code/subscriptions)). Dari recognizes Muse Code by the `x-client-id` header it sends with every request.
-
-An OpenCode Go subscription serves the models a router runs on the OpenCode Go provider, for any client. A Go plan connects by OpenCode's console sign-in, not an API key, so OpenCode Go takes no provider key: its models always use the subscription, have no **API Fallback**, and leave routing for users who have not connected one.
-
-Users connect subscriptions under **Subscriptions & Keys** or with `dari accounts subscription connect <claude-code|codex|muse-code|opencode-go>`. Select the Subscription source in a router manifest with `subscription_providers`; `provider_key_sources` and `provider_credential_ids` choose the API fallback credential:
-
-```yaml
-name: Team Router
-enabled_models:
-  - openai/gpt-6.1-sol
-  - anthropic/claude-sonnet-5-5
-provider_key_sources:
-  openai: managed
-  anthropic: managed
-subscription_providers:
-  - openai
-  - anthropic
-subscription_api_fallback_models:
-  - openai/gpt-6.1-sol
-```
-
-Or with flags, where `--managed-key` or `--provider-credential` chooses the API fallback credential:
-
-```bash
-dari router update <router_id> \
-  --subscription openai \
-  --subscription anthropic \
-  --api-fallback openai/gpt-6.1-sol
-```
-
-On update, `--subscription` and `--api-fallback` each replace their list, an empty value (`--api-fallback ""`) clears it, and omitting the flag keeps the current list.
-
-## Amazon Bedrock
-
-Amazon Bedrock supports three saved authentication types:
-
-- **AWS Role** (recommended) is an IAM role in your account that Dari assumes with its own AWS identity before signing each request. No long-lived key leaves your account.
-- **API Key** uses a [Bedrock API key](https://docs.aws.amazon.com/bedrock/latest/userguide/api-keys.html), equivalent to `AWS_BEARER_TOKEN_BEDROCK`. Its IAM identity needs `bedrock:CallWithBearerToken` permission.
-- **AWS IAM** signs each Bedrock request with AWS Signature Version 4 using a saved access key ID, secret access key, optional session token, and AWS Region.
-
-### AWS Role
-
-Open **Subscriptions & Keys**, choose **Add Credential**, select **Amazon Bedrock**, and choose **AWS Role**. The dialog shows the trust policy your role needs: it trusts Dari's AWS principal and requires the External ID shown there, which is your Dari organization ID. Create the role with that trust policy, allow it to invoke every selected model or inference profile, then save the role ARN and AWS Region.
-
-The same values are available from the API. `GET /v1/organizations/current/credentials` returns `aws_assume_role` with `principal_arn` and `external_id`, or `null` when the deployment cannot assume roles.
-
-```bash
-dari accounts provider add amazon-bedrock "Bedrock Production" \
-  --aws-region us-east-1 \
-  --aws-role-arn arn:aws:iam::123456789012:role/dari-bedrock
-```
-
-Dari calls `sts:AssumeRole` with the External ID before each request, caches the temporary credentials, and re-assumes the role a few minutes before they expire. Updating the credential with a new role ARN or Region takes effect on the next request.
-
-### AWS IAM
-
-Create an AWS IAM credential from environment variables:
-
-```bash
-dari accounts provider add amazon-bedrock "Bedrock Production" \
-  --aws-region us-east-1 \
-  --aws-access-key-id-env AWS_ACCESS_KEY_ID \
-  --aws-secret-access-key-env AWS_SECRET_ACCESS_KEY \
-  --aws-session-token-env AWS_SESSION_TOKEN
-```
-
-Omit `--aws-session-token-env` for long-lived credentials. The IAM identity must be allowed to invoke every selected model or inference profile. Instance profiles and ambient credential discovery are not supported; use an AWS Role credential when you do not want to hand over static keys.
-
-Public API responses expose only non-secret metadata: the authentication type, AWS Region, and for AWS Role credentials the role ARN and External ID. Dari does not install saved values in process-wide environment variables or use ambient AWS profiles.
-
-## Microsoft Azure
-
-A Microsoft Azure credential is the API key of one Microsoft Foundry or Azure OpenAI resource plus that resource's endpoint. Dari calls OpenAI deployments through the Azure OpenAI v1 Responses API under `/openai/v1` and Claude deployments through the Foundry Messages API under `/anthropic`, so one Foundry resource (`https://<resource>.services.ai.azure.com`) serves both model families. A classic Azure OpenAI resource (`https://<resource>.openai.azure.com`) serves OpenAI models only.
-
-Open **Subscriptions & Keys**, choose **Add Credential**, select **Microsoft Azure**, then enter the resource API key and the endpoint without a path. Or use the CLI:
-
-```bash
-printf '%s' "$AZURE_API_KEY" | \
-  dari accounts provider add azure "Azure Production" \
-    --azure-endpoint https://my-resource.services.ai.azure.com \
-    --value-stdin
-```
-
-Dari sends the model name as the deployment name, so keep Foundry's default deployment names; deployments named differently are not reachable through the built-in Azure models. Key-based authentication must be enabled on the resource; Microsoft Entra ID authentication is not supported. Public API responses expose only the endpoint.
-
-Change the endpoint without re-entering the key:
-
-```bash
-dari accounts provider update cred_... "Azure Production" \
-  --azure-endpoint https://my-resource-eu.services.ai.azure.com
-```
-
-## Update Or Delete
-
-Updating preserves the credential ID, so every router and custom model using it receives the new value without being reconfigured:
+From a script, pipe the key in so it stays out of shell history:
 
 ```bash
 printf '%s' "$OPENROUTER_API_KEY" | \
-  dari accounts provider update cred_... "OpenRouter Production" --value-stdin
+  dari accounts provider add openrouter "OpenRouter" --value-stdin
 ```
 
-Delete an unused credential with `dari accounts provider remove cred_...`. Dari rejects deletion while a router or custom model still references it.
+To use your own Amazon Bedrock or Microsoft Azure account, see [Cloud Providers](/router/cloud-providers).
 
-When a zero-data-retention router binds a model to a gateway via `model_providers`, Dari restricts the gateway to zero-data-retention upstreams. Your application still sends only its Dari Routing API key; Dari resolves the saved provider credential after selecting a model.
+## Usage Limits
+
+When a subscription hits its usage limit, Dari pauses it until the provider's reset time. The request that hit the limit returns a retryable error, so your agent's retry lands somewhere that still works:
+
+- **Your next subscription**, in the order you connected them.
+- **An API key or Dari credits**, once every subscription is paused, for models with **API Fallback** turned on. Models without it pause too.
+- **Your other models.** If a plan caps one model, such as a weekly Opus limit, only that model pauses.
+
+Turn on **API Fallback** per model on the router's **Models & Keys** tab, or with `dari router update <router_id> --api-fallback <model>`.
+
+Paused subscriptions show in `dari accounts` and on **Subscriptions & Keys**. **Mark Available** in a subscription's menu ends a pause early.
+
+## Details
+
+<AccordionGroup>
+  <Accordion title="Banked resets">
+    Some plans grant limit resets. With **Use Banked Resets** on in a subscription's menu, Dari spends one when every subscription is paused. It is off by default. From the CLI: `dari accounts subscription auto-reset <provider> on`.
+  </Accordion>
+  <Accordion title="ChatGPT usage windows">
+    Dari reads Codex's usage report, so a pause lasts until the window that blocked it resets, such as the weekly window rather than the five-hour one.
+  </Accordion>
+  <Accordion title="When no model is left">
+    If every subscription is paused and no model has API Fallback, the request fails with `424 personal_subscription_unavailable`. Requests that aren't attributed to a person never use a subscription.
+  </Accordion>
+  <Accordion title="Change or remove a key">
+    `dari accounts provider update <credential_id> <name> --value-stdin` replaces a key's value. Every router using it picks up the change. `dari accounts provider remove <credential_id>` deletes a key that no router uses.
+  </Accordion>
+  <Accordion title="Muse Code">
+    Meta limits a Muse Code subscription to Muse Code itself ([Muse Code subscriptions](https://dev.meta.ai/docs/muse-code/subscriptions)). Dari recognizes Muse Code by the `x-client-id` header it sends.
+  </Accordion>
+  <Accordion title="Command-line reference">
+    `dari accounts subscription connect <claude-code|codex|muse-code|opencode-go>` connects a subscription. `dari accounts subscription mark-available <provider>` ends a pause. To choose subscriptions and fallback in a router file, see [Router YAML](/router/create-a-router#subscriptions).
+  </Accordion>
+</AccordionGroup>
