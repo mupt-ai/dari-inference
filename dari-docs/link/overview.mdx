@@ -12,7 +12,10 @@ It works like Plaid Link, but for AI plans instead of bank accounts.
 
 <Steps>
   <Step title="Click Connect with Dari">
-    A small popup opens. No Dari account, no key to paste.
+    A small popup opens.
+  </Step>
+  <Step title="Sign in with Dari">
+    With Google or an email link. On hosted Dari this is their Dari account, so anything they already connected there is ready to share. The popup stays signed in for 30 days, and they can sign out from it.
   </Step>
   <Step title="Pick what to connect">
     A subscription (ChatGPT, Claude, OpenCode Go, Meta Muse) or an API key (OpenAI, Anthropic, OpenRouter, and more).
@@ -25,11 +28,11 @@ It works like Plaid Link, but for AI plans instead of bank accounts.
   </Step>
 </Steps>
 
-The next app that uses Dari Link is one click: Dari remembers what they connected.
+The next app that uses Dari Link is one click: Dari remembers what they connected, on any device they sign in from.
 
 ## Hosted Or Self-Hosted
 
-Point your app at **hosted Dari** (`https://routing.dari.dev`), or run the [self-hosted gateway](/link/run-a-gateway) for your own users. Both serve the same popup and the same rules. Users never sign in to Dari: their first plan makes their connection, and the browser remembers it, so every app that uses Dari Link finds their plans already connected.
+Point your app at **hosted Dari** (`https://routing.dari.dev`), or run the [self-hosted gateway](/link/run-a-gateway) for your own users. Both serve the same popup and the same rules. On hosted Dari, users sign in with their Dari account, and their plans are that account's. A self-hosted gateway has no accounts: a user's first plan makes their connection, and their browser remembers it. Either way, every app that uses Dari Link finds their plans already connected.
 
 Users see and manage what they connected at `/v1/link/connections` on the same host.
 

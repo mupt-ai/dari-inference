@@ -16,6 +16,7 @@ from app.routes.v1.organizations.agent_preferences import (
     router as agent_preferences_router,
 )
 from app.routes.v1.organizations.link import router as link_router
+from app.routes.v1.organizations.link import sign_in_router as link_sign_in_router
 from app.routes.v1.routing.views import router as model_router
 from app.routes.v1.routing.activity import router as routing_activity_router
 
@@ -28,6 +29,7 @@ router.include_router(agent_preferences_router)
 router.include_router(billing_router)
 router.include_router(credentials_router)
 router.include_router(link_router)
+router.include_router(link_sign_in_router)
 router.include_router(costs_router)
 router.include_router(admin_router)
 

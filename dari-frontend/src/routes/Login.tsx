@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { loginNext, startLogin } from "@/lib/auth";
 import {
   capturePendingCliLoginFromSearch,
   type PendingCliLogin,
@@ -35,7 +36,7 @@ export default function Login() {
         const client = await getSupabaseClient();
         const { data } = await client.auth.getSession();
         if (cancelled || !data.session || pending) return;
-        navigate("/", { replace: true });
+        navigate(loginNext(window.location.search), { replace: true });
       } catch (e) {
         if (cancelled) return;
         setError(errorMessage(e));
@@ -47,6 +48,7 @@ export default function Login() {
     };
   }, [navigate]);
 
+  const next = loginNext(window.location.search);
   const redirectTo = `${window.location.origin}/auth/callback${cliLogin ? "?cli_login=1" : ""}`;
 
   const handleGoogleSignIn = async () => {
@@ -54,6 +56,7 @@ export default function Login() {
     setMessage(null);
     setBusy("google");
     try {
+      if (!cliLogin) startLogin(next);
       await signInWithGoogle(redirectTo, cliLogin?.codeChallenge);
     } catch (e) {
       setBusy(null);
@@ -72,6 +75,7 @@ export default function Login() {
     setMessage(null);
     setBusy("email");
     try {
+      if (!cliLogin) startLogin(next);
       await signInWithMagicLink(
         trimmedEmail,
         redirectTo,
@@ -97,7 +101,11 @@ export default function Login() {
           <div className="mb-6 space-y-1.5">
             <h1 className="text-xl font-medium">Sign In</h1>
             <p className="text-sm text-muted-foreground">
-              {cliLogin ? "Complete your Dari CLI login." : "Manage your Dari routers."}
+              {cliLogin
+                ? "Complete your Dari CLI login."
+                : next.startsWith("/link/")
+                  ? "Connect your AI subscriptions with Dari Link."
+                  : "Manage your Dari routers."}
             </p>
           </div>
 

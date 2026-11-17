@@ -48,7 +48,6 @@ const RESOLVE = "/internal/routing/routers/default/resolve";
 const PLAN = {
   id: "cred_a",
   kind: "openai_codex",
-  title: "ChatGPT",
   provider: "openai_codex",
   name: "OPENAI_CODEX_OAUTH_TOKEN",
   label: null,
@@ -202,7 +201,7 @@ test("an app registers with an organization key, and only with one", async () =>
   const reads = storage({
     "tokens/record": token({ budget: [{ window_minutes: 10080, max_tokens: 500_000 }] }),
     "grants/get": { grant: { ...GRANT, credential_ids: ["cred_a", "cred_k"], budget: [{ window_minutes: 10080, max_tokens: 500_000 }] } },
-    "grants/budget-uses": { uses: [{ at: now - HOUR, tokens: 312_000 }, { at: now - 2 * HOUR, tokens: 200_000 }] },
+    "grants/budget-uses": { uses: [{ at: now - HOUR, input_tokens: 300_000, output_tokens: 12_000, cache_read_tokens: 0, cache_write_tokens: 0 }, { at: now - 2 * HOUR, input_tokens: 200_000, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 }] },
     "plans/by-id": {
       plans: [{
         ...PLAN,
@@ -211,7 +210,6 @@ test("an app registers with an organization key, and only with one", async () =>
       }, {
         id: "cred_k",
         kind: "api_key",
-        title: "OpenRouter",
         provider: "openrouter",
         name: "PROVIDER_OPENROUTER_1",
         label: "Key ending 4f2a",
@@ -269,12 +267,31 @@ test("an app registers with an organization key, and only with one", async () =>
 
 test("a link token is checked here and resolves its grant, not the token", async () => {
   // The control plane gets the grant and a child token's pins, never the token.
-  const resolved = { router_id: "rt_1", api_key_id: null, attributed_user_id: "usr_1", enabled_models: [] };
+  // What it found the grant cannot serve, the gateway words.
+  const resolved = { router_id: "rt_1", api_key_id: null, attributed_user_id: "usr_1", enabled_models: ["openai/gpt-5.5"] };
   const calls = storage({
     "tokens/record": token({ kind: "child", pins: [{ model: "openai/gpt-5.5", thinking: "high" }], tags: { run: "r1" } }),
-    [RESOLVE]: resolved,
+    [RESOLVE]: {
+      ...resolved,
+      link_granted: [{ kind: "openai_codex", unavailable_until: null }, { kind: "anthropic_claude_code", unavailable_until: null }],
+      link_unserved: ["anthropic"],
+      link_held: { "openai/gpt-5.4": "openai_codex" },
+    },
   });
-  expect(await resolveRouter({ routerId: "default", apiKey: "dlk_ct_1", clientHarness: "codex" })).toMatchObject(resolved);
+  const router = await resolveRouter({ routerId: "default", apiKey: "dlk_ct_1", clientHarness: "codex" });
+  expect(router).toMatchObject(resolved);
+  expect(Object.keys(router)).not.toContain("link_granted");
+  expect(router.link_unavailable).toEqual({
+    anthropic: {
+      code: "subscription_client_mismatch",
+      message: expect.stringContaining("Claude Pro/Max/Ultra plans serve only Claude Code itself"),
+    },
+    "openai/gpt-5.4": {
+      code: "subscription_exhausted",
+      message: "The ChatGPT Plus/Pro subscriptions this Dari Link grant may use are at their usage limits.",
+      resets_at: null,
+    },
+  });
   expect(calls[1]).toEqual({
     url: RESOLVE,
     body: { link_grant: { id: "lgr_1", pins: [{ model: "openai/gpt-5.5", thinking: "high" }], tags: { run: "r1" } } },
@@ -287,23 +304,29 @@ test("a link token is checked here and resolves its grant, not the token", async
   const now = Date.now();
   const budgeted = storage({
     "tokens/record": token({ budget: [{ window_minutes: 300, max_tokens: 1000 }] }),
-    "grants/budget-uses": { uses: [{ at: now - HOUR, tokens: 1200 }] },
+    "grants/budget-uses": { uses: [{ at: now - HOUR, input_tokens: 1200, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 }] },
   });
   const over = await failure(resolveRouter({ routerId: "default", apiKey: "dlk_at_1" }));
   expect(over).toMatchObject({ status: 424, code: "grant_budget_exhausted", body: { resets_at: new Date(now - HOUR + 300 * 60_000).toISOString() } });
   expect(budgeted.map((call) => call.url)).toEqual(["tokens/record", "grants/budget-uses"]);
 
-  // What the grant's plans cannot serve keeps its code and reset time.
-  storage({
+  // A grant that serves the request nothing: the control plane says what
+  // it found, and the gateway says why, as on every platform.
+  const served = (detail: Record<string, unknown>) => storage({
     "tokens/record": token(),
-    [RESOLVE]: Response.json(
-      { detail: { code: "subscription_exhausted", message: "At their usage limits.", resets_at: "2099-01-01T00:00:00+00:00" } },
-      { status: 424 },
-    ),
+    [RESOLVE]: Response.json({ detail: { code: "link_grant_unserved", message: "Nothing served.", ...detail } }, { status: 424 }),
+  });
+  served({
+    link_granted: [{ kind: "openai_codex", unavailable_until: "2099-01-01T00:00:00+00:00" }],
+    link_unserved: ["openai"],
+    link_held: {},
   });
   const error = await failure(resolveRouter({ routerId: "default", apiKey: "dlk_at_1" }));
   expect(error).toMatchObject({ status: 424, code: "subscription_exhausted", body: { resets_at: "2099-01-01T00:00:00.000Z" } });
   expect(error.headers?.["Retry-After"]).toBeDefined();
+  served({ link_granted: [{ kind: "anthropic_claude_code", unavailable_until: null }], link_unserved: ["anthropic"], link_held: {} });
+  expect((await failure(resolveRouter({ routerId: "default", apiKey: "dlk_at_1", clientHarness: "codex" }))).code)
+    .toBe("subscription_client_mismatch");
 
   // Any other key goes to the control plane as before.
   const other = storage({ [RESOLVE]: Response.json({ detail: "Missing or invalid router/API key." }, { status: 401 }) });
@@ -383,6 +406,7 @@ test("a confidential client proves its secret, and refreshes and child tokens ar
       tags: { run: "r1" },
     }],
     now: expect.any(Number),
+    forget_before: calls[2]!.body.now - 24 * 60 * 60_000,
   });
   // A child token cannot mint.
   storage({ "apps/record": { app: SECRET_APP }, "tokens/record": token({ kind: "child", pins: [{ model: "openai/gpt-5.5", thinking: null }] }) });
@@ -390,8 +414,9 @@ test("a confidential client proves its secret, and refreshes and child tokens ar
     .toBe("invalid_grant");
 });
 
-test("the approval page runs here: a first key makes the consumer's Dari account", async () => {
+test("the approval page runs here: the user signs in with Dari, then adds a key", async () => {
   process.env.DARI_LINK_SESSION_SECRET = "test-secret";
+  process.env.DARI_WEB_APP_URL = "https://app.test/";
   try {
     const query = new URLSearchParams({
       response_type: "code",
@@ -408,28 +433,47 @@ test("the approval page runs here: a first key makes the consumer's Dari account
     expect(page.status).toBe(200);
     expect(await page.text()).toContain("Notes Uses Dari To Connect Your AI API Keys");
 
-    // No account yet: the key makes one, and the cookie remembers it.
-    const calls = storage({ "apps/record": { app: APP }, keys: { user_id: "usr_new", credential_id: "cred_k" } });
-    const added = await handleLinkRequest(
+    // Signed out, a step sends the user to sign in on the Dari app, which
+    // returns them with a ticket the control plane opens.
+    const addKey = (headers: Record<string, string> = {}) => handleLinkRequest(
       new Request("https://routing.test/v1/link/authorize", {
         method: "POST",
+        headers,
         body: new URLSearchParams({ ...Object.fromEntries(query), decision: "add_key", key_provider: "openrouter", api_key: "sk-or-1" }),
       }),
       platform,
     );
-    expect(added.status).toBe(303);
-    expect(calls[1]).toEqual({ url: "keys", body: { user_id: null, provider: "openrouter", api_key: "sk-or-1" } });
-    const cookie = added.headers.getSetCookie().find((value) => value.startsWith("dari_link_user="))!;
+    const toSignIn = await addKey();
+    const signIn = new URL(toSignIn.headers.get("location")!);
+    expect(`${signIn.origin}${signIn.pathname}`).toBe("https://app.test/link/sign-in");
+    const pending = toSignIn.headers.getSetCookie()[0]!.split(";")[0]!;
+    const redeemed = storage({
+      "sign-in/redeem": { sign_in: { user_id: "usr_me", state: signIn.searchParams.get("state"), issued_at: Date.now() } },
+    });
+    const back = await handleLinkRequest(
+      new Request(`https://routing.test/v1/link/session?${new URLSearchParams({ ticket: "tk", next: signIn.searchParams.get("next")! })}`, {
+        headers: { cookie: pending },
+      }),
+      platform,
+    );
+    expect(back.status).toBe(303);
+    expect(redeemed).toEqual([{ url: "sign-in/redeem", body: { ticket: "tk" } }]);
+    const cookie = back.headers.getSetCookie().find((value) => value.startsWith("dari_link_user="))!;
     expect(cookie).toContain("Path=/v1/link/");
 
+    // The key is that account's.
+    const calls = storage({ "apps/record": { app: APP }, keys: { user_id: "usr_me", credential_id: "cred_k" } });
+    expect((await addKey({ cookie: cookie.split(";")[0]! })).status).toBe(303);
+    expect(calls[1]).toEqual({ url: "keys", body: { user_id: "usr_me", provider: "openrouter", api_key: "sk-or-1" } });
+
     // That user's plans are theirs; approving stores the grant with a code hash.
-    const key = { ...PLAN, id: "cred_k", kind: "api_key", title: "OpenRouter", provider: "openrouter", account_email: null };
+    const key = { ...PLAN, id: "cred_k", kind: "api_key", provider: "openrouter", account_email: null };
     const choose = storage({ "apps/record": { app: APP }, plans: { plans: [key] } });
     const html = await (await handleLinkRequest(
       new Request(`https://routing.test/v1/link/authorize?${query}`, { headers: { cookie: cookie.split(";")[0]! } }),
       platform,
     )).text();
-    expect(choose[1]).toEqual({ url: "plans", body: { user_id: "usr_new" } });
+    expect(choose[1]).toEqual({ url: "plans", body: { user_id: "usr_me" } });
     const csrf = /name="csrf" value="([^"]+)"/.exec(html)![1]!;
     const saved = storage({ "apps/record": { app: APP }, plans: { plans: [key] }, "grants/save": { grant_id: "lgr_new" } });
     const approved = await handleLinkRequest(
@@ -443,7 +487,7 @@ test("the approval page runs here: a first key makes the consumer's Dari account
     const code = new URL(approved.headers.get("location")!).searchParams.get("code")!;
     expect(code).toStartWith("dlk_code_");
     expect(saved.find((call) => call.url === "grants/save")!.body).toEqual({
-      user_id: "usr_new",
+      user_id: "usr_me",
       client_id: "lnk_1",
       redirect_uri: "https://app.example/cb",
       code_hash: linkHash(code),
@@ -455,10 +499,12 @@ test("the approval page runs here: a first key makes the consumer's Dari account
     });
   } finally {
     delete process.env.DARI_LINK_SESSION_SECRET;
+    delete process.env.DARI_WEB_APP_URL;
   }
 
-  // Without its cookie secret the deployment connects nothing.
+  // Without its cookie secret or the app to sign in on, the deployment connects nothing.
   expect(() => hostedLink.approval.sessionSecret()).toThrow("not configured");
+  expect(() => hostedLink.approval.signIn!.url()).toThrow("not configured");
 });
 
 test("a grant's usage is totalled here from the control plane's rows", async () => {

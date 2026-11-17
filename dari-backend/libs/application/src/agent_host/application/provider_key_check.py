@@ -6,6 +6,8 @@ import logging
 
 import httpx
 
+from agent_host.application.routing_internal import RoutingInternalClient
+
 logger = logging.getLogger(__name__)
 
 _CHECK_TIMEOUT_SECONDS = 15.0
@@ -20,33 +22,17 @@ class RoutingProviderKeyChecker:
     service configured fails, like every other internal routing call.
     """
 
-    def __init__(
-        self,
-        *,
-        routing_url: str | None,
-        internal_token: str | None,
-        transport: httpx.AsyncBaseTransport | None = None,
-    ) -> None:
-        self._routing_url = routing_url
-        self._internal_token = internal_token
-        self._transport = transport
+    def __init__(self, routing: RoutingInternalClient) -> None:
+        self._routing = routing
 
     async def rejects(self, *, provider: str, key: str) -> bool:
-        if self._routing_url is None or self._internal_token is None:
-            raise RuntimeError(
-                "DARI_ROUTING_URL and DARI_ROUTING_INTERNAL_TOKEN are required to "
-                "check provider API keys before saving them."
-            )
-        url = f"{self._routing_url.rstrip('/')}/internal/provider-keys/check"
         try:
-            async with httpx.AsyncClient(
-                timeout=_CHECK_TIMEOUT_SECONDS, transport=self._transport
-            ) as client:
-                response = await client.post(
-                    url,
-                    json={"provider": provider, "key": key},
-                    headers={"X-Dari-Internal-Token": self._internal_token},
-                )
+            response = await self._routing.post(
+                "/internal/provider-keys/check",
+                {"provider": provider, "key": key},
+                timeout=_CHECK_TIMEOUT_SECONDS,
+                purpose="check provider API keys before saving them",
+            )
             response.raise_for_status()
             result = response.json().get("result")
         except (httpx.HTTPError, ValueError, AttributeError) as exc:

@@ -1,4 +1,15 @@
 import { apiFetch } from "@/lib/api";
+import { ROUTING_URL } from "@/lib/env";
+
+// Where the Dari Link pages take the signed-in user back to: a ticket for
+// the state those pages hold in the browser, and the page they came from.
+export async function linkSignInUrl(state: string, next: string): Promise<string> {
+  const { ticket } = await apiFetch<{ ticket: string }>("/v1/link/sign-in", {
+    method: "POST",
+    body: { state },
+  });
+  return `${ROUTING_URL}/v1/link/session?${new URLSearchParams({ ticket, next })}`;
+}
 
 // Dari Link apps: the developer side of Connect with Dari. An organization
 // registers an app to get the client id its button uses.
@@ -63,7 +74,9 @@ export type LinkConnection = {
   client_id: string;
   app_name: string;
   connected_at: string;
-  plans: { kind: string; title: string; label: string | null }[];
+  // `kind`: a subscription's, such as `openai_codex`, or `api_key`;
+  // `provider`: the subscription's kind, or the provider a key is for.
+  plans: { kind: string; provider: string; label: string | null }[];
   requests: number;
   // Input + output + cache read + cache write.
   tokens: number;

@@ -1,9 +1,9 @@
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
-import { budgetBody } from "@mupt-ai/dari-gateway/link/budget";
+import { type LinkTokenCounts, budgetBody } from "@mupt-ai/dari-gateway/link/budget";
 import { SUBSCRIPTION_PLAN_LABELS } from "@mupt-ai/dari-gateway/link/errors";
 import type { LinkTokenIssue, LinkTokenKind } from "@mupt-ai/dari-gateway/link/grants";
-import { LINK_KEY_PROVIDERS } from "@mupt-ai/dari-gateway/link/key_providers";
+import { LINK_KEY_PROVIDERS, linkKeyProviderName } from "@mupt-ai/dari-gateway/link/key_providers";
 import { type LinkGrantRecord, type LinkStore, type LinkUsers, linkPlatform } from "@mupt-ai/dari-gateway/link/service";
 import type {
   LinkApp,
@@ -59,12 +59,13 @@ export const hostedLinkStore: LinkStore = {
       usable: token.usable === true,
     };
   },
-  async issueTokens({ grantId, tokens, rotate, now }) {
+  async issueTokens({ grantId, tokens, rotate, now, forgetBefore }) {
     const body = await linkCall("/internal/link/tokens/issue", {
       grant_id: grantId,
       tokens: tokens.map(tokenBody),
       ...(rotate === undefined ? {} : { rotate }),
       now,
+      forget_before: forgetBefore,
     });
     if (body.result !== "ok" && body.result !== "race" && body.result !== "revoked") throw malformed();
     return body.result;
@@ -88,10 +89,7 @@ export const hostedLinkStore: LinkStore = {
       model: optionalText(entry.model),
       thinking: optionalText(entry.thinking),
       tags: record(entry.tags) as Record<string, string>,
-      inputTokens: count(entry.input_tokens),
-      outputTokens: count(entry.output_tokens),
-      cacheReadTokens: count(entry.cache_read_tokens),
-      cacheWriteTokens: count(entry.cache_write_tokens),
+      ...tokenCounts(entry),
     }));
   },
   async grants(subject) {
@@ -126,13 +124,14 @@ export const hostedLinkStore: LinkStore = {
   },
   async budgetUses(grantId, since) {
     const body = await linkCall("/internal/link/grants/budget-uses", { grant_id: grantId, since });
-    return list(body.uses).map((use) => ({ at: new Date(count(use.at)), tokens: count(use.tokens) }));
+    return list(body.uses).map((use) => ({ at: new Date(count(use.at)), ...tokenCounts(use) }));
   },
 };
 
 /**
- * Link's users on hosted Dari: Dari accounts. A consumer never signs in; their
- * first plan or key makes their account, and the pages' cookie remembers it.
+ * Link's users on hosted Dari: Dari accounts. A user signs in with Dari (the
+ * app's `/link/sign-in` page), so their plans are the ones their account
+ * already has, and the pages' cookie remembers them.
  */
 export const hostedLinkUsers: LinkUsers = {
   // An app belongs to the organization whose key registers it.
@@ -141,6 +140,19 @@ export const hostedLinkUsers: LinkUsers = {
     const secret = process.env.DARI_LINK_SESSION_SECRET?.trim();
     if (!secret) throw new HttpError(503, "Dari Link is not configured on this deployment.", "link_not_configured");
     return secret;
+  },
+  signIn: {
+    url() {
+      const app = process.env.DARI_WEB_APP_URL?.trim().replace(/\/+$/, "");
+      if (!app) throw new HttpError(503, "Dari Link is not configured on this deployment.", "link_not_configured");
+      return `${app}/link/sign-in`;
+    },
+    async redeem(ticket) {
+      const body = await linkCall("/internal/link/sign-in/redeem", { ticket });
+      if (body.sign_in === null) return null;
+      const signIn = record(body.sign_in);
+      return { subject: text(signIn.user_id), state: text(signIn.state), issuedAt: count(signIn.issued_at) };
+    },
   },
   connectable: Object.keys(SUBSCRIPTION_PLAN_LABELS) as SubscriptionKind[],
   keyProviders: LINK_KEY_PROVIDERS,
@@ -251,16 +263,15 @@ function planAdded(body: Record<string, unknown>): LinkPlanAdded {
   return { subject: text(body.user_id), credentialId: text(body.credential_id) };
 }
 
-// The control plane names an API key by kind `api_key`, the provider it is a
-// key for, and that provider's name; the gateway calls its provider `api_key`
-// and shows its name.
+// The control plane marks an API key by kind `api_key` and the provider it is
+// a key for; the gateway calls its provider `api_key` and names it.
 function subscriptionFrom(item: Record<string, unknown>): LinkSubscription {
   const apiKey = item.kind === "api_key";
   return {
     id: text(item.id),
     provider: apiKey ? "api_key" : text(item.provider),
     ...(apiKey ? { apiKeyProvider: text(item.provider) } : {}),
-    name: text(apiKey ? item.title : item.name),
+    name: apiKey ? linkKeyProviderName(text(item.provider)) : text(item.name),
     label: optionalText(item.label),
     accountEmail: optionalText(item.account_email),
     unavailableUntil: optionalText(item.unavailable_until),
@@ -269,6 +280,15 @@ function subscriptionFrom(item: Record<string, unknown>): LinkSubscription {
       if (window.model_family != null && window.model_family !== "fable") throw malformed();
       return { ...(window.model_family === "fable" ? { modelFamily: "fable" as const } : {}), minutes: window.minutes, utilization: window.utilization, resetsAt: text(window.resets_at) };
     }),
+  };
+}
+
+function tokenCounts(entry: Record<string, unknown>): LinkTokenCounts {
+  return {
+    inputTokens: count(entry.input_tokens),
+    outputTokens: count(entry.output_tokens),
+    cacheReadTokens: count(entry.cache_read_tokens),
+    cacheWriteTokens: count(entry.cache_write_tokens),
   };
 }
 

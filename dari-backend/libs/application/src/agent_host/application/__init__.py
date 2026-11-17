@@ -3,6 +3,7 @@
 from .errors import (
     EvalNotFoundError,
     ExpectedUserError,
+    LinkGrantUnavailableError,
     PersonalSubscriptionUnavailableError,
     UserInputError,
     OrganizationAccessError,
@@ -40,6 +41,7 @@ from .evals import (
     PublicEvalCatalogScore,
 )
 from .provider_key_check import RoutingProviderKeyChecker
+from .routing_internal import RoutingInternalClient
 from .credentials import (
     CredentialCipher,
     OrganizationCredentialService,
@@ -204,6 +206,7 @@ __all__ = [
     "PublicEvalCatalogScore",
     "ExpectedUserError",
     "LlmCostBreakdown",
+    "LinkGrantUnavailableError",
     "PersonalSubscriptionUnavailableError",
     "autorouting_allowed",
     "UserInputError",
@@ -214,6 +217,7 @@ __all__ = [
     "OrganizationCredentialNotFoundError",
     "OrganizationCredentialService",
     "ProviderKeyChecker",
+    "RoutingInternalClient",
     "RoutingProviderKeyChecker",
     "UserSubscriptionHold",
     "activate_user_subscription",

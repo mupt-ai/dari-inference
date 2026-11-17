@@ -1,6 +1,11 @@
 import { isReasoningEffort, isRecord } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
-import { LINK_GRANT_ERROR_CODES, linkGrantError, type LinkGrantErrorCode } from "@mupt-ai/dari-gateway/link/errors";
+import {
+  type LinkGrantedPlan,
+  linkNothingServed,
+  plansExhausted,
+  providersUnavailable,
+} from "@mupt-ai/dari-gateway/link/errors";
 import type {
   GatewayPlatform,
   NextSubscription,
@@ -17,7 +22,7 @@ import type {
 import { DEFAULT_ROUTER_ALIAS, ROUTING_PREFIX_HASHES_MAX_COUNT } from "@mupt-ai/dari-gateway/platform/routing_contract";
 import { linkTokenGrant } from "@mupt-ai/dari-gateway/link/service";
 import { trackBackgroundTelemetry } from "@mupt-ai/dari-gateway/telemetry/background";
-import type { ResolvedRouter } from "@mupt-ai/dari-gateway/types";
+import type { LinkUnavailable, ResolvedRouter, SubscriptionKind } from "@mupt-ai/dari-gateway/types";
 import { captureRouterOutcome } from "../observability/posthog";
 import { captureOperationalError, captureRequestError } from "../observability/sentry";
 import {
@@ -91,7 +96,7 @@ export async function resolveRouter(args: ResolveRouterRequest): Promise<Resolve
     if (response.status === 401) {
       throw new HttpError(401, "Missing or invalid router/API key.", "routing_key_resolution_failed");
     }
-    const expected = await expectedResolutionError(response);
+    const expected = await expectedResolutionError(response, args, grant);
     if (expected) throw expected;
     throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
   }
@@ -112,10 +117,41 @@ export async function resolveRouter(args: ResolveRouterRequest): Promise<Resolve
   ) {
     throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
   }
-  return resolved as ResolvedRouter;
+  if (grant === null) return resolved as ResolvedRouter;
+  const { link_granted: _, link_unserved: __, link_held: ___, ...router } = resolved;
+  return { ...router, link_unavailable: linkUnavailableFrom(resolved, args) } as ResolvedRouter;
 }
 
-async function expectedResolutionError(response: Response): Promise<HttpError | null> {
+/**
+ * Why the grant cannot serve what it cannot, from the facts the control plane
+ * found (its granted plans, the providers none served, the models held at
+ * their own limits), worded by the gateway as on every platform.
+ */
+function linkUnavailableFrom(facts: Record<string, unknown>, args: ResolveRouterRequest): Record<string, LinkUnavailable> {
+  const granted = facts.link_granted;
+  const unserved = facts.link_unserved;
+  const held = facts.link_held;
+  if (
+    !Array.isArray(granted) || !granted.every((plan) => isRecord(plan) && typeof plan.kind === "string")
+    || !Array.isArray(unserved) || !unserved.every((provider) => typeof provider === "string")
+    || !isRecord(held) || !Object.values(held).every((kind) => typeof kind === "string")
+  ) {
+    throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
+  }
+  const plans: LinkGrantedPlan[] = granted.map((plan: Record<string, unknown>) => ({
+    kind: plan.kind as SubscriptionKind,
+    unavailableUntil: typeof plan.unavailable_until === "string" ? new Date(plan.unavailable_until) : null,
+  }));
+  const unavailable = providersUnavailable(plans, unserved as string[], args.clientHarness, new Date());
+  for (const [model, kind] of Object.entries(held)) unavailable[model] = plansExhausted([kind as SubscriptionKind], null);
+  return unavailable;
+}
+
+async function expectedResolutionError(
+  response: Response,
+  args: ResolveRouterRequest,
+  grant: { pins?: readonly { model: string }[] } | null,
+): Promise<HttpError | null> {
   if (response.status !== 424 && response.status !== 503) return null;
   let payload: unknown;
   try {
@@ -131,15 +167,11 @@ async function expectedResolutionError(response: Response): Promise<HttpError | 
       ? new HttpError(503, "Dari is busy. Retry shortly.", "database_pool_exhausted", undefined, { "Retry-After": "1" })
       : null;
   }
-  if (typeof message !== "string" || !message.trim()) return null;
-  if (typeof code === "string" && (LINK_GRANT_ERROR_CODES as readonly string[]).includes(code)) {
-    const resetsAt = typeof payload.detail.resets_at === "string" ? new Date(payload.detail.resets_at) : null;
-    return linkGrantError(
-      code as LinkGrantErrorCode,
-      message,
-      resetsAt !== null && !Number.isNaN(resetsAt.getTime()) ? resetsAt : null,
-    );
+  // A grant that serves the request nothing: the gateway says why.
+  if (code === "link_grant_unserved" && grant !== null) {
+    return linkNothingServed(linkUnavailableFrom(payload.detail, args), grant.pins);
   }
+  if (typeof message !== "string" || !message.trim()) return null;
   if (code !== "personal_subscription_unavailable") return null;
   return new HttpError(424, message, code);
 }

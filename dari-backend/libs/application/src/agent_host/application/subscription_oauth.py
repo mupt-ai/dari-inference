@@ -37,6 +37,7 @@ _FLOW_KEYS = {
     "flow_payload",
 }
 _LINK_FLOW_KEYS = {"version", "link", "provider", "expires_at", "flow_payload"}
+_SIGN_IN_KEYS = {"version", "sign_in", "user_id", "state", "issued_at"}
 
 
 class SubscriptionOAuthClient(Protocol):
@@ -109,9 +110,7 @@ class OrganizationCredentialOAuthService:
         # adding a subscription keeps that session shape across a rollout.
         if credential_name is not None:
             flow_state["credential_name"] = credential_name
-        session_token = await self._cipher.encrypt(
-            json.dumps(flow_state, separators=(",", ":"), sort_keys=True)
-        )
+        session_token = await self._seal(flow_state)
         return SubscriptionOAuthStart(
             provider=provider,
             session_token=session_token,
@@ -161,9 +160,7 @@ class OrganizationCredentialOAuthService:
             "expires_at": authorization.expires_at.timestamp(),
             "flow_payload": authorization.flow_payload,
         }
-        session_token = await self._cipher.encrypt(
-            json.dumps(flow_state, separators=(",", ":"), sort_keys=True)
-        )
+        session_token = await self._seal(flow_state)
         return SubscriptionOAuthStart(
             provider=provider,
             session_token=session_token,
@@ -182,6 +179,31 @@ class OrganizationCredentialOAuthService:
         """
         state = await self._decode_session_token(session_token, link=True)
         return await self._exchange(state, authorization_response)
+
+    async def link_sign_in_ticket(self, *, user_id: str, state: str) -> str:
+        """A sealed note that this user signed in to Dari Link for ``state``."""
+        return await self._seal(
+            {
+                "version": 1,
+                "sign_in": True,
+                "user_id": user_id,
+                "state": state,
+                "issued_at": round(datetime.now(tz=UTC).timestamp() * 1000),
+            }
+        )
+
+    async def read_link_sign_in_ticket(self, ticket: str) -> dict[str, Any] | None:
+        """What a sign-in ticket holds; None for anything else.
+
+        Whether it is still good is the gateway's rule, not this one's.
+        """
+        try:
+            decoded = await self._unseal(ticket)
+        except ValueError:
+            return None
+        if set(decoded) != _SIGN_IN_KEYS or decoded["sign_in"] is not True:
+            return None
+        return decoded
 
     async def store_link_subscription(
         self,
@@ -238,21 +260,30 @@ class OrganizationCredentialOAuthService:
         )
         return stored.credential
 
+    async def _seal(self, value: dict[str, Any]) -> str:
+        return await self._cipher.encrypt(
+            json.dumps(value, separators=(",", ":"), sort_keys=True)
+        )
+
+    async def _unseal(self, token: str) -> dict[str, Any]:
+        """A sealed object of version 1; ValueError for anything else."""
+        try:
+            decoded = json.loads(
+                await self._cipher.decrypt(token, key_name=self._cipher.key_name)
+            )
+        except Exception as exc:
+            raise ValueError("Invalid sealed value.") from exc
+        if not isinstance(decoded, dict) or decoded.get("version") != 1:
+            raise ValueError("Invalid sealed value.")
+        return decoded
+
     async def _decode_session_token(
         self, session_token: str, *, link: bool = False
     ) -> dict[str, Any]:
         try:
-            plaintext = await self._cipher.decrypt(
-                session_token,
-                key_name=self._cipher.key_name,
-            )
-            decoded = json.loads(plaintext)
-        except Exception as exc:
+            decoded = await self._unseal(session_token)
+        except ValueError as exc:
             raise ValueError("Invalid subscription authorization session.") from exc
-        if not isinstance(decoded, dict):
-            raise ValueError("Invalid subscription authorization session.")
-        if decoded.get("version") != 1:
-            raise ValueError("Invalid subscription authorization session.")
         if link:
             # A Dari Link flow is bound to no user or organization.
             if set(decoded) != _LINK_FLOW_KEYS or decoded["link"] is not True:

@@ -146,6 +146,16 @@ resource "google_cloud_run_v2_service" "routing" {
         value = random_password.link_session_secret.result
       }
 
+      # Where the Dari Link pages send a user to sign in with Dari.
+      dynamic "env" {
+        for_each = local.web_origin == null ? [] : [local.web_origin]
+
+        content {
+          name  = "DARI_WEB_APP_URL"
+          value = env.value
+        }
+      }
+
       env {
         name  = "DARI_ROUTING_SELECTOR_MODEL"
         value = "openai/gpt-5.4-nano"

@@ -18,6 +18,7 @@ from agent_host.application import (
     OrganizationCredentialService,
     OrganizationService,
     ModelRouterService,
+    RoutingInternalClient,
     RoutingProviderKeyChecker,
     RoutingActivityService,
     RoutingConversationService,
@@ -26,6 +27,7 @@ from agent_host.application import (
     StripeSdkCheckoutClient,
     UserErasureService,
 )
+from agent_host.application.link import RoutingLinkApps
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
 from agent_host.execution import (
     ClaudeSubscriptionRecovery,
@@ -64,6 +66,7 @@ class ApiDependencies:
     organization_service: OrganizationService
     organization_credential_service: OrganizationCredentialService
     organization_credential_oauth_service: OrganizationCredentialOAuthService
+    link_apps: RoutingLinkApps
     claude_subscription_recovery: ClaudeSubscriptionRecovery
     codex_subscription_recovery: CodexSubscriptionRecovery
     subscription_usage_reader: SubscriptionUsageReader
@@ -93,12 +96,13 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             OpenCodeGoConnection(),
         )
     )
+    routing = RoutingInternalClient(
+        routing_url=settings.routing_url,
+        internal_token=settings.routing_internal_token,
+    )
     organization_credential_service = OrganizationCredentialService(
         cipher=credential_cipher,
-        key_checker=RoutingProviderKeyChecker(
-            routing_url=settings.routing_url,
-            internal_token=settings.routing_internal_token,
-        ),
+        key_checker=RoutingProviderKeyChecker(routing),
     )
     organization_credential_resolver = OrganizationCredentialResolver(
         cipher=credential_cipher,
@@ -126,6 +130,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         ),
         organization_service=organization_service,
         organization_credential_service=organization_credential_service,
+        link_apps=RoutingLinkApps(routing),
         organization_credential_oauth_service=OrganizationCredentialOAuthService(
             cipher=credential_cipher,
             credential_service=organization_credential_service,
@@ -192,6 +197,7 @@ def apply_app_state(
     app.state.organization_credential_service = (
         dependencies.organization_credential_service
     )
+    app.state.link_apps = dependencies.link_apps
     app.state.organization_credential_oauth_service = (
         dependencies.organization_credential_oauth_service
     )

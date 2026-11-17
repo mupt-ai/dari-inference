@@ -854,8 +854,13 @@ class ResolveRouterResponseBody(BaseModel):
     # models the router does not list; `enabled_models` is what `dari/routing`
     # chooses among.
     link_models: list[str] | None = None
-    # Model or model provider -> why the grant cannot serve it now.
-    link_unavailable: dict[str, dict[str, str | None]] | None = None
+    # What the gateway words why the grant cannot serve something now from:
+    # its granted subscriptions (`kind`, `unavailable_until`), the providers
+    # the request wanted that none served, and each model held at its own
+    # limit with the plan holding it.
+    link_granted: list[dict[str, str | None]] | None = None
+    link_unserved: list[str] | None = None
+    link_held: dict[str, str] | None = None
     # A child token's models, each with its pinned thinking level.
     link_pins: list[dict[str, str | None]] | None = None
     # Tags a child token carries onto every request it makes.

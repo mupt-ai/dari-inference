@@ -5,13 +5,16 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import secrets
 import time
 
-from sqlalchemy import func, select
+import httpx
 
+from agent_host.application import RoutingInternalClient
+from agent_host.application.link import RoutingLinkApps
 from agent_host.contracts import SubscriptionOAuthProvider
-from agent_host.db import OrganizationMembership, User
+from agent_host.db import OrganizationMembership
 from agent_host.domain import OrganizationRole
 from agent_host.execution import SubscriptionOAuthProviderError
 from tests.helpers import build_test_client, install_test_supabase_user
@@ -97,6 +100,7 @@ def _issue(client, grant_id: str, kind: str = "access", **fields) -> str:
                 }
             ],
             "now": _now(),
+            "forget_before": _now() - 86_400_000,
         },
     )
     assert issued == {"result": "ok"}
@@ -204,11 +208,7 @@ def test_the_gateway_stores_grants_and_resolves_them() -> None:
         # The user's plans, as the consent popup shows them.
         [plan] = _post(client, "/plans", {"user_id": user_id})["plans"]
         assert plan["id"] == connected["id"]
-        assert (plan["kind"], plan["title"], plan["provider"]) == (
-            "openai_codex",
-            "ChatGPT",
-            "openai_codex",
-        )
+        assert (plan["kind"], plan["provider"]) == ("openai_codex", "openai_codex")
         assert (plan["unavailable_until"], plan["usage"]) == (None, [])
         assert "account_email" in plan
 
@@ -349,7 +349,15 @@ def test_the_gateway_stores_grants_and_resolves_them() -> None:
         uses = _post(
             client, "/grants/budget-uses", {"grant_id": grant_id, "since": since}
         )["uses"]
-        assert [use["tokens"] for use in uses] == [2550, 2550]
+        assert [
+            (
+                use["input_tokens"],
+                use["output_tokens"],
+                use["cache_read_tokens"],
+                use["cache_write_tokens"],
+            )
+            for use in uses
+        ] == [(10, 40, 2000, 500)] * 2
         assert all(use["at"] > since for use in uses)
         assert _post(
             client, "/grants/budget-uses", {"grant_id": grant_id, "since": _now()}
@@ -374,7 +382,9 @@ def test_the_gateway_stores_grants_and_resolves_them() -> None:
             connection["tokens"],
         ) == (grant_id, client_id, "Notes", 2, 5100)
         assert connection["last_used_at"] is not None
-        assert [plan["kind"] for plan in connection["plans"]] == ["openai_codex"]
+        assert [(plan["kind"], plan["provider"]) for plan in connection["plans"]] == [
+            ("openai_codex", "openai_codex")
+        ]
         assert "user_id" not in connection
 
         # The user changes the grant: omitted fields stay, an empty budget is
@@ -464,6 +474,44 @@ def test_the_gateway_stores_grants_and_resolves_them() -> None:
         )
 
 
+def _gateway_link_apps() -> RoutingLinkApps:
+    """The routing service's Link app routes, standing in for the gateway,
+    which refuses an app named "Refused"."""
+
+    def made_secret() -> dict[str, str]:
+        secret = f"dlk_cs_{secrets.token_urlsafe(8)}"
+        return {"client_secret": secret, "client_secret_hash": _hash(secret)}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["X-Dari-Internal-Token"] == "internal"
+        if request.url.path == "/internal/link/client-secrets/new":
+            return httpx.Response(200, json=made_secret())
+        body = json.loads(request.content)
+        if body["name"] == "Refused":
+            return httpx.Response(
+                400, json={"error": {"message": "The gateway refused it."}}
+            )
+        secret = made_secret() if body["confidential"] else None
+        return httpx.Response(
+            200,
+            json={
+                "client_id": f"lnk_{secrets.token_hex(8)}",
+                "name": body["name"],
+                "redirect_uris": body["redirect_uris"],
+                "client_secret": secret and secret["client_secret"],
+                "client_secret_hash": secret and secret["client_secret_hash"],
+            },
+        )
+
+    return RoutingLinkApps(
+        RoutingInternalClient(
+            routing_url="https://routing.test",
+            internal_token="internal",
+            transport=httpx.MockTransport(handler),
+        )
+    )
+
+
 class _KeyChecker:
     """The provider refuses exactly these keys."""
 
@@ -496,7 +544,7 @@ class _LinkOAuthClient(FakeSubscriptionOAuthClient):
         )
 
 
-def test_a_consumer_gets_an_account_from_their_first_plan() -> None:
+def test_a_signed_in_user_links_with_the_plans_their_account_has() -> None:
     with build_test_client(
         allow_test_api_keys=False, routing_log_bucket="test-routing-logs"
     ) as client:
@@ -505,49 +553,63 @@ def test_a_consumer_gets_an_account_from_their_first_plan() -> None:
         )
         oauth = _LinkOAuthClient()
         client.app.state.organization_credential_oauth_service._oauth_client = oauth
+        token = install_test_supabase_user(
+            client.app,
+            token="header.linker.payload",
+            subject="sup_linker",
+            email="linker@example.test",
+        )
 
-        async def users() -> int:
-            async with client.app.state.db_session_factory() as session:
-                return await session.scalar(select(func.count()).select_from(User))
+        # Signed in on the Dari app, the user gets a ticket for the Link
+        # pages' state; the gateway reads who and which state it names.
+        assert (
+            client.post("/v1/link/sign-in", json={"state": "st_1"}).status_code == 401
+        )
+        user_id = client.post("/v1/me/bootstrap", headers=_bearer(token)).json()[
+            "user_id"
+        ]
+        ticket = client.post(
+            "/v1/link/sign-in", headers=_bearer(token), json={"state": "st_1"}
+        ).json()["ticket"]
+        sign_in = _post(client, "/sign-in/redeem", {"ticket": ticket})["sign_in"]
+        assert (sign_in["user_id"], sign_in["state"]) == (user_id, "st_1")
+        assert abs(sign_in["issued_at"] - _now()) < 60_000
+        # Nothing else is a ticket, a subscription flow's session included.
+        flow = _post(client, "/connect/start", {"kind": "openai_codex"})["session"]
+        for other in ("not-a-ticket", flow):
+            assert _post(client, "/sign-in/redeem", {"ticket": other}) == {
+                "sign_in": None
+            }
 
-        # A key the provider refuses, or of a provider Link takes none of,
-        # leaves no account behind.
-        for provider, key, message in (
-            ("fal", "sk-fal-1", "Dari Link takes no API keys for fal."),
-            ("openrouter", "sk-or-revoked", "openrouter rejected this API key."),
-        ):
-            refused = _post(
-                client,
-                "/keys",
-                {"user_id": None, "provider": provider, "api_key": key},
-                400,
-            )
-            assert refused["detail"]["code"] == "invalid_request"
-            assert refused["detail"]["message"].startswith(message)
-        assert asyncio.run(users()) == 0
-
-        # The first accepted key makes the consumer's account and personal
-        # organization; their next is added to it.
+        # A key the provider refuses is not stored. (Which providers Link
+        # takes keys for is the gateway's rule.)
+        refused = _post(
+            client,
+            "/keys",
+            {"user_id": user_id, "provider": "openrouter", "api_key": "sk-or-revoked"},
+            400,
+        )
+        assert refused["detail"]["code"] == "invalid_request"
+        assert refused["detail"]["message"].startswith(
+            "openrouter rejected this API key."
+        )
         stored = _post(
             client,
             "/keys",
-            {"user_id": None, "provider": "openrouter", "api_key": "sk-or-secret-4f2a"},
+            {
+                "user_id": user_id,
+                "provider": "openrouter",
+                "api_key": "sk-or-secret-4f2a",
+            },
         )
-        consumer = stored["user_id"]
-        assert consumer is not None and stored["credential_id"] is not None
-        added = _post(
-            client,
-            "/keys",
-            {"user_id": consumer, "provider": "openai", "api_key": "sk-openai-user"},
+        assert stored["user_id"] == user_id
+        [plan] = _post(client, "/plans", {"user_id": user_id})["plans"]
+        assert (plan["kind"], plan["provider"], plan["label"]) == (
+            "api_key",
+            "openrouter",
+            "Key ending 4f2a",
         )
-        assert added["user_id"] == consumer
-        plans = _post(client, "/plans", {"user_id": consumer})["plans"]
-        assert [(plan["kind"], plan["title"], plan["label"]) for plan in plans] == [
-            ("api_key", "OpenRouter", "Key ending 4f2a"),
-            ("api_key", "OpenAI", "Key ending user"),
-        ]
-        assert "sk-or-secret" not in str(plans)
-        assert asyncio.run(users()) == 1
+        assert "sk-or-secret" not in str(plan)
 
         # Their grant routes through their personal organization's router.
         _post(
@@ -556,13 +618,13 @@ def test_a_consumer_gets_an_account_from_their_first_plan() -> None:
             {"client_id": "lnk_app", "name": "App", "redirect_uris": [REDIRECT_URI]},
             201,
         )
-        grant_id, _ = _save(client, consumer, "lnk_app", [stored["credential_id"]])
+        grant_id, _ = _save(client, user_id, "lnk_app", [stored["credential_id"]])
         resolved = _resolve(client, {"link_grant": {"id": grant_id}})
         assert resolved.status_code == 200, resolved.text
         assert resolved.json()["provider_keys"] == {"openrouter": "sk-or-secret-4f2a"}
 
-        # A subscription: the flow is bound to no one, pending until the
-        # user approves it at the provider, and makes an account only then.
+        # A subscription: the flow is bound to no one and pending until the
+        # user approves it at the provider; then it joins their plans.
         assert _post(client, "/connect/start", {"kind": "openai_codex"}) | {
             "session": "-"
         } == {
@@ -571,51 +633,41 @@ def test_a_consumer_gets_an_account_from_their_first_plan() -> None:
             "user_code": "ABCD-EFGH",
         }
         session = _post(client, "/connect/start", {"kind": "openai_codex"})["session"]
-        complete = {"user_id": None, "session": session, "authorization_response": ""}
+        complete = {
+            "user_id": user_id,
+            "session": session,
+            "authorization_response": "",
+        }
         assert _post(client, "/connect/complete", complete) == {
             "user_id": None,
             "credential_id": None,
         }
-        assert asyncio.run(users()) == 1
         oauth.approved = True
         connected = _post(client, "/connect/complete", complete)
-        assert connected["user_id"] not in (None, consumer)
-        [plan] = _post(client, "/plans", {"user_id": connected["user_id"]})["plans"]
-        assert (plan["id"], plan["kind"]) == (
-            connected["credential_id"],
+        assert connected["user_id"] == user_id
+        assert [
+            plan["kind"]
+            for plan in _post(client, "/plans", {"user_id": user_id})["plans"]
+        ] == [
+            "api_key",
             "openai_codex",
-        )
-        # An existing user's subscription joins their plans.
-        session = _post(client, "/connect/start", {"kind": "openai_codex"})["session"]
-        mine = _post(
-            client,
-            "/connect/complete",
-            {"user_id": consumer, "session": session, "authorization_response": ""},
-        )
-        assert mine["user_id"] == consumer
-        assert len(_post(client, "/plans", {"user_id": consumer})["plans"]) == 3
+        ]
 
         # A session that is not a Link flow's is refused; a provider that is
         # down says so.
-        user_token = install_test_supabase_user(
-            client.app,
-            token="header.dash.payload",
-            subject="sup_dash",
-            email="dash@example.test",
-        )
         organization_id = client.post(
-            "/v1/me/bootstrap", headers=_bearer(user_token)
+            "/v1/me/bootstrap", headers=_bearer(token)
         ).json()["organizations"][0]["id"]
         dashboard = client.post(
             f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
-            headers=_bearer(user_token),
+            headers=_bearer(token),
             json={"provider": "openai_codex"},
         ).json()["session_token"]
-        for token in (dashboard, "not-a-session"):
+        for other in (dashboard, "not-a-session"):
             invalid = _post(
                 client,
                 "/connect/complete",
-                {"user_id": None, "session": token},
+                {"user_id": user_id, "session": other},
                 400,
             )
             assert invalid["detail"]["code"] == "invalid_request"
@@ -672,10 +724,12 @@ def test_link_routes_require_the_internal_token() -> None:
             **grant,
             "tokens": [{**hashed, "kind": "access"}],
             "now": 0,
+            "forget_before": 0,
         },
         "/tokens/delete": hashed,
         "/grant/end": {**grant, "by": "app", "now": 0},
         "/grant/usage": grant,
+        "/sign-in/redeem": {"ticket": "t"},
     }
     with build_test_client() as client:
         for path, body in bodies.items():
@@ -722,20 +776,24 @@ def test_admins_register_disable_apps_and_rotate_their_secrets() -> None:
         )
         codex = _connect(client, organization_id, owner, "openai_codex")
         link = f"/v1/organizations/{organization_id}/link"
+        client.app.state.link_apps = _gateway_link_apps()
 
-        # A developer registers an app on the Dari app: https redirect URIs,
-        # or http on localhost.
+        # A developer registers an app on the Dari app, as the gateway makes
+        # it; what the gateway refuses is refused.
         bad = client.post(
             f"{link}/apps",
             headers=_bearer(owner),
-            json={"name": "Bench", "redirect_uris": ["http://bench.example/cb"]},
+            json={"name": "Refused", "redirect_uris": [REDIRECT_URI]},
         )
-        assert bad.status_code == 400
+        assert (bad.status_code, bad.json()["detail"]) == (
+            400,
+            "The gateway refused it.",
+        )
         registered = client.post(
             f"{link}/apps",
             headers=_bearer(owner),
             json={
-                "name": " Bench ",
+                "name": "Bench",
                 "redirect_uris": [REDIRECT_URI, "http://localhost:3000/cb"],
                 "confidential": True,
             },

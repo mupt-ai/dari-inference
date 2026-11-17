@@ -1077,3 +1077,33 @@ export function useAuthState(): AuthState {
 
   return state;
 }
+
+/** Where the login page at `search` goes once signed in: its `?next=`, or "/". */
+export function loginNext(search: string): string {
+  return appPath(new URLSearchParams(search).get("next"));
+}
+
+/** The login page, going on to `next` once signed in. */
+export function loginPath(next: string): string {
+  return next === "/" ? "/login" : `/login?${new URLSearchParams({ next })}`;
+}
+
+// Where a sign-in under way goes once done. Supabase returns only to the
+// callback URL as allow-listed, without a query of ours, and a magic link
+// opens it in another tab, so it is kept for every tab as the sign-in starts.
+const LOGIN_NEXT_KEY = "dari.loginNext";
+
+export function startLogin(next: string): void {
+  window.localStorage.setItem(LOGIN_NEXT_KEY, next);
+}
+
+/** Where the sign-in under way goes, read once; "/" for none. */
+export function finishLogin(): string {
+  const next = window.localStorage.getItem(LOGIN_NEXT_KEY);
+  window.localStorage.removeItem(LOGIN_NEXT_KEY);
+  return appPath(next);
+}
+
+function appPath(path: string | null): string {
+  return path?.startsWith("/") && !path.startsWith("//") ? path : "/";
+}

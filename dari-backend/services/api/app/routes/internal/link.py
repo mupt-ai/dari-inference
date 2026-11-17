@@ -3,8 +3,9 @@
 Every Link rule is the gateway's (``dari/packages/gateway/src/link/``); the
 hosted platform calls these with the internal token, and each one stores or
 reads rows in one atomic step and decides nothing. Two also authenticate a
-Dari key for the gateway (``/apps`` and ``/manager``), and two run a provider
-check or flow on its behalf (``/keys`` and ``/connect``). Times are epoch
+Dari key for the gateway (``/apps`` and ``/manager``), two run a provider
+check or flow on its behalf (``/keys`` and ``/connect``), and one opens a
+sign-in ticket the Dari app sealed (``/sign-in/redeem``). Times are epoch
 milliseconds. Refusals answer 400, 403, or 404 with
 ``{"detail": {"code", "message"}}``; an unusable key answers 401.
 """
@@ -31,9 +32,8 @@ from agent_host.application.link import (
     issue_link_tokens,
     link_app_record,
     link_grant_budget_uses,
-    link_key_providers,
     link_plan_kind,
-    link_plan_title,
+    link_plan_provider,
     link_plans_by_id,
     link_token_record,
     link_usage_records,
@@ -91,6 +91,9 @@ from agent_host.contracts.link_api import (
     LinkPlansByIdPayload,
     LinkPlansResponseBody,
     LinkPlanStoredBody,
+    LinkSignInBody,
+    LinkSignInRedeemPayload,
+    LinkSignInRedeemResponseBody,
     LinkSubscriptionBody,
     LinkTokenHashPayload,
     LinkTokenIssueBody,
@@ -207,8 +210,7 @@ def _subscription_body(record: OrganizationCredential) -> LinkSubscriptionBody:
     return LinkSubscriptionBody(
         id=record.id,
         kind=link_plan_kind(record),
-        title=link_plan_title(record),
-        provider=record.oauth_provider or record.provider or "",
+        provider=link_plan_provider(record),
         name=record.name,
         label=record.label,
         account_email=record.safe_metadata.get("account_email"),
@@ -362,31 +364,21 @@ async def remove_plan(
 async def add_key(
     payload: LinkKeyAddPayload,
     session: AsyncSession = Depends(get_db_session),
-    organizations: OrganizationService = Depends(get_organization_service),
     credentials: OrganizationCredentialService = Depends(
         get_organization_credential_service
     ),
 ) -> LinkPlanStoredBody:
-    """Store one of a user's provider API keys once its provider accepts it.
-
-    Without a user, the key is a new consumer's: their account is made only
-    once the key is accepted.
-    """
-    if payload.provider not in link_key_providers():
-        raise _refusal(
-            400,
-            "invalid_request",
-            f"Dari Link takes no API keys for {payload.provider}.",
-        )
+    """Store one of a user's provider API keys once its provider accepts it."""
     try:
         key = await credentials.accept_user_api_key(
             provider=payload.provider, api_key=payload.api_key
         )
     except ValueError as exc:
         raise _refusal(400, "invalid_request", str(exc)) from exc
-    user_id = payload.user_id or await organizations.create_link_consumer(session)
-    record = await credentials.add_user_api_key(session, user_id=user_id, key=key)
-    return LinkPlanStoredBody(user_id=user_id, credential_id=record.id)
+    record = await credentials.add_user_api_key(
+        session, user_id=payload.user_id, key=key
+    )
+    return LinkPlanStoredBody(user_id=payload.user_id, credential_id=record.id)
 
 
 @router.post("/connect/start", response_model=LinkConnectStartResponseBody)
@@ -412,16 +404,13 @@ async def connect_start(
 async def connect_complete(
     payload: LinkConnectCompletePayload,
     session: AsyncSession = Depends(get_db_session),
-    organizations: OrganizationService = Depends(get_organization_service),
     oauth: OrganizationCredentialOAuthService = Depends(
         get_organization_credential_oauth_service
     ),
 ) -> LinkPlanStoredBody:
     """Store the subscription a provider flow returned as the user's.
 
-    Both ids are null while a device-code approval is still pending. Without
-    a user, the subscription is a new consumer's: their account is made only
-    once the provider returned it.
+    Both ids are null while a device-code approval is still pending.
     """
     try:
         credential = await oauth.complete_link(
@@ -434,7 +423,7 @@ async def connect_complete(
         raise _refusal(400, "invalid_request", str(exc)) from exc
     except SubscriptionOAuthProviderError as exc:
         raise _refusal(502, "provider_error", str(exc)) from exc
-    user_id = payload.user_id or await organizations.create_link_consumer(session)
+    user_id = payload.user_id
     organization_id = await personal_organization_id(session, user_id)
     if organization_id is None:
         raise _refusal(
@@ -444,6 +433,26 @@ async def connect_complete(
         session, organization_id, user_id=user_id, credential=credential
     )
     return LinkPlanStoredBody(user_id=user_id, credential_id=stored.id)
+
+
+@router.post("/sign-in/redeem", response_model=LinkSignInRedeemResponseBody)
+async def redeem_sign_in(
+    payload: LinkSignInRedeemPayload,
+    oauth: OrganizationCredentialOAuthService = Depends(
+        get_organization_credential_oauth_service
+    ),
+) -> LinkSignInRedeemResponseBody:
+    """Who a sign-in ticket the Dari app sealed names, for which state."""
+    sign_in = await oauth.read_link_sign_in_ticket(payload.ticket)
+    return LinkSignInRedeemResponseBody(
+        sign_in=None
+        if sign_in is None
+        else LinkSignInBody(
+            user_id=sign_in["user_id"],
+            state=sign_in["state"],
+            issued_at=sign_in["issued_at"],
+        )
+    )
 
 
 # Grants.
@@ -515,8 +524,14 @@ async def budget_uses(
 ) -> LinkBudgetUsesResponseBody:
     return LinkBudgetUsesResponseBody(
         uses=[
-            LinkBudgetUseBody(at=_milliseconds(at), tokens=tokens)
-            for at, tokens in await link_grant_budget_uses(
+            LinkBudgetUseBody(
+                at=_milliseconds(row.received_at),
+                input_tokens=row.input_tokens,
+                output_tokens=row.output_tokens,
+                cache_read_tokens=row.cache_read_tokens,
+                cache_write_tokens=row.cache_write_tokens,
+            )
+            for row in await link_grant_budget_uses(
                 session, grant_id=payload.grant_id, since=_at(payload.since)
             )
         ]
@@ -640,6 +655,7 @@ async def issue_tokens(
             tokens=_issues(payload.tokens),
             rotate=payload.rotate,
             now=_at(payload.now),
+            forget_before=_at(payload.forget_before),
         )
     )
 

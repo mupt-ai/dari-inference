@@ -1,6 +1,7 @@
 """Dari Link apps: the organization's owners and admins register and manage
 them, and see the connections users made to them, signed in or with an
-organization key.
+organization key. A signed-in user also gets the ticket that signs the Link
+pages in as them.
 
 Everything else in Link (consent, plans, a user's own connections) is the
 routing gateway's, which stores it through ``app.routes.internal.link``.
@@ -17,15 +18,19 @@ from agent_host.application.errors import (
 )
 from agent_host.application.link import (
     LinkGrantError,
+    RoutingLinkApps,
     disable_link_app,
     link_plan_kind,
-    link_plan_title,
+    link_plan_provider,
     list_link_apps,
     list_link_connections,
     register_link_app,
     rotate_link_app_secret,
 )
 from agent_host.application.organizations import OrganizationService
+from agent_host.application.subscription_oauth import (
+    OrganizationCredentialOAuthService,
+)
 from agent_host.contracts.link_api import (
     LinkAppDisableResponseBody,
     LinkAppRegisterPublicPayload,
@@ -34,18 +39,39 @@ from agent_host.contracts.link_api import (
     LinkConnectionsResponseBody,
     LinkRegisteredAppBody,
     LinkRegisteredAppsResponseBody,
+    LinkSignInTicketBody,
+    LinkSignInTicketPayload,
 )
 from agent_host.db import LinkApp
 from agent_host.domain import OrganizationRole
 from app.dependencies import (
     OrganizationRouteAuthContext,
+    get_current_user_id,
     get_db_session,
+    get_link_apps,
+    get_organization_credential_oauth_service,
     get_organization_route_auth_context,
     get_organization_service,
 )
 from app.routes.internal.link import app_body
 
 router = APIRouter(prefix="/organizations/{organization_id}/link", tags=["link"])
+sign_in_router = APIRouter(prefix="/link", tags=["link"])
+
+
+@sign_in_router.post("/sign-in", response_model=LinkSignInTicketBody)
+async def sign_in(
+    payload: LinkSignInTicketPayload,
+    user_id: str = Depends(get_current_user_id),
+    oauth: OrganizationCredentialOAuthService = Depends(
+        get_organization_credential_oauth_service
+    ),
+) -> LinkSignInTicketBody:
+    """The ticket that signs the Link pages in as this user, for the state
+    those pages hold in the browser."""
+    return LinkSignInTicketBody(
+        ticket=await oauth.link_sign_in_ticket(user_id=user_id, state=payload.state)
+    )
 
 
 async def _require_admin(
@@ -111,15 +137,17 @@ async def register_app(
     session: AsyncSession = Depends(get_db_session),
     org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     organizations: OrganizationService = Depends(get_organization_service),
+    apps: RoutingLinkApps = Depends(get_link_apps),
 ) -> LinkRegisteredAppBody:
     """Register an app; a confidential one's client secret is returned once."""
     await _require_admin(session, organizations, org)
     try:
         app, client_secret = await register_link_app(
             session,
+            apps=apps,
             organization_id=org.organization_id,
             user_id=org.user_id,
-            name=payload.name.strip(),
+            name=payload.name,
             redirect_uris=payload.redirect_uris,
             confidential=payload.confidential,
         )
@@ -150,12 +178,16 @@ async def rotate_app_secret(
     session: AsyncSession = Depends(get_db_session),
     org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     organizations: OrganizationService = Depends(get_organization_service),
+    apps: RoutingLinkApps = Depends(get_link_apps),
 ) -> LinkRegisteredAppBody:
     """A new client secret for a confidential app, returned once; the old one stops."""
     await _require_admin(session, organizations, org)
     try:
         client_secret = await rotate_link_app_secret(
-            session, organization_id=org.organization_id, client_id=client_id
+            session,
+            apps=apps,
+            organization_id=org.organization_id,
+            client_id=client_id,
         )
     except LinkGrantError as exc:
         raise _refused(exc) from exc
@@ -192,7 +224,7 @@ async def list_connections(
                 plans=[
                     LinkConnectionPlanBody(
                         kind=link_plan_kind(plan),
-                        title=link_plan_title(plan),
+                        provider=link_plan_provider(plan),
                         label=plan.label or plan.safe_metadata.get("account_email"),
                     )
                     for plan in connection.plans

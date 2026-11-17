@@ -12,6 +12,7 @@ from agent_host.application import (
     OrganizationCredentialNotFoundError,
     OrganizationCredentialService,
     OrganizationNotFoundError,
+    LinkGrantUnavailableError,
     PersonalSubscriptionUnavailableError,
     RoutingRequestLogService,
     RoutingConversationTitleService,
@@ -202,6 +203,7 @@ async def resolve_model_router(
                 "code": exc.code,
                 "message": str(exc),
                 **({} if resets_at is None else {"resets_at": resets_at.isoformat()}),
+                **(exc.link if isinstance(exc, LinkGrantUnavailableError) else {}),
             },
         ) from exc
     except (
@@ -251,7 +253,9 @@ async def resolve_model_router(
         link_models=(
             None if resolved.link_models is None else list(resolved.link_models)
         ),
-        link_unavailable=resolved.link_unavailable,
+        link_granted=resolved.link_granted,
+        link_unserved=resolved.link_unserved,
+        link_held=resolved.link_held,
         link_pins=resolved.link_pins,
         link_tags=resolved.link_tags,
         zdr=resolved.zdr,

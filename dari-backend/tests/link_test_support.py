@@ -39,6 +39,7 @@ async def app(
     organization_id: str | None = None,
     user_id: str | None = None,
     name: str = "Notes",
+    client_secret_hash: str | None = None,
 ) -> LinkApp:
     """An app as the gateway registers it."""
     return await store_link_app(
@@ -46,7 +47,7 @@ async def app(
         client_id=generate_prefixed_id("lnk"),
         name=name,
         redirect_uris=[REDIRECT_URI],
-        client_secret_hash=None,
+        client_secret_hash=client_secret_hash,
         organization_id=organization_id,
         user_id=user_id,
     )
@@ -138,6 +139,7 @@ async def issue(
         ],
         rotate=None,
         now=now,
+        forget_before=now - timedelta(days=1),
     )
     assert result == "ok"
     return token

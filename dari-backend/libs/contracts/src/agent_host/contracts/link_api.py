@@ -80,8 +80,6 @@ class LinkSubscriptionBody(BaseModel):
     # The plan's kind: a subscription's, such as ``openai_codex``, or
     # ``api_key``.
     kind: str
-    # What to call it on screen: "ChatGPT", or a key's provider, "OpenRouter".
-    title: str
     # A subscription's kind, or the provider an API key is for.
     provider: str
     name: str
@@ -207,6 +205,9 @@ class LinkTokensIssuePayload(BaseModel):
     # The refresh token to mark rotated in the same step.
     rotate: str | None = Field(default=None, min_length=64, max_length=64)
     now: int = _MILLISECONDS
+    # The grant's tokens that expired, or were rotated (except refresh
+    # tokens), before this go.
+    forget_before: int = _MILLISECONDS
 
 
 class LinkTokensIssueResponseBody(BaseModel):
@@ -293,7 +294,10 @@ class LinkBudgetUsesPayload(LinkGrantIdPayload):
 
 class LinkBudgetUseBody(BaseModel):
     at: int
-    tokens: int
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
 
 
 class LinkBudgetUsesResponseBody(BaseModel):
@@ -321,11 +325,11 @@ class LinkPlanRemoveResponseBody(BaseModel):
 
 
 class LinkKeyAddPayload(BaseModel):
-    """Store one of a user's provider API keys; no user makes a consumer account."""
+    """Store one of a user's provider API keys."""
 
     model_config = ConfigDict(extra="forbid")
 
-    user_id: str | None = _OPTIONAL_ID
+    user_id: str = _ID
     provider: str = Field(min_length=1, max_length=120)
     api_key: str = _SECRET
 
@@ -352,13 +356,44 @@ class LinkConnectStartResponseBody(BaseModel):
 class LinkConnectCompletePayload(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    user_id: str | None = _OPTIONAL_ID
+    user_id: str = _ID
     session: str = Field(min_length=1)
     # Empty for a device-code flow.
     authorization_response: str = ""
 
 
-# Public: app registration on the Dari app.
+class LinkSignInRedeemPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ticket: str = _SECRET
+
+
+class LinkSignInBody(BaseModel):
+    user_id: str
+    # The Link pages' state the user signed in for.
+    state: str
+    # Epoch milliseconds.
+    issued_at: int
+
+
+class LinkSignInRedeemResponseBody(BaseModel):
+    # Null for anything that is not a sign-in ticket.
+    sign_in: LinkSignInBody | None
+
+
+# Public: sign-in to the Link pages, and app registration, on the Dari app.
+
+
+class LinkSignInTicketPayload(BaseModel):
+    """The signed-in user asks for a ticket for the Link pages' state."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    state: str = _ID
+
+
+class LinkSignInTicketBody(BaseModel):
+    ticket: str
 
 
 class LinkAppRegisterPublicPayload(BaseModel):
@@ -366,8 +401,9 @@ class LinkAppRegisterPublicPayload(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(min_length=1, max_length=100)
-    redirect_uris: list[str] = Field(min_length=1, max_length=10)
+    # The gateway checks these, as every registration does.
+    name: str
+    redirect_uris: list[str]
     confidential: bool = False
 
 
@@ -392,8 +428,8 @@ class LinkRegisteredAppsResponseBody(BaseModel):
 class LinkConnectionPlanBody(BaseModel):
     # A subscription's kind, such as ``openai_codex``, or ``api_key``.
     kind: str
-    # "ChatGPT", or a key's provider, "OpenRouter".
-    title: str
+    # A subscription's kind, or the provider an API key is for.
+    provider: str
     # The user's name for it, else its account; as the app's grant shows it.
     label: str | None
 

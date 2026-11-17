@@ -2,7 +2,7 @@ import { useEffect, type ReactNode } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 
-import { useAuthState } from "@/lib/auth";
+import { loginPath, useAuthState } from "@/lib/auth";
 import { capturePostHogPageView, resetPostHog } from "@/lib/posthog";
 import AuthCallback from "@/routes/AuthCallback";
 import Login from "@/routes/Login";
@@ -79,13 +79,5 @@ export function AuthRoutes({
 
 function RedirectToLogin() {
   const location = useLocation();
-
-  useEffect(() => {
-    const next = `${location.pathname}${location.search}${location.hash}`;
-    if (next !== "/login") {
-      window.sessionStorage.setItem("dari.loginNext", next);
-    }
-  }, [location.hash, location.pathname, location.search]);
-
-  return <Navigate to="/login" replace />;
+  return <Navigate to={loginPath(`${location.pathname}${location.search}${location.hash}`)} replace />;
 }

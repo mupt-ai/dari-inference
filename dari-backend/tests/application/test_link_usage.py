@@ -10,6 +10,7 @@ from sqlalchemy import select
 
 from agent_host.application.link import link_grant_budget_uses, link_usage_records
 from agent_host.contracts import RoutingRequestLinkIngest
+from agent_host.contracts.helpers.datetimes import normalize_utc
 from agent_host.db import LinkApp, LinkGrant, LinkUsage
 from routing_logs_test_support import (
     LogEnv,
@@ -123,18 +124,12 @@ async def test_link_requests_are_recorded_and_read_back_by_time_and_request(
     assert status == "provider_error"
     assert await records(request_id="plain") == []
 
-    # A budget counts every token of each request received after `since`.
+    # A budget reads each request received after `since`.
     uses = await link_grant_budget_uses(
         log_env.session, grant_id="lgr_usage", since=RECEIVED_AT
     )
-    assert uses == [
-        (
-            RECEIVED_AT + timedelta(hours=1),
-            one.input_tokens
-            + one.output_tokens
-            + one.cache_read_tokens
-            + one.cache_write_tokens,
-        )
+    assert [normalize_utc(use.received_at) for use in uses] == [
+        RECEIVED_AT + timedelta(hours=1)
     ]
     assert (
         len(

@@ -29,6 +29,7 @@ from agent_host.application import (
     RoutingRequestLogService,
     UserErasureService,
 )
+from agent_host.application.link import RoutingLinkApps
 from agent_host.execution import (
     ClaudeSubscriptionRecovery,
     CodexSubscriptionRecovery,
@@ -154,6 +155,14 @@ def get_organization_credential_service(
     if service is None:
         raise RuntimeError("Organization credential service is not configured.")
     return service
+
+
+def get_link_apps(request: Request) -> RoutingLinkApps:
+    """Return what makes Dari Link apps: the gateway, through routing."""
+    apps = getattr(request.app.state, "link_apps", None)
+    if apps is None:
+        raise RuntimeError("Dari Link apps are not configured.")
+    return apps
 
 
 def get_organization_credential_oauth_service(

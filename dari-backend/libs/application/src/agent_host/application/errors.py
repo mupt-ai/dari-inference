@@ -1,6 +1,6 @@
 """Application-layer exceptions."""
 
-from datetime import datetime
+from typing import Any
 
 
 class ExpectedUserError(Exception):
@@ -20,16 +20,15 @@ class PersonalSubscriptionUnavailableError(UserInputError):
 class LinkGrantUnavailableError(PersonalSubscriptionUnavailableError):
     """Raised when a Dari Link grant's subscriptions serve nothing now.
 
-    ``code`` is ``subscription_exhausted`` (with ``resets_at`` when known),
-    ``subscription_client_mismatch``, or ``model_not_granted``.
+    ``link`` holds what the resolve found (``link_granted``,
+    ``link_unserved``, ``link_held``); the gateway words why.
     """
 
-    def __init__(
-        self, code: str, message: str, resets_at: datetime | None = None
-    ) -> None:
-        super().__init__(message)
-        self.code = code
-        self.resets_at = resets_at
+    code = "link_grant_unserved"
+
+    def __init__(self, link: dict[str, Any]) -> None:
+        super().__init__("This Dari Link grant serves nothing now.")
+        self.link = link
 
 
 class OrganizationNotFoundError(LookupError, ExpectedUserError):

@@ -1,6 +1,6 @@
 """Dari Link on the control plane: what stores its apps, grants, and tokens.
 
-Every Link rule (consent, plans and consumer accounts, budgets, the token
+Every Link rule (consent, sign-in, plans, budgets, the token
 protocol, grant management) is the gateway's, in
 ``dari/packages/gateway/src/link/``; the routing service runs it over the
 storage steps here, each one atomic, which decide nothing. A grant routes
@@ -16,21 +16,14 @@ refuses them.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
-import hashlib
-import secrets
-from typing import Literal
-from urllib.parse import urlsplit
+from datetime import UTC, datetime
+from typing import Any, Literal
 
 from sqlalchemy import ColumnElement, and_, delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application.credentials import live_user_subscriptions
-from agent_host.application.routing_model_catalog import (
-    catalog_document,
-    provider_label,
-)
-from agent_host.application.routing_model_catalog.gateways import GATEWAYS
+from agent_host.application.routing_internal import RoutingInternalClient
 from agent_host.contracts import RoutingRequestLinkIngest, SubscriptionOAuthProvider
 from agent_host.contracts.helpers.datetimes import normalize_utc
 from agent_host.db import (
@@ -45,46 +38,14 @@ from agent_host.db import (
 )
 from agent_host.domain import generate_prefixed_id
 
-_CLIENT_SECRET_PREFIX = "dlk_cs_"
-# Expired tokens are kept this long so they are told apart from unknown ones.
-_TOKEN_RETENTION = timedelta(days=1)
-
 LinkRevoker = Literal["user", "app", "reuse_detected"]
 
 # The kind of plan a provider API key is; a subscription's kind is its OAuth
 # provider, such as ``openai_codex``.
 LINK_API_KEY = "api_key"
-# What each kind of subscription is called on screen.
-_PLAN_TITLES = {
-    "anthropic_claude_code": "Claude",
-    "openai_codex": "ChatGPT",
-    "meta_muse": "Meta Muse",
-    "opencode_go": "OpenCode Go",
-}
-_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 
 # A stored budget: ``[{"window_minutes": int, "max_tokens": int}]``.
 LinkBudget = list[tuple[int, int]]
-
-
-def valid_link_redirect_uri(value: str) -> bool:
-    """Whether an app may register this redirect URI: https, or http on loopback."""
-    try:
-        url = urlsplit(value)
-        host = url.hostname
-    except ValueError:
-        return False
-    if not host or url.fragment or url.username or url.password:
-        return False
-    return url.scheme == "https" or (url.scheme == "http" and host in _LOOPBACK_HOSTS)
-
-
-def link_key_providers() -> list[str]:
-    """Whose API keys a user may add: each catalog model's provider, then the gateways."""
-    providers = dict.fromkeys(
-        model.default_provider for model in catalog_document().models
-    )
-    return [*providers, *GATEWAYS]
 
 
 def link_plan_kind(record: OrganizationCredential) -> str:
@@ -92,11 +53,9 @@ def link_plan_kind(record: OrganizationCredential) -> str:
     return record.oauth_provider or LINK_API_KEY
 
 
-def link_plan_title(record: OrganizationCredential) -> str:
-    """What to call a plan on screen: "ChatGPT", or a key's provider, "OpenRouter"."""
-    if record.oauth_provider is None:
-        return provider_label(record.provider or "")
-    return _PLAN_TITLES.get(record.oauth_provider, record.oauth_provider)
+def link_plan_provider(record: OrganizationCredential) -> str:
+    """A subscription's OAuth provider, or the provider an API key is for."""
+    return record.oauth_provider or record.provider or ""
 
 
 def parse_link_budget(value: list[dict[str, int]] | None) -> LinkBudget:
@@ -145,6 +104,59 @@ class AuthenticatedLinkGrant:
 # Apps.
 
 
+@dataclass(frozen=True, slots=True)
+class NewLinkApp:
+    """An app as the gateway made it; a confidential one's secret is here once."""
+
+    client_id: str
+    name: str
+    redirect_uris: list[str]
+    client_secret: str | None
+    client_secret_hash: str | None
+
+
+class RoutingLinkApps:
+    """The gateway, through the routing service, checks and makes every app
+    and client secret; the console only stores what it made."""
+
+    def __init__(self, routing: RoutingInternalClient) -> None:
+        self._routing = routing
+
+    async def new_app(
+        self, *, name: str, redirect_uris: list[str], confidential: bool
+    ) -> NewLinkApp:
+        """An app made from this metadata; LinkGrantError when it is refused."""
+        made = await self._post(
+            "/internal/link/apps/new",
+            {
+                "name": name,
+                "redirect_uris": redirect_uris,
+                "confidential": confidential,
+            },
+        )
+        return NewLinkApp(
+            client_id=made["client_id"],
+            name=made["name"],
+            redirect_uris=list(made["redirect_uris"]),
+            client_secret=made["client_secret"],
+            client_secret_hash=made["client_secret_hash"],
+        )
+
+    async def new_client_secret(self) -> tuple[str, str]:
+        """A new client secret, and its hash."""
+        made = await self._post("/internal/link/client-secrets/new", {})
+        return made["client_secret"], made["client_secret_hash"]
+
+    async def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        response = await self._routing.post(
+            path, body, timeout=15.0, purpose="register Dari Link apps"
+        )
+        if response.status_code == 400:
+            raise LinkGrantError("invalid_request", response.json()["error"]["message"])
+        response.raise_for_status()
+        return response.json()
+
+
 async def store_link_app(
     session: AsyncSession,
     *,
@@ -172,34 +184,30 @@ async def store_link_app(
 async def register_link_app(
     session: AsyncSession,
     *,
+    apps: RoutingLinkApps,
     organization_id: str,
     user_id: str,
     name: str,
     redirect_uris: list[str],
     confidential: bool = False,
 ) -> tuple[LinkApp, str | None]:
-    """Register an organization's app from the Dari app.
+    """Register an organization's app from the Dari app, as the gateway makes it.
 
     A confidential app gets a client secret, returned this once.
     """
-    if not redirect_uris or not all(
-        valid_link_redirect_uri(uri) for uri in redirect_uris
-    ):
-        raise LinkGrantError(
-            "invalid_redirect_uri",
-            "Each redirect URI must be https, or http on localhost, with no fragment.",
-        )
-    client_secret = _secret(_CLIENT_SECRET_PREFIX) if confidential else None
+    made = await apps.new_app(
+        name=name, redirect_uris=redirect_uris, confidential=confidential
+    )
     app = await store_link_app(
         session,
-        client_id=generate_prefixed_id("lnk"),
-        name=name,
-        redirect_uris=redirect_uris,
-        client_secret_hash=None if client_secret is None else _hash(client_secret),
+        client_id=made.client_id,
+        name=made.name,
+        redirect_uris=made.redirect_uris,
+        client_secret_hash=made.client_secret_hash,
         organization_id=organization_id,
         user_id=user_id,
     )
-    return app, client_secret
+    return app, made.client_secret
 
 
 async def list_link_apps(
@@ -239,7 +247,11 @@ async def disable_link_app(
 
 
 async def rotate_link_app_secret(
-    session: AsyncSession, *, organization_id: str, client_id: str
+    session: AsyncSession,
+    *,
+    apps: RoutingLinkApps,
+    organization_id: str,
+    client_id: str,
 ) -> str | None:
     """A new client secret for one of the organization's confidential apps.
 
@@ -255,8 +267,7 @@ async def rotate_link_app_secret(
         raise LinkGrantError(
             "invalid_request", f"{app.name} is a public app with no client secret."
         )
-    client_secret = _secret(_CLIENT_SECRET_PREFIX)
-    app.client_secret_hash = _hash(client_secret)
+    client_secret, app.client_secret_hash = await apps.new_client_secret()
     await session.commit()
     return client_secret
 
@@ -555,21 +566,16 @@ async def update_link_grant(
 
 async def link_grant_budget_uses(
     session: AsyncSession, *, grant_id: str, since: datetime
-) -> list[tuple[datetime, int]]:
-    """When each of the grant's requests after ``since`` was received, and the
-    tokens it used: input + output + cache read + cache write."""
-    rows = await session.execute(
-        select(
-            LinkUsage.received_at,
-            LinkUsage.input_tokens
-            + LinkUsage.output_tokens
-            + LinkUsage.cache_read_tokens
-            + LinkUsage.cache_write_tokens,
+) -> list[LinkUsage]:
+    """The grant's requests received after ``since``, oldest first; what
+    counts against a budget is the gateway's."""
+    return list(
+        await session.scalars(
+            select(LinkUsage)
+            .where(LinkUsage.grant_id == grant_id, LinkUsage.received_at > since)
+            .order_by(LinkUsage.received_at.asc())
         )
-        .where(LinkUsage.grant_id == grant_id, LinkUsage.received_at > since)
-        .order_by(LinkUsage.received_at.asc())
     )
-    return [(normalize_utc(at), int(tokens)) for at, tokens in rows.all()]
 
 
 async def authenticated_link_grant(
@@ -582,14 +588,13 @@ async def authenticated_link_grant(
     """The live grant the routing service authenticated by one of its tokens,
     for the router resolve.
 
-    None for an unknown or revoked grant, when its user no longer belongs to
-    its organization, and for a child token that names no model.
+    None for an unknown or revoked grant, and when its user no longer belongs
+    to its organization.
     """
     grant = await session.get(LinkGrant, grant_id)
     if (
         grant is None
         or grant.revoked_at is not None
-        or (pins is not None and not pins)
         or not await _grant_usable(session, grant)
     ):
         return None
@@ -700,11 +705,14 @@ async def issue_link_tokens(
     tokens: list[LinkTokenIssue],
     rotate: str | None,
     now: datetime,
+    forget_before: datetime,
 ) -> Literal["ok", "race", "revoked"]:
     """Store tokens for a grant, all or none.
 
     With ``rotate``, also mark that refresh token rotated: ``race`` when
     another request already did. ``revoked`` when the grant is no longer live.
+    The grant's tokens that expired, or were rotated (except refresh tokens),
+    before ``forget_before`` go.
     """
     grant = await session.scalar(
         select(LinkGrant).where(LinkGrant.id == grant_id).with_for_update()
@@ -725,15 +733,12 @@ async def issue_link_tokens(
         if rotated.rowcount == 0:
             await session.rollback()
             return "race"
-    # Rotated refresh tokens stay while the grant lives (revoking it deletes
-    # them): presenting one again is how a stolen refresh token is caught.
-    stale = now - _TOKEN_RETENTION
     await session.execute(
         delete(LinkToken).where(
             LinkToken.grant_id == grant_id,
             or_(
-                LinkToken.expires_at < stale,
-                and_(LinkToken.rotated_at < stale, LinkToken.kind != "refresh"),
+                LinkToken.expires_at < forget_before,
+                and_(LinkToken.rotated_at < forget_before, LinkToken.kind != "refresh"),
             ),
         )
     )
@@ -823,14 +828,6 @@ async def _revoke(
             LinkToken.grant_id == grant.id, LinkToken.kind == "refresh"
         )
     )
-
-
-def _secret(prefix: str) -> str:
-    return f"{prefix}{secrets.token_urlsafe(32)}"
-
-
-def _hash(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
 def _token_rows(grant_id: str, tokens: list[LinkTokenIssue]) -> list[LinkToken]:

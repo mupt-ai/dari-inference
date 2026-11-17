@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-import hashlib
 
 import pytest
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -14,7 +13,6 @@ from agent_host.application.link import (
     link_app_record,
     link_plans_by_id,
     live_link_grant,
-    register_link_app,
     remove_link_plan,
     rotate_link_app_secret,
     user_link_plans,
@@ -30,7 +28,7 @@ from agent_host.execution import (
     OrganizationCredentialResolver,
 )
 from credential_test_support import StaticProviderKeyChecker
-from link_test_support import REDIRECT_URI, app as link_app, grant as link_grant
+from link_test_support import app as link_app, grant as link_grant
 from test_link import (
     _connect,
     _NoInvitations,
@@ -201,43 +199,41 @@ async def test_a_disabled_app_ends_its_grants_and_a_rotated_secret_replaces_the_
     session = world["session"]
     organization_id = world["organization_id"]
     key = await _key(world, "openai", "sk-openai-user")
-    app, secret = await register_link_app(
+    app = await link_app(
         session,
         organization_id=organization_id,
         user_id=world["user_id"],
         name="Bench",
-        redirect_uris=[REDIRECT_URI],
-        confidential=True,
+        client_secret_hash="a" * 64,
     )
     grant_id = await link_grant(
         session, user_id=world["user_id"], client_id=app.id, credential_ids=[key.id]
     )
 
-    # Only the organization's own confidential apps rotate.
-    assert (
-        await rotate_link_app_secret(
-            session, organization_id="org_other", client_id=app.id
+    # Only the organization's own confidential apps rotate, to a secret the
+    # gateway made.
+    class _Secrets:
+        async def new_client_secret(self) -> tuple[str, str]:
+            return "dlk_cs_new", "b" * 64
+
+    async def rotate(organization: str, client_id: str) -> str | None:
+        return await rotate_link_app_secret(
+            session,
+            apps=_Secrets(),  # type: ignore[arg-type]
+            organization_id=organization,
+            client_id=client_id,
         )
-        is None
-    )
-    public, _ = await register_link_app(
-        session,
-        organization_id=organization_id,
-        user_id=world["user_id"],
-        name="Notes",
-        redirect_uris=[REDIRECT_URI],
+
+    assert await rotate("org_other", app.id) is None
+    public = await link_app(
+        session, organization_id=organization_id, user_id=world["user_id"]
     )
     with pytest.raises(LinkGrantError, match="public app"):
-        await rotate_link_app_secret(
-            session, organization_id=organization_id, client_id=public.id
-        )
-    rotated = await rotate_link_app_secret(
-        session, organization_id=organization_id, client_id=app.id
-    )
-    assert rotated is not None and rotated != secret
+        await rotate(organization_id, public.id)
+    assert await rotate(organization_id, app.id) == "dlk_cs_new"
     record = await link_app_record(session, app.id)
     assert record is not None
-    assert record.client_secret_hash == hashlib.sha256(rotated.encode()).hexdigest()
+    assert record.client_secret_hash == "b" * 64
 
     # Disabling ends every grant, and the gateway finds no app to serve.
     assert not await disable_link_app(

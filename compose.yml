@@ -135,6 +135,8 @@ services:
       DARI_ENV: ${DARI_ENV:-local}
       # Signs the Dari Link pages' cookies, which remember who connected which plans.
       DARI_LINK_SESSION_SECRET: ${DARI_LINK_SESSION_SECRET:-local-link-session-secret}
+      # Where the Dari Link pages send a user to sign in with Dari.
+      DARI_WEB_APP_URL: ${DARI_WEB_APP_URL:-}
     ports:
       - "127.0.0.1:${ROUTING_HOST_PORT:-}:8080"
     volumes:

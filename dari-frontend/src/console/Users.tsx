@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useOutletContext } from "react-router-dom";
 
 import { HelpTooltip } from "@/components/EvalFormSections";
+import { SUBSCRIPTION_PROVIDERS } from "@/components/SubscriptionConnectDialog";
 import { Button } from "@/components/ui/button";
 import {
   listLinkConnections,
@@ -10,12 +11,20 @@ import {
 } from "@/lib/link";
 import { errorMessage, formatDate } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
+import { providerLabel } from "@/routes/routerModels";
 
 const count = new Intl.NumberFormat("en-US");
 const compact = new Intl.NumberFormat("en-US", {
   notation: "compact",
   maximumFractionDigits: 1,
 });
+
+// What the app calls a connected plan: the subscription, or the provider of a key.
+function planTitle(plan: LinkConnection["plans"][number]): string {
+  return plan.kind === "api_key"
+    ? providerLabel(plan.provider)
+    : SUBSCRIPTION_PROVIDERS.find((config) => config.provider === plan.kind)?.title ?? plan.kind;
+}
 
 /**
  * The users who connected to the organization's apps: what each connected and
@@ -156,7 +165,7 @@ function UsersTable({ connections }: { connections: LinkConnection[] }) {
                 ) : (
                   connection.plans.map((plan, index) => (
                     <div key={index} className="flex items-baseline gap-2">
-                      <span>{plan.title}</span>
+                      <span>{planTitle(plan)}</span>
                       {plan.label ? (
                         <span className="truncate text-xs text-muted-foreground">
                           {plan.label}

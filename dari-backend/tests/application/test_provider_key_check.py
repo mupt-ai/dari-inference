@@ -5,14 +5,16 @@ import json
 import httpx
 import pytest
 
-from agent_host.application import RoutingProviderKeyChecker
+from agent_host.application import RoutingInternalClient, RoutingProviderKeyChecker
 
 
 def checker(handler) -> RoutingProviderKeyChecker:
     return RoutingProviderKeyChecker(
-        routing_url="https://routing.test/",
-        internal_token="internal-token",
-        transport=httpx.MockTransport(handler),
+        RoutingInternalClient(
+            routing_url="https://routing.test/",
+            internal_token="internal-token",
+            transport=httpx.MockTransport(handler),
+        )
     )
 
 

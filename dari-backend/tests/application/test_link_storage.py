@@ -212,6 +212,7 @@ async def test_tokens_issue_all_or_none_and_rotate_once(world) -> None:
             tokens=[fresh(name)],
             rotate=token_hash(refresh),
             now=_now(),
+            forget_before=_now(),
         )
 
     assert await rotate("dlk_at_first") == "ok"
@@ -234,6 +235,7 @@ async def test_tokens_issue_all_or_none_and_rotate_once(world) -> None:
             tokens=[fresh("dlk_at_late")],
             rotate=None,
             now=_now(),
+            forget_before=_now(),
         )
         == "revoked"
     )

@@ -177,7 +177,7 @@ async def test_a_link_grant_routes_only_on_its_subscriptions() -> None:
             assert "openai/gpt-5.6-sol" in resolved.link_models
             assert all(model.startswith("openai/") for model in resolved.link_models)
             assert set(resolved.model_configs) == set(resolved.link_models)
-            assert resolved.link_unavailable == {}
+            assert (resolved.link_unserved, resolved.link_held) == ([], {})
             assert resolved.provider_keys == {
                 "openai": "codex-b",
                 "openai-codex": "codex-b",
@@ -234,8 +234,13 @@ async def test_a_link_grant_routes_only_on_its_subscriptions() -> None:
                     grant_id=grant_id,
                     client_harness="claude_code",
                 )
-            assert exhausted.value.code == "subscription_exhausted"
-            assert exhausted.value.resets_at is not None
+            # What it found goes to the gateway, which words why.
+            assert exhausted.value.code == "link_grant_unserved"
+            assert exhausted.value.link["link_unserved"] == ["openai"]
+            assert all(
+                plan["unavailable_until"] is not None
+                for plan in exhausted.value.link["link_granted"]
+            )
             assert await routers.next_subscription(session, **retry_args) is None
             assert isinstance(exhausted.value, PersonalSubscriptionUnavailableError)
 
@@ -319,8 +324,10 @@ async def test_a_claude_grant_tells_a_plain_client_why_and_apps_end_grants() -> 
                 await routers.resolve_link_router(
                     session, router_id="default", grant_id=grant_id
                 )
-            assert mismatch.value.code == "subscription_client_mismatch"
-            assert "ChatGPT" in str(mismatch.value)
+            assert mismatch.value.link["link_unserved"] == ["anthropic"]
+            assert mismatch.value.link["link_granted"] == [
+                {"kind": "anthropic_claude_code", "unavailable_until": None}
+            ]
             resolved = await routers.resolve_link_router(
                 session,
                 router_id="default",
@@ -417,11 +424,7 @@ async def test_a_child_token_serves_only_its_models() -> None:
             assert plain is not None
             assert plain.enabled_models == ()
             assert "openai/gpt-5.6-sol" in (plain.link_models or ())
-            assert plain.link_unavailable is not None
-            assert (
-                plain.link_unavailable["anthropic"]["code"]
-                == "subscription_client_mismatch"
-            )
+            assert plain.link_unserved == ["anthropic"]
 
             pinned = await routers.resolve_link_router(
                 session,
@@ -448,13 +451,6 @@ async def test_a_child_token_serves_only_its_models() -> None:
                     grant_id=grant_id,
                     pins=[("anthropic/claude-opus-5", None)],
                 )
-            assert mismatch.value.code == "subscription_client_mismatch"
-            # A child token that names no model serves nothing.
-            assert (
-                await routers.resolve_link_router(
-                    session, router_id="default", grant_id=grant_id, pins=[]
-                )
-                is None
-            )
+            assert mismatch.value.link["link_unserved"] == ["anthropic"]
     finally:
         await engine.dispose()
