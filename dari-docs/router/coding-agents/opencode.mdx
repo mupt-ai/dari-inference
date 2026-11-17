@@ -81,7 +81,7 @@ For another router, set `baseURL` to `https://routing.dari.dev/<router_id>/v1` a
 
 <AccordionGroup>
   <Accordion title="Agents, subagents, and background tasks">
-    The launcher pins OpenCode's built-in agents (including Scout), subagents, and title, summary, and compaction tasks to `dari/routing`. Title generation shows as **Auxiliary** and compaction as **Compaction**, both on the cheapest routable model. Subagents appear in the conversation's [Subagents view](/router/model-activity/conversations#agent-sessions).
+    The launcher pins OpenCode's built-in agents (including Scout), subagents, and title, summary, and compaction tasks to `dari/routing`. Title generation shows as **Auxiliary**, on the cheapest routable model, and compaction as **Compaction**, on the model the compacted agent is on. Subagents appear in the conversation's [Subagents view](/router/model-activity/conversations#agent-sessions).
   </Accordion>
   <Accordion title="Standalone server">
     The launcher adds `--standalone` so OpenCode starts a private server that sees Dari's configuration. `--server` and `pair` are rejected; run `dari opencode serve` to connect other clients. `service`, `session`, and `auth` run without Dari's configuration.

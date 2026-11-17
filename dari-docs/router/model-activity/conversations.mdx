@@ -55,4 +55,4 @@ dari activity conversations get <conversation_ref> --request-class main
 dari activity conversations get <conversation_ref> --request-class subagent --agent-id agent_...
 ```
 
-In the dashboard, open **Activity → Agent Sessions**. **Auxiliary**, **Compaction**, and **Side Replies** list background requests, which skip routing and run on the cheapest model. Requests without a recognized class appear under **Unknown**.
+In the dashboard, open **Activity → Agent Sessions**. **Auxiliary**, **Compaction**, and **Side Replies** list background requests, which skip routing. Those over an agent's conversation, such as compaction, run on the model that agent is on; the rest run on the cheapest model. Requests without a recognized class appear under **Unknown**.

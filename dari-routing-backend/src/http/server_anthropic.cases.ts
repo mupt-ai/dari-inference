@@ -413,7 +413,11 @@ test("Claude Code explicit auxiliary checks group without creating prefix or lea
 
 // Two models far enough apart in price that "cheapest" is unambiguous, and
 // more than one candidate so ordinary turns still reach the selector.
-function routeToCheapAndExpensive(resolveBodyCheck?: (body: Record<string, unknown>) => void, creditExhausted = false): void {
+function routeToCheapAndExpensive(
+  resolveBodyCheck?: (body: Record<string, unknown>) => void,
+  creditExhausted = false,
+  prefixHits: (body: Record<string, unknown>) => unknown[] = () => [],
+): void {
   testState.selectorResponse = {
     stopReason: "stop",
     content: [{
@@ -427,7 +431,7 @@ function routeToCheapAndExpensive(resolveBodyCheck?: (body: Record<string, unkno
   };
   globalThis.fetch = routerFetchMock({
     resolveBodyCheck,
-    resolveResponse: () => ({
+    resolveResponse: (body) => ({
       organization_id: "org_1",
       credit_exhausted: creditExhausted,
       enabled_models: ["anthropic/claude-opus-4-6", "anthropic/claude-haiku-4-6"],
@@ -454,7 +458,7 @@ function routeToCheapAndExpensive(resolveBodyCheck?: (body: Record<string, unkno
         ),
       },
       evals: [],
-      prefix_hits: [],
+      prefix_hits: prefixHits(body),
     }),
   });
 }
@@ -498,14 +502,75 @@ for (const requestClass of ["auxiliary", "compaction", "side_reply"]) {
     expect(body.dari_routing.conversation_id).not.toBe(mainBody.dari_routing.conversation_id);
     expect(testState.selectorRequests.length).toBe(selectorCalls);
     expect(testState.prefixStatePayloads.length).toBe(prefixWrites);
-    expect(backgroundResolves).toHaveLength(1);
-    expect(backgroundResolves[0]?.conversation_id).toBeUndefined();
-    expect(backgroundResolves[0]?.prefix_hashes).toBeUndefined();
+    // The second resolve only reads the main conversation's latest row.
+    expect(backgroundResolves.map((resolve) => resolve.conversation_id)).toEqual([
+      undefined,
+      mainBody.dari_routing.conversation_id,
+    ]);
+    expect(backgroundResolves.map((resolve) => resolve.prefix_hashes)).toEqual([undefined, undefined]);
     const report = testState.ingestPayloads.at(-1)!;
     expect(report.agent_session_id).toBe(mainReport.agent_session_id);
     expect(report.request_kind).toBe("other");
     expect(report.request_metadata).toMatchObject({ agent_context: { requestClass } });
     expect(report.decision_details).toMatchObject({ decision_source: "auxiliary_request" });
+  });
+}
+
+for (const [requestClass, agentId] of [["compaction", undefined], ["side_reply", undefined], ["compaction", "agent-1"]] as const) {
+  test(`Claude ${requestClass}${agentId ? " for a subagent" : ""} runs on the model its agent is on`, async () => {
+    routeToCheapAndExpensive();
+    const headers = {
+      ...CLAUDE_CODE_CLIENT_HEADERS,
+      "x-claude-code-session-id": "77777777-3333-4333-8444-555555555555",
+      ...(agentId ? { "x-claude-code-agent-id": agentId } : {}),
+    };
+    const turn = { model: "dari/routing", max_tokens: 100,
+      messages: [{ role: "user", content: "Refactor the parser" }] };
+    const agent = await postAnthropic(turn, {
+      ...headers, "x-claude-code-request-class": agentId ? "subagent" : "main",
+    });
+    expect((await agent.json()).dari_routing.selected_model).toBe("anthropic/claude-opus-4-6");
+    await drainBackgroundTelemetry();
+    const stored = testState.prefixStatePayloads.at(-1)!.prefix_entry as Record<string, unknown>;
+    const selectorCalls = testState.selectorRequests.length;
+    // The platform returns the agent's row only for its conversation.
+    routeToCheapAndExpensive(undefined, false, (body) => body.conversation_id === stored.conversation_id
+      ? [{
+          hash: stored.prefix_hash,
+          loose_hash: stored.loose_prefix_hash,
+          conversation_id: stored.conversation_id,
+          model: stored.model,
+          next_model: stored.next_model,
+          next_reasoning_effort: stored.next_reasoning_effort,
+          message_depth: stored.message_depth,
+          prompt_tokens: stored.prompt_tokens,
+          input_tokens: stored.input_tokens,
+          cache_read_tokens: stored.cache_read_tokens,
+          cache_write_tokens: stored.cache_write_tokens,
+          tool_choice_fp: stored.tool_choice_fp,
+          response_format_fp: stored.response_format_fp,
+          reasoning_bucket: stored.reasoning_bucket,
+          reason: stored.reason,
+          updated_at: new Date().toISOString(),
+        }]
+      : []);
+
+    const background = await postAnthropic({ ...turn, messages: [
+      ...turn.messages,
+      { role: "assistant", content: "done" },
+      { role: "user", content: "Summarize the conversation so far." },
+    ] }, { ...headers, "x-claude-code-request-class": requestClass });
+    const body = await background.json();
+    await drainBackgroundTelemetry();
+
+    expect(background.status).toBe(200);
+    expect(testState.selectorRequests.length).toBe(selectorCalls);
+    expect(body.dari_routing.selected_model).toBe("anthropic/claude-opus-4-6");
+    expect(body.dari_routing.reasoning_effort).toBe("high");
+    expect(testState.ingestPayloads.at(-1)?.decision_details).toMatchObject({
+      decision_source: "auxiliary_request",
+      auxiliary_request: { request_class: requestClass, model: "anthropic/claude-opus-4-6" },
+    });
   });
 }
 
