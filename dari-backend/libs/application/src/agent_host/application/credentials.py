@@ -656,7 +656,9 @@ class OrganizationCredentialService:
             SubscriptionOAuthProvider.OPENAI_CODEX.value,
             SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE.value,
         }:
-            raise ValueError("Only ChatGPT and Claude Code subscriptions have banked resets.")
+            raise ValueError(
+                "Only ChatGPT and Claude Code subscriptions have banked resets."
+            )
         if record.auto_redeem_resets != enabled:
             record.auto_redeem_resets = enabled
             record.updated_at = datetime.now(tz=UTC)
@@ -958,7 +960,11 @@ def active_model_holds(
 def _model_display_name(model: str) -> str:
     """The catalog's name for a model; a model it does not list keeps its id."""
     return next(
-        (entry.display_name for entry in catalog_document().models if entry.id == model),
+        (
+            entry.display_name
+            for entry in catalog_document().models
+            if entry.id == model
+        ),
         model,
     )
 
@@ -1028,7 +1034,7 @@ async def live_user_subscriptions(
 
 
 def active_user_subscription(
-    records: list[OrganizationCredential],
+    records: list[OrganizationCredential], *, model: str | None = None
 ) -> OrganizationCredential | None:
     """The subscription routing uses now, or None when every one is held.
 
@@ -1042,7 +1048,10 @@ def active_user_subscription(
     start = ordered.index(current)
     for offset in range(len(ordered)):
         candidate = ordered[(start + offset) % len(ordered)]
-        if _active_unavailable_until(candidate) is None:
+        if _active_unavailable_until(candidate) is None and (
+            model is None
+            or all(hold.model != model for hold in active_model_holds(candidate))
+        ):
             return candidate
     return None
 

@@ -3,6 +3,8 @@ import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
 import { LINK_GRANT_ERROR_CODES, linkGrantError, type LinkGrantErrorCode } from "@mupt-ai/dari-gateway/link/errors";
 import type {
   GatewayPlatform,
+  NextSubscription,
+  NextSubscriptionRequest,
   PendingLeaseWrite,
   PrefixStateWrite,
   RequestRecord,
@@ -26,6 +28,7 @@ import { scrubSecrets } from "@mupt-ai/dari-gateway/telemetry/scrub";
 import { compareRouterSelection } from "../runtime/router_shadow";
 import { hostedLeaseStore } from "./hosted_lease_store";
 import { hostedLink, hostedLinkStore } from "./hosted_link";
+import { subscriptionOAuthProviderFor } from "@mupt-ai/dari-gateway/providers/subscription_limits";
 import { internalBackendFetch } from "./internal_backend";
 
 /** The hosted Dari platform: the control plane's internal API, Sentry, and PostHog. */
@@ -37,6 +40,7 @@ export const hostedPlatform: GatewayPlatform = {
   readSessionPin,
   writeSessionPin,
   markSubscriptionUnavailable,
+  nextSubscription,
   recordSubscriptionUsage,
   recordUsage,
   recordRequest,
@@ -187,8 +191,8 @@ async function writeSessionPin(write: SessionPinKey & SessionPin): Promise<void>
  * Persist that a user's personal subscription is exhausted so the next
  * resolve serves their next connected subscription, or the model's API
  * credential when none is left and the router allows subscription API
- * fallback for it. A hold on one model leaves that model out of the next
- * resolve instead.
+ * fallback for it. A model hold tries the other subscriptions for that model
+ * without moving the provider's other models off the active plan.
  */
 export async function markSubscriptionUnavailable(hold: SubscriptionHold): Promise<boolean> {
   const response = await internalBackendFetch("/internal/routing/subscriptions/unavailable", {
@@ -207,6 +211,21 @@ export async function markSubscriptionUnavailable(hold: SubscriptionHold): Promi
   }
   const body: unknown = await response.json();
   return isRecord(body) && body.next_available === true;
+}
+
+async function nextSubscription(request: NextSubscriptionRequest): Promise<NextSubscription | undefined> {
+  const provider = subscriptionOAuthProviderFor(request.provider, "subscription");
+  if (provider === null) return undefined;
+  const response = await internalBackendFetch("/internal/routing/subscriptions/next", {
+    user_id: request.userId,
+    oauth_provider: provider,
+    model: request.model,
+    ...(request.linkGrantId === undefined ? {} : { link_grant_id: request.linkGrantId }),
+  });
+  if (!response.ok) throw new Error(`next subscription lookup failed with status ${response.status}`);
+  const body: unknown = await response.json();
+  if (!isRecord(body) || typeof body.credential_id !== "string" || typeof body.api_key !== "string") return undefined;
+  return { credentialId: body.credential_id, apiKey: body.api_key };
 }
 
 // Claude Code and Codex plans report usage on every response; one write per

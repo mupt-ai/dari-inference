@@ -8,10 +8,12 @@ type StepRoute = Pick<
 >;
 
 export function conversationStepRouteMetadata(
-  step: StepRoute & Pick<RoutingConversationStep, "received_at">,
+  step: StepRoute &
+    Pick<RoutingConversationStep, "received_at"> &
+    Partial<Pick<RoutingConversationStep, "error_message">>,
 ): string {
   const route = routeLabel(
-    step.selected_model ?? "Selector Unresolved",
+    step.selected_model ?? step.error_message ?? "No Model Selected",
     step.selected_reasoning_effort,
   );
   return [route, step.selected_provider, formatShortDate(step.received_at)]

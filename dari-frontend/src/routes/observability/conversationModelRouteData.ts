@@ -29,7 +29,7 @@ export function modelRouteTotals(
 ): ModelRouteTotal[] {
   const totals = new Map<string, ModelRouteTotal>();
   for (const step of steps) {
-    const model = step.selected_model ?? "Selector Unresolved";
+    const model = step.selected_model ?? "No Model Selected";
     const thinkingLevel = step.selected_reasoning_effort;
     const provider = step.selected_provider;
     const key = JSON.stringify([provider, model, thinkingLevel]);

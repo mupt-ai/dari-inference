@@ -131,6 +131,7 @@ class OrganizationCredentialValueResolver(Protocol):
         *,
         touch_last_used: bool = True,
         credential_ids: frozenset[str] | None = None,
+        model: str | None = None,
     ) -> ResolvedOrganizationCredential: ...
 
     async def resolve_by_id(
@@ -283,6 +284,8 @@ class ResolvedModelRouter:
     router_id: str
     # Execution provider -> the user's subscription credential serving it.
     subscription_credential_ids: dict[str, str] = field(default_factory=dict)
+    # Model-specific failover, leaving the provider's active plan unchanged.
+    provider_credentials: dict[str, dict[str, str]] = field(default_factory=dict)
     prefix_hits: tuple[ResolvedRoutingPrefixHit, ...] = ()
     routing_strategy: str = ROUTING_STRATEGY_DARI
     custom_config: CustomRouterConfig | None = None
@@ -1430,6 +1433,7 @@ class ModelRouterService:
         }
         unavailable_providers: set[str] = set()
         held_models: set[str] = set()
+        provider_credentials: dict[str, dict[str, str]] = {}
         for model_provider in subscription_providers:
             # A Claude or Muse Code subscription serves only its own client;
             # every other client runs on the provider's API credential.
@@ -1448,7 +1452,33 @@ class ModelRouterService:
             )
             if resolution.credential is not None:
                 credentials[model_provider] = resolution.credential
-                held_models |= resolution.held_models
+                for model in resolution.held_models:
+                    if (
+                        model not in model_configs
+                        or model_configs[model].provider != model_provider
+                    ):
+                        continue
+                    alternate = await self._resolve_attributed_user_oauth_credential(
+                        session,
+                        credential_user_id=credential_user_id,
+                        execution_providers=execution_providers,
+                        model_provider=model_provider,
+                        oauth_provider=SUBSCRIPTION_OAUTH_PROVIDERS[model_provider],
+                        credential_ids=(
+                            link_grant.credential_ids
+                            if link_grant is not None
+                            else None
+                        ),
+                        model=model,
+                    )
+                    if alternate.credential is None:
+                        held_models.add(model)
+                    else:
+                        provider_credentials[model] = {
+                            "apiKey": alternate.credential.key,
+                            "subscription": alternate.credential.oauth_provider.value,
+                            "credentialId": alternate.credential.subscription_credential_id,
+                        }
             elif (
                 resolution.unavailable or model_provider in SUBSCRIPTION_ONLY_PROVIDERS
             ):
@@ -1606,6 +1636,7 @@ class ModelRouterService:
                 active_credentials,
             ),
             provider_auth=self._resolved_provider_auth(active_credentials),
+            provider_credentials=provider_credentials,
             provider_key_sources=routing_credentials.with_subscription_provider_aliases(
                 routing_credentials.provider_key_sources(active_credentials),
                 active_credentials,
@@ -2426,6 +2457,40 @@ class ModelRouterService:
             "enabled models."
         )
 
+    async def next_subscription(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: str,
+        oauth_provider: SubscriptionOAuthProvider,
+        model: str,
+        link_grant_id: str | None = None,
+    ) -> ResolvedOrganizationCredential | None:
+        """Resolve a retry on a plan that can serve this model, within its grant."""
+        credential_ids = None
+        if link_grant_id is not None:
+            grant = await authenticated_link_grant(
+                session, grant_id=link_grant_id, pins=None, tags=None
+            )
+            if grant is None or grant.user_id != user_id:
+                return None
+            credential_ids = grant.credential_ids
+        if self._organization_credential_resolver is None:
+            raise RuntimeError(
+                "Organization credential resolution is not configured for routers."
+            )
+        try:
+            resolved = await self._organization_credential_resolver.resolve_user_oauth(
+                session,
+                user_id,
+                oauth_provider,
+                credential_ids=credential_ids,
+                model=model,
+            )
+        except OrganizationCredentialNotFoundError:
+            return None
+        return resolved if resolved.unavailable_until is None else None
+
     async def _resolve_attributed_user_oauth_credential(
         self,
         session: AsyncSession,
@@ -2435,6 +2500,7 @@ class ModelRouterService:
         model_provider: str,
         oauth_provider: SubscriptionOAuthProvider,
         credential_ids: frozenset[str] | None = None,
+        model: str | None = None,
     ) -> _AttributedUserOAuthResolution:
         if model_provider not in execution_providers:
             return _AttributedUserOAuthResolution()
@@ -2453,6 +2519,7 @@ class ModelRouterService:
                 credential_user_id,
                 oauth_provider,
                 credential_ids=credential_ids,
+                **({"model": model} if model is not None else {}),
             )
             if (
                 stored.credential_scope != "user"

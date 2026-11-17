@@ -774,6 +774,34 @@ def test_subscription_model_hold_round_trips_through_the_api() -> None:
             )
         ]
 
+        next_payload = {
+            "user_id": user_id,
+            "oauth_provider": "openai_codex",
+            "model": "openai/gpt-5.6-spark",
+        }
+        assert (
+            client.post(
+                "/internal/routing/subscriptions/next", json=next_payload
+            ).status_code
+            == 401
+        )
+        assert client.post(
+            "/internal/routing/subscriptions/next",
+            headers=internal_headers,
+            json=next_payload,
+        ).json() == {"credential_id": None, "api_key": None}
+        # Only this model is exhausted. Another model still uses the same plan.
+        serving = client.post(
+            "/internal/routing/subscriptions/next",
+            headers=internal_headers,
+            json={**next_payload, "model": "openai/gpt-5.6-sol"},
+        )
+        assert serving.status_code == 200
+        assert serving.json() == {
+            "credential_id": credential["id"],
+            "api_key": "openai_codex-access",
+        }
+
         cleared = client.post(
             f"/v1/organizations/{organization_id}/credentials/OPENAI_CODEX_OAUTH_TOKEN/mark-available",
             headers=_auth_headers(token),

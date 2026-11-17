@@ -1357,7 +1357,10 @@ async def test_delete_custom_router_model_prunes_org_router_links() -> None:
                 provider_keys={},
                 provider_key_sources={"acme": "user"},
                 routing_strategy="custom",
-                role_models={"main": "acme/qwen3-keep", "subagent": "acme/qwen3-delete"},
+                role_models={
+                    "main": "acme/qwen3-keep",
+                    "subagent": "acme/qwen3-delete",
+                },
                 custom_config={
                     "rules": [
                         {
@@ -4557,7 +4560,7 @@ async def test_unavailable_subscription_keeps_only_models_with_api_fallback() ->
 
 
 @pytest.mark.asyncio
-async def test_model_hold_drops_only_that_model_from_the_subscription() -> None:
+async def test_model_hold_uses_another_subscription_before_dropping_the_model() -> None:
     engine, session_factory = await _build_sqlite_engine_and_factory()
     cipher = InsecureTestCredentialCipher()
     organization_service, router_service = _services(
@@ -4683,6 +4686,63 @@ async def test_model_hold_drops_only_that_model_from_the_subscription() -> None:
                 match="unavailable for every model",
             ):
                 await resolve(opus_only.id)
+
+            # Another plan can serve the held model without moving the
+            # provider's other models off their current subscription.
+            other_credential = dataclasses.replace(
+                credential, access_token="sk-ant-oat-other"
+            )
+            other = await credential_service.upsert_oauth_credential(
+                session,
+                organization_id,
+                name="ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_2",
+                credential=other_credential,
+                encrypted_value=await cipher.encrypt(
+                    serialize_subscription_oauth_credential(other_credential)
+                ),
+                user_id=bootstrapped.user_id,
+            )
+            pooled = await resolve(router.id)
+            assert pooled.enabled_models == router.enabled_models
+            assert pooled.provider_keys == {"anthropic": "sk-ant-oat-personal"}
+            assert pooled.provider_credentials == {
+                "anthropic/claude-opus-5": {
+                    "apiKey": "sk-ant-oat-other",
+                    "subscription": "anthropic_claude_code",
+                    "credentialId": other.credential.id,
+                }
+            }
+            assert (
+                await resolve(opus_only.id)
+            ).enabled_models == opus_only.enabled_models
+            retry = await router_service.next_subscription(
+                session,
+                user_id=bootstrapped.user_id,
+                oauth_provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
+                model="anthropic/claude-opus-5",
+            )
+            assert retry is not None and retry.credential_id == other.credential.id
+            assert (
+                await router_service.next_subscription(
+                    session,
+                    user_id=bootstrapped.user_id,
+                    oauth_provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
+                    model="anthropic/claude-opus-5",
+                    link_grant_id="missing",
+                )
+                is None
+            )
+            # Exhausting that model on both plans removes only that model.
+            await credential_service.mark_user_oauth_unavailable(
+                session,
+                user_id=bootstrapped.user_id,
+                provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
+                credential_id=other.credential.id,
+                until=resets_at,
+                reason="Model limit on the second plan",
+                model="anthropic/claude-opus-5",
+            )
+            assert (await resolve(router.id)).enabled_models == during.enabled_models
 
             cleared = await credential_service.mark_credential_available(
                 session,
@@ -4989,7 +5049,9 @@ def test_chatgpt_subscriptions_execute_against_the_configured_backend(
     assert local["openai/test-model"].provider == "openai-codex"
 
 
-def test_opencode_go_is_always_served_by_its_subscription_without_api_fallback() -> None:
+def test_opencode_go_is_always_served_by_its_subscription_without_api_fallback() -> (
+    None
+):
     from agent_host.application.routing import (
         _legacy_api_fallback_models,
         _normalize_subscription_api_fallback_models,
@@ -4997,8 +5059,12 @@ def test_opencode_go_is_always_served_by_its_subscription_without_api_fallback()
     )
 
     providers = ("fireworks", "opencode-go")
-    assert _normalize_subscription_providers(None, providers=providers) == ("opencode-go",)
-    assert _normalize_subscription_providers([], providers=providers) == ("opencode-go",)
+    assert _normalize_subscription_providers(None, providers=providers) == (
+        "opencode-go",
+    )
+    assert _normalize_subscription_providers([], providers=providers) == (
+        "opencode-go",
+    )
     assert _normalize_subscription_providers(None, providers=("fireworks",)) == ()
     # Released CLIs' router-wide fallback switch never covers Go models.
     assert _legacy_api_fallback_models(

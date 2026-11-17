@@ -375,7 +375,7 @@ function ModelPerformanceRow({
           />
           <span className="truncate" title={model.model}>
             {model.model === "selector-unresolved"
-              ? "Selector Unresolved"
+              ? "No Model Selected"
               : model.model}
           </span>
         </span>

@@ -52,6 +52,10 @@ from agent_host.contracts import (
     RoutingSubscriptionUnavailableResponseBody,
     SubscriptionOAuthProvider,
 )
+from agent_host.contracts.routing_api import (
+    RoutingNextSubscriptionPayload,
+    RoutingNextSubscriptionResponseBody,
+)
 from agent_host.execution import (
     ClaudeSubscriptionRecovery,
     CodexSubscriptionRecovery,
@@ -242,6 +246,7 @@ async def resolve_model_router(
         provider_auth=resolved.provider_auth,
         provider_key_sources=resolved.provider_key_sources,
         subscription_credential_ids=resolved.subscription_credential_ids,
+        provider_credentials=resolved.provider_credentials,
         link_grant_id=resolved.link_grant_id,
         link_models=(
             None if resolved.link_models is None else list(resolved.link_models)
@@ -679,7 +684,9 @@ async def mark_subscription_unavailable(
         and not next_available
     ):
         # Claude Code can spend a banked limit reset once the whole pool is held.
-        next_available = await claude_recovery.reconcile(session, user_id=payload.user_id)
+        next_available = await claude_recovery.reconcile(
+            session, user_id=payload.user_id
+        )
     if payload.model is None and payload.link_grant_id is not None:
         # A Link grant may only fail over among the plans the user granted.
         next_available = await link_grant_has_available_subscription(
@@ -690,6 +697,31 @@ async def mark_subscription_unavailable(
     return RoutingSubscriptionUnavailableResponseBody(
         updated=hold.updated,
         next_available=next_available,
+    )
+
+
+@router.post("/subscriptions/next", response_model=RoutingNextSubscriptionResponseBody)
+async def next_subscription(
+    payload: RoutingNextSubscriptionPayload,
+    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_db_session),
+    service: ModelRouterService = Depends(get_model_router_service),
+) -> RoutingNextSubscriptionResponseBody:
+    """Serve the same request on another plan after persisting its quota hold."""
+    require_internal_token(settings, internal_token)
+    resolved = await service.next_subscription(
+        session,
+        user_id=payload.user_id,
+        oauth_provider=payload.oauth_provider,
+        model=payload.model,
+        link_grant_id=payload.link_grant_id,
+    )
+    await session.commit()
+    if resolved is None:
+        return RoutingNextSubscriptionResponseBody()
+    return RoutingNextSubscriptionResponseBody(
+        credential_id=resolved.credential_id, api_key=resolved.value
     )
 
 

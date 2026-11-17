@@ -192,6 +192,21 @@ async def test_a_link_grant_routes_only_on_its_subscriptions() -> None:
                 await session.get(OrganizationCredential, codex_b)
             ).subscription_activated_at is None
 
+            retry_args = dict(
+                user_id=user_id,
+                oauth_provider=SubscriptionOAuthProvider.OPENAI_CODEX,
+                model="openai/gpt-5.6-terra",
+                link_grant_id=grant_id,
+            )
+            retry = await routers.next_subscription(session, **retry_args)
+            assert retry is not None and retry.credential_id == codex_b
+            assert (
+                await routers.next_subscription(
+                    session, **{**retry_args, "user_id": "another-user"}
+                )
+                is None
+            )
+
             # Named routers are not open to grants.
             assert (
                 await routers.resolve_link_router(
@@ -221,6 +236,7 @@ async def test_a_link_grant_routes_only_on_its_subscriptions() -> None:
                 )
             assert exhausted.value.code == "subscription_exhausted"
             assert exhausted.value.resets_at is not None
+            assert await routers.next_subscription(session, **retry_args) is None
             assert isinstance(exhausted.value, PersonalSubscriptionUnavailableError)
 
             # A revoked grant resolves nothing.
@@ -237,6 +253,7 @@ async def test_a_link_grant_routes_only_on_its_subscriptions() -> None:
                 is None
             )
             assert await list_link_grants(session, user_id=user_id) == []
+            assert await routers.next_subscription(session, **retry_args) is None
     finally:
         await engine.dispose()
 

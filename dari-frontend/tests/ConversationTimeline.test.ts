@@ -34,6 +34,22 @@ test("omits unavailable thinking levels without leaving an extra separator", () 
   expect(formatted).not.toContain("openai/gpt-5.6-luna  ·");
 });
 
+test("shows the recorded failure instead of blaming the selector when no model was selected", () => {
+  expect(conversationStepRouteMetadata({
+    ...metadata,
+    selected_model: null,
+    selected_reasoning_effort: null,
+    selected_provider: null,
+    error_message: "Your personal subscription is unavailable for every model on this router.",
+  })).toStartWith("Your personal subscription is unavailable for every model on this router. ·");
+  expect(conversationStepRouteMetadata({
+    ...metadata,
+    selected_model: null,
+    selected_reasoning_effort: null,
+    selected_provider: null,
+  })).toStartWith("No Model Selected ·");
+});
+
 test("labels a single-candidate bypass as auto-selected without selector thinking", () => {
   const step = {
     decision_source: "speculative_selector",

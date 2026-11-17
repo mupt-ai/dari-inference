@@ -94,6 +94,7 @@ class OrganizationCredentialResolver:
         *,
         touch_last_used: bool = True,
         credential_ids: frozenset[str] | None = None,
+        model: str | None = None,
     ) -> ResolvedOrganizationCredential:
         """Resolve the user's active subscription for a provider.
 
@@ -103,6 +104,8 @@ class OrganizationCredentialResolver:
 
         `credential_ids` limits the choice to those subscriptions, as for a
         Dari Link grant, without moving the user's own active subscription.
+        `model` skips plans holding that model without changing the active plan
+        for other models.
         """
         records = await live_user_subscriptions(
             session, user_id=user_id, provider=provider
@@ -115,14 +118,22 @@ class OrganizationCredentialResolver:
             )
         record = (
             activate_user_subscription(records)
-            if credential_ids is None
-            else active_user_subscription(records)
+            if credential_ids is None and model is None
+            else active_user_subscription(records, model=model)
         )
         if record is None:
             # An exhausted plan needs neither refresh nor a last-used stamp.
             unavailable_until = min(
                 until
-                for until in map(_active_unavailable_until, records)
+                for record in records
+                for until in (
+                    _active_unavailable_until(record),
+                    *(
+                        hold.unavailable_until
+                        for hold in active_model_holds(record)
+                        if hold.model == model
+                    ),
+                )
                 if until is not None
             )
             return ResolvedOrganizationCredential(

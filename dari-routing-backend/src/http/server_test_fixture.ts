@@ -50,6 +50,7 @@ export const testState: {
   providerHttpErrorOnceByModel: Record<string, () => Response>;
   subscriptionUnavailableCalls: Array<Record<string, unknown>>;
   subscriptionUsageCalls: Array<Record<string, unknown>>;
+  nextSubscription: (payload: Record<string, unknown>) => Record<string, unknown>;
   // The control plane's hold answer: whether another subscription now serves.
   subscriptionHold: (payload: Record<string, unknown>) => { updated: boolean; next_available: boolean };
   providerUsageOverride: Record<string, unknown> | null;
@@ -97,6 +98,7 @@ export const testState: {
   providerHttpErrorOnceByModel: {},
   subscriptionUnavailableCalls: [],
   subscriptionUsageCalls: [],
+  nextSubscription: () => ({}),
   subscriptionHold: () => ({ updated: true, next_available: false }),
   providerUsageOverride: null,
   completionGate: null,
@@ -488,6 +490,9 @@ export function routerFetchMock(args: {
       testState.subscriptionUsageCalls.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
       return new Response(null, { status: 204 });
     }
+    if (url.endsWith("/internal/routing/subscriptions/next")) {
+      return Response.json(testState.nextSubscription(JSON.parse(String(init?.body))));
+    }
     if (url.endsWith("/internal/routing/subscriptions/unavailable")) {
       const payload = JSON.parse(String(init?.body)) as Record<string, unknown>;
       testState.subscriptionUnavailableCalls.push(payload);
@@ -748,6 +753,7 @@ beforeEach(() => {
   testState.providerHttpErrorOnceByModel = {};
   testState.subscriptionUnavailableCalls = [];
   testState.subscriptionUsageCalls = [];
+  testState.nextSubscription = () => ({});
   testState.subscriptionHold = () => ({ updated: true, next_available: false });
   testState.providerUsageOverride = null;
   testState.completionGate = null;

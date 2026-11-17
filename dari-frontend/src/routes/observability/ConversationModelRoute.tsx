@@ -159,8 +159,8 @@ function ModelRouteTotals({ totals }: { totals: ModelRouteTotal[] }) {
               </span>
               <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">
                 {total.thinkingLevel === null
-                  ? (total.provider ?? "Selector Unresolved")
-                  : `${thinkingLevelLabel(total.thinkingLevel)} · ${total.provider ?? "Selector Unresolved"}`}
+                  ? (total.provider ?? "No Model Selected")
+                  : `${thinkingLevelLabel(total.thinkingLevel)} · ${total.provider ?? "No Model Selected"}`}
               </span>
             </th>
             <td className="px-2 py-2.5 text-right tabular-nums">

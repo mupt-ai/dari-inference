@@ -101,8 +101,8 @@ test("an exhausted Claude Code subscription skips retries and tells the control 
 });
 
 // A plan can cap one model family on its own (a weekly Opus or Fable limit).
-// Only that model is held, and the client's retry routes to the others.
-test("a Claude Code model-family limit holds only that model and asks for a retry", async () => {
+// Only that model is held; the same turn uses another plan when available.
+for (const anotherPlan of [false, true]) test(`a Claude Code model limit ${anotherPlan ? "fails over immediately" : "asks for a retry when no plan remains"}`, async () => {
   testState.providerHttpErrorOnceByModel["anthropic/claude-sonnet-4-6"] = () => Response.json(
     { type: "error", error: { type: "rate_limit_error", message: "You have exceeded your usage limit." } },
     {
@@ -115,14 +115,25 @@ test("a Claude Code model-family limit holds only that model and asks for a retr
     },
   );
   testState.subscriptionHold = (payload) => ({ updated: true, next_available: payload.model !== undefined });
+  testState.nextSubscription = (payload) => {
+    expect(payload).toEqual({ user_id: "usr_attributed", oauth_provider: "anthropic_claude_code", model: "anthropic/claude-sonnet-4-6" });
+    return anotherPlan ? { credential_id: "cred_other", api_key: "sk-ant-oat-other" } : {};
+  };
   selectClaude();
   globalThis.fetch = routerFetchMock({ resolveResponse: subscriptionRouter({}) });
 
   const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
 
-  expect(response.status).toBe(503);
-  expect(response.headers.get("retry-after")).toBe("1");
-  expect(await response.text()).toContain("usage limit for anthropic/claude-sonnet-4-6 is reached");
+  if (anotherPlan) {
+    expect(response.status).toBe(200);
+    await response.text();
+    expect(testState.providerCalls.filter((call) => call.model === "anthropic/claude-sonnet-4-6").map((call) => call.apiKey))
+      .toEqual(["sk-ant-oat-subscription", "sk-ant-oat-other"]);
+  } else {
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("1");
+    expect(await response.text()).toContain("usage limit for anthropic/claude-sonnet-4-6 is reached");
+  }
   expect(testState.subscriptionUnavailableCalls).toEqual([{
     user_id: "usr_attributed",
     oauth_provider: "anthropic_claude_code",

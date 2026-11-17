@@ -119,9 +119,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
     openai_group = next(
         group for group in catalog.json()["groups"] if group["provider"] == "openai"
     )
-    assert any(
-        model["id"] == "openai/gpt-6.1-sol" for model in openai_group["models"]
-    )
+    assert any(model["id"] == "openai/gpt-6.1-sol" for model in openai_group["models"])
     assert api_key.status_code == 201
     assert api_key.json()["key_type"] == "routing"
     assert api_key.json()["attributed_to_user_id"] is not None
@@ -145,6 +143,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "provider_auth": {},
         "provider_key_sources": {"openai": "user"},
         "subscription_credential_ids": {},
+        "provider_credentials": {},
         "link_grant_id": None,
         "link_models": None,
         "link_unavailable": None,
@@ -176,7 +175,15 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                 "output": 20.0,
                 "cached_input": 0.4,
                 "cache_write": 5.0,
-                "tiers": [{"input_tokens_above": 272000, "input": 8.0, "output": 30.0, "cached_input": 0.8, "cache_write": 10.0}],
+                "tiers": [
+                    {
+                        "input_tokens_above": 272000,
+                        "input": 8.0,
+                        "output": 30.0,
+                        "cached_input": 0.8,
+                        "cache_write": 10.0,
+                    }
+                ],
             }
         },
         "model_configs": {
@@ -209,7 +216,15 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                     "output": 20.0,
                     "cached_input": 0.4,
                     "cache_write": 5.0,
-                    "tiers": [{"input_tokens_above": 272000, "input": 8.0, "output": 30.0, "cached_input": 0.8, "cache_write": 10.0}],
+                    "tiers": [
+                        {
+                            "input_tokens_above": 272000,
+                            "input": 8.0,
+                            "output": 30.0,
+                            "cached_input": 0.8,
+                            "cache_write": 10.0,
+                        }
+                    ],
                 },
                 "supports_managed_key": True,
                 "fast_mode": False,
@@ -218,7 +233,15 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                     "output": 40.0,
                     "cached_input": 0.8,
                     "cache_write": 10.0,
-                    "tiers": [{"input_tokens_above": 272000, "input": 16.0, "output": 60.0, "cached_input": 1.6, "cache_write": 20.0}],
+                    "tiers": [
+                        {
+                            "input_tokens_above": 272000,
+                            "input": 16.0,
+                            "output": 60.0,
+                            "cached_input": 1.6,
+                            "cache_write": 20.0,
+                        }
+                    ],
                 },
             }
         },
@@ -797,7 +820,11 @@ def test_router_role_models_round_trip() -> None:
         unchanged = client.put(
             router_url,
             headers=_auth_headers(token),
-            json={"name": "Static router", "enabled_models": models, "provider_keys": {}},
+            json={
+                "name": "Static router",
+                "enabled_models": models,
+                "provider_keys": {},
+            },
         )
         dropped_pinned_model = client.put(
             router_url,
@@ -848,7 +875,9 @@ def test_router_role_models_round_trip() -> None:
     }
     assert unchanged.status_code == 200
     assert unchanged.json()["role_models"] == pinned
-    assert unchanged.json()["role_prompts"]["main"] == "Delegate exploration to subagents."
+    assert (
+        unchanged.json()["role_prompts"]["main"] == "Delegate exploration to subagents."
+    )
     assert dropped_pinned_model.status_code == 400
     assert "role_models.subagent" in dropped_pinned_model.json()["detail"]
     assert cleared.status_code == 200

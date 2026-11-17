@@ -32,7 +32,9 @@ from .routing_observability_api import sanitize_routing_request_metadata
 
 ClientHarness = Literal["claude_code", "muse_code"]
 # Coding agents `dari` launches; each uses its assigned router or the default.
-CodingAgent = Literal["claude_code", "codex", "muse_code", "opencode", "pi", "openclaw", "hermes"]
+CodingAgent = Literal[
+    "claude_code", "codex", "muse_code", "opencode", "pi", "openclaw", "hermes"
+]
 # "subscription" is accepted only for providers a personal subscription alone
 # serves (OpenCode Go), so router summaries round-trip.
 ProviderKeySource = Literal["user", "managed", "subscription"]
@@ -844,6 +846,7 @@ class ResolveRouterResponseBody(BaseModel):
     # Execution provider -> the user's subscription credential serving it, so
     # a usage-limit hold lands on exactly that subscription.
     subscription_credential_ids: dict[str, str] = Field(default_factory=dict)
+    provider_credentials: dict[str, dict[str, str]] = Field(default_factory=dict)
     # Set when a Dari Link token resolved the router: only that grant's
     # subscriptions serve the request.
     link_grant_id: str | None = None
@@ -1380,6 +1383,22 @@ class RoutingSubscriptionUnavailableResponseBody(BaseModel):
 
     updated: bool
     next_available: bool = False
+
+
+class RoutingNextSubscriptionPayload(BaseModel):
+    """A retry must use a plan with quota for the same model."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str
+    oauth_provider: SubscriptionOAuthProvider
+    model: str = Field(min_length=1, max_length=200)
+    link_grant_id: str | None = None
+
+
+class RoutingNextSubscriptionResponseBody(BaseModel):
+    credential_id: str | None = None
+    api_key: str | None = None
 
 
 class RoutingSubscriptionUsageWindowPayload(BaseModel):
