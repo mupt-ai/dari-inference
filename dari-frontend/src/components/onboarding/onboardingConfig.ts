@@ -21,8 +21,8 @@ const AGENT_COMMANDS: Record<AgentTool, string> = {
   opencode: "dari opencode",
   pi: "dari pi",
   // Desktop apps never run through the launcher; setup writes their config.
-  "claude-app": "dari claude --setup",
-  "codex-app": "dari codex --setup",
+  "claude-app": "dari claude --setup-desktop",
+  "codex-app": "dari codex --setup-desktop",
 };
 
 export function buildAgentSnippet(tool: AgentTool): string {

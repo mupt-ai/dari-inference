@@ -4,24 +4,24 @@ description: "Run Hermes Agent through a Dari Router."
 icon: "terminal"
 ---
 
-Install the [Dari CLI](/install-cli), then launch Hermes Agent through your organization's default router:
+Install the [Dari CLI](/install-cli), set Hermes Agent up once to route through your organization's default router, then launch it:
 
 ```bash
+dari hermes --setup-cli
 dari hermes
 ```
 
-Hermes runs its chats, messaging platforms, and scheduled tasks through a shared gateway that reads `config.yaml`, so a single launch cannot route only itself. `dari hermes` writes Dari into the config that `hermes config path` reports (it follows `HERMES_HOME` and the active profile), then starts the installed `hermes` executable with every following argument. Your other providers, platforms, and settings are kept. New sessions use Dari; run `hermes gateway restart` to move messaging sessions that are already open.
+Hermes runs its chats, messaging platforms, and scheduled tasks through a shared gateway that reads `config.yaml`, so a single launch cannot route only itself. `dari hermes --setup-cli` writes Dari into the config that `hermes config path` reports (it follows `HERMES_HOME` and the active profile) and exits; `dari hermes` starts the installed `hermes` executable with every following argument and refuses to start until setup has run. Launches never change the config. Your other providers, platforms, and settings are kept. New sessions use Dari; run `hermes gateway restart` to move messaging sessions that are already open.
 
-Setup adds a `dari` entry under `providers` that offers your router's models and makes it the main model: `model.provider: dari` and `model.default: dari/routing` (or your router's first model, without Autorouting). It removes the main model's own `base_url`, `api_key`, `api_mode`, and `context_length`, which would otherwise steer Dari's route, and saves what it replaced in `dari-setup.json` beside `config.yaml`. To set up without launching, or to undo it and restore your previous main model:
+Setup adds a `dari` entry under `providers` that offers your router's models and makes it the main model: `model.provider: dari` and `model.default: dari/routing` (or your router's first model, without Autorouting). It removes the main model's own `base_url`, `api_key`, `api_mode`, and `context_length`, which would otherwise steer Dari's route, and saves what it replaced in `dari-setup.json` beside `config.yaml`. To undo it and restore your previous main model:
 
 ```bash
-dari hermes --setup
 dari hermes --remove-setup
 ```
 
 On first use, Dari signs you in if needed and creates and privately caches a Routing key, which setup writes as the entry's `api_key`. Gateway includes personal subscriptions, Dari managed billing, and bring-your-own provider keys; the $20/month individual Autorouting plan unlocks the `dari/routing` router. Gateway serves any model enabled on your router: switch between them with `/model custom:dari:dari/model/<model>`. To subscribe, run `dari accounts` and choose **Get auto-routing** (or press `a` in the setup model picker).
 
-On first launch, setup opens an **Accounts** page where you can connect one or more ChatGPT subscriptions, connect an API key (Vercel AI Gateway, OpenRouter, or direct provider keys), or choose Dari managed billing. Run `dari accounts` to open it again. Each launch refreshes the entry, so run `dari hermes` or `dari hermes --setup` again after changing the router's models.
+On first setup, Dari opens an **Accounts** page where you can connect one or more ChatGPT subscriptions, connect an API key (Vercel AI Gateway, OpenRouter, or direct provider keys), or choose Dari managed billing. Run `dari accounts` to open it again. Run `dari hermes --setup-cli` again after changing the router's models.
 
 Hermes sends Chat Completions requests through the router at `/v1`. Setup configures a one-million-token context window and sends Hermes's session id in `x-session-affinity`, which groups all requests from one Hermes session under the same conversation in **Activity**.
 

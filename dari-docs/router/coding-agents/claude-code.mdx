@@ -16,13 +16,13 @@ The launcher can use your Claude Code personal subscription through Gateway, whi
 
 On first launch, setup opens an **Accounts** page where you can connect one or more Claude Code or ChatGPT subscriptions (a ChatGPT subscription serves OpenAI models), connect an API key (Vercel AI Gateway, OpenRouter, or direct provider keys), or choose Dari managed billing. Later launches go straight to the agent; run `dari accounts` to open the page again. In the model picker, each model shows what pays for it (a subscription, an API key, or Dari credits), preferring a subscription; press `s` to change it.
 
-When your subscription hits its usage limit, Dari records the reset time Anthropic reports and stops sending it requests until then. Anthropic models with **API Fallback** turned on keep running on the router's Anthropic API fallback credential; the others pause until the subscription is available again, and if none remain the request is refused. Turn on **API Fallback** per model on the router's **Models & Keys** tab or with `dari router update <router_id> --api-fallback <model>`; see [Personal Subscriptions](/router/configure-provider-keys#personal-subscriptions). The **Subscriptions & Keys** page shows the hold, and **Mark Available** in the subscription's menu (or `dari credentials subscription mark-available claude-code`) clears it early.
+When your subscription hits its usage limit, Dari records the reset time Anthropic reports and stops sending it requests until then. Anthropic models with **API Fallback** turned on keep running on the router's Anthropic API fallback credential; the others pause until the subscription is available again, and if none remain the request is refused. Turn on **API Fallback** per model on the router's **Models & Keys** tab or with `dari router update <router_id> --api-fallback <model>`; see [Personal Subscriptions](/router/configure-provider-keys#personal-subscriptions). The **Subscriptions & Keys** page shows the hold, and **Mark Available** in the subscription's menu (or `dari accounts subscription mark-available claude-code`) clears it early.
 
 Some plans also cap a single model family on its own, such as a weekly Opus limit. When Anthropic reports that only that model's limit is reached, Dari holds just that model on the subscription until its reset: the request that hit it returns a retryable error, and the retry routes to the router's other models on the same subscription. The held model shows under the subscription on **Subscriptions & Keys** and in `dari accounts`, and **Mark Available** clears it too.
 
-You can connect several subscriptions under **Subscriptions & Keys** (**Add Subscription**) or with `dari credentials subscription connect claude-code`, and name each one from its menu (**Rename**) or with `dari credentials subscription rename`. Dari uses one at a time: the active subscription serves every request until it hits its usage limit, then Dari holds it until its reset and makes the next one in connection order active. The request that hit the limit returns a retryable error so your agent's retry lands on the next subscription, and routing stays there even after the first resets. API fallback applies only once every connected subscription is held.
+You can connect several subscriptions under **Subscriptions & Keys** (**Add Subscription**) or with `dari accounts subscription connect claude-code`, and name each one from its menu (**Rename**) or with `dari accounts subscription rename`. Dari uses one at a time: the active subscription serves every request until it hits its usage limit, then Dari holds it until its reset and makes the next one in connection order active. The request that hit the limit returns a retryable error so your agent's retry lands on the next subscription, and routing stays there even after the first resets. API fallback applies only once every connected subscription is held.
 
-Anthropic sometimes grants an account limit resets, the ones Claude Code's `/limit-reset` spends. When every Claude Code subscription is held and you turned on **Use Banked Resets** in a subscription's menu under **Subscriptions & Keys** (or ran `dari credentials subscription auto-reset claude-code on`), Dari claims one of that account's resets, choosing the subscription that would otherwise stay out longest. Banked resets are off by default.
+Anthropic sometimes grants an account limit resets, the ones Claude Code's `/limit-reset` spends. When every Claude Code subscription is held and you turned on **Use Banked Resets** in a subscription's menu under **Subscriptions & Keys** (or ran `dari accounts subscription auto-reset claude-code on`), Dari claims one of that account's resets, choosing the subscription that would otherwise stay out longest. Banked resets are off by default.
 
 Every following argument is forwarded to Claude Code:
 
@@ -66,17 +66,19 @@ To nudge the main agent to delegate more, add a role prompt. It is appended to t
 dari router update <router_id> --main-prompt "Delegate codebase exploration and independent edits to subagents."
 ```
 
-## Desktop App
+## Plain `claude` and the Desktop App
 
-The Claude desktop app does not run through the launcher. Configure it once:
+`dari claude` itself never changes your Claude Code settings. To make plain `claude` route through Dari, or the Claude desktop app, which never runs through the launcher, set it up once:
 
 ```bash
-dari claude --setup
+dari claude --setup-cli                   # plain claude
+dari claude --setup-desktop               # the Claude app
+dari claude --setup-cli --setup-desktop   # both
 ```
 
-Setup runs the same sign-in, router, and account onboarding as `dari claude`, then writes Dari into the app's configuration and exits. Restart the app to apply it. The app's model picker shows the same models as the launcher; run `dari claude --setup` again after changing the router's models. To undo it, run `dari claude --remove-setup`.
+Setup runs the same sign-in, router, and account onboarding as `dari claude`, writes Dari into `~/.claude/settings.json` (`--setup-cli`) or the app's configuration (`--setup-desktop`), then exits. Restart the app to apply it. The app's model picker shows the same models as the launcher; run setup again after changing the router's models. To undo both, run `dari claude --remove-setup`.
 
-Setup applies a Dari gateway entry in the app's third-party inference settings, so the app signs in through Dari instead of claude.ai, and sets `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` in `~/.claude/settings.json` so subagents get their own routing. The Claude app lists only Claude models: routing appears as **Dari Routing**, and explicit models from other families are left out.
+Desktop setup applies a Dari gateway entry in the app's third-party inference settings, so the app signs in through Dari instead of claude.ai, and sets `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` in `~/.claude/settings.json` so subagents get their own routing. The Claude app lists only Claude models: routing appears as **Dari Routing**, and explicit models from other families are left out.
 
 The Routing key is stored in that configuration because desktop apps do not inherit shell environment variables.
 
