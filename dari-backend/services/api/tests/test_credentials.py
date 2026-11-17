@@ -534,16 +534,50 @@ def test_subscription_usage_reported_by_routing_shows_until_its_window_resets() 
         assert usage["utilization"] == 0.62
         assert datetime.fromisoformat(usage["resets_at"]) == resets_at
         assert [
-            (window["minutes"], window["utilization"], window["model_family"])
+            (
+                window["label"],
+                window["minutes"],
+                window["utilization"],
+                window["model_family"],
+            )
             for window in usage["windows"]
-        ] == [(300, 0.62, None), (10080, 0.2, None), (10080, 1, "fable")]
-        # Model-specific and shared responses may omit each other's meters.
-        shared = [
-            window for window in usage["windows"] if window["model_family"] is None
+        ] == [
+            ("5 Hour", 300, 0.62, None),
+            ("Weekly", 10080, 0.2, None),
+            ("Claude Fable Weekly", 10080, 1, "fable"),
         ]
+        # Held until the weekly reset: the plan's weekly window shows full,
+        # and the Fable window keeps its own reading.
+        assert client.post(
+            "/internal/routing/subscriptions/unavailable",
+            headers=internal_headers,
+            json={
+                "user_id": user_id,
+                "oauth_provider": "anthropic_claude_code",
+                "unavailable_until": week_resets_at.isoformat(),
+                "reason": "Claude Code usage limit reached.",
+            },
+        ).json()["updated"]
+        assert [
+            (window["label"], window["utilization"])
+            for window in listed_usage()["windows"]
+        ] == [("5 Hour", 0.62), ("Weekly", 1), ("Claude Fable Weekly", 1)]
+        assert (
+            client.post(
+                f"/v1/organizations/{organization_id}/credentials/ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN/mark-available",
+                headers=_auth_headers(token),
+            ).status_code
+            == 200
+        )
+        # Model-specific and shared responses may omit each other's meters.
+        reported = [
+            {key: value for key, value in window.items() if key != "label"}
+            for window in usage["windows"]
+        ]
+        shared = [window for window in reported if window["model_family"] is None]
         assert report(user_id, resets_at, shared) == 204
         assert listed_usage()["windows"][-1]["model_family"] == "fable"
-        family = {**usage["windows"][-1], "utilization": 0.8}
+        family = {**reported[-1], "utilization": 0.8}
         assert report(user_id, week_resets_at, [family]) == 204
         usage = listed_usage()
         assert usage["utilization"] == 0.62
@@ -887,6 +921,11 @@ def test_subscription_usage_limit_hold_round_trips_through_the_api() -> None:
         [credential] = listed.json()["credentials"]
         assert datetime.fromisoformat(credential["unavailable_until"]) == resets_at
         assert credential["unavailable_reason"] == "ChatGPT usage limit reached."
+        # Held with no usage reported, the hold names its own window.
+        assert [
+            (window["label"], window["utilization"])
+            for window in credential["usage"]["windows"]
+        ] == [("5 Hour", 1)]
 
         cleared = client.post(
             f"/v1/organizations/{organization_id}/credentials/OPENAI_CODEX_OAUTH_TOKEN/mark-available",

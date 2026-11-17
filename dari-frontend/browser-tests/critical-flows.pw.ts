@@ -255,6 +255,7 @@ test("manages each personal subscription from its menu", async ({ page, request 
     auto_redeem_resets: false,
     deleted_at: null,
   };
+  const heldUntil = new Date(Date.now() + 3 * 3600_000).toISOString();
   const held = {
     ...subscription,
     id: "cred_claude_2",
@@ -263,9 +264,15 @@ test("manages each personal subscription from its menu", async ({ page, request 
     oauth_provider: "anthropic_claude_code",
     provider: "anthropic",
     created_at: "2026-10-02T00:00:00Z",
-    unavailable_until: new Date(Date.now() + 3 * 3600_000).toISOString(),
+    unavailable_until: heldUntil,
     unavailable_reason: "Claude Code five hour usage limit reached.",
     subscription_active: false,
+    // The API shows a held plan's window full.
+    usage: {
+      utilization: 1,
+      resets_at: heldUntil,
+      windows: [{ label: "5 Hour", minutes: 300, utilization: 1, resets_at: heldUntil }],
+    },
   };
   const claude = {
     ...held,
@@ -277,6 +284,7 @@ test("manages each personal subscription from its menu", async ({ page, request 
     unavailable_until: null,
     unavailable_reason: null,
     subscription_active: true,
+    usage: null,
   };
   let listed = [subscription, held, claude];
   await page.route(/\/v1\/organizations\/[^/]+\/credentials(\?[^/]*)?$/, (route) =>
@@ -295,7 +303,7 @@ test("manages each personal subscription from its menu", async ({ page, request 
   await page.goto("/credentials");
   const claudeGroup = page.getByRole("region", { name: "Claude Code Subscriptions" });
   await expect(claudeGroup).toContainText("Personal Max");
-  await expect(claudeGroup.getByRole("meter", { name: /(5 Hour|Weekly) Usage/ })).toHaveAttribute("aria-valuenow", "100");
+  await expect(claudeGroup.getByRole("meter", { name: "5 Hour Usage" })).toHaveAttribute("aria-valuenow", "100");
   await page.screenshot({ path: "browser-test-results/personal-subscriptions.png" });
 
   // Each plan band adds a subscription for that plan.

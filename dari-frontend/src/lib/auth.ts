@@ -189,6 +189,8 @@ export type SubscriptionModelHold = {
 };
 
 export type SubscriptionUsageWindow = {
+  // What to call it on screen: "5 Hour", "Weekly", "Claude Fable Weekly".
+  label: string;
   model_family?: "fable" | null;
   minutes: number;
   utilization: number;

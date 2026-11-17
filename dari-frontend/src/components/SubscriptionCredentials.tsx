@@ -259,7 +259,6 @@ function SubscriptionRow({
   const [saving, setSaving] = useState(false);
   const heldUntil = activeUnavailableUntil(credential);
   const modelHolds = activeModelHolds(credential);
-  const usage = activeUsage(credential);
   const {
     account_email: accountEmail,
     plan,
@@ -296,7 +295,7 @@ function SubscriptionRow({
   const resetPool =
     credential.oauth_provider === "openai_codex" ? "Codex" : "Claude Code";
   const limits = usageLimits(
-    usageWindows(usage, heldUntil),
+    activeWindows(credential.usage),
     heldUntil ? credential.unavailable_reason : null,
     modelHolds,
   );
@@ -612,11 +611,11 @@ function usageLimits(
   return [
     ...windows.map((window) => ({
       key: `window-${window.model_family ?? "shared"}-${window.minutes}`,
-      label: window.model_family === "fable" ? "Fable Weekly" : usageWindowLabel(window.minutes),
+      label: window.label,
       utilization: window.utilization,
       resetsAt: window.resets_at,
       reason: window.utilization >= 1
-        ? window.model_family === "fable" ? "Claude Code Fable usage limit reached." : heldReason
+        ? window.model_family != null ? `${window.label} usage limit reached.` : heldReason
         : null,
     })),
     ...modelHolds.filter((hold) => !windows.some((window) =>
@@ -685,60 +684,13 @@ function UsageLimits({ limits }: { limits: UsageLimit[] }) {
   );
 }
 
-const FIVE_HOURS_MINUTES = 5 * 60;
 const WEEK_MINUTES = 7 * 24 * 60;
-const MONTH_MINUTES = 30 * 24 * 60;
 
-// The windows that have not reset. A held subscription's hold ends when the
-// window that ran out resets, so that window shows full. Usage reported
-// before per-window reports, and holds without a matching window, are named
-// by how far off their reset is: only a weekly or monthly window resets more
-// than five hours out, and only OpenCode Go's monthly one more than a week.
-function usageWindows(
-  usage: SubscriptionUsage | null,
-  heldUntil: string | null,
-): SubscriptionUsageWindow[] {
+// The windows that have not reset, as the API names and shows them: a held
+// plan's window is already full.
+function activeWindows(usage: SubscriptionUsage | null | undefined): SubscriptionUsageWindow[] {
   const now = Date.now();
-  const inferred = (resetsAt: string) => {
-    const left = Date.parse(resetsAt) - now;
-    if (left > WEEK_MINUTES * 60_000) return MONTH_MINUTES;
-    return left > FIVE_HOURS_MINUTES * 60_000 ? WEEK_MINUTES : FIVE_HOURS_MINUTES;
-  };
-  let windows = usage
-    ? usage.windows.length > 0
-      ? usage.windows.filter((window) => Date.parse(window.resets_at) > now)
-      : [{ ...usage, minutes: inferred(usage.resets_at) }]
-    : [];
-  if (heldUntil) {
-    const held = Date.parse(heldUntil);
-    const closest = windows.reduce<SubscriptionUsageWindow | null>(
-      (best, window) =>
-        window.model_family != null ? best : best === null ||
-        Math.abs(Date.parse(window.resets_at) - held) <
-          Math.abs(Date.parse(best.resets_at) - held)
-          ? window
-          : best,
-      null,
-    );
-    const minutes =
-      closest && Math.abs(Date.parse(closest.resets_at) - held) < 15 * 60_000
-        ? closest.minutes
-        : inferred(heldUntil);
-    windows = [
-      ...windows.filter((window) => window.model_family != null || window.minutes !== minutes),
-      { minutes, utilization: 1, resets_at: heldUntil },
-    ].sort((a, b) => a.minutes - b.minutes);
-  }
-  return windows;
-}
-
-// A window named by its length: 5 Hour, Weekly, Monthly, 2 Day.
-function usageWindowLabel(minutes: number): string {
-  if (minutes === WEEK_MINUTES) return "Weekly";
-  if (minutes === MONTH_MINUTES) return "Monthly";
-  if (minutes % (24 * 60) === 0) return `${minutes / (24 * 60)} Day`;
-  if (minutes % 60 === 0) return `${minutes / 60} Hour`;
-  return `${minutes} Minute`;
+  return (usage?.windows ?? []).filter((window) => Date.parse(window.resets_at) > now);
 }
 
 // Today's resets show the time, this week's the weekday, later ones the date:
@@ -751,23 +703,6 @@ function formatResetTime(value: string): string {
   return date.getTime() - Date.now() < WEEK_MINUTES * 60_000
     ? date.toLocaleDateString(undefined, { weekday: "short", hour: "numeric" })
     : date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-
-function activeUsage(
-  credential: OrganizationCredential,
-): SubscriptionUsage | null {
-  // A short window resetting leaves the longer ones in force.
-  const usage = credential.usage;
-  const now = Date.now();
-  const running = (resetsAt: string) => Date.parse(resetsAt) > now;
-  if (!usage) return null;
-  return usage.windows.length > 0
-    ? usage.windows.some((window) => running(window.resets_at))
-      ? usage
-      : null
-    : running(usage.resets_at)
-      ? usage
-      : null;
 }
 
 function activeUnavailableUntil(

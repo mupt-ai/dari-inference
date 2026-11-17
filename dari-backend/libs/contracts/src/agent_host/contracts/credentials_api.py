@@ -122,10 +122,12 @@ class UpdateProviderCredentialPayload(BaseModel):
 
 
 class SubscriptionUsageWindowBody(BaseModel):
-    """One quota window of a subscription: its length, share used, and reset."""
+    """One quota window of a subscription: its name, length, share used, and reset."""
 
     model_config = ConfigDict(from_attributes=True)
 
+    # What to call it on screen: "5 Hour", "Weekly", "Claude Fable Weekly".
+    label: str
     minutes: int
     utilization: float
     resets_at: datetime
@@ -136,7 +138,8 @@ class SubscriptionUsageBody(BaseModel):
     """How much of its quota a subscription last reported used.
 
     ``utilization`` and ``resets_at`` are the tightest window's; ``windows``
-    lists every window that has not reset, shortest first.
+    lists every window that has not reset, shortest first, as shown: a held
+    plan's window is full.
     """
 
     model_config = ConfigDict(from_attributes=True)

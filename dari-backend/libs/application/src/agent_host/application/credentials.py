@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import hashlib
 import json
 import re
@@ -23,6 +23,11 @@ from agent_host.contracts import (
     SubscriptionUsageWindow,
     UpsertOrganizationCredentialResult,
     UpdateProviderCredentialRequest,
+)
+from agent_host.contracts.credentials import (
+    FIVE_HOUR_MINUTES,
+    MONTH_MINUTES,
+    WEEK_MINUTES,
 )
 from agent_host.contracts.helpers.datetimes import normalize_utc
 from agent_host.contracts.environment_variables import (
@@ -888,7 +893,7 @@ class OrganizationCredentialService:
             subscription_active=active,
             auto_redeem_resets=record.auto_redeem_resets,
             deleted_at=normalize_utc(record.deleted_at),
-            usage=current_subscription_usage(record),
+            usage=shown_subscription_usage(record),
         )
 
 
@@ -923,6 +928,74 @@ def current_subscription_usage(
             for item in reported
         ),
         now=now,
+    )
+
+
+def shown_subscription_usage(
+    record: OrganizationCredential,
+) -> SubscriptionUsage | None:
+    """The usage to show: every running window, a held plan's window full.
+
+    A hold ends when the window that ran out resets, so the shared window
+    resetting with it shows full. Usage reported without per-window detail,
+    and holds without a matching window, are named by how far off their reset
+    is: only a weekly or monthly window resets more than five hours out, and
+    only OpenCode Go's monthly one more than a week.
+    """
+    now = datetime.now(tz=UTC)
+
+    def inferred(resets_at: datetime) -> int:
+        left = resets_at - now
+        if left > timedelta(minutes=WEEK_MINUTES):
+            return MONTH_MINUTES
+        if left > timedelta(minutes=FIVE_HOUR_MINUTES):
+            return WEEK_MINUTES
+        return FIVE_HOUR_MINUTES
+
+    usage = current_subscription_usage(record)
+    windows = list(usage.windows) if usage is not None else []
+    if usage is not None and not windows:
+        resets_at = normalize_utc(usage.resets_at)
+        windows = [
+            SubscriptionUsageWindow(
+                minutes=inferred(resets_at),
+                utilization=usage.utilization,
+                resets_at=resets_at,
+            )
+        ]
+    held = _active_unavailable_until(record)
+    if held is not None:
+        # The hold is the plan's; it never fills a model family's window.
+        closest = min(
+            (window for window in windows if window.model_family is None),
+            key=lambda window: abs(window.resets_at - held),
+            default=None,
+        )
+        minutes = (
+            closest.minutes
+            if closest is not None
+            and abs(closest.resets_at - held) < timedelta(minutes=15)
+            else inferred(held)
+        )
+        windows = sorted(
+            [
+                *(
+                    window
+                    for window in windows
+                    if window.model_family is not None or window.minutes != minutes
+                ),
+                SubscriptionUsageWindow(
+                    minutes=minutes, utilization=1, resets_at=held
+                ),
+            ],
+            key=lambda window: (window.minutes, window.model_family or ""),
+        )
+    if not windows:
+        return None
+    return SubscriptionUsage(
+        utilization=usage.utilization if usage is not None else 1,
+        resets_at=usage.resets_at if usage is not None else windows[-1].resets_at,
+        windows=tuple(windows),
     )
 
 

@@ -26,6 +26,14 @@ class SubscriptionOAuthProvider(StrEnum):
     OPENCODE_GO = "opencode_go"
 
 
+FIVE_HOUR_MINUTES = 5 * 60
+WEEK_MINUTES = 7 * 24 * 60
+MONTH_MINUTES = 30 * 24 * 60
+
+# A model family's own window is named for the family's catalog models.
+_MODEL_FAMILY_NAMES = {"fable": "Claude Fable"}
+
+
 @dataclass(frozen=True, slots=True)
 class SubscriptionUsageWindow:
     """One quota window of a subscription: its length, share used, and reset."""
@@ -34,6 +42,23 @@ class SubscriptionUsageWindow:
     utilization: float
     resets_at: datetime
     model_family: Literal["fable"] | None = None
+
+    @property
+    def label(self) -> str:
+        """What to call the window: 5 Hour, Weekly, Monthly, Claude Fable Weekly."""
+        if self.minutes == WEEK_MINUTES:
+            length = "Weekly"
+        elif self.minutes == MONTH_MINUTES:
+            length = "Monthly"
+        elif self.minutes % (24 * 60) == 0:
+            length = f"{self.minutes // (24 * 60)} Day"
+        elif self.minutes % 60 == 0:
+            length = f"{self.minutes // 60} Hour"
+        else:
+            length = f"{self.minutes} Minute"
+        if self.model_family is None:
+            return length
+        return f"{_MODEL_FAMILY_NAMES[self.model_family]} {length}"
 
 
 @dataclass(frozen=True, slots=True)
