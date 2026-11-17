@@ -39,6 +39,8 @@ Auto mode's safety checks run server-side at no charge when a turn is served by 
 
 Claude Code's own background calls—those client-side safety checks and conversation titles—skip selection entirely (the launcher sets `CLAUDE_CODE_AUTO_MODE_MODEL=dari/routing` so the safety checks never depend on which models the router enables) and run on the cheapest routable model with known pricing; if none is available, the request fails with 503 `background_model_unavailable`. They are short classifications, so routing them would cost more than it saves.
 
+Claude Code's `WebSearch` tool works through Dari. Claude Code sends each search as a background request with Anthropic's `web_search` tool, which runs inside the Claude API, so Dari serves it on the cheapest Claude model the router enables on the Anthropic API, whichever model the session is on, and returns the result links and summary. A router with no such model answers the search with an error saying it needs one.
+
 Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key.
 
 If Claude Code is signed in to claude.ai, the launcher sends the Routing key in a custom `Authorization` header (`ANTHROPIC_CUSTOM_HEADERS`) instead of `ANTHROPIC_AUTH_TOKEN`. Claude Code turns off claude.ai connectors and Artifacts whenever `ANTHROPIC_AUTH_TOKEN` or `ANTHROPIC_API_KEY` is set, so this keeps them working while every model request still goes to Dari with the Routing key. Your claude.ai sign-in is never sent to Dari. If you run `/login` inside a session, relaunch `dari claude` to pick it up.
