@@ -27,6 +27,18 @@ The launcher's extension also shows the routing state in Pi's footer: the model 
 
 Set `DARI_ROUTING_API_KEY` before launching to use an existing Routing key instead of the CLI-managed key.
 
+## Web Search
+
+The launcher's extension gives Pi a `web_search` tool when your router has an OpenAI or Claude model. The search runs inside the provider, as OpenAI's or Anthropic's own web search, so there is no search API key to set up. The tool returns a short summary and the result links to the model your session is on.
+
+Dari serves each search on the cheapest model on the router that can search, whichever model the session uses, with or without the Autorouting plan. OpenAI is tried first, then Claude: when one cannot serve the search, for example a plan at its usage limit, the other does. A ChatGPT subscription, an OpenAI or Anthropic API key, or Dari managed billing can pay for it. A Claude subscription cannot, since Claude plans serve only Claude Code.
+
+The tool is offered in sessions on a Dari model, routed or fixed; a session on another provider's model is left as it is. If another Pi extension already provides a `web_search` tool, Dari leaves it in place and adds none. To launch without the tool:
+
+```bash
+dari pi --exclude-tools web_search
+```
+
 ## Manual Configuration
 
 If you do not want to use the launcher, create a [Routing API key](/api-keys#create-a-routing-key):
