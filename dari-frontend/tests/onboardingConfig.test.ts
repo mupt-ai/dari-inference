@@ -3,6 +3,6 @@ import { AGENT_TOOLS, buildAgentSnippet, DARI_CLI_INSTALL_COMMAND } from "../src
 
 test("copies installation and launcher without display prompts or blank lines", () => {
   expect(AGENT_TOOLS.map(({ value }) => buildAgentSnippet(value))).toEqual(
-    ["claude", "codex", "opencode", "pi", "claude --setup", "codex --setup"].map((command) => `${DARI_CLI_INSTALL_COMMAND}\ndari ${command}`),
+    ["claude", "codex", "opencode", "pi", "claude --setup-desktop", "codex --setup-desktop"].map((command) => `${DARI_CLI_INSTALL_COMMAND}\ndari ${command}`),
   );
 });

@@ -15,10 +15,10 @@ export DARI_GATEWAY_URL=http://127.0.0.1:8080
 export DARI_GATEWAY_KEY=<one of DARI_GATEWAY_KEYS>
 
 dari accounts
-dari credentials subscription connect claude-code
-dari credentials subscription connect codex
-dari credentials subscription connect muse-code
-dari credentials subscription connect opencode-go
+dari accounts subscription connect claude-code
+dari accounts subscription connect codex
+dari accounts subscription connect muse-code
+dari accounts subscription connect opencode-go
 ```
 
 Each provider signs in differently:
@@ -35,10 +35,10 @@ The CLI names each connection in connection order. Reconnect a plan that has exp
 `dari accounts` lists each plan with its usage and when each window resets (ChatGPT plans also show their plan and renewal date). Muse Code plans report their five hour and weekly windows at the end of every response. OpenCode Go plans don't report usage on their responses, so opening `dari accounts` reads their five hour, weekly, and monthly windows from OpenCode (at most every minute). Choose one to manage it at the provider, rename, reconnect, mark it available, or disconnect it. The same operations work from scripts:
 
 ```bash
-dari credentials subscription list                       # order, active plan, and holds
-dari credentials subscription rename claude-code work    # give a connection your own name
-dari credentials subscription mark-available codex       # clear a usage-limit hold early
-dari credentials subscription disconnect codex           # remove a connection
+dari accounts subscription list                       # order, active plan, and holds
+dari accounts subscription rename claude-code work    # give a connection your own name
+dari accounts subscription mark-available codex       # clear a usage-limit hold early
+dari accounts subscription disconnect codex           # remove a connection
 ```
 
 Commands that take a plan accept `claude-code` or `codex`, or the name of a specific connection from `list`.
@@ -52,9 +52,9 @@ Connect more than one account per provider to pool them. The gateway chooses a c
 3. **New conversations start on the connection whose quota resets soonest**, so quota about to reset is spent before fresh quota. Ties go to the connection used last, then connection order. When every connection is past 95%, the least used serves.
 4. **A connection that reports a usage limit is held** until the provider's reset time, and the request it refused is sent to the next connection at once: the client gets the answer, not the error. ChatGPT plans report usage only in their response stream, which the gateway does not read yet, so they switch on the usage limit alone.
 
-5. **A limit on one model holds only that model.** Plans can cap a model family on its own (a weekly Opus limit, a per-model ChatGPT limit). The connection keeps serving the router's other models, the refused request returns a retryable `503`, and the retry routes elsewhere. `dari credentials subscription list` shows these as `model_holds`.
+5. **A limit on one model holds only that model.** Plans can cap a model family on its own (a weekly Opus limit, a per-model ChatGPT limit). The connection keeps serving the router's other models, the refused request returns a retryable `503`, and the retry routes elsewhere. `dari accounts subscription list` shows these as `model_holds`.
 
-A held connection or model returns when its reset passes, or when you run `mark-available`. `dari credentials subscription list` shows each connection's reported `usage`.
+A held connection or model returns when its reset passes, or when you run `mark-available`. `dari accounts subscription list` shows each connection's reported `usage`.
 
 If every connection for a provider is held, that provider's API key serves, if one is set. Otherwise the request returns `424 personal_subscription_unavailable`.
 
@@ -80,4 +80,4 @@ Connected plans are stored in the gateway database, set by `DARI_GATEWAY_DB`. Th
 
 ## Hosted-Only Commands
 
-`dari credentials subscription auto-reset` applies to the hosted service and is not available against a gateway.
+`dari accounts subscription auto-reset` applies to the hosted service and is not available against a gateway.

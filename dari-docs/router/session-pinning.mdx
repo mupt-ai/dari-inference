@@ -25,7 +25,7 @@ Each subagent is routed on its own when it starts, then keeps its model. Dari id
 | OpenCode | `x-session-affinity` session | Each child session |
 | Pi, OpenClaw, Hermes Agent, and other OpenAI-compatible clients | `x-session-affinity` or `prompt_cache_key` | Each distinct session identity |
 
-Claude Code names its subagents only when `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` is set. `dari claude` and `dari claude --setup` (the Claude desktop app) set it for you; without it, Claude Code is pinned per conversation, so subagents still get their own decision but the main session is routed again after compaction.
+Claude Code names its subagents only when `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` is set. `dari claude`, and `dari claude --setup-cli` and `--setup-desktop` for plain `claude` and the Claude desktop app, set it for you; without it, Claude Code is pinned per conversation, so subagents still get their own decision but the main session is routed again after compaction.
 
 Clients that send no session identity are pinned per conversation, using the same conversation grouping Dari uses for [leases](/router/send-chat-completions#conversations-and-leases).
 
