@@ -94,7 +94,7 @@ curl -H "Authorization: Bearer $DARI_ROUTING_API_KEY" \
 
 <AccordionGroup>
   <Accordion title="Web search details">
-    OpenAI is tried first, then Claude, so a plan at its usage limit doesn't stop searches. Search works with or without the Autorouting plan. The tool is offered only in sessions on a Dari model, and if another Pi extension already provides `web_search`, Dari leaves it in place.
+    OpenAI is tried first, then Claude, so a plan at its usage limit doesn't stop searches. Search works with or without the Autorouting plan. The tool is offered only in sessions on a Dari model, and if another Pi extension already provides `web_search`, Dari leaves it in place. On Dari managed billing, each search costs the provider's search fee, $10 per 1,000 searches, on top of tokens; a search that fails is free.
   </Accordion>
   <Accordion title="What the config fields do">
     `"reasoning": false` lets Dari choose the reasoning level. `contextWindow` is the window Pi assumes; the default router's models range from 200,000 to over 1,000,000 tokens, and a large value keeps long sessions from compacting early. `sendSessionAffinityHeaders` keeps one session grouped as one conversation in **Activity**, even after compaction.

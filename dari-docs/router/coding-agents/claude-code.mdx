@@ -86,7 +86,7 @@ For another router, use `https://routing.dari.dev/<router_id>` as the base URL.
     On Dari Routing, the router picks the reasoning level. On a specific model, the effort you pick in `/model` is used.
   </Accordion>
   <Accordion title="Background requests, web search, and auto mode">
-    Conversation titles and auto mode's safety checks skip routing and run on the cheapest model. Web search runs on the cheapest Claude model your router enables on the Anthropic API. Auto mode's server-side checks work when an Anthropic model serves the turn; on other providers, Claude Code checks actions itself.
+    Conversation titles and auto mode's safety checks skip routing and run on the cheapest model. Web search runs on the cheapest Claude model your router enables on the Anthropic API. On Dari managed billing, each search costs the provider's search fee, $10 per 1,000 searches, on top of tokens; a search that fails is free. Auto mode's server-side checks work when an Anthropic model serves the turn; on other providers, Claude Code checks actions itself.
   </Accordion>
   <Accordion title="Signed in to claude.ai">
     The launcher sends your Routing key in a custom header, so claude.ai connectors and Artifacts keep working. Your claude.ai sign-in is never sent to Dari. For manual setup, use `ANTHROPIC_AUTH_TOKEN=""` and `ANTHROPIC_CUSTOM_HEADERS="Authorization: Bearer $DARI_ROUTING_API_KEY"`. After `/login` in a session, relaunch `dari claude`.
