@@ -299,7 +299,8 @@ async def test_http_client_reads_usage_windows_and_resets(monkeypatch) -> None:
                 "grants": [
                     {
                         "id": "launch",
-                        "label": "Launch reset",
+                        "label": "New model launch: one Fable reset",
+                        "clears": ["seven_day_overage_included"],
                         "resets_left": 1,
                         "ends_at": "2027-03-09T07:59:00+00:00",
                         "usable_now": True,
@@ -307,7 +308,8 @@ async def test_http_client_reads_usage_windows_and_resets(monkeypatch) -> None:
                     {"id": "spent", "label": "Spent", "resets_left": 0, "usable_now": False},
                     {
                         "id": "monthly",
-                        "label": "Monthly reset",
+                        "label": "One full limit reset (November 2026)",
+                        "clears": ["seven_day", "seven_day_overage_included"],
                         "resets_left": 1,
                         "ends_at": "2026-12-10T22:00:00+00:00",
                         "usable_now": False,
@@ -326,7 +328,7 @@ async def test_http_client_reads_usage_windows_and_resets(monkeypatch) -> None:
     usage = await client.subscription_usage("tok")
     assert usage is not None
     assert [(w.label, w.utilization) for w in usage.windows] == [("Weekly", 0.19)]
-    assert [(r.id, r.usable) for r in await client.resets("tok")] == [
-        ("monthly", False),
-        ("launch", True),
+    assert [(r.id, r.label, r.usable) for r in await client.resets("tok")] == [
+        ("monthly", "Weekly reset", False),
+        ("launch", "Fable reset", True),
     ]

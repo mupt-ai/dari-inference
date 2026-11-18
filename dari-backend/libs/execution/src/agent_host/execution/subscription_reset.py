@@ -9,6 +9,7 @@ from datetime import datetime
 @dataclass(frozen=True, slots=True)
 class SubscriptionReset:
     id: str
+    # A short name for the kind of reset, such as "Full reset".
     label: str
     expires_at: datetime | None
     # Whether the provider would honor it now.

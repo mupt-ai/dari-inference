@@ -172,7 +172,7 @@ class HttpClaudeResetClient:
         resets = [
             SubscriptionReset(
                 id=grant["id"],
-                label=grant.get("label") if isinstance(grant.get("label"), str) else "Limit reset",
+                label=_grant_kind(grant),
                 expires_at=_timestamp(grant.get("ends_at")),
                 usable=eligible and grant.get("usable_now") is True,
             )
@@ -240,6 +240,18 @@ class HttpClaudeResetClient:
             headers["Content-Type"] = "application/json"
         request = Request(f"{self._base_url}{path}", data=data, method=method, headers=headers)
         return await asyncio.to_thread(_read_json, request)
+
+
+def _grant_kind(grant: dict[str, Any]) -> str:
+    """Name a grant by the limit it clears: Claude's own labels are sentences."""
+    clears = grant.get("clears")
+    clears = clears if isinstance(clears, list) else []
+    if "seven_day" in clears:
+        return "Weekly reset"
+    if "seven_day_overage_included" in clears:
+        # The weekly limit Claude reports beside it as the Fable window.
+        return "Fable reset"
+    return "Limit reset"
 
 
 def _grants(status: dict[str, Any]) -> list[dict[str, Any]]:
