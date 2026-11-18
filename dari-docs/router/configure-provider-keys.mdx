@@ -57,6 +57,8 @@ Paused subscriptions show in `dari accounts` and on **Subscriptions & Keys**. **
 <AccordionGroup>
   <Accordion title="Banked resets">
     Some plans grant limit resets. With **Use Banked Resets** on in a subscription's menu, Dari spends one when every subscription is paused. It is off by default. From the CLI: `dari accounts subscription auto-reset <provider> on`.
+
+    A subscription's page in `dari accounts` lists its banked resets with their expiry, and choosing one spends it now. From the CLI: `dari accounts subscription resets <provider>` lists them and `dari accounts subscription use-reset <provider> [reset-id]` spends one.
   </Accordion>
   <Accordion title="ChatGPT usage windows">
     Dari reads Codex's usage report, so a pause lasts until the window that blocked it resets, such as the weekly window rather than the five-hour one.
