@@ -289,11 +289,9 @@ async def test_http_client_reads_the_next_grant_and_claims_it(monkeypatch) -> No
 @pytest.mark.asyncio
 async def test_http_client_reads_usage_windows_and_resets(monkeypatch) -> None:
     responses: dict[str, dict[str, Any]] = {
-        "/api/oauth/usage": {
+        "/api/oauth/usage?cedar_ember=1&skip_spend=1": {
             "five_hour": None,
             "seven_day": {"utilization": 19.0, "resets_at": "2099-11-22T03:00:00.274222+00:00"},
-        },
-        "/api/oauth/usage?cedar_ember=1&skip_spend=1": {
             "cedar_ember": {
                 "eligible": True,
                 "grants": [
@@ -318,11 +316,16 @@ async def test_http_client_reads_usage_windows_and_resets(monkeypatch) -> None:
             }
         },
     }
-    monkeypatch.setattr(
-        claude_recovery,
-        "_read_json",
-        lambda request: responses[request.full_url.removeprefix("https://claude.example.test")],
-    )
+    reads: list[str] = []
+    refuse = False
+
+    def read(request):
+        reads.append(request.full_url)
+        if refuse:
+            raise RuntimeError("Claude is limiting how often this account can be read.")
+        return responses[request.full_url.removeprefix("https://claude.example.test")]
+
+    monkeypatch.setattr(claude_recovery, "_read_json", read)
     client = HttpClaudeResetClient("https://claude.example.test")
 
     usage = await client.subscription_usage("tok")
@@ -332,3 +335,12 @@ async def test_http_client_reads_usage_windows_and_resets(monkeypatch) -> None:
         ("monthly", "Weekly reset", False),
         ("launch", "Fable reset", True),
     ]
+    # One report serves both reads.
+    assert len(reads) == 1
+    # A refused read falls back to the last report.
+    monkeypatch.setattr(claude_recovery, "_REPORT_FRESH_SECONDS", 0)
+    refuse = True
+    assert [r.id for r in await client.resets("tok")] == ["monthly", "launch"]
+    # Without a report to fall back on, the refusal is the answer.
+    with pytest.raises(RuntimeError, match="limiting"):
+        await client.resets("other")

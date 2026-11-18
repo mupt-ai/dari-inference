@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from dataclasses import dataclass
 from datetime import UTC, datetime
 import json
 import logging
+import time
 from typing import Any, Literal, Protocol
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -36,6 +38,9 @@ _PROGRAM = "cedar_ember"
 # Anthropic offers grants only to the Claude Code CLI surface; the gateway's
 # inference requests send the same client version.
 _USER_AGENT = "claude-cli/2.1.280 (external, cli)"
+# How long one usage report serves, and how long it stands in for a refused read.
+_REPORT_FRESH_SECONDS = 60
+_REPORT_STALE_SECONDS = 15 * 60
 # Claiming twice for one outage must reuse the same request id.
 _CLAIM_NAMESPACE = uuid.UUID("9b6e2f4a-3c1d-4e8b-a7f0-2d5c8e1b6a93")
 
@@ -157,15 +162,40 @@ class HttpClaudeResetClient:
 
     def __init__(self, base_url: str = "https://api.anthropic.com") -> None:
         self._base_url = base_url.rstrip("/")
+        # Claude limits how often an account's usage report is read, and the
+        # accounts views ask for it on every listing: one report, with both
+        # the windows and the resets, serves a minute of them, and a refused
+        # read falls back to the last report for a while.
+        self._reports: dict[str, tuple[float, dict[str, Any]]] = {}
+
+    async def _report(self, token: str) -> dict[str, Any]:
+        key = hashlib.sha256(token.encode()).hexdigest()
+        now = time.monotonic()
+        cached = self._reports.get(key)
+        if cached is not None and now - cached[0] < _REPORT_FRESH_SECONDS:
+            return cached[1]
+        try:
+            report = await self._request(
+                "GET", "/api/oauth/usage?cedar_ember=1&skip_spend=1", token
+            )
+        except RuntimeError:
+            if cached is not None and now - cached[0] < _REPORT_STALE_SECONDS:
+                return cached[1]
+            raise
+        self._reports[key] = (now, report)
+        return report
+
+    def forget(self, token: str) -> None:
+        """Drop the cached report, after a reset changed what it says."""
+        self._reports.pop(hashlib.sha256(token.encode()).hexdigest(), None)
 
     async def subscription_usage(self, token: str) -> SubscriptionUsage | None:
         """The plan's 5 hour and weekly windows, as the accounts views show them."""
-        usage = await self._request("GET", "/api/oauth/usage", token)
-        return claude_usage_from_report(usage, now=datetime.now(tz=UTC))
+        return claude_usage_from_report(await self._report(token), now=datetime.now(tz=UTC))
 
     async def resets(self, token: str) -> list[SubscriptionReset]:
         """Every limit reset the account has left, the soonest to expire first."""
-        usage = await self._request("GET", "/api/oauth/usage?cedar_ember=1&skip_spend=1", token)
+        usage = await self._report(token)
         status = usage.get("cedar_ember")
         status = status if isinstance(status, dict) else {}
         eligible = status.get("eligible") is True
@@ -211,6 +241,7 @@ class HttpClaudeResetClient:
         return ClaudeResetGrant(organization_uuid=organization_uuid, grant_id=grant_id)
 
     async def claim(self, token: str, grant: ClaudeResetGrant, *, request_id: str) -> str:
+        self.forget(token)
         body = await self._request(
             "POST",
             f"/api/organizations/{grant.organization_uuid}/reset_rate_limits",
@@ -300,6 +331,10 @@ def _read_json(request: Request) -> dict[str, Any]:
             decoded = json.loads(response.read())
     except HTTPError as exc:
         exc.read()
+        if exc.code == 429:
+            raise RuntimeError(
+                "Claude is limiting how often this account can be read; try again in a minute."
+            ) from exc
         raise RuntimeError(f"Claude reset request failed with status {exc.code}.") from exc
     except (TimeoutError, URLError, json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise RuntimeError("Claude reset request failed.") from exc
