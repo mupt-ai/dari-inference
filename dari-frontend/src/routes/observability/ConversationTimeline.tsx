@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Bot, ChevronDown, UserRound } from "lucide-react";
 
-import { apiFetchBlob } from "@/lib/api";
+import { activityFetchBlob } from "@/lib/api";
 import { routeLabel } from "@/lib/reasoning";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -593,7 +593,7 @@ function SelectorDecision({ step }: { step: RoutingConversationStep }) {
     setLoading(true);
     setError(null);
     try {
-      const blob = await apiFetchBlob(step.selector_output_url);
+      const blob = await activityFetchBlob(step.selector_output_url);
       setContent(await blob.text());
     } catch (err) {
       setError(errorMessage(err));

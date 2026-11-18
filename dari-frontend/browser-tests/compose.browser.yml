@@ -30,3 +30,4 @@ services:
     environment:
       VITE_API_URL: ""
       VITE_API_PROXY_TARGET: http://api:8080
+      VITE_ROUTING_PROXY_TARGET: http://routing:8080

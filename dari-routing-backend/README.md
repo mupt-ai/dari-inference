@@ -37,6 +37,9 @@ Runtime env:
 ```env
 DARI_BACKEND_INTERNAL_URL=http://localhost:8080
 DARI_ROUTING_INTERNAL_TOKEN=...
+# Activity reads (the gateway's src/activity), over a read-only connection
+# as the routing_activity login.
+DARI_ACTIVITY_DATABASE_URL=postgres://routing_activity:...@host:5432/agent_host
 DARI_ROUTING_SELECTOR_API_KEY=...
 DARI_CONVERSATION_TITLE_MODEL=openai/gpt-5.6-luna
 DARI_ROUTING_GRPO_POLICY_ENDPOINT=https://your-policy-service.example.com/v1

@@ -106,6 +106,7 @@ docker run --detach \
   --env DARI_ROUTING_GRPO_POLICY_TOKEN=smoke-test \
   --env DARI_ROUTING_GRPO_POLICY_MODEL=smoke-test \
   --env DARI_ROUTING_JEV_API_KEY=smoke-test \
+  --env DARI_ACTIVITY_DATABASE_URL=postgres://smoke@127.0.0.1:1/smoke \
   "${ROUTING_IMAGE}" >/dev/null
 ROUTING_PORT="$(docker port "${ROUTING_CONTAINER}" 8080/tcp | awk -F: 'NR == 1 { print $NF }')"
 wait_for_health "${ROUTING_CONTAINER}" "${ROUTING_PORT}"

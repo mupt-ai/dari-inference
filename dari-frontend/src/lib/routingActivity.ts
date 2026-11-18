@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { activityFetch } from "@/lib/api";
 import type { ReasoningEffort } from "@/lib/reasoning";
 import type { ResolvedProviderKeySource } from "@/lib/auth";
 import { routingActivityParams } from "@/lib/routingActivityParams";
@@ -214,7 +214,7 @@ export function getRoutingActivityFilterOptions(
 ): Promise<RoutingActivityFilterOptions> {
   const params = routingActivityParams(filters);
   params.set("source_scope", activitySourceScopeParam(filters.sourceProtocols));
-  return apiFetch<RoutingActivityFilterOptions>(
+  return activityFetch<RoutingActivityFilterOptions>(
     `/v1/organizations/${organizationId}/routing/activity/filter-options?${params}`,
     { signal },
   );
@@ -228,7 +228,7 @@ export function getRoutingActivitySeries(
   const params = routingActivityParams(filters);
   params.set("bucket_seconds", String(filters.bucketSeconds));
   params.set("source_scope", activitySourceScopeParam(filters.sourceProtocols));
-  return apiFetch<RoutingActivitySeries>(
+  return activityFetch<RoutingActivitySeries>(
     `/v1/organizations/${organizationId}/routing/activity/series?${params}`,
     { signal },
   );
@@ -242,7 +242,7 @@ export function getRoutingActivityRouters(
   const params = routingActivityParams(filters);
   params.set("bucket_seconds", String(filters.bucketSeconds));
   params.set("source_scope", activitySourceScopeParam(filters.sourceProtocols));
-  return apiFetch<RoutingActivityRouters>(
+  return activityFetch<RoutingActivityRouters>(
     `/v1/organizations/${organizationId}/routing/activity/routers?${params}`,
     { signal },
   );
@@ -257,7 +257,7 @@ export function getRoutingActivityOverview(
   params.set("bucket_seconds", String(filters.bucketSeconds));
   params.set("source_scope", activitySourceScopeParam(filters.sourceProtocols));
 
-  return apiFetch<RoutingActivityOverview>(
+  return activityFetch<RoutingActivityOverview>(
     `/v1/organizations/${organizationId}/routing/activity/overview?${params}`,
     { signal },
   );
@@ -270,7 +270,7 @@ export function getRoutingActivityModels(
 ): Promise<RoutingActivityModels> {
   const params = routingActivityParams(filters);
   params.set("source_scope", activitySourceScopeParam(filters.sourceProtocols));
-  return apiFetch<RoutingActivityModels>(
+  return activityFetch<RoutingActivityModels>(
     `/v1/organizations/${organizationId}/routing/activity/models?${params}`,
     { signal },
   );

@@ -1,6 +1,6 @@
 ---
 title: "Model Activity"
-api: "GET https://api.dari.dev/v1/organizations/current/routing/activity/models"
+api: "GET https://routing.dari.dev/v1/organizations/current/routing/activity/models"
 icon: "route"
 description: "Per-model usage, cost, latency, outcomes, pricing coverage, and route transitions."
 ---
@@ -19,7 +19,7 @@ description: "Per-model usage, cost, latency, outcomes, pricing coverage, and ro
 
 <RequestExample>
 ```bash cURL
-curl "https://api.dari.dev/v1/organizations/current/routing/activity/models?from=2026-07-01T00:00:00Z&to=2026-07-08T00:00:00Z&status=provider_error" \
+curl "https://routing.dari.dev/v1/organizations/current/routing/activity/models?from=2026-07-01T00:00:00Z&to=2026-07-08T00:00:00Z&status=provider_error" \
   -H "Authorization: Bearer $DARI_API_KEY"
 ```
 </RequestExample>

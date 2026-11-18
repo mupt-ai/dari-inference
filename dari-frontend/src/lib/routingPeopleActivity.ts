@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { activityFetch } from "@/lib/api";
 import type { ReasoningEffort } from "@/lib/reasoning";
 import type {
   RoutingActivityProtocolQueryFilters,
@@ -116,7 +116,7 @@ export function getRoutingActivityPeopleKeys(
   signal?: AbortSignal,
 ): Promise<RoutingActivityPeopleKeys> {
   const params = routingActivityPeopleKeysParams(filters);
-  return apiFetch<RoutingActivityPeopleKeys>(
+  return activityFetch<RoutingActivityPeopleKeys>(
     `/v1/organizations/${organizationId}/routing/activity/people-keys?${params}`,
     { signal },
   );
@@ -128,7 +128,7 @@ export function getRoutingActivityPeopleSeries(
   signal?: AbortSignal,
 ): Promise<RoutingActivityPeopleSeries> {
   const params = routingActivityPeopleSeriesParams(filters);
-  return apiFetch<RoutingActivityPeopleSeries>(
+  return activityFetch<RoutingActivityPeopleSeries>(
     `/v1/organizations/${organizationId}/routing/activity/people-series?${params}`,
     { signal },
   );

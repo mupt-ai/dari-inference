@@ -3,6 +3,7 @@ import {
   installShutdownHandlers,
   startServer as startGatewayServer,
 } from "@mupt-ai/dari-gateway/http/serve";
+import type { GatewayPlatform } from "@mupt-ai/dari-gateway/platform/platform";
 import type { SelectorBackend } from "@mupt-ai/dari-gateway/strategies/routing";
 import { handleRequestCosts } from "../ingress/request_costs";
 import { handleAutoRouterSelect } from "../ingress/auto_router";
@@ -10,6 +11,7 @@ import { handleLinkAppNew, handleLinkClientSecretNew } from "../ingress/link_app
 import { handleProviderKeyCheck } from "../ingress/provider_key_check";
 import { initPostHog, shutdownPostHog } from "../observability/posthog";
 import { initSentry, shutdownSentry } from "../observability/sentry";
+import { hostedActivity } from "../platform/hosted_activity";
 import { hostedPlatform } from "../platform/hosted_platform";
 import { selectorBackendFromEnvironment } from "../strategies/selector_backends";
 
@@ -20,8 +22,11 @@ const port = Number(process.env.PORT ?? "8080");
  * platform, plus the hosted-only request-cost lookup, Auto Router API, and
  * the control plane's provider key check and Dari Link app credentials.
  */
-export function createRequestHandler(selectorBackend: SelectorBackend) {
-  const gateway = createGatewayHandler({ platform: hostedPlatform, selectorBackend });
+export function createRequestHandler(
+  selectorBackend: SelectorBackend,
+  platform: GatewayPlatform = hostedPlatform,
+) {
+  const gateway = createGatewayHandler({ platform, selectorBackend });
   return async function handleRequest(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/v1/request-costs" && request.method === "POST") {
@@ -48,8 +53,9 @@ export function startServer(
   selectorBackend: SelectorBackend = selectorBackendFromEnvironment(
     process.env,
   ),
+  platform: GatewayPlatform = hostedPlatform,
 ) {
-  return startGatewayServer(listenPort, createRequestHandler(selectorBackend), {
+  return startGatewayServer(listenPort, createRequestHandler(selectorBackend, platform), {
     http2: process.env.DARI_ROUTING_HTTP2 === "1",
   });
 }
@@ -57,7 +63,8 @@ export function startServer(
 if (import.meta.main) {
   initSentry();
   initPostHog();
-  const server = startServer();
+  // Activity reads the control plane's database over its own connection.
+  const server = startServer(port, undefined, { ...hostedPlatform, activity: hostedActivity() });
   // Cloud Run sends SIGKILL 10 seconds after SIGTERM; the shutdown budget
   // leaves time to close PostHog and Sentry.
   installShutdownHandlers(server, () => Promise.all([shutdownPostHog(), shutdownSentry()]));

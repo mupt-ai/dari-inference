@@ -1,4 +1,4 @@
-import { API_URL } from "@/lib/env";
+import { API_URL, ROUTING_URL } from "@/lib/env";
 import { getSupabaseClient } from "@/lib/supabase";
 
 export const CREDIT_REQUIRED_EVENT = "dari:credit-required";
@@ -40,10 +40,11 @@ async function refreshAccessToken(): Promise<string | null> {
 }
 
 async function authedRequest(
+  baseUrl: string,
   path: string,
   buildInit: (token: string | null) => RequestInit
 ): Promise<Response> {
-  const url = `${API_URL}${path}`;
+  const url = `${baseUrl}${path}`;
 
   let token = await currentAccessToken();
   let resp = await fetch(url, buildInit(token));
@@ -81,7 +82,26 @@ export async function apiFetch<T>(
   path: string,
   opts: RequestOptions = {}
 ): Promise<T> {
-  const resp = await authedRequest(path, (token) => {
+  return await fetchJson<T>(API_URL, path, opts);
+}
+
+/**
+ * Activity (usage, conversations, tools) is served by the routing service,
+ * which runs the gateway's own Activity reads, not by the API.
+ */
+export async function activityFetch<T>(
+  path: string,
+  opts: RequestOptions = {}
+): Promise<T> {
+  return await fetchJson<T>(ROUTING_URL, path, opts);
+}
+
+async function fetchJson<T>(
+  baseUrl: string,
+  path: string,
+  opts: RequestOptions
+): Promise<T> {
+  const resp = await authedRequest(baseUrl, path, (token) => {
     const headers: Record<string, string> = {
       Accept: "application/json",
     };
@@ -103,8 +123,8 @@ export async function apiFetch<T>(
   return (await resp.json()) as T;
 }
 
-export async function apiFetchBlob(path: string): Promise<Blob> {
-  const resp = await authedRequest(path, (token) => ({
+export async function activityFetchBlob(path: string): Promise<Blob> {
+  const resp = await authedRequest(ROUTING_URL, path, (token) => ({
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
   }));
   return await resp.blob();

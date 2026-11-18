@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { activityFetch } from "@/lib/api";
 import {
   routingActivityParams,
   type RoutingActivityQueryFilters,
@@ -90,7 +90,7 @@ export function getRoutingToolExchanges(
   params.set("include_total", String(filters.includeTotal ?? false));
   params.set("limit", String(filters.limit ?? 20));
   params.set("offset", String(filters.offset ?? 0));
-  return apiFetch<RoutingToolExchangePage>(
+  return activityFetch<RoutingToolExchangePage>(
     `/v1/organizations/${encodeURIComponent(organizationId)}/routing/activity/tool-exchanges?${params}`,
     { signal },
   );

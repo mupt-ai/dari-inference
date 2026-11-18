@@ -1,3 +1,41 @@
+# Activity: the routing service reads the request log over its own
+# read-only login. The role it is granted (routing_activity_reader) and its
+# grants come from the database migrations, which run after this apply.
+resource "random_password" "routing_activity_database_password" {
+  length  = 32
+  special = false
+}
+
+resource "google_sql_user" "routing_activity" {
+  project  = var.project_id
+  instance = google_sql_database_instance.postgres.name
+  name     = "routing_activity"
+  password = random_password.routing_activity_database_password.result
+}
+
+resource "google_secret_manager_secret" "routing_activity_database_url" {
+  project   = var.project_id
+  secret_id = "dari-routing-activity-database-url"
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_secret_manager_secret_version" "routing_activity_database_url" {
+  secret      = google_secret_manager_secret.routing_activity_database_url.id
+  secret_data = "postgres://${google_sql_user.routing_activity.name}:${random_password.routing_activity_database_password.result}@${google_sql_database_instance.postgres.private_ip_address}:5432/${google_sql_database.app.name}"
+}
+
+resource "google_secret_manager_secret_iam_member" "routing_activity_database_url_access" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.routing_activity_database_url.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.routing.email}"
+}
+
 resource "google_service_account" "routing" {
   account_id   = local.routing_service_account_id
   display_name = "Dari routing (${var.environment})"
@@ -74,6 +112,13 @@ resource "google_cloud_run_v2_service" "routing" {
       max_instance_count = var.routing_cloud_run_max_instances
     }
 
+    # Only the database's private address goes through the connector;
+    # provider traffic leaves directly.
+    vpc_access {
+      connector = google_vpc_access_connector.main.id
+      egress    = "PRIVATE_RANGES_ONLY"
+    }
+
     containers {
       image = var.routing_cloud_run_image
 
@@ -139,6 +184,17 @@ resource "google_cloud_run_v2_service" "routing" {
       env {
         name  = "DARI_ROUTING_INTERNAL_TOKEN"
         value = random_password.routing_internal_token.result
+      }
+
+      env {
+        name = "DARI_ACTIVITY_DATABASE_URL"
+
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.routing_activity_database_url.secret_id
+            version = google_secret_manager_secret_version.routing_activity_database_url.version
+          }
+        }
       }
 
       env {
@@ -266,6 +322,7 @@ resource "google_cloud_run_v2_service" "routing" {
   depends_on = [
     google_artifact_registry_repository.main,
     google_cloud_run_v2_service.api,
+    google_secret_manager_secret_iam_member.routing_activity_database_url_access,
     google_secret_manager_secret_iam_member.routing_aws_assume_role_secret_access,
     google_secret_manager_secret_iam_member.routing_grpo_policy_token_access,
     google_secret_manager_secret_iam_member.routing_jev_api_key_access,
