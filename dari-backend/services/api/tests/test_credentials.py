@@ -1077,6 +1077,9 @@ class FakeResetClients:
         self.spent.append((token, credit_id))
         return "reset"
 
+    def forget(self, token: str) -> None:
+        pass
+
     async def organization_uuid(self, token: str) -> str:
         return "org-uuid"
 
@@ -1159,12 +1162,19 @@ def test_subscription_resets_list_and_spend_on_request() -> None:
         unknown = client.post(
             f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets/nope/use", headers=_auth_headers(token)
         )
-        assert unknown.status_code == 404
+        assert unknown.json() == {"result": "unavailable"}
         used = client.post(
             f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets/openai_codex-access-reset/use",
             headers=_auth_headers(token),
         )
         assert used.json() == {"result": "reset"}
+        # Using it again finds it gone, without asking ChatGPT.
+        again = client.post(
+            f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets/openai_codex-access-reset/use",
+            headers=_auth_headers(token),
+        )
+        assert again.json() == {"result": "unavailable"}
+        assert len(fake.spent) == 1
         [codex] = [
             c
             for c in client.get(base, headers=_auth_headers(token)).json()["credentials"]

@@ -209,7 +209,9 @@ class SubscriptionResetsResponseBody(BaseModel):
 class UseSubscriptionResetResponseBody(BaseModel):
     """The provider's answer to spending a reset."""
 
-    # "reset" when the provider restored the plan; otherwise its own reason,
+    # "reset" when the provider restored the plan; "unavailable" when the
+    # reset is already spent or gone and "not_usable" when it can't be used
+    # yet, both checked before asking; otherwise the provider's own reason,
     # such as "nothing_to_reset" (ChatGPT) or "cooldown" (Claude).
     result: str
 

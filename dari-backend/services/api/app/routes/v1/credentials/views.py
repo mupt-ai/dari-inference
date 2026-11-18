@@ -41,7 +41,6 @@ from agent_host.contracts import (
 )
 from agent_host.execution import (
     SubscriptionOAuthProviderError,
-    SubscriptionResetNotFoundError,
     SubscriptionResets,
     SubscriptionUsageReader,
 )
@@ -573,12 +572,8 @@ async def use_subscription_reset(
             session, org.organization_id, name, user_id=org.user_id
         )
         result = await resets.use(session, record, reset_id)
-    except (
-        OrganizationCredentialNotFoundError,
-        OrganizationNotFoundError,
-        SubscriptionResetNotFoundError,
-    ) as exc:
-        raise HTTPException(status_code=404, detail=str(exc) or "Unknown reset.") from exc
+    except (OrganizationCredentialNotFoundError, OrganizationNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except ValueError as exc:
