@@ -643,6 +643,25 @@ class OrganizationCredentialService:
         enabled: bool,
     ) -> OrganizationCredentialSummary:
         """Let Dari spend one subscription's banked Codex or Claude Code resets."""
+        record = await self.resettable_subscription(
+            session, organization_id, name, user_id=user_id
+        )
+        if record.auto_redeem_resets != enabled:
+            record.auto_redeem_resets = enabled
+            record.updated_at = datetime.now(tz=UTC)
+            record.updated_by_user_id = user_id
+            await session.commit()
+        return await self._user_subscription_summary(session, record)
+
+    async def resettable_subscription(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        name: str,
+        *,
+        user_id: str,
+    ) -> OrganizationCredential:
+        """The caller's own ChatGPT or Claude Code subscription, which banks resets."""
         await _require_membership(
             session,
             organization_id=organization_id,
@@ -664,12 +683,7 @@ class OrganizationCredentialService:
             raise ValueError(
                 "Only ChatGPT and Claude Code subscriptions have banked resets."
             )
-        if record.auto_redeem_resets != enabled:
-            record.auto_redeem_resets = enabled
-            record.updated_at = datetime.now(tz=UTC)
-            record.updated_by_user_id = user_id
-            await session.commit()
-        return await self._user_subscription_summary(session, record)
+        return record
 
     async def rename_user_subscription(
         self,

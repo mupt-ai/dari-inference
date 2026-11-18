@@ -32,6 +32,7 @@ from agent_host.db import build_async_engine, build_async_session_factory, metad
 from agent_host.execution import (
     ClaudeSubscriptionRecovery,
     CodexSubscriptionRecovery,
+    SubscriptionResets,
     SubscriptionUsageReader,
     CostEventRepository,
     GcsObjectStore,
@@ -70,6 +71,7 @@ class ApiDependencies:
     claude_subscription_recovery: ClaudeSubscriptionRecovery
     codex_subscription_recovery: CodexSubscriptionRecovery
     subscription_usage_reader: SubscriptionUsageReader
+    subscription_resets: SubscriptionResets
     model_router_service: ModelRouterService
     routing_activity_service: RoutingActivityService
     routing_conversation_service: RoutingConversationService
@@ -121,6 +123,8 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         invitation_email_sender=build_organization_invitation_email_sender(settings),
     )
 
+    codex_client = HttpCodexUsageClient(settings.codex_backend_url)
+    claude_client = HttpClaudeResetClient()
     return ApiDependencies(
         engine=engine,
         session_factory=session_factory,
@@ -138,15 +142,23 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         ),
         claude_subscription_recovery=ClaudeSubscriptionRecovery(
             resolver=organization_credential_resolver,
-            reset_client=HttpClaudeResetClient(),
+            reset_client=claude_client,
         ),
         codex_subscription_recovery=CodexSubscriptionRecovery(
             resolver=organization_credential_resolver,
-            usage_client=HttpCodexUsageClient(settings.codex_backend_url),
+            usage_client=codex_client,
         ),
         subscription_usage_reader=SubscriptionUsageReader(
             resolver=organization_credential_resolver,
             credential_service=organization_credential_service,
+            codex_usage_reader=codex_client.subscription_usage,
+            claude_usage_reader=lambda token, _account_id: claude_client.subscription_usage(token),
+        ),
+        subscription_resets=SubscriptionResets(
+            resolver=organization_credential_resolver,
+            credential_service=organization_credential_service,
+            codex_client=codex_client,
+            claude_client=claude_client,
         ),
         model_router_service=ModelRouterService(
             cipher=credential_cipher,
@@ -204,6 +216,7 @@ def apply_app_state(
     app.state.claude_subscription_recovery = dependencies.claude_subscription_recovery
     app.state.codex_subscription_recovery = dependencies.codex_subscription_recovery
     app.state.subscription_usage_reader = dependencies.subscription_usage_reader
+    app.state.subscription_resets = dependencies.subscription_resets
     app.state.model_router_service = dependencies.model_router_service
     app.state.routing_activity_service = dependencies.routing_activity_service
     app.state.routing_conversation_service = dependencies.routing_conversation_service

@@ -1,9 +1,10 @@
-"""Read OpenCode Go plan usage where its credential lives.
+"""Read subscription usage where the credential lives.
 
-Claude Code, ChatGPT, and Muse Code report usage on the responses the routing
-gateway serves. OpenCode Go does not: it reports it from a usage endpoint that
-takes the plan's workspace, held here, so the accounts views ask for a fresh
-reading when the last one is stale.
+The routing gateway records usage from the responses it serves, so a plan
+reads as fresh only while it is in use. OpenCode Go never reports it there,
+and ChatGPT and Claude Code go stale when idle, so the accounts views ask for
+a fresh reading of these plans when the last one is stale. Muse Code has no
+usage endpoint.
 """
 
 from __future__ import annotations
@@ -27,21 +28,25 @@ logger = logging.getLogger(__name__)
 # A read, failed or not, is not repeated within this interval.
 READ_INTERVAL = timedelta(minutes=1)
 
-GoUsageReader = Callable[[str, str | None], Awaitable[SubscriptionUsage | None]]
+UsageReader = Callable[[str, str | None], Awaitable[SubscriptionUsage | None]]
 
 
 class SubscriptionUsageReader:
-    """Refresh the stale usage readings of one user's OpenCode Go plans."""
+    """Refresh the stale usage readings of one user's subscriptions."""
 
     def __init__(
         self,
         *,
         resolver: OrganizationCredentialResolver,
         credential_service: OrganizationCredentialService,
-        go_usage_reader: GoUsageReader = read_go_usage,
+        codex_usage_reader: UsageReader,
+        claude_usage_reader: UsageReader,
+        go_usage_reader: UsageReader = read_go_usage,
     ) -> None:
         self._resolver = resolver
         self._credential_service = credential_service
+        self._read_codex_usage = codex_usage_reader
+        self._read_claude_usage = claude_usage_reader
         self._read_go_usage = go_usage_reader
         # Reads that recorded nothing (failed, or no running window), so such a
         # plan is not re-read on every listing. A recorded reading stamps the
@@ -57,8 +62,13 @@ class SubscriptionUsageReader:
                     OrganizationCredential.owner_user_id == user_id,
                     OrganizationCredential.credential_kind == "oauth",
                     OrganizationCredential.deleted_at.is_(None),
-                    OrganizationCredential.oauth_provider
-                    == SubscriptionOAuthProvider.OPENCODE_GO.value,
+                    OrganizationCredential.oauth_provider.in_(
+                        [
+                            SubscriptionOAuthProvider.OPENCODE_GO.value,
+                            SubscriptionOAuthProvider.OPENAI_CODEX.value,
+                            SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE.value,
+                        ]
+                    ),
                 )
             )
         ).all()
@@ -88,11 +98,16 @@ class SubscriptionUsageReader:
         record = await session.get(OrganizationCredential, credential_id)
         if record is None:
             return
-        token, workspace = await self._resolver.subscription_access(session, record)
+        reader = {
+            SubscriptionOAuthProvider.OPENCODE_GO.value: self._read_go_usage,
+            SubscriptionOAuthProvider.OPENAI_CODEX.value: self._read_codex_usage,
+            SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE.value: self._read_claude_usage,
+        }[record.oauth_provider]
+        token, account_id = await self._resolver.subscription_access(session, record)
         # Keep a refreshed token, and hold no row lock over the provider call,
         # which bounds itself.
         await session.commit()
-        usage = await self._read_go_usage(token, workspace)
+        usage = await reader(token, account_id)
         if usage is None:
             return
         del self._unrecorded_at[credential_id]

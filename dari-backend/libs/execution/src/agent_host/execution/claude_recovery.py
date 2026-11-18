@@ -19,10 +19,15 @@ from agent_host.application import (
     active_user_subscription,
     live_user_subscriptions,
 )
-from agent_host.contracts import SubscriptionOAuthProvider
+from agent_host.contracts import (
+    SubscriptionOAuthProvider,
+    SubscriptionUsage,
+    SubscriptionUsageWindow,
+)
 from agent_host.db import OrganizationCredential
 
 from .organization_credentials import OrganizationCredentialResolver
+from .subscription_reset import SubscriptionReset
 
 logger = logging.getLogger(__name__)
 
@@ -153,6 +158,36 @@ class HttpClaudeResetClient:
     def __init__(self, base_url: str = "https://api.anthropic.com") -> None:
         self._base_url = base_url.rstrip("/")
 
+    async def subscription_usage(self, token: str) -> SubscriptionUsage | None:
+        """The plan's 5 hour and weekly windows, as the accounts views show them."""
+        usage = await self._request("GET", "/api/oauth/usage", token)
+        return claude_usage_from_report(usage, now=datetime.now(tz=UTC))
+
+    async def resets(self, token: str) -> list[SubscriptionReset]:
+        """Every limit reset the account has left, the soonest to expire first."""
+        usage = await self._request("GET", "/api/oauth/usage?cedar_ember=1&skip_spend=1", token)
+        status = usage.get("cedar_ember")
+        status = status if isinstance(status, dict) else {}
+        eligible = status.get("eligible") is True
+        resets = [
+            SubscriptionReset(
+                id=grant["id"],
+                label=grant.get("label") if isinstance(grant.get("label"), str) else "Limit reset",
+                expires_at=_timestamp(grant.get("ends_at")),
+                usable=eligible and grant.get("usable_now") is True,
+            )
+            for grant in _grants(status)
+            if isinstance(grant.get("resets_left"), int) and grant["resets_left"] > 0
+        ]
+        resets.sort(key=lambda reset: reset.expires_at or datetime.max.replace(tzinfo=UTC))
+        return resets
+
+    async def organization_uuid(self, token: str) -> str | None:
+        profile = await self._request("GET", "/api/oauth/profile", token)
+        organization = profile.get("organization")
+        organization_uuid = organization.get("uuid") if isinstance(organization, dict) else None
+        return organization_uuid if isinstance(organization_uuid, str) and organization_uuid else None
+
     async def usable_grant(self, token: str) -> ClaudeResetGrant | None:
         usage = await self._request("GET", "/api/oauth/usage?cedar_ember=1&skip_spend=1", token)
         status = usage.get("cedar_ember")
@@ -170,10 +205,8 @@ class HttpClaudeResetClient:
         )
         if not isinstance(grant_id, str) or grant is None or grant.get("usable_now") is not True:
             return None
-        profile = await self._request("GET", "/api/oauth/profile", token)
-        organization = profile.get("organization")
-        organization_uuid = organization.get("uuid") if isinstance(organization, dict) else None
-        if not isinstance(organization_uuid, str) or not organization_uuid:
+        organization_uuid = await self.organization_uuid(token)
+        if organization_uuid is None:
             return None
         return ClaudeResetGrant(organization_uuid=organization_uuid, grant_id=grant_id)
 
@@ -207,6 +240,46 @@ class HttpClaudeResetClient:
             headers["Content-Type"] = "application/json"
         request = Request(f"{self._base_url}{path}", data=data, method=method, headers=headers)
         return await asyncio.to_thread(_read_json, request)
+
+
+def _grants(status: dict[str, Any]) -> list[dict[str, Any]]:
+    grants = status.get("grants")
+    return [
+        grant
+        for grant in (grants if isinstance(grants, list) else [])
+        if isinstance(grant, dict) and isinstance(grant.get("id"), str)
+    ]
+
+
+def claude_usage_from_report(report: dict[str, Any], *, now: datetime) -> SubscriptionUsage | None:
+    """The plan's 5 hour and weekly windows from `GET /api/oauth/usage`."""
+    windows = []
+    for name, minutes in (("five_hour", 5 * 60), ("seven_day", 7 * 24 * 60)):
+        window = report.get(name)
+        if not isinstance(window, dict):
+            continue
+        used = window.get("utilization")
+        resets_at = _timestamp(window.get("resets_at"))
+        if isinstance(used, bool) or not isinstance(used, (int, float)) or resets_at is None:
+            continue
+        windows.append(
+            SubscriptionUsageWindow(
+                minutes=minutes,
+                utilization=max(0.0, min(1.0, used / 100)),
+                resets_at=resets_at,
+            )
+        )
+    return SubscriptionUsage.from_windows(windows, now=now)
+
+
+def _timestamp(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def _read_json(request: Request) -> dict[str, Any]:

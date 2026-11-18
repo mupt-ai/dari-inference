@@ -33,10 +33,18 @@ from agent_host.contracts import (
     SetSubscriptionAutoResetPayload,
     StartSubscriptionOAuthPayload,
     StartSubscriptionOAuthResponseBody,
+    SubscriptionResetBody,
+    SubscriptionResetsResponseBody,
     UpdateProviderCredentialPayload,
     UpdateProviderCredentialRequest,
+    UseSubscriptionResetResponseBody,
 )
-from agent_host.execution import SubscriptionOAuthProviderError, SubscriptionUsageReader
+from agent_host.execution import (
+    SubscriptionOAuthProviderError,
+    SubscriptionResetNotFoundError,
+    SubscriptionResets,
+    SubscriptionUsageReader,
+)
 from app.dependencies import (
     OrganizationRouteAuthContext,
     get_app_settings,
@@ -44,6 +52,7 @@ from app.dependencies import (
     get_organization_credential_service,
     get_organization_credential_oauth_service,
     get_organization_route_auth_context,
+    get_subscription_resets,
     get_subscription_usage_reader,
 )
 from app.settings import Settings
@@ -67,8 +76,8 @@ async def list_credentials(
         bool,
         Query(
             description=(
-                "Read the caller's OpenCode Go plan usage again when the last "
-                "reading is stale; Go reports usage only on request."
+                "Read the caller's ChatGPT, Claude Code, and OpenCode Go plan "
+                "usage again when the last reading is stale."
             ),
         ),
     ] = False,
@@ -510,3 +519,70 @@ async def mark_credential_available(
         credential,
         from_attributes=True,
     )
+
+
+@router.get(
+    "/{name}/resets",
+    response_model=SubscriptionResetsResponseBody,
+)
+async def list_subscription_resets(
+    name: str,
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    credential_service: OrganizationCredentialService = Depends(
+        get_organization_credential_service
+    ),
+    resets: SubscriptionResets = Depends(get_subscription_resets),
+) -> SubscriptionResetsResponseBody:
+    """The banked resets the caller's ChatGPT or Claude Code subscription has left."""
+    try:
+        record = await credential_service.resettable_subscription(
+            session, org.organization_id, name, user_id=org.user_id
+        )
+        listed = await resets.list(session, record)
+    except (OrganizationCredentialNotFoundError, OrganizationNotFoundError) as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (RuntimeError, SubscriptionOAuthProviderError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return SubscriptionResetsResponseBody(
+        resets=[SubscriptionResetBody.model_validate(reset) for reset in listed]
+    )
+
+
+@router.post(
+    "/{name}/resets/{reset_id}/use",
+    response_model=UseSubscriptionResetResponseBody,
+)
+async def use_subscription_reset(
+    name: str,
+    reset_id: str,
+    session: AsyncSession = Depends(get_db_session),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    credential_service: OrganizationCredentialService = Depends(
+        get_organization_credential_service
+    ),
+    resets: SubscriptionResets = Depends(get_subscription_resets),
+) -> UseSubscriptionResetResponseBody:
+    """Spend one of the caller's banked resets now."""
+    try:
+        record = await credential_service.resettable_subscription(
+            session, org.organization_id, name, user_id=org.user_id
+        )
+        result = await resets.use(session, record, reset_id)
+    except (
+        OrganizationCredentialNotFoundError,
+        OrganizationNotFoundError,
+        SubscriptionResetNotFoundError,
+    ) as exc:
+        raise HTTPException(status_code=404, detail=str(exc) or "Unknown reset.") from exc
+    except (OrganizationAccessError, OrganizationPermissionError) as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (RuntimeError, SubscriptionOAuthProviderError) as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    return UseSubscriptionResetResponseBody(result=result)

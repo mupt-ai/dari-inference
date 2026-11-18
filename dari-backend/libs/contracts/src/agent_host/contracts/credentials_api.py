@@ -188,6 +188,32 @@ class OrganizationCredentialResponseBody(BaseModel):
     usage: SubscriptionUsageBody | None = None
 
 
+class SubscriptionResetBody(BaseModel):
+    """A banked limit reset of a ChatGPT or Claude Code subscription."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    label: str
+    expires_at: datetime | None
+    # Whether the provider would honor it now.
+    usable: bool
+
+
+class SubscriptionResetsResponseBody(BaseModel):
+    """The resets a subscription has left, the soonest to expire first."""
+
+    resets: list[SubscriptionResetBody]
+
+
+class UseSubscriptionResetResponseBody(BaseModel):
+    """The provider's answer to spending a reset."""
+
+    # "reset" when the provider restored the plan; otherwise its own reason,
+    # such as "nothing_to_reset" (ChatGPT) or "cooldown" (Claude).
+    result: str
+
+
 class AwsAssumeRoleTrustBody(BaseModel):
     """Principal and External ID a customer role must trust for Dari to assume it."""
 
