@@ -14,7 +14,7 @@ The [Dari CLI](/install-cli) launchers work the same against a gateway as agains
 - **Fully local.** The CLI installs the gateway's standalone binary and runs it in the background on `127.0.0.1:7340`, with no config file. Only this machine can use it.
 - **Self-hosted.** Enter the URL of a gateway your team runs and one of its `DARI_GATEWAY_KEYS`.
 
-Manage a local gateway with `dari gateway status`, `start`, and `stop`. Launches install, update, and restart it as needed, and `dari accounts auto-routing` sets its auto-routing key. Use `dari gateway models` to [choose the models](/gateway/configure-routers#change-models-from-the-cli) a local or self-hosted gateway serves.
+Manage a local gateway with `dari gateway status`, `start`, and `stop`. Launches install, update, and restart it as needed, `dari accounts auto-routing` sets its auto-routing key, and `dari accounts key` its provider API keys. Use `dari gateway models` to [choose the models](/gateway/configure-routers#change-models-from-the-cli) a local or self-hosted gateway serves.
 
 Switching modes moves every agent you set up (Claude Code, Codex, Pi, OpenCode, the Claude and Codex apps, OpenClaw, and Hermes) to the new mode at once. A self-hosted gateway is remembered, so switching back is one choice.
 

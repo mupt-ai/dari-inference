@@ -28,6 +28,8 @@ export OPENAI_API_KEY=sk-...
 
 Connected subscriptions can serve a provider's models without a key. See [Subscriptions](/gateway/subscriptions).
 
+With the Fully local gateway from `dari gateway setup`, save keys with `dari accounts` (**Add an API key**) or from a script: `dari accounts key` lists which providers have one, `dari accounts key <provider> <api-key>` saves one, and `dari accounts key <provider> off` removes it. A key the provider rejects is not saved.
+
 ## Startup Check
 
 Before it serves traffic, the gateway sends each configured key to its provider to confirm it works:
