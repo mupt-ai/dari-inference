@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
+import json
 import logging
 import uuid
 
@@ -17,6 +19,36 @@ from .organization_credentials import OrganizationCredentialResolver
 from .subscription_reset import SubscriptionReset
 
 logger = logging.getLogger(__name__)
+
+# The last list of a subscription's resets, in its safe_metadata, shown when
+# the provider refuses to list them again.
+_SNAPSHOT_KEY = "resets_snapshot"
+# How old a list may be and still stand in.
+_SNAPSHOT_MAX_AGE = timedelta(hours=6)
+
+
+def _snapshot(
+    record: OrganizationCredential,
+) -> tuple[list[SubscriptionReset], datetime] | None:
+    try:
+        stored = json.loads(record.safe_metadata[_SNAPSHOT_KEY])
+        read_at = datetime.fromisoformat(stored["read_at"])
+        now = datetime.now(tz=UTC)
+        if now - read_at > _SNAPSHOT_MAX_AGE:
+            return None
+        resets = [
+            SubscriptionReset(
+                id=item["id"],
+                label=item["label"],
+                expires_at=datetime.fromisoformat(item["expires_at"]) if item["expires_at"] else None,
+                usable=item["usable"],
+            )
+            for item in stored["resets"]
+        ]
+    except (KeyError, TypeError, ValueError):
+        return None
+    # A reset that has expired since is gone.
+    return [r for r in resets if r.expires_at is None or r.expires_at > now], read_at
 
 # Names a ChatGPT credit's spend, so a repeat reuses its request id.
 _USE_NAMESPACE = uuid.UUID("0c7d4b2e-8f1a-4c3e-9b6d-5a2e1f0d7c48")
@@ -38,11 +70,43 @@ class SubscriptionResets:
 
     async def list(
         self, session: AsyncSession, record: OrganizationCredential
-    ) -> list[SubscriptionReset]:
+    ) -> tuple[list[SubscriptionReset], datetime | None]:
+        """The resets, and when they were read if the provider refused to
+        list them now and the last list stands in; None when they are live.
+
+        A list only shows: spending one always checks a fresh list first.
+        """
         token, account_id = await self._access(session, record)
-        if record.oauth_provider == SubscriptionOAuthProvider.OPENAI_CODEX.value:
-            return await self._codex.resets(token, account_id)
-        return await self._claude.resets(token)
+        try:
+            if record.oauth_provider == SubscriptionOAuthProvider.OPENAI_CODEX.value:
+                resets = await self._codex.resets(token, account_id)
+            else:
+                resets = await self._claude.resets(token)
+        except Exception:
+            snapshot = _snapshot(record)
+            if snapshot is None:
+                raise
+            logger.info("serving the last banked resets", exc_info=True)
+            return snapshot
+        record.safe_metadata = {
+            **record.safe_metadata,
+            _SNAPSHOT_KEY: json.dumps(
+                {
+                    "read_at": datetime.now(tz=UTC).isoformat(),
+                    "resets": [
+                        {
+                            "id": r.id,
+                            "label": r.label,
+                            "expires_at": r.expires_at.isoformat() if r.expires_at else None,
+                            "usable": r.usable,
+                        }
+                        for r in resets
+                    ],
+                }
+            ),
+        }
+        await session.commit()
+        return resets, None
 
     async def use(
         self, session: AsyncSession, record: OrganizationCredential, reset_id: str
@@ -84,6 +148,8 @@ class SubscriptionResets:
         if not codex:
             # Whatever the answer, the next read must come from Claude.
             self._claude.forget(token)
+        # And no list from before this spend stands in for a later one.
+        await self._forget_snapshot(session, record)
         if result == "reset":
             # The reset is spent either way; a failed usage read only leaves
             # the usage to be read later.
@@ -98,6 +164,16 @@ class SubscriptionResets:
                 usage = None
             await self._readmit(session, record, usage)
         return result
+
+    async def _forget_snapshot(
+        self, session: AsyncSession, record: OrganizationCredential
+    ) -> None:
+        loaded = await session.get(OrganizationCredential, record.id, populate_existing=True)
+        if loaded is not None and _SNAPSHOT_KEY in loaded.safe_metadata:
+            loaded.safe_metadata = {
+                key: value for key, value in loaded.safe_metadata.items() if key != _SNAPSHOT_KEY
+            }
+            await session.commit()
 
     async def _access(
         self, session: AsyncSession, record: OrganizationCredential

@@ -204,6 +204,9 @@ class SubscriptionResetsResponseBody(BaseModel):
     """The resets a subscription has left, the soonest to expire first."""
 
     resets: list[SubscriptionResetBody]
+    # Set when the provider refused to list them now: when this last list was
+    # read. Spending one still checks a fresh list.
+    read_at: datetime | None = None
 
 
 class UseSubscriptionResetResponseBody(BaseModel):

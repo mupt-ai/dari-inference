@@ -1063,7 +1063,7 @@ class FakeResetClients:
 
     def __init__(self) -> None:
         self.spent: list[tuple[str, str]] = []
-        self.expires_at = datetime(2026, 12, 1, tzinfo=UTC)
+        self.expires_at = datetime(2099, 12, 1, tzinfo=UTC)
 
     async def resets(self, token: str, account_id: str | None = None) -> list[SubscriptionReset]:
         spent = {reset_id for _, reset_id in self.spent}
@@ -1149,16 +1149,23 @@ def test_subscription_resets_list_and_spend_on_request() -> None:
 
         listed = client.get(f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets", headers=_auth_headers(token))
         assert listed.status_code == 200
-        assert listed.json() == {
-            "resets": [
-                {
-                    "id": "openai_codex-access-reset",
-                    "label": "Full reset",
-                    "expires_at": "2026-12-01T00:00:00Z",
-                    "usable": True,
-                }
-            ]
+        live = {
+            "id": "openai_codex-access-reset",
+            "label": "Full reset",
+            "expires_at": "2099-12-01T00:00:00Z",
+            "usable": True,
         }
+        assert listed.json() == {"resets": [live], "read_at": None}
+        # A refused list shows the last one, saying when it was read.
+        refusing = fake.resets
+
+        async def refused(token: str, account_id: str | None = None) -> list[SubscriptionReset]:
+            raise RuntimeError("Claude is limiting how often this account can be read.")
+
+        fake.resets = refused
+        stale = client.get(f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets", headers=_auth_headers(token))
+        assert stale.json()["resets"] == [live] and stale.json()["read_at"] is not None
+        fake.resets = refusing
         unknown = client.post(
             f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets/nope/use", headers=_auth_headers(token)
         )
@@ -1175,6 +1182,11 @@ def test_subscription_resets_list_and_spend_on_request() -> None:
         )
         assert again.json() == {"result": "unavailable"}
         assert len(fake.spent) == 1
+        # The spend dropped the stored list: a refused list now fails plainly.
+        fake.resets = refused
+        gone = client.get(f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets", headers=_auth_headers(token))
+        assert gone.status_code == 502
+        fake.resets = refusing
         [codex] = [
             c
             for c in client.get(base, headers=_auth_headers(token)).json()["credentials"]

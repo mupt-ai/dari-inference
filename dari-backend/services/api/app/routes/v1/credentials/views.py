@@ -538,7 +538,7 @@ async def list_subscription_resets(
         record = await credential_service.resettable_subscription(
             session, org.organization_id, name, user_id=org.user_id
         )
-        listed = await resets.list(session, record)
+        listed, read_at = await resets.list(session, record)
     except (OrganizationCredentialNotFoundError, OrganizationNotFoundError) as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
@@ -548,7 +548,8 @@ async def list_subscription_resets(
     except (RuntimeError, SubscriptionOAuthProviderError) as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
     return SubscriptionResetsResponseBody(
-        resets=[SubscriptionResetBody.model_validate(reset) for reset in listed]
+        resets=[SubscriptionResetBody.model_validate(reset) for reset in listed],
+        read_at=read_at,
     )
 
 
