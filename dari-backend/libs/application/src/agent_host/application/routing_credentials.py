@@ -53,6 +53,7 @@ AZURE_API_KEY_SCHEME = "azure_api_key"
 # Where ChatGPT subscriptions execute Codex requests and read usage.
 CHATGPT_BACKEND_URL = "https://chatgpt.com/backend-api"
 
+
 @dataclass(frozen=True, slots=True)
 class StoredProviderCredential:
     source: ResolvedProviderKeySource
@@ -221,7 +222,9 @@ def normalize_aws_assume_role_auth(value: object) -> _AwsAssumeRoleProviderAuth:
     role_arn = value.get("role_arn")
     external_id = value.get("external_id")
     region = value.get("region")
-    if not isinstance(role_arn, str) or not _AWS_ROLE_ARN_PATTERN.match(role_arn.strip()):
+    if not isinstance(role_arn, str) or not _AWS_ROLE_ARN_PATTERN.match(
+        role_arn.strip()
+    ):
         raise ValueError("AWS AssumeRole credential role ARN is invalid.")
     if not isinstance(external_id, str) or not external_id.strip():
         raise ValueError("AWS AssumeRole credential external ID is invalid.")
@@ -416,7 +419,9 @@ def parse_azure_api_key_credential_payload(
     try:
         decoded = json.loads(plaintext)
     except json.JSONDecodeError as exc:
-        raise ValueError("Stored Microsoft Azure credential payload is invalid.") from exc
+        raise ValueError(
+            "Stored Microsoft Azure credential payload is invalid."
+        ) from exc
     return normalize_azure_api_key_auth(decoded)
 
 
@@ -558,7 +563,7 @@ def _model_config_for_credential(
     endpoint = azure_endpoints.get(config.provider)
     if endpoint is not None:
         return replace(config, base_url=azure_model_base_url(endpoint, config.api))
-    return _model_config_for_oauth(config, oauth_providers, codex_backend_url)
+    return model_config_for_oauth(config, oauth_providers, codex_backend_url)
 
 
 def with_subscription_provider_aliases[T](
@@ -567,7 +572,7 @@ def with_subscription_provider_aliases[T](
 ) -> dict[str, T]:
     """Mirror credential entries under the subscription serving provider.
 
-    _model_config_for_oauth rewrites a config's provider (openai ->
+    model_config_for_oauth rewrites a config's provider (openai ->
     openai-codex) when the stored credential is a personal subscription, and
     the runtime looks provider keys up by that serving provider, so the
     resolution response must carry the credential under both names.
@@ -583,7 +588,7 @@ def with_subscription_provider_aliases[T](
     return aliased
 
 
-def _model_config_for_oauth(
+def model_config_for_oauth(
     config: RouterModelExecutionConfig,
     oauth_providers: dict[str, SubscriptionOAuthProvider],
     codex_backend_url: str,

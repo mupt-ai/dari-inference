@@ -50,6 +50,8 @@ When a subscription hits its usage limit, Dari pauses it until the provider's re
 
 Turn on **API Fallback** per model on the router's **Models & Keys** tab, or with `dari router update <router_id> --api-fallback <model>`.
 
+To serve only some of a provider's models from your subscription, list them with `dari router update <router_id> --subscription-model <model>`; that provider's other models run on its API key or Dari credits.
+
 Paused subscriptions show in `dari accounts` and on **Subscriptions & Keys**. **Mark Available** in a subscription's menu ends a pause early.
 
 ## Details
