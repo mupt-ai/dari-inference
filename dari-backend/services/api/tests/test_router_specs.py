@@ -1,0 +1,165 @@
+"""A router round-trips through its spec, and applying a spec again updates
+the same router while keeping how it is paid for."""
+
+from __future__ import annotations
+
+from tests.helpers import build_test_client, install_test_supabase_user
+
+DEEPSEEK = "deepseek-ai/DeepSeek-V4-Pro-0813"
+GPT = "openai/gpt-5.6-sol"
+
+SPEC = {
+    "name": "Spec Router",
+    "models": [GPT, {"id": DEEPSEEK, "thinking": ["high"]}],
+    "roles": {"subagent": {"model": DEEPSEEK, "prompt": "Be brief."}},
+    "routing": {"session_pinning": True, "retries": 2},
+    "hosted": {"speculative_routing": False},
+}
+
+
+def _headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def test_router_spec_round_trips_and_reapplies_in_place() -> None:
+    with build_test_client() as client:
+        token = install_test_supabase_user(
+            client.app,
+            token="header.spec_user.sig",
+            subject="sup_spec_user",
+            email="spec-user@example.test",
+            display_name="User",
+        )
+        org = client.post("/v1/me/bootstrap", headers=_headers(token)).json()[
+            "organizations"
+        ][0]["id"]
+        routers = f"/v1/organizations/{org}/routers"
+        client.post(
+            f"/v1/organizations/{org}/credentials/provider-credentials",
+            headers=_headers(token),
+            json={
+                "label": "My OpenAI",
+                "provider": "openai",
+                "auth": {"type": "api_key", "api_key": "sk-own"},
+            },
+        ).raise_for_status()
+
+        created = client.post(
+            f"{routers}/apply", headers=_headers(token), json={"spec": SPEC}
+        )
+        assert created.status_code == 200, created.text
+        router = created.json()
+        # OpenAI runs on the subscription, then the org's key; DeepSeek on credits.
+        assert router["subscription_providers"] == ["openai"]
+        assert router["provider_key_sources"]["openai"] == "user"
+        assert set(router["provider_key_sources"].values()) == {"user", "managed"}
+
+        spec = client.get(f"{routers}/{router['id']}/spec", headers=_headers(token))
+        assert spec.status_code == 200, spec.text
+        assert spec.json() == {
+            "name": "Spec Router",
+            "models": [{"id": GPT}, {"id": DEEPSEEK, "thinking": ["high"]}],
+            "roles": {"subagent": {"model": DEEPSEEK, "prompt": "Be brief."}},
+            "routing": {"session_pinning": True, "retries": 2},
+            "hosted": {"speculative_routing": False},
+        }
+
+        as_yaml = client.get(
+            f"{routers}/{router['id']}/spec?format=yaml", headers=_headers(token)
+        )
+        assert as_yaml.headers["content-type"].startswith("application/yaml")
+        assert as_yaml.text.startswith(
+            f"name: Spec Router\nmodels:\n  - id: {GPT}\n  - id: {DEEPSEEK}\n    thinking: [high]\n"
+        ), as_yaml.text
+
+        # The person moves OpenAI to Dari credits; applying the spec again
+        # updates the same router and keeps that choice.
+        client.put(
+            f"{routers}/{router['id']}",
+            headers=_headers(token),
+            json={
+                "name": "Spec Router",
+                "enabled_models": [GPT, DEEPSEEK],
+                "provider_keys": {},
+                "provider_key_sources": {"openai": "managed"},
+            },
+        ).raise_for_status()
+        reapplied = client.post(
+            f"{routers}/apply",
+            headers=_headers(token),
+            json={"spec": {**SPEC, "routing": {"session_pinning": False}}},
+        )
+        assert reapplied.status_code == 200, reapplied.text
+        assert reapplied.json()["id"] == router["id"]
+        assert reapplied.json()["session_pinning"] is False
+        assert reapplied.json()["provider_credential_ids"].get("openai") is None
+
+        # The YAML file's text applies the same way; a bad file says why.
+        from_file = client.post(
+            f"{routers}/apply",
+            headers=_headers(token),
+            json={"spec_yaml": as_yaml.text, "router_id": router["id"]},
+        )
+        assert from_file.status_code == 200, from_file.text
+        assert from_file.json()["session_pinning"] is True
+        # Unquoted `off` is a thinking level, not false, both ways.
+        off = client.post(
+            f"{routers}/apply",
+            headers=_headers(token),
+            json={
+                "spec_yaml": f"name: Off Router\nmodels:\n  - id: {DEEPSEEK}\n    thinking: [off, high]\n"
+            },
+        )
+        assert off.status_code == 200, off.text
+        off_yaml = client.get(
+            f"{routers}/{off.json()['id']}/spec?format=yaml", headers=_headers(token)
+        ).text
+        again = client.post(
+            f"{routers}/apply",
+            headers=_headers(token),
+            json={"spec_yaml": off_yaml, "router_id": off.json()["id"]},
+        )
+        assert again.status_code == 200, (off_yaml, again.text)
+
+        typo = client.post(
+            f"{routers}/apply",
+            headers=_headers(token),
+            json={"spec_yaml": "name: X\nmodel: [openai/gpt]\n"},
+        )
+        assert typo.status_code == 400 and "model" in typo.json()["detail"], typo.text
+
+        # Specs a hosted router can't run are refused before anything changes.
+        refused = {
+            "per-agent models": {**SPEC, "agents": {"codex": [GPT]}},
+            "no way to pay": {
+                **SPEC,
+                "name": "Keys Only",
+                "payment": {"allow": ["subscription"]},
+            },
+        }
+        for case, body in refused.items():
+            response = client.post(
+                f"{routers}/apply", headers=_headers(token), json={"spec": body}
+            )
+            assert response.status_code == 400, (case, response.text)
+
+        # Two routers with the spec's name: the caller must say which.
+        client.post(
+            routers,
+            headers=_headers(token),
+            json={
+                "name": "Spec Router",
+                "enabled_models": [GPT],
+                "provider_key_sources": {"openai": "managed"},
+            },
+        ).raise_for_status()
+        ambiguous = client.post(
+            f"{routers}/apply", headers=_headers(token), json={"spec": SPEC}
+        )
+        assert ambiguous.status_code == 400, ambiguous.text
+        by_id = client.post(
+            f"{routers}/apply",
+            headers=_headers(token),
+            json={"spec": SPEC, "router_id": router["id"]},
+        )
+        assert by_id.status_code == 200, by_id.text

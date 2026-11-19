@@ -42,6 +42,7 @@ import {
 } from "@/lib/routerCustomRules";
 import { ROUTING_URL } from "@/lib/env";
 import { routerChatCompletionsEndpoint } from "@/lib/routingEndpoints";
+import { getRouterSpecYaml } from "@/lib/routerSpecs";
 import { formatDateTime, formatDuration } from "@/lib/format";
 import {
   outputTokenOverridesEqual,
@@ -101,6 +102,7 @@ export default function RouterDetail() {
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [settingDefault, setSettingDefault] = useState(false);
   const [defaultError, setDefaultError] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [requests, setRequests] = useState<RouterRequest[]>([]);
   const [requestsLoading, setRequestsLoading] = useState(false);
   const [requestsLoadingMore, setRequestsLoadingMore] = useState(false);
@@ -399,6 +401,22 @@ export default function RouterDetail() {
     }
   }
 
+  // Saves the router as the spec file `dari router apply` takes.
+  async function handleExportYaml() {
+    if (!router) return;
+    setExportError(null);
+    try {
+      const spec = await getRouterSpecYaml(ctx.currentOrg.id, router.id);
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([spec], { type: "application/yaml" }));
+      link.download = `${router.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "router"}.yaml`;
+      link.click();
+      URL.revokeObjectURL(link.href);
+    } catch (e) {
+      setExportError(errorMessage(e));
+    }
+  }
+
   if (error) return <div className="px-6 py-6 text-sm text-muted-foreground">{error}</div>;
   if (!router) {
     return (
@@ -430,6 +448,15 @@ export default function RouterDetail() {
           <p className="mt-1 font-mono text-xs text-muted-foreground">{router.id}</p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            title="Download as a router spec for `dari router apply`"
+            onClick={() => void handleExportYaml()}
+          >
+            Export YAML
+          </Button>
           {!router.is_default ? (
             <Button
               type="button"
@@ -633,6 +660,12 @@ export default function RouterDetail() {
       {defaultError && (
         <div className="mt-4 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
           {defaultError}
+        </div>
+      )}
+
+      {exportError && (
+        <div className="mt-4 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
+          {exportError}
         </div>
       )}
 

@@ -123,6 +123,14 @@ async function fetchJson<T>(
   return (await resp.json()) as T;
 }
 
+/** A non-JSON API response's text, such as a router spec's YAML. */
+export async function apiFetchText(path: string): Promise<string> {
+  const resp = await authedRequest(API_URL, path, (token) => ({
+    headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+  }));
+  return await resp.text();
+}
+
 export async function activityFetchBlob(path: string): Promise<Blob> {
   const resp = await authedRequest(ROUTING_URL, path, (token) => ({
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,

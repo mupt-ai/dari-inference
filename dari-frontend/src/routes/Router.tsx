@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useOutletContext } from "react-router-dom";
+import { Link, useNavigate, useOutletContext } from "react-router-dom";
 import {
   Activity as ActivityIcon,
   ArrowRight,
@@ -57,6 +57,7 @@ import {
   type RoutingActivityRouters,
 } from "@/lib/routingActivity";
 import { ROUTING_ACTIVITY_SOURCE_PROTOCOLS } from "@/lib/routingActivitySources";
+import { applyRouterSpecYaml } from "@/lib/routerSpecs";
 import { cn, errorMessage } from "@/lib/utils";
 import type { AppContext } from "@/routes/AppLayout";
 import {
@@ -77,6 +78,23 @@ type SortOption = (typeof SORT_OPTIONS)[number]["value"];
 
 export default function Router() {
   const ctx = useOutletContext<AppContext>();
+  const navigate = useNavigate();
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+
+  // Applies a router spec file: updates the router with its name, or
+  // creates one, then opens it.
+  async function importSpec(file: File) {
+    setImporting(true);
+    setImportError(null);
+    try {
+      const applied = await applyRouterSpecYaml(ctx.currentOrg.id, await file.text());
+      navigate(`/routers/${applied.id}`);
+    } catch (e) {
+      setImportError(errorMessage(e));
+      setImporting(false);
+    }
+  }
   const [routers, setRouters] = useState<ModelRouter[] | null>(null);
   const [routerActivity, setRouterActivity] =
     useState<RoutingActivityRouters | null>(null);
@@ -255,21 +273,53 @@ export default function Router() {
     <div className="px-6 py-6">
       <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <h1 className="text-xl font-medium">Routers</h1>
-        {routers && routers.length > 0 ? (
-          <Button
-            asChild
-            type="button"
-            variant="outline"
-            size="sm"
-            className="w-fit shrink-0 border-primary bg-primary text-primary-foreground hover:border-primary hover:bg-primary/90"
-          >
-            <Link to="/routers/new">
-              <Plus className="mr-1 h-4 w-4" />
-              Create Router
-            </Link>
-          </Button>
+        {routers ? (
+          <div className="flex shrink-0 items-center gap-2">
+            <Button
+              asChild
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-fit"
+              title="Create or update a router from a router spec file"
+            >
+              <label className={cn("cursor-pointer", importing && "pointer-events-none opacity-60")}>
+                {importing ? "Importing…" : "Import YAML"}
+                <input
+                  type="file"
+                  accept=".yaml,.yml,application/yaml,text/yaml"
+                  className="sr-only"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = "";
+                    if (file) void importSpec(file);
+                  }}
+                />
+              </label>
+            </Button>
+            {/* The empty page has its own Create Router. */}
+            {routers.length > 0 ? (
+              <Button
+                asChild
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-fit shrink-0 border-primary bg-primary text-primary-foreground hover:border-primary hover:bg-primary/90"
+              >
+                <Link to="/routers/new">
+                  <Plus className="mr-1 h-4 w-4" />
+                  Create Router
+                </Link>
+              </Button>
+            ) : null}
+          </div>
         ) : null}
       </div>
+      {importError ? (
+        <div className="mb-6 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
+          {importError}
+        </div>
+      ) : null}
 
       <div
         className="mb-6 inline-flex h-9 overflow-hidden rounded-md border border-input bg-muted/20 text-[13px]"

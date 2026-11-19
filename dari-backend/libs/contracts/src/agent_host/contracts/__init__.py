@@ -5,6 +5,10 @@ from .experimental_routers_api import (
     ExperimentalRoutersResponseBody,
     PublishExperimentalRouterPayload,
 )
+from .router_spec_api import (
+    ApplyRouterSpecPayload,
+    RouterSpecBody,
+)
 from .admin_api import (
     AdminCreditGrantResponseBody,
     AdminEraseUserPayload,
@@ -233,6 +237,8 @@ __all__ = [
     "ExperimentalRouterResponseBody",
     "ExperimentalRoutersResponseBody",
     "PublishExperimentalRouterPayload",
+    "ApplyRouterSpecPayload",
+    "RouterSpecBody",
     "AdminEraseUserPayload",
     "AdminEraseUserResponseBody",
     "AdminRouterSummaryResponseBody",

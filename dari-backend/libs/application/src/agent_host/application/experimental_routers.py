@@ -5,24 +5,18 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts.helpers.datetimes import normalize_utc
-from agent_host.db import ExperimentalRouter, ModelRouter, OrganizationCredential
+from agent_host.db import ExperimentalRouter, ModelRouter
 
-from .errors import RouterClientKeyConflictError
 from .organizations import _require_admin_membership
-from .routing import (
-    SUBSCRIPTION_OAUTH_PROVIDERS,
-    SUBSCRIPTION_ONLY_PROVIDERS,
-    ModelRouterService,
-    ModelRouterSummary,
-)
-from .routing_model_catalog import provider_label, router_model_ids
+from .router_specs import RouterSpecService, spec_from_router, spec_with_payment
+from .routing import ModelRouterService, ModelRouterSummary
+from .routing_model_catalog import router_model_ids
 
 _FLAG_PATTERN = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 # Client key of the router an experiment sets up in a caller's organization.
@@ -169,121 +163,22 @@ class ExperimentalRouterService:
         source = await self._router_service.active_router_summary(
             session, experiment.source_router_id
         )
-        client_key = CLIENT_KEY_PREFIX + flag
-        # The source's own keys stay in its organization. Every provider a
-        # personal subscription can serve runs on the caller's subscription
-        # first, then on their own key, then on Dari credits, skipping
-        # whichever the publisher or caller blocked.
-        subscriptions = set(source.subscription_providers) | {
-            provider
-            for provider in source.providers
-            if provider in SUBSCRIPTION_OAUTH_PROVIDERS
-        }
-        allow_managed = experiment.allow_managed
-        own_keys = (
-            await self._own_provider_credentials(session, organization_id)
-            if experiment.allow_byok
-            else {}
-        )
-        provider_credential_ids: dict[str, object] = {}
-        provider_key_sources: dict[str, object] = {}
-        subscription_only: set[str] = set()
-        for provider in source.providers:
-            if provider in SUBSCRIPTION_ONLY_PROVIDERS:
-                continue
-            if provider in own_keys:
-                provider_credential_ids[provider] = own_keys[provider]
-            elif allow_managed:
-                provider_key_sources[provider] = "managed"
-            elif provider in subscriptions:
-                # Every router binds an API source; with fallback off the
-                # subscription is all that serves it.
-                provider_key_sources[provider] = "managed"
-                subscription_only.add(provider)
-            else:
-                label = provider_label(provider)
-                ways = []
-                if experiment.allow_byok:
-                    ways.append(f"use your own {label} key")
-                if experiment.allow_managed:
-                    ways.append("use Dari credits")
-                raise ValueError(
-                    f"No subscription serves {label} in template {flag}; "
-                    + (" or ".join(ways) + "." if ways else "it cannot run.")
-                )
-        config: dict[str, Any] = dict(
-            name=experiment.name,
-            enabled_models=list(source.enabled_models),
-            provider_keys={},
-            provider_credential_ids=provider_credential_ids,
-            provider_key_sources=provider_key_sources,
-            model_providers=dict(source.model_providers),
-            routing_strategy=source.routing_strategy,
-            custom_config=(
-                source.custom_config.to_json() if source.custom_config else None
+        source_org = await self._owner(session, experiment)
+        spec = spec_with_payment(
+            await spec_from_router(
+                session, source, organization_id=source_org or organization_id
             ),
-            role_models=source.role_models.to_json(),
-            role_prompts=source.role_prompts.to_json(),
-            model_thinking_levels=source.model_thinking_levels,
-            model_output_token_overrides=source.model_output_token_overrides,
-            fast_models=list(source.fast_models),
-            speculative_routing=source.speculative_routing,
-            session_pinning=source.session_pinning,
-            native_compaction=source.native_compaction,
-            primary_retries=source.primary_retries,
-            subscription_providers=sorted(subscriptions),
-            # Without a subscription, its models fall back to the API source
-            # bound above, unless both API sources were blocked.
-            subscription_api_fallback_models=[
-                model
-                for model in source.enabled_models
-                if source.model_providers.get(model) in subscriptions
-                and source.model_providers.get(model) not in subscription_only
-                and source.model_providers.get(model) not in SUBSCRIPTION_ONLY_PROVIDERS
-            ],
-            eval_score_imputation=source.eval_score_imputation,
-            image_capability_filtering=source.image_capability_filtering,
-            allow_long_context=source.allow_long_context,
-            lease_context_enabled=source.lease_context_enabled,
-            selector_image_input_enabled=source.selector_image_input_enabled,
+            name=experiment.name,
+            allow_byok=experiment.allow_byok,
+            allow_managed=experiment.allow_managed,
         )
-        existing = await self._existing_router_id(session, organization_id, client_key)
-        if existing is None:
-            try:
-                return await self._router_service.create_router(
-                    session,
-                    organization_id,
-                    user_id=user_id,
-                    client_key=client_key,
-                    **config,
-                )
-            except RouterClientKeyConflictError:
-                # Another launch set it up first.
-                existing = await self._existing_router_id(
-                    session, organization_id, client_key
-                )
-                if existing is None:
-                    raise
-        return await self._router_service.update_router(
-            session, organization_id, existing, user_id=user_id, **config
+        return await RouterSpecService(router_service=self._router_service).apply(
+            session,
+            organization_id,
+            spec,
+            user_id=user_id,
+            client_key=CLIENT_KEY_PREFIX + flag,
         )
-
-    async def _own_provider_credentials(
-        self, session: AsyncSession, organization_id: str
-    ) -> dict[str, str]:
-        """The organization's newest saved key for each provider."""
-        rows = await session.execute(
-            select(OrganizationCredential.provider, OrganizationCredential.id)
-            .where(
-                OrganizationCredential.organization_id == organization_id,
-                OrganizationCredential.scope == "organization",
-                OrganizationCredential.credential_kind == "secret",
-                OrganizationCredential.provider.is_not(None),
-                OrganizationCredential.deleted_at.is_(None),
-            )
-            .order_by(OrganizationCredential.updated_at)
-        )
-        return {provider: credential_id for provider, credential_id in rows}
 
     async def _owner(
         self, session: AsyncSession, record: ExperimentalRouter
@@ -293,17 +188,6 @@ class ExperimentalRouterService:
         return await session.scalar(
             select(ModelRouter.organization_id).where(
                 ModelRouter.id == record.source_router_id,
-                ModelRouter.deleted_at.is_(None),
-            )
-        )
-
-    async def _existing_router_id(
-        self, session: AsyncSession, organization_id: str, client_key: str
-    ) -> str | None:
-        return await session.scalar(
-            select(ModelRouter.id).where(
-                ModelRouter.organization_id == organization_id,
-                ModelRouter.client_key == client_key,
                 ModelRouter.deleted_at.is_(None),
             )
         )
