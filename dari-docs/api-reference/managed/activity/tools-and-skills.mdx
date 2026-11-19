@@ -1,6 +1,6 @@
 ---
 title: "Tools & Skills"
-api: "GET https://api.dari.dev/v1/organizations/current/routing/activity/tools-skills"
+api: "GET https://routing.dari.dev/v1/organizations/current/routing/activity/tools-skills"
 icon: "wrench"
 description: "Read observed tool and skill usage, inventories, and capability details."
 ---
@@ -22,7 +22,7 @@ description: "Read observed tool and skill usage, inventories, and capability de
 
 <RequestExample>
 ```bash cURL
-curl "https://api.dari.dev/v1/organizations/current/routing/activity/tools-skills?mode=tools&from=2026-07-01T00:00:00Z&to=2026-07-08T00:00:00Z&bucket_seconds=86400&series_id=web_search" \
+curl "https://routing.dari.dev/v1/organizations/current/routing/activity/tools-skills?mode=tools&from=2026-07-01T00:00:00Z&to=2026-07-08T00:00:00Z&bucket_seconds=86400&series_id=web_search" \
   -H "Authorization: Bearer $DARI_API_KEY"
 ```
 </RequestExample>

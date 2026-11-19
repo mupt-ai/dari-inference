@@ -19,7 +19,7 @@ Conversations keep their model across turns, so provider caches stay warm.
 ## Hosted Or Self-Hosted
 
 <Note>
-Requests served by a self-hosted gateway never reach Dari, so Activity, per-request cost, and usage analytics don't cover them. Use hosted routing for those.
+A self-hosted gateway records its own requests in its database and serves the [Activity API](/api-reference/managed/activity) and `dari activity` for them. Nothing reaches Dari, so the Activity dashboard and billing are hosted only.
 </Note>
 
 | | Hosted routing | Self-hosted gateway |
@@ -28,7 +28,8 @@ Requests served by a self-hosted gateway never reach Dari, so Activity, per-requ
 | Provider keys and plans | Saved in Dari | Your environment variables and gateway database |
 | Router configuration | Dashboard and CLI | `dari-gateway.yaml` |
 | Model selection | Dari routing policy, on your plan | First-listed model, or Dari Auto Routing with a Dari API key |
-| Activity, request costs, usage analytics | Yes | No |
+| Activity API and `dari activity` | Yes | Yes, from the gateway database |
+| Activity dashboard | Yes | No |
 | Coding agent launchers | `dari claude`, `dari codex`, and others | Same launchers, pointed at your gateway |
 
 ## Start Here

@@ -118,6 +118,9 @@ services:
       PORT: 8080
       DARI_BACKEND_INTERNAL_URL: http://api:8080
       DARI_ROUTING_INTERNAL_TOKEN: ${DARI_ROUTING_INTERNAL_TOKEN:-local-routing-internal-token}
+      # Activity reads. Deployed, this is the read-only routing_activity login;
+      # locally the app user, whose sessions the service opens read-only.
+      DARI_ACTIVITY_DATABASE_URL: postgres://agent_host_app:agent_host_dev@postgres:5432/agent_host
       DARI_ROUTING_SELECTOR_API_KEY: ${DARI_ROUTING_SELECTOR_API_KEY:-${OPENAI_API_KEY:-}}
       DARI_CONVERSATION_TITLE_MODEL: ${DARI_CONVERSATION_TITLE_MODEL:-openai/gpt-5.6-luna}
       DARI_ROUTER_SHADOW: ${DARI_ROUTER_SHADOW:-}

@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { activityFetch } from "@/lib/api";
 import {
   routingActivityParams,
   type RoutingActivityOverviewFilters,
@@ -160,7 +160,7 @@ export function getRoutingToolSkillActivity(
   for (const seriesId of filters.seriesIds ?? []) {
     params.append("series_id", seriesId);
   }
-  return apiFetch<RoutingToolSkillActivity>(
+  return activityFetch<RoutingToolSkillActivity>(
     `/v1/organizations/${organizationId}/routing/activity/tools-skills?${params}`,
     { signal }
   );
@@ -174,7 +174,7 @@ export function getRoutingToolSkillDetail(
   const params = routingToolSkillParams(filters);
   params.set("bucket_seconds", String(filters.bucketSeconds));
   params.set("capability_id", filters.capabilityId);
-  return apiFetch<RoutingToolSkillDetail>(
+  return activityFetch<RoutingToolSkillDetail>(
     `/v1/organizations/${organizationId}/routing/activity/tools-skills/detail?${params}`,
     { signal }
   );
@@ -191,7 +191,7 @@ export function getRoutingToolSkillInventory(
   params.set("sort_direction", filters.sortDirection);
   params.set("limit", String(filters.limit));
   params.set("offset", String(filters.offset));
-  return apiFetch<RoutingToolSkillInventoryPage>(
+  return activityFetch<RoutingToolSkillInventoryPage>(
     `/v1/organizations/${organizationId}/routing/activity/tools-skills/inventory?${params}`,
     { signal },
   );

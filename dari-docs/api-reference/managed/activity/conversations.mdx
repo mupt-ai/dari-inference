@@ -1,6 +1,6 @@
 ---
 title: "Conversations"
-api: "GET https://api.dari.dev/v1/organizations/current/routing/activity/conversations"
+api: "GET https://routing.dari.dev/v1/organizations/current/routing/activity/conversations"
 icon: "message-lines"
 description: "List routed conversations and inspect their model steps."
 ---
@@ -24,7 +24,7 @@ description: "List routed conversations and inspect their model steps."
 
 <RequestExample>
 ```bash cURL
-curl "https://api.dari.dev/v1/organizations/current/routing/activity/conversations?from=2026-07-01T00:00:00Z&to=2026-07-08T00:00:00Z&sort_by=model_switches" \
+curl "https://routing.dari.dev/v1/organizations/current/routing/activity/conversations?from=2026-07-01T00:00:00Z&to=2026-07-08T00:00:00Z&sort_by=model_switches" \
   -H "Authorization: Bearer $DARI_API_KEY"
 ```
 </RequestExample>

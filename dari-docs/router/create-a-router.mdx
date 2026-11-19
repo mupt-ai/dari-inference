@@ -58,12 +58,15 @@ provider_credential_ids:
 
 ## Subscriptions
 
-`subscription_providers` serves those providers' models from each person's own subscription. The provider's credential above becomes the fallback, used only by models in `subscription_api_fallback_models`.
+`subscription_providers` serves those providers' models from each person's own subscription. The provider's credential above becomes the fallback, used only by models in `subscription_api_fallback_models`. To keep some of those providers' models on the credential instead, list the ones the subscription serves in `subscription_models`; omitted, it serves them all.
 
 ```yaml
 subscription_providers:
   - openai
   - anthropic
+subscription_models:
+  - openai/gpt-6.1-sol
+  - anthropic/claude-fable-5
 subscription_api_fallback_models:
   - openai/gpt-6.1-sol
 ```
@@ -107,4 +110,4 @@ To add an OpenAI-compatible model that isn't in the catalog, open **Models** in 
 
 ## CLI Flags
 
-`dari router create <name>` and `dari router update <router_id>` take flags for most of these settings, such as `--model`, `--provider-credential`, `--managed-key`, `--subscription`, `--api-fallback`, `--main-model`, `--subagent-model`, `--main-prompt`, and `--session-pinning`. On update, list flags replace the current list, and an empty value clears it. `model_providers` has no flag, so use a file.
+`dari router create <name>` and `dari router update <router_id>` take flags for most of these settings, such as `--model`, `--provider-credential`, `--managed-key`, `--subscription`, `--subscription-model`, `--api-fallback`, `--main-model`, `--subagent-model`, `--main-prompt`, and `--session-pinning`. On update, list flags replace the current list, and an empty value clears it. `model_providers` has no flag, so use a file.

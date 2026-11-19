@@ -1,4 +1,4 @@
-import { apiFetch } from "@/lib/api";
+import { activityFetch } from "@/lib/api";
 import type { RoutingActivityQueryFilters } from "@/lib/routingActivity";
 import type { RoutingActivitySourceProtocol } from "@/lib/routingActivitySources";
 import type { ReasoningEffort } from "@/lib/reasoning";
@@ -167,7 +167,7 @@ export function getRoutingConversations(
   signal?: AbortSignal
 ): Promise<RoutingConversationsPage> {
   const params = routingConversationParams(filters);
-  return apiFetch<RoutingConversationsPage>(
+  return activityFetch<RoutingConversationsPage>(
     `/v1/organizations/${encodeURIComponent(organizationId)}/routing/activity/conversations?${params}`,
     { signal }
   );
@@ -192,7 +192,7 @@ export function getRoutingConversation(
   if (options?.requestClass) params.set("request_class", options.requestClass);
   if (options?.agentId) params.set("agent_id", options.agentId);
   if (options?.focusStepId) params.set("focus_step_id", options.focusStepId);
-  return apiFetch<RoutingConversationDetail>(
+  return activityFetch<RoutingConversationDetail>(
     `/v1/organizations/${encodeURIComponent(organizationId)}/routing/activity/conversations/${encodeURIComponent(conversationRef)}?${params}`,
     { signal: options?.signal },
   );
@@ -202,5 +202,5 @@ export function getRoutingConversationPayload(
   payloadUrl: string,
   signal?: AbortSignal
 ): Promise<unknown> {
-  return apiFetch<unknown>(payloadUrl, { signal });
+  return activityFetch<unknown>(payloadUrl, { signal });
 }

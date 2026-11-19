@@ -1,6 +1,6 @@
 ---
 title: "People & Keys"
-api: "GET https://api.dari.dev/v1/organizations/current/routing/activity/people-keys"
+api: "GET https://routing.dari.dev/v1/organizations/current/routing/activity/people-keys"
 icon: "users"
 description: "List routed activity attributed to people and API keys."
 ---
@@ -25,7 +25,7 @@ description: "List routed activity attributed to people and API keys."
 
 <RequestExample>
 ```bash cURL
-curl "https://api.dari.dev/v1/organizations/current/routing/activity/people-keys?from=2026-07-01T00:00:00Z&to=2026-07-08T00:00:00Z&identity_scope=keys&search=prod" \
+curl "https://routing.dari.dev/v1/organizations/current/routing/activity/people-keys?from=2026-07-01T00:00:00Z&to=2026-07-08T00:00:00Z&identity_scope=keys&search=prod" \
   -H "Authorization: Bearer $DARI_API_KEY"
 ```
 </RequestExample>

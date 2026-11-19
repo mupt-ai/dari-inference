@@ -1779,3 +1779,81 @@ def test_router_subscription_settings_round_trip() -> None:
     assert cleared.status_code == 200
     assert cleared.json()["subscription_providers"] == []
     assert cleared.json()["personal_oauth_enabled"] is False
+
+
+def test_router_subscription_models_round_trip() -> None:
+    with build_test_client() as client:
+        token, organization_id = _bootstrap_org(
+            client,
+            token="header.subscription.user",
+            subject="sup_subscription_user",
+            email="subscription@example.test",
+        )
+        routers_url = f"/v1/organizations/{organization_id}/routers"
+        base = {
+            "name": "Subscription models router",
+            "enabled_models": [
+                "anthropic/claude-opus-5",
+                "anthropic/claude-sonnet-5",
+                "openai/gpt-5.6-sol",
+            ],
+            "provider_keys": {"anthropic": "sk-ant", "openai": "sk-openai"},
+            "subscription_providers": ["anthropic"],
+        }
+        derived = client.post(routers_url, headers=_auth_headers(token), json=base)
+        not_enabled = client.post(
+            routers_url,
+            headers=_auth_headers(token),
+            json={**base, "subscription_models": ["anthropic/claude-haiku-5"]},
+        )
+        not_subscription = client.post(
+            routers_url,
+            headers=_auth_headers(token),
+            json={**base, "subscription_models": ["openai/gpt-5.6-sol"]},
+        )
+        created = client.post(
+            routers_url,
+            headers=_auth_headers(token),
+            json={**base, "subscription_models": ["anthropic/claude-opus-5"]},
+        )
+        router_url = f"{routers_url}/{created.json()['id']}"
+        update = {
+            "name": base["name"],
+            "enabled_models": base["enabled_models"],
+            "provider_keys": {},
+        }
+        kept = client.put(router_url, headers=_auth_headers(token), json=update)
+        fallback_off_subscription = client.put(
+            router_url,
+            headers=_auth_headers(token),
+            json={
+                **update,
+                "subscription_api_fallback_models": ["anthropic/claude-sonnet-5"],
+            },
+        )
+        replaced = client.put(
+            router_url,
+            headers=_auth_headers(token),
+            json={**update, "subscription_models": ["anthropic/claude-sonnet-5"]},
+        )
+
+    assert derived.status_code == 201
+    assert derived.json()["subscription_models"] == [
+        "anthropic/claude-opus-5",
+        "anthropic/claude-sonnet-5",
+    ]
+    assert not_enabled.status_code == 400
+    assert "enabled models" in not_enabled.json()["detail"]
+    assert not_subscription.status_code == 400
+    assert "not from a subscription provider" in not_subscription.json()["detail"]
+    assert created.status_code == 201
+    assert created.json()["subscription_models"] == ["anthropic/claude-opus-5"]
+    assert kept.status_code == 200
+    assert kept.json()["subscription_models"] == ["anthropic/claude-opus-5"]
+    assert fallback_off_subscription.status_code == 400
+    assert (
+        "is not served by a subscription"
+        in fallback_off_subscription.json()["detail"]
+    )
+    assert replaced.status_code == 200
+    assert replaced.json()["subscription_models"] == ["anthropic/claude-sonnet-5"]

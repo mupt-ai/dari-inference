@@ -5,7 +5,7 @@ const activityParams = await import("../src/lib/routingActivityParams");
 const activitySources = await import("../src/lib/routingActivitySources");
 
 mock.module("@/lib/api", () => ({
-  apiFetch: (path: string) => {
+  activityFetch: (path: string) => {
     requestedPaths.push(path);
     return Promise.resolve({});
   },

@@ -1,6 +1,6 @@
 ---
 title: "Activity Filter Options"
-api: "GET https://api.dari.dev/v1/organizations/current/routing/activity/filter-options"
+api: "GET https://routing.dari.dev/v1/organizations/current/routing/activity/filter-options"
 icon: "filter"
 description: "List users, API keys, routers, models, and providers available to activity filters."
 ---
@@ -14,7 +14,7 @@ Use this endpoint to discover IDs before calling activity endpoints with `user_i
 
 <RequestExample>
 ```bash cURL
-curl "https://api.dari.dev/v1/organizations/current/routing/activity/filter-options?from=2026-07-01T00:00:00Z&to=2026-07-08T00:00:00Z" \
+curl "https://routing.dari.dev/v1/organizations/current/routing/activity/filter-options?from=2026-07-01T00:00:00Z&to=2026-07-08T00:00:00Z" \
   -H "Authorization: Bearer $DARI_API_KEY"
 ```
 </RequestExample>
