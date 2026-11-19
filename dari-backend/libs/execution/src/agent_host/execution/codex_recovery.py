@@ -19,10 +19,15 @@ from agent_host.application import (
     active_user_subscription,
     live_user_subscriptions,
 )
-from agent_host.contracts import SubscriptionOAuthProvider
+from agent_host.contracts import (
+    SubscriptionOAuthProvider,
+    SubscriptionUsage,
+    SubscriptionUsageWindow,
+)
 from agent_host.db import OrganizationCredential
 
 from .organization_credentials import OrganizationCredentialResolver
+from .subscription_reset import SubscriptionReset
 
 logger = logging.getLogger(__name__)
 
@@ -249,6 +254,28 @@ class HttpCodexUsageClient:
             available_resets=max(available, 0) if isinstance(available, int) else 0,
         )
 
+    async def subscription_usage(
+        self, token: str, account_id: str | None
+    ) -> SubscriptionUsage | None:
+        """Every running window of the plan, as the accounts views show it."""
+        body = await self._request("GET", "/wham/usage", token, account_id)
+        return codex_usage_from_report(body, now=datetime.now(tz=UTC))
+
+    async def resets(self, token: str, account_id: str | None) -> list[SubscriptionReset]:
+        """Every banked reset the plan can still spend, the soonest to expire first."""
+        body = await self._request("GET", "/wham/rate-limit-reset-credits", token, account_id)
+        resets = [
+            SubscriptionReset(
+                id=credit["id"],
+                label=credit.get("title") if isinstance(credit.get("title"), str) else "Full reset",
+                expires_at=_timestamp(credit.get("expires_at")),
+                usable=credit.get("is_supported_by_plan") is not False,
+            )
+            for credit in _available_credits(body)
+        ]
+        resets.sort(key=lambda reset: reset.expires_at or datetime.max.replace(tzinfo=UTC))
+        return resets
+
     async def reset_credit_ids(self, token: str, account_id: str | None) -> list[str]:
         body = await self._request("GET", "/wham/rate-limit-reset-credits", token, account_id)
         credits = [
@@ -317,6 +344,56 @@ def _read_json(request: Request) -> dict[str, Any]:
     if not isinstance(decoded, dict):
         raise RuntimeError("Codex usage request returned an invalid response.")
     return decoded
+
+
+def _available_credits(body: dict[str, Any]) -> list[dict[str, Any]]:
+    credits = body.get("credits")
+    return [
+        credit
+        for credit in (credits if isinstance(credits, list) else [])
+        if isinstance(credit, dict)
+        and credit.get("reset_type") == "codex_rate_limits"
+        and credit.get("status") == "available"
+        and isinstance(credit.get("id"), str)
+    ]
+
+
+def codex_usage_from_report(report: dict[str, Any], *, now: datetime) -> SubscriptionUsage | None:
+    """The plan's running windows from `GET /wham/usage`."""
+    rate_limit = report.get("rate_limit")
+    rate_limit = rate_limit if isinstance(rate_limit, dict) else {}
+    windows = []
+    for name, minutes in (("primary_window", 5 * 60), ("secondary_window", 7 * 24 * 60)):
+        window = rate_limit.get(name)
+        if not isinstance(window, dict):
+            continue
+        used = window.get("used_percent")
+        reset_at = window.get("reset_at")
+        seconds = window.get("limit_window_seconds")
+        if isinstance(used, bool) or not isinstance(used, (int, float)):
+            continue
+        if isinstance(reset_at, bool) or not isinstance(reset_at, int):
+            continue
+        if isinstance(seconds, int) and not isinstance(seconds, bool) and seconds > 0:
+            minutes = round(seconds / 60)
+        windows.append(
+            SubscriptionUsageWindow(
+                minutes=minutes,
+                utilization=max(0.0, min(1.0, used / 100)),
+                resets_at=datetime.fromtimestamp(reset_at, tz=UTC),
+            )
+        )
+    return SubscriptionUsage.from_windows(windows, now=now)
+
+
+def _timestamp(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def _window(value: object) -> tuple[float, int | None] | None:

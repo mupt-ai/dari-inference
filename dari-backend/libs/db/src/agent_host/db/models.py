@@ -551,6 +551,12 @@ class ModelRouter(Base):
             nullable=True,
         )
     )
+    # Enabled models of subscription providers kept off the personal
+    # subscription, on the provider's API credential. Null: none, so the
+    # subscription serves them all, the ones enabled later included.
+    subscription_excluded_models: Mapped[list[str] | None] = mapped_column(
+        JSON_TYPE, nullable=True
+    )
     speculative_routing: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,
@@ -1474,7 +1480,9 @@ class RoutingLease(Base):
     # start_turn + turns_remaining.
     start_turn: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     turns_remaining: Mapped[int] = mapped_column(Integer, nullable=False)
-    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

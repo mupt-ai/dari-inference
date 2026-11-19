@@ -5071,12 +5071,119 @@ def test_opencode_go_is_always_served_by_its_subscription_without_api_fallback()
         None,
         True,
         model_providers={"zai-org/GLM-5.3": "opencode-go", "openai/gpt-5.5": "openai"},
-        subscription_providers=("openai", "opencode-go"),
+        subscription_served=("zai-org/GLM-5.3", "openai/gpt-5.5"),
     ) == ["openai/gpt-5.5"]
     with pytest.raises(ValueError, match="no API credential"):
         _normalize_subscription_api_fallback_models(
             ["zai-org/GLM-5.3"],
             models=("zai-org/GLM-5.3",),
             model_providers={"zai-org/GLM-5.3": "opencode-go"},
-            subscription_providers=("opencode-go",),
+            subscription_served=("zai-org/GLM-5.3",),
         )
+
+
+@pytest.mark.asyncio
+async def test_subscription_models_keep_other_provider_models_on_the_api_key() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    cipher = InsecureTestCredentialCipher()
+    organization_service, router_service = _services(
+        organization_credential_resolver=OrganizationCredentialResolver(
+            cipher=cipher,
+            oauth_client=_UnexpectedOAuthRefresh(),
+        )
+    )
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_sub_models",
+                    email="router-sub-models@example.test",
+                    display_name="Router Subscription Models",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            routing_key = await organization_service.create_api_key(
+                session,
+                organization_id,
+                CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
+                user_id=bootstrapped.user_id,
+            )
+            credential_service = OrganizationCredentialService(
+                cipher=cipher, key_checker=StaticProviderKeyChecker()
+            )
+            credential = SubscriptionOAuthCredential(
+                provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
+                access_token="sk-ant-oat-personal",
+                refresh_token="anthropic-refresh",
+                expires_at=datetime.now(tz=UTC) + timedelta(hours=1),
+            )
+            await credential_service.upsert_oauth_credential(
+                session,
+                organization_id,
+                name="ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
+                credential=credential,
+                encrypted_value=await cipher.encrypt(
+                    serialize_subscription_oauth_credential(credential)
+                ),
+                user_id=bootstrapped.user_id,
+            )
+            models = ["anthropic/claude-opus-5", "anthropic/claude-sonnet-5"]
+            with pytest.raises(ValueError, match="is not served by a subscription"):
+                await router_service.create_router(
+                    session,
+                    organization_id,
+                    user_id=bootstrapped.user_id,
+                    name="Rejected Fallback",
+                    enabled_models=models,
+                    provider_keys={"anthropic": "sk-ant-api"},
+                    subscription_providers=["anthropic"],
+                    subscription_models=["anthropic/claude-opus-5"],
+                    subscription_api_fallback_models=["anthropic/claude-sonnet-5"],
+                )
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Subscription Models Router",
+                enabled_models=models,
+                provider_keys={"anthropic": "sk-ant-api"},
+                subscription_providers=["anthropic"],
+                subscription_models=["anthropic/claude-opus-5"],
+            )
+            assert router.subscription_models == ("anthropic/claude-opus-5",)
+
+            async def resolve() -> ResolvedModelRouter:
+                resolved = await router_service.resolve_router(
+                    session,
+                    router_id=router.id,
+                    plaintext_api_key=routing_key.api_key,
+                    client_harness="claude_code",
+                )
+                assert resolved is not None
+                return resolved
+
+            # Opus runs on the subscription; Sonnet on the API key.
+            resolved = await resolve()
+            assert resolved.enabled_models == tuple(models)
+            assert resolved.provider_keys == {"anthropic": "sk-ant-api"}
+            assert resolved.provider_key_sources == {"anthropic": "user"}
+            assert set(resolved.provider_credentials) == {"anthropic/claude-opus-5"}
+            opus = resolved.provider_credentials["anthropic/claude-opus-5"]
+            assert opus["apiKey"] == "sk-ant-oat-personal"
+            assert opus["subscription"] == "anthropic_claude_code"
+
+            # An unavailable subscription drops only the model it serves.
+            assert await credential_service.mark_user_oauth_unavailable(
+                session,
+                user_id=bootstrapped.user_id,
+                provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
+                until=datetime.now(tz=UTC) + timedelta(hours=3),
+                reason="limit",
+            )
+            during = await resolve()
+            assert during.enabled_models == ("anthropic/claude-sonnet-5",)
+            assert during.provider_credentials == {}
+            assert during.provider_key_sources == {"anthropic": "user"}
+    finally:
+        await engine.dispose()

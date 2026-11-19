@@ -328,6 +328,11 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     # Enabled models that keep running on that API credential while the
     # subscription is unavailable; the rest leave routing until it is back.
     subscription_api_fallback_models: list[str] | None = None
+    # Enabled models of subscription providers that the subscription serves;
+    # the providers' other models run on their API credential. Omitted:
+    # every model of a subscription provider. A model enabled later is served
+    # by the subscription until a list leaves it out.
+    subscription_models: list[str] | None = None
     # Deprecated router-wide subscription switches, translated when the fields
     # above are omitted. Accepted only so released CLIs keep working.
     personal_oauth_enabled: bool | None = Field(default=None, deprecated=True)
@@ -386,6 +391,8 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     )
     subscription_providers: list[str] | None = None
     subscription_api_fallback_models: list[str] | None = None
+    # Omitted keeps the current choice; a list replaces it.
+    subscription_models: list[str] | None = None
     # Deprecated; see CreateRouterPayload.
     personal_oauth_enabled: bool | None = Field(default=None, deprecated=True)
     personal_oauth_fallback_enabled: bool | None = Field(default=None, deprecated=True)
@@ -542,6 +549,9 @@ class RouterResponseBody(BaseModel):
     primary_retries: int
     subscription_providers: list[str]
     subscription_api_fallback_models: list[str]
+    # Enabled models the subscription serves, resolved: when none were chosen,
+    # every model of a subscription provider.
+    subscription_models: list[str]
     # Deprecated: derived from the two fields above for released CLIs.
     personal_oauth_enabled: bool
     personal_oauth_fallback_enabled: bool

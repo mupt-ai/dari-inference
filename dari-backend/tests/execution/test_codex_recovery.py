@@ -430,3 +430,56 @@ async def test_a_credit_codex_declines_moves_on_to_the_next_subscription() -> No
         assert await held_until(factory, ids[1]) is None
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_http_client_reads_usage_windows_and_resets(monkeypatch) -> None:
+    from agent_host.execution import codex_recovery
+
+    reset_at = int((datetime.now(tz=UTC) + timedelta(hours=6)).timestamp())
+    responses: dict[str, dict[str, Any]] = {
+        "/wham/usage": {
+            "rate_limit": {
+                "primary_window": {
+                    "used_percent": 100,
+                    "limit_window_seconds": 604800,
+                    "reset_at": reset_at,
+                },
+                "secondary_window": None,
+            }
+        },
+        "/wham/rate-limit-reset-credits": {
+            "credits": [
+                {
+                    "id": "late",
+                    "reset_type": "codex_rate_limits",
+                    "status": "available",
+                    "title": "Full reset",
+                    "expires_at": "2026-12-12T22:27:22.163646Z",
+                },
+                {"id": "used", "reset_type": "codex_rate_limits", "status": "redeemed"},
+                {
+                    "id": "soon",
+                    "reset_type": "codex_rate_limits",
+                    "status": "available",
+                    "is_supported_by_plan": False,
+                    "expires_at": "2026-11-30T19:59:24Z",
+                },
+            ]
+        },
+    }
+    monkeypatch.setattr(
+        codex_recovery,
+        "_read_json",
+        lambda request: responses[request.full_url.removeprefix("https://codex.example.test")],
+    )
+    client = HttpCodexUsageClient("https://codex.example.test")
+
+    usage = await client.subscription_usage("tok", None)
+    assert usage is not None
+    # The window's own length names it: a weekly-only plan reads as Weekly.
+    assert [(w.label, w.utilization) for w in usage.windows] == [("Weekly", 1.0)]
+    assert [(r.id, r.label, r.expires_at.day, r.usable) for r in await client.resets("tok", None)] == [
+        ("soon", "Full reset", 30, False),
+        ("late", "Full reset", 12, True),
+    ]

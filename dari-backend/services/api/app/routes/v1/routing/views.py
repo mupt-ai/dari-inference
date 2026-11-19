@@ -115,6 +115,7 @@ async def create_router(
             primary_retries=payload.primary_retries,
             subscription_providers=payload.subscription_providers,
             subscription_api_fallback_models=payload.subscription_api_fallback_models,
+            subscription_models=payload.subscription_models,
             personal_oauth_enabled=payload.personal_oauth_enabled,
             personal_oauth_fallback_enabled=payload.personal_oauth_fallback_enabled,
             eval_score_imputation=payload.eval_score_imputation,
@@ -450,6 +451,7 @@ async def update_router(
             primary_retries=payload.primary_retries,
             subscription_providers=payload.subscription_providers,
             subscription_api_fallback_models=payload.subscription_api_fallback_models,
+            subscription_models=payload.subscription_models,
             personal_oauth_enabled=payload.personal_oauth_enabled,
             personal_oauth_fallback_enabled=payload.personal_oauth_fallback_enabled,
             eval_score_imputation=payload.eval_score_imputation,
@@ -570,6 +572,7 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
             "subscription_api_fallback_models": list(
                 item.subscription_api_fallback_models
             ),
+            "subscription_models": list(item.subscription_models),
             # Deprecated: released CLIs read these router-wide switches.
             "personal_oauth_enabled": bool(item.subscription_providers),
             "personal_oauth_fallback_enabled": bool(

@@ -181,6 +181,9 @@ class ModelRouterSummary:
     # Models that stay on that API credential while the subscription is
     # unavailable; the rest leave routing until it is back.
     subscription_api_fallback_models: tuple[str, ...] = ()
+    # Models the subscription serves; the subscription providers' other models
+    # run on their API credential. Resolved: every one when none were chosen.
+    subscription_models: tuple[str, ...] = ()
     eval_score_imputation: bool = True
     image_capability_filtering: bool = True
     allow_long_context: bool = False
@@ -721,6 +724,7 @@ class ModelRouterService:
         primary_retries: int | None = None,
         subscription_providers: list[str] | None = None,
         subscription_api_fallback_models: list[str] | None = None,
+        subscription_models: list[str] | None = None,
         personal_oauth_enabled: bool | None = None,
         personal_oauth_fallback_enabled: bool | None = None,
         eval_score_imputation: bool | None = True,
@@ -777,16 +781,28 @@ class ModelRouterService:
             ),
             providers=credential_providers,
         )
+        normalized_subscription_models = _normalize_subscription_models(
+            subscription_models,
+            models=normalized_models,
+            model_providers=normalized_model_providers,
+            subscription_providers=normalized_subscription_providers,
+        )
+        subscription_served = _subscription_served_models(
+            normalized_subscription_models,
+            models=normalized_models,
+            model_providers=normalized_model_providers,
+            subscription_providers=normalized_subscription_providers,
+        )
         normalized_api_fallback_models = _normalize_subscription_api_fallback_models(
             _legacy_api_fallback_models(
                 subscription_api_fallback_models,
                 personal_oauth_fallback_enabled,
                 model_providers=normalized_model_providers,
-                subscription_providers=normalized_subscription_providers,
+                subscription_served=subscription_served,
             ),
             models=normalized_models,
             model_providers=normalized_model_providers,
-            subscription_providers=normalized_subscription_providers,
+            subscription_served=subscription_served,
         )
         credential_model_configs = model_configs
         strategy, custom_config = _resolve_routing_strategy_config(
@@ -842,6 +858,11 @@ class ModelRouterService:
             role_prompts=RouterRolePrompts.from_storage(role_prompts).to_storage(),
             model_thinking_levels=normalized_model_thinking_levels,
             model_output_token_overrides=(normalized_output_token_overrides or None),
+            subscription_excluded_models=(
+                None
+                if normalized_subscription_models is None
+                else list(normalized_subscription_models)
+            ),
             speculative_routing=_stored_speculative_routing(
                 requested=speculative_routing,
                 current=None,
@@ -963,6 +984,7 @@ class ModelRouterService:
         primary_retries: int | None = None,
         subscription_providers: list[str] | None = None,
         subscription_api_fallback_models: list[str] | None = None,
+        subscription_models: list[str] | None = None,
         personal_oauth_enabled: bool | None = None,
         personal_oauth_fallback_enabled: bool | None = None,
         eval_score_imputation: bool | None = None,
@@ -1050,16 +1072,33 @@ class ModelRouterService:
             providers=credential_providers,
             current=current_subscription_providers,
         )
+        normalized_subscription_models = _normalize_subscription_models(
+            subscription_models,
+            models=normalized_models,
+            model_providers=normalized_model_providers,
+            subscription_providers=normalized_subscription_providers,
+            current=(
+                None
+                if record.subscription_excluded_models is None
+                else tuple(record.subscription_excluded_models)
+            ),
+        )
+        subscription_served = _subscription_served_models(
+            normalized_subscription_models,
+            models=normalized_models,
+            model_providers=normalized_model_providers,
+            subscription_providers=normalized_subscription_providers,
+        )
         normalized_api_fallback_models = _normalize_subscription_api_fallback_models(
             _legacy_api_fallback_models(
                 subscription_api_fallback_models,
                 personal_oauth_fallback_enabled,
                 model_providers=normalized_model_providers,
-                subscription_providers=normalized_subscription_providers,
+                subscription_served=subscription_served,
             ),
             models=normalized_models,
             model_providers=normalized_model_providers,
-            subscription_providers=normalized_subscription_providers,
+            subscription_served=subscription_served,
             current=current_api_fallback_models,
         )
         credential_model_configs = model_configs
@@ -1133,6 +1172,11 @@ class ModelRouterService:
             ).to_storage()
         record.model_thinking_levels = normalized_model_thinking_levels
         record.model_output_token_overrides = normalized_output_token_overrides or None
+        record.subscription_excluded_models = (
+            None
+            if normalized_subscription_models is None
+            else list(normalized_subscription_models)
+        )
         record.speculative_routing = _stored_speculative_routing(
             requested=speculative_routing,
             current=record.speculative_routing,
@@ -1436,14 +1480,34 @@ class ModelRouterService:
         execution_providers = {
             model_configs[model].provider for model in routable_models
         }
+        # A subscription provider's models the router keeps off the
+        # subscription run on the provider's API credential.
+        api_credential_models = (
+            set()
+            if router.subscription_excluded_models is None or link_grant is not None
+            else set(router.subscription_excluded_models)
+        )
         unavailable_providers: set[str] = set()
         held_models: set[str] = set()
         provider_credentials: dict[str, dict[str, str]] = {}
+        # Model -> the subscription serving it while its provider's other
+        # models stay on the API credential.
+        model_subscriptions: dict[str, SubscriptionOAuthProvider] = {}
         for model_provider in subscription_providers:
             # A Claude or Muse Code subscription serves only its own client;
             # every other client runs on the provider's API credential.
             required_harness = SUBSCRIPTION_CLIENT_HARNESSES.get(model_provider)
             if required_harness is not None and client_harness != required_harness:
+                continue
+            provider_models = [
+                model
+                for model in routable_models
+                if model_configs[model].provider == model_provider
+            ]
+            subscription_models = [
+                model for model in provider_models if model not in api_credential_models
+            ]
+            if provider_models and not subscription_models:
                 continue
             resolution = await self._resolve_attributed_user_oauth_credential(
                 session,
@@ -1456,12 +1520,20 @@ class ModelRouterService:
                 ),
             )
             if resolution.credential is not None:
-                credentials[model_provider] = resolution.credential
+                if len(subscription_models) == len(provider_models):
+                    credentials[model_provider] = resolution.credential
+                else:
+                    # The provider credential stays the API one; the
+                    # subscription serves its chosen models only.
+                    for model in subscription_models:
+                        provider_credentials[model] = _subscription_model_credential(
+                            resolution.credential
+                        )
+                        model_subscriptions[model] = SUBSCRIPTION_OAUTH_PROVIDERS[
+                            model_provider
+                        ]
                 for model in resolution.held_models:
-                    if (
-                        model not in model_configs
-                        or model_configs[model].provider != model_provider
-                    ):
+                    if model not in subscription_models:
                         continue
                     alternate = await self._resolve_attributed_user_oauth_credential(
                         session,
@@ -1479,11 +1551,9 @@ class ModelRouterService:
                     if alternate.credential is None:
                         held_models.add(model)
                     else:
-                        provider_credentials[model] = {
-                            "apiKey": alternate.credential.key,
-                            "subscription": alternate.credential.oauth_provider.value,
-                            "credentialId": alternate.credential.subscription_credential_id,
-                        }
+                        provider_credentials[model] = _subscription_model_credential(
+                            alternate.credential
+                        )
             elif (
                 resolution.unavailable or model_provider in SUBSCRIPTION_ONLY_PROVIDERS
             ):
@@ -1557,6 +1627,7 @@ class ModelRouterService:
                 and (
                     model_providers[model] not in unavailable_providers
                     or model in api_fallback
+                    or model in api_credential_models
                 )
             )
             if not routable_models:
@@ -1599,11 +1670,25 @@ class ModelRouterService:
             model_configs=model_configs,
             current=router.model_thinking_levels,
         )
-        runtime_model_configs = routing_credentials.model_configs_for_credentials(
-            model_configs,
-            active_credentials,
-            codex_backend_url=self._codex_backend_url,
+        # A copy: the per-model rewrites below must not change the configs the
+        # rest of routing (evals, prefix hits, custom routing) reads.
+        runtime_model_configs = dict(
+            routing_credentials.model_configs_for_credentials(
+                model_configs,
+                active_credentials,
+                codex_backend_url=self._codex_backend_url,
+            )
         )
+        for model, oauth_provider in model_subscriptions.items():
+            if model in runtime_model_configs:
+                config = runtime_model_configs[model]
+                runtime_model_configs[model] = (
+                    routing_credentials.model_config_for_oauth(
+                        config,
+                        {config.provider: oauth_provider},
+                        self._codex_backend_url,
+                    )
+                )
         fast_models = _normalize_fast_models(
             None,
             models=routable_models,
@@ -1977,6 +2062,14 @@ class ModelRouterService:
             primary_retries=record.primary_retries,
             subscription_providers=subscription_providers,
             subscription_api_fallback_models=api_fallback_models,
+            subscription_models=_subscription_served_models(
+                None
+                if record.subscription_excluded_models is None
+                else tuple(record.subscription_excluded_models),
+                models=enabled_models,
+                model_providers=model_providers,
+                subscription_providers=subscription_providers,
+            ),
             eval_score_imputation=record.eval_score_imputation,
             image_capability_filtering=record.image_capability_filtering,
             allow_long_context=record.allow_long_context,
@@ -3442,6 +3535,17 @@ async def _router_model_settings_for(
     )
 
 
+def _subscription_model_credential(
+    credential: routing_credentials.StoredProviderCredential,
+) -> dict[str, str]:
+    """A subscription serving one model, in place of its provider's key."""
+    return {
+        "apiKey": credential.key,
+        "subscription": credential.oauth_provider.value,
+        "credentialId": credential.subscription_credential_id,
+    }
+
+
 async def _router_subscription_settings(
     session: AsyncSession, router_id: str
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -3490,7 +3594,7 @@ def _legacy_api_fallback_models(
     personal_oauth_fallback_enabled: bool | None,
     *,
     model_providers: Mapping[str, str],
-    subscription_providers: tuple[str, ...],
+    subscription_served: tuple[str, ...],
 ) -> list[str] | None:
     """Translate the deprecated router-wide fallback switch: on means every
     model a subscription serves falls back to the API, except those whose
@@ -3501,9 +3605,8 @@ def _legacy_api_fallback_models(
         return []
     return [
         model
-        for model, provider in model_providers.items()
-        if provider in subscription_providers
-        and provider not in SUBSCRIPTION_ONLY_PROVIDERS
+        for model in subscription_served
+        if model_providers[model] not in SUBSCRIPTION_ONLY_PROVIDERS
     ]
 
 
@@ -3542,24 +3645,80 @@ def _normalize_subscription_providers(
     return tuple(sorted(selected))
 
 
-def _normalize_subscription_api_fallback_models(
+def _normalize_subscription_models(
     value: list[str] | None,
     *,
     models: tuple[str, ...],
     model_providers: Mapping[str, str],
     subscription_providers: tuple[str, ...],
+    current: tuple[str, ...] | None = None,
+) -> tuple[str, ...] | None:
+    """The stored choice: the enabled models of subscription providers kept
+    off the subscription, None when there are none.
+
+    Storing what is kept off, not what is served, keeps the default for a
+    model enabled later (served) the same whether or not a choice was made.
+    `value` is the request's list of served models; omitted, the current
+    choice stands. Models of providers only a subscription serves are never
+    kept off."""
+    optional = tuple(
+        model
+        for model in models
+        if model_providers[model] in subscription_providers
+        and model_providers[model] not in SUBSCRIPTION_ONLY_PROVIDERS
+    )
+    if value is None:
+        kept_off = set(current or ())
+    else:
+        served = set()
+        for raw in value:
+            model = raw.strip() if isinstance(raw, str) else ""
+            if model not in model_providers:
+                raise ValueError(
+                    f"Subscription model {raw!r} must be one of the router's "
+                    "enabled models."
+                )
+            if model_providers[model] not in subscription_providers:
+                raise ValueError(
+                    f"Subscription model {model!r} is not from a subscription provider."
+                )
+            served.add(model)
+        kept_off = set(optional) - served
+    excluded = tuple(model for model in optional if model in kept_off)
+    return excluded or None
+
+
+def _subscription_served_models(
+    excluded: tuple[str, ...] | None,
+    *,
+    models: tuple[str, ...],
+    model_providers: Mapping[str, str],
+    subscription_providers: tuple[str, ...],
+) -> tuple[str, ...]:
+    """Enabled models the subscription serves: every model of a subscription
+    provider but the ones kept off it."""
+    kept_off = set(excluded or ())
+    return tuple(
+        model
+        for model in models
+        if model_providers[model] in subscription_providers and model not in kept_off
+    )
+
+
+def _normalize_subscription_api_fallback_models(
+    value: list[str] | None,
+    *,
+    models: tuple[str, ...],
+    model_providers: Mapping[str, str],
+    subscription_served: tuple[str, ...],
     current: tuple[str, ...] = (),
 ) -> tuple[str, ...]:
     """Enabled models that keep running on the API credential while their
-    provider's subscription is unavailable."""
-    subscriptions = set(subscription_providers)
+    subscription is unavailable."""
+    served = set(subscription_served)
     if value is None:
         kept = set(current)
-        return tuple(
-            model
-            for model in models
-            if model in kept and model_providers[model] in subscriptions
-        )
+        return tuple(model for model in models if model in kept and model in served)
     selected: set[str] = set()
     for raw in value:
         model = raw.strip() if isinstance(raw, str) else ""
@@ -3567,7 +3726,7 @@ def _normalize_subscription_api_fallback_models(
             raise ValueError(
                 f"API fallback model {raw!r} must be one of the router's enabled models."
             )
-        if model_providers[model] not in subscriptions:
+        if model not in served:
             raise ValueError(
                 f"API fallback model {model!r} is not served by a subscription."
             )

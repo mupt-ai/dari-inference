@@ -32,6 +32,7 @@ from agent_host.execution import (
     ClaudeSubscriptionRecovery,
     CodexSubscriptionRecovery,
     RoutingUsageRecorder,
+    SubscriptionResets,
     SubscriptionUsageReader,
 )
 from app.auth import SupabaseJwtVerifier, VerifiedSupabaseUser
@@ -189,8 +190,16 @@ def get_claude_subscription_recovery(request: Request) -> ClaudeSubscriptionReco
     return service
 
 
+def get_subscription_resets(request: Request) -> SubscriptionResets:
+    """Return the banked-reset lister and spender."""
+    service = getattr(request.app.state, "subscription_resets", None)
+    if service is None:
+        raise RuntimeError("Subscription resets are not configured.")
+    return service
+
+
 def get_subscription_usage_reader(request: Request) -> SubscriptionUsageReader:
-    """Return the OpenCode Go usage reader."""
+    """Return the subscription usage reader."""
     service = getattr(request.app.state, "subscription_usage_reader", None)
     if service is None:
         raise RuntimeError("Subscription usage reader is not configured.")

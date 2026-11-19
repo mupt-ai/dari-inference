@@ -11,7 +11,12 @@ from agent_host.contracts import (
     SubscriptionUsageWindow,
 )
 from agent_host.db import OrganizationBillingSubscription, OrganizationCredential
-from agent_host.execution import CodexUsage, SubscriptionOAuthProviderError
+from agent_host.execution import (
+    ClaudeResetGrant,
+    CodexUsage,
+    SubscriptionOAuthProviderError,
+    SubscriptionReset,
+)
 from tests.helpers import (
     build_test_client,
     install_recording_invitation_email_sender,
@@ -648,6 +653,19 @@ def test_listing_with_refresh_usage_reads_opencode_go_plans() -> None:
             )
 
         reader._read_go_usage = read_go_usage
+        claude_reads: list[str] = []
+
+        async def read_claude_usage(
+            access_token: str, account_id: str | None
+        ) -> SubscriptionUsage:
+            claude_reads.append(access_token)
+            return SubscriptionUsage(
+                utilization=0.19,
+                resets_at=now + timedelta(days=3),
+                windows=(SubscriptionUsageWindow(10080, 0.19, now + timedelta(days=3)),),
+            )
+
+        reader._read_claude_usage = read_claude_usage
 
         def listed(refresh: bool) -> dict[str, object]:
             response = client.get(
@@ -671,8 +689,12 @@ def test_listing_with_refresh_usage_reads_opencode_go_plans() -> None:
 
         usage = listed(refresh=True)
         assert go_reads == [("opencode_go-access", "acct_123")]
-        # The other plans report usage on the responses they serve.
-        assert usage["anthropic_claude_code"] is None
+        assert claude_reads == ["anthropic_claude_code-access"]
+        assert [
+            (window["label"], window["utilization"])
+            for window in usage["anthropic_claude_code"]["windows"]
+        ] == [("Weekly", 0.19)]
+        # Muse Code has no usage endpoint.
         assert usage["meta_muse"] is None
         assert [
             (window["minutes"], window["utilization"])
@@ -682,6 +704,7 @@ def test_listing_with_refresh_usage_reads_opencode_go_plans() -> None:
         # Fresh readings are not read again.
         assert listed(refresh=True) == usage
         assert len(go_reads) == 1
+        assert len(claude_reads) == 1
 
 
 def test_a_failed_plan_usage_read_keeps_the_listing() -> None:
@@ -1033,3 +1056,152 @@ def test_subscription_usage_limit_hold_round_trips_through_the_api() -> None:
             json={"label": "Nope"},
         )
         assert missing_rename.status_code == 404
+
+
+class FakeResetClients:
+    """ChatGPT and Claude each with one banked reset to spend."""
+
+    def __init__(self) -> None:
+        self.spent: list[tuple[str, str]] = []
+        self.expires_at = datetime(2099, 12, 1, tzinfo=UTC)
+
+    async def resets(self, token: str, account_id: str | None = None) -> list[SubscriptionReset]:
+        spent = {reset_id for _, reset_id in self.spent}
+        return [
+            SubscriptionReset(id=f"{token}-reset", label="Full reset", expires_at=self.expires_at, usable=True)
+        ] if f"{token}-reset" not in spent else []
+
+    async def consume_reset(
+        self, token: str, account_id: str | None, *, request_id: str, credit_id: str
+    ) -> str:
+        self.spent.append((token, credit_id))
+        return "reset"
+
+    def forget(self, token: str) -> None:
+        pass
+
+    async def organization_uuid(self, token: str) -> str:
+        return "org-uuid"
+
+    async def claim(self, token: str, grant: ClaudeResetGrant, *, request_id: str) -> str:
+        assert grant.organization_uuid == "org-uuid"
+        self.spent.append((token, grant.grant_id))
+        return "cooldown"
+
+    async def subscription_usage(self, token: str, account_id: str | None = None) -> SubscriptionUsage:
+        resets_at = datetime.now(tz=UTC) + timedelta(days=7)
+        return SubscriptionUsage(
+            utilization=0.0,
+            resets_at=resets_at,
+            windows=(SubscriptionUsageWindow(10080, 0.0, resets_at),),
+        )
+
+
+def test_subscription_resets_list_and_spend_on_request() -> None:
+    internal_headers = {"X-Dari-Internal-Token": "test-routing-internal-token"}
+    with build_test_client() as client:
+        token = install_test_supabase_user(
+            client.app,
+            token="header.resets.payload",
+            subject="sup_resets_123",
+            email="resets@example.test",
+            display_name="Resets",
+        )
+        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(token))
+        user_id = bootstrap.json()["user_id"]
+        organization_id = bootstrap.json()["organizations"][0]["id"]
+        client.app.state.organization_credential_oauth_service._oauth_client = (
+            FakeSubscriptionOAuthClient()
+        )
+        client.app.state.codex_subscription_recovery._usage_client = BlockedCodexUsageClient()
+        fake = FakeResetClients()
+        resets = client.app.state.subscription_resets
+        resets._codex = fake
+        resets._claude = fake
+        for provider in ("openai_codex", "anthropic_claude_code", "opencode_go"):
+            started = client.post(
+                f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
+                headers=_auth_headers(token),
+                json={"provider": provider},
+            )
+            assert client.post(
+                f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
+                headers=_auth_headers(token),
+                json={
+                    "session_token": started.json()["session_token"],
+                    "authorization_response": (
+                        "anthropic_claude_code-code" if provider == "anthropic_claude_code" else ""
+                    ),
+                },
+            ).status_code == 200
+        base = f"/v1/organizations/{organization_id}/credentials"
+        held = client.post(
+            "/internal/routing/subscriptions/unavailable",
+            headers=internal_headers,
+            json={
+                "user_id": user_id,
+                "oauth_provider": "openai_codex",
+                "unavailable_until": (datetime.now(tz=UTC) + timedelta(hours=5)).isoformat(),
+                "reason": "ChatGPT usage limit reached.",
+            },
+        )
+        assert held.status_code == 200
+
+        listed = client.get(f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets", headers=_auth_headers(token))
+        assert listed.status_code == 200
+        live = {
+            "id": "openai_codex-access-reset",
+            "label": "Full reset",
+            "expires_at": "2099-12-01T00:00:00Z",
+            "usable": True,
+        }
+        assert listed.json() == {"resets": [live], "read_at": None}
+        # A refused list shows the last one, saying when it was read.
+        refusing = fake.resets
+
+        async def refused(token: str, account_id: str | None = None) -> list[SubscriptionReset]:
+            raise RuntimeError("Claude is limiting how often this account can be read.")
+
+        fake.resets = refused
+        stale = client.get(f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets", headers=_auth_headers(token))
+        assert stale.json()["resets"] == [live] and stale.json()["read_at"] is not None
+        fake.resets = refusing
+        unknown = client.post(
+            f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets/nope/use", headers=_auth_headers(token)
+        )
+        assert unknown.json() == {"result": "unavailable"}
+        used = client.post(
+            f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets/openai_codex-access-reset/use",
+            headers=_auth_headers(token),
+        )
+        assert used.json() == {"result": "reset"}
+        # Using it again finds it gone, without asking ChatGPT.
+        again = client.post(
+            f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets/openai_codex-access-reset/use",
+            headers=_auth_headers(token),
+        )
+        assert again.json() == {"result": "unavailable"}
+        assert len(fake.spent) == 1
+        # The spend dropped the stored list: a refused list now fails plainly.
+        fake.resets = refused
+        gone = client.get(f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets", headers=_auth_headers(token))
+        assert gone.status_code == 502
+        fake.resets = refusing
+        [codex] = [
+            c
+            for c in client.get(base, headers=_auth_headers(token)).json()["credentials"]
+            if c["oauth_provider"] == "openai_codex"
+        ]
+        # The spent reset readmits the plan with its fresh usage.
+        assert codex["unavailable_until"] is None
+        assert [(w["label"], w["utilization"]) for w in codex["usage"]["windows"]] == [("Weekly", 0)]
+
+        # Claude declined: its answer is passed through and nothing changes.
+        declined = client.post(
+            f"{base}/ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN/resets/anthropic_claude_code-access-reset/use",
+            headers=_auth_headers(token),
+        )
+        assert declined.json() == {"result": "cooldown"}
+
+        go = client.get(f"{base}/OPENCODE_GO_OAUTH_TOKEN/resets", headers=_auth_headers(token))
+        assert go.status_code == 400

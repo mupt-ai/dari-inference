@@ -37,6 +37,8 @@ from .subscription_oauth import (
     SubscriptionOAuthConnection,
     SubscriptionOAuthProviderError,
 )
+from .subscription_reset import SubscriptionReset
+from .subscription_resets import SubscriptionResets
 from .subscription_usage import SubscriptionUsageReader
 from .managed_keys import (
     MANAGED_ANTHROPIC_CREDENTIAL_NAME,
@@ -77,6 +79,8 @@ __all__ = [
     "RoutingUsageRecorder",
     "StoredObjectMetadata",
     "SubscriptionOAuthClient",
+    "SubscriptionReset",
+    "SubscriptionResets",
     "SubscriptionOAuthConnection",
     "SubscriptionOAuthProviderError",
     "SubscriptionUsageReader",
