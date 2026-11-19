@@ -44,10 +44,10 @@ You can also add **Codex** to the router's card on the **Routers** page. Assign 
 `dari codex` never changes your Codex config. To make the Codex desktop app route through Dari, set it up once:
 
 ```bash
-dari codex --setup-desktop
+dari setup codex --desktop
 ```
 
-The app shares its config with plain `codex`, so this sets up both, and `--setup-cli` does the same. Restart the app afterward. Run setup again after you change your router's models, and `dari codex --remove-setup` to undo it.
+The app shares its config with plain `codex`, so this sets up both, and `--cli` does the same. Restart the app afterward. Run setup again after you change your router's models, and `dari setup codex --remove` to undo it.
 
 ## Manual Setup
 
@@ -78,7 +78,7 @@ For another router, use `https://routing.dari.dev/<router_id>/v1` as `base_url`.
     The launcher disables reasoning summaries, which are unsupported. On Dari Routing, the router picks the reasoning level even if Codex sends a global effort preference. On a specific `dari/model/<id>`, the effort you pick in `/model` is used.
   </Accordion>
   <Accordion title="What desktop setup changes">
-    Setup makes Dari the default provider in `~/.codex/config.toml`, which the app shares with the `codex` CLI, and writes the model menu to `~/.codex/dari-models.json`. Top-level keys it replaces, such as `model`, are commented out and restored on `--remove-setup`. The Routing key is stored there because desktop apps don't inherit shell variables.
+    Setup makes Dari the default provider in `~/.codex/config.toml`, which the app shares with the `codex` CLI, and writes the model menu to `~/.codex/dari-models.json`. Top-level keys it replaces, such as `model`, are commented out and restored on `dari setup codex --remove`. The Routing key is stored there because desktop apps don't inherit shell variables.
   </Accordion>
   <Accordion title="Your own key and other computers">
     Set `DARI_ROUTING_API_KEY` to use an existing key instead of the one the CLI creates. Router and subscription settings are stored in Dari, so a new computer reuses them after sign-in. Run `dari accounts` to manage accounts and see each plan's usage.

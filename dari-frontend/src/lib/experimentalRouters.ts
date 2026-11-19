@@ -1,7 +1,7 @@
 import { apiFetch } from "@/lib/api";
 import type { CodingAgent, Router } from "@/lib/auth";
 
-// A router an organization published for `dari <any agent> --template <name>`.
+// A router an organization published for `dari <any agent> --router <name>`.
 export type ExperimentalRouter = {
   flag: string;
   name: string;
@@ -27,7 +27,7 @@ export const TEMPLATE_AGENTS: readonly { value: CodingAgent; command: string }[]
 
 // Any of those agents launches a template.
 export function experimentCommand(flag: string): string {
-  return `dari <agent> --template ${flag}`;
+  return `dari <agent> --router ${flag}`;
 }
 
 export async function listExperimentalRouters(

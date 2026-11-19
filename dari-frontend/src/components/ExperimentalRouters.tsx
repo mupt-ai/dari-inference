@@ -25,7 +25,7 @@ import { errorMessage } from "@/lib/utils";
 
 // Templates other organizations published. Using one for an agent copies it
 // here, paid with subscriptions first, and moves that agent onto it, as
-// `dari <agent> --template <name>` does when the user makes it their default.
+// `dari <agent> --router <name>` does when the user makes it their default.
 // A copy already here is reused as is, keeping how its models are paid for.
 export function ExperimentalRouters({
   organizationId,

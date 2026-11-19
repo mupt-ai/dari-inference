@@ -54,15 +54,15 @@ To make a new router, choose **Create Router** on the **Routers** page, or use [
 Anyone can publish a router as a template, and anyone can launch it with any coding agent. List templates with `dari router experiments`, then launch one:
 
 ```bash
-dari claude --template deepseek-subagent
+dari claude --router deepseek-subagent
 ```
 
-The launch adds a copy of the router to your org and shows the template's models on one page, each with the ways it can be paid for; the models themselves are the template's. Each starts on your subscription, then your own key, then Dari credits, and you can pick another, or connect a subscription or add an API key right there; some templates leave out your keys or Dari credits. Later launches keep your choices. Then it asks whether to make the template your default for the agent you launched. Without `--template`, `dari claude` keeps your current setup.
+The launch adds a copy of the router to your org and shows the template's models on one page, each with the ways it can be paid for; the models themselves are the template's. Each starts on your subscription, then your own key, then Dari credits, and you can pick another, or connect a subscription or add an API key right there; some templates leave out your keys or Dari credits. Later launches keep your choices. Then it asks whether to make the template your default for the agent you launched. Without `--router`, `dari claude` keeps your current setup. `dari setup claude --router <name>` does the same setup without launching. On a [local or self-hosted gateway](/gateway/configure-routers#router-spec-files), the same command copies the template onto the gateway, where your own subscriptions and keys pay for it.
 
 Scripts and agents can answer those questions with flags instead:
 
 ```bash
-dari claude --template deepseek-subagent --pay claude-opus-5-5=subscription --pay deepseek-ai/DeepSeek-V4.1-Flash-1017=credits --default
+dari claude --router deepseek-subagent --pay claude-opus-5-5=subscription --pay deepseek-ai/DeepSeek-V4.1-Flash-1017=credits --default
 ```
 
 `--pay <model>=<subscription|key|credits>` chooses how a model is paid for; models it leaves out keep their current choice. `--default` makes the template your default for that agent. With either flag, or without a terminal, the launch asks nothing. Add what's missing first with `dari accounts subscription connect <plan>` or `dari accounts provider add <provider> <label> <api_key>`.

@@ -89,18 +89,26 @@ The agents are `claude_code`, `codex`, `muse_code`, `opencode`, `pi`, `openclaw`
 
 ### Change Models From The CLI
 
-`dari gateway models` changes a running gateway's model lists. It works against a gateway on your machine or on a server, and needs only its URL and one of its keys.
+`dari setup <agent>` opens the model picker on the gateway's `default` router, the same picker a hosted router has. It works against a gateway on your machine or on a server, and needs only its URL and one of its keys.
+
+## Router Spec Files
+
+A [router spec](/router/create-a-router#router-spec) is a whole router in one YAML file, the same format hosted Dari uses. The gateway runs one beside its config file's routers, served at `/<name>/v1/...` as soon as it is saved, with no restart.
 
 ```bash
-dari gateway models
-dari gateway models anthropic/claude-sonnet-5-5 openai/gpt-6.2-sol=medium,high
-dari gateway models --agent codex openai/gpt-6.2-sol
-dari gateway models --agent codex --reset
+dari router apply ./opus-deepseek.yaml       # saved as the router opus-deepseek
+dari router pull opus-5-5-deepseek-subagents # a published template, from hosted Dari
+dari router list
+dari router get opus-deepseek
+dari router delete opus-deepseek
+dari setup claude --router opus-deepseek --default
 ```
 
-Without model arguments, the command opens a picker, or prints the current list when there is no terminal. With them, it sets the list in the order given. `=medium,high` restricts a model's thinking levels. `--agent` sets one coding agent's list, and `--reset` returns it to the config file. Agent names match the launchers: `claude`, `codex`, `muse`, `opencode`, `pi`, `openclaw`, and `hermes`.
+`dari router` acts on the gateway while agents route through one; `--hosted` acts on your hosted org instead. `pull` needs a hosted sign-in. `dari setup <agent> --router <name>` pulls or applies the router and points the agent at it; `--default` keeps it for later launches on a local gateway.
 
-The command covers the `default` router. Use the [HTTP API](/gateway/api#model-lists) for the others. Any gateway key can change the lists.
+The gateway pays with its own subscriptions and API keys, so `payment.allow` only decides whether subscriptions serve the router; Dari credits don't apply. Settings under `hosted` and `routing.rules` run only on hosted Dari: the gateway ignores `hosted` and refuses `rules`. A model's `provider` may be `fireworks` or `opencode-go`, so a spec can run DeepSeek on an OpenCode Go plan.
+
+To load specs at startup instead, set `DARI_GATEWAY_ROUTERS_DIR` to a directory of `*.yaml` files; each file's name is its router's name. A spec saved through the CLI replaces a file or config router with the same name until it is deleted.
 
 ## Choosing A Model Per Request
 
@@ -147,7 +155,7 @@ The gateway refuses to start on an invalid file and reports the first problem it
 
 <AccordionGroup>
   <Accordion title="Saved model lists">
-    `dari gateway models` saves the list in the gateway database, and the gateway serves it from the next request with no restart. A saved list replaces the config file's list for that router, and the file is never rewritten. `--reset` removes the saved list, and startup logs routers with saved lists as `saved_model_lists`.
+    The model picker saves the list in the gateway database, and the gateway serves it from the next request with no restart. A saved list replaces the config file's list for that router, and the file is never rewritten. `--reset` removes the saved list, and startup logs routers with saved lists as `saved_model_lists`.
   </Accordion>
   <Accordion title="How the gateway recognizes an agent">
     Claude Code, Codex, Muse Code, and OpenCode send headers that name them, and Pi sends them through the extension `dari pi` installs. OpenClaw and Hermes name themselves in an `x-dari-client-harness` header once `dari openclaw` or `dari hermes` sets them up, so run the launcher again after upgrading the CLI. Other clients can name an agent in that header, except `claude_code` and `muse_code`: their subscriptions serve only that agent, so the gateway takes those two only from the agent's own headers.

@@ -58,7 +58,7 @@ If the pinned model cannot serve a request, Dari routes that request normally an
 
 <AccordionGroup>
   <Accordion title="Claude Code subagent names">
-    Claude Code names its subagents only when `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` is set. `dari claude`, `dari claude --setup-cli`, and `dari claude --setup-desktop` set it for you. Without it, Claude Code is pinned per conversation. Subagents still get their own decision, but the main session is routed again after compaction.
+    Claude Code names its subagents only when `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` is set. `dari claude`, `dari setup claude --cli`, and `dari setup claude --desktop` set it for you. Without it, Claude Code is pinned per conversation. Subagents still get their own decision, but the main session is routed again after compaction.
   </Accordion>
   <Accordion title="Clients without a session ID">
     Clients that send no session identity are pinned per conversation, using the same grouping as [leases](/router/send-chat-completions#conversations-and-leases).

@@ -95,8 +95,11 @@ async def get_router_spec(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    if format == "json":
-        return spec
+    return spec if format == "json" else spec_yaml_response(spec)
+
+
+def spec_yaml_response(spec: RouterSpecBody) -> Response:
+    """The spec as the YAML file `dari router apply` takes."""
     document = yaml.dump(
         spec.model_dump(mode="json", exclude_defaults=True),
         Dumper=_SpecDumper,

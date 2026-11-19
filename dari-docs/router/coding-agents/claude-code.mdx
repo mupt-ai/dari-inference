@@ -50,11 +50,11 @@ dari router assign-agent <router_id> claude
 `dari claude` never changes your Claude Code settings. To make plain `claude` or the Claude desktop app route through Dari, set it up once:
 
 ```bash
-dari claude --setup-cli
-dari claude --setup-desktop
+dari setup claude --cli
+dari setup claude --desktop
 ```
 
-`--setup-cli` sets up plain `claude` and `--setup-desktop` sets up the app; pass both to set up both. Restart the app afterward. Run setup again after you change your router's models, and `dari claude --remove-setup` to undo it. The app lists only Claude models, plus **Dari Routing**.
+`--cli` sets up plain `claude` and `--desktop` sets up the app; pass both to set up both. Restart the app afterward. Run setup again after you change your router's models, and `dari setup claude --remove` to undo it. The app lists only Claude models, plus **Dari Routing**.
 
 ## Manual Setup
 

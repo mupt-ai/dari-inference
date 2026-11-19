@@ -11,6 +11,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts.helpers.datetimes import normalize_utc
+from agent_host.contracts.router_spec_api import RouterSpecBody
 from agent_host.db import ExperimentalRouter, ModelRouter
 
 from .organizations import _require_admin_membership
@@ -144,6 +145,24 @@ class ExperimentalRouterService:
                 raise LookupError(f"Unknown template {flag}.")
         await session.delete(record)
         await session.commit()
+
+    async def spec(self, session: AsyncSession, flag: str) -> RouterSpecBody:
+        """The template as a spec, for a self-hosted gateway to run."""
+        experiment = await session.get(ExperimentalRouter, flag)
+        if experiment is None:
+            raise LookupError(f"Unknown template {flag}.")
+        source_org = await self._owner(session, experiment)
+        if source_org is None:
+            raise LookupError(f"Unknown template {flag}.")
+        source = await self._router_service.active_router_summary(
+            session, experiment.source_router_id
+        )
+        return spec_with_payment(
+            await spec_from_router(session, source, organization_id=source_org),
+            name=experiment.name,
+            allow_byok=experiment.allow_byok,
+            allow_managed=experiment.allow_managed,
+        )
 
     async def apply(
         self,

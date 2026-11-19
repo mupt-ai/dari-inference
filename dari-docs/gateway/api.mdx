@@ -21,9 +21,20 @@ Each protocol route is also served under a router's name: `/<router>/v1/messages
 
 The CLI's subscription commands use `/v1/organizations/current/credentials/...`. You do not need to call those routes directly.
 
+### Router Specs
+
+`dari router` reads and saves [router spec files](/gateway/configure-routers#router-spec-files) through these routes. They take any gateway key.
+
+| Method | Path | Effect |
+| --- | --- | --- |
+| `GET` | `/v1/routers` | Every router, with its `source`: `config` or `saved`. |
+| `GET` | `/v1/routers/<name>` | The router as a spec, in YAML. |
+| `PUT` | `/v1/routers/<name>` | Saves `{"spec_yaml": "..."}` and serves it at once. |
+| `DELETE` | `/v1/routers/<name>` | Removes a saved spec. |
+
 ### Model Lists
 
-`dari gateway models` reads and changes a router's model lists through these routes. They take any gateway key, and `/<router>/v1/router/models` reaches a router other than `default`.
+The model picker reads and changes a router's model lists through these routes. They take any gateway key, and `/<router>/v1/router/models` reaches a router other than `default`.
 
 | Method | Path | Effect |
 | --- | --- | --- |

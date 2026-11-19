@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
@@ -16,6 +18,7 @@ from agent_host.contracts import (
     ExperimentalRoutersResponseBody,
     PublishExperimentalRouterPayload,
     RouterResponseBody,
+    RouterSpecBody,
 )
 from app.dependencies import (
     OrganizationRouteAuthContext,
@@ -23,6 +26,7 @@ from app.dependencies import (
     get_experimental_router_service,
     get_organization_route_auth_context,
 )
+from app.routes.v1.routing.specs import spec_yaml_response
 from app.routes.v1.routing.views import _router_response_body
 
 router = APIRouter(
@@ -91,6 +95,28 @@ async def unpublish_experimental_router(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+
+
+@router.get(
+    "/{flag}/spec",
+    response_model=RouterSpecBody,
+    response_model_exclude_defaults=True,
+    responses={200: {"content": {"application/yaml": {}}}},
+)
+async def get_experimental_router_spec(
+    flag: str,
+    format: Literal["json", "yaml"] = Query(default="json"),
+    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
+    session: AsyncSession = Depends(get_db_session),
+    service: ExperimentalRouterService = Depends(get_experimental_router_service),
+) -> RouterSpecBody | Response:
+    """The template as a router spec, which a self-hosted gateway runs."""
+    del org  # Any signed-in organization may read a template.
+    try:
+        spec = await service.spec(session, flag)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return spec if format == "json" else spec_yaml_response(spec)
 
 
 @router.post("/{flag}/apply", response_model=RouterResponseBody)
