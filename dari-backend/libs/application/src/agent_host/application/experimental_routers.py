@@ -1,4 +1,4 @@
-"""Router templates anyone publishes for `dari <agent> --template <name>`."""
+"""Router templates anyone publishes for `dari <agent> --router <name>`."""
 
 from __future__ import annotations
 

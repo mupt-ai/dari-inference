@@ -1420,7 +1420,7 @@ class CodingAgentRouter(Base):
 class ExperimentalRouter(Base):
     """A router an organization published as a template.
 
-    `dari <agent> --template <flag>`, for any coding agent, copies the source
+    `dari <agent> --router <flag>`, for any coding agent, copies the source
     router's configuration into a router in the caller's organization and
     launches on it.
     """

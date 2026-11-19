@@ -122,11 +122,10 @@ def test_organization_publishes_router_that_other_organizations_set_up() -> None
         assert listed.json()["experimental_routers"][0]["yours"] is False
 
         # A self-hosted gateway runs the template from its spec.
-        spec = client.get(
-            f"/v1/organizations/{user_org}/experimental-routers/deepseek-subagent/spec?format=yaml",
-            headers=_headers(user_token),
-        )
+        # No sign-in needed: anyone can run a published template.
+        spec = client.get("/v1/router-templates/deepseek-subagent/spec?format=yaml")
         assert spec.status_code == 200, spec.text
+        assert client.get("/v1/router-templates/nope/spec").status_code == 404
         assert spec.text.startswith("name: DeepSeek Subagent\n"), spec.text
         assert "Be brief." in spec.text and "sk-admin-only" not in spec.text
 

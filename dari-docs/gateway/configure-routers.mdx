@@ -155,7 +155,7 @@ The gateway refuses to start on an invalid file and reports the first problem it
 
 <AccordionGroup>
   <Accordion title="Saved model lists">
-    The model picker saves the list in the gateway database, and the gateway serves it from the next request with no restart. A saved list replaces the config file's list for that router, and the file is never rewritten. `--reset` removes the saved list, and startup logs routers with saved lists as `saved_model_lists`.
+    The model picker saves the list in the gateway database, and the gateway serves it from the next request with no restart. A saved list replaces the config file's list for that router, and the file is never rewritten. Startup logs routers with saved lists as `saved_model_lists`.
   </Accordion>
   <Accordion title="How the gateway recognizes an agent">
     Claude Code, Codex, Muse Code, and OpenCode send headers that name them, and Pi sends them through the extension `dari pi` installs. OpenClaw and Hermes name themselves in an `x-dari-client-harness` header once `dari openclaw` or `dari hermes` sets them up, so run the launcher again after upgrading the CLI. Other clients can name an agent in that header, except `claude_code` and `muse_code`: their subscriptions serve only that agent, so the gateway takes those two only from the agent's own headers.

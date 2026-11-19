@@ -18,6 +18,7 @@ from app.routes.v1.organizations.agent_preferences import (
 from app.routes.v1.organizations.link import router as link_router
 from app.routes.v1.organizations.link import sign_in_router as link_sign_in_router
 from app.routes.v1.routing.views import router as model_router
+from app.routes.v1.routing.experimental import public_router as router_templates_router
 from app.routes.v1.routing.experimental import router as experimental_router
 from app.routes.v1.routing.specs import router as router_specs_router
 
@@ -37,5 +38,6 @@ router.include_router(admin_router)
 # Router product surfaces.
 router.include_router(model_router)
 router.include_router(experimental_router)
+router.include_router(router_templates_router)
 router.include_router(router_specs_router)
 router.include_router(evals_router)

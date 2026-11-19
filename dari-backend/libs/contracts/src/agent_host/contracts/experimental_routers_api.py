@@ -8,7 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class ExperimentalRouterResponseBody(BaseModel):
-    """A router an organization published for `dari <any agent> --template <name>`."""
+    """A router an organization published for `dari <any agent> --router <name>`."""
 
     flag: str
     name: str

@@ -55,7 +55,7 @@ async def publish_experimental_router(
     session: AsyncSession = Depends(get_db_session),
     service: ExperimentalRouterService = Depends(get_experimental_router_service),
 ) -> ExperimentalRouterResponseBody:
-    """Publish one of this organization's routers as `dari <agent> --template <name>`
+    """Publish one of this organization's routers as `dari <agent> --router <name>`
     for everyone, or replace what this organization's flag publishes."""
     try:
         published = await service.publish(
@@ -97,21 +97,25 @@ async def unpublish_experimental_router(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 
-@router.get(
+# Templates are public to launch, so their specs are public to read: a
+# self-hosted gateway pulls one with no hosted account. A spec names no
+# credentials.
+public_router = APIRouter(prefix="/router-templates", tags=["routing"])
+
+
+@public_router.get(
     "/{flag}/spec",
     response_model=RouterSpecBody,
     response_model_exclude_defaults=True,
     responses={200: {"content": {"application/yaml": {}}}},
 )
-async def get_experimental_router_spec(
+async def get_router_template_spec(
     flag: str,
     format: Literal["json", "yaml"] = Query(default="json"),
-    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
     session: AsyncSession = Depends(get_db_session),
     service: ExperimentalRouterService = Depends(get_experimental_router_service),
 ) -> RouterSpecBody | Response:
     """The template as a router spec, which a self-hosted gateway runs."""
-    del org  # Any signed-in organization may read a template.
     try:
         spec = await service.spec(session, flag)
     except LookupError as exc:
