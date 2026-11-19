@@ -74,7 +74,6 @@ packages = [
   "agent_host.application.public_benchmark_evals.benchmarks.selfbench",
   "agent_host.application.public_benchmark_evals.benchmarks.vals_ai",
   "agent_host.application.routing_model_catalog",
-  "agent_host.application.routing_activity",
   "agent_host.contracts",
   "agent_host.contracts.helpers",
   "agent_host.db",
@@ -97,7 +96,6 @@ agent_host = "libs/db/src/agent_host"
 "agent_host.application.public_benchmark_evals.benchmarks.selfbench" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/selfbench"
 "agent_host.application.public_benchmark_evals.benchmarks.vals_ai" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/vals_ai"
 "agent_host.application.routing_model_catalog" = "libs/application/src/agent_host/application/routing_model_catalog"
-"agent_host.application.routing_activity" = "libs/application/src/agent_host/application/routing_activity"
 "agent_host.contracts" = "libs/contracts/src/agent_host/contracts"
 "agent_host.contracts.helpers" = "libs/contracts/src/agent_host/contracts/helpers"
 "agent_host.db" = "libs/db/src/agent_host/db"

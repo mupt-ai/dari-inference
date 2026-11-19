@@ -4,12 +4,6 @@ from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select
 
-from agent_host.application import (
-    SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
-    RoutingActivityModelsFilters,
-    RoutingActivityService,
-    RoutingToolExchangeQuery,
-)
 from agent_host.contracts import (
     RoutingRequestIngestPayload,
     RoutingToolResultObservationIngest,
@@ -62,38 +56,6 @@ def _at(
     )
 
 
-async def _correlated_tool_exchanges(
-    log_env: LogEnv,
-) -> list[tuple[str, str, str]]:
-    now = datetime.now(tz=UTC)
-    page = await RoutingActivityService().tool_exchanges(
-        log_env.session,
-        log_env.organization_id,
-        user_id=log_env.user_id,
-        filters=RoutingActivityModelsFilters(
-            start=now - timedelta(days=1),
-            end=now + timedelta(days=1),
-            source_protocols=SUPPORTED_ACTIVITY_SOURCE_PROTOCOLS,
-        ),
-        query=RoutingToolExchangeQuery(states=("matched",), limit=200),
-    )
-    exchanges = sorted(page.items, key=lambda item: item.result_observed_at or now)
-    assert all(
-        exchange.call_request_id is not None
-        and exchange.result_request_id is not None
-        and exchange.tool_call_id is not None
-        for exchange in exchanges
-    )
-    return [
-        (
-            str(exchange.call_request_id),
-            str(exchange.result_request_id),
-            str(exchange.tool_call_id),
-        )
-        for exchange in exchanges
-    ]
-
-
 async def test_record_request_persists_parallel_result_observations(
     log_env: LogEnv,
 ) -> None:
@@ -140,7 +102,7 @@ async def test_repeated_and_unknown_results_remain_append_only(
     exchange_hash = "e" * 64
     call_id = "call_repeated_1"
     start = datetime.now(tz=UTC) - timedelta(seconds=10)
-    call = await log_env.service.record_request(
+    await log_env.service.record_request(
         log_env.session,
         _at(
             env_payload(
@@ -154,11 +116,10 @@ async def test_repeated_and_unknown_results_remain_append_only(
         ),
     )
 
-    result_ids: list[str] = []
     for index, observed_call_id in enumerate(
         (call_id, call_id, "call_unknown_1"), start=1
     ):
-        result = await log_env.service.record_request(
+        await log_env.service.record_request(
             log_env.session,
             _at(
                 env_payload(
@@ -173,7 +134,6 @@ async def test_repeated_and_unknown_results_remain_append_only(
                 start + timedelta(seconds=index + 1),
             ),
         )
-        result_ids.append(result.id)
 
     observations = (
         (await log_env.session.execute(select(RoutingToolResultObservation)))
@@ -181,7 +141,3 @@ async def test_repeated_and_unknown_results_remain_append_only(
         .all()
     )
     assert len(observations) == 3
-    assert await _correlated_tool_exchanges(log_env) == [
-        (call.id, result_ids[0], call_id),
-        (call.id, result_ids[1], call_id),
-    ]

@@ -20,8 +20,6 @@ from agent_host.application import (
     ModelRouterService,
     RoutingInternalClient,
     RoutingProviderKeyChecker,
-    RoutingActivityService,
-    RoutingConversationService,
     RoutingConversationTitleService,
     RoutingRequestLogService,
     StripeSdkCheckoutClient,
@@ -71,8 +69,6 @@ class ApiDependencies:
     codex_subscription_recovery: CodexSubscriptionRecovery
     subscription_usage_reader: SubscriptionUsageReader
     model_router_service: ModelRouterService
-    routing_activity_service: RoutingActivityService
-    routing_conversation_service: RoutingConversationService
     routing_conversation_title_service: RoutingConversationTitleService | None
     routing_request_log_service: RoutingRequestLogService | None
     eval_service: EvalService
@@ -156,10 +152,6 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             object_store=object_store,
             codex_backend_url=settings.codex_backend_url,
         ),
-        routing_activity_service=RoutingActivityService(),
-        routing_conversation_service=RoutingConversationService(
-            object_store=object_store,
-        ),
         routing_conversation_title_service=(
             RoutingConversationTitleService() if settings.routing_log_bucket else None
         ),
@@ -205,8 +197,6 @@ def apply_app_state(
     app.state.codex_subscription_recovery = dependencies.codex_subscription_recovery
     app.state.subscription_usage_reader = dependencies.subscription_usage_reader
     app.state.model_router_service = dependencies.model_router_service
-    app.state.routing_activity_service = dependencies.routing_activity_service
-    app.state.routing_conversation_service = dependencies.routing_conversation_service
     app.state.routing_conversation_title_service = (
         dependencies.routing_conversation_title_service
     )

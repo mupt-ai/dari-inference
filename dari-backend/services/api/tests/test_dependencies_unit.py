@@ -60,7 +60,6 @@ def test_missing_dependency_getters_raise_clear_errors() -> None:
         dependencies.get_organization_credential_service,
         dependencies.get_organization_credential_oauth_service,
         dependencies.get_model_router_service,
-        dependencies.get_routing_activity_service,
         dependencies.get_eval_service,
         dependencies.get_cost_event_service,
         dependencies.get_routing_usage_recorder,

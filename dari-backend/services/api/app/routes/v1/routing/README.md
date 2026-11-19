@@ -1,14 +1,18 @@
 # Routing Activity Data
 
-This directory exposes organization-scoped read APIs over routing telemetry.
-Overview, shared series, and conversation reads can aggregate any selected
-combination of the supported source protocols. Models and People & Keys remain
-intentionally limited to OpenAI Chat Completions traffic
-(`source_protocol = openai_chat`). Tool and skill reads can aggregate structured
-child events across any selected combination of supported protocols. Aggregate
-endpoints read durable metadata and never read request or response blobs.
+This document describes the routing telemetry behind Activity: what each table
+holds and how each Activity metric is defined. The control plane writes the
+telemetry; the Activity read APIs live in the gateway
+(`dari/packages/gateway/src/activity/`) and are served by the routing service,
+which reads these tables through a read-only database role. Overview, shared
+series, and conversation reads can aggregate any selected combination of the
+supported source protocols. Models and People & Keys remain intentionally
+limited to OpenAI Chat Completions traffic (`source_protocol = openai_chat`).
+Tool and skill reads can aggregate structured child events across any selected
+combination of supported protocols. Aggregate endpoints read durable metadata
+and never read request or response blobs.
 
-The read endpoints are:
+The read endpoints, on the routing service, are:
 
 ```text
 GET /v1/organizations/{organization_id}/routing/activity/overview
@@ -564,11 +568,12 @@ based on either header or field.
 - Control-plane persistence is owned by
   `dari-backend/libs/application/src/agent_host/application/routing_logs.py`.
 - Tool/skill aggregation and identity drilldown are in
-  `dari-backend/libs/application/src/agent_host/application/routing_activity/tool_skill_activity.py`.
+  `dari/packages/gateway/src/activity/tool_skill_activity.ts`.
 - Overview aggregation and its metric definitions are in
-  `dari-backend/libs/application/src/agent_host/application/routing_activity/overview.py`.
-- The HTTP contract is exposed by
-  `dari-backend/services/api/app/routes/v1/routing/activity_core.py`,
-  `activity_conversations.py`, and `activity_tools.py`.
+  `dari/packages/gateway/src/activity/core.ts`.
+- The HTTP contract is exposed by `dari/packages/gateway/src/activity/routes.ts`.
+- The control plane tells the routing service who an Activity caller is and
+  serves retained payloads in
+  `dari-backend/services/api/app/routes/internal/activity.py`.
 - Managed-credit billing is a separate path through
   `dari-routing-backend/src/telemetry/usage.ts` and `cost_events`.
