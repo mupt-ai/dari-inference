@@ -23,6 +23,7 @@ export function hostedActivity(env: Record<string, string | undefined> = process
     url,
     max: Number(env.DARI_ACTIVITY_DATABASE_POOL_SIZE ?? DEFAULT_POOL_SIZE),
     idleTimeout: 60,
+    prepare: false,
     connection: {
       statement_timeout: String(STATEMENT_TIMEOUT_MS),
       default_transaction_read_only: "on",
