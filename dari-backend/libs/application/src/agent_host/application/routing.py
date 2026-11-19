@@ -1904,6 +1904,16 @@ class ModelRouterService:
             for entry in unique_entries
         )
 
+    async def active_router_summary(
+        self, session: AsyncSession, router_id: str
+    ) -> ModelRouterSummary:
+        """One active router's configuration in any organization, unchecked:
+        only platform-admin features read routers outside the caller's org."""
+        record = await session.get(ModelRouter, router_id)
+        if record is None or record.deleted_at is not None:
+            raise OrganizationNotFoundError(f"Unknown router {router_id!r}.")
+        return await self._summary(session, record)
+
     async def _get_active_router(
         self, session: AsyncSession, organization_id: str, router_id: str
     ) -> ModelRouter:

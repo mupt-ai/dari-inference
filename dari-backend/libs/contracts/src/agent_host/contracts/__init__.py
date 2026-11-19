@@ -1,5 +1,10 @@
 """Cross-boundary contract types."""
 
+from .experimental_routers_api import (
+    ExperimentalRouterResponseBody,
+    ExperimentalRoutersResponseBody,
+    PublishExperimentalRouterPayload,
+)
 from .admin_api import (
     AdminCreditGrantResponseBody,
     AdminEraseUserPayload,
@@ -225,6 +230,9 @@ from .organizations_api import (
 
 __all__ = [
     "AdminCreditGrantResponseBody",
+    "ExperimentalRouterResponseBody",
+    "ExperimentalRoutersResponseBody",
+    "PublishExperimentalRouterPayload",
     "AdminEraseUserPayload",
     "AdminEraseUserResponseBody",
     "AdminRouterSummaryResponseBody",

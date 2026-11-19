@@ -99,6 +99,10 @@ from .stripe_client import (
     StripeSdkCheckoutClient,
     StripeSubscription,
 )
+from .experimental_routers import (
+    ExperimentalRouterService,
+    ExperimentalRouterSummary,
+)
 from .routing_billing import ROUTER_DECISION_FEE_USD
 from .routing_model_catalog import (
     RouterModelCatalogEntry,
@@ -110,6 +114,8 @@ __all__ = [
     "ROUTER_REQUESTS_DEFAULT_LIMIT",
     "ROUTER_REQUESTS_MAX_LIMIT",
     "AdminService",
+    "ExperimentalRouterService",
+    "ExperimentalRouterSummary",
     "BillingService",
     "CostEventService",
     "CostScopeKind",

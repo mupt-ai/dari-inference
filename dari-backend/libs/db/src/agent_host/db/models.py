@@ -1417,6 +1417,59 @@ class CodingAgentRouter(Base):
     )
 
 
+class ExperimentalRouter(Base):
+    """A router an organization published as a template.
+
+    `dari <agent> --template <flag>`, for any coding agent, copies the source
+    router's configuration into a router in the caller's organization and
+    launches on it.
+    """
+
+    __tablename__ = "experimental_routers"
+
+    flag: Mapped[str] = mapped_column(Text, primary_key=True)
+    name: Mapped[str] = mapped_column(Text, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # After subscriptions, which API keys may serve a provider: the caller's
+    # own key first, then Dari credits. Both off leaves subscriptions only.
+    allow_byok: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("true")
+    )
+    allow_managed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("true")
+    )
+    source_router_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "model_routers.id",
+            name="fk_experimental_routers_source_router_id_model_routers",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+        index=True,
+    )
+    published_by_user_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "users.id",
+            name="fk_experimental_routers_published_by_user_id_users",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+        index=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
 class RoutingSessionPin(Base):
     """The (model, reasoning effort) a session-pinned router holds for one key.
 

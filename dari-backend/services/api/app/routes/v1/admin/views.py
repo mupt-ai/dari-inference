@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent_host.application import (
     AdminService,
     BillingService,
+    ExperimentalRouterService,
     PublicBenchmarkEvalService,
     UserErasureService,
 )
@@ -33,6 +34,7 @@ from app.dependencies import (
     get_admin_user_id,
     get_billing_service,
     get_db_session,
+    get_experimental_router_service,
     get_user_erasure_service,
 )
 
@@ -213,6 +215,21 @@ async def erase_admin_user(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return AdminEraseUserResponseBody.model_validate(result, from_attributes=True)
+
+
+@router.delete("/experimental-routers/{flag}", status_code=204)
+async def unpublish_experimental_router(
+    flag: str,
+    _admin_user_id: str = Depends(get_admin_user_id),
+    session: AsyncSession = Depends(get_db_session),
+    service: ExperimentalRouterService = Depends(get_experimental_router_service),
+) -> None:
+    """Take down any organization's flag. Routers set up from it keep
+    working."""
+    try:
+        await service.unpublish(session, flag=flag, organization_id=None)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 _public_benchmark_sync_gate = Lock()

@@ -18,6 +18,7 @@ from agent_host.application import (
     BillingService,
     CostEventService,
     EvalService,
+    ExperimentalRouterService,
     OrganizationCredentialOAuthService,
     OrganizationCredentialService,
     OrganizationMemberService,
@@ -212,6 +213,13 @@ def get_model_router_service(request: Request) -> ModelRouterService:
     if service is None:
         raise RuntimeError("Model router service is not configured.")
     return service
+
+
+def get_experimental_router_service(
+    router_service: ModelRouterService = Depends(get_model_router_service),
+) -> ExperimentalRouterService:
+    """Return the experimental router service over the router service."""
+    return ExperimentalRouterService(router_service=router_service)
 
 
 def get_routing_conversation_title_service(

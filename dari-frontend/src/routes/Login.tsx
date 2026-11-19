@@ -98,16 +98,13 @@ export default function Login() {
         </div>
 
         <div className="border border-border bg-card p-8">
-          <div className="mb-6 space-y-1.5">
-            <h1 className="text-xl font-medium">Sign In</h1>
-            <p className="text-sm text-muted-foreground">
+          {cliLogin || next.startsWith("/link/") ? (
+            <p className="mb-6 text-sm text-muted-foreground">
               {cliLogin
                 ? "Complete your Dari CLI login."
-                : next.startsWith("/link/")
-                  ? "Connect your AI subscriptions with Dari Link."
-                  : "Manage your Dari routers."}
+                : "Connect your AI subscriptions with Dari Link."}
             </p>
-          </div>
+          ) : null}
 
           <Button
             className="w-full"

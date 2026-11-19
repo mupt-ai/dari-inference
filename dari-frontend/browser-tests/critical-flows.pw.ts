@@ -75,7 +75,7 @@ test("setup guide leads with the agent commands and links to the plans", async (
   await expect(page).toHaveURL(/\/credentials$/);
   await expect(dialog).toHaveCount(0);
   await page.goto("/routers");
-  await expect(page.getByRole("heading", { name: "Routers" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Routers", exact: true })).toBeVisible();
   await expect(dialog).toHaveCount(0);
 });
 
@@ -1090,7 +1090,7 @@ async function signIn(
     // racing the dialog.
     await page.getByRole("button", { name: "Close Setup Guide" }).click();
   }
-  await expect(page.getByRole("heading", { name: "Routers" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Routers", exact: true })).toBeVisible();
 }
 
 async function createRouterFixture(

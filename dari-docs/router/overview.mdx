@@ -48,3 +48,23 @@ dari router assign-agent <router_id> claude
 Agent names are `claude`, `codex`, `muse`, `opencode`, `pi`, `openclaw`, and `hermes`. Assign the agent to the default router to undo it.
 
 To make a new router, choose **Create Router** on the **Routers** page, or use [Router YAML](/router/create-a-router).
+
+## Router Templates
+
+Anyone can publish a router as a template, and anyone can launch it with any coding agent. List templates with `dari router experiments`, then launch one:
+
+```bash
+dari claude --template deepseek-subagent
+```
+
+The launch adds a copy of the router to your org and asks how each of the template's models is paid for; the models themselves are the template's. Each starts on your subscription, then your own key, then Dari credits, and you can change any of them; some templates leave out your keys or Dari credits. Later launches keep your choices. Then it asks whether to make the template your default for the agent you launched. Without `--template`, `dari claude` keeps your current setup.
+
+### Publish Your Own
+
+```bash
+dari router publish <router_id>
+```
+
+The template name comes from the router's name, so **DeepSeek Subagent** becomes `deepseek-subagent`. Pass `--template` to pick another, and `--byok=false` or `--managed=false` to keep users off their own keys or Dari credits. Each launch copies the router as it is then, so changes you make reach users the next time they launch. Your keys are never shared.
+
+A template belongs to the org that published it. `dari router unpublish <name>` removes it; routers set up from it keep working. On the **Routers** page, **Publish** on a router's card publishes it, and the **Router Templates** tab lists everyone else's.

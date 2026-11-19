@@ -12,6 +12,7 @@ import {
   isOnboardingDismissed,
   markOnboardingDismissed,
 } from "@/components/onboarding/onboardingStorage";
+import { ExperimentalRouters } from "@/components/ExperimentalRouters";
 import { SetupGuide } from "@/components/onboarding/SetupGuide";
 
 import {
@@ -20,6 +21,8 @@ import {
 } from "@/components/ListSearchSortControls";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -32,6 +35,13 @@ import {
   type CodingAgent,
   type Router as ModelRouter,
 } from "@/lib/auth";
+import {
+  experimentCommand,
+  listExperimentalRouters,
+  publishExperimentalRouter,
+  unpublishExperimentalRouter,
+  type ExperimentalRouter,
+} from "@/lib/experimentalRouters";
 import { CODING_AGENTS, routerCodingAgents } from "@/lib/routerCodingAgents";
 import {
   formatRouterMessageCount,
@@ -75,6 +85,79 @@ export default function Router() {
   const [searchQuery, setSearchQuery] = useState("");
   const [sortBy, setSortBy] = useState<SortOption>("newest");
   const [onboardingOrgId, setOnboardingOrgId] = useState<string | null>(null);
+  // Null until this org's templates load, so no card offers Publish for a
+  // router that may already be published.
+  const [templates, setTemplates] = useState<ExperimentalRouter[] | null>(
+    null,
+  );
+  const [templatesError, setTemplatesError] = useState<string | null>(null);
+  const [templatesLoad, setTemplatesLoad] = useState(0);
+  const [tab, setTab] = useState<"routers" | "templates">("routers");
+  // The router being published, and the template name it gets.
+  const [publishing, setPublishing] = useState<ModelRouter | null>(null);
+  const [templateName, setTemplateName] = useState("");
+  const [templateDescription, setTemplateDescription] = useState("");
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const [publishBusy, setPublishBusy] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setTemplates(null);
+    setTemplatesError(null);
+    listExperimentalRouters(ctx.currentOrg.id)
+      .then((items) => {
+        if (!cancelled) setTemplates(items);
+      })
+      .catch((e) => {
+        if (!cancelled) setTemplatesError(errorMessage(e));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [ctx.currentOrg.id, templatesLoad]);
+
+  // Publishing asks for the template name; unpublishing takes it back.
+  const toggleTemplate = async (router: ModelRouter) => {
+    if (!templates) return;
+    setError(null);
+    const published = templates.find(
+      (item) => item.yours && item.source_router_id === router.id,
+    );
+    if (!published) {
+      setPublishError(null);
+      setTemplateName(templateSlug(router.name));
+      setTemplateDescription("");
+      setPublishing(router);
+      return;
+    }
+    try {
+      await unpublishExperimentalRouter(ctx.currentOrg.id, published.flag);
+      setTemplates(await listExperimentalRouters(ctx.currentOrg.id));
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  };
+
+  const publish = async () => {
+    if (!publishing) return;
+    setPublishBusy(true);
+    setPublishError(null);
+    try {
+      await publishExperimentalRouter(ctx.currentOrg.id, {
+        source_router_id: publishing.id,
+        flag: templateName.trim().replace(/^-+/, ""),
+        description: templateDescription.trim() || undefined,
+        allow_byok: true,
+        allow_managed: true,
+      });
+      setTemplates(await listExperimentalRouters(ctx.currentOrg.id));
+      setPublishing(null);
+    } catch (e) {
+      setPublishError(errorMessage(e));
+    } finally {
+      setPublishBusy(false);
+    }
+  };
 
   function handleOnboardingDismiss() {
     markOnboardingDismissed(ctx.currentOrg.id);
@@ -188,12 +271,40 @@ export default function Router() {
         ) : null}
       </div>
 
+      <div
+        className="mb-6 inline-flex h-9 overflow-hidden rounded-md border border-input bg-muted/20 text-[13px]"
+        role="group"
+        aria-label="Show routers or templates"
+      >
+        {(
+          [
+            ["routers", "Your Routers"],
+            ["templates", "Router Templates"],
+          ] as const
+        ).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={tab === value}
+            onClick={() => setTab(value)}
+            className={cn(
+              "h-full border-l border-border px-3 first:border-l-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+              tab === value
+                ? "bg-foreground/15 text-foreground"
+                : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       {error ? (
         <div className="mb-6 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
           {error}
         </div>
       ) : null}
-      {routers === null && !error ? (
+      {tab === "templates" ? null : routers === null && !error ? (
         <div className="text-sm text-muted-foreground" aria-live="polite">
           Loading Routers…
         </div>
@@ -238,12 +349,86 @@ export default function Router() {
                   activityBucketSeconds={routerActivity?.bucket_seconds}
                   routers={routers}
                   onAssignCodingAgent={handleAssignCodingAgent}
+                  template={templates?.find(
+                    (item) => item.yours && item.source_router_id === router.id,
+                  )}
+                  onToggleTemplate={templates ? toggleTemplate : undefined}
                 />
               ))}
             </div>
           )}
         </>
       ) : null}
+      {tab === "templates" && routers && !templates ? (
+        templatesError ? (
+          <div className="flex items-center gap-3 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm">
+            {templatesError}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setTemplatesLoad((count) => count + 1)}
+            >
+              Retry
+            </Button>
+          </div>
+        ) : (
+          <div className="text-sm text-muted-foreground" aria-live="polite">
+            Loading Templates…
+          </div>
+        )
+      ) : null}
+      {tab === "templates" && routers && templates ? (
+        <ExperimentalRouters
+          organizationId={ctx.currentOrg.id}
+          templates={templates.filter((item) => !item.yours)}
+          routers={routers}
+          onChanged={async () => setRouters(await listRouters(ctx.currentOrg.id))}
+        />
+      ) : null}
+      <ConfirmDialog
+        open={publishing !== null}
+        onOpenChange={(open) => {
+          if (!open) setPublishing(null);
+        }}
+        title="Publish as Template"
+        description={
+          publishing
+            ? `Anyone can launch ${publishing.name} with this template. They pay with their own subscriptions, keys, or credits; yours are never shared.`
+            : undefined
+        }
+        confirmLabel="Publish"
+        confirming={publishBusy}
+        confirmDisabled={!templateName.trim()}
+        onConfirm={() => void publish()}
+        error={publishError}
+      >
+        <label className="mt-4 block text-sm">
+          <span className="text-muted-foreground">Template Name</span>
+          <Input
+            className="mt-1.5"
+            value={templateName}
+            onChange={(event) => setTemplateName(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && templateName.trim()) void publish();
+            }}
+            autoFocus
+          />
+        </label>
+        <label className="mt-4 block text-sm">
+          <span className="text-muted-foreground">Description (Optional)</span>
+          <Input
+            className="mt-1.5"
+            value={templateDescription}
+            onChange={(event) => setTemplateDescription(event.target.value)}
+            placeholder="Subagents run on DeepSeek."
+            maxLength={1000}
+          />
+        </label>
+        <code className="mt-3 block text-xs text-faint">
+          {experimentCommand(templateName.trim() || "<name>")}
+        </code>
+      </ConfirmDialog>
       <SetupGuide
         open={onboardingOrgId === ctx.currentOrg.id}
         onDismiss={handleOnboardingDismiss}
@@ -335,7 +520,12 @@ function RouterSignalCard({
   activityBucketSeconds,
   routers,
   onAssignCodingAgent,
+  template,
+  onToggleTemplate,
 }: {
+  template: ExperimentalRouter | undefined;
+  // Absent until templates load.
+  onToggleTemplate?: (router: ModelRouter) => Promise<void>;
   router: ModelRouter;
   activity: RoutingActivityRouterSummary | null;
   activityState: "loading" | "loaded" | "error";
@@ -396,9 +586,27 @@ function RouterSignalCard({
               onAssign={onAssignCodingAgent}
             />
           </div>
-          <span className="ml-auto shrink-0 self-start text-xs text-faint">
-            24h
-          </span>
+          {/* Copies of others' templates can't be published again. */}
+          {!onToggleTemplate ||
+          router.client_key?.startsWith("dari-experiment:") ? null : (
+            <button
+              type="button"
+              onClick={() => void onToggleTemplate(router)}
+              title={
+                template
+                  ? `${experimentCommand(template.flag)} · click to unpublish`
+                  : "Publish as a template anyone can launch"
+              }
+              className={cn(
+                "pointer-events-auto ml-auto shrink-0 self-start rounded-full border px-2 py-0.5 text-xs transition-colors",
+                template
+                  ? "border-brand/40 bg-brand/10 text-brand hover:bg-brand/20"
+                  : "border-border text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {template ? "Template" : "Publish"}
+            </button>
+          )}
         </header>
 
         <dl className="grid grid-cols-2 border-b border-border sm:grid-cols-3">
@@ -652,4 +860,13 @@ function providerKeySourceLabel(
 function getTime(iso: string): number {
   const time = new Date(iso).getTime();
   return Number.isNaN(time) ? 0 : time;
+}
+
+// The template name a router's name suggests, matching the server's default.
+function templateSlug(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 63);
 }
