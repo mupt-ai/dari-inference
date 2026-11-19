@@ -44,7 +44,25 @@ dari activity conversations get <conversation_ref> \
   --offset 100
 ```
 
+Pages hold at most 100 steps.
+
 Conversation detail includes the selected model and provider for each step, usage and cost, completion state, route changes, and retained-payload availability.
+
+## Messages and Payloads
+
+Print what the person typed, oldest first:
+
+```bash
+dari activity conversations get <conversation_ref> --user-turns
+```
+
+Read one step's retained request, response, or selector output by its step `id`:
+
+```bash
+dari activity request rreq_...
+dari activity request rreq_... --part client-response
+dari activity request rreq_... --part selector-output
+```
 
 ## Agent Sessions
 
