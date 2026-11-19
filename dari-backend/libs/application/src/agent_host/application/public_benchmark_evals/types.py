@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 
 
@@ -46,6 +46,14 @@ PublicBenchmarkExtractor = Callable[[str, AliasMapping], PublicBenchmarkExtracti
 PublicBenchmarkDataUrlResolver = Callable[[str, str], str | None]
 """(source page text, source page URL) -> URL of the data the extractor reads."""
 
+PublicBenchmarkPageFetcher = Callable[[str], Awaitable[str | None]]
+"""URL -> the page's text, or None when the source has no such page."""
+
+PublicBenchmarkSourceLoader = Callable[
+    [PublicBenchmarkPageFetcher, AliasMapping], Awaitable[str]
+]
+"""(page fetcher, aliases) -> the text the extractor reads."""
+
 
 @dataclass(frozen=True, slots=True)
 class PublicBenchmarkFetchRequest:
@@ -85,6 +93,9 @@ class PublicBenchmarkEvalConfig:
     # Set when the source page only links to its leaderboard data: the service
     # fetches the page, resolves the data URL from it, and extracts the data.
     resolve_data_url: PublicBenchmarkDataUrlResolver | None = None
+    # Set when the source spreads its scores over several pages: the loader
+    # fetches the pages the mapped models need, in place of ``source_url``.
+    load_source: PublicBenchmarkSourceLoader | None = None
 
 
 @dataclass(frozen=True, slots=True)

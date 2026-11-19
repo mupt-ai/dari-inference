@@ -60,17 +60,18 @@ from agent_host.application.public_benchmark_evals import (
     VALS_VIBE_CODE_BENCH_EVAL_ID,
 )
 from agent_host.application.public_benchmark_evals.benchmarks.registry import (
-    AA_MODEL_DATA_URL,
     PUBLIC_BENCHMARK_EVALS,
 )
 from agent_host.application.public_benchmark_evals.benchmarks.artificial_analysis.extractor import (
     CRITPT_SPEC,
+    MODEL_PAGE_URL,
     extract_critpt_results,
     extract_artificial_analysis_results,
     extract_gdpval_results,
     extract_intelligence_index_results,
     extract_itbench_results,
     extract_omniscience_results,
+    load_model_pages,
 )
 from agent_host.application.public_benchmark_evals.benchmarks.scale_ai import (
     extractor as scale_ai_extractor,
@@ -101,6 +102,7 @@ from agent_host.application.public_benchmark_evals.types import (
 )
 from agent_host.application.public_benchmark_evals.service import (
     BenchmarkFetchError,
+    BenchmarkSourceNotFoundError,
     BenchmarkSyncError,
     BenchmarkSourceTooLargeError,
     HttpxBenchmarkFetchClient,
@@ -433,9 +435,9 @@ def _aa_model(
 
 
 def _aa_source_text(models: list[dict[str, object]]) -> str:
-    # Model pages reference their own model instead of repeating the record,
-    # and also embed a leaderboard projection under `models` whose rows carry
-    # no id. The scorecards live under `initialModels`.
+    # Model pages keep their scorecards under `initialModels`, beside entries
+    # that are not records, and also embed a leaderboard projection under
+    # `models` whose rows carry no id.
     projection = [{"slug": model["slug"], "critpt": 0.5} for model in models]
     rows = ["$e:props:children:0:props:currentModel", *models]
     payload = (
@@ -691,7 +693,7 @@ AA_EVAL_IDS = (
     AA_TAU2_TELECOM_EVAL_ID,
     AA_TERMINALBENCH_HARD_EVAL_ID,
 )
-# Artificial Analysis evals whose scores are not on the model data page.
+# Artificial Analysis evals whose scores are not on the model pages.
 AA_EVAL_PAGE_EVAL_IDS = (
     AA_APEX_AGENTS_EVAL_ID,
     AA_ITBENCH_EVAL_ID,
@@ -702,8 +704,9 @@ AA_EVAL_PAGE_EVAL_IDS = (
 VALS_BENCHMARK_VIEW_URL = "https://www.vals.ai/_astro/benchmark_view_test.json"
 PUBLIC_SOURCE_BY_URL = {
     **SCALE_SOURCE_BY_URL,
-    # Most Artificial Analysis evals read the same model data page.
-    AA_MODEL_DATA_URL: AA_SOURCE_TEXT,
+    # Most Artificial Analysis evals read model pages. The fixture serves one
+    # mapped model's page, which embeds every fixture model.
+    f"{MODEL_PAGE_URL}gpt-5-6-sol": AA_SOURCE_TEXT,
     # The rest read their own eval page.
     **{
         PUBLIC_BENCHMARK_EVALS[eval_id].source_url: AA_SOURCE_TEXT
@@ -728,6 +731,7 @@ class FakeFetchClient:
     def __init__(self, source_text: str | dict[str, str] | None = None) -> None:
         self.source_text = source_text
         self.calls = 0
+        self.urls: list[str] = []
 
     async def fetch_text(
         self,
@@ -741,10 +745,11 @@ class FakeFetchClient:
         if self.source_text is None:
             raise BenchmarkFetchError("source unavailable")
         lookup_url = getattr(request, "url", None) or url
+        self.urls.append(lookup_url)
         if isinstance(self.source_text, dict):
             source_text = self.source_text.get(lookup_url)
             if source_text is None:
-                raise BenchmarkFetchError("source unavailable")
+                raise BenchmarkSourceNotFoundError("source unavailable")
             return source_text
         return self.source_text
 
@@ -824,7 +829,7 @@ async def test_httpx_benchmark_fetch_client_streams_and_enforces_limits(
 async def test_httpx_benchmark_fetch_client_retries_transient_upstream_status(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    attempts = 0
+    statuses = [404, 404, 200]
 
     class _RetryResponse:
         def __init__(self, status_code: int) -> None:
@@ -859,9 +864,7 @@ async def test_httpx_benchmark_fetch_client_retries_transient_upstream_status(
             return None
 
         def stream(self, *args: object, **kwargs: object) -> _RetryResponse:
-            nonlocal attempts
-            attempts += 1
-            return _RetryResponse(404 if attempts < 3 else 200)
+            return _RetryResponse(statuses.pop(0))
 
     async def _no_sleep(delay: float) -> None:
         return None
@@ -875,7 +878,15 @@ async def test_httpx_benchmark_fetch_client_retries_transient_upstream_status(
         )
         == "ok"
     )
-    assert attempts == 3
+    assert statuses == []
+
+    # A page that stays missing is reported as missing, not as unreachable.
+    statuses.extend([404, 404, 404])
+    with pytest.raises(BenchmarkSourceNotFoundError):
+        await HttpxBenchmarkFetchClient().fetch_text(
+            "https://benchmark.example/source", max_bytes=10, timeout_seconds=1
+        )
+    assert statuses == []
 
 
 @pytest.mark.asyncio
@@ -1616,11 +1627,7 @@ def test_artificial_analysis_evals_read_reviewed_score_fields(
         source_text, _alias_mapping({"test/model": ("test-model",)})
     )
 
-    if eval_id in AA_EVAL_PAGE_EVAL_IDS:
-        assert config.fetch_request is None
-    else:
-        assert config.fetch_request is not None
-        assert config.fetch_request.url == AA_MODEL_DATA_URL
+    assert (config.load_source is None) == (eval_id in AA_EVAL_PAGE_EVAL_IDS)
     assert [result.score for result in extraction.results] == [
         pytest.approx(expected_score)
     ]
@@ -2119,21 +2126,47 @@ def test_artificial_analysis_index_extractor_skips_estimated_scores() -> None:
     assert extraction.unmapped_labels == ()
 
 
-def test_artificial_analysis_data_page_model_stays_unmapped() -> None:
-    index = load_model_mapping_index()
-    data_page_slug = AA_MODEL_DATA_URL.rsplit("/", 1)[-1]
-
-    for config in PUBLIC_BENCHMARK_EVALS.values():
-        if config.source_id != "artificial_analysis":
-            continue
-        aliases = resolve_model_mapping(
-            index, source_id=config.source_id, eval_id=config.id
+@pytest.mark.asyncio
+async def test_artificial_analysis_reads_the_page_of_each_uncovered_model() -> None:
+    def page(*models: tuple[str, float]) -> str:
+        return _aa_source_text(
+            [
+                _aa_model(alias=slug, name=slug, fields={"critpt": score})
+                for slug, score in models
+            ]
         )
-        assert data_page_slug not in {
-            alias.upstream_label
-            for model_aliases in aliases.values()
-            for alias in model_aliases
+
+    # A model page carries its own model and that model's other settings.
+    pages = {
+        f"{MODEL_PAGE_URL}model-a": page(("model-a", 0.1), ("model-a-high", 0.2)),
+        f"{MODEL_PAGE_URL}model-b": page(("model-b", 0.3)),
+    }
+    fetched: list[str] = []
+
+    async def fetch(url: str) -> str | None:
+        fetched.append(url)
+        return pages.get(url)
+
+    aliases = _alias_mapping(
+        {
+            "test/a": ("model-a", ("model-a-high", "high")),
+            "test/b": ("model-b",),
+            "test/gone": ("model-gone",),
         }
+    )
+
+    results = extract_critpt_results(
+        await load_model_pages(fetch, aliases), aliases
+    ).results
+
+    assert {
+        (result.model_id, result.thinking_level): result.score for result in results
+    } == {
+        ("test/a", "medium"): pytest.approx(10),
+        ("test/a", "high"): pytest.approx(20),
+        ("test/b", "medium"): pytest.approx(30),
+    }
+    assert f"{MODEL_PAGE_URL}model-a-high" not in fetched
 
 
 def test_artificial_analysis_gdpval_extractor_uses_elo_points() -> None:
@@ -2213,8 +2246,16 @@ async def test_public_benchmark_service_syncs_global_eval_scores() -> None:
         assert by_result[eval_id].score_count == 1
     for eval_id in DESIGNARENA_EVAL_IDS:
         assert by_result[eval_id].score_count == 3
-    # Vals AI pages need a second fetch for their leaderboard JSON.
-    assert fetch_client.calls == len(fixture_configs) + len(VALS_EVAL_IDS)
+    # Evals that read model pages share one load of them.
+    model_page_urls = [
+        url for url in fetch_client.urls if url.startswith(MODEL_PAGE_URL)
+    ]
+    assert len(model_page_urls) == len(set(model_page_urls))
+    # Every other eval fetches its own source; Vals AI pages need a second
+    # fetch for their leaderboard JSON.
+    assert len(fetch_client.urls) - len(model_page_urls) == sum(
+        config.load_source is None for config in fixture_configs.values()
+    ) + len(VALS_EVAL_IDS)
     eval_records = [
         hil_eval,
         mcp_eval,

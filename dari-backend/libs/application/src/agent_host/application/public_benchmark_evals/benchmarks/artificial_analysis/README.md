@@ -54,13 +54,18 @@ Sources:
 
 Extraction:
 
-1. Fetch one Artificial Analysis model page,
-   `https://artificialanalysis.ai/models/gpt-4o`, for every eval. Since
-   September 28, 2026, leaderboard pages embed only their chart-default models
-   and move the full dataset into an encrypted manifest; model pages still
-   embed every model's scorecard in plaintext. A model page lists its own
-   model only as a reference, so gpt-4o must stay unmapped.
-2. Decode the Next.js flight chunks and read the embedded `"models"` array.
+1. Fetch Artificial Analysis model pages,
+   `https://artificialanalysis.ai/models/<slug>`, once per sync for every eval
+   that reads them. Since September 28, 2026, leaderboard pages embed only
+   their chart-default models and move the full dataset into an encrypted
+   manifest. Since about November 15, 2026, a model page no longer embeds every
+   model either: it carries the scorecards of its own model, that model's
+   other reasoning settings, and a default comparison set. So the sync reads
+   the page of each mapped slug that no earlier page covered (21 pages for
+   101 mapped slugs on November 18, 2026). A mapped slug whose page returns
+   404 has no scores.
+2. Decode the Next.js flight chunks and read each page's embedded
+   `"initialModels"` array.
 3. Match Dari model slugs through the source-wide mappings in
    `model-mappings.json`.
 4. Read each eval's reviewed score field. Every field was checked against the
@@ -78,6 +83,8 @@ Extraction:
    benchmark slug, store its published `costPerTask` as USD per task. Leave
    missing costs absent rather than estimating from token pricing.
 7. Report unclaimed scored slugs as unmapped only for non-deprecated models.
+   Only models on the pages read are seen, so a new model surfaces once it
+   joins the default comparison set or shares a page with a mapped model.
 
 Score semantics:
 

@@ -26,6 +26,7 @@ from .artificial_analysis.extractor import (
     extract_scicode_results,
     extract_tau2_telecom_results,
     extract_terminalbench_hard_results,
+    load_model_pages,
 )
 from .descriptions import PUBLIC_BENCHMARK_DESCRIPTIONS, SELFBENCH_REPOSITORIES
 from .designarena.extractor import extract_designarena_results
@@ -84,12 +85,6 @@ def _designarena_fetch_request(
     )
 
 
-# Artificial Analysis leaderboard pages only embed their chart-default models;
-# every model page embeds the full scorecard for every model. A model page
-# lists its own model only as a reference, so the page's model must stay
-# unmapped; the model mapping tests enforce that.
-AA_MODEL_DATA_URL = "https://artificialanalysis.ai/models/gpt-4o"
-AA_FETCH_REQUEST = PublicBenchmarkFetchRequest(method="GET", url=AA_MODEL_DATA_URL)
 AA_APEX_AGENTS_EVAL_ID = "evl_public_aa_apex_agents"
 AA_APEX_AGENTS_SOURCE_URL = "https://artificialanalysis.ai/evaluations/apex-agents-aa"
 AA_CRITPT_EVAL_ID = "evl_public_aa_critpt"
@@ -186,7 +181,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_critpt_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
-        fetch_request=AA_FETCH_REQUEST,
+        load_source=load_model_pages,
         enabled=True,
     ),
     AA_GDPVAL_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -202,7 +197,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_gdpval_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
-        fetch_request=AA_FETCH_REQUEST,
+        load_source=load_model_pages,
         enabled=True,
     ),
     AA_HLE_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -218,7 +213,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_hle_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
-        fetch_request=AA_FETCH_REQUEST,
+        load_source=load_model_pages,
         enabled=True,
     ),
     AA_IFBENCH_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -234,7 +229,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_ifbench_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
-        fetch_request=AA_FETCH_REQUEST,
+        load_source=load_model_pages,
         # The page currently lists none of our mapped models for IFBench.
         allow_empty_scores=True,
         enabled=True,
@@ -252,7 +247,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_intelligence_index_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
-        fetch_request=AA_FETCH_REQUEST,
+        load_source=load_model_pages,
         enabled=True,
     ),
     AA_ITBENCH_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -283,7 +278,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_long_context_reasoning_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
-        fetch_request=AA_FETCH_REQUEST,
+        load_source=load_model_pages,
         enabled=True,
     ),
     AA_OMNISCIENCE_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -299,7 +294,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_omniscience_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
-        fetch_request=AA_FETCH_REQUEST,
+        load_source=load_model_pages,
         enabled=True,
     ),
     AA_SCICODE_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -315,7 +310,7 @@ PUBLIC_BENCHMARK_EVALS: dict[str, PublicBenchmarkEvalConfig] = {
         extractor=extract_scicode_results,
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
-        fetch_request=AA_FETCH_REQUEST,
+        load_source=load_model_pages,
         enabled=True,
     ),
     AA_TAU2_TELECOM_EVAL_ID: PublicBenchmarkEvalConfig(
@@ -857,9 +852,9 @@ for eval_id, name, slug, score_field, maximum in (
         ),
         max_response_bytes=ARTIFICIAL_ANALYSIS_MAX_RESPONSE_BYTES,
         timeout_seconds=ARTIFICIAL_ANALYSIS_TIMEOUT_SECONDS,
-        # The model data page no longer carries EnterpriseOps-Gym scores.
-        fetch_request=(
-            None if eval_id == "evl_public_aa_enterprise_ops_gym" else AA_FETCH_REQUEST
+        # Model pages no longer carry EnterpriseOps-Gym scores.
+        load_source=(
+            None if eval_id == "evl_public_aa_enterprise_ops_gym" else load_model_pages
         ),
     )
 

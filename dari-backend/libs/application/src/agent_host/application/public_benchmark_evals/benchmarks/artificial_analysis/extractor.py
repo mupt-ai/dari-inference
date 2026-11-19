@@ -11,8 +11,11 @@ import re
 from agent_host.application.public_benchmark_evals.types import (
     AliasMapping,
     PublicBenchmarkExtraction,
+    PublicBenchmarkPageFetcher,
     PublicBenchmarkResult,
 )
+
+MODEL_PAGE_URL = "https://artificialanalysis.ai/models/"
 
 # Next.js streams server data as JSON string literals in these script chunks;
 # a record can span chunks, so decode each literal and join them in order.
@@ -150,6 +153,32 @@ def extract_apex_agents_results(
     )
 
 
+async def load_model_pages(
+    fetch: PublicBenchmarkPageFetcher, model_aliases: AliasMapping
+) -> str:
+    """The model pages that together carry every mapped model's scorecard.
+
+    A model page embeds the scorecards of its own model, that model's other
+    reasoning settings, and a default comparison set; no page embeds them all.
+    So read the page of each mapped slug that no earlier page covered. A slug
+    whose page is gone has no scores.
+    """
+    pages: list[str] = []
+    covered: set[str] = set()
+    slugs = {
+        alias.upstream_label for aliases in model_aliases.values() for alias in aliases
+    }
+    for slug in sorted(slugs):
+        if slug in covered:
+            continue
+        page = await fetch(f"{MODEL_PAGE_URL}{slug}")
+        if page is None:
+            continue
+        pages.append(page)
+        covered.update(_model_rows(page))
+    return "\n".join(pages)
+
+
 def extract_artificial_analysis_results(
     source_text: str,
     spec: ArtificialAnalysisBenchmarkSpec,
@@ -185,8 +214,8 @@ def extract_artificial_analysis_results(
     }
     return PublicBenchmarkExtraction(
         results=tuple(results),
-        # The page covers Artificial Analysis's whole catalog; only current
-        # models are mapping candidates.
+        # The pages also carry models no alias claims; only current ones are
+        # mapping candidates.
         unmapped_labels=tuple(
             slug
             for slug in scored_rows
@@ -213,8 +242,7 @@ def _model_rows(source_text: str) -> Mapping[str, Mapping[str, object]]:
         if not isinstance(models, list):
             continue
         for model in models:
-            # Full scorecards carry an id; the page's own model is a reference
-            # string, and leaderboard projections omit the id.
+            # Full scorecards carry an id; leaderboard projections omit it.
             if (
                 isinstance(model, dict)
                 and "id" in model

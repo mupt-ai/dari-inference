@@ -29,6 +29,7 @@ from .types import (
     PublicBenchmarkEvalConfig,
     PublicBenchmarkFetchRequest,
     PublicBenchmarkResult,
+    PublicBenchmarkSourceLoader,
     PublicBenchmarkSyncResult,
 )
 
@@ -49,6 +50,10 @@ class BenchmarkFetchError(Exception):
 
 class BenchmarkSourceTooLargeError(BenchmarkFetchError):
     """Raised when a public benchmark source exceeds its configured size cap."""
+
+
+class BenchmarkSourceNotFoundError(BenchmarkFetchError):
+    """Raised when a public benchmark source still answers 404 after retries."""
 
 
 class BenchmarkSyncError(Exception):
@@ -75,6 +80,11 @@ class BenchmarkFetchClient(Protocol):
         timeout_seconds: float,
         request: PublicBenchmarkFetchRequest | None = None,
     ) -> str: ...
+
+
+# Loaded source text by loader and mapped upstream labels: evals that read the
+# same pages for the same models share one load per sync.
+_LoadedSources = dict[tuple[PublicBenchmarkSourceLoader, frozenset[str]], str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +132,8 @@ class HttpxBenchmarkFetchClient:
             except httpx.HTTPStatusError as exc:
                 retryable = exc.response.status_code in _RETRYABLE_HTTP_STATUS_CODES
                 if not retryable or attempt == _FETCH_MAX_ATTEMPTS - 1:
+                    if exc.response.status_code == 404:
+                        raise BenchmarkSourceNotFoundError(str(exc)) from exc
                     raise BenchmarkFetchError(str(exc)) from exc
             except httpx.HTTPError as exc:
                 if attempt == _FETCH_MAX_ATTEMPTS - 1:
@@ -158,6 +170,7 @@ class PublicBenchmarkEvalService:
 
         mapping_index = load_model_mapping_index()
         plans: list[_BenchmarkSyncPlan] = []
+        loaded: _LoadedSources = {}
         for config in configs:
             if not config.enabled:
                 continue
@@ -165,7 +178,7 @@ class PublicBenchmarkEvalService:
                 mapping_index, source_id=config.source_id, eval_id=config.id
             )
             try:
-                plans.append(await self._build_sync_plan(config, aliases))
+                plans.append(await self._build_sync_plan(config, aliases, loaded))
             except BenchmarkFetchError as exc:
                 # An unreachable source keeps its last synced scores. Strict
                 # mode fails only on sources we fetched but could not read.
@@ -237,20 +250,26 @@ class PublicBenchmarkEvalService:
             mapping_index, source_id=config.source_id, eval_id=config.id
         )
         result = await _apply_sync_plan(
-            session, await self._build_sync_plan(config, aliases)
+            session, await self._build_sync_plan(config, aliases, {})
         )
         await session.commit()
         return result
 
     async def _build_sync_plan(
-        self, config: PublicBenchmarkEvalConfig, aliases: AliasMapping
+        self,
+        config: PublicBenchmarkEvalConfig,
+        aliases: AliasMapping,
+        loaded: _LoadedSources,
     ) -> _BenchmarkSyncPlan:
-        source_text = await self._fetch_client.fetch_text(
-            config.source_url,
-            max_bytes=config.max_response_bytes,
-            timeout_seconds=config.timeout_seconds,
-            request=config.fetch_request,
-        )
+        if config.load_source is not None:
+            source_text = await self._load_source(config, aliases, loaded)
+        else:
+            source_text = await self._fetch_client.fetch_text(
+                config.source_url,
+                max_bytes=config.max_response_bytes,
+                timeout_seconds=config.timeout_seconds,
+                request=config.fetch_request,
+            )
         if config.resolve_data_url is not None:
             data_url = config.resolve_data_url(source_text, config.source_url)
             if data_url is None:
@@ -276,6 +295,36 @@ class PublicBenchmarkEvalService:
             unmapped_labels=extraction.unmapped_labels,
             dropped_labels=extraction.dropped_labels,
         )
+
+    async def _load_source(
+        self,
+        config: PublicBenchmarkEvalConfig,
+        aliases: AliasMapping,
+        loaded: _LoadedSources,
+    ) -> str:
+        assert config.load_source is not None
+
+        async def fetch(url: str) -> str | None:
+            try:
+                return await self._fetch_client.fetch_text(
+                    url,
+                    max_bytes=config.max_response_bytes,
+                    timeout_seconds=config.timeout_seconds,
+                )
+            except BenchmarkSourceNotFoundError:
+                return None
+
+        key = (
+            config.load_source,
+            frozenset(
+                alias.upstream_label
+                for model_aliases in aliases.values()
+                for alias in model_aliases
+            ),
+        )
+        if key not in loaded:
+            loaded[key] = await config.load_source(fetch, aliases)
+        return loaded[key]
 
 
 def _impute_task_costs(
