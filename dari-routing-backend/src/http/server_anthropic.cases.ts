@@ -180,6 +180,7 @@ test("Anthropic Messages endpoint routes images and returns client-carried think
       openai_reasoning: 0,
       anthropic_thinking: 0,
       anthropic_redacted_thinking: 0,
+      google_thought_signatures: 0,
     },
     instructions_present: true,
     reasoning_history_present: false,

@@ -55,6 +55,11 @@ _PROVIDER_DEFAULTS: Mapping[str, ProviderDefaults] = MappingProxyType(
             base_url="https://opencode.ai/inference/go/openai/v1",
             api="openai-completions",
         ),
+        "google": ProviderDefaults(
+            label="Google",
+            base_url="https://generativelanguage.googleapis.com/v1beta",
+            api="google-generative-ai",
+        ),
         # The base URL pins us-east-1 only when a mapping does not override it;
         # region otherwise follows the mapping's base_url or an inference
         # profile ARN in native_model_id.

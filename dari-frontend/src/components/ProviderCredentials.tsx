@@ -87,6 +87,7 @@ const FALLBACK_PROVIDERS: ProviderOption[] = [
   { value: "xai", label: "xAI" },
   { value: "fireworks", label: "Fireworks" },
   { value: "meta", label: "Meta" },
+  { value: "google", label: "Google" },
 ];
 
 export function providerOptions(

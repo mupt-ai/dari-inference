@@ -146,5 +146,5 @@ export function deselectCanonicalModel(
 
 export function modelFamilyLabel(modelId: string): string {
   const family = modelId.split("/", 1)[0];
-  return ({ openai: "OpenAI", anthropic: "Anthropic", xai: "xAI", meta: "Meta", fireworks: "Fireworks" } as Record<string, string>)[family] ?? family;
+  return ({ openai: "OpenAI", anthropic: "Anthropic", google: "Google", xai: "xAI", meta: "Meta", fireworks: "Fireworks" } as Record<string, string>)[family] ?? family;
 }

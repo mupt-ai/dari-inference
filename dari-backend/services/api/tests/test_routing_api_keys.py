@@ -1471,7 +1471,7 @@ def test_internal_routing_usage_rejects_invalid_payloads() -> None:
     invalid_payloads = [
         {**valid, "input_tokens": -1},
         {**valid, "total_cost_usd": "-0.001"},
-        {**valid, "provider": "google"},
+        {**valid, "provider": "mistral"},
         {**valid, "unexpected_field": "value"},
         {key: value for key, value in valid.items() if key != "started_at"},
     ]

@@ -21,6 +21,7 @@ class CostEventProvider(StrEnum):
     OPENROUTER = "openrouter"
     VERCEL_AI_GATEWAY = "vercel-ai-gateway"
     XAI = "xai"
+    GOOGLE = "google"
     OPENCODE_GO = "opencode-go"
     DARI = "dari"
     AMAZON_BEDROCK = "amazon-bedrock"

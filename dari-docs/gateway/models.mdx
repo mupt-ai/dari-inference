@@ -22,8 +22,13 @@ Model ids have the form `provider/model`. Use them in `dari-gateway.yaml` and in
 | Muse Spark 1.3 | `meta/muse-spark-1.3` | Text, images |
 | Muse Wonder 1.0 | `meta/muse-wonder-1.0` | Text, images |
 | Grok 4.7 | `xai/grok-4.7` | Text, images |
+| Gemini 4 Neon | `google/gemini-4-neon` | Text, images |
+| Gemini 4 Hydrogen | `google/gemini-4-hydrogen` | Text, images |
+| Gemini 4 Argon | `google/gemini-4-argon` | Text, images |
+| Gemini 4 Carbon | `google/gemini-4-carbon` | Text, images |
+| Gemini 3.8 Flash | `google/gemini-3.8-flash` | Text, images |
 
-Claude Fable is the top Claude tier, above Opus. Meta models are served through a Muse Code subscription, which serves only Muse Code clients, or through `META_API_KEY`. Anthropic models served through a Claude Code subscription serve only Claude Code clients. See [Subscriptions](/gateway/subscriptions).
+Claude Fable is the top Claude tier, above Opus. Meta models are served through a Muse Code subscription, which serves only Muse Code clients, or through `META_API_KEY`. Gemini models are served through `GEMINI_API_KEY`. Anthropic models served through a Claude Code subscription serve only Claude Code clients. See [Subscriptions](/gateway/subscriptions).
 
 A conversation that contains a PDF routes only to models that accept PDFs, and fails with a 400 if the router has none. Text documents and search results from clients such as Claude Code reach every model as text.
 
@@ -54,7 +59,7 @@ curl "http://127.0.0.1:8080/v1/models?detail=1&provider=anthropic,openai" \
   -H "Authorization: Bearer $DARI_GATEWAY_KEY"
 ```
 
-The default providers are OpenAI, Anthropic, Meta, xAI, and Fireworks, read from the bundled catalog. OpenRouter and Vercel AI Gateway are read live from their public model endpoints, so their entries change without a gateway release.
+The default providers are OpenAI, Anthropic, Meta, xAI, Google, and Fireworks, read from the bundled catalog. OpenRouter and Vercel AI Gateway are read live from their public model endpoints, so their entries change without a gateway release.
 
 ## Other Providers
 

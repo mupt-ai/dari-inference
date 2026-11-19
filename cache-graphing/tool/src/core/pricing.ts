@@ -271,7 +271,7 @@ function supportedCatalogProvider(provider: string, modelId: string): Provider |
   if (provider === "openai" || provider === "anthropic" || provider === "fireworks" || provider === "meta") {
     return provider;
   }
-  if (provider === "openrouter" || provider === "xai") return undefined;
+  if (provider === "openrouter" || provider === "xai" || provider === "google") return undefined;
   throw new Error(`Catalog model ${modelId} uses unsupported default provider ${provider}.`);
 }
 

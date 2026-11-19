@@ -1458,6 +1458,7 @@ class RecordRoutingUsagePayload(BaseModel):
         "openrouter",
         "vercel-ai-gateway",
         "xai",
+        "google",
         "opencode-go",
         "dari",
         "amazon-bedrock",

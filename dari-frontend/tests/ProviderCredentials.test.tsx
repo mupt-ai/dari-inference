@@ -112,6 +112,7 @@ test("merges built-in, catalog, and saved custom providers", () => {
     label: "Amazon Bedrock",
   });
   expect(options).toContainEqual({ value: "azure", label: "Microsoft Azure" });
+  expect(options).toContainEqual({ value: "google", label: "Google" });
   expect(options).toContainEqual({ value: "baseten", label: "Baseten" });
   expect(options).toContainEqual({ value: "acme", label: "Acme" });
 });

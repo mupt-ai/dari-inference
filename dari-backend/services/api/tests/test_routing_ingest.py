@@ -221,6 +221,7 @@ def _request_observability_metadata() -> dict[str, Any]:
             "openai_reasoning": 0,
             "anthropic_thinking": 0,
             "anthropic_redacted_thinking": 0,
+            "google_thought_signatures": 0,
         },
         "instructions_present": True,
         "reasoning_history_present": False,

@@ -371,6 +371,32 @@ def test_meta_offerings_use_the_responses_api() -> None:
     assert {entry.api for entry in meta} == {"openai-responses"}
 
 
+def test_google_offerings_are_byok_on_the_gemini_api() -> None:
+    from agent_host.application.routing_model_catalog.loader import (
+        built_in_router_model_offerings,
+    )
+
+    google = [
+        entry
+        for entry in built_in_router_model_offerings()
+        if entry.provider == "google"
+    ]
+
+    assert {entry.id for entry in google} == {
+        "google/gemini-4-argon",
+        "google/gemini-4-carbon",
+        "google/gemini-4-neon",
+        "google/gemini-4-hydrogen",
+        "google/gemini-3.8-flash",
+    }
+    for entry in google:
+        assert entry.provider_label == "Google"
+        assert entry.api == "google-generative-ai"
+        assert entry.base_url == "https://generativelanguage.googleapis.com/v1beta"
+        assert entry.native_model_id == entry.id.partition("/")[2]
+        assert entry.supports_managed_key is False
+
+
 def test_default_preset_is_the_only_source_of_initial_router_models() -> None:
     presets = routing_model_catalog_loader.router_model_suggestions_document()
     assert {item.id for item in presets.suggestions} == {"codex", "claude", "default", "muse"}

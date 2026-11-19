@@ -76,6 +76,8 @@ class _RoutingContinuationStateCounts(_RoutingObservabilityModel):
     openai_reasoning: _BoundedCount
     anthropic_thinking: _BoundedCount
     anthropic_redacted_thinking: _BoundedCount
+    # Defaulted while routing revisions that predate it still report.
+    google_thought_signatures: _BoundedCount = 0
 
     @model_validator(mode="after")
     def validate_total(self) -> _RoutingContinuationStateCounts:
@@ -83,6 +85,7 @@ class _RoutingContinuationStateCounts(_RoutingObservabilityModel):
             self.openai_reasoning
             + self.anthropic_thinking
             + self.anthropic_redacted_thinking
+            + self.google_thought_signatures
         ):
             raise ValueError(
                 "continuation-state total does not match state-kind counts"
