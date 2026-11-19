@@ -858,7 +858,7 @@ class ModelRouterService:
             role_prompts=RouterRolePrompts.from_storage(role_prompts).to_storage(),
             model_thinking_levels=normalized_model_thinking_levels,
             model_output_token_overrides=(normalized_output_token_overrides or None),
-            subscription_models=(
+            subscription_excluded_models=(
                 None
                 if normalized_subscription_models is None
                 else list(normalized_subscription_models)
@@ -1079,8 +1079,8 @@ class ModelRouterService:
             subscription_providers=normalized_subscription_providers,
             current=(
                 None
-                if record.subscription_models is None
-                else tuple(record.subscription_models)
+                if record.subscription_excluded_models is None
+                else tuple(record.subscription_excluded_models)
             ),
         )
         subscription_served = _subscription_served_models(
@@ -1172,7 +1172,7 @@ class ModelRouterService:
             ).to_storage()
         record.model_thinking_levels = normalized_model_thinking_levels
         record.model_output_token_overrides = normalized_output_token_overrides or None
-        record.subscription_models = (
+        record.subscription_excluded_models = (
             None
             if normalized_subscription_models is None
             else list(normalized_subscription_models)
@@ -1484,8 +1484,8 @@ class ModelRouterService:
         # subscription run on the provider's API credential.
         api_credential_models = (
             set()
-            if router.subscription_models is None or link_grant is not None
-            else set(routable_models) - set(router.subscription_models)
+            if router.subscription_excluded_models is None or link_grant is not None
+            else set(router.subscription_excluded_models)
         )
         unavailable_providers: set[str] = set()
         held_models: set[str] = set()
@@ -2064,8 +2064,8 @@ class ModelRouterService:
             subscription_api_fallback_models=api_fallback_models,
             subscription_models=_subscription_served_models(
                 None
-                if record.subscription_models is None
-                else tuple(record.subscription_models),
+                if record.subscription_excluded_models is None
+                else tuple(record.subscription_excluded_models),
                 models=enabled_models,
                 model_providers=model_providers,
                 subscription_providers=subscription_providers,
@@ -3653,15 +3653,24 @@ def _normalize_subscription_models(
     subscription_providers: tuple[str, ...],
     current: tuple[str, ...] | None = None,
 ) -> tuple[str, ...] | None:
-    """The stored choice of models a personal subscription serves; None serves
-    every model of a subscription provider. Models of providers only a
-    subscription serves are always included."""
+    """The stored choice: the enabled models of subscription providers kept
+    off the subscription, None when there are none.
+
+    Storing what is kept off, not what is served, keeps the default for a
+    model enabled later (served) the same whether or not a choice was made.
+    `value` is the request's list of served models; omitted, the current
+    choice stands. Models of providers only a subscription serves are never
+    kept off."""
+    optional = tuple(
+        model
+        for model in models
+        if model_providers[model] in subscription_providers
+        and model_providers[model] not in SUBSCRIPTION_ONLY_PROVIDERS
+    )
     if value is None:
-        if current is None:
-            return None
-        chosen = set(current)
+        kept_off = set(current or ())
     else:
-        chosen = set()
+        served = set()
         for raw in value:
             model = raw.strip() if isinstance(raw, str) else ""
             if model not in model_providers:
@@ -3673,40 +3682,26 @@ def _normalize_subscription_models(
                 raise ValueError(
                     f"Subscription model {model!r} is not from a subscription provider."
                 )
-            chosen.add(model)
-    served = tuple(
-        model
-        for model in models
-        if model_providers[model] in subscription_providers
-        and (model in chosen or model_providers[model] in SUBSCRIPTION_ONLY_PROVIDERS)
-    )
-    # Naming every model of the subscription providers means all of them, the
-    # ones enabled later included, so a router can go back from a per-model
-    # choice to serving everything.
-    if value is not None and all(
-        model in served
-        for model in models
-        if model_providers[model] in subscription_providers
-    ):
-        return None
-    return served
+            served.add(model)
+        kept_off = set(optional) - served
+    excluded = tuple(model for model in optional if model in kept_off)
+    return excluded or None
 
 
 def _subscription_served_models(
-    stored: tuple[str, ...] | None,
+    excluded: tuple[str, ...] | None,
     *,
     models: tuple[str, ...],
     model_providers: Mapping[str, str],
     subscription_providers: tuple[str, ...],
 ) -> tuple[str, ...]:
-    """Enabled models the subscription serves: the stored choice, else every
-    model of a subscription provider."""
-    chosen = None if stored is None else set(stored)
+    """Enabled models the subscription serves: every model of a subscription
+    provider but the ones kept off it."""
+    kept_off = set(excluded or ())
     return tuple(
         model
         for model in models
-        if model_providers[model] in subscription_providers
-        and (chosen is None or model in chosen)
+        if model_providers[model] in subscription_providers and model not in kept_off
     )
 
 

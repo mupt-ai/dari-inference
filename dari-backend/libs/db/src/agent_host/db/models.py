@@ -551,9 +551,10 @@ class ModelRouter(Base):
             nullable=True,
         )
     )
-    # Enabled models a subscription provider's personal subscription serves;
-    # its other models run on the provider's API credential. Null: all of them.
-    subscription_models: Mapped[list[str] | None] = mapped_column(
+    # Enabled models of subscription providers kept off the personal
+    # subscription, on the provider's API credential. Null: none, so the
+    # subscription serves them all, the ones enabled later included.
+    subscription_excluded_models: Mapped[list[str] | None] = mapped_column(
         JSON_TYPE, nullable=True
     )
     speculative_routing: Mapped[bool] = mapped_column(
