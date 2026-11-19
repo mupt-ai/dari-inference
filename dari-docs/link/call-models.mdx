@@ -4,15 +4,18 @@ description: "Use the token like any OpenAI or Anthropic API key."
 icon: "message"
 ---
 
-## With linkFetch (Recommended)
+## From Your Server
 
-```ts
+<CodeGroup>
+```ts Node
 import { linkFetch } from "@mupt-ai/dari-gateway/link/client";
 
+// refreshToken: the one you saved for this user.
 const dari = linkFetch({
-  gatewayUrl: DARI_GATEWAY_URL, clientId, clientSecret,
-  loadTokens: () => db.loadTokens(userId),
-  saveTokens: (tokens) => db.saveTokens(userId, tokens),
+  gatewayUrl: DARI_GATEWAY_URL,
+  clientId: CLIENT_ID,
+  clientSecret: CLIENT_SECRET,
+  refreshToken,
 });
 
 await dari("/v1/chat/completions", {
@@ -22,23 +25,120 @@ await dari("/v1/chat/completions", {
 });
 ```
 
-It reads your stored tokens on every call, refreshes when needed, and saves new ones. Safe to use from many servers at once.
+```python Python
+import requests
 
-## With An SDK
-
-Point any OpenAI or Anthropic SDK at Dari, with the access token as the key:
-
-<CodeGroup>
-```ts OpenAI
-const openai = new OpenAI({ baseURL: `${DARI_GATEWAY_URL}/v1`, apiKey: tokens.accessToken });
+response = requests.post(f"{DARI_GATEWAY_URL}/v1/chat/completions",
+    headers={"Authorization": f"Bearer {access_token}"},
+    json={"model": "gpt-5.5", "messages": [{"role": "user", "content": "Hi"}]})
 ```
 
-```ts Anthropic
-const anthropic = new Anthropic({ baseURL: DARI_GATEWAY_URL, apiKey: tokens.accessToken });
+```go Go
+body := `{"model": "gpt-5.5", "messages": [{"role": "user", "content": "Hi"}]}`
+req, _ := http.NewRequest("POST", dariGatewayURL+"/v1/chat/completions",
+	strings.NewReader(body))
+req.Header.Set("Authorization", "Bearer "+accessToken)
+req.Header.Set("Content-Type", "application/json")
+response, err := http.DefaultClient.Do(req)
+```
+
+```bash cURL
+curl $DARI_GATEWAY_URL/v1/chat/completions \
+  -H "Authorization: Bearer $ACCESS_TOKEN" -H "content-type: application/json" \
+  -d '{"model": "gpt-5.5", "messages": [{"role": "user", "content": "Hi"}]}'
 ```
 </CodeGroup>
 
-You refresh the token yourself this way. It lasts an hour.
+`linkFetch` makes an access token from the refresh token, keeps it in memory, and replaces it when it expires. Safe to use from many servers at once, and cheap to make on every request. In the other tabs, one call makes the access token from the refresh token you saved, and it lasts an hour: see [Refresh](/link/reference/http#refresh).
+
+## With An SDK
+
+Point any OpenAI or Anthropic SDK at Dari, with an access token as the key:
+
+<CodeGroup>
+```ts OpenAI (Node)
+import OpenAI from "openai";
+import { refresh } from "@mupt-ai/dari-gateway/link/client";
+
+const { accessToken } = await refresh({
+  gatewayUrl: DARI_GATEWAY_URL,
+  clientId: CLIENT_ID,
+  clientSecret: CLIENT_SECRET,
+  refreshToken,
+});
+const openai = new OpenAI({ baseURL: `${DARI_GATEWAY_URL}/v1`, apiKey: accessToken });
+```
+
+```python OpenAI (Python)
+from openai import OpenAI
+
+openai = OpenAI(base_url=f"{DARI_GATEWAY_URL}/v1", api_key=access_token)
+```
+
+```ts Anthropic (Node)
+import Anthropic from "@anthropic-ai/sdk";
+import { refresh } from "@mupt-ai/dari-gateway/link/client";
+
+const { accessToken } = await refresh({
+  gatewayUrl: DARI_GATEWAY_URL,
+  clientId: CLIENT_ID,
+  clientSecret: CLIENT_SECRET,
+  refreshToken,
+});
+const anthropic = new Anthropic({ baseURL: DARI_GATEWAY_URL, apiKey: accessToken });
+```
+
+```python Anthropic (Python)
+from anthropic import Anthropic
+
+anthropic = Anthropic(base_url=DARI_GATEWAY_URL, api_key=access_token)
+```
+</CodeGroup>
+
+An access token lasts an hour. For longer work, or a process outside your server such as a sandbox, mint a [child token](/link/sandboxes) and use it as the key.
+
+## Apps Without A Server
+
+A public client (a browser-only, desktop, or CLI app) has no secret, so its refresh token rotates: each refresh returns a new one, and the old one stops working. Save every reply before you use it.
+
+<CodeGroup>
+```ts Node
+import { readFile, writeFile } from "node:fs/promises";
+import { linkFetch } from "@mupt-ai/dari-gateway/link/client";
+
+// Instead of refreshToken, give the client somewhere to keep the tokens.
+const dari = linkFetch({
+  gatewayUrl: DARI_GATEWAY_URL,
+  clientId: CLIENT_ID,
+  loadTokens: async () => JSON.parse(await readFile("tokens.json", "utf8")),
+  saveTokens: (tokens) => writeFile("tokens.json", JSON.stringify(tokens)),
+});
+```
+
+```python Python
+import requests
+
+# No client secret: send client_id in the form instead.
+reply = requests.post(f"{DARI_GATEWAY_URL}/v1/link/token", data={
+    "grant_type": "refresh_token",
+    "client_id": CLIENT_ID,
+    "refresh_token": refresh_token,
+})
+reply.raise_for_status()
+tokens = reply.json()
+# Save tokens["refresh_token"] before you use tokens["access_token"]:
+# it is new each time.
+```
+
+```bash cURL
+# No client secret: send client_id in the form instead.
+curl -X POST $DARI_GATEWAY_URL/v1/link/token \
+  -d grant_type=refresh_token -d client_id=$CLIENT_ID -d refresh_token=$REFRESH_TOKEN
+# Save refresh_token from the reply: it is new each time.
+```
+</CodeGroup>
+
+Save what [`exchange`](/link/reference/http#exchange-code) returns the same way when the user connects. With the Node client, `childToken`, `grant`, and `usage` take the same two functions.
 
 ## Endpoints
 

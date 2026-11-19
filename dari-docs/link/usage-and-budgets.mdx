@@ -6,16 +6,53 @@ icon: "chart-simple"
 
 ## Read Usage
 
-```ts
+<CodeGroup>
+```ts Node
 import { usage } from "@mupt-ai/dari-gateway/link/client";
 
 const report = await usage({
-  fetcher: dari,                    // your linkFetch
+  gatewayUrl: DARI_GATEWAY_URL,
+  clientId: CLIENT_ID,
+  clientSecret: CLIENT_SECRET,
+  refreshToken,
   tags: { run: "r1" },              // optional filter
   since: new Date(Date.now() - 86_400_000),
   groupByTag: "trial",              // optional: totals per trial
 });
 ```
+
+```python Python
+import requests
+from datetime import datetime, timedelta, timezone
+
+report = requests.get(f"{DARI_GATEWAY_URL}/v1/link/usage",
+    params={
+        "tag": "run=r1",              # optional filter
+        "since": (datetime.now(timezone.utc) - timedelta(days=1)).isoformat(),
+        "group_by": "tag:trial",      # optional: totals per trial
+    },
+    headers={"Authorization": f"Bearer {access_token}"}).json()
+```
+
+```go Go
+query := url.Values{
+	"tag":      {"run=r1"}, // optional filter
+	"since":    {time.Now().Add(-24 * time.Hour).UTC().Format(time.RFC3339)},
+	"group_by": {"tag:trial"}, // optional: totals per trial
+}
+endpoint := dariGatewayURL + "/v1/link/usage?" + query.Encode()
+req, _ := http.NewRequest("GET", endpoint, nil)
+req.Header.Set("Authorization", "Bearer "+accessToken)
+report, err := http.DefaultClient.Do(req) // the body is the report, as JSON
+```
+
+```bash cURL
+curl "$DARI_GATEWAY_URL/v1/link/usage?tag=run%3Dr1&since=2026-01-01T00:00:00Z&group_by=tag:trial" \
+  -H "Authorization: Bearer $ACCESS_TOKEN"
+```
+</CodeGroup>
+
+The Python, Go, and cURL tabs send an access token. One call makes it from the refresh token you saved, and it lasts an hour: see [Refresh](/link/reference/http#refresh). The Node client makes and keeps it for you.
 
 ```json
 {
@@ -56,4 +93,4 @@ Tokens are counted the way usage above reports them: input + output + cache read
 Retry-After: 3600
 ```
 
-`resets_at` is when enough of the window's oldest requests roll off to bring it back under the cap. `GET /v1/link/grant` shows `used_tokens` for each window.
+`resets_at` is when enough of the window's oldest requests roll off to bring it back under the cap. [`grant`](/link/manage-connections) shows `used_tokens` for each window.

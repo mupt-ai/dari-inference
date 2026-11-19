@@ -15,15 +15,26 @@ icon: "plug"
 
 Claude and Muse plans only work inside their own coding agents. If your app runs Claude Code itself, say so and the user is offered Claude:
 
-```ts
-DariLink.open(async () => ({ ...options, clients: ["claude_code"] }));
+<CodeGroup>
+```js JavaScript
+DariLink.open({
+  gatewayUrl: DARI_GATEWAY_URL,
+  clientId: "lnk_…",
+  redirectUri: "https://myapp.com/dari/callback",
+  clients: ["claude_code"],
+});
 ```
+
+```text Authorize URL
+/v1/link/authorize?…&client=claude_code
+```
+</CodeGroup>
 
 ## API Keys
 
 A user can add a key instead of (or as well as) a plan. Any app can use a key.
 
-| Provider | `keyProviders` value |
+| Provider | ID |
 | --- | --- |
 | Anthropic | `anthropic` |
 | OpenAI | `openai` |
@@ -36,9 +47,20 @@ A user can add a key instead of (or as well as) a plan. Any app can use a key.
 
 Limit the list to what your app can run:
 
-```ts
-DariLink.open(async () => ({ ...options, keyProviders: ["openai", "openrouter"] }));
+<CodeGroup>
+```js JavaScript
+DariLink.open({
+  gatewayUrl: DARI_GATEWAY_URL,
+  clientId: "lnk_…",
+  redirectUri: "https://myapp.com/dari/callback",
+  keyProviders: ["openai", "openrouter"],
+});
 ```
+
+```text Authorize URL
+/v1/link/authorize?…&key_providers=openai+openrouter
+```
+</CodeGroup>
 
 Usage on a key is billed to the user by that provider. On hosted Dari, an OpenRouter or Vercel key serves the catalog models that gateway carries.
 

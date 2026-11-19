@@ -68,6 +68,27 @@
             ]
           },
           {
+            "group": "Dari Link",
+            "pages": [
+              "link/overview",
+              "link/quickstart",
+              "link/web",
+              {
+                "group": "Guides",
+                "icon": "book-open",
+                "pages": [
+                  "link/what-users-can-connect",
+                  "link/call-models",
+                  "link/manage-connections",
+                  "link/sandboxes",
+                  "link/usage-and-budgets",
+                  "link/test-your-integration",
+                  "link/run-a-gateway"
+                ]
+              }
+            ]
+          },
+          {
             "group": "Developers",
             "pages": [
               "router/quickstart",
@@ -80,35 +101,6 @@
                   "router/send-chat-completions",
                   "router/send-responses",
                   "router/send-anthropic-messages"
-                ]
-              },
-              {
-                "group": "Dari Link",
-                "icon": "link",
-                "root": "link/overview",
-                "pages": [
-                  "link/quickstart",
-                  {
-                    "group": "Integrate",
-                    "icon": "plug",
-                    "pages": [
-                      "link/register-your-app",
-                      "link/add-the-button",
-                      "link/exchange-the-code",
-                      "link/call-models"
-                    ]
-                  },
-                  {
-                    "group": "Guides",
-                    "icon": "book-open",
-                    "pages": [
-                      "link/what-users-can-connect",
-                      "link/manage-connections",
-                      "link/sandboxes",
-                      "link/usage-and-budgets",
-                      "link/run-a-gateway"
-                    ]
-                  }
                 ]
               },
               {
@@ -182,9 +174,7 @@
           {
             "group": "Dari Link",
             "pages": [
-              "link/reference/client",
               "link/reference/http",
-              "link/reference/grant",
               "link/reference/errors"
             ]
           }
@@ -212,6 +202,26 @@
     {
       "source": "/router/configure-models",
       "destination": "/router/create-a-router"
+    },
+    {
+      "source": "/link/add-the-button",
+      "destination": "/link/web"
+    },
+    {
+      "source": "/link/exchange-the-code",
+      "destination": "/link/quickstart"
+    },
+    {
+      "source": "/link/register-your-app",
+      "destination": "/link/reference/http#register-app"
+    },
+    {
+      "source": "/link/reference/client",
+      "destination": "/link/web"
+    },
+    {
+      "source": "/link/reference/grant",
+      "destination": "/link/reference/http#get-grant"
     }
   ]
 }

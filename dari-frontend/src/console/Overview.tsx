@@ -14,8 +14,8 @@ const DOCS = "https://docs.dari.dev";
 
 const REFERENCES = [
   { label: "Dari Link Quickstart", href: `${DOCS}/link/quickstart` },
-  { label: "Client Reference", href: `${DOCS}/link/reference/client` },
-  { label: "HTTP Reference", href: `${DOCS}/link/reference/http` },
+  { label: "Link Web SDK", href: `${DOCS}/link/web` },
+  { label: "Link Endpoints", href: `${DOCS}/link/reference/http` },
 ];
 
 export default function Overview() {
@@ -38,6 +38,13 @@ export default function Overview() {
   // The snippets name the newest app that still takes connections.
   const app = apps.filter((item) => item.disabled_at === null).at(-1);
   const baseUrl = defaultRouterEndpointBase(ROUTING_URL);
+  // What the app keeps: a server app's refresh token never rotates, so it is
+  // all it stores; an app without a secret keeps the whole token set.
+  const smallest = app?.confidential
+    ? "the button, one endpoint that exchanges the code, and the refresh token stored per user"
+    : app
+      ? "the button, the code exchange, and the token set kept in the app's storage and given to the client as loadTokens and saveTokens"
+      : "the button, the code exchange, and the tokens stored per user: only the refresh token for a server app with a client secret, otherwise the whole token set, given to the client as loadTokens and saveTokens";
   // What a coding agent needs to wire Dari into the developer's project.
   const agentPrompt = [
     `Add Dari to this project.`,
@@ -53,6 +60,7 @@ export default function Overview() {
       ? [`- Client secret: read it from the environment and never hard-code it. Ask me for it.`]
       : []),
     `- Model calls: the user's token is the API key for ${baseUrl}, with any model from GET ${baseUrl}/models.`,
+    `- Keep it small: ${smallest}. Make every Dari call with the client. Dari refuses a model the user did not share, a plan at its limit, and a disconnected user on each request, so show its errors instead of checking first.`,
     `- Follow ${DOCS}/link/quickstart.md. Every docs page is listed at ${DOCS}/llms.txt.`,
   ].join("\n");
   const button = [
@@ -60,13 +68,14 @@ export default function Overview() {
     ``,
     `DariLink.renderButton(document.getElementById("connect-dari"), {`,
     `  onClick: async () => {`,
-    `    const { code, state } = await DariLink.open(async () => ({`,
+    `    const { code, codeVerifier } = await DariLink.open({`,
     `      gatewayUrl: "${ROUTING_URL}",`,
     `      clientId: "${app?.client_id ?? "lnk_…"}",`,
     `      redirectUri: "https://myapp.com/dari/callback",`,
-    `      ...(await (await fetch("/api/dari/start", { method: "POST" })).json()),`,
-    `    }));`,
-    `    // Send code and state to your server to exchange for tokens.`,
+    `    });`,
+    app && !app.confidential
+      ? `    // Exchange code and codeVerifier for the user's tokens.`
+      : `    // Send code and codeVerifier to your server to exchange for the refresh token.`,
     `  },`,
     `});`,
   ].join("\n");
