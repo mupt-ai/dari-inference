@@ -15,7 +15,7 @@ def upgrade() -> None:
     op.add_column(
         "model_routers",
         sa.Column(
-            "subscription_models",
+            "subscription_excluded_models",
             postgresql.JSONB(astext_type=sa.Text()).with_variant(sa.JSON(), "sqlite"),
             nullable=True,
         ),
@@ -24,4 +24,4 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Revert the migration."""
-    op.drop_column("model_routers", "subscription_models")
+    op.drop_column("model_routers", "subscription_excluded_models")
