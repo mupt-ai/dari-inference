@@ -229,11 +229,11 @@ describe("cache calculator", () => {
   });
 
   test("uses GPT-6.1 Sol as the incumbent and DeepSeek V4.1 Flash 1017 as the switch candidate", () => {
-    expect(defaultModelIdForProvider("openai")).toBe("openai/gpt-6.1-sol");
+    expect(defaultModelIdForProvider("openai")).toBe("openai/gpt-6.2-sol");
     expect(defaultModelIdForProvider("anthropic")).toBe("anthropic/claude-fable-5-2");
     expect(defaultModelIdForProvider("fireworks")).toBe("deepseek-ai/DeepSeek-V4.1-Flash-1017");
     expect(defaultModelIdForProvider("meta")).toBe("meta/muse-spark-1.3");
-    expect(DEFAULT_SCENARIO.currentModelId).toBe("openai/gpt-6.1-sol");
+    expect(DEFAULT_SCENARIO.currentModelId).toBe("openai/gpt-6.2-sol");
     expect(DEFAULT_SCENARIO.candidateModelId).toBe("deepseek-ai/DeepSeek-V4.1-Flash-1017");
     expect(DEFAULT_SCENARIO.currentShape).toEqual({
       newInputTokensPerTurn: 1200,

@@ -119,7 +119,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
     openai_group = next(
         group for group in catalog.json()["groups"] if group["provider"] == "openai"
     )
-    assert any(model["id"] == "openai/gpt-6.1-sol" for model in openai_group["models"])
+    assert any(model["id"] == "openai/gpt-6.2-sol" for model in openai_group["models"])
     assert api_key.status_code == 201
     assert api_key.json()["key_type"] == "routing"
     assert api_key.json()["attributed_to_user_id"] is not None

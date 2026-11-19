@@ -3,9 +3,9 @@
     {
       "id": "default",
       "label": "Default",
-      "description": "GPT-6.1 Sol and GPT-6 Luna. Used by Pi, OpenCode, OpenClaw, and Hermes Agent.",
+      "description": "GPT-6.2 Sol and GPT-6 Luna. Used by Pi, OpenCode, OpenClaw, and Hermes Agent.",
       "models": {
-        "openai/gpt-6.1-sol": [
+        "openai/gpt-6.2-sol": [
           "high",
           "low"
         ],
@@ -18,9 +18,9 @@
     {
       "id": "codex",
       "label": "Codex",
-      "description": "GPT-6.1 Sol, GPT-6.1 Terra, and GPT-6 Luna.",
+      "description": "GPT-6.2 Sol, GPT-6.1 Terra, and GPT-6 Luna.",
       "models": {
-        "openai/gpt-6.1-sol": [
+        "openai/gpt-6.2-sol": [
           "high",
           "low"
         ],

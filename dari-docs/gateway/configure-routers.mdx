@@ -14,11 +14,11 @@ routers:
     models:
       - anthropic/claude-sonnet-5-5
       - anthropic/claude-opus-5-5
-      - id: openai/gpt-6.1-sol
+      - id: openai/gpt-6.2-sol
         thinking: [medium, high]
     agentModels:                 # a coding agent's own list, in place of models
       codex:
-        - openai/gpt-6.1-sol
+        - openai/gpt-6.2-sol
         - openai/gpt-6.1-terra
     subscriptions: true          # serve from connected plans before API keys
     sessionPinning: false        # route each session once, then keep its model
@@ -56,7 +56,7 @@ A model id is `provider/model`, the same form `dari/model/<id>` uses. The [Model
 ```yaml
 models:
   - anthropic/claude-sonnet-5-5          # every thinking level the model supports
-  - id: openai/gpt-6.1-sol
+  - id: openai/gpt-6.2-sol
     thinking: [medium, high]             # only these levels are offered
 ```
 
@@ -75,13 +75,13 @@ routers:
   default:
     models:
       - anthropic/claude-sonnet-5-5
-      - openai/gpt-6.1-sol
+      - openai/gpt-6.2-sol
     agentModels:
       claude_code:
         - anthropic/claude-fable-5-2
         - anthropic/claude-sonnet-5-5
       codex:
-        - id: openai/gpt-6.1-sol
+        - id: openai/gpt-6.2-sol
           thinking: [high]
 ```
 
@@ -93,8 +93,8 @@ The agents are `claude_code`, `codex`, `muse_code`, `opencode`, `pi`, `openclaw`
 
 ```bash
 dari gateway models
-dari gateway models anthropic/claude-sonnet-5-5 openai/gpt-6.1-sol=medium,high
-dari gateway models --agent codex openai/gpt-6.1-sol
+dari gateway models anthropic/claude-sonnet-5-5 openai/gpt-6.2-sol=medium,high
+dari gateway models --agent codex openai/gpt-6.2-sol
 dari gateway models --agent codex --reset
 ```
 

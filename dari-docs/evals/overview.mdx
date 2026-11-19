@@ -10,8 +10,8 @@ Router evals are model scorecards. Routers use them as evidence when they choose
 
 ```csv
 model_id,score,thinking_level,notes
-openai/gpt-6.1-sol,87,high,Strong public run
-openai/gpt-6.1-sol,82,off,Non-reasoning run
+openai/gpt-6.2-sol,87,high,Strong public run
+openai/gpt-6.2-sol,82,low,Low-effort run
 anthropic/claude-sonnet-5-5,81,,Generic score
 ```
 
@@ -46,7 +46,7 @@ Dari syncs **Public Evals** from public leaderboards. They include [SelfBench](h
 Filter scorecards by model with the filter button on **Evals**, or with the CLI. A scorecard matches only if it scores every listed model. Add thinking levels after a colon to require a score at one of those levels:
 
 ```bash
-dari eval list --model anthropic/claude-fable-5-1:medium,high --model openai/gpt-6.1-sol
+dari eval list --model anthropic/claude-fable-5-1:medium,high --model openai/gpt-6.2-sol
 ```
 
 ## How Routers Use Evals

@@ -102,6 +102,10 @@ Caveats:
 - Claude Fable 5.2 maps through its exact `anthropic/claude-fable-5-2` Vals
   model ID. The November 12, 2026 review found eight configured benchmarks
   with direct rows, all reporting `high`.
+- GPT-6.2 Astra and GPT-6.2 Sol map through their exact `openai/gpt-6.2-astra`
+  and `openai/gpt-6.2-sol` Vals model IDs. The November 17, 2026 review found
+  scored rows only on Vibe Code Bench, with no `compute_effort` reported. The
+  separate `openai/gpt-6.2-astra-law` ("Astra for Law") model is not mapped.
 - Terminal-Bench 2.1's Fable 5 row is mapped to `max`, matching the same exact
   Vals model ID on every other current Vals benchmark.
 - Vals' direct `zai/glm-5.3` rows report `reasoning_effort: max` and map

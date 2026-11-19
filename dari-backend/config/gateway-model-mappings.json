@@ -1,6 +1,37 @@
 {
   "gateway_model_mappings": [
     {
+      "model_id": "openai/gpt-6.2-astra",
+      "gateway": "openrouter",
+      "native_model_id": "openai/gpt-6.2-astra",
+      "context_window": 1050000,
+      "standard_context_limit": 272000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "medium",
+      "cost": {
+        "input": 8,
+        "output": 40,
+        "cached_input": 0.4,
+        "cache_write": 10,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 16,
+            "output": 60,
+            "cached_input": 0.8,
+            "cache_write": 20
+          }
+        ]
+      }
+    },
+    {
       "model_id": "openai/gpt-6-astra",
       "gateway": "openrouter",
       "native_model_id": "openai/gpt-6-astra",
@@ -701,6 +732,37 @@
       }
     },
     {
+      "model_id": "openai/gpt-6.2-astra",
+      "gateway": "vercel-ai-gateway",
+      "native_model_id": "openai/gpt-6.2-astra",
+      "context_window": 1050000,
+      "standard_context_limit": 272000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "medium",
+      "cost": {
+        "input": 8,
+        "output": 40,
+        "cached_input": 0.4,
+        "cache_write": 10,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 16,
+            "output": 60,
+            "cached_input": 0.8,
+            "cache_write": 20
+          }
+        ]
+      }
+    },
+    {
       "model_id": "openai/gpt-6-astra",
       "gateway": "vercel-ai-gateway",
       "native_model_id": "openai/gpt-6-astra",
@@ -796,6 +858,37 @@
       }
     },
     {
+      "model_id": "openai/gpt-6.2-sol",
+      "gateway": "openrouter",
+      "native_model_id": "openai/gpt-6.2-sol",
+      "context_window": 1050000,
+      "standard_context_limit": 272000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "medium",
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cached_input": 0.1,
+        "cache_write": 2.5,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 4,
+            "output": 15,
+            "cached_input": 0.2,
+            "cache_write": 5
+          }
+        ]
+      }
+    },
+    {
       "model_id": "openai/gpt-6.1-sol",
       "gateway": "openrouter",
       "native_model_id": "openai/gpt-6.1-sol",
@@ -804,6 +897,37 @@
       "max_output_tokens": 128000,
       "supported_thinking_levels": [
         "off",
+        "low",
+        "medium",
+        "high",
+        "xhigh",
+        "max"
+      ],
+      "default_thinking_level": "medium",
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cached_input": 0.1,
+        "cache_write": 2.5,
+        "tiers": [
+          {
+            "input_tokens_above": 272000,
+            "input": 4,
+            "output": 15,
+            "cached_input": 0.2,
+            "cache_write": 5
+          }
+        ]
+      }
+    },
+    {
+      "model_id": "openai/gpt-6.2-sol",
+      "gateway": "vercel-ai-gateway",
+      "native_model_id": "openai/gpt-6.2-sol",
+      "context_window": 1050000,
+      "standard_context_limit": 272000,
+      "max_output_tokens": 128000,
+      "supported_thinking_levels": [
         "low",
         "medium",
         "high",

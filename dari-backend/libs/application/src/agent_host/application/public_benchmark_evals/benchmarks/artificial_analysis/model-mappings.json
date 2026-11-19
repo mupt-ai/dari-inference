@@ -14,12 +14,21 @@
       "xhigh": "claude-fable-5-1-xhigh",
       "max": "claude-fable-5-1"
     },
+    "openai/gpt-6.2-astra": {
+      "medium": "gpt-6-2-astra-medium",
+      "high": "gpt-6-2-astra-high",
+      "xhigh": "gpt-6-2-astra-xhigh",
+      "max": "gpt-6-2-astra"
+    },
     "openai/gpt-6-astra": {
       "low": "gpt-6-astra-low",
       "medium": "gpt-6-astra-medium",
       "high": "gpt-6-astra-high",
       "xhigh": "gpt-6-astra-xhigh",
       "max": "gpt-6-astra"
+    },
+    "openai/gpt-6.2-sol": {
+      "max": "gpt-6-2-sol"
     },
     "openai/gpt-6.1-sol": {
       "low": "gpt-6-1-sol-low",

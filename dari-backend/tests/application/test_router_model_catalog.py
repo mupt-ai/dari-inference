@@ -175,11 +175,11 @@ def test_initial_router_configuration_uses_the_slm_policy_candidate_family() -> 
 
     assert config.alias == "default"
     assert config.enabled_models == (
-        "openai/gpt-6.1-sol",
+        "openai/gpt-6.2-sol",
         "openai/gpt-6-luna",
     )
     assert config.model_thinking_levels == {
-        "openai/gpt-6.1-sol": ("high", "low"),
+        "openai/gpt-6.2-sol": ("high", "low"),
         "openai/gpt-6-luna": ("high", "low"),
     }
     assert config.speculative_routing is True

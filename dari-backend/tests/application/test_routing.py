@@ -589,7 +589,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
         await engine.dispose()
 
     openai_catalog = next(group for group in catalog if group.provider == "openai")
-    assert any(model.id == "openai/gpt-6.1-sol" for model in openai_catalog.models)
+    assert any(model.id == "openai/gpt-6.2-sol" for model in openai_catalog.models)
     assert router.name == "Service Router"
     assert router.enabled_models == (
         "openai/gpt-5.6-sol",

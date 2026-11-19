@@ -73,7 +73,9 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
     }
     model_ids = set(catalog_models)
     assert {
+        "openai/gpt-6.2-astra",
         "openai/gpt-6-astra",
+        "openai/gpt-6.2-sol",
         "openai/gpt-6.1-sol",
         "openai/gpt-6-luna",
         "openai/gpt-5.6-sol",
@@ -98,24 +100,19 @@ def test_builtin_router_model_catalog_is_resolvable() -> None:
     }.isdisjoint(model_ids)
     assert all(model["context_window"] is not None for model in catalog_models.values())
     assert catalog_models["openai/gpt-5.6-sol"]["default_thinking_level"] == "medium"
-    for model_id, native_model_id in (
-        ("openai/gpt-6.1-sol", "gpt-6.1-sol"),
-        ("openai/gpt-6-sol", "gpt-6-sol"),
-        ("openai/gpt-6-luna", "gpt-6-luna"),
+    reasoning_levels = ["low", "medium", "high", "xhigh", "max"]
+    for model_id, native_model_id, thinking_levels in (
+        ("openai/gpt-6.2-sol", "gpt-6.2-sol", reasoning_levels),
+        ("openai/gpt-6.1-sol", "gpt-6.1-sol", ["off", *reasoning_levels]),
+        ("openai/gpt-6-sol", "gpt-6-sol", ["off", *reasoning_levels]),
+        ("openai/gpt-6-luna", "gpt-6-luna", ["off", *reasoning_levels]),
     ):
         model = catalog_models[model_id]
         assert model["native_model_id"] == native_model_id
         assert model["context_window"] == 1_050_000
         assert model["standard_context_limit"] == 272_000
         assert model["max_output_tokens"] == 128_000
-        assert model["supported_thinking_levels"] == [
-            "off",
-            "low",
-            "medium",
-            "high",
-            "xhigh",
-            "max",
-        ]
+        assert model["supported_thinking_levels"] == thinking_levels
         assert model["default_thinking_level"] == "medium"
         assert model["supports_managed_key"] is True
         assert model["supports_fast_mode"] is True
@@ -315,6 +312,10 @@ def test_org_router_model_catalog_hides_deprecated_by_default() -> None:
     assert "moonshotai/Kimi-K3" not in model_ids
     assert "moonshotai/Kimi-K3.1-Pro" in model_ids
     assert "meta/muse-spark-open" in model_ids
+    assert "openai/gpt-6-astra" not in model_ids
+    assert "openai/gpt-6.1-sol" not in model_ids
+    assert "openai/gpt-6.2-astra" in model_ids
+    assert "openai/gpt-6.2-sol" in model_ids
     # DeepSeek V4.1 Flash 1017 runs on Dari's managed Fireworks key.
     managed_deepseek = [
         model
@@ -346,6 +347,8 @@ def test_org_router_model_catalog_hides_deprecated_by_default() -> None:
     assert "deepseek-ai/DeepSeek-V4-Pro-0813" in model_ids_with_deprecated
     assert "xai/grok-4.6" in model_ids_with_deprecated
     assert "moonshotai/Kimi-K3" in model_ids_with_deprecated
+    assert "openai/gpt-6-astra" in model_ids_with_deprecated
+    assert "openai/gpt-6.1-sol" in model_ids_with_deprecated
 
 
 def test_org_router_model_suggestions_are_shared_and_hide_deprecated() -> None:
@@ -365,13 +368,13 @@ def test_org_router_model_suggestions_are_shared_and_hide_deprecated() -> None:
     by_id = {item["id"]: item for item in suggestions.json()["suggestions"]}
     assert set(by_id) == {"default", "codex", "claude", "muse"}
     default_ids = [
-        "openai/gpt-6.1-sol",
+        "openai/gpt-6.2-sol",
         "openai/gpt-6-luna",
     ]
     assert by_id["default"]["model_ids"] == default_ids
     assert list(by_id["default"]["models"]) == default_ids
     assert list(by_id["codex"]["models"]) == [
-        "openai/gpt-6.1-sol",
+        "openai/gpt-6.2-sol",
         "openai/gpt-6.1-terra",
         "openai/gpt-6-luna",
     ]

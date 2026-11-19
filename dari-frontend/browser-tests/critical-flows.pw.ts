@@ -579,10 +579,10 @@ test("filters evals by model and thinking level", async ({ page, request }) => {
   for (const [name, scores] of Object.entries({
     "Opus Medium Eval": [
       { model_id: opus, score: 70, thinking_level: "medium" },
-      { model_id: "openai/gpt-6.1-sol", score: 60, thinking_level: "high" },
+      { model_id: "openai/gpt-6.2-sol", score: 60, thinking_level: "high" },
     ],
     "Opus Max Eval": [{ model_id: opus, score: 80, thinking_level: "max" }],
-    "Sol Only Eval": [{ model_id: "openai/gpt-6.1-sol", score: 65 }],
+    "Sol Only Eval": [{ model_id: "openai/gpt-6.2-sol", score: 65 }],
   })) {
     const response = await request.post(
       `${apiURL}/v1/organizations/${organizationId}/evals`,
@@ -641,7 +641,7 @@ test("charts eval scores against cost per task", async ({ page, request }) => {
             metadata_json: { cost_per_task_usd: 1.4 },
           },
           {
-            model_id: "openai/gpt-6.1-sol",
+            model_id: "openai/gpt-6.2-sol",
             score: 74,
             thinking_level: "high",
             metadata_json: { cost_per_task_usd: 0.31 },

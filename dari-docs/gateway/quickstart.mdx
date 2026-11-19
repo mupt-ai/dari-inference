@@ -8,14 +8,14 @@ This takes a few minutes: write a config, start the gateway, and send one reques
 
 <Steps>
 <Step title="Write a config file">
-Create `dari-gateway.yaml` in the directory you will start the gateway from. This serves Claude Sonnet and GPT-6.1 Sol through the `default` router:
+Create `dari-gateway.yaml` in the directory you will start the gateway from. This serves Claude Sonnet and GPT-6.2 Sol through the `default` router:
 
 ```yaml
 routers:
   default:
     models:
       - anthropic/claude-sonnet-5-5
-      - id: openai/gpt-6.1-sol
+      - id: openai/gpt-6.2-sol
         thinking: [medium, high]
     subscriptions: true
 ```

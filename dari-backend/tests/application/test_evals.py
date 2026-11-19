@@ -398,7 +398,7 @@ async def test_eval_service_lists_models_and_filters_by_model_and_level() -> Non
     engine, session_factory = await _build_sqlite_engine_and_factory()
     organization_service, eval_service = _services()
     opus = "anthropic/claude-opus-5-5"
-    sol = "openai/gpt-6.1-sol"
+    sol = "openai/gpt-6.2-sol"
     try:
         async with session_factory() as session:
             bootstrapped = await organization_service.bootstrap_user(

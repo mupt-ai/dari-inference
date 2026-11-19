@@ -9,7 +9,7 @@ Most people never need this: coding agents set up their own routers, and the das
 ```yaml
 name: Production Router
 enabled_models:
-  - openai/gpt-6.1-sol
+  - openai/gpt-6.2-sol
   - anthropic/claude-sonnet-5-5
 provider_key_sources:
   openai: managed
@@ -31,7 +31,7 @@ Limit a model's reasoning levels with `model_thinking_levels`. Levels are `off`,
 
 ```yaml
 model_thinking_levels:
-  openai/gpt-6.1-sol: [low, medium, high]
+  openai/gpt-6.2-sol: [low, medium, high]
 ```
 
 ## Credentials
@@ -49,7 +49,7 @@ To serve a model through a gateway or your own cloud account instead of its defa
 
 ```yaml
 model_providers:
-  openai/gpt-6-astra: openrouter
+  openai/gpt-6.2-astra: openrouter
   xai/grok-4.7: vercel-ai-gateway
 provider_credential_ids:
   openrouter: cred_...
@@ -68,7 +68,7 @@ subscription_models:
   - openai/gpt-6.1-sol
   - anthropic/claude-fable-5
 subscription_api_fallback_models:
-  - openai/gpt-6.1-sol
+  - openai/gpt-6.2-sol
 ```
 
 ## Role Models
@@ -93,7 +93,7 @@ Steer Dari Routing with plain-language rules. A request no rule matches is route
 custom_config:
   rules:
     - when: planning, architecture, or difficult debugging
-      use: openai/gpt-6.1-sol
+      use: openai/gpt-6.2-sol
       thinking_level: high
 ```
 

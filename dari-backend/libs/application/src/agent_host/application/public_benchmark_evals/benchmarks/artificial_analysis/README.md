@@ -19,6 +19,11 @@ in extracted row names. Fable 5.2 maps the same five rows; the November 12,
 legacy boards without current model scores are not added. Existing eval IDs
 are preserved; the new Terminal-Bench versions are separate evals.
 
+The November 17, 2026 review mapped GPT-6.2 Astra's medium/high/xhigh rows and
+its dateless `gpt-6-2-astra` row, titled `GPT-6.2 Astra (Max)`. GPT-6.2 Sol has
+only the dateless `gpt-6-2-sol` row, titled `GPT-6.2 Sol (Max)`, so only max is
+mapped until Artificial Analysis publishes its other efforts.
+
 Current public benchmark IDs:
 
 - `evl_public_aa_apex_agents`

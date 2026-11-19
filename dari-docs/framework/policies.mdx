@@ -70,7 +70,7 @@ const policy = createDariRoutingPolicy({
 const router = createRouter({
   models: [
     { id: "openai/gpt-6-luna", executor: "provider" },
-    { id: "openai/gpt-6.1-sol", executor: "provider" },
+    { id: "openai/gpt-6.2-sol", executor: "provider" },
   ],
   policy,
   executors: { provider: executor },
@@ -124,7 +124,7 @@ const policy = createDariRoutingPolicy({
   strategy: "custom",
   customConfig: {
     rules: [
-      { when: "architecture or difficult debugging", use: "openai/gpt-6.1-sol", thinking_level: "high" },
+      { when: "architecture or difficult debugging", use: "openai/gpt-6.2-sol", thinking_level: "high" },
       { when: "simple factual questions", use: "openai/gpt-6-luna" },
     ],
     default: "openai/gpt-6-luna",

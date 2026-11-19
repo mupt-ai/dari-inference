@@ -145,11 +145,11 @@ def test_default_router_resolves_and_can_be_switched() -> None:
         last_used_at = asyncio.run(load_last_used_at())
 
     expected_models = [
-        "openai/gpt-6.1-sol",
+        "openai/gpt-6.2-sol",
         "openai/gpt-6-luna",
     ]
     expected_levels = {
-        "openai/gpt-6.1-sol": ["low", "high"],
+        "openai/gpt-6.2-sol": ["low", "high"],
         "openai/gpt-6-luna": ["low", "high"],
     }
     assert resolved_a.status_code == resolved_b.status_code == 200

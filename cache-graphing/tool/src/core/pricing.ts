@@ -46,7 +46,7 @@ const DEFAULT_CACHE_HIT_PROBABILITY: Record<Provider, number> = {
 };
 
 const DEFAULT_MODEL_BY_PROVIDER: Record<Provider, string> = {
-  openai: "openai/gpt-6.1-sol",
+  openai: "openai/gpt-6.2-sol",
   anthropic: "anthropic/claude-fable-5-2",
   fireworks: "deepseek-ai/DeepSeek-V4.1-Flash-1017",
   meta: "meta/muse-spark-1.3"
