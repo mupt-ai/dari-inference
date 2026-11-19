@@ -205,6 +205,7 @@ class HttpClaudeResetClient:
                 label=_grant_kind(grant),
                 expires_at=_timestamp(grant.get("ends_at")),
                 usable=eligible and grant.get("usable_now") is True,
+                remaining=grant.get("resets_left") if isinstance(grant.get("resets_left"), int) else None,
             )
             for grant in _grants(status)
             if isinstance(grant.get("resets_left"), int) and grant["resets_left"] > 0

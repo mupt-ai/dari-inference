@@ -14,3 +14,6 @@ class SubscriptionReset:
     expires_at: datetime | None
     # Whether the provider would honor it now.
     usable: bool
+    # How many resets of the same grant were left when it was read, for
+    # Claude's grants; None where the provider has no such count.
+    remaining: int | None = None

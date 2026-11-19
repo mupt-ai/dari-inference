@@ -1670,10 +1670,14 @@ class ModelRouterService:
             model_configs=model_configs,
             current=router.model_thinking_levels,
         )
-        runtime_model_configs = routing_credentials.model_configs_for_credentials(
-            model_configs,
-            active_credentials,
-            codex_backend_url=self._codex_backend_url,
+        # A copy: the per-model rewrites below must not change the configs the
+        # rest of routing (evals, prefix hits, custom routing) reads.
+        runtime_model_configs = dict(
+            routing_credentials.model_configs_for_credentials(
+                model_configs,
+                active_credentials,
+                codex_backend_url=self._codex_backend_url,
+            )
         )
         for model, oauth_provider in model_subscriptions.items():
             if model in runtime_model_configs:

@@ -7,6 +7,7 @@ import json
 import logging
 import uuid
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import OrganizationCredentialService
@@ -25,6 +26,10 @@ logger = logging.getLogger(__name__)
 _SNAPSHOT_KEY = "resets_snapshot"
 # How old a list may be and still stand in.
 _SNAPSHOT_MAX_AGE = timedelta(hours=6)
+# Answers that leave the reset in place, so the list stands.
+_KEPT_ANSWERS = frozenset(
+    {"cooldown", "nothing_to_reset", "not_limited", "ineligible", "no_credit"}
+)
 
 
 def _snapshot(
@@ -88,9 +93,10 @@ class SubscriptionResets:
                 raise
             logger.info("serving the last banked resets", exc_info=True)
             return snapshot
-        record.safe_metadata = {
-            **record.safe_metadata,
-            _SNAPSHOT_KEY: json.dumps(
+        await self._store_snapshot(
+            session,
+            record.id,
+            json.dumps(
                 {
                     "read_at": datetime.now(tz=UTC).isoformat(),
                     "resets": [
@@ -104,8 +110,7 @@ class SubscriptionResets:
                     ],
                 }
             ),
-        }
-        await session.commit()
+        )
         return resets, None
 
     async def use(
@@ -142,14 +147,18 @@ class SubscriptionResets:
             result = await self._claude.claim(
                 token,
                 ClaudeResetGrant(organization_uuid=organization_uuid, grant_id=reset_id),
-                # One grant can hold several resets, so each use is its own request.
-                request_id=str(uuid.uuid4()),
+                # One grant can hold several resets. The id names the grant and
+                # how many of its resets were left when this use was chosen, so
+                # a retry of the same use is the same request, and the next
+                # reset of the grant is a new one.
+                request_id=str(uuid.uuid5(_USE_NAMESPACE, f"{record.id}:{reset_id}:{reset.remaining}")),
             )
         if not codex:
             # Whatever the answer, the next read must come from Claude.
             self._claude.forget(token)
-        # And no list from before this spend stands in for a later one.
-        await self._forget_snapshot(session, record)
+        if result not in _KEPT_ANSWERS:
+            # The reset may be spent, so a list from before this spend is stale.
+            await self._store_snapshot(session, record.id, None)
         if result == "reset":
             # The reset is spent either way; a failed usage read only leaves
             # the usage to be read later.
@@ -165,15 +174,29 @@ class SubscriptionResets:
             await self._readmit(session, record, usage)
         return result
 
-    async def _forget_snapshot(
-        self, session: AsyncSession, record: OrganizationCredential
+    async def _store_snapshot(
+        self, session: AsyncSession, credential_id: str, value: str | None
     ) -> None:
-        loaded = await session.get(OrganizationCredential, record.id, populate_existing=True)
-        if loaded is not None and _SNAPSHOT_KEY in loaded.safe_metadata:
-            loaded.safe_metadata = {
-                key: value for key, value in loaded.safe_metadata.items() if key != _SNAPSHOT_KEY
-            }
+        """Set or clear the stored list, under the row lock, so no other write
+        of the credential's metadata is overwritten."""
+        loaded = await session.scalar(
+            select(OrganizationCredential)
+            .where(OrganizationCredential.id == credential_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if loaded is None:
+            return
+        metadata = dict(loaded.safe_metadata)
+        if value is None:
+            metadata.pop(_SNAPSHOT_KEY, None)
+        else:
+            metadata[_SNAPSHOT_KEY] = value
+        if metadata != loaded.safe_metadata:
+            loaded.safe_metadata = metadata
             await session.commit()
+        else:
+            await session.rollback()
 
     async def _access(
         self, session: AsyncSession, record: OrganizationCredential
@@ -194,6 +217,7 @@ class SubscriptionResets:
             return
         record.unavailable_until = None
         record.unavailable_reason = None
+        record.model_holds = {}
         await session.commit()
         if usage is not None and record.owner_user_id is not None:
             await self._credential_service.record_user_oauth_usage(
