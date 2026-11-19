@@ -3674,12 +3674,22 @@ def _normalize_subscription_models(
                     f"Subscription model {model!r} is not from a subscription provider."
                 )
             chosen.add(model)
-    return tuple(
+    served = tuple(
         model
         for model in models
         if model_providers[model] in subscription_providers
         and (model in chosen or model_providers[model] in SUBSCRIPTION_ONLY_PROVIDERS)
     )
+    # Naming every model of the subscription providers means all of them, the
+    # ones enabled later included, so a router can go back from a per-model
+    # choice to serving everything.
+    if value is not None and all(
+        model in served
+        for model in models
+        if model_providers[model] in subscription_providers
+    ):
+        return None
+    return served
 
 
 def _subscription_served_models(
