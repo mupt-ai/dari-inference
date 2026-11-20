@@ -18,6 +18,12 @@ export const ACTIVITY_VIEWS = [
     end: false,
   },
   {
+    id: "pull-requests",
+    label: "Pull Requests",
+    to: "/activity/pull-requests",
+    end: false,
+  },
+  {
     id: "routing",
     label: "Models & Routing",
     to: "/activity/routing",

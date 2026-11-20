@@ -52,3 +52,16 @@ test("a payload the control plane does not have reads as none", async () => {
   expect(await activity().readBlob("bucket", "missing")).toBeNull();
   expect(new TextDecoder().decode((await activity().readBlob("bucket", "stored")) as ArrayBuffer)).toBe("{}");
 });
+
+test("a session's reported commits are stored by the control plane", async () => {
+  const sent: Array<[string, Record<string, unknown>]> = [];
+  controlPlane((path, body) => {
+    sent.push([path, body]);
+    return new Response(null, { status: 204 });
+  });
+  const commit = { kind: "commit", repository: "acme/web", branch: "fix", commit_sha: "f".repeat(40), number: null, title: null, ordinal: 0 } as const;
+  await activity().saveSessionGitEvents({ organizationId: "org_1", sourceProtocol: "anthropic_messages", agentSessionId: "hconv_1", events: [commit] });
+  expect(sent).toEqual([["/internal/routing/activity/git-events/session", {
+    organization_id: "org_1", source_protocol: "anthropic_messages", agent_session_id: "hconv_1", events: [commit],
+  }]]);
+});

@@ -21,6 +21,7 @@ import Router from "@/routes/Router";
 import RouterDetail from "@/routes/RouterDetail";
 import RouterNew from "@/routes/RouterNew";
 import Settings from "@/routes/Settings";
+import PullRequestDetailPage from "@/routes/observability/PullRequestDetailPage";
 import Usage from "@/routes/Usage";
 
 export default function App() {
@@ -64,10 +65,18 @@ export default function App() {
                   path="skills"
                   element={<ActivitySectionPage section="skills" />}
                 />
+                <Route
+                  path="pull-requests"
+                  element={<ActivitySectionPage section="pull-requests" />}
+                />
               </Route>
               <Route
                 path="conversations/:conversationRef"
                 element={<ConversationDetailPage />}
+              />
+              <Route
+                path="pull-requests/:owner/:repo/:number"
+                element={<PullRequestDetailPage />}
               />
             </Route>
             <Route path="/evals" element={<Evals />} />

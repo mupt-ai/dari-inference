@@ -62,6 +62,8 @@ export function ActivityLayout() {
           isRefreshing={activityFilters.isRefreshing}
           onRefresh={activityFilters.refresh}
           showSourceProtocols
+          // Pull requests are listed by when sessions were linked, not by these filters.
+          showFilters={!location.pathname.startsWith("/activity/pull-requests")}
         />
         {activityFilters.filterOptionsError ? (
           <div className="mt-4">

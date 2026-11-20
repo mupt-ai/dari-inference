@@ -39,6 +39,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .link import link_usage_row
+from .routing_git_events import git_event_rows
 from .routing_log_projection import (
     CONVERSATION_ID_MAX_CHARS,
     MODEL_NAME_MAX_CHARS,
@@ -120,6 +121,7 @@ def _zdr_scrubbed_request(
             "prefix_entry": _zdr_scrubbed_prefix_entry(payload.prefix_entry),
             "tool_skill_events": [],
             "tool_result_observations": [],
+            "git_events": [],
         }
     )
 
@@ -258,6 +260,24 @@ class RoutingRequestLogService:
                 # row's foreign key needs the request's row first.
                 await session.flush()
                 session.add(link_usage_row(payload.link, request_row))
+            if (
+                payload.git_events
+                and payload.agent_session_id
+                and payload.source_protocol
+            ):
+                # The same: the events' foreign key needs the request's row
+                # first. Only a session's events link it to pull requests.
+                await session.flush()
+                session.add_all(
+                    git_event_rows(
+                        payload.git_events,
+                        organization_id=payload.organization_id,
+                        routing_request_id=request_pk,
+                        source_protocol=payload.source_protocol,
+                        agent_session_id=payload.agent_session_id,
+                        occurred_at=payload.received_at,
+                    )
+                )
             await self._apply_prefix_state(
                 session,
                 router_id=payload.router_id,
@@ -621,7 +641,9 @@ class RoutingRequestLogService:
             .where(
                 RoutingRequest.organization_id == payload.organization_id,
                 RoutingRequest.conversation_id == conversation_id,
-                _nullable_equal(RoutingRequest.source_protocol, payload.source_protocol),
+                _nullable_equal(
+                    RoutingRequest.source_protocol, payload.source_protocol
+                ),
                 _nullable_equal(RoutingRequest.router_id, payload.router_id),
                 _nullable_equal(RoutingRequest.api_key_id, payload.api_key_id),
                 _nullable_equal(

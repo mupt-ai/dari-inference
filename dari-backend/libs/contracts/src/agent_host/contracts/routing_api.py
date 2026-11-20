@@ -1064,6 +1064,25 @@ class RoutingToolResultObservationIngest(BaseModel):
     ordinal: int = Field(ge=0)
 
 
+class RoutingGitEventIngest(BaseModel):
+    """A GitHub pull request, push, or commit an agent session made."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # A pull request the agent opened or ran ``gh pr`` on, or a branch it
+    # pushed, from a step's tool output; or a commit the Dari CLI's git hook
+    # reported, with its branch's open pull request when the hook found one.
+    kind: Literal["opened", "referenced", "push", "commit"]
+    repository: str = Field(min_length=3, max_length=200)
+    number: int | None = Field(default=None, ge=1)
+    title: str | None = Field(default=None, max_length=300)
+    branch: str | None = Field(default=None, max_length=255)
+    commit_sha: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{40}([0-9a-f]{24})?$"
+    )
+    ordinal: int = Field(ge=0)
+
+
 class RoutingRequestLinkIngest(BaseModel):
     """A Dari Link request's grant, served thinking, and attribution tags."""
 
@@ -1150,6 +1169,10 @@ class RoutingRequestIngestPayload(BaseModel):
     tool_result_observations: list[RoutingToolResultObservationIngest] = Field(
         default_factory=list,
         max_length=1000,
+    )
+    git_events: list[RoutingGitEventIngest] = Field(
+        default_factory=list,
+        max_length=50,
     )
     prefix_entry: RoutingPrefixEntryIngest | None = None
     touched_prefix_hash: RoutingPrefixHash | None = None

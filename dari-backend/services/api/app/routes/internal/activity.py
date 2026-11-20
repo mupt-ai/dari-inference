@@ -2,15 +2,20 @@
 
 Activity's queries live in the gateway (``dari/packages/gateway/src/
 activity/``) and run on the routing service over a read-only database
-connection. The control plane only says who a caller is and serves the
-retained payloads it stored.
+connection. The control plane only says who a caller is, serves the
+retained payloads it stored, and stores the git events the gateway reads
+from retained requests and the commits the Dari CLI's git hook reports
+through it.
 """
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application.errors import (
@@ -22,6 +27,12 @@ from agent_host.application.organizations import (
     OrganizationService,
     _require_admin_membership,
 )
+from agent_host.application.routing_git_events import git_event_rows
+from agent_host.contracts.routing_api import (
+    RoutingGitEventIngest,
+    RoutingSourceProtocol,
+)
+from agent_host.db.models import RoutingGitEvent, RoutingRequest
 from app.dependencies import (
     get_app_settings,
     get_db_session,
@@ -117,3 +128,91 @@ async def read_activity_blob(
             yield chunk
 
     return StreamingResponse(body(), media_type="application/octet-stream")
+
+
+class ActivityGitEventsPayload(BaseModel):
+    organization_id: str
+    routing_request_id: str
+    events: list[RoutingGitEventIngest] = Field(max_length=500)
+
+
+@router.post("/git-events", status_code=204)
+async def save_activity_git_events(
+    payload: ActivityGitEventsPayload,
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    """Store a step's git events, read from its retained request after the fact.
+
+    A step that already has events keeps them, so a backfill can run again;
+    a step with no agent session has none to keep.
+    """
+    step = (
+        await session.execute(
+            select(
+                RoutingRequest.source_protocol,
+                RoutingRequest.agent_session_id,
+                RoutingRequest.received_at,
+            ).where(
+                RoutingRequest.id == payload.routing_request_id,
+                RoutingRequest.organization_id == payload.organization_id,
+            )
+        )
+    ).one_or_none()
+    if step is None or not step.agent_session_id or not step.source_protocol:
+        return
+    existing = await session.scalar(
+        select(RoutingGitEvent.id)
+        .where(RoutingGitEvent.routing_request_id == payload.routing_request_id)
+        .limit(1)
+    )
+    if existing is not None:
+        return
+    session.add_all(
+        git_event_rows(
+            payload.events,
+            organization_id=payload.organization_id,
+            routing_request_id=payload.routing_request_id,
+            source_protocol=step.source_protocol,
+            agent_session_id=step.agent_session_id,
+            occurred_at=step.received_at,
+        )
+    )
+    await session.commit()
+
+
+class ActivitySessionGitEventsPayload(BaseModel):
+    organization_id: str
+    source_protocol: RoutingSourceProtocol
+    agent_session_id: str = Field(min_length=1, max_length=64)
+    events: list[RoutingGitEventIngest] = Field(min_length=1, max_length=50)
+
+
+@router.post("/git-events/session", status_code=204)
+async def save_activity_session_git_events(
+    payload: ActivitySessionGitEventsPayload,
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    """Store the commits a session's git hook reported, now.
+
+    A commit the session already has is kept once, so a hook can run again.
+    """
+    known = set(
+        await session.scalars(
+            select(RoutingGitEvent.commit_sha).where(
+                RoutingGitEvent.organization_id == payload.organization_id,
+                RoutingGitEvent.agent_session_id == payload.agent_session_id,
+                RoutingGitEvent.kind == "commit",
+            )
+        )
+    )
+    session.add_all(
+        git_event_rows(
+            (event for event in payload.events if event.commit_sha not in known),
+            organization_id=payload.organization_id,
+            routing_request_id=None,
+            source_protocol=payload.source_protocol,
+            agent_session_id=payload.agent_session_id,
+            occurred_at=datetime.now(UTC),
+        )
+    )
+    await session.commit()

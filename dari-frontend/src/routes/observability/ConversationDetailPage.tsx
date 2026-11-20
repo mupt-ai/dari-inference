@@ -19,6 +19,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import {
   CONVERSATION_DETAIL_FETCH_LIMIT,
   getRoutingConversation,
+  type ConversationCommit,
   type AgentRequestClass,
   type RoutingConversationStream,
   type RoutingContextRunSummary,
@@ -31,6 +32,7 @@ import type { AppContext } from "@/routes/AppLayout";
 import { ConversationModelRoute } from "@/routes/observability/ConversationModelRoute";
 import { ConversationContextRuns } from "@/routes/observability/ConversationContextRuns";
 import { ConversationTimeline } from "@/routes/observability/ConversationTimeline";
+import { CommitList, PullRequestList } from "@/routes/observability/PullRequestLinks";
 import { ConversationQueryList, SessionStreamPicker } from "./SessionStreamPicker";
 import { EmptyState } from "@/routes/observability/activityComponents";
 import { conversationHeaderContext } from "@/routes/observability/conversationHeaderContext";
@@ -78,6 +80,7 @@ function ConversationDetailContent({
   const activeFocusToolCallId = followFocus ? focusToolCallId : undefined;
   const [conversation, setConversation] =
     useState<RoutingConversationDetail["conversation"] | null>(null);
+  const [commits, setCommits] = useState<ConversationCommit[]>([]);
   const [contextRuns, setContextRuns] = useState<RoutingContextRunSummary[]>([]);
   const [streams, setStreams] = useState<RoutingConversationStream[]>([]);
   const [requestClass, setRequestClass] = useState<AgentRequestClass | undefined>();
@@ -149,6 +152,7 @@ function ConversationDetailContent({
       .then((detail) => {
         if (requestId !== requestIdRef.current) return;
         setConversation(detail.conversation);
+        setCommits(detail.commits);
         setStreams(detail.streams);
         setFilteredSteps(detail.filtered_model_steps);
         setContextRuns(detail.context_runs);
@@ -280,6 +284,7 @@ function ConversationDetailContent({
           <>
             <ConversationHeader
               conversation={conversation}
+              commits={commits}
               title={title}
             />
             <SessionStreamPicker streams={streams} requestClass={requestClass ?? "unknown"}
@@ -350,9 +355,11 @@ function toolExchangeKey(exchange: RoutingToolExchange): string {
 
 function ConversationHeader({
   conversation,
+  commits,
   title,
 }: {
   conversation: RoutingConversationDetail["conversation"];
+  commits: ConversationCommit[];
   title: string;
 }) {
   const metrics = [
@@ -419,6 +426,18 @@ function ConversationHeader({
             );
           })}
         </dl>
+        {conversation.pull_requests.length > 0 ? (
+          <div className="flex min-w-0 items-start gap-3 border-t border-border bg-card px-3 py-2">
+            <span className="w-24 shrink-0 text-xs leading-6 text-faint">Pull Requests</span>
+            <PullRequestList pullRequests={conversation.pull_requests} />
+          </div>
+        ) : null}
+        {commits.length > 0 ? (
+          <div className="flex min-w-0 items-start gap-3 border-t border-border bg-card px-3 py-2">
+            <span className="w-24 shrink-0 text-xs leading-6 text-faint">Commits</span>
+            <CommitList commits={commits} />
+          </div>
+        ) : null}
       </div>
       {conversation.retention !== "retained" ? (
         <p className="mt-2 text-pretty text-xs text-muted-foreground">

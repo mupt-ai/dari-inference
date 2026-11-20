@@ -9,7 +9,6 @@ export type RoutingConversationSortColumn =
   | "last_active"
   | "messages"
   | "model_steps"
-  | "model_switches"
   | "spend"
   | "tokens";
 

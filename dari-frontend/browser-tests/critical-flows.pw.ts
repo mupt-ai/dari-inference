@@ -1118,6 +1118,54 @@ test("agent sessions separate main, individual agents and background query lists
   }
 });
 
+test("links agent sessions to the pull request they worked on", async ({ page, request }) => {
+  const session = await createSession(request, "pull-requests");
+  const user = await bootstrapUser(request, session.access_token);
+  const organizationId = user.organizations[0]!.id;
+  const router = await createRouterFixture(request, session.access_token, organizationId);
+  const repository = "acme/web";
+  const main = { requestClass: "main" };
+  // One session pushes its branch and opens the pull request; a later one pushes the same branch.
+  const openerRef = await ingestConversation(request, organizationId, router.id, "pr-opener", {
+    agentSessionId: "hconv_browser_pr_opener",
+    agentContext: main,
+    gitEvents: [
+      { kind: "push", repository, branch: "fix-login", ordinal: 0 },
+      { kind: "opened", repository, number: 482, title: "Fix login", branch: "fix-login", ordinal: 1 },
+    ],
+  });
+  await ingestConversation(request, organizationId, router.id, "pr-follower", {
+    agentSessionId: "hconv_browser_pr_follower",
+    agentContext: main,
+    gitEvents: [{ kind: "push", repository, branch: "fix-login", ordinal: 0 }],
+  });
+  await ingestConversation(request, organizationId, router.id, "no-pr", {
+    agentSessionId: "hconv_browser_no_pr",
+    agentContext: main,
+  });
+  await signIn(page, session, { expectOnboarding: false });
+
+  await page.goto("/activity/conversations");
+  await expect(page.getByRole("button", { name: "Open Agent Session hconv_browser_no_pr" })).toBeVisible();
+  const pills = page.getByRole("link", { name: "web#482", exact: true });
+  await expect(pills).toHaveCount(2);
+  await expect(pills.first()).toHaveAttribute("href", "https://github.com/acme/web/pull/482");
+  await expect(pills.first()).toHaveAttribute("target", "_blank");
+
+  await page.goto(`/activity/conversations/${openerRef}`);
+  await expect(page.getByRole("link", { name: "web#482", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Open web#482 In Activity" }).click();
+  await expect(page).toHaveURL(/\/activity\/pull-requests\/acme\/web\/482$/);
+  await expect(page.getByRole("heading", { name: /#482.*Fix login/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Open Agent Session hconv_browser_pr_/ })).toHaveCount(2);
+  await expect(page.getByRole("button", { name: "Open Agent Session hconv_browser_no_pr" })).toHaveCount(0);
+
+  await page.goto("/activity/pull-requests");
+  await expect(page.getByRole("link", { name: "web#482", exact: true })).toHaveAttribute("href", "https://github.com/acme/web/pull/482");
+  await page.getByRole("row", { name: /web#482/ }).getByText("Shared / Unassigned").click();
+  await expect(page).toHaveURL(/\/activity\/pull-requests\/acme\/web\/482$/);
+});
+
 test("Dari Link: a developer registers an app in Settings", async ({ page, request, baseURL }) => {
   const session = await createSession(request, "dari-link");
   await bootstrapUser(request, session.access_token);
@@ -1233,6 +1281,7 @@ async function ingestConversation(
     },
     toolSkillEvents = [],
     toolResultObservations = [],
+    gitEvents = [],
   }: {
     model?: string;
     agentSessionId?: string;
@@ -1246,6 +1295,7 @@ async function ingestConversation(
     clientResponse?: Record<string, unknown>;
     toolSkillEvents?: ToolSkillEvent[];
     toolResultObservations?: ToolResultObservation[];
+    gitEvents?: Array<Record<string, unknown>>;
   } = {},
 ): Promise<string> {
   const usage = {
@@ -1316,6 +1366,7 @@ async function ingestConversation(
       provider_call: { stop_reason: "stop", usage },
       tool_skill_events: toolSkillEvents,
       tool_result_observations: toolResultObservations,
+      git_events: gitEvents,
       prefix_entry: null,
     },
   });

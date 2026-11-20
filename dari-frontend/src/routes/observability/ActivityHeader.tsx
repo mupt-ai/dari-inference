@@ -23,6 +23,7 @@ export function ActivityHeader({
   isRefreshing,
   onRefresh,
   showSourceProtocols = false,
+  showFilters = true,
 }: {
   title?: string;
   lastUpdatedAt: number | null;
@@ -32,6 +33,7 @@ export function ActivityHeader({
   isRefreshing: boolean;
   onRefresh: () => void;
   showSourceProtocols?: boolean;
+  showFilters?: boolean;
 }) {
   const [showRefreshIndicator, setShowRefreshIndicator] = useState(false);
   const refreshStartedAt = useRef<number | null>(null);
@@ -94,15 +96,17 @@ export function ActivityHeader({
 
       <div className="mt-5">
         <ActivityTabs />
-        <ActivityFilterScroller>
-          <Filters
-            value={filters}
-            onChange={onFiltersChange}
-            options={filterOptions}
-            placement="tab-line"
-            showSourceProtocols={showSourceProtocols}
-          />
-        </ActivityFilterScroller>
+        {showFilters ? (
+          <ActivityFilterScroller>
+            <Filters
+              value={filters}
+              onChange={onFiltersChange}
+              options={filterOptions}
+              placement="tab-line"
+              showSourceProtocols={showSourceProtocols}
+            />
+          </ActivityFilterScroller>
+        ) : null}
       </div>
     </>
   );

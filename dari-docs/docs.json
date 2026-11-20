@@ -50,6 +50,7 @@
                   "router/model-activity/models-routing",
                   "router/model-activity/people-keys",
                   "router/model-activity/conversations",
+                  "router/model-activity/pull-requests",
                   "router/model-activity/tools-and-skills"
                 ]
               },
@@ -166,6 +167,7 @@
                   "api-reference/managed/activity/models",
                   "api-reference/managed/activity/people",
                   "api-reference/managed/activity/conversations",
+                  "api-reference/managed/activity/pull-requests",
                   "api-reference/managed/activity/tools-and-skills"
                 ]
               }

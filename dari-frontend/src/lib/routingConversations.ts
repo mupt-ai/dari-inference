@@ -12,6 +12,14 @@ export type {
   RoutingConversationSortColumn,
 } from "./routingConversationParams";
 
+/** A pull request this session opened or pushed to, newest first. */
+export type ConversationPullRequest = {
+  repository: string;
+  number: number;
+  url: string;
+  title: string | null;
+};
+
 export type RoutingConversationSummary = {
   conversation_ref: string;
   conversation_id: string | null;
@@ -42,6 +50,7 @@ export type RoutingConversationSummary = {
   has_aborted: boolean;
   terminal_status: "completed" | "provider_error" | "selector_error" | "aborted";
   retention: "retained" | "mixed" | "zdr";
+  pull_requests: ConversationPullRequest[];
 };
 
 export type RoutingConversationsPage = {
@@ -137,8 +146,18 @@ export type RoutingContextRunSummary = {
   model_steps: number;
 };
 
+/** A commit the session made, as Dari's git hook reported it. */
+export type ConversationCommit = {
+  repository: string;
+  sha: string;
+  branch: string | null;
+  url: string;
+  reported_at: string;
+};
+
 export type RoutingConversationDetail = {
   conversation: RoutingConversationSummary;
+  commits: ConversationCommit[];
   context_runs: RoutingContextRunSummary[];
   streams: RoutingConversationStream[];
   filtered_model_steps: number;

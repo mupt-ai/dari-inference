@@ -1,5 +1,5 @@
 import { SQL } from "bun";
-import type { ActivityPlatform } from "@mupt-ai/dari-gateway/activity/http";
+import type { ActivityPlatform, SessionGitEvents } from "@mupt-ai/dari-gateway/activity/http";
 import { activityError } from "@mupt-ai/dari-gateway/activity/params";
 import { postgresActivityDb } from "@mupt-ai/dari-gateway/activity/sql";
 import { internalBackendFetch } from "./internal_backend";
@@ -31,6 +31,7 @@ export function hostedActivity(env: Record<string, string | undefined> = process
   });
   return {
     db: postgresActivityDb(client),
+    saveSessionGitEvents,
     authorize,
     readBlob,
   };
@@ -50,6 +51,16 @@ async function authorize(request: Request, organizationRef: string): Promise<{ o
     throw new Error("The control plane answered an Activity caller without an organization.");
   }
   return { organizationId: body.organization_id };
+}
+
+async function saveSessionGitEvents(write: SessionGitEvents): Promise<void> {
+  const response = await internalBackendFetch("/internal/routing/activity/git-events/session", {
+    organization_id: write.organizationId,
+    source_protocol: write.sourceProtocol,
+    agent_session_id: write.agentSessionId,
+    events: write.events,
+  });
+  if (!response.ok) throw new Error(`Storing a session's commits failed with status ${response.status}.`);
 }
 
 async function readBlob(bucket: string, key: string): Promise<BodyInit | null> {

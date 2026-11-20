@@ -24,6 +24,7 @@ import { activitySourceProtocolLabel } from "@/lib/routingActivitySources";
 import { cn, errorMessage } from "@/lib/utils";
 import { ActivityModelMixPanel } from "@/routes/observability/ActivityModelMixPanel";
 import { ActivitySearchField } from "@/routes/observability/ActivitySearchField";
+import { PullRequestCell } from "@/routes/observability/PullRequestLinks";
 import {
   ActivityErrorBanner,
   EmptyState,
@@ -60,7 +61,6 @@ const DEFAULT_SORT_DIRECTIONS: Record<
   last_active: "desc",
   messages: "desc",
   model_steps: "desc",
-  model_switches: "desc",
   spend: "desc",
   tokens: "desc",
 };
@@ -410,21 +410,48 @@ function ConversationMetrics({
   );
 }
 
-function ConversationTable({
+/**
+ * Sorts by its headers when given `sort` and `onSort`; otherwise the headers are plain.
+ * `showPullRequests` adds the session's pull requests; a pull request page drops it.
+ */
+export function ConversationTable({
   page,
   conversations,
   sort,
   error,
   onSort,
   onOpen,
+  showPullRequests = true,
 }: {
-  page: RoutingConversationsPage | null;
+  page: object | null;
   conversations: RoutingConversationSummary[];
-  sort: RoutingConversationSort;
+  sort?: RoutingConversationSort;
   error: string | null;
-  onSort: (column: RoutingConversationSortColumn) => void;
+  onSort?: (column: RoutingConversationSortColumn) => void;
   onOpen: (conversation: RoutingConversationSummary) => void;
+  showPullRequests?: boolean;
 }) {
+  const columnCount = showPullRequests ? 7 : 6;
+  const header = (
+    column: RoutingConversationSortColumn,
+    label: string,
+    className?: string,
+  ) =>
+    sort && onSort ? (
+      <SortableTableHeader
+        column={column}
+        label={label}
+        sort={sort}
+        defaultDirection={DEFAULT_SORT_DIRECTIONS[column]}
+        align="right"
+        className={className}
+        onSort={onSort}
+      />
+    ) : (
+      <th scope="col" className={cn("px-2 py-3 text-right font-normal", className)}>
+        {label}
+      </th>
+    );
   return (
     <table
       id="conversation-history-table"
@@ -434,78 +461,35 @@ function ConversationTable({
         Routed conversations and their protocol-scoped model activity.
       </caption>
       <colgroup>
-        <col className="w-[54%] md:w-[37%] xl:w-[31%]" />
+        <col className="w-[54%] md:w-[33%] xl:w-[25%]" />
+        {showPullRequests ? <col className="hidden w-[18%] md:table-column" /> : null}
         <col className="hidden w-[8%] md:table-column" />
         <col className="hidden w-[10%] lg:table-column" />
-        <col className="hidden w-[11%] xl:table-column" />
         <col className="w-[12%]" />
-        <col className="hidden w-[11%] sm:table-column" />
-        <col className="hidden w-[16%] sm:table-column" />
+        <col className="hidden w-[10%] sm:table-column" />
+        <col className="hidden w-[14%] sm:table-column" />
       </colgroup>
       <thead className="border-b border-border bg-muted/20 text-xs text-muted-foreground">
         <tr>
           <th scope="col" className="px-4 py-3 font-normal">
             Agent Session
           </th>
-          <SortableTableHeader
-            column="messages"
-            label="Messages"
-            sort={sort}
-            defaultDirection={DEFAULT_SORT_DIRECTIONS.messages}
-            align="right"
-            className="hidden md:table-cell"
-            onSort={onSort}
-          />
-          <SortableTableHeader
-            column="model_steps"
-            label="Model Steps"
-            sort={sort}
-            defaultDirection={DEFAULT_SORT_DIRECTIONS.model_steps}
-            align="right"
-            className="hidden lg:table-cell"
-            onSort={onSort}
-          />
-          <SortableTableHeader
-            column="model_switches"
-            label="Model Switches"
-            sort={sort}
-            defaultDirection={DEFAULT_SORT_DIRECTIONS.model_switches}
-            align="right"
-            className="hidden xl:table-cell"
-            onSort={onSort}
-          />
-          <SortableTableHeader
-            column="spend"
-            label="Spend"
-            sort={sort}
-            defaultDirection={DEFAULT_SORT_DIRECTIONS.spend}
-            align="right"
-            onSort={onSort}
-          />
-          <SortableTableHeader
-            column="tokens"
-            label="Tokens"
-            sort={sort}
-            defaultDirection={DEFAULT_SORT_DIRECTIONS.tokens}
-            align="right"
-            className="hidden sm:table-cell"
-            onSort={onSort}
-          />
-          <SortableTableHeader
-            column="last_active"
-            label="Last Active"
-            sort={sort}
-            defaultDirection={DEFAULT_SORT_DIRECTIONS.last_active}
-            align="right"
-            className="hidden sm:table-cell"
-            onSort={onSort}
-          />
+          {showPullRequests ? (
+            <th scope="col" className="hidden px-2 py-3 font-normal md:table-cell">
+              Pull Request
+            </th>
+          ) : null}
+          {header("messages", "Messages", "hidden md:table-cell")}
+          {header("model_steps", "Model Steps", "hidden lg:table-cell")}
+          {header("spend", "Spend")}
+          {header("tokens", "Tokens", "hidden sm:table-cell")}
+          {header("last_active", "Last Active", "hidden sm:table-cell")}
         </tr>
       </thead>
       <tbody className="divide-y divide-border">
         {error ? (
           <tr>
-            <td colSpan={7} className="px-4 py-10 text-center">
+            <td colSpan={columnCount} className="px-4 py-10 text-center">
               <p className="text-sm text-foreground">
                 Agent Sessions Could Not Be Loaded
               </p>
@@ -515,10 +499,10 @@ function ConversationTable({
             </td>
           </tr>
         ) : page === null ? (
-          <ConversationTableSkeleton />
+          <ConversationTableSkeleton columnCount={columnCount} />
         ) : conversations.length === 0 ? (
           <tr>
-            <td colSpan={7} className="px-4 py-10 text-center">
+            <td colSpan={columnCount} className="px-4 py-10 text-center">
               <p className="text-sm text-foreground">No Agent Sessions Found</p>
               <p className="mt-1 text-pretty text-xs text-muted-foreground">
                 Try another page, identity, date range, or search term.
@@ -620,8 +604,7 @@ function ConversationTable({
                       ) : null}
                       <span className="md:hidden">
                         {conversation.messages_sent} Messages ·{" "}
-                        {conversation.model_steps} Steps ·{" "}
-                        {conversation.model_switches} Switches
+                        {conversation.model_steps} Steps
                       </span>
                       <span className="sm:hidden">
                         {formatShortDate(conversation.last_at)}
@@ -629,14 +612,16 @@ function ConversationTable({
                     </span>
                   </button>
                 </th>
+                {showPullRequests ? (
+                  <td className="hidden px-2 py-2.5 md:table-cell">
+                    <PullRequestCell pullRequests={conversation.pull_requests} />
+                  </td>
+                ) : null}
                 <td className="hidden px-2 py-2.5 text-right tabular-nums md:table-cell">
                   {formatNumber(conversation.messages_sent)}
                 </td>
                 <td className="hidden px-2 py-2.5 text-right tabular-nums lg:table-cell">
                   {formatNumber(conversation.model_steps)}
-                </td>
-                <td className="hidden px-2 py-2.5 text-right tabular-nums xl:table-cell">
-                  {formatNumber(conversation.model_switches)}
                 </td>
                 <td className="px-2 py-2.5 text-right tabular-nums">
                   {formatUsd(Number(conversation.provider_spend_usd ?? 0), true)}
@@ -656,12 +641,12 @@ function ConversationTable({
   );
 }
 
-function ConversationTableSkeleton() {
+function ConversationTableSkeleton({ columnCount }: { columnCount: number }) {
   return (
     <>
       {Array.from({ length: 5 }, (_, index) => (
         <tr key={index}>
-          <td colSpan={7} className="px-4 py-3">
+          <td colSpan={columnCount} className="px-4 py-3">
             <Skeleton className="h-11 w-full" />
           </td>
         </tr>
@@ -710,7 +695,6 @@ function readSort(params: URLSearchParams): RoutingConversationSort {
     "last_active",
     "messages",
     "model_steps",
-    "model_switches",
     "spend",
     "tokens",
   ];

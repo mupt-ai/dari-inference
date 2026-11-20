@@ -1937,6 +1937,69 @@ class RoutingToolResultObservation(Base):
     ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
 
 
+class RoutingGitEvent(Base):
+    """A GitHub pull request, push, or commit an agent session made.
+
+    The gateway reads pull requests and pushes from a step's own tool
+    results: a pull request it opened (``gh pr create``) or ran ``gh pr`` on,
+    or a branch it pushed. The Dari CLI's git hook reports commits, with no
+    step. Activity links each agent session to its pull requests from these.
+    """
+
+    __tablename__ = "routing_git_events"
+    # Activity reads a page's sessions' events, then those on their
+    # repositories' branches and pull requests.
+    __table_args__ = (
+        Index(
+            "ix_routing_git_events_organization_session",
+            "organization_id",
+            "agent_session_id",
+        ),
+        Index(
+            "ix_routing_git_events_organization_repository",
+            "organization_id",
+            "repository",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    organization_id: Mapped[str] = mapped_column(
+        Text,
+        ForeignKey(
+            "organizations.id",
+            name="fk_routing_git_events_organization_id_organizations",
+            ondelete="CASCADE",
+        ),
+        nullable=False,
+    )
+    # The step whose tool output showed it; none for a reported commit.
+    routing_request_id: Mapped[str | None] = mapped_column(
+        Text,
+        ForeignKey(
+            "routing_requests.id",
+            name="fk_routing_git_events_routing_request_id_routing_requests",
+            ondelete="CASCADE",
+        ),
+        nullable=True,
+        index=True,
+    )
+    # The agent session, as ``routing_requests`` stamps it.
+    source_protocol: Mapped[str] = mapped_column(Text, nullable=False)
+    agent_session_id: Mapped[str] = mapped_column(Text, nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    ordinal: Mapped[int] = mapped_column(Integer, nullable=False)
+    # ``opened``, ``referenced``, ``push``, or ``commit``.
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    # ``owner/name``, lowercased: GitHub names are case-insensitive.
+    repository: Mapped[str] = mapped_column(Text, nullable=False)
+    number: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    title: Mapped[str | None] = mapped_column(Text, nullable=True)
+    branch: Mapped[str | None] = mapped_column(Text, nullable=True)
+    commit_sha: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
 class LinkApp(Base):
     """One app registered for Dari Link: an OAuth client.
 

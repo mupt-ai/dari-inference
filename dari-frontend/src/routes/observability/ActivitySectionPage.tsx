@@ -1,6 +1,7 @@
 import { ModelsRoutingActivity } from "@/routes/observability/ModelsRoutingActivity";
 import { ConversationsView } from "@/routes/observability/ConversationsView";
 import { useActivityOutletContext } from "@/routes/observability/ActivityLayout";
+import { PullRequestsView } from "@/routes/observability/PullRequestsView";
 import { PeopleKeysView } from "@/routes/observability/PeopleKeysView";
 import { ToolsView } from "@/routes/observability/ToolsView";
 import type { ActivityViewId } from "@/routes/observability/activityViews";
@@ -43,6 +44,8 @@ export default function ActivitySectionPage({
           trackActivityRequest={trackActivityRequest}
         />
       );
+    case "pull-requests":
+      return <PullRequestsView organizationId={organizationId} refreshVersion={refreshVersion} />;
     case "routing":
       return (
         <ModelsRoutingActivity
