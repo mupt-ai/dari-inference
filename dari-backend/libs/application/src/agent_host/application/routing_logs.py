@@ -144,6 +144,14 @@ class RoutingRequestLogResult:
     created: bool
 
 
+@dataclass(frozen=True, slots=True)
+class _Route:
+    """What a reported request ran on: a router, or a Dari Link grant."""
+
+    is_router: bool
+    zdr: bool
+
+
 class RoutingRequestLogService:
     """Persists one routing request report: blobs, the log row, prefix state."""
 
@@ -166,7 +174,7 @@ class RoutingRequestLogService:
         existing_id = await self._existing_request_id(session, payload.request_id)
         if existing_id is not None:
             return RoutingRequestLogResult(id=existing_id, created=False)
-        router = await self._require_router_in_organization(
+        route = await self._require_route_in_organization(
             session,
             organization_id=payload.organization_id,
             router_id=payload.router_id,
@@ -178,7 +186,7 @@ class RoutingRequestLogService:
         # snapshot and the current setting is stricter.
         zdr = (
             payload.zdr
-            or router.zdr
+            or route.zdr
             or (
                 payload.link is not None
                 and not await session.scalar(
@@ -204,6 +212,9 @@ class RoutingRequestLogService:
             blob_bucket=self._bucket,
             model_switched=model_switched,
         )
+        # A Dari Link grant's request ran apart from any router.
+        if not route.is_router:
+            request_row.router_id = None
         session.add(request_row)
         # Dari's router fee is taken here, in the same transaction as the
         # request row, so a replayed report can never charge it twice.
@@ -295,7 +306,7 @@ class RoutingRequestLogService:
         races instead of failing the caller — the full report is the
         fallback writer.
         """
-        router = await self._require_router_in_organization(
+        route = await self._require_route_in_organization(
             session,
             organization_id=payload.organization_id,
             router_id=payload.router_id,
@@ -303,7 +314,7 @@ class RoutingRequestLogService:
         )
         prefix_entry = (
             _zdr_scrubbed_prefix_entry(payload.prefix_entry)
-            if payload.zdr or router.zdr
+            if payload.zdr or route.zdr
             else payload.prefix_entry
         )
         try:
@@ -336,6 +347,12 @@ class RoutingRequestLogService:
             await session.scalar(
                 select(ModelRouter.zdr).where(ModelRouter.id == payload.router_id)
             )
+        ) or (
+            # A Dari Link grant's conversation runs under the grant's id.
+            await session.scalar(
+                select(LinkGrant.save_history).where(LinkGrant.id == payload.router_id)
+            )
+            is False
         )
         if zdr and lease is not None:
             lease = lease.model_copy(update={"reason": None, "output_text": None})
@@ -538,23 +555,29 @@ class RoutingRequestLogService:
                 .execution_options(synchronize_session="fetch")
             )
 
-    async def _require_router_in_organization(
+    async def _require_route_in_organization(
         self,
         session: AsyncSession,
         *,
         organization_id: str,
         router_id: str,
         api_key_id: str | None,
-    ) -> ModelRouter:
-        """Reject reports whose org/router pairing is wrong.
+    ) -> _Route:
+        """Reject reports whose org/router pairing is wrong. A Dari Link
+        grant's requests run apart from any router, under the grant's id.
 
         FKs only verify each id exists; this stops a buggy reporter from
         attributing one org's traffic to another org's router. Soft-deleted
-        routers are still accepted: a request served moments before deletion
-        legitimately ingests after it.
+        routers and revoked grants are still accepted: a request served
+        moments before legitimately ingests after it.
         """
         router = await session.get(ModelRouter, router_id)
-        if router is None or router.organization_id != organization_id:
+        grant = None if router is not None else await session.get(LinkGrant, router_id)
+        if router is not None and router.organization_id == organization_id:
+            route = _Route(is_router=True, zdr=router.zdr)
+        elif grant is not None and grant.organization_id == organization_id:
+            route = _Route(is_router=False, zdr=not grant.save_history)
+        else:
             raise ValueError(
                 "Router does not exist or does not belong to the organization."
             )
@@ -564,7 +587,7 @@ class RoutingRequestLogService:
                 raise ValueError(
                     "API key does not exist or does not belong to the organization."
                 )
-        return router
+        return route
 
     async def _existing_request_id(
         self, session: AsyncSession, request_id: str

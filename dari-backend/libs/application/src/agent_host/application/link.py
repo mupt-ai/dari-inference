@@ -46,6 +46,12 @@ LINK_API_KEY = "api_key"
 
 # A stored budget: ``[{"window_minutes": int, "max_tokens": int}]``.
 LinkBudget = list[tuple[int, int]]
+# Stored monthly spend limits: ``[{"credential_id": str, "monthly_usd": float}]``.
+LinkLimits = list[tuple[str, float]]
+
+# The built-in app every personal endpoint's grant belongs to; nothing signs
+# in to it. The gateway names it too (``LINK_PERSONAL_CLIENT_ID``).
+LINK_PERSONAL_APP_ID = "lnk_personal"
 
 
 def link_plan_kind(record: OrganizationCredential) -> str:
@@ -69,6 +75,21 @@ def parse_link_budget(value: list[dict[str, int]] | None) -> LinkBudget:
         for entry in value or []
         if "max_tokens" in entry
     )
+
+
+def parse_link_limits(value: list[dict[str, Any]] | None) -> LinkLimits:
+    """``(credential_id, monthly_usd)`` of stored limits."""
+    return [
+        (str(entry["credential_id"]), float(entry["monthly_usd"]))
+        for entry in value or []
+    ]
+
+
+def _limits_json(limits: LinkLimits) -> list[dict[str, Any]] | None:
+    return [
+        {"credential_id": credential_id, "monthly_usd": monthly_usd}
+        for credential_id, monthly_usd in limits
+    ] or None
 
 
 def _budget_json(budget: LinkBudget) -> list[dict[str, int]] | None:
@@ -545,8 +566,11 @@ async def update_link_grant(
     grant_id: str,
     credential_ids: list[str] | None,
     budget: LinkBudget | None,
+    limits: LinkLimits | None = None,
+    name: str | None = None,
 ) -> bool:
-    """Replace a live grant's plans or budget; None leaves one as it is.
+    """Replace a live grant's plans, budget, or limits, or an endpoint's name;
+    None leaves one as it is.
 
     False when no grant by that id is live.
     """
@@ -560,8 +584,56 @@ async def update_link_grant(
         grant.credential_ids = list(credential_ids)
     if budget is not None:
         grant.budget = _budget_json(budget)
+    if limits is not None:
+        grant.credential_limits = _limits_json(limits)
+    if name is not None:
+        grant.name = name
     await session.commit()
     return True
+
+
+async def create_link_endpoint(
+    session: AsyncSession,
+    *,
+    user_id: str,
+    name: str,
+    credential_ids: list[str],
+    limits: LinkLimits,
+    key: LinkTokenIssue,
+    now: datetime,
+) -> str | None:
+    """Store a personal endpoint: a live grant of the built-in personal app in
+    the user's personal organization, and its key; its id. None when the user
+    has no personal organization."""
+    organization_id = await personal_organization_id(session, user_id)
+    if organization_id is None:
+        return None
+    if await session.get(LinkApp, LINK_PERSONAL_APP_ID) is None:
+        session.add(
+            LinkApp(
+                id=LINK_PERSONAL_APP_ID,
+                name="Personal Endpoint",
+                redirect_uris=[],
+                created_at=now,
+            )
+        )
+        await session.flush()
+    grant = LinkGrant(
+        id=generate_prefixed_id("lgr"),
+        app_id=LINK_PERSONAL_APP_ID,
+        user_id=user_id,
+        organization_id=organization_id,
+        credential_ids=list(credential_ids),
+        credential_limits=_limits_json(limits),
+        name=name,
+        created_at=now,
+        save_history=False,
+    )
+    session.add(grant)
+    await session.flush()
+    session.add_all(_token_rows(grant.id, [key]))
+    await session.commit()
+    return grant.id
 
 
 async def link_grant_budget_uses(
@@ -584,9 +656,11 @@ async def authenticated_link_grant(
     grant_id: str,
     pins: list[tuple[str, str | None]] | None,
     tags: dict[str, str] | None,
+    credential_ids: list[str] | None = None,
 ) -> AuthenticatedLinkGrant | None:
     """The live grant the routing service authenticated by one of its tokens,
-    for the router resolve.
+    for the router resolve. With ``credential_ids``, only those of its plans
+    and keys serve: the gateway leaves out the ones at their monthly limit.
 
     None for an unknown or revoked grant, and when its user no longer belongs
     to its organization.
@@ -603,7 +677,9 @@ async def authenticated_link_grant(
         app_id=grant.app_id,
         user_id=grant.user_id,
         organization_id=grant.organization_id,
-        credential_ids=frozenset(grant.credential_ids),
+        credential_ids=frozenset(grant.credential_ids)
+        if credential_ids is None
+        else frozenset(grant.credential_ids) & frozenset(credential_ids),
         save_history=grant.save_history,
         pins=None if pins is None else tuple(pins),
         tags=tags,
@@ -692,7 +768,7 @@ async def link_token_record(
 @dataclass(frozen=True, slots=True)
 class LinkTokenIssue:
     token_hash: str
-    kind: Literal["access", "refresh", "child"]
+    kind: Literal["access", "refresh", "child", "key"]
     expires_at: datetime | None
     pins: list[dict[str, str | None]] | None = None
     tags: dict[str, str] | None = None
@@ -770,6 +846,8 @@ def link_usage_row(
         output_tokens=request.provider_output_tokens or 0,
         cache_read_tokens=request.provider_cache_read_tokens or 0,
         cache_write_tokens=request.provider_cache_write_tokens or 0,
+        cost_usd=link.cost_usd,
+        credential_id=link.credential_id,
     )
 
 

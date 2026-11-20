@@ -686,6 +686,9 @@ class ResolveLinkGrant(BaseModel):
     # access token.
     pins: list[LinkPinBody] | None = Field(default=None, max_length=16)
     tags: dict[str, str] | None = Field(default=None, max_length=32)
+    # The grant's plans and keys that may serve: the gateway leaves out the
+    # ones at their monthly spend limit. Null: all of them.
+    credential_ids: list[str] | None = Field(default=None, max_length=50)
 
 
 class ResolveRouterPayload(BaseModel):
@@ -860,10 +863,12 @@ class ResolveRouterResponseBody(BaseModel):
     # Set when a Dari Link token resolved the router: only that grant's
     # subscriptions serve the request.
     link_grant_id: str | None = None
-    # Every model the grant can serve this client now, including catalog
-    # models the router does not list; `enabled_models` is what `dari/routing`
-    # chooses among.
+    # Every model the grant can serve this client now; `enabled_models` is
+    # what `dari/routing` chooses among.
     link_models: list[str] | None = None
+    # Provider or gateway -> the granted API key serving it, whose monthly
+    # spend the grant's requests count toward.
+    link_key_credential_ids: dict[str, str] | None = None
     # What the gateway words why the grant cannot serve something now from:
     # its granted subscriptions (`kind`, `unavailable_until`), the providers
     # the request wanted that none served, and each model held at its own
@@ -1068,6 +1073,10 @@ class RoutingRequestLinkIngest(BaseModel):
     # As X-Dari-Thinking-Level reports it: a level, default, off, or budget:<n>.
     thinking: str | None = Field(default=None, max_length=64)
     tags: dict[str, str] = Field(default_factory=dict, max_length=32)
+    # What the request cost in US dollars (a plan's at API prices), and the
+    # plan or key that served it, which the grant's monthly limits count.
+    cost_usd: Decimal | None = Field(default=None, ge=0)
+    credential_id: str | None = Field(default=None, max_length=255)
 
 
 class RoutingRequestIngestPayload(BaseModel):

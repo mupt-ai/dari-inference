@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from agent_host.db import ModelRouter, RoutingLease
+from agent_host.db import LinkGrant, ModelRouter, RoutingLease
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -63,7 +63,11 @@ async def upsert_routing_lease(
     lease_key: str,
     value: RoutingLeaseValue,
 ) -> None:
-    if await session.get(ModelRouter, router_id) is None:
+    # A Dari Link grant keeps its leases under its own id.
+    if (
+        await session.get(ModelRouter, router_id) is None
+        and await session.get(LinkGrant, router_id) is None
+    ):
         raise OrganizationNotFoundError(f"Unknown router {router_id!r}.")
     now = datetime.now(tz=UTC)
     columns = {

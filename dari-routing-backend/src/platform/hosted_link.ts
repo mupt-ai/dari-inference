@@ -1,6 +1,6 @@
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
-import { type LinkTokenCounts, budgetBody } from "@mupt-ai/dari-gateway/link/budget";
+import { type LinkTokenCounts, budgetBody, limitsBody } from "@mupt-ai/dari-gateway/link/budget";
 import { SUBSCRIPTION_PLAN_LABELS } from "@mupt-ai/dari-gateway/link/errors";
 import type { LinkTokenIssue, LinkTokenKind } from "@mupt-ai/dari-gateway/link/grants";
 import { LINK_KEY_PROVIDERS, linkKeyProviderName } from "@mupt-ai/dari-gateway/link/key_providers";
@@ -8,6 +8,7 @@ import { type LinkGrantRecord, type LinkStore, type LinkUsers, linkPlatform } fr
 import type {
   LinkApp,
   LinkBudget,
+  LinkLimit,
   LinkPlanAdded,
   LinkPlatform,
   LinkSubscription,
@@ -54,6 +55,7 @@ export const hostedLinkStore: LinkStore = {
       clientId: text(token.client_id),
       credentialIds: textList(token.credential_ids),
       budget: budgetFrom(token.budget),
+      limits: limitsFrom(token.limits),
       revokedAt: optionalNumber(token.revoked_at),
       revokedBy: optionalText(token.revoked_by),
       usable: token.usable === true,
@@ -114,17 +116,35 @@ export const hostedLinkStore: LinkStore = {
     });
     return optionalText(body.grant_id);
   },
+  async createEndpoint(request) {
+    const body = await linkCall("/internal/link/grants/create-endpoint", {
+      user_id: request.subject,
+      name: request.name,
+      credential_ids: request.credentialIds,
+      limits: limitsBody(request.limits),
+      key: tokenBody(request.key),
+      now: request.now,
+    });
+    return text(body.grant_id);
+  },
   async updateGrant(grantId, change) {
     const body = await linkCall("/internal/link/grants/update", {
       grant_id: grantId,
       ...(change.credentialIds === undefined ? {} : { credential_ids: change.credentialIds }),
       ...(change.budget === undefined ? {} : { budget: budgetBody(change.budget) }),
+      ...(change.limits === undefined ? {} : { limits: limitsBody(change.limits) }),
+      ...(change.name === undefined ? {} : { name: change.name }),
     });
     return body.updated === true;
   },
   async budgetUses(grantId, since) {
     const body = await linkCall("/internal/link/grants/budget-uses", { grant_id: grantId, since });
-    return list(body.uses).map((use) => ({ at: new Date(count(use.at)), ...tokenCounts(use) }));
+    return list(body.uses).map((use) => ({
+      at: new Date(count(use.at)),
+      ...tokenCounts(use),
+      costUsd: typeof use.cost_usd === "number" ? use.cost_usd : 0,
+      credentialId: optionalText(use.credential_id),
+    }));
   },
 };
 
@@ -260,7 +280,15 @@ function grantFrom(value: unknown): LinkGrantRecord {
     credentialIds: textList(grant.credential_ids),
     createdAt: text(grant.created_at),
     budget: budgetFrom(grant.budget),
+    limits: limitsFrom(grant.limits),
   };
+}
+
+function limitsFrom(value: unknown): LinkLimit[] {
+  return list(value ?? []).map((entry) => {
+    if (typeof entry.monthly_usd !== "number") throw malformed();
+    return { credentialId: text(entry.credential_id), monthlyUsd: entry.monthly_usd };
+  });
 }
 
 function planAdded(body: Record<string, unknown>): LinkPlanAdded {

@@ -332,6 +332,100 @@ test("manages each personal subscription from its menu", async ({ page, request 
   await page.screenshot({ path: "browser-test-results/personal-subscriptions-mobile.png", fullPage: true });
 });
 
+test("creates a personal endpoint with a monthly limit per plan and key", async ({ page, request }) => {
+  const session = await createSession(request, "personal-endpoint");
+  await bootstrapUser(request, session.access_token);
+  await signIn(page, session);
+  const plans = [
+    {
+      id: "cred_codex",
+      kind: "openai_codex",
+      title: "ChatGPT",
+      plan: "ChatGPT Plus/Pro",
+      label: "plus@example.test",
+      account_email: "plus@example.test",
+      serves: "any_app",
+    },
+    {
+      id: "cred_claude",
+      kind: "anthropic_claude_code",
+      title: "Claude",
+      plan: "Claude Pro/Max",
+      label: "max@example.test",
+      account_email: "max@example.test",
+      serves: "claude_code_only",
+    },
+    {
+      id: "cred_openai",
+      kind: "api_key",
+      title: "OpenAI",
+      provider: "openai",
+      plan: "OpenAI API Key",
+      label: "Key ending 4f2a",
+      account_email: null,
+      serves: "any_app",
+    },
+  ];
+  const grant = {
+    id: "lgr_cursor",
+    client_id: "lnk_personal",
+    app_name: "Cursor",
+    endpoint: true,
+    credential_ids: ["cred_codex", "cred_openai"],
+    created_at: "2026-11-20T00:00:00Z",
+    budget: [],
+    limits: [{ credential_id: "cred_codex", monthly_usd: 50 }],
+    spend: [
+      { credential_id: "cred_codex", spent_usd: 12.4, monthly_usd: 50, reached: false },
+      { credential_id: "cred_openai", spent_usd: 0, monthly_usd: null, reached: false },
+    ],
+  };
+  // An app's Link connection is not an endpoint, and is not listed.
+  const appGrant = { ...grant, id: "lgr_app", client_id: "lnk_notes", app_name: "Notes", endpoint: false };
+  await page.route(/\/v1\/link\/plans$/, (route) => route.fulfill({ json: { plans } }));
+  await page.route(/\/v1\/link\/grants$/, (route) => route.fulfill({ json: { grants: [appGrant] } }));
+  let created: unknown = null;
+  await page.route(/\/v1\/link\/endpoints$/, async (route) => {
+    created = route.request().postDataJSON();
+    await route.fulfill({ status: 201, json: { grant, key: "dlk_key_personal" } });
+  });
+
+  await page.goto("/credentials?tab=endpoints");
+  await expect(page.getByRole("heading", { name: "No Endpoints Yet" })).toBeVisible();
+  await page.screenshot({ path: "browser-test-results/personal-endpoints-empty.png" });
+
+  await page.getByRole("button", { name: "Create Endpoint" }).click();
+  const dialog = page.getByRole("dialog", { name: "Create Endpoint" });
+  // A plan limited to one client says so.
+  await expect(dialog).toContainText("Claude Pro/Max · Claude Code Only");
+  await dialog.getByRole("textbox").first().fill("Cursor");
+  await dialog.getByRole("checkbox", { name: /plus@example\.test/ }).check();
+  await dialog.getByRole("textbox", { name: "plus@example.test Monthly Limit" }).fill("50");
+  await dialog.getByRole("checkbox", { name: /Key ending 4f2a/ }).check();
+  const submit = dialog.getByRole("button", { name: "Create Endpoint" });
+  await expect(submit).toBeDisabled();
+  await dialog.getByRole("checkbox", { name: /Only for me/ }).check();
+  await page.screenshot({ path: "browser-test-results/personal-endpoint-dialog.png" });
+  await submit.click();
+
+  await expect(dialog).not.toBeVisible();
+  expect(created).toEqual({
+    name: "Cursor",
+    credential_ids: ["cred_codex", "cred_openai"],
+    limits: [{ credential_id: "cred_codex", monthly_usd: 50 }],
+  });
+  const card = page.getByRole("region", { name: "Cursor" });
+  await expect(card).toContainText("$12.40 of $50.00");
+  await expect(card).toContainText("No Limit");
+  await expect(card).toContainText("dlk_key_personal");
+  await expect(card).toContainText("/v1");
+  await expect(page.getByRole("region", { name: "Notes" })).toHaveCount(0);
+  await page.screenshot({ path: "browser-test-results/personal-endpoints.png" });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.screenshot({ path: "browser-test-results/personal-endpoints-mobile.png", fullPage: true });
+});
+
 test("saves and selects Bedrock credentials", async ({ page, request }) => {
   const session = await createSession(request, "bedrock-credentials");
   await bootstrapUser(request, session.access_token);

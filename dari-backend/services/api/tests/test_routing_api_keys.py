@@ -146,6 +146,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "provider_credentials": {},
         "link_grant_id": None,
         "link_models": None,
+        "link_key_credential_ids": None,
         "link_granted": None,
         "link_unserved": None,
         "link_held": None,

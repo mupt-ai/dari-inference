@@ -189,6 +189,7 @@ async def resolve_model_router(
                     if grant.pins is None
                     else [(pin.model, pin.thinking) for pin in grant.pins],
                     tags=grant.tags,
+                    credential_ids=grant.credential_ids,
                     prefix_hashes=payload.prefix_hashes,
                     conversation_id=payload.conversation_id,
                     client_harness=payload.client_harness,
@@ -253,6 +254,7 @@ async def resolve_model_router(
         link_models=(
             None if resolved.link_models is None else list(resolved.link_models)
         ),
+        link_key_credential_ids=resolved.link_key_credential_ids,
         link_granted=resolved.link_granted,
         link_unserved=resolved.link_unserved,
         link_held=resolved.link_held,

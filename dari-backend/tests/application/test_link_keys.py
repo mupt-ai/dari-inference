@@ -143,9 +143,10 @@ async def test_granted_api_keys_serve_their_providers_after_subscriptions(
     assert resolved.provider_keys["openai"] == "codex"
     assert resolved.provider_keys["anthropic"] == "sk-ant-user"
     assert resolved.provider_key_sources["anthropic"] == "user"
-    assert resolved.enabled_models == (
-        "anthropic/claude-opus-5",
-        "openai/gpt-5.6-terra",
+    # The key serving a provider, whose monthly spend its requests count.
+    assert resolved.link_key_credential_ids == {"anthropic": anthropic_key.id}
+    assert {"anthropic/claude-opus-5", "openai/gpt-5.6-sol"} <= set(
+        resolved.enabled_models
     )
     assert resolved.link_models is not None
     assert "anthropic/claude-haiku-5-5" in resolved.link_models

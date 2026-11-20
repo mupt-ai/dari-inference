@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useOutletContext } from "react-router-dom";
+import { useOutletContext, useSearchParams } from "react-router-dom";
 
+import { PersonalEndpoints } from "@/components/PersonalEndpoints";
 import { ProviderCredentials } from "@/components/ProviderCredentials";
 import {
   SubscriptionCredentials,
@@ -16,6 +17,13 @@ import {
 } from "@/lib/auth";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
 import type { AppContext } from "@/routes/AppLayout";
+import { cn } from "@/lib/utils";
+
+// What is connected, and the endpoints that use it.
+const TABS = [
+  ["credentials", "Credentials"],
+  ["endpoints", "Endpoints"],
+] as const;
 
 export default function Credentials() {
   const ctx = useOutletContext<AppContext>();
@@ -35,6 +43,9 @@ export default function Credentials() {
     useState<OrganizationCredential | null>(null);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab =
+    searchParams.get("tab") === "endpoints" ? "endpoints" : "credentials";
   const currentOrgIdRef = useRef(ctx.currentOrg.id);
   const refreshGenerationRef = useRef(0);
 
@@ -130,6 +141,38 @@ export default function Credentials() {
     <div className="px-6 py-6">
       <h1 className="mb-6 text-xl font-medium">Subscriptions & Keys</h1>
 
+      <div
+        className="mb-6 inline-flex h-9 overflow-hidden rounded-md border border-input bg-muted/20 text-[13px]"
+        role="group"
+        aria-label="Show credentials or endpoints"
+      >
+        {TABS.map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            aria-pressed={tab === value}
+            onClick={() =>
+              setSearchParams(
+                (params) => {
+                  if (value === "endpoints") params.set("tab", value);
+                  else params.delete("tab");
+                  return params;
+                },
+                { replace: true },
+              )
+            }
+            className={cn(
+              "h-full border-l border-border px-3 first:border-l-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring",
+              tab === value
+                ? "bg-foreground/15 text-foreground"
+                : "text-muted-foreground hover:bg-foreground/5 hover:text-foreground",
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
       <div className="flex flex-col gap-8">
         {loadError ? <ErrorBanner message={loadError} /> : null}
         {info ? (
@@ -150,53 +193,61 @@ export default function Credentials() {
           </div>
         ) : null}
 
-        <section className="space-y-4">
-          {credentials === null && !loadError ? (
-            <>
-              <h2 className="text-base font-medium">Personal Subscriptions</h2>
-              <div className="text-sm text-muted-foreground">Loading…</div>
-            </>
-          ) : (
-            <SubscriptionCredentials
-              organizationId={ctx.currentOrg.id}
-              credentials={credentials ?? []}
-              disabled={removing || Boolean(loadError)}
-              onSaved={(credential) => {
-                setCredentials((current) =>
-                  upsertCredentialInList(current ?? [], credential).sort(
-                    compareCredentialNames,
-                  ),
-                );
-                refreshCredentials();
-              }}
-              onRequestRemove={setPendingRemove}
-              onInfo={setInfo}
-            />
-          )}
-        </section>
+        {tab === "endpoints" ? (
+          <section>
+            <PersonalEndpoints />
+          </section>
+        ) : (
+          <>
+            <section className="space-y-4">
+              {credentials === null && !loadError ? (
+                <>
+                  <h2 className="text-base font-medium">Personal Subscriptions</h2>
+                  <div className="text-sm text-muted-foreground">Loading…</div>
+                </>
+              ) : (
+                <SubscriptionCredentials
+                  organizationId={ctx.currentOrg.id}
+                  credentials={credentials ?? []}
+                  disabled={removing || Boolean(loadError)}
+                  onSaved={(credential) => {
+                    setCredentials((current) =>
+                      upsertCredentialInList(current ?? [], credential).sort(
+                        compareCredentialNames,
+                      ),
+                    );
+                    refreshCredentials();
+                  }}
+                  onRequestRemove={setPendingRemove}
+                  onInfo={setInfo}
+                />
+              )}
+            </section>
 
-        <section className="space-y-4">
-          {modelGroupsError ? <ErrorBanner message={modelGroupsError} /> : null}
-          <ProviderCredentials
-            organizationId={ctx.currentOrg.id}
-            credentials={credentials ?? []}
-            modelGroups={modelGroups}
-            awsAssumeRole={awsAssumeRole}
-            disabled={!canManage || removing || Boolean(loadError)}
-            onChanged={(credential, deleted) => {
-              setCredentials((current) => {
-                if (deleted) {
-                  return (
-                    current?.filter((item) => item.id !== credential.id) ?? current
-                  );
-                }
-                return upsertCredentialInList(current ?? [], credential).sort(
-                  compareCredentialNames,
-                );
-              });
-            }}
-          />
-        </section>
+            <section className="space-y-4">
+              {modelGroupsError ? <ErrorBanner message={modelGroupsError} /> : null}
+              <ProviderCredentials
+                organizationId={ctx.currentOrg.id}
+                credentials={credentials ?? []}
+                modelGroups={modelGroups}
+                awsAssumeRole={awsAssumeRole}
+                disabled={!canManage || removing || Boolean(loadError)}
+                onChanged={(credential, deleted) => {
+                  setCredentials((current) => {
+                    if (deleted) {
+                      return (
+                        current?.filter((item) => item.id !== credential.id) ?? current
+                      );
+                    }
+                    return upsertCredentialInList(current ?? [], credential).sort(
+                      compareCredentialNames,
+                    );
+                  });
+                }}
+              />
+            </section>
+          </>
+        )}
       </div>
 
       <ConfirmDialog

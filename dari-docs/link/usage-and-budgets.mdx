@@ -94,3 +94,15 @@ Retry-After: 3600
 ```
 
 `resets_at` is when enough of the window's oldest requests roll off to bring it back under the cap. [`grant`](/link/manage-connections) shows `used_tokens` for each window.
+
+## Monthly Spend Limits
+
+A user can also cap what a connection spends on each plan or API key in a calendar month (UTC), in US dollars. An API key's spend is what its provider charged. A plan's is what its requests would have cost at API prices. A plan or key at its limit stops serving the connection until the month ends, and the rest keep serving. Users set these on the connections page, or with the same key as budgets:
+
+```bash
+curl -X PUT $DARI_GATEWAY_URL/v1/link/grants/<grant id>/limits \
+  -H "Authorization: Bearer $DARI_GATEWAY_KEY" \
+  -d '{"limits": [{"credential_id": "<plan or key id>", "monthly_usd": 50}]}'
+```
+
+`[]` removes them. `GET /v1/link/grants` shows each plan and key's `spend` this month. When every plan and key of a connection is at its limit, requests get `424 grant_budget_exhausted` with `resets_at` at the start of next month.

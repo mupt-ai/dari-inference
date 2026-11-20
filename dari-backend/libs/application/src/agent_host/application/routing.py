@@ -307,12 +307,13 @@ class ResolvedModelRouter:
     allow_long_context: bool = False
     lease_context_enabled: bool = True
     selector_image_input_enabled: bool = True
-    # The Dari Link grant whose token resolved this router.
+    # The Dari Link grant whose token resolved this request.
     link_grant_id: str | None = None
-    # Every model the grant can serve this client now, including catalog
-    # models the router does not list; ``enabled_models`` is what
-    # ``dari/routing`` chooses among.
+    # Every model the grant can serve this client now; ``enabled_models`` is
+    # what ``dari/routing`` chooses among.
     link_models: tuple[str, ...] | None = None
+    # Provider or gateway -> the granted API key serving it.
+    link_key_credential_ids: dict[str, str] | None = None
     # What the gateway words why the grant cannot serve something now
     # from: its granted subscriptions (``kind``, ``unavailable_until``), the
     # providers the request wanted that none of them served, and each model
@@ -1325,27 +1326,31 @@ class ModelRouterService:
         prefix_hashes: list[str] | None = None,
         conversation_id: str | None = None,
         client_harness: ClientHarness | None = None,
+        credential_ids: list[str] | None = None,
     ) -> ResolvedModelRouter | None:
         """Resolve for a Dari Link grant the routing service authenticated by
-        one of its tokens (a child token's ``pins`` and ``tags`` with it).
+        one of its tokens (a child token's ``pins`` and ``tags`` with it), on
+        ``credential_ids`` of its plans and keys when given.
 
-        A grant routes only its organization's default router, on only the
-        grant's plans. None for any other router and for a grant that is not
-        live.
+        A grant runs apart from any router: on only its plans and keys, with
+        ``dari/routing`` choosing among every catalog model they serve. It
+        comes in on the default router's path. None for any other path and
+        for a grant that is not live.
         """
         if router_id != DEFAULT_ROUTER_ALIAS:
             return None
         grant = await authenticated_link_grant(
-            session, grant_id=grant_id, pins=pins, tags=tags
+            session,
+            grant_id=grant_id,
+            pins=pins,
+            tags=tags,
+            credential_ids=credential_ids,
         )
         if grant is None:
             return None
-        router = await self._get_default_router(session, grant.organization_id)
-        if router is None:
-            return None
         return await self._resolved_router(
             session,
-            router,
+            _link_route(grant),
             attributed_user_id=grant.user_id,
             credential_user_id=grant.user_id,
             prefix_hashes=prefix_hashes,
@@ -1408,7 +1413,6 @@ class ModelRouterService:
         model_settings = await _router_model_settings_for(session, router.id)
         enabled_models = tuple(model for model, _, _ in model_settings)
         model_providers = {model: provider for model, provider, _ in model_settings}
-        routed_models = enabled_models
         granted: list[OrganizationCredential] = []
         granted_keys: list[OrganizationCredential] = []
         if link_grant is not None:
@@ -1561,9 +1565,11 @@ class ModelRouterService:
                 unavailable_providers.add(model_provider)
         # A granted API key serves its provider when no granted subscription
         # does: a subscription serves first.
+        link_key_credential_ids: dict[str, str] = {}
         for record in granted_keys:
             provider = record.provider or ""
             if provider in execution_providers and provider not in credentials:
+                link_key_credential_ids[provider] = record.id
                 credentials[provider] = routing_credentials.StoredProviderCredential(
                     source="user",
                     key=(
@@ -1713,13 +1719,7 @@ class ModelRouterService:
             )
             for model_id, config in runtime_model_configs.items()
         }
-        # `dari/routing` chooses among the router's own models; a grant may
-        # also name any other model its plans serve.
-        routing_models = (
-            routable_models
-            if link_grant is None or link_grant.pins is not None
-            else tuple(model for model in routable_models if model in routed_models)
-        )
+        routing_models = routable_models
         resolved = ResolvedModelRouter(
             organization_id=router.organization_id,
             api_key_id=api_key_id,
@@ -1798,6 +1798,9 @@ class ModelRouterService:
             selector_image_input_enabled=router.selector_image_input_enabled,
             link_grant_id=link_grant.id if link_grant is not None else None,
             link_models=routable_models if link_grant is not None else None,
+            link_key_credential_ids=(
+                link_key_credential_ids if link_grant is not None else None
+            ),
             link_granted=link_facts.get("link_granted"),
             link_unserved=link_facts.get("link_unserved"),
             link_held=link_facts.get("link_held"),
@@ -3443,6 +3446,33 @@ async def _assign_coding_agent(
         assignment.router_id = router_id
         assignment.updated_at = now
     await session.flush()
+
+
+def _link_route(grant: AuthenticatedLinkGrant) -> ModelRouter:
+    """What a Dari Link grant routes on: no router of its organization, only
+    a fresh router's settings under the grant's own id, never stored."""
+    return ModelRouter(
+        id=grant.id,
+        organization_id=grant.organization_id,
+        name="Dari Link",
+        routing_strategy=ROUTING_STRATEGY_DARI,
+        custom_config_json=None,
+        role_models=None,
+        role_prompts=None,
+        model_thinking_levels=None,
+        model_output_token_overrides=None,
+        subscription_excluded_models=None,
+        speculative_routing=True,
+        session_pinning=False,
+        native_compaction=False,
+        primary_retries=ROUTER_PRIMARY_RETRIES_DEFAULT,
+        eval_score_imputation=True,
+        image_capability_filtering=True,
+        allow_long_context=False,
+        lease_context_enabled=True,
+        selector_image_input_enabled=True,
+        zdr=False,
+    )
 
 
 def _normalize_client_key(value: str | None) -> str | None:

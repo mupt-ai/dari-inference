@@ -59,6 +59,16 @@ class LinkBudgetEntry(BaseModel):
     max_tokens: int = Field(gt=0)
 
 
+class LinkLimitEntry(BaseModel):
+    """The most a grant may spend on one of its plans or keys a calendar
+    month, in US dollars."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    credential_id: str = _ID
+    monthly_usd: float = Field(ge=0)
+
+
 class LinkAppBody(BaseModel):
     client_id: str
     name: str
@@ -98,11 +108,13 @@ class LinkPlansResponseBody(BaseModel):
 class LinkGrantBody(BaseModel):
     id: str
     client_id: str
+    # The app's name, or a personal endpoint's own.
     app_name: str
     user_id: str
     credential_ids: list[str]
     created_at: datetime
     budget: list[LinkBudgetEntry] = Field(default_factory=list)
+    limits: list[LinkLimitEntry] = Field(default_factory=list)
 
 
 class LinkGrantsResponseBody(BaseModel):
@@ -163,7 +175,7 @@ class LinkPinBody(BaseModel):
     thinking: str | None = Field(default=None, min_length=1, max_length=32)
 
 
-LinkTokenKind = Literal["access", "refresh", "child"]
+LinkTokenKind = Literal["access", "refresh", "child", "key"]
 
 
 class LinkTokenRecordBody(BaseModel):
@@ -177,6 +189,7 @@ class LinkTokenRecordBody(BaseModel):
     client_id: str
     credential_ids: list[str]
     budget: list[LinkBudgetEntry]
+    limits: list[LinkLimitEntry]
     revoked_at: int | None
     revoked_by: str | None
     # False once the grant's user left its organization.
@@ -282,10 +295,27 @@ class LinkGrantSaveResponseBody(BaseModel):
 
 
 class LinkGrantUpdatePayload(LinkGrantIdPayload):
-    """Omitted fields are unchanged; an empty budget removes it."""
+    """Omitted fields are unchanged; an empty budget or limits removes them."""
 
     credential_ids: list[str] | None = Field(default=None, max_length=50)
     budget: list[LinkBudgetEntry] | None = Field(default=None, max_length=8)
+    limits: list[LinkLimitEntry] | None = Field(default=None, max_length=50)
+    # A personal endpoint's name.
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+class LinkEndpointCreatePayload(BaseModel):
+    """Store a personal endpoint: a live grant of the built-in personal app in
+    the user's personal organization, with its key, in one step."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: str = _ID
+    name: str = Field(min_length=1, max_length=120)
+    credential_ids: list[str] = Field(min_length=1, max_length=50)
+    limits: list[LinkLimitEntry] = Field(default_factory=list, max_length=50)
+    key: LinkTokenIssueBody
+    now: int = _MILLISECONDS
 
 
 class LinkBudgetUsesPayload(LinkGrantIdPayload):
@@ -298,6 +328,10 @@ class LinkBudgetUseBody(BaseModel):
     output_tokens: int
     cache_read_tokens: int
     cache_write_tokens: int
+    # What the request cost in US dollars (a plan's at API prices), and the
+    # plan or key that served it; null for requests from before they were kept.
+    cost_usd: float | None = None
+    credential_id: str | None = None
 
 
 class LinkBudgetUsesResponseBody(BaseModel):

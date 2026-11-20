@@ -96,6 +96,14 @@ export async function activityFetch<T>(
   return await fetchJson<T>(ROUTING_URL, path, opts);
 }
 
+/** The routing service's own routes, such as the user's Dari Link grants. */
+export async function routingFetch<T>(
+  path: string,
+  opts: RequestOptions = {}
+): Promise<T> {
+  return await fetchJson<T>(ROUTING_URL, path, opts);
+}
+
 async function fetchJson<T>(
   baseUrl: string,
   path: string,

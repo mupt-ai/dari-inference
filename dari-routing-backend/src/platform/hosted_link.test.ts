@@ -244,6 +244,11 @@ test("an app registers with an organization key, and only with one", async () =>
       usage: [],
     }],
     budget: [{ windowMinutes: 10080, maxTokens: 500_000, usedTokens: 512_000, resetsAt: new Date(now - 2 * HOUR + 10080 * 60_000).toISOString() }],
+    endpoint: false,
+    spend: [
+      { credentialId: "cred_a", spentUsd: 0, monthlyUsd: null, reached: false },
+      { credentialId: "cred_k", spentUsd: 0, monthlyUsd: null, reached: false },
+    ],
   });
   // The control plane sees the token's hash and then the grant's id, never the token.
   expect(reads.slice(0, 2)).toEqual([
@@ -294,7 +299,9 @@ test("a link token is checked here and resolves its grant, not the token", async
   });
   expect(calls[1]).toEqual({
     url: RESOLVE,
-    body: { link_grant: { id: "lgr_1", pins: [{ model: "openai/gpt-5.5", thinking: "high" }], tags: { run: "r1" } } },
+    body: {
+      link_grant: { id: "lgr_1", pins: [{ model: "openai/gpt-5.5", thinking: "high" }], tags: { run: "r1" }, credential_ids: ["cred_a"] },
+    },
   });
   // A link token serves only the default router.
   storage({ "tokens/record": token() });
@@ -556,4 +563,53 @@ test("a grant's usage is totalled here from the control plane's rows", async () 
   const someoneElse = storage({ manager: { user_id: "usr_2" }, "grants/get": { grant: GRANT } });
   expect(await hostedLink.revokeGrant({ apiKey: "dari_other", grantId: "lgr_1" })).toBe(false);
   expect(someoneElse.map((call) => call.url)).toEqual(["manager", "grants/get"]);
+});
+
+test("a personal endpoint is stored with its key, and its spend read back per plan and key", async () => {
+  const endpointGrant = {
+    ...GRANT,
+    id: "lgr_e",
+    client_id: "lnk_personal",
+    app_name: "Cursor",
+    credential_ids: ["cred_a", "cred_k"],
+    limits: [{ credential_id: "cred_a", monthly_usd: 50 }],
+  };
+  const calls = storage({
+    manager: { user_id: "usr_1" },
+    plans: { plans: [PLAN, { ...PLAN, id: "cred_k", kind: "api_key", provider: "openai", name: "PROVIDER_OPENAI_1" }] },
+    "grants/create-endpoint": { grant_id: "lgr_e" },
+    "grants/get": { grant: endpointGrant },
+    "grants/budget-uses": {
+      uses: [
+        { at: Date.now(), input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: 1.5, credential_id: "cred_a" },
+        { at: Date.now(), input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: null, credential_id: null },
+      ],
+    },
+  });
+  const { grant, key } = await hostedLink.createEndpoint({
+    apiKey: "dari_session",
+    name: "Cursor",
+    credentialIds: ["cred_k", "cred_a"],
+    limits: [{ credentialId: "cred_a", monthlyUsd: 50 }],
+  });
+
+  const created = calls.find((call) => call.url === "grants/create-endpoint")!.body;
+  expect(created).toEqual({
+    user_id: "usr_1",
+    name: "Cursor",
+    credential_ids: ["cred_a", "cred_k"],
+    limits: [{ credential_id: "cred_a", monthly_usd: 50 }],
+    // Only the key's hash is stored.
+    key: { token_hash: linkHash(key), kind: "key", expires_at: null },
+    now: expect.any(Number),
+  });
+  expect(grant).toMatchObject({
+    id: "lgr_e",
+    appName: "Cursor",
+    endpoint: true,
+    spend: [
+      { credentialId: "cred_a", spentUsd: 1.5, monthlyUsd: 50, reached: false },
+      { credentialId: "cred_k", spentUsd: 0, monthlyUsd: null, reached: false },
+    ],
+  });
 });

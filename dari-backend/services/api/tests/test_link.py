@@ -8,13 +8,15 @@ import hashlib
 import json
 import secrets
 import time
+from datetime import UTC, datetime, timedelta
 
 import httpx
+from sqlalchemy import select
 
 from agent_host.application import RoutingInternalClient
 from agent_host.application.link import RoutingLinkApps
 from agent_host.contracts import SubscriptionOAuthProvider
-from agent_host.db import OrganizationMembership
+from agent_host.db import OrganizationMembership, RoutingRequest
 from agent_host.domain import OrganizationRole
 from agent_host.execution import SubscriptionOAuthProviderError
 from tests.helpers import build_test_client, install_test_supabase_user
@@ -225,6 +227,7 @@ def test_the_gateway_stores_grants_and_resolves_them() -> None:
             "user_id": user_id,
             "credential_ids": [connected["id"]],
             "budget": budget,
+            "limits": [],
         }
         assert _post(client, "/grants/list", {"user_id": user_id})["grants"] == [record]
         assert _post(client, "/grants/list", {"user_id": None})["grants"] == [record]
@@ -879,3 +882,141 @@ def test_admins_register_disable_apps_and_rotate_their_secrets() -> None:
             "requests": 0,
             "tokens": 0,
         }
+
+
+def test_a_personal_endpoint_is_a_grant_with_a_key_and_monthly_limits() -> None:
+    with build_test_client(routing_log_bucket="test-routing-logs") as client:
+        user_token = install_test_supabase_user(
+            client.app,
+            token="header.endpoint.payload",
+            subject="sup_endpoint_123",
+            email="endpoint@example.test",
+        )
+        boot = client.post("/v1/me/bootstrap", headers=_bearer(user_token)).json()
+        organization_id = boot["organizations"][0]["id"]
+        user_id = boot["user_id"]
+        client.app.state.organization_credential_oauth_service._oauth_client = (
+            FakeSubscriptionOAuthClient()
+        )
+        codex = _connect(client, organization_id, user_token, "openai_codex")["id"]
+
+        # The Dari app manages endpoints with the user's signed-in session.
+        assert _post(client, "/manager", {"api_key": user_token}) == {
+            "user_id": user_id
+        }
+        _post(client, "/manager", {"api_key": "header.forged.session"}, 401)
+
+        key = f"dlk_key_{secrets.token_urlsafe(16)}"
+        created = _post(
+            client,
+            "/grants/create-endpoint",
+            {
+                "user_id": user_id,
+                "name": "Cursor",
+                "credential_ids": [codex],
+                "limits": [{"credential_id": codex, "monthly_usd": 20}],
+                "key": {"token_hash": _hash(key), "kind": "key", "expires_at": None},
+                "now": _now(),
+            },
+        )
+        grant_id = created["grant_id"]
+        grant = _post(client, "/grants/get", {"grant_id": grant_id})["grant"]
+        assert grant["client_id"] == "lnk_personal"
+        assert grant["app_name"] == "Cursor"
+        assert grant["limits"] == [{"credential_id": codex, "monthly_usd": 20.0}]
+        token = _record(client, key)
+        # The router keeps a grant's leases under the grant's id.
+        lease = client.post(
+            "/internal/routing/leases",
+            headers=INTERNAL,
+            json={
+                "router_id": grant_id,
+                "lease_key": "speculation:conv-1",
+                "model": "openai/gpt-5.6-sol",
+                "reasoning_effort": "medium",
+                "start_turn": 0,
+                "turns_remaining": 2,
+                "expires_at": (datetime.now(tz=UTC) + timedelta(minutes=5)).isoformat(),
+            },
+        )
+        assert lease.status_code == 200, lease.text
+        assert token is not None
+        assert (token["kind"], token["expires_at"], token["usable"]) == (
+            "key",
+            None,
+            True,
+        )
+        assert token["limits"] == grant["limits"]
+
+        # Changing its name and limits.
+        assert _post(
+            client,
+            "/grants/update",
+            {
+                "grant_id": grant_id,
+                "name": "Zed",
+                "limits": [{"credential_id": codex, "monthly_usd": 5.5}],
+            },
+        ) == {"updated": True}
+        grant = _post(client, "/grants/get", {"grant_id": grant_id})["grant"]
+        assert (grant["app_name"], grant["limits"]) == (
+            "Zed",
+            [{"credential_id": codex, "monthly_usd": 5.5}],
+        )
+
+        # A grant runs apart from any router: on its own id, with every model
+        # its plan serves.
+        resolved = _resolve(
+            client, {"link_grant": {"id": grant_id, "credential_ids": [codex]}}
+        )
+        assert resolved.status_code == 200, resolved.text
+        body = resolved.json()
+        assert body["router_id"] == grant_id
+        assert body["link_models"]
+        assert body["enabled_models"] == body["link_models"]
+        assert all(model.startswith("openai/") for model in body["link_models"])
+        # With every plan at its limit, nothing serves.
+        assert (
+            _resolve(
+                client, {"link_grant": {"id": grant_id, "credential_ids": []}}
+            ).status_code
+            == 424
+        )
+
+        # Its request's cost counts toward the plan that served it.
+        payload = _ingest_payload(
+            organization_id=organization_id,
+            router_id=grant_id,
+            request_id="endpoint-usage-1",
+        )
+        ingested = client.post(
+            "/internal/routing/requests",
+            headers=INTERNAL,
+            json={
+                **payload,
+                "link": {
+                    "grant_id": grant_id,
+                    "tags": {},
+                    "cost_usd": "0.25",
+                    "credential_id": codex,
+                },
+            },
+        )
+        assert ingested.status_code == 202, ingested.text
+        uses = _post(client, "/grants/budget-uses", {"grant_id": grant_id, "since": 0})[
+            "uses"
+        ]
+        assert [(use["cost_usd"], use["credential_id"]) for use in uses] == [
+            (0.25, codex)
+        ]
+
+        async def router_of_request() -> str | None:
+            async with client.app.state.db_session_factory() as session:
+                return await session.scalar(
+                    select(RoutingRequest.router_id).where(
+                        RoutingRequest.request_id == "endpoint-usage-1"
+                    )
+                )
+
+        # The request row names no router.
+        assert asyncio.run(router_of_request()) is None

@@ -168,12 +168,12 @@ async def test_a_link_grant_routes_only_on_its_subscriptions() -> None:
                 client_harness="claude_code",
             )
             assert resolved is not None
-            # `dari/routing` chooses among the router's own models the grant
-            # serves; the grant may also name any other catalog model of its
-            # plan's provider, and none of another provider's.
-            assert resolved.enabled_models == ("openai/gpt-5.6-terra",)
+            # A grant runs apart from any router: `dari/routing` chooses among
+            # every catalog model of its plan's provider, and none of another
+            # provider's.
+            assert resolved.router_id == grant_id
             assert resolved.link_models is not None
-            assert resolved.link_models[0] == "openai/gpt-5.6-terra"
+            assert resolved.enabled_models == resolved.link_models
             assert "openai/gpt-5.6-sol" in resolved.link_models
             assert all(model.startswith("openai/") for model in resolved.link_models)
             assert set(resolved.model_configs) == set(resolved.link_models)
@@ -335,7 +335,10 @@ async def test_a_claude_grant_tells_a_plain_client_why_and_apps_end_grants() -> 
                 client_harness="claude_code",
             )
             assert resolved is not None
-            assert resolved.enabled_models == ("anthropic/claude-opus-5",)
+            assert "anthropic/claude-opus-5" in resolved.enabled_models
+            assert all(
+                model.startswith("anthropic/") for model in resolved.enabled_models
+            )
             # No role's model replaces the one a grant's request names.
             assert resolved.role_models.main is None
 
@@ -415,14 +418,14 @@ async def test_a_child_token_serves_only_its_models() -> None:
                 credential_ids=[codex, claude],
             )
 
-            # The router lists no OpenAI model, so `dari/routing` serves a
-            # plain client nothing, yet it may name any OpenAI catalog model;
-            # a Claude model is refused with the reason.
+            # Whatever the organization's router lists, a plain client is
+            # served every OpenAI catalog model; a Claude model is refused
+            # with the reason.
             plain = await routers.resolve_link_router(
                 session, router_id="default", grant_id=grant_id
             )
             assert plain is not None
-            assert plain.enabled_models == ()
+            assert plain.enabled_models == plain.link_models
             assert "openai/gpt-5.6-sol" in (plain.link_models or ())
             assert plain.link_unserved == ["anthropic"]
 

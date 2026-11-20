@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import jwt
 from fastapi import APIRouter, Depends, Header, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,6 +28,7 @@ from agent_host.application.errors import (
 )
 from agent_host.application.link import (
     LinkTokenIssue,
+    create_link_endpoint,
     delete_link_token,
     end_link_grant,
     issue_link_tokens,
@@ -40,6 +42,7 @@ from agent_host.application.link import (
     list_link_grants,
     live_link_grant,
     parse_link_budget,
+    parse_link_limits,
     personal_organization_id,
     redeem_link_code,
     remove_link_plan,
@@ -72,6 +75,7 @@ from agent_host.contracts.link_api import (
     LinkConnectCompletePayload,
     LinkConnectStartPayload,
     LinkConnectStartResponseBody,
+    LinkEndpointCreatePayload,
     LinkGrantBody,
     LinkGrantEndPayload,
     LinkGrantIdPayload,
@@ -84,6 +88,7 @@ from agent_host.contracts.link_api import (
     LinkGrantUpdatePayload,
     LinkGrantUpdateResponseBody,
     LinkKeyAddPayload,
+    LinkLimitEntry,
     LinkManagerResponseBody,
     LinkPinBody,
     LinkPlanRemovePayload,
@@ -113,11 +118,13 @@ from agent_host.execution import SubscriptionOAuthProviderError
 from app.dependencies import (
     get_app_settings,
     get_db_session,
+    get_supabase_jwt_verifier,
     get_organization_credential_oauth_service,
     get_organization_credential_service,
     get_organization_service,
     require_internal_token,
 )
+from app.auth import SupabaseJwtVerifier
 from app.settings import Settings
 
 
@@ -243,15 +250,28 @@ def _budget(entries: list[LinkBudgetEntry]) -> list[tuple[int, int]]:
     return [(entry.window_minutes, entry.max_tokens) for entry in entries]
 
 
+def _limits_body(value: list[dict[str, object]] | None) -> list[LinkLimitEntry]:
+    return [
+        LinkLimitEntry(credential_id=credential_id, monthly_usd=monthly_usd)
+        for credential_id, monthly_usd in parse_link_limits(value)
+    ]
+
+
+def _limits(entries: list[LinkLimitEntry]) -> list[tuple[str, float]]:
+    return [(entry.credential_id, entry.monthly_usd) for entry in entries]
+
+
 def _grant_body(grant: LinkGrant, app: LinkApp) -> LinkGrantBody:
     return LinkGrantBody(
         id=grant.id,
         client_id=app.id,
-        app_name=app.name,
+        # A personal endpoint goes by its own name.
+        app_name=grant.name or app.name,
         user_id=grant.user_id,
         credential_ids=list(grant.credential_ids),
         created_at=grant.created_at,
         budget=_budget_body(grant.budget),
+        limits=_limits_body(grant.credential_limits),
     )
 
 
@@ -315,8 +335,21 @@ async def manager(
     payload: LinkApiKeyPayload,
     session: AsyncSession = Depends(get_db_session),
     organizations: OrganizationService = Depends(get_organization_service),
+    verifier: SupabaseJwtVerifier = Depends(get_supabase_jwt_verifier),
 ) -> LinkManagerResponseBody:
-    """The user of a personal management key, who manages their own grants."""
+    """Who manages their own grants: the user of a personal management key,
+    or of a signed-in session, as the Dari app calls with."""
+    if payload.api_key.count(".") == 2:
+        try:
+            subject = verifier.verify_access_token(payload.api_key).subject
+            user_id = await organizations.require_user_id(
+                session, supabase_user_id=subject
+            )
+        except (jwt.PyJWTError, PermissionError) as exc:
+            raise HTTPException(
+                status_code=401, detail="Missing or invalid user session."
+            ) from exc
+        return LinkManagerResponseBody(user_id=user_id)
     return LinkManagerResponseBody(
         user_id=await _user_key(session, organizations, payload.api_key)
     )
@@ -513,8 +546,31 @@ async def update_grant(
             grant_id=payload.grant_id,
             credential_ids=payload.credential_ids,
             budget=None if payload.budget is None else _budget(payload.budget),
+            limits=None if payload.limits is None else _limits(payload.limits),
+            name=payload.name,
         )
     )
+
+
+@router.post("/grants/create-endpoint", response_model=LinkGrantSaveResponseBody)
+async def create_endpoint(
+    payload: LinkEndpointCreatePayload,
+    session: AsyncSession = Depends(get_db_session),
+) -> LinkGrantSaveResponseBody:
+    grant_id = await create_link_endpoint(
+        session,
+        user_id=payload.user_id,
+        name=payload.name,
+        credential_ids=payload.credential_ids,
+        limits=_limits(payload.limits),
+        key=_issues([payload.key])[0],
+        now=_at(payload.now),
+    )
+    if grant_id is None:
+        raise _refusal(
+            400, "invalid_request", "You have no personal organization to route in."
+        )
+    return LinkGrantSaveResponseBody(grant_id=grant_id)
 
 
 @router.post("/grants/budget-uses", response_model=LinkBudgetUsesResponseBody)
@@ -530,6 +586,8 @@ async def budget_uses(
                 output_tokens=row.output_tokens,
                 cache_read_tokens=row.cache_read_tokens,
                 cache_write_tokens=row.cache_write_tokens,
+                cost_usd=None if row.cost_usd is None else float(row.cost_usd),
+                credential_id=row.credential_id,
             )
             for row in await link_grant_budget_uses(
                 session, grant_id=payload.grant_id, since=_at(payload.since)
@@ -636,6 +694,7 @@ async def token_record(
             client_id=grant.app_id,
             credential_ids=list(grant.credential_ids),
             budget=_budget_body(grant.budget),
+            limits=_limits_body(grant.credential_limits),
             revoked_at=_optional_milliseconds(grant.revoked_at),
             revoked_by=grant.revoked_by,
             usable=usable,

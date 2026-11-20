@@ -1517,15 +1517,10 @@ class RoutingLease(Base):
     __tablename__ = "routing_leases"
     __table_args__ = (Index("ix_routing_leases_expires_at", "expires_at"),)
 
-    router_id: Mapped[str] = mapped_column(
-        Text,
-        ForeignKey(
-            "model_routers.id",
-            name="fk_routing_leases_router_id_model_routers",
-            ondelete="CASCADE",
-        ),
-        primary_key=True,
-    )
+    # A router's id, or a Dari Link grant's: a grant routes apart from any
+    # router, under its own id. Expired rows are pruned, so a deleted router
+    # or grant leaves nothing for long.
+    router_id: Mapped[str] = mapped_column(Text, primary_key=True)
     lease_key: Mapped[str] = mapped_column(Text, primary_key=True)
     model: Mapped[str] = mapped_column(Text, nullable=False)
     reasoning_effort: Mapped[str] = mapped_column(Text, nullable=False)
@@ -2052,6 +2047,13 @@ class LinkGrant(Base):
     budget: Mapped[list[dict[str, int]] | None] = mapped_column(
         JSON_TYPE, nullable=True
     )
+    # The most the grant may spend on each of its plans and keys a calendar
+    # month: ``[{"credential_id": str, "monthly_usd": float}]``.
+    credential_limits: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSON_TYPE, nullable=True
+    )
+    # A personal endpoint's name; its app is the built-in personal app.
+    name: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Whether the grant's requests keep their content; when false they are
     # stored with zero data retention.
     save_history: Mapped[bool] = mapped_column(
@@ -2072,7 +2074,7 @@ class LinkToken(Base):
     __tablename__ = "link_tokens"
     __table_args__ = (
         CheckConstraint(
-            "kind in ('access', 'refresh', 'child')",
+            "kind in ('access', 'refresh', 'child', 'key')",
             name="ck_link_tokens_kind_valid",
         ),
     )
@@ -2147,3 +2149,7 @@ class LinkUsage(Base):
     output_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
     cache_read_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
     cache_write_tokens: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    # What the request cost in US dollars (a plan's at API prices), and the
+    # plan or key that served it, which the grant's monthly limits count.
+    cost_usd: Mapped[Any | None] = mapped_column(COST_DECIMAL, nullable=True)
+    credential_id: Mapped[str | None] = mapped_column(Text, nullable=True)

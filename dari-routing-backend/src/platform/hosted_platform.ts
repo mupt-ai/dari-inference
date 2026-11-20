@@ -67,7 +67,15 @@ export async function resolveRouter(args: ResolveRouterRequest): Promise<Resolve
   const body = {
     ...(grant === null
       ? { api_key: args.apiKey }
-      : { link_grant: { id: grant.id, pins: grant.pins ?? null, tags: grant.tags ?? null } }),
+      : {
+          link_grant: {
+            id: grant.id,
+            pins: grant.pins ?? null,
+            tags: grant.tags ?? null,
+            // The grant's plans and keys under their monthly limits.
+            credential_ids: [...grant.credentialIds],
+          },
+        }),
     ...(args.prefixHashes?.length
       ? { prefix_hashes: args.prefixHashes.slice(-ROUTING_PREFIX_HASHES_MAX_COUNT) }
       : {}),
