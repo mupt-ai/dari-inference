@@ -32,13 +32,13 @@ test("the control plane says which organization a caller may read, or why not", 
     expect(path).toBe("/internal/routing/activity/caller");
     asked.push(body);
     return body.token === "admin"
-      ? Response.json({ organization_id: "org_1" })
+      ? Response.json({ organization_id: "org_1", user_id: "usr_1" })
       : Response.json({ detail: "User 'usr_2' cannot manage organization 'org_1'." }, { status: 403 });
   });
   const request = (token: string) =>
     new Request("http://routing.test/", { headers: { authorization: `Bearer ${token}` } });
 
-  expect(await activity().authorize(request("admin"), "current")).toEqual({ organizationId: "org_1" });
+  expect(await activity().authorize(request("admin"), "current")).toEqual({ organizationId: "org_1", userId: "usr_1" });
   expect(asked[0]).toEqual({ organization_ref: "current", token: "admin" });
   const refused = await activity().authorize(request("member"), "org_1").catch((error: unknown) => error);
   expect(refused).toBeInstanceOf(HttpError);
@@ -51,6 +51,26 @@ test("a payload the control plane does not have reads as none", async () => {
 
   expect(await activity().readBlob("bucket", "missing")).toBeNull();
   expect(new TextDecoder().decode((await activity().readBlob("bucket", "stored")) as ArrayBuffer)).toBe("{}");
+});
+
+test("an imported request is stored by the control plane, once", async () => {
+  const asked: Array<Record<string, unknown>> = [];
+  controlPlane((path, body) => {
+    expect(path).toBe("/internal/routing/activity/imports");
+    asked.push(body);
+    if ((body.request as { request_id: string }).request_id === "imp_bad") {
+      return Response.json({ detail: "request.status: Input should be 'completed'" }, { status: 422 });
+    }
+    return Response.json({ id: "rreq_1", created: asked.length === 1 });
+  });
+  const caller = { organizationId: "org_1", userId: "usr_1" };
+  const importRequest = activity().importRequest!;
+
+  expect(await importRequest(caller, { request_id: "imp_1" })).toBe(true);
+  expect(await importRequest(caller, { request_id: "imp_1" })).toBe(false);
+  expect(asked[0]).toEqual({ organization_id: "org_1", user_id: "usr_1", request: { request_id: "imp_1" } });
+  const refused = await importRequest(caller, { request_id: "imp_bad" }).catch((error: unknown) => error);
+  expect(refused).toMatchObject({ status: 422, body: { detail: "request.status: Input should be 'completed'" } });
 });
 
 test("a session's reported commits are stored by the control plane", async () => {

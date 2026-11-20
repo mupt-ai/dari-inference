@@ -13,6 +13,8 @@ export interface InternalBackendFetchOptions {
   attempts?: number;
   /** Pause before a retry, for background reports that can afford to wait. */
   retryDelayMs?: number;
+  /** Per-attempt deadline, for writes larger than a routing report. */
+  timeoutMs?: number;
 }
 
 /**
@@ -35,7 +37,7 @@ export async function internalBackendFetch(
   const retryDelayMs = Math.max(0, options.retryDelayMs ?? 0);
   for (let attempt = 1; ; attempt += 1) {
     try {
-      return await fetchOnce(url, serialized, internalToken);
+      return await fetchOnce(url, serialized, internalToken, options.timeoutMs ?? INTERNAL_BACKEND_TIMEOUT_MS);
     } catch (error) {
       if (attempt >= attempts || !isRetryableFailure(error)) throw error;
       if (retryDelayMs > 0) {
@@ -45,8 +47,8 @@ export async function internalBackendFetch(
   }
 }
 
-async function fetchOnce(url: string, body: string, internalToken: string): Promise<Response> {
-  const timeoutSignal = AbortSignal.timeout(INTERNAL_BACKEND_TIMEOUT_MS);
+async function fetchOnce(url: string, body: string, internalToken: string, timeoutMs: number): Promise<Response> {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
   try {
     const response = await fetch(url, {
       method: "POST",

@@ -14,6 +14,7 @@ from agent_host.contracts import (
     RoutingPrefixEntryIngest,
     RoutingPrefixStateIngestPayload,
     RoutingRequestIngestPayload,
+    RoutingUsageIngest,
 )
 from agent_host.contracts.helpers.paths import normalize_non_empty_path_part
 from agent_host.contracts.helpers.strings import (
@@ -66,6 +67,11 @@ ROUTING_PREFIX_CLEANUP_PROBABILITY = 0.01
 # runaway completion being fanned across every recent prefix row.
 PENDING_LEASE_OUTPUT_TEXT_MAX_CHARS = 20_000
 REASONING_BUCKET_MAX_CHARS = 32
+# The router `dari traces import` files a local agent's past requests under.
+# Its client key makes it one per organization; the underscore is outside the
+# pattern router create/update accept, so no user router can claim it.
+IMPORTED_ROUTER_NAME = "Imported"
+IMPORTED_ROUTER_CLIENT_KEY = "dari_imported"
 
 
 def _scalar_max(session: AsyncSession, left, right):
@@ -300,6 +306,87 @@ class RoutingRequestLogService:
             await self._delete_blobs(blob_keys)
             raise
         return RoutingRequestLogResult(id=request_pk, created=True)
+
+    async def record_imported_request(
+        self,
+        session: AsyncSession,
+        *,
+        organization_id: str,
+        user_id: str,
+        report: dict[str, object],
+    ) -> RoutingRequestLogResult:
+        """Store a request an agent made outside Dari, under the Imported router.
+
+        Dari neither routed nor served it, so whatever the report says it is
+        stored with token counts only: no selector, billing facts, or costs,
+        which leaves record_request no fee to take and Activity no spend.
+        """
+        router_id = await self._imported_router_id(
+            session, organization_id=organization_id, user_id=user_id
+        )
+        payload = RoutingRequestIngestPayload.model_validate(
+            {
+                **report,
+                "organization_id": organization_id,
+                "router_id": router_id,
+                "selector": None,
+                "billing_terminal_outcome": None,
+                "billing_provider_attempts": None,
+                "prefix_entry": None,
+                "touched_prefix_hash": None,
+                "link": None,
+            }
+        )
+        call = payload.provider_call
+        if call is not None and call.usage is not None:
+            tokens = call.usage.model_dump(
+                include={
+                    "input_tokens",
+                    "cache_read_tokens",
+                    "cache_write_tokens",
+                    "output_tokens",
+                    "total_tokens",
+                }
+            )
+            usage = RoutingUsageIngest(**tokens, pricing_known=False)
+            payload = payload.model_copy(
+                update={"provider_call": call.model_copy(update={"usage": usage})}
+            )
+        return await self.record_request(session, payload)
+
+    async def _imported_router_id(
+        self, session: AsyncSession, *, organization_id: str, user_id: str
+    ) -> str:
+        """The organization's Imported router, created when it has none."""
+        existing = select(ModelRouter.id).where(
+            ModelRouter.organization_id == organization_id,
+            ModelRouter.client_key == IMPORTED_ROUTER_CLIENT_KEY,
+            ModelRouter.deleted_at.is_(None),
+        )
+        router_id = await session.scalar(existing)
+        if router_id is not None:
+            return router_id
+        # It enables no models, so it serves no requests.
+        session.add(
+            ModelRouter(
+                id=generate_prefixed_id("rtr"),
+                organization_id=organization_id,
+                name=IMPORTED_ROUTER_NAME,
+                client_key=IMPORTED_ROUTER_CLIENT_KEY,
+                provider_names=[],
+                created_by_user_id=user_id,
+            )
+        )
+        try:
+            await session.commit()
+        except IntegrityError:
+            # A concurrent import created it, or the organization or user
+            # does not exist.
+            await session.rollback()
+        router_id = await session.scalar(existing)
+        if router_id is None:
+            raise ValueError("Organization or user does not exist.")
+        return router_id
 
     async def _delete_blobs(self, blob_keys: dict[str, str | None]) -> None:
         for object_key in blob_keys.values():

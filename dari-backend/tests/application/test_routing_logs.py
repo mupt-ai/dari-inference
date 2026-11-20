@@ -17,6 +17,7 @@ from agent_host.contracts import (
     RoutingToolSkillEventIngest,
 )
 from agent_host.db import (
+    CostEvent,
     ModelRouter,
     OrganizationApiKey,
     RoutingPrefixEntry,
@@ -1245,3 +1246,43 @@ async def test_record_pending_lease_clips_runaway_output_text(
     entry = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
     assert entry.pending_lease_output_text is not None
     assert len(entry.pending_lease_output_text) <= PENDING_LEASE_OUTPUT_TEXT_MAX_CHARS
+
+
+async def test_record_imported_request_strips_routing_and_cost(
+    log_env: LogEnv,
+) -> None:
+    report = env_payload(log_env, request_id="imp_direct").model_dump(mode="json")
+    report.pop("router_id")
+    result = await log_env.service.record_imported_request(
+        log_env.session,
+        organization_id=log_env.organization_id,
+        user_id=log_env.user_id,
+        report=report,
+    )
+    assert result.created is True
+
+    row = (
+        await log_env.session.execute(
+            select(RoutingRequest).where(RoutingRequest.request_id == "imp_direct")
+        )
+    ).scalar_one()
+    router = await log_env.session.get(ModelRouter, row.router_id)
+    assert router is not None and router.name == "Imported"
+    assert row.router_id != log_env.router_id
+    assert row.selector_reason is None
+    assert row.provider_total_cost_usd is None
+    assert (await log_env.session.execute(select(CostEvent))).scalars().all() == []
+
+
+async def test_record_imported_request_rejects_unknown_organization(
+    log_env: LogEnv,
+) -> None:
+    report = env_payload(log_env, request_id="imp_orphan").model_dump(mode="json")
+    report.pop("router_id")
+    with pytest.raises(ValueError, match="does not exist"):
+        await log_env.service.record_imported_request(
+            log_env.session,
+            organization_id="org_missing",
+            user_id=log_env.user_id,
+            report=report,
+        )

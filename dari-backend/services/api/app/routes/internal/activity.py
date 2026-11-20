@@ -1,11 +1,11 @@
-"""Internal routes for the routing service's Activity reads.
+"""Internal routes for the routing service's Activity.
 
 Activity's queries live in the gateway (``dari/packages/gateway/src/
 activity/``) and run on the routing service over a read-only database
-connection. The control plane only says who a caller is, serves the
-retained payloads it stored, and stores the git events the gateway reads
-from retained requests and the commits the Dari CLI's git hook reports
-through it.
+connection. The control plane says who a caller is, serves the retained
+payloads it stored, stores the git events the gateway reads from retained
+requests and the commits the Dari CLI's git hook reports through it, and
+stores the requests ``dari traces import`` uploads.
 """
 
 from __future__ import annotations
@@ -14,10 +14,11 @@ from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agent_host.application import RoutingRequestLogService
 from agent_host.application.errors import (
     OrganizationAccessError,
     OrganizationNotFoundError,
@@ -38,6 +39,7 @@ from app.dependencies import (
     get_db_session,
     get_organization_route_auth_context,
     get_organization_service,
+    get_routing_request_log_service,
     require_internal_token,
 )
 from app.settings import Settings
@@ -66,11 +68,26 @@ class ActivityCallerPayload(BaseModel):
 
 class ActivityCallerResponseBody(BaseModel):
     organization_id: str
+    user_id: str
 
 
 class ActivityBlobPayload(BaseModel):
     bucket: str
     object_key: str
+
+
+class ActivityImportPayload(BaseModel):
+    organization_id: str
+    # The admin importing, who creates the Imported router when there is none.
+    user_id: str
+    # One request's report as the routing ingest takes it, without a router.
+    request: dict[str, object]
+
+
+class ActivityImportResponseBody(BaseModel):
+    id: str
+    # False when a request with the report's ID was already stored.
+    created: bool
 
 
 @router.post("/caller", response_model=ActivityCallerResponseBody)
@@ -102,7 +119,42 @@ async def activity_caller(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return ActivityCallerResponseBody(organization_id=context.organization_id)
+    return ActivityCallerResponseBody(
+        organization_id=context.organization_id, user_id=context.user_id
+    )
+
+
+@router.post("/imports", response_model=ActivityImportResponseBody)
+async def import_activity_request(
+    payload: ActivityImportPayload,
+    session: AsyncSession = Depends(get_db_session),
+    service: RoutingRequestLogService | None = Depends(get_routing_request_log_service),
+) -> ActivityImportResponseBody:
+    """Store one request an agent made outside Dari, for an admitted caller.
+
+    It lands under the organization's Imported router with token counts only;
+    nothing is billed for it.
+    """
+    if service is None:
+        raise HTTPException(
+            status_code=503, detail="Routing log storage is not configured."
+        )
+    try:
+        result = await service.record_imported_request(
+            session,
+            organization_id=payload.organization_id,
+            user_id=payload.user_id,
+            report=payload.request,
+        )
+    except ValidationError as exc:
+        detail = "; ".join(
+            f"{'.'.join(str(part) for part in error['loc'])}: {error['msg']}"
+            for error in exc.errors()
+        )
+        raise HTTPException(status_code=422, detail=detail) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return ActivityImportResponseBody(id=result.id, created=result.created)
 
 
 @router.post("/blobs/read")
