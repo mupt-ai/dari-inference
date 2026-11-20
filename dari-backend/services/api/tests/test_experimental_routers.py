@@ -191,7 +191,8 @@ def test_organization_publishes_router_that_other_organizations_set_up() -> None
             f"/v1/organizations/{user_org}/experimental-routers/deepseek-subagent/apply",
             headers=_headers(user_token),
         )
-        assert blocked.status_code == 400, blocked.text
+        # Not a bad request: the caller needs a subscription first.
+        assert blocked.status_code == 424, blocked.text
 
         unknown = client.post(
             f"/v1/organizations/{user_org}/experimental-routers/nope/apply",

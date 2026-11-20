@@ -40,6 +40,12 @@ from .routing_model_catalog import (
 )
 
 
+class RouterPaymentRequiredError(ValueError):
+    """Nothing the spec allows can pay for a provider yet: the organization
+    needs a subscription or key first. Unlike a bad spec, it is the
+    caller's to fix by connecting one."""
+
+
 class RouterSpecService:
     def __init__(self, *, router_service: ModelRouterService) -> None:
         self._router_service = router_service
@@ -306,7 +312,7 @@ async def _router_config(
                 ways.append(f"add your own {label} key")
             if "credits" in allow:
                 ways.append("use Dari credits")
-            raise ValueError(
+            raise RouterPaymentRequiredError(
                 f"No subscription serves {label} in {spec.name}; "
                 + (" or ".join(ways) + "." if ways else "it cannot run.")
             )

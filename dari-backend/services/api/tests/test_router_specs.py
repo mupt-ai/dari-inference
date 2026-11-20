@@ -129,19 +129,20 @@ def test_router_spec_round_trips_and_reapplies_in_place() -> None:
         assert typo.status_code == 400 and "model" in typo.json()["detail"], typo.text
 
         # Specs a hosted router can't run are refused before anything changes.
+        # A bad spec is a 400; one nothing can pay for yet is a 424, which a
+        # client answers by connecting a subscription or key.
         refused = {
-            "per-agent models": {**SPEC, "agents": {"codex": [GPT]}},
-            "no way to pay": {
-                **SPEC,
-                "name": "Keys Only",
-                "payment": {"allow": ["subscription"]},
-            },
+            "per-agent models": (400, {**SPEC, "agents": {"codex": [GPT]}}),
+            "no way to pay": (
+                424,
+                {**SPEC, "name": "Keys Only", "payment": {"allow": ["subscription"]}},
+            ),
         }
-        for case, body in refused.items():
+        for case, (status, body) in refused.items():
             response = client.post(
                 f"{routers}/apply", headers=_headers(token), json={"spec": body}
             )
-            assert response.status_code == 400, (case, response.text)
+            assert response.status_code == status, (case, response.text)
 
         # Two routers with the spec's name: the caller must say which.
         client.post(

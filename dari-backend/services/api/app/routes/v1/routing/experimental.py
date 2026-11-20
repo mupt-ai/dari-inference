@@ -12,6 +12,7 @@ from agent_host.application import (
     ExperimentalRouterSummary,
     OrganizationAccessError,
     OrganizationPermissionError,
+    RouterPaymentRequiredError,
 )
 from agent_host.contracts import (
     ExperimentalRouterResponseBody,
@@ -143,6 +144,9 @@ async def apply_experimental_router(
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except (OrganizationAccessError, OrganizationPermissionError) as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except RouterPaymentRequiredError as exc:
+        # Connect a subscription or key, then apply again.
+        raise HTTPException(status_code=424, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return _router_response_body(applied)

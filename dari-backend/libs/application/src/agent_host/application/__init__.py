@@ -103,7 +103,7 @@ from .experimental_routers import (
     ExperimentalRouterService,
     ExperimentalRouterSummary,
 )
-from .router_specs import RouterSpecService
+from .router_specs import RouterPaymentRequiredError, RouterSpecService
 from .routing_billing import ROUTER_DECISION_FEE_USD
 from .routing_model_catalog import (
     RouterModelCatalogEntry,
@@ -117,6 +117,7 @@ __all__ = [
     "AdminService",
     "ExperimentalRouterService",
     "ExperimentalRouterSummary",
+    "RouterPaymentRequiredError",
     "RouterSpecService",
     "BillingService",
     "CostEventService",

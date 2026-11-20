@@ -106,6 +106,8 @@ dari setup claude --router opus-deepseek --default
 
 `dari router` acts on the gateway while agents route through one; `--hosted` acts on your hosted org instead. `pull` needs a hosted sign-in. `dari setup <agent> --router <name>` pulls or applies the router and points the agent at it; `--default` keeps it for later launches on a local gateway.
 
+When a router's model has no subscription or API key behind it yet, a launch in a terminal shows what each model needs and connects it there: a plan to sign in to, or on a local gateway an API key to paste. Without a terminal, it names the command for each.
+
 The gateway pays with its own subscriptions and API keys, so `payment.allow` only decides whether subscriptions serve the router; Dari credits don't apply. Settings under `hosted` and `routing.rules` run only on hosted Dari: the gateway ignores `hosted` and refuses `rules`. A model's `provider` may be `fireworks` or `opencode-go`, so a spec can run DeepSeek on an OpenCode Go plan.
 
 To load specs at startup instead, set `DARI_GATEWAY_ROUTERS_DIR` to a directory of `*.yaml` files; each file's name is its router's name. A spec saved through the CLI replaces a file or config router with the same name until it is deleted.
