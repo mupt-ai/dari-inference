@@ -1196,7 +1196,12 @@ class RoutingRequestIngestPayload(BaseModel):
 
     @model_validator(mode="after")
     def validate_request_attribution(self) -> RoutingRequestIngestPayload:
-        if self.attributed_user_id is not None and self.api_key_id is None:
+        # A Dari Link request is attributed to its grant's user, with no key.
+        if (
+            self.attributed_user_id is not None
+            and self.api_key_id is None
+            and self.link is None
+        ):
             raise ValueError("api_key_id is required when attributed_user_id is set.")
         if (self.client_request_json is None) != (self.client_request_format is None):
             raise ValueError(

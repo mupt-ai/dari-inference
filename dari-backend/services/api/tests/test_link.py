@@ -994,6 +994,8 @@ def test_a_personal_endpoint_is_a_grant_with_a_key_and_monthly_limits() -> None:
             headers=INTERNAL,
             json={
                 **payload,
+                # As the gateway reports it: the grant's user, with no API key.
+                "attributed_user_id": user_id,
                 "link": {
                     "grant_id": grant_id,
                     "tags": {},
