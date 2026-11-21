@@ -46,6 +46,9 @@ asyncio_mode = "auto"
 
 [tool.coverage.run]
 parallel = true
+# SQLAlchemy's async session switches greenlets; without this, Python 3.12
+# loses every line after the first database await.
+concurrency = ["greenlet", "thread"]
 
 [tool.coverage.report]
 fail_under = 93
