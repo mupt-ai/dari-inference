@@ -637,11 +637,19 @@ def test_listing_with_refresh_usage_reads_opencode_go_plans() -> None:
         now = datetime.now(tz=UTC).replace(microsecond=0)
         reader = client.app.state.subscription_usage_reader
         go_reads: list[tuple[str, str | None]] = []
+        # Each read waits for the other to start, so they must run in parallel.
+        both_started = asyncio.Event()
+
+        async def started() -> None:
+            if len(go_reads) + len(claude_reads) == 2:
+                both_started.set()
+            await asyncio.wait_for(both_started.wait(), timeout=5)
 
         async def read_go_usage(
             access_token: str, workspace: str | None
         ) -> SubscriptionUsage:
             go_reads.append((access_token, workspace))
+            await started()
             return SubscriptionUsage(
                 utilization=0.75,
                 resets_at=now + timedelta(days=20),
@@ -659,6 +667,7 @@ def test_listing_with_refresh_usage_reads_opencode_go_plans() -> None:
             access_token: str, account_id: str | None
         ) -> SubscriptionUsage:
             claude_reads.append(access_token)
+            await started()
             return SubscriptionUsage(
                 utilization=0.19,
                 resets_at=now + timedelta(days=3),

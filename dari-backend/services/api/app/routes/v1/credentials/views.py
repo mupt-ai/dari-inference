@@ -84,7 +84,7 @@ async def list_credentials(
     """List credentials for one accessible organization."""
     try:
         if refresh_usage:
-            await usage_reader.refresh_stale(session, user_id=org.user_id)
+            await usage_reader.refresh_stale(user_id=org.user_id)
         credentials = await credential_service.list_credentials(
             session,
             org.organization_id,

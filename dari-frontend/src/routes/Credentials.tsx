@@ -58,17 +58,30 @@ export default function Credentials() {
     setCredentials(null);
     setLoadError(null);
     setAwsAssumeRole(null);
-    listCredentials(ctx.currentOrg.id, { refreshUsage: true })
-      .then(
-        ({
-          credentials: items,
-          aws_assume_role,
-        }) => {
-          if (cancelled) return;
-          setCredentials(items);
-          setAwsAssumeRole(aws_assume_role);
-        },
-      )
+    const orgId = ctx.currentOrg.id;
+    // Show the last saved plan usage at once, then re-read it from the
+    // providers, which takes a second or more.
+    listCredentials(orgId)
+      .then(({ credentials: items, aws_assume_role }) => {
+        if (cancelled) return;
+        setCredentials(items);
+        setAwsAssumeRole(aws_assume_role);
+        listCredentials(orgId, { refreshUsage: true })
+          .then(({ credentials: refreshed }) => {
+            if (cancelled) return;
+            // Only usage is taken, so an edit made meanwhile is kept.
+            const usage = new Map(refreshed.map((item) => [item.id, item.usage]));
+            setCredentials((current) =>
+              current?.map((item) =>
+                usage.has(item.id)
+                  ? { ...item, usage: usage.get(item.id) ?? null }
+                  : item,
+              ) ?? null,
+            );
+          })
+          // The saved readings stay on screen.
+          .catch(() => {});
+      })
       .catch((e) => {
         if (!cancelled) {
           setLoadError(e instanceof Error ? e.message : String(e));

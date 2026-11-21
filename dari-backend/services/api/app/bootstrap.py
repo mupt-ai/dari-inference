@@ -151,6 +151,7 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             usage_client=codex_client,
         ),
         subscription_usage_reader=SubscriptionUsageReader(
+            session_factory=session_factory,
             resolver=organization_credential_resolver,
             credential_service=organization_credential_service,
             codex_usage_reader=codex_client.subscription_usage,
