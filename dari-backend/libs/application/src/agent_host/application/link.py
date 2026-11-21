@@ -46,8 +46,9 @@ LINK_API_KEY = "api_key"
 
 # A stored budget: ``[{"window_minutes": int, "max_tokens": int}]``.
 LinkBudget = list[tuple[int, int]]
-# Stored monthly spend limits: ``[{"credential_id": str, "monthly_usd": float}]``.
-LinkLimits = list[tuple[str, float]]
+# Stored limits: ``[{"credential_id": str, "max_percent" | "monthly_usd": float}]``,
+# kept as ``(credential_id, field, amount)``.
+LinkLimits = list[tuple[str, str, float]]
 
 # The built-in app every personal endpoint's grant belongs to; nothing signs
 # in to it. The gateway names it too (``LINK_PERSONAL_CLIENT_ID``).
@@ -78,17 +79,19 @@ def parse_link_budget(value: list[dict[str, int]] | None) -> LinkBudget:
 
 
 def parse_link_limits(value: list[dict[str, Any]] | None) -> LinkLimits:
-    """``(credential_id, monthly_usd)`` of stored limits."""
+    """``(credential_id, field, amount)`` of stored limits."""
     return [
-        (str(entry["credential_id"]), float(entry["monthly_usd"]))
+        (str(entry["credential_id"]), field, float(entry[field]))
         for entry in value or []
+        for field in ("max_percent", "monthly_usd")
+        if entry.get(field) is not None
     ]
 
 
 def _limits_json(limits: LinkLimits) -> list[dict[str, Any]] | None:
     return [
-        {"credential_id": credential_id, "monthly_usd": monthly_usd}
-        for credential_id, monthly_usd in limits
+        {"credential_id": credential_id, field: amount}
+        for credential_id, field, amount in limits
     ] or None
 
 

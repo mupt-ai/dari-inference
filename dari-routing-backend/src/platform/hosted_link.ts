@@ -1,6 +1,6 @@
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
-import { type LinkTokenCounts, budgetBody, limitsBody } from "@mupt-ai/dari-gateway/link/budget";
+import { type LinkTokenCounts, budgetBody, limitsBody, validLimits } from "@mupt-ai/dari-gateway/link/budget";
 import { SUBSCRIPTION_PLAN_LABELS } from "@mupt-ai/dari-gateway/link/errors";
 import type { LinkTokenIssue, LinkTokenKind } from "@mupt-ai/dari-gateway/link/grants";
 import { LINK_KEY_PROVIDERS, linkKeyProviderName } from "@mupt-ai/dari-gateway/link/key_providers";
@@ -285,10 +285,9 @@ function grantFrom(value: unknown): LinkGrantRecord {
 }
 
 function limitsFrom(value: unknown): LinkLimit[] {
-  return list(value ?? []).map((entry) => {
-    if (typeof entry.monthly_usd !== "number") throw malformed();
-    return { credentialId: text(entry.credential_id), monthlyUsd: entry.monthly_usd };
-  });
+  const limits = validLimits(value ?? []);
+  if (limits === null) throw malformed();
+  return limits;
 }
 
 function planAdded(body: Record<string, unknown>): LinkPlanAdded {

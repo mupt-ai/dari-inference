@@ -8,7 +8,7 @@ registration uses under ``/v1/organizations/{organization_id}/link``.
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .credentials import SubscriptionOAuthProvider
 
@@ -60,13 +60,22 @@ class LinkBudgetEntry(BaseModel):
 
 
 class LinkLimitEntry(BaseModel):
-    """The most a grant may spend on one of its plans or keys a calendar
-    month, in US dollars."""
+    """A grant's limit on one of its plans or keys: for a plan, the share of
+    its quota, in percent, past which the grant stops using it; for a key, the
+    most the grant may spend on it a calendar month, in US dollars. Exactly
+    one is set."""
 
     model_config = ConfigDict(extra="forbid")
 
     credential_id: str = _ID
-    monthly_usd: float = Field(ge=0)
+    max_percent: float | None = Field(default=None, gt=0, le=100)
+    monthly_usd: float | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _one_limit(self) -> "LinkLimitEntry":
+        if (self.max_percent is None) == (self.monthly_usd is None):
+            raise ValueError("Set exactly one of max_percent and monthly_usd.")
+        return self
 
 
 class LinkAppBody(BaseModel):

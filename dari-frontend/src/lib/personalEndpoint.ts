@@ -10,8 +10,21 @@ export type EndpointSpend = {
   // This calendar month (UTC); a plan's is what its requests would have cost
   // at API prices.
   spent_usd: number;
+  // A key's limit.
   monthly_usd: number | null;
+  // A plan's limit: the share of its quota past which the endpoint stops
+  // using it, and its most-used window now (null when not reported yet).
+  max_percent: number | null;
+  used_percent: number | null;
   reached: boolean;
+  resets_at: string | null;
+};
+
+// A plan takes `max_percent`, an API key `monthly_usd`.
+export type EndpointLimit = {
+  credential_id: string;
+  max_percent?: number | null;
+  monthly_usd?: number | null;
 };
 
 export type PersonalEndpoint = {
@@ -20,11 +33,11 @@ export type PersonalEndpoint = {
   endpoint: boolean;
   credential_ids: string[];
   created_at: string;
-  limits: { credential_id: string; monthly_usd: number }[];
+  limits: EndpointLimit[];
   spend: EndpointSpend[];
 };
 
-export type EndpointLimits = { credential_id: string; monthly_usd: number }[];
+export type EndpointLimits = EndpointLimit[];
 
 export async function listPersonalEndpoints(): Promise<PersonalEndpoint[]> {
   const { grants } = await routingFetch<{ grants: PersonalEndpoint[] }>(

@@ -32,7 +32,7 @@ import {
 import { scrubSecrets } from "@mupt-ai/dari-gateway/telemetry/scrub";
 import { compareRouterSelection } from "../runtime/router_shadow";
 import { hostedLeaseStore } from "./hosted_lease_store";
-import { hostedLink, hostedLinkStore } from "./hosted_link";
+import { hostedLink, hostedLinkStore, hostedLinkUsers } from "./hosted_link";
 import { subscriptionOAuthProviderFor } from "@mupt-ai/dari-gateway/providers/subscription_limits";
 import { internalBackendFetch } from "./internal_backend";
 
@@ -60,7 +60,7 @@ export const hostedPlatform: GatewayPlatform = {
 export async function resolveRouter(args: ResolveRouterRequest): Promise<ResolvedRouter> {
   // A Dari Link token is checked here, live and within its budget; the
   // control plane serves its grant's plans.
-  const grant = await linkTokenGrant(hostedLinkStore, args.apiKey);
+  const grant = await linkTokenGrant(hostedLinkStore, hostedLinkUsers, args.apiKey);
   if (grant !== null && args.routerId !== DEFAULT_ROUTER_ALIAS) {
     throw new HttpError(403, "Dari Link tokens serve only the default router.", "permission_denied");
   }

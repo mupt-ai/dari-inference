@@ -914,7 +914,7 @@ def test_a_personal_endpoint_is_a_grant_with_a_key_and_monthly_limits() -> None:
                 "user_id": user_id,
                 "name": "Cursor",
                 "credential_ids": [codex],
-                "limits": [{"credential_id": codex, "monthly_usd": 20}],
+                "limits": [{"credential_id": codex, "max_percent": 80}],
                 "key": {"token_hash": _hash(key), "kind": "key", "expires_at": None},
                 "now": _now(),
             },
@@ -923,7 +923,9 @@ def test_a_personal_endpoint_is_a_grant_with_a_key_and_monthly_limits() -> None:
         grant = _post(client, "/grants/get", {"grant_id": grant_id})["grant"]
         assert grant["client_id"] == "lnk_personal"
         assert grant["app_name"] == "Cursor"
-        assert grant["limits"] == [{"credential_id": codex, "monthly_usd": 20.0}]
+        assert grant["limits"] == [
+            {"credential_id": codex, "max_percent": 80.0, "monthly_usd": None}
+        ]
         token = _record(client, key)
         # The router keeps a grant's leases under the grant's id.
         lease = client.post(
@@ -961,7 +963,7 @@ def test_a_personal_endpoint_is_a_grant_with_a_key_and_monthly_limits() -> None:
         grant = _post(client, "/grants/get", {"grant_id": grant_id})["grant"]
         assert (grant["app_name"], grant["limits"]) == (
             "Zed",
-            [{"credential_id": codex, "monthly_usd": 5.5}],
+            [{"credential_id": codex, "max_percent": None, "monthly_usd": 5.5}],
         )
 
         # A grant runs apart from any router: on its own id, with every model
@@ -1022,3 +1024,19 @@ def test_a_personal_endpoint_is_a_grant_with_a_key_and_monthly_limits() -> None:
 
         # The request row names no router.
         assert asyncio.run(router_of_request()) is None
+
+
+def test_binding_only_usage_is_one_window() -> None:
+    from agent_host.contracts.credentials import SubscriptionUsage
+
+    from app.routes.internal.link import _usage_windows
+
+    resets_at = datetime.now(tz=UTC) + timedelta(hours=2)
+    [window] = _usage_windows(SubscriptionUsage(utilization=0.8, resets_at=resets_at))
+    assert (window.utilization, window.resets_at, window.model_family) == (
+        0.8,
+        resets_at,
+        None,
+    )
+    assert 119 <= window.minutes <= 120
+    assert _usage_windows(None) == []

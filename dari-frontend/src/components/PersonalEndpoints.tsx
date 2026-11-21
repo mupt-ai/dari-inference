@@ -132,8 +132,8 @@ export function PersonalEndpoints({ disabled = false }: { disabled?: boolean }) 
           <HelpTooltip label="About endpoints">
             Use your subscriptions and API keys in apps that take your own key.
             Each endpoint serves you alone, on the plans and keys you choose,
-            each up to its monthly limit. A subscription's spend is what its
-            requests would cost at API prices.
+            each up to its limit: a subscription up to a share of its quota,
+            counting all its use, and an API key up to a monthly spend.
           </HelpTooltip>
         </h2>
         <Button
@@ -308,9 +308,17 @@ function CredentialSpend({
   spend: EndpointSpend;
   plan: LinkPlan | undefined;
 }) {
+  // A plan still limited in dollars, as before shares, shows its dollars.
+  const key = plan?.kind === "api_key" || spend.monthly_usd !== null;
   const limit = spend.monthly_usd;
-  const share =
-    limit === null || limit === 0 ? null : Math.min(1, spend.spent_usd / limit);
+  const used = key
+    ? limit === null || limit === 0
+      ? null
+      : spend.spent_usd / limit
+    : spend.used_percent === null
+      ? null
+      : spend.used_percent / 100;
+  const share = used === null ? null : Math.min(1, used);
   return (
     <li className="flex min-h-12 items-center gap-4 px-4 py-2">
       <div className="min-w-0 flex-1">
@@ -323,12 +331,29 @@ function CredentialSpend({
       </div>
       <div className="w-36 shrink-0 text-right sm:w-44">
         <div className="text-xs tabular-nums">
-          <span className={cn(spend.reached ? "text-warning" : "text-foreground")}>
-            {usd(spend.spent_usd)}
-          </span>
-          <span className="text-faint">
-            {limit === null ? " · No Limit" : ` of ${usd(limit)}`}
-          </span>
+          {key ? (
+            <>
+              <span className={cn(spend.reached ? "text-warning" : "text-foreground")}>
+                {usd(spend.spent_usd)}
+              </span>
+              <span className="text-faint">
+                {limit === null ? " · No Limit" : ` of ${usd(limit)}`}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className={cn(spend.reached ? "text-warning" : "text-foreground")}>
+                {spend.used_percent === null
+                  ? "Not Reported"
+                  : `${Math.round(spend.used_percent)}% Used`}
+              </span>
+              <span className="text-faint">
+                {spend.max_percent === null
+                  ? " · No Limit"
+                  : ` · Stops At ${spend.max_percent}%`}
+              </span>
+            </>
+          )}
         </div>
         {share !== null ? (
           <span className="mt-1.5 block h-1 w-full overflow-hidden rounded-full bg-muted">
@@ -407,16 +432,30 @@ function EndpointDialog({
           const limit = endpoint?.limits.find(
             (entry) => entry.credential_id === id,
           );
-          return [id, limit === undefined ? "" : String(limit.monthly_usd)];
+          return [
+            id,
+            String(limit?.max_percent ?? limit?.monthly_usd ?? ""),
+          ];
         }),
       ),
   );
+  // A key's limit is dollars a month, and so is a plan's still limited in
+  // dollars from before shares; any other plan's is a share of its quota.
+  const dollars = (plan: LinkPlan) =>
+    plan.kind === "api_key" ||
+    (endpoint?.limits.some(
+      (entry) => entry.credential_id === plan.id && entry.monthly_usd != null,
+    ) ??
+      false);
   const [agreed, setAgreed] = useState(endpoint !== null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const limitsValid = [...selected.values()].every(
-    (value) => value.trim() === "" || Number(value) >= 0,
-  );
+  const limitsValid = plans.every((plan) => {
+    const value = selected.get(plan.id)?.trim() ?? "";
+    if (value === "") return true;
+    const amount = Number(value);
+    return dollars(plan) ? amount >= 0 : amount > 0 && amount <= 100;
+  });
 
   function toggle(id: string, on: boolean) {
     setSelected((current) => {
@@ -437,9 +476,12 @@ function EndpointDialog({
       credential_ids: chosen.map((plan) => plan.id),
       limits: chosen.flatMap((plan) => {
         const limit = selected.get(plan.id)!.trim();
-        return limit === ""
-          ? []
-          : [{ credential_id: plan.id, monthly_usd: Number(limit) }];
+        if (limit === "") return [];
+        return [
+          dollars(plan)
+            ? { credential_id: plan.id, monthly_usd: Number(limit) }
+            : { credential_id: plan.id, max_percent: Number(limit) },
+        ];
       }),
     };
     try {
@@ -496,8 +538,10 @@ function EndpointDialog({
                 </DialogPrimitive.Title>
                 <HelpTooltip label={`About ${title}`}>
                   A subscription serves first; an API key serves its provider's
-                  models when no chosen subscription can. Leave a limit empty
-                  for none.
+                  models when no chosen subscription can. A subscription stops
+                  serving once its quota is used past its limit, by anything,
+                  until the window resets; a key, once it spends its monthly
+                  limit. Leave a limit empty for none.
                 </HelpTooltip>
               </div>
 
@@ -570,13 +614,20 @@ function EndpointDialog({
                       </label>
                       {on ? (
                         <div className="flex items-center justify-between gap-3 border-t border-border px-3 py-2">
-                          <span className="text-xs text-faint">Monthly Limit</span>
+                          <span className="text-xs text-faint">
+                            {dollars(plan) ? "Monthly Limit" : "Most Of Plan"}
+                          </span>
                           <div className="relative w-28">
-                            <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[13px] text-faint">
-                              $
+                            <span
+                              className={cn(
+                                "pointer-events-none absolute top-1/2 -translate-y-1/2 text-[13px] text-faint",
+                                dollars(plan) ? "left-2.5" : "right-2.5",
+                              )}
+                            >
+                              {dollars(plan) ? "$" : "%"}
                             </span>
                             <Input
-                              aria-label={`${planName(plan)} Monthly Limit`}
+                              aria-label={`${planName(plan)} ${dollars(plan) ? "Monthly Limit" : "Most Of Plan"}`}
                               inputMode="decimal"
                               placeholder="No Limit"
                               disabled={saving}
@@ -586,7 +637,10 @@ function EndpointDialog({
                                   new Map(current).set(plan.id, event.target.value),
                                 )
                               }
-                              className="h-8 pl-6 text-[13px] tabular-nums"
+                              className={cn(
+                                "h-8 text-[13px] tabular-nums",
+                                dollars(plan) ? "pl-6" : "pr-6",
+                              )}
                             />
                           </div>
                         </div>

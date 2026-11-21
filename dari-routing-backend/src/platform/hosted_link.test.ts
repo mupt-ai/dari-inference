@@ -246,8 +246,8 @@ test("an app registers with an organization key, and only with one", async () =>
     budget: [{ windowMinutes: 10080, maxTokens: 500_000, usedTokens: 512_000, resetsAt: new Date(now - 2 * HOUR + 10080 * 60_000).toISOString() }],
     endpoint: false,
     spend: [
-      { credentialId: "cred_a", spentUsd: 0, monthlyUsd: null, reached: false },
-      { credentialId: "cred_k", spentUsd: 0, monthlyUsd: null, reached: false },
+      { credentialId: "cred_a", spentUsd: 0, monthlyUsd: null, maxPercent: null, usedPercent: null, reached: false, resetsAt: null },
+      { credentialId: "cred_k", spentUsd: 0, monthlyUsd: null, maxPercent: null, usedPercent: null, reached: false, resetsAt: null },
     ],
   });
   // The control plane sees the token's hash and then the grant's id, never the token.
@@ -572,11 +572,17 @@ test("a personal endpoint is stored with its key, and its spend read back per pl
     client_id: "lnk_personal",
     app_name: "Cursor",
     credential_ids: ["cred_a", "cred_k"],
-    limits: [{ credential_id: "cred_a", monthly_usd: 50 }],
+    limits: [{ credential_id: "cred_a", max_percent: 80 }, { credential_id: "cred_k", monthly_usd: 50 }],
   };
+  const resetsAt = new Date(Date.now() + 3_600_000).toISOString();
+  const plans = [
+    { ...PLAN, usage: [{ minutes: 300, utilization: 0.85, resets_at: resetsAt }] },
+    { ...PLAN, id: "cred_k", kind: "api_key", provider: "openai", name: "PROVIDER_OPENAI_1" },
+  ];
   const calls = storage({
     manager: { user_id: "usr_1" },
-    plans: { plans: [PLAN, { ...PLAN, id: "cred_k", kind: "api_key", provider: "openai", name: "PROVIDER_OPENAI_1" }] },
+    plans: { plans },
+    "plans/by-id": { plans },
     "grants/create-endpoint": { grant_id: "lgr_e" },
     "grants/get": { grant: endpointGrant },
     "grants/budget-uses": {
@@ -590,7 +596,7 @@ test("a personal endpoint is stored with its key, and its spend read back per pl
     apiKey: "dari_session",
     name: "Cursor",
     credentialIds: ["cred_k", "cred_a"],
-    limits: [{ credentialId: "cred_a", monthlyUsd: 50 }],
+    limits: [{ credentialId: "cred_a", maxPercent: 80 }, { credentialId: "cred_k", monthlyUsd: 50 }],
   });
 
   const created = calls.find((call) => call.url === "grants/create-endpoint")!.body;
@@ -598,7 +604,7 @@ test("a personal endpoint is stored with its key, and its spend read back per pl
     user_id: "usr_1",
     name: "Cursor",
     credential_ids: ["cred_a", "cred_k"],
-    limits: [{ credential_id: "cred_a", monthly_usd: 50 }],
+    limits: [{ credential_id: "cred_a", max_percent: 80 }, { credential_id: "cred_k", monthly_usd: 50 }],
     // Only the key's hash is stored.
     key: { token_hash: linkHash(key), kind: "key", expires_at: null },
     now: expect.any(Number),
@@ -608,8 +614,8 @@ test("a personal endpoint is stored with its key, and its spend read back per pl
     appName: "Cursor",
     endpoint: true,
     spend: [
-      { credentialId: "cred_a", spentUsd: 1.5, monthlyUsd: 50, reached: false },
-      { credentialId: "cred_k", spentUsd: 0, monthlyUsd: null, reached: false },
+      { credentialId: "cred_a", spentUsd: 1.5, maxPercent: 80, usedPercent: 85, reached: true, resetsAt },
+      { credentialId: "cred_k", spentUsd: 0, monthlyUsd: 50, reached: false },
     ],
   });
 });

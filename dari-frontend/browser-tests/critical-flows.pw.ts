@@ -332,7 +332,7 @@ test("manages each personal subscription from its menu", async ({ page, request 
   await page.screenshot({ path: "browser-test-results/personal-subscriptions-mobile.png", fullPage: true });
 });
 
-test("creates a personal endpoint with a monthly limit per plan and key", async ({ page, request }) => {
+test("creates a personal endpoint with a quota share per plan and a monthly limit per key", async ({ page, request }) => {
   const session = await createSession(request, "personal-endpoint");
   await bootstrapUser(request, session.access_token);
   await signIn(page, session);
@@ -374,10 +374,10 @@ test("creates a personal endpoint with a monthly limit per plan and key", async 
     credential_ids: ["cred_codex", "cred_openai"],
     created_at: "2026-11-20T00:00:00Z",
     budget: [],
-    limits: [{ credential_id: "cred_codex", monthly_usd: 50 }],
+    limits: [{ credential_id: "cred_codex", max_percent: 70 }, { credential_id: "cred_openai", monthly_usd: 50 }],
     spend: [
-      { credential_id: "cred_codex", spent_usd: 12.4, monthly_usd: 50, reached: false },
-      { credential_id: "cred_openai", spent_usd: 0, monthly_usd: null, reached: false },
+      { credential_id: "cred_codex", spent_usd: 12.4, monthly_usd: null, max_percent: 70, used_percent: 42, reached: false, resets_at: null },
+      { credential_id: "cred_openai", spent_usd: 12.4, monthly_usd: 50, max_percent: null, used_percent: null, reached: false, resets_at: null },
     ],
   };
   // An app's Link connection is not an endpoint, and is not listed.
@@ -400,8 +400,9 @@ test("creates a personal endpoint with a monthly limit per plan and key", async 
   await expect(dialog).toContainText("Claude Pro/Max · Claude Code Only");
   await dialog.getByRole("textbox").first().fill("Cursor");
   await dialog.getByRole("checkbox", { name: /plus@example\.test/ }).check();
-  await dialog.getByRole("textbox", { name: "plus@example.test Monthly Limit" }).fill("50");
+  await dialog.getByRole("textbox", { name: "plus@example.test Most Of Plan" }).fill("70");
   await dialog.getByRole("checkbox", { name: /Key ending 4f2a/ }).check();
+  await dialog.getByRole("textbox", { name: /Key ending 4f2a Monthly Limit/ }).fill("50");
   const submit = dialog.getByRole("button", { name: "Create Endpoint" });
   await expect(submit).toBeDisabled();
   await dialog.getByRole("checkbox", { name: /Only for me/ }).check();
@@ -412,11 +413,11 @@ test("creates a personal endpoint with a monthly limit per plan and key", async 
   expect(created).toEqual({
     name: "Cursor",
     credential_ids: ["cred_codex", "cred_openai"],
-    limits: [{ credential_id: "cred_codex", monthly_usd: 50 }],
+    limits: [{ credential_id: "cred_codex", max_percent: 70 }, { credential_id: "cred_openai", monthly_usd: 50 }],
   });
   const card = page.getByRole("region", { name: "Cursor" });
+  await expect(card).toContainText("42% Used · Stops At 70%");
   await expect(card).toContainText("$12.40 of $50.00");
-  await expect(card).toContainText("No Limit");
   await expect(card).toContainText("dlk_key_personal");
   await expect(card).toContainText("/v1");
   await expect(page.getByRole("region", { name: "Notes" })).toHaveCount(0);

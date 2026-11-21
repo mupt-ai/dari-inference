@@ -12,6 +12,7 @@ milliseconds. Refusals answer 400, 403, or 404 with
 
 from __future__ import annotations
 
+import math
 from datetime import UTC, datetime
 
 import jwt
@@ -58,6 +59,7 @@ from agent_host.application.organizations import (
 from agent_host.application.subscription_oauth import (
     OrganizationCredentialOAuthService,
 )
+from agent_host.contracts.credentials import SubscriptionUsage
 from agent_host.contracts.helpers.datetimes import normalize_utc
 from agent_host.contracts.link_api import (
     LinkApiKeyPayload,
@@ -226,17 +228,34 @@ def _subscription_body(record: OrganizationCredential) -> LinkSubscriptionBody:
             if until is None or normalize_utc(until) <= datetime.now(tz=UTC)
             else until
         ),
-        # The windows the plan last reported that have not reset.
-        usage=[
-            LinkUsageWindowBody(
-                model_family=window.model_family,
-                minutes=window.minutes,
-                utilization=window.utilization,
-                resets_at=window.resets_at,
-            )
-            for window in (usage.windows if usage is not None else ())
-        ],
+        usage=_usage_windows(usage),
     )
+
+
+def _usage_windows(usage: SubscriptionUsage | None) -> list[LinkUsageWindowBody]:
+    """The windows the plan last reported that have not reset. Usage reported
+    without per-window detail has only its binding window, which still counts
+    against a plan's share limit, so it is one window here."""
+    if usage is None:
+        return []
+    if not usage.windows:
+        left = normalize_utc(usage.resets_at) - datetime.now(tz=UTC)
+        return [
+            LinkUsageWindowBody(
+                minutes=max(1, math.ceil(left.total_seconds() / 60)),
+                utilization=usage.utilization,
+                resets_at=usage.resets_at,
+            )
+        ]
+    return [
+        LinkUsageWindowBody(
+            model_family=window.model_family,
+            minutes=window.minutes,
+            utilization=window.utilization,
+            resets_at=window.resets_at,
+        )
+        for window in usage.windows
+    ]
 
 
 def _budget_body(value: list[dict[str, int]] | None) -> list[LinkBudgetEntry]:
@@ -252,13 +271,18 @@ def _budget(entries: list[LinkBudgetEntry]) -> list[tuple[int, int]]:
 
 def _limits_body(value: list[dict[str, object]] | None) -> list[LinkLimitEntry]:
     return [
-        LinkLimitEntry(credential_id=credential_id, monthly_usd=monthly_usd)
-        for credential_id, monthly_usd in parse_link_limits(value)
+        LinkLimitEntry.model_validate({"credential_id": credential_id, field: amount})
+        for credential_id, field, amount in parse_link_limits(value)
     ]
 
 
-def _limits(entries: list[LinkLimitEntry]) -> list[tuple[str, float]]:
-    return [(entry.credential_id, entry.monthly_usd) for entry in entries]
+def _limits(entries: list[LinkLimitEntry]) -> list[tuple[str, str, float]]:
+    return [
+        (entry.credential_id, "max_percent", entry.max_percent)
+        if entry.max_percent is not None
+        else (entry.credential_id, "monthly_usd", entry.monthly_usd or 0.0)
+        for entry in entries
+    ]
 
 
 def _grant_body(grant: LinkGrant, app: LinkApp) -> LinkGrantBody:
