@@ -673,6 +673,20 @@ async def test_eval_service_resolves_all_active_public_calibration_scores() -> N
                 session,
                 model_configs=model_configs,
             )
+
+        class _UnexpectedSession:
+            async def execute(self, _statement: object) -> object:
+                raise AssertionError("a fresh catalog should not be reread")
+
+        # Every routed request resolves the catalog; only the first one in a
+        # minute reads it.
+        assert (
+            await eval_service.resolve_public_catalog(
+                _UnexpectedSession(),  # type: ignore[arg-type]
+                model_configs=model_configs,
+            )
+            == catalog
+        )
     finally:
         await engine.dispose()
 
