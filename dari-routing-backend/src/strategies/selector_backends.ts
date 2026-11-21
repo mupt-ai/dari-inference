@@ -34,6 +34,29 @@ export function selectorBackendFromEnvironment(
   );
 }
 
+/* The selector chain, or, when its settings are missing, a selector that fails
+   every selection with the missing setting. Only `dari/routing` selects, so
+   Dari Link and named models keep serving without it. */
+export function selectorBackendOrUnconfigured(
+  env: Record<string, string | undefined>,
+): SelectorBackend {
+  try {
+    return selectorBackendFromEnvironment(env);
+  } catch (error) {
+    if (!(error instanceof HttpError) || error.code !== "configuration_error") throw error;
+    console.error(`Routed requests fail until the selector is configured: ${error.message}`);
+    // Every routed request asks for the lease menu before any hold, so it
+    // fails here too rather than continuing on the previous decision.
+    return {
+      selectorModel: "unconfigured",
+      supportsSpeculativeRouting: false,
+      negotiatedLeaseTurns: () => Promise.reject(error),
+      contextWindowChars: () => Promise.reject(error),
+      select: () => Promise.reject(error),
+    };
+  }
+}
+
 function dariPolicyBackendFromEnvironment(
   env: Record<string, string | undefined>,
 ): SelectorBackend {

@@ -3,7 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { createGrpoPolicySelectorBackend } from "./grpo_policy";
 import { parseGrpoPolicyCompletion } from "./grpo_policy_response";
 import { selectModel, selectorTraceFromError } from "@mupt-ai/dari-gateway/strategies/routing";
-import { selectorBackendFromEnvironment } from "./selector_backends";
+import { selectorBackendFromEnvironment, selectorBackendOrUnconfigured } from "./selector_backends";
 
 const policyModel = "router-grpo-fullctx150-nf4";
 const policyRevision = "eda01bf907bdf10556d60dbaaf56062ba276319d";
@@ -218,6 +218,14 @@ test("compacts long policy history exactly like GRPO training", async () => {
     17_000,
   );
   expect(JSON.stringify(messages).length).toBeGreaterThan(420_000);
+});
+
+test("an unconfigured selector chain fails each selection, not the service", async () => {
+  const backend = selectorBackendOrUnconfigured({ DARI_ROUTING_SELECTOR_API_KEY: "sk-selector" });
+  expect(backend.supportsSpeculativeRouting).toBe(false);
+  for (const call of [backend.negotiatedLeaseTurns!, backend.contextWindowChars]) {
+    await expect(call()).rejects.toThrow("DARI_ROUTING_JEV_API_KEY is required.");
+  }
 });
 
 test("requires complete configuration for the production selector chain", () => {

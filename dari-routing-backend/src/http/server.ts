@@ -13,7 +13,7 @@ import { initPostHog, shutdownPostHog } from "../observability/posthog";
 import { initSentry, shutdownSentry } from "../observability/sentry";
 import { hostedActivity } from "../platform/hosted_activity";
 import { hostedPlatform } from "../platform/hosted_platform";
-import { selectorBackendFromEnvironment } from "../strategies/selector_backends";
+import { selectorBackendOrUnconfigured } from "../strategies/selector_backends";
 
 const port = Number(process.env.PORT ?? "8080");
 
@@ -50,9 +50,7 @@ export function createRequestHandler(
 
 export function startServer(
   listenPort: number = port,
-  selectorBackend: SelectorBackend = selectorBackendFromEnvironment(
-    process.env,
-  ),
+  selectorBackend: SelectorBackend = selectorBackendOrUnconfigured(process.env),
   platform: GatewayPlatform = hostedPlatform,
 ) {
   return startGatewayServer(listenPort, createRequestHandler(selectorBackend, platform), {

@@ -43,7 +43,7 @@ import { planDetail, planName, type LinkPlan } from "@/lib/linkPlans";
 import { cn, copyTextToClipboard, errorMessage } from "@/lib/utils";
 
 const PERSONAL_USE_TERMS =
-  "Only for me, in apps that take my own key. Not for serving anyone else.";
+  "Only for me, in apps that take my key. Not for serving others.";
 
 const usd = (value: number) =>
   `$${value.toLocaleString(undefined, {
@@ -502,7 +502,7 @@ function EndpointDialog({
               </div>
 
               <label className="mb-5 block">
-                <span className="mb-2 block text-[13px] font-medium">Name</span>
+                <span className="mb-2 block text-xs text-faint">Name</span>
                 <Input
                   value={name}
                   maxLength={120}
@@ -624,14 +624,14 @@ function EndpointDialog({
                 {endpoint ? "Save" : "Create Endpoint"}
               </Button>
               {endpoint ? null : (
-                <label className="mt-3 flex items-center justify-center gap-1.5 text-center text-xs text-faint">
+                <label className="mt-4 flex cursor-pointer items-start gap-1.5 text-left text-[11px] leading-4 text-faint">
                   <Checkbox
                     checked={agreed}
                     disabled={saving}
                     onChange={(event) => setAgreed(event.target.checked)}
                     className="scale-75"
                   />
-                  {PERSONAL_USE_TERMS}
+                  <span>{PERSONAL_USE_TERMS}</span>
                 </label>
               )}
             </div>
