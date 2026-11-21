@@ -142,6 +142,45 @@ test("codex models endpoint advertises text-only input for text-only routers", a
   expect(body.models[0].web_search_tool_type).toBeNull();
 });
 
+// Codex reads this list itself (its provider's model_catalog_url, named by
+// `dari setup codex`), naming its version in the query. It drops a whole list
+// over a null web-search type, so its copy names one; the CLI's keeps the null.
+test("codex models endpoint serves Codex's own fetch a list it can parse", async () => {
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: {
+      organization_id: "org_1",
+      enabled_models: ["deepseek-ai/DeepSeek-V4-Pro-0813"],
+      provider_keys: { fireworks: "sk-fireworks" },
+      provider_key_sources: { fireworks: "user" },
+      model_configs: {
+        "deepseek-ai/DeepSeek-V4-Pro-0813": {
+          provider: "fireworks",
+          native_model_id: "accounts/fireworks/models/deepseek-v4-pro",
+          api: "openai-completions",
+          context_window: 131_000,
+          cost: { input: 1.74, output: 3.48 },
+        },
+      },
+    },
+  });
+
+  const response = await handleRequest(
+    new Request("https://routing.test/rtr_managed/v1/models?client_version=0.171.0", {
+      headers: { Authorization: "Bearer dak_router" },
+    }),
+  );
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-models-etag")).toMatch(/^[0-9a-f]{16}$/);
+  const body = await response.json();
+  expect(body.codex_direct).toBe(true);
+  for (const model of body.models) {
+    expect(model.web_search_tool_type).toBe("text");
+    expect(model).not.toHaveProperty("tool_mode");
+    expect(model).not.toHaveProperty("multi_agent_version");
+  }
+});
+
 test("codex responses websocket probe returns 426 fallback", async () => {
   globalThis.fetch = (async () => {
     throw new Error("websocket fallback should not resolve router config");
