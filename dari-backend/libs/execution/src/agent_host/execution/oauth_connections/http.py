@@ -46,6 +46,7 @@ async def post_form(
     payload: dict[str, str],
     *,
     operation: str,
+    headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     return await asyncio.to_thread(
         request_json,
@@ -53,6 +54,7 @@ async def post_form(
         urlencode(payload).encode("utf-8"),
         "application/x-www-form-urlencoded",
         operation,
+        headers,
     )
 
 
@@ -79,9 +81,12 @@ def request_json(
         with urlopen(request, timeout=timeout) as response:  # noqa: S310 - caller fixes URLs
             raw = response.read()
     except HTTPError as exc:
+        body = _error_body(exc.read())
         raise SubscriptionOAuthProviderError(
             f"{operation} failed with provider status {exc.code}.",
-            error_code=_oauth_error_code(exc.read()),
+            error_code=_string(body.get("error")),
+            status=exc.code,
+            detail=_string(body.get("message")),
         ) from exc
     except (TimeoutError, URLError) as exc:
         raise SubscriptionOAuthProviderError(
@@ -100,11 +105,14 @@ def request_json(
     return decoded
 
 
-def _oauth_error_code(body: bytes) -> str | None:
-    """The RFC 6749 `error` code of a failed response, which is safe to keep."""
+def _error_body(body: bytes) -> dict[str, Any]:
+    """A failed response's JSON object, or an empty one."""
     try:
         decoded = json.loads(body)
     except (json.JSONDecodeError, UnicodeDecodeError):
-        return None
-    error = decoded.get("error") if isinstance(decoded, dict) else None
-    return error if isinstance(error, str) else None
+        return {}
+    return decoded if isinstance(decoded, dict) else {}
+
+
+def _string(value: object) -> str | None:
+    return value if isinstance(value, str) and value else None

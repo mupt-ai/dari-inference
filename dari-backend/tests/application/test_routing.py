@@ -188,7 +188,8 @@ async def test_parallel_router_resolves_use_one_connection_per_request(
                     plaintext_api_key=key.api_key,
                 )
                 assert resolved is not None
-                assert resolved.provider_keys["openai-codex"] == "test-access"
+                plan = resolved.provider_credentials["openai/gpt-5.6-terra"]
+                assert plan["apiKey"] == "test-access"
                 await session.commit()
 
         # Several waves also cover the read-only last-used stamp fast path.
@@ -1938,16 +1939,17 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
             )
             for resolved in (hosted, assigned):
                 assert resolved is not None
-                # The runtime looks keys up by the serving provider, so the
-                # subscription credential must resolve under both names.
-                assert resolved.provider_keys == {
-                    "openai": "personal-oauth-access",
-                    "openai-codex": "personal-oauth-access",
+                # The plan serves first; the router's key is the fallback.
+                assert resolved.provider_credentials["openai/gpt-5.6-terra"] == {
+                    "apiKey": "personal-oauth-access",
+                    "subscription": "openai_codex",
+                    "credentialId": stored.credential.id,
                 }
-                assert (
-                    resolved.provider_key_sources["openai-codex"]
-                    == resolved.provider_key_sources["openai"]
-                )
+                assert resolved.provider_keys == {"openai": "sk-fallback-openai"}
+                (fallback,) = resolved.model_fallbacks["openai/gpt-5.6-terra"]
+                assert fallback.subscription is None
+                assert fallback.config.provider == "openai"
+                assert fallback.config.fast_mode is False
                 assert resolved.fast_models == ()
                 runtime_config = resolved.model_configs["openai/gpt-5.6-terra"]
                 assert runtime_config.provider == "openai-codex"
@@ -1984,10 +1986,14 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 )
             )
             assert oauth_enabled_resolved is not None
-            assert oauth_enabled_resolved.provider_keys == {
-                "openai": "personal-oauth-access",
-                "openai-codex": "personal-oauth-access",
-            }
+            assert oauth_enabled_resolved.provider_keys == {}
+            assert (
+                oauth_enabled_resolved.provider_credentials["openai/gpt-5.6-terra"][
+                    "apiKey"
+                ]
+                == "personal-oauth-access"
+            )
+            assert oauth_enabled_resolved.model_fallbacks == {}
 
             await credential_service.delete_user_credential(
                 session,
@@ -2104,15 +2110,20 @@ async def test_claude_code_harness_scopes_anthropic_personal_oauth() -> None:
             assert generic.fast_models == ("anthropic/claude-opus-5",)
             assert generic.provider_key_sources == {"anthropic": "user"}
             assert claude_code is not None
-            assert claude_code.provider_keys == {"anthropic": "sk-ant-oat-personal"}
+            # The plan serves the model; with no API fallback the router's key
+            # is not sent at all.
+            assert claude_code.provider_keys == {}
+            assert claude_code.provider_key_sources == {}
             assert claude_code.fast_models == ()
-            # The subscription served this request, not the router's own key,
-            # and it bills no tokens — telemetry must be able to tell them apart.
-            assert claude_code.provider_key_sources == {"anthropic": "subscription"}
-            assert generic.subscription_credential_ids == {}
-            assert claude_code.subscription_credential_ids == {
-                "anthropic": stored.credential.id
+            assert generic.provider_credentials == {}
+            assert claude_code.provider_credentials == {
+                "anthropic/claude-opus-5": {
+                    "apiKey": "sk-ant-oat-personal",
+                    "subscription": "anthropic_claude_code",
+                    "credentialId": stored.credential.id,
+                }
             }
+            assert claude_code.model_fallbacks == {}
             config = claude_code.model_configs["anthropic/claude-opus-5"]
             assert config.provider == "anthropic"
             assert config.api == "anthropic-messages"
@@ -2200,12 +2211,13 @@ async def test_muse_code_harness_scopes_meta_personal_oauth() -> None:
                 assert other is not None
                 assert other.provider_keys == {"meta": "meta-api-fallback"}
                 assert other.provider_key_sources == {"meta": "user"}
-                assert other.subscription_credential_ids == {}
+                assert other.provider_credentials == {}
             assert muse_code is not None
-            assert muse_code.provider_keys == {"meta": "meta-minted-key"}
-            assert muse_code.provider_key_sources == {"meta": "subscription"}
-            assert muse_code.subscription_credential_ids == {
-                "meta": stored.credential.id
+            assert muse_code.provider_keys == {}
+            assert muse_code.provider_credentials["meta/muse-spark-1.3"] == {
+                "apiKey": "meta-minted-key",
+                "subscription": "meta_muse",
+                "credentialId": stored.credential.id,
             }
             assert muse_code.model_configs["meta/muse-spark-1.3"].provider == "meta"
     finally:
@@ -2280,8 +2292,9 @@ async def test_personal_subscriptions_serve_without_a_paid_plan() -> None:
 
             # Gateway: no plan is needed for a connected subscription to serve.
             resolved = await resolve()
-            assert resolved.provider_keys == {"anthropic": "sk-ant-oat-personal"}
-            assert resolved.provider_key_sources == {"anthropic": "subscription"}
+            assert resolved.provider_keys == {}
+            plan = resolved.provider_credentials["anthropic/claude-opus-5"]
+            assert plan["apiKey"] == "sk-ant-oat-personal"
     finally:
         await engine.dispose()
 
@@ -4459,14 +4472,20 @@ async def test_unavailable_subscription_keeps_only_models_with_api_fallback() ->
 
             before = await resolve(router.id)
             assert before.enabled_models == router.enabled_models
+            # Both Claude models run on the plan; Sonnet alone falls back to
+            # the router's Anthropic key in the same request.
             assert before.provider_keys == {
-                "anthropic": "sk-ant-oat-personal",
+                "anthropic": "sk-ant-api",
                 "openai": "sk-openai",
             }
-            assert before.provider_key_sources == {
-                "anthropic": "subscription",
-                "openai": "user",
+            assert set(before.provider_credentials) == {
+                "anthropic/claude-opus-5",
+                "anthropic/claude-sonnet-5",
             }
+            assert list(before.model_fallbacks) == ["anthropic/claude-sonnet-5"]
+            (sonnet_fallback,) = before.model_fallbacks["anthropic/claude-sonnet-5"]
+            assert sonnet_fallback.subscription is None
+            assert sonnet_fallback.config.provider == "anthropic"
 
             resets_at = datetime.now(tz=UTC) + timedelta(hours=3)
             assert await credential_service.mark_user_oauth_unavailable(
@@ -4504,7 +4523,8 @@ async def test_unavailable_subscription_keeps_only_models_with_api_fallback() ->
                 "anthropic": "user",
                 "openai": "user",
             }
-            assert during.subscription_credential_ids == {}
+            assert during.provider_credentials == {}
+            assert during.model_fallbacks == {}
             with pytest.raises(
                 PersonalSubscriptionUnavailableError,
                 match="none falls back to the API",
@@ -4540,9 +4560,9 @@ async def test_unavailable_subscription_keeps_only_models_with_api_fallback() ->
             assert cleared.unavailable_reason is None
             after = await resolve(router.id)
             assert after.enabled_models == before.enabled_models
-            assert after.provider_key_sources["anthropic"] == "subscription"
-            assert (await resolve(strict_router.id)).provider_key_sources == {
-                "anthropic": "subscription"
+            assert set(after.provider_credentials) == set(before.provider_credentials)
+            assert set((await resolve(strict_router.id)).provider_credentials) == {
+                "anthropic/claude-opus-5"
             }
 
             # An expired hold clears itself.
@@ -4554,7 +4574,7 @@ async def test_unavailable_subscription_keeps_only_models_with_api_fallback() ->
                 reason="stale",
             )
             expired = await resolve(router.id)
-            assert expired.provider_key_sources["anthropic"] == "subscription"
+            assert set(expired.provider_credentials) == set(before.provider_credentials)
     finally:
         await engine.dispose()
 
@@ -4675,12 +4695,12 @@ async def test_model_hold_uses_another_subscription_before_dropping_the_model() 
                 ),
             )
 
-            # Opus leaves even with API fallback; Sonnet stays on the plan.
+            # Opus falls back to the API key; Sonnet stays on the plan.
             during = await resolve(router.id)
-            assert during.enabled_models == ("anthropic/claude-sonnet-5",)
-            assert set(during.model_configs) == {"anthropic/claude-sonnet-5"}
-            assert during.provider_keys == {"anthropic": "sk-ant-oat-personal"}
-            assert during.provider_key_sources == {"anthropic": "subscription"}
+            assert during.enabled_models == router.enabled_models
+            assert during.provider_keys == {"anthropic": "sk-ant-api"}
+            assert list(during.provider_credentials) == ["anthropic/claude-sonnet-5"]
+            assert during.model_fallbacks == {}
             with pytest.raises(
                 PersonalSubscriptionUnavailableError,
                 match="unavailable for every model",
@@ -4704,14 +4724,16 @@ async def test_model_hold_uses_another_subscription_before_dropping_the_model() 
             )
             pooled = await resolve(router.id)
             assert pooled.enabled_models == router.enabled_models
-            assert pooled.provider_keys == {"anthropic": "sk-ant-oat-personal"}
-            assert pooled.provider_credentials == {
-                "anthropic/claude-opus-5": {
-                    "apiKey": "sk-ant-oat-other",
-                    "subscription": "anthropic_claude_code",
-                    "credentialId": other.credential.id,
-                }
+            assert pooled.provider_keys == {"anthropic": "sk-ant-api"}
+            assert pooled.provider_credentials["anthropic/claude-opus-5"] == {
+                "apiKey": "sk-ant-oat-other",
+                "subscription": "anthropic_claude_code",
+                "credentialId": other.credential.id,
             }
+            assert (
+                pooled.provider_credentials["anthropic/claude-sonnet-5"]["apiKey"]
+                == "sk-ant-oat-personal"
+            )
             assert (
                 await resolve(opus_only.id)
             ).enabled_models == opus_only.enabled_models
@@ -4742,7 +4764,9 @@ async def test_model_hold_uses_another_subscription_before_dropping_the_model() 
                 reason="Model limit on the second plan",
                 model="anthropic/claude-opus-5",
             )
-            assert (await resolve(router.id)).enabled_models == during.enabled_models
+            exhausted = await resolve(router.id)
+            assert exhausted.enabled_models == during.enabled_models
+            assert "anthropic/claude-opus-5" not in exhausted.provider_credentials
 
             cleared = await credential_service.mark_credential_available(
                 session,
@@ -4796,7 +4820,7 @@ async def test_router_subscription_settings_validate_and_persist() -> None:
             invalid: list[tuple[dict[str, object], str]] = [
                 (
                     {"subscription_providers": ["fireworks"]},
-                    "has no personal subscription",
+                    "has no enabled models",
                 ),
                 (
                     {
@@ -5049,37 +5073,59 @@ def test_chatgpt_subscriptions_execute_against_the_configured_backend(
     assert local["openai/test-model"].provider == "openai-codex"
 
 
-def test_opencode_go_is_always_served_by_its_subscription_without_api_fallback() -> (
-    None
-):
+@pytest.mark.parametrize(
+    "plan_provider",
+    ["opencode-go", "github-copilot", "vercel-token-pass"],
+)
+def test_flat_plans_are_always_served_by_their_subscription_without_api_fallback(
+    plan_provider: str,
+) -> None:
     from agent_host.application.routing import (
         _legacy_api_fallback_models,
         _normalize_subscription_api_fallback_models,
         _normalize_subscription_providers,
     )
 
-    providers = ("fireworks", "opencode-go")
+    providers = ("fireworks", plan_provider)
     assert _normalize_subscription_providers(None, providers=providers) == (
-        "opencode-go",
+        plan_provider,
     )
     assert _normalize_subscription_providers([], providers=providers) == (
-        "opencode-go",
+        plan_provider,
     )
     assert _normalize_subscription_providers(None, providers=("fireworks",)) == ()
-    # Released CLIs' router-wide fallback switch never covers Go models.
+    # Released CLIs' router-wide fallback switch never covers plan models.
     assert _legacy_api_fallback_models(
         None,
         True,
-        model_providers={"zai-org/GLM-5.3": "opencode-go", "openai/gpt-5.5": "openai"},
+        model_providers={"zai-org/GLM-5.3": plan_provider, "openai/gpt-5.5": "openai"},
         subscription_served=("zai-org/GLM-5.3", "openai/gpt-5.5"),
     ) == ["openai/gpt-5.5"]
     with pytest.raises(ValueError, match="no API credential"):
         _normalize_subscription_api_fallback_models(
             ["zai-org/GLM-5.3"],
             models=("zai-org/GLM-5.3",),
-            model_providers={"zai-org/GLM-5.3": "opencode-go"},
+            model_providers={"zai-org/GLM-5.3": plan_provider},
             subscription_served=("zai-org/GLM-5.3",),
         )
+
+
+def test_grok_plans_are_chosen_and_fall_back_to_the_xai_api() -> None:
+    from agent_host.application.routing import (
+        _normalize_subscription_api_fallback_models,
+        _normalize_subscription_providers,
+    )
+
+    providers = ("openai", "xai")
+    # Unlike a flat plan, a Grok plan serves only when chosen.
+    assert _normalize_subscription_providers(None, providers=providers) == ()
+    assert _normalize_subscription_providers(["xai"], providers=providers) == ("xai",)
+    assert _normalize_subscription_api_fallback_models(
+        ["xai/grok-4.7"],
+        models=("xai/grok-4.7",),
+        model_providers={"xai/grok-4.7": "xai"},
+        subscription_served=("xai/grok-4.7",),
+    ) == ("xai/grok-4.7",)
 
 
 @pytest.mark.asyncio
@@ -5187,3 +5233,160 @@ async def test_subscription_models_keep_other_provider_models_on_the_api_key() -
             assert during.provider_key_sources == {"anthropic": "user"}
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_a_model_fails_over_across_plans_then_to_the_api_key() -> None:
+    engine, session_factory = await _build_sqlite_engine_and_factory()
+    cipher = InsecureTestCredentialCipher()
+    organization_service, router_service = _services(
+        organization_credential_resolver=OrganizationCredentialResolver(
+            cipher=cipher,
+            oauth_client=_UnexpectedOAuthRefresh(),
+        )
+    )
+    try:
+        async with session_factory() as session:
+            bootstrapped = await organization_service.bootstrap_user(
+                session,
+                BootstrapUserRequest(
+                    supabase_user_id="sup_router_cross_plan",
+                    email="router-cross-plan@example.test",
+                    display_name="Router Cross Plan",
+                ),
+            )
+            organization_id = bootstrapped.organizations[0].id
+            routing_key = await organization_service.create_api_key(
+                session,
+                organization_id,
+                CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
+                user_id=bootstrapped.user_id,
+            )
+            credential_service = OrganizationCredentialService(
+                cipher=cipher, key_checker=StaticProviderKeyChecker()
+            )
+            stored: dict[SubscriptionOAuthProvider, str] = {}
+            for provider, name, token in (
+                (
+                    SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
+                    "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
+                    "claude-plan",
+                ),
+                (
+                    SubscriptionOAuthProvider.GITHUB_COPILOT,
+                    "GITHUB_COPILOT_OAUTH_TOKEN",
+                    "copilot-plan",
+                ),
+            ):
+                credential = SubscriptionOAuthCredential(
+                    provider=provider,
+                    access_token=token,
+                    refresh_token=f"{token}-refresh",
+                    expires_at=datetime.now(tz=UTC) + timedelta(hours=1),
+                )
+                result = await credential_service.upsert_oauth_credential(
+                    session,
+                    organization_id,
+                    name=name,
+                    credential=credential,
+                    encrypted_value=await cipher.encrypt(
+                        serialize_subscription_oauth_credential(credential)
+                    ),
+                    user_id=bootstrapped.user_id,
+                )
+                stored[provider] = result.credential.id
+            router = await router_service.create_router(
+                session,
+                organization_id,
+                user_id=bootstrapped.user_id,
+                name="Cross Plan Router",
+                enabled_models=["anthropic/claude-opus-5", "google/gemini-4-argon"],
+                provider_keys={"anthropic": "sk-ant-api", "google": "google-api"},
+                # Google has no plan of its own; Copilot serves its models.
+                subscription_providers=["anthropic", "google"],
+                subscription_api_fallback_models=["anthropic/claude-opus-5"],
+            )
+
+            async def resolve(harness: str | None) -> ResolvedModelRouter:
+                resolved = await router_service.resolve_router(
+                    session,
+                    router_id=router.id,
+                    plaintext_api_key=routing_key.api_key,
+                    client_harness=harness,
+                )
+                assert resolved is not None
+                return resolved
+
+            # Claude Code: the Claude plan, then Copilot, then the API key.
+            claude_code = await resolve("claude_code")
+            assert claude_code.provider_credentials["anthropic/claude-opus-5"] == {
+                "apiKey": "claude-plan",
+                "subscription": "anthropic_claude_code",
+                "credentialId": stored[SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE],
+            }
+            assert claude_code.model_configs["anthropic/claude-opus-5"].provider == (
+                "anthropic"
+            )
+            copilot, api = claude_code.model_fallbacks["anthropic/claude-opus-5"]
+            assert copilot.subscription == SubscriptionOAuthProvider.GITHUB_COPILOT
+            assert copilot.config.provider == "github-copilot"
+            assert api.subscription is None
+            assert api.config.provider == "anthropic"
+            # Without API fallback Gemini runs on Copilot alone.
+            assert (
+                claude_code.provider_credentials["google/gemini-4-argon"][
+                    "subscription"
+                ]
+                == "github_copilot"
+            )
+            assert claude_code.model_configs["google/gemini-4-argon"].provider == (
+                "github-copilot"
+            )
+            assert "google/gemini-4-argon" not in claude_code.model_fallbacks
+            # Only API credentials travel as provider keys.
+            assert claude_code.provider_keys == {"anthropic": "sk-ant-api"}
+
+            # Another client skips the Claude plan; Copilot serves first.
+            generic = await resolve(None)
+            assert (
+                generic.provider_credentials["anthropic/claude-opus-5"]["subscription"]
+                == "github_copilot"
+            )
+            (api,) = generic.model_fallbacks["anthropic/claude-opus-5"]
+            assert api.subscription is None and api.config.provider == "anthropic"
+
+            # A plan that is out drops from the candidates.
+            await credential_service.mark_user_oauth_unavailable(
+                session,
+                user_id=bootstrapped.user_id,
+                provider=SubscriptionOAuthProvider.GITHUB_COPILOT,
+                until=datetime.now(tz=UTC) + timedelta(hours=1),
+                reason="Copilot limit",
+            )
+            held = await resolve("claude_code")
+            assert held.enabled_models == ("anthropic/claude-opus-5",)
+            (api,) = held.model_fallbacks["anthropic/claude-opus-5"]
+            assert api.subscription is None
+    finally:
+        await engine.dispose()
+
+
+def test_subscription_providers_accept_any_provider_a_plan_serves() -> None:
+    from agent_host.application.routing import (
+        model_plan_providers,
+        subscription_capable_providers,
+    )
+
+    assert model_plan_providers("moonshotai/Kimi-K3") == (
+        "opencode-go",
+        "github-copilot",
+        "vercel-token-pass",
+    )
+    assert model_plan_providers("google/gemini-4-neon") == ()
+    assert subscription_capable_providers(
+        {
+            "google/gemini-4-argon": "google",
+            "google/gemini-4-neon": "google",
+            "deepseek-ai/DeepSeek-V4-Pro-0813": "fireworks",
+        }
+    ) == {"google"}

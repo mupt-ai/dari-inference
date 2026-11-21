@@ -1213,8 +1213,10 @@ test("Anthropic Messages endpoint returns router compatibility rejections as inv
     resolveResponse: {
       ...routerBase,
       enabled_models: ["openai/gpt-6-luna"],
-      provider_keys: { openai: "chatgpt-oauth", "openai-codex": "chatgpt-oauth" },
-      provider_key_sources: { openai: "subscription", "openai-codex": "subscription" },
+      provider_keys: {},
+      provider_credentials: {
+        "openai/gpt-6-luna": { apiKey: "chatgpt-oauth", subscription: "openai_codex", credentialId: "cred_codex" },
+      },
       model_configs: {
         "openai/gpt-6-luna": testModelConfig(
           "openai/gpt-6-luna",

@@ -46,7 +46,9 @@ class FakeResetClient:
     async def usable_grant(self, token: str) -> ClaudeResetGrant | None:
         return self.grants.get(token)
 
-    async def claim(self, token: str, grant: ClaudeResetGrant, *, request_id: str) -> str:
+    async def claim(
+        self, token: str, grant: ClaudeResetGrant, *, request_id: str
+    ) -> str:
         self.claimed.append((token, grant.grant_id, request_id))
         result = self.results.pop(0) if self.results else "reset"
         if isinstance(result, Exception):
@@ -184,7 +186,9 @@ async def test_held_pool_claims_one_reset_on_the_longest_outage() -> None:
 
 
 @pytest.mark.asyncio
-async def test_resets_stay_untouched_while_a_subscription_serves_or_owner_opted_out() -> None:
+async def test_resets_stay_untouched_while_a_subscription_serves_or_owner_opted_out() -> (
+    None
+):
     engine, factory, ids, client, recovery = await setup(2)
     try:
         client.grants = {"token-0": grant("g-a"), "token-1": grant("g-b")}
@@ -253,13 +257,18 @@ async def test_http_client_reads_the_next_grant_and_claims_it(monkeypatch) -> No
             },
         },
         "/api/oauth/profile": {"organization": {"uuid": "org-uuid"}},
-        "/api/organizations/org-uuid/reset_rate_limits": {"result": "reset", "resets_left": 1},
+        "/api/organizations/org-uuid/reset_rate_limits": {
+            "result": "reset",
+            "resets_left": 1,
+        },
     }
 
     def fake_read_json(request):
         path = request.full_url.removeprefix("https://claude.example.test")
         body = json.loads(request.data) if request.data else None
-        requests.append((request.get_method(), path, dict(request.header_items()), body))
+        requests.append(
+            (request.get_method(), path, dict(request.header_items()), body)
+        )
         return responses[path]
 
     monkeypatch.setattr(claude_recovery, "_read_json", fake_read_json)
@@ -278,12 +287,14 @@ async def test_http_client_reads_the_next_grant_and_claims_it(monkeypatch) -> No
     assert headers["User-agent"].startswith("claude-cli/")
 
     # No usable grant: nothing to claim, and the profile is never read.
-    responses["/api/oauth/usage?cedar_ember=1&skip_spend=1"]["cedar_ember"]["grants"][1][
-        "usable_now"
-    ] = False
+    responses["/api/oauth/usage?cedar_ember=1&skip_spend=1"]["cedar_ember"]["grants"][
+        1
+    ]["usable_now"] = False
     requests.clear()
     assert await client.usable_grant("tok") is None
-    assert [path for _, path, _, _ in requests] == ["/api/oauth/usage?cedar_ember=1&skip_spend=1"]
+    assert [path for _, path, _, _ in requests] == [
+        "/api/oauth/usage?cedar_ember=1&skip_spend=1"
+    ]
 
 
 @pytest.mark.asyncio
@@ -291,7 +302,10 @@ async def test_http_client_reads_usage_windows_and_resets(monkeypatch) -> None:
     responses: dict[str, dict[str, Any]] = {
         "/api/oauth/usage?cedar_ember=1&skip_spend=1": {
             "five_hour": None,
-            "seven_day": {"utilization": 19.0, "resets_at": "2099-11-22T03:00:00.274222+00:00"},
+            "seven_day": {
+                "utilization": 19.0,
+                "resets_at": "2099-11-22T03:00:00.274222+00:00",
+            },
             "cedar_ember": {
                 "eligible": True,
                 "grants": [
@@ -303,7 +317,12 @@ async def test_http_client_reads_usage_windows_and_resets(monkeypatch) -> None:
                         "ends_at": "2027-03-09T07:59:00+00:00",
                         "usable_now": True,
                     },
-                    {"id": "spent", "label": "Spent", "resets_left": 0, "usable_now": False},
+                    {
+                        "id": "spent",
+                        "label": "Spent",
+                        "resets_left": 0,
+                        "usable_now": False,
+                    },
                     {
                         "id": "monthly",
                         "label": "One full limit reset (November 2026)",
@@ -313,7 +332,7 @@ async def test_http_client_reads_usage_windows_and_resets(monkeypatch) -> None:
                         "usable_now": False,
                     },
                 ],
-            }
+            },
         },
     }
     reads: list[str] = []

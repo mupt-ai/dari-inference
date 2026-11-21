@@ -142,7 +142,7 @@ def test_router_lifecycle_and_internal_resolve() -> None:
         "provider_keys": {"openai": "sk-openai"},
         "provider_auth": {},
         "provider_key_sources": {"openai": "user"},
-        "subscription_credential_ids": {},
+        "model_fallbacks": {},
         "provider_credentials": {},
         "link_grant_id": None,
         "link_models": None,
@@ -1755,7 +1755,7 @@ def test_router_subscription_settings_round_trip() -> None:
         )
 
     assert rejected_provider.status_code == 400
-    assert "has no personal subscription" in rejected_provider.json()["detail"]
+    assert "has no enabled models" in rejected_provider.json()["detail"]
     assert rejected_model.status_code == 400
     assert "is not served by a subscription" in rejected_model.json()["detail"]
     assert created.status_code == 201

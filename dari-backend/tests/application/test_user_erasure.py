@@ -291,12 +291,18 @@ async def test_erase_user_removes_personal_data_and_keeps_shared_team_data() -> 
         remaining = list(await session.scalars(select(RoutingRequest.id)))
         assert remaining == ["rr_team"]
 
-    assert await store.get_object_metadata(
-        bucket=BUCKET, object_key="routing/org_personal/rr_personal/request.json"
-    ) is None
-    assert await store.get_object_metadata(
-        bucket=BUCKET, object_key="routing/org_team/rr_team/request.json"
-    ) is not None
+    assert (
+        await store.get_object_metadata(
+            bucket=BUCKET, object_key="routing/org_personal/rr_personal/request.json"
+        )
+        is None
+    )
+    assert (
+        await store.get_object_metadata(
+            bucket=BUCKET, object_key="routing/org_team/rr_team/request.json"
+        )
+        is not None
+    )
 
 
 @pytest.mark.asyncio
@@ -349,7 +355,8 @@ async def test_erase_user_refuses_sole_owner_of_shared_org() -> None:
     async with session_factory() as session:
         await _seed(session, store)
         ben = await session.get(
-            OrganizationMembership, {"organization_id": "org_team", "user_id": "usr_ben"}
+            OrganizationMembership,
+            {"organization_id": "org_team", "user_id": "usr_ben"},
         )
         assert ben is not None
         ben.role = OrganizationRole.MEMBER
@@ -360,6 +367,9 @@ async def test_erase_user_refuses_sole_owner_of_shared_org() -> None:
                 session, user_id="usr_szymon", confirm_email="szymon@example.test"
             )
 
-    assert await store.get_object_metadata(
-        bucket=BUCKET, object_key="routing/org_personal/rr_personal/request.json"
-    ) is not None
+    assert (
+        await store.get_object_metadata(
+            bucket=BUCKET, object_key="routing/org_personal/rr_personal/request.json"
+        )
+        is not None
+    )

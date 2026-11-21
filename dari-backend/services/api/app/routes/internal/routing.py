@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -80,6 +82,7 @@ from app.dependencies import (
 from app.settings import Settings
 from agent_host.application.link import link_grant_has_available_subscription
 from agent_host.application.organizations import OrganizationService
+from agent_host.application.routing_model_catalog import RouterModelExecutionConfig
 from agent_host.application.routing_request_costs import request_costs
 from agent_host.application.routing_leases import (
     RoutingLeaseValue,
@@ -248,7 +251,6 @@ async def resolve_model_router(
         provider_keys=resolved.provider_keys,
         provider_auth=resolved.provider_auth,
         provider_key_sources=resolved.provider_key_sources,
-        subscription_credential_ids=resolved.subscription_credential_ids,
         provider_credentials=resolved.provider_credentials,
         link_grant_id=resolved.link_grant_id,
         link_models=(
@@ -293,41 +295,18 @@ async def resolve_model_router(
             for model, cost in resolved.model_prices.items()
         },
         model_configs={
-            model: {
-                "provider": config.provider,
-                "native_model_id": config.native_model_id,
-                "api": config.api,
-                "base_url": config.base_url,
-                "context_window": config.context_window,
-                "standard_context_limit": config.standard_context_limit,
-                "max_output_tokens": config.max_output_tokens,
-                "supported_thinking_levels": list(config.supported_thinking_levels)
-                if config.supported_thinking_levels is not None
-                else None,
-                "default_thinking_level": config.default_thinking_level,
-                "average_output_tokens": config.average_output_tokens,
-                "cost": {
-                    "input": config.cost.input,
-                    "output": config.cost.output,
-                    "cached_input": config.cost.cached_input,
-                    "cache_write": config.cost.cache_write,
-                    "tiers": config.cost.tiers,
-                },
-                "supports_managed_key": config.supports_managed_key,
-                "fast_mode": config.fast_mode,
-                "fast_mode_cost": (
-                    {
-                        "input": config.fast_mode_cost.input,
-                        "output": config.fast_mode_cost.output,
-                        "cached_input": config.fast_mode_cost.cached_input,
-                        "cache_write": config.fast_mode_cost.cache_write,
-                        "tiers": config.fast_mode_cost.tiers,
-                    }
-                    if config.fast_mode_cost is not None
-                    else None
-                ),
-            }
+            model: _model_config_body(config)
             for model, config in resolved.model_configs.items()
+        },
+        model_fallbacks={
+            model: [
+                {
+                    "config": _model_config_body(fallback.config),
+                    "subscription": fallback.subscription,
+                }
+                for fallback in fallbacks
+            ]
+            for model, fallbacks in resolved.model_fallbacks.items()
         },
         evals=[
             {
@@ -832,3 +811,40 @@ async def record_routing_usage(
     return RecordRoutingUsageResponseBody(
         event_id=await recorder.record_llm_call(payload)
     )
+
+
+def _model_config_body(config: RouterModelExecutionConfig) -> dict[str, Any]:
+    return {
+        "provider": config.provider,
+        "native_model_id": config.native_model_id,
+        "api": config.api,
+        "base_url": config.base_url,
+        "context_window": config.context_window,
+        "standard_context_limit": config.standard_context_limit,
+        "max_output_tokens": config.max_output_tokens,
+        "supported_thinking_levels": list(config.supported_thinking_levels)
+        if config.supported_thinking_levels is not None
+        else None,
+        "default_thinking_level": config.default_thinking_level,
+        "average_output_tokens": config.average_output_tokens,
+        "cost": {
+            "input": config.cost.input,
+            "output": config.cost.output,
+            "cached_input": config.cost.cached_input,
+            "cache_write": config.cost.cache_write,
+            "tiers": config.cost.tiers,
+        },
+        "supports_managed_key": config.supports_managed_key,
+        "fast_mode": config.fast_mode,
+        "fast_mode_cost": (
+            {
+                "input": config.fast_mode_cost.input,
+                "output": config.fast_mode_cost.output,
+                "cached_input": config.fast_mode_cost.cached_input,
+                "cache_write": config.fast_mode_cost.cache_write,
+                "tiers": config.fast_mode_cost.tiers,
+            }
+            if config.fast_mode_cost is not None
+            else None
+        ),
+    }

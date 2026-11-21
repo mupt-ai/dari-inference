@@ -23,6 +23,8 @@ class CostEventProvider(StrEnum):
     XAI = "xai"
     GOOGLE = "google"
     OPENCODE_GO = "opencode-go"
+    GITHUB_COPILOT = "github-copilot"
+    VERCEL_TOKEN_PASS = "vercel-token-pass"
     DARI = "dari"
     AMAZON_BEDROCK = "amazon-bedrock"
     AZURE = "azure"

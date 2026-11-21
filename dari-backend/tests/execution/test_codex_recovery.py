@@ -471,7 +471,9 @@ async def test_http_client_reads_usage_windows_and_resets(monkeypatch) -> None:
     monkeypatch.setattr(
         codex_recovery,
         "_read_json",
-        lambda request: responses[request.full_url.removeprefix("https://codex.example.test")],
+        lambda request: responses[
+            request.full_url.removeprefix("https://codex.example.test")
+        ],
     )
     client = HttpCodexUsageClient("https://codex.example.test")
 
@@ -479,7 +481,10 @@ async def test_http_client_reads_usage_windows_and_resets(monkeypatch) -> None:
     assert usage is not None
     # The window's own length names it: a weekly-only plan reads as Weekly.
     assert [(w.label, w.utilization) for w in usage.windows] == [("Weekly", 1.0)]
-    assert [(r.id, r.label, r.expires_at.day, r.usable) for r in await client.resets("tok", None)] == [
+    assert [
+        (r.id, r.label, r.expires_at.day, r.usable)
+        for r in await client.resets("tok", None)
+    ] == [
         ("soon", "Full reset", 30, False),
         ("late", "Full reset", 12, True),
     ]

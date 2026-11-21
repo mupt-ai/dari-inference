@@ -35,6 +35,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { SubscriptionLogo } from "@/components/SubscriptionLogo";
 import {
   markCredentialAvailable,
   renameSubscription,
@@ -114,8 +115,9 @@ export function SubscriptionCredentials({
       <h2 className="inline-flex items-center gap-1.5 text-base font-medium">
         Personal Subscriptions
         <HelpTooltip label="About personal subscriptions">
-          Dari uses one plan at a time and switches to the next when it hits a
-          usage limit.
+          A model tries its maker's plan first, then your other plans that
+          serve it. Of each kind, Dari uses one plan at a time and switches to
+          the next when it hits a usage limit.
         </HelpTooltip>
       </h2>
 
@@ -132,7 +134,11 @@ export function SubscriptionCredentials({
                 subscriptions.length > 0 && "border-b border-border",
               )}
             >
-              <div className="flex min-w-0 items-baseline gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <SubscriptionLogo
+                  provider={config.provider}
+                  className="text-muted-foreground"
+                />
                 <h3 className="text-sm text-foreground">
                   {config.title}
                 </h3>

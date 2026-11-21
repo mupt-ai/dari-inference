@@ -135,16 +135,25 @@ async def test_granted_api_keys_serve_their_providers_after_subscriptions(
         credential_ids=[codex, openai_key.id, anthropic_key.id],
     )
 
-    # The Codex plan serves OpenAI first; the Anthropic key serves Claude to
-    # any client, and the router's own keys serve nothing. The grant does not
-    # save history, so its requests are ZDR.
+    # The Codex plan serves OpenAI first, then the OpenAI key in the same
+    # request; the Anthropic key serves Claude to any client, and the
+    # router's own keys serve nothing. The grant does not save history, so
+    # its requests are ZDR.
     resolved = await resolve(grant_id)
     assert resolved is not None
-    assert resolved.provider_keys["openai"] == "codex"
-    assert resolved.provider_keys["anthropic"] == "sk-ant-user"
+    assert resolved.provider_credentials["openai/gpt-5.6-sol"]["apiKey"] == "codex"
+    (fallback,) = resolved.model_fallbacks["openai/gpt-5.6-sol"]
+    assert fallback.subscription is None and fallback.config.provider == "openai"
+    assert resolved.provider_keys == {
+        "anthropic": "sk-ant-user",
+        "openai": "sk-openai-user",
+    }
     assert resolved.provider_key_sources["anthropic"] == "user"
     # The key serving a provider, whose monthly spend its requests count.
-    assert resolved.link_key_credential_ids == {"anthropic": anthropic_key.id}
+    assert resolved.link_key_credential_ids == {
+        "anthropic": anthropic_key.id,
+        "openai": openai_key.id,
+    }
     assert {"anthropic/claude-opus-5", "openai/gpt-5.6-sol"} <= set(
         resolved.enabled_models
     )
@@ -157,6 +166,7 @@ async def test_granted_api_keys_serve_their_providers_after_subscriptions(
     held.unavailable_until = datetime.now(tz=UTC) + timedelta(hours=1)
     await session.commit()
     resolved = await resolve(grant_id)
+    assert "openai/gpt-5.6-sol" not in resolved.provider_credentials
     assert resolved.provider_keys["openai"] == "sk-openai-user"
 
     # A gateway key serves the catalog models its gateway maps, through it.
@@ -191,6 +201,75 @@ async def test_granted_api_keys_serve_their_providers_after_subscriptions(
     grant, _ = await live_link_grant(session, grant_id)
     assert anthropic_key.id in grant.credential_ids
     assert "anthropic" not in (await resolve(grant_id)).provider_keys
+
+
+@pytest.mark.asyncio
+async def test_an_opencode_go_plan_serves_the_other_makers_models_it_runs(
+    world,
+) -> None:
+    session, routers = world["session"], world["routers"]
+    user_id = world["user_id"]
+    go = await _connect(
+        session,
+        world["cipher"],
+        organization_id=world["organization_id"],
+        user_id=user_id,
+        provider=SubscriptionOAuthProvider.OPENCODE_GO,
+        access_token="go-plan",
+    )
+    app = await link_app(session, organization_id=world["organization_id"])
+
+    async def resolve(*credential_ids: str):
+        return await routers.resolve_link_router(
+            session,
+            router_id="default",
+            grant_id=await link_grant(
+                session,
+                user_id=user_id,
+                client_id=app.id,
+                credential_ids=list(credential_ids),
+            ),
+        )
+
+    # OpenCode Go has no models of its own: each one it runs is another
+    # maker's, whose own provider is Fireworks.
+    go_models = {
+        entry.id
+        for entry in built_in_router_model_offerings()
+        if entry.provider == "opencode-go"
+    }
+    kimi = "moonshotai/Kimi-K3"
+    assert kimi in go_models
+
+    # A grant of the plan alone serves exactly those models, on the plan,
+    # with no key behind it.
+    alone = await resolve(go)
+    assert set(alone.link_models) == go_models
+    assert {config.provider for config in alone.model_configs.values()} == {
+        "opencode-go"
+    }
+    assert alone.provider_credentials[kimi]["apiKey"] == "go-plan"
+    assert alone.provider_keys == {}
+    assert alone.model_fallbacks == {}
+
+    # With a key for the models' own provider, the plan still serves first
+    # and the key takes over in the same request.
+    fireworks = await _key(world, "fireworks", "sk-fw-user")
+    keyed = await resolve(go, fireworks.id)
+    assert go_models <= set(keyed.link_models)
+    assert keyed.model_configs[kimi].provider == "opencode-go"
+    assert keyed.provider_credentials[kimi]["apiKey"] == "go-plan"
+    (fallback,) = keyed.model_fallbacks[kimi]
+    assert fallback.subscription is None and fallback.config.provider == "fireworks"
+    assert keyed.provider_keys == {"fireworks": "sk-fw-user"}
+
+    # Beside a gateway key alone, the plan serves first and the gateway key
+    # takes over.
+    openrouter = await _key(world, "openrouter", "sk-or-user1234")
+    with_gateway = await resolve(go, openrouter.id)
+    assert with_gateway.model_configs[kimi].provider == "opencode-go"
+    (fallback,) = with_gateway.model_fallbacks[kimi]
+    assert fallback.subscription is None and fallback.config.provider == "openrouter"
 
 
 @pytest.mark.asyncio

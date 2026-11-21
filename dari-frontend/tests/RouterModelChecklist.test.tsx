@@ -69,6 +69,9 @@ mock.module("@/components/ui/dropdown-select", () => ({
 const utils = await import("../src/lib/utils");
 mock.module("@/lib/utils", () => utils);
 
+const logo = await import("../src/components/SubscriptionLogo");
+mock.module("@/components/SubscriptionLogo", () => logo);
+
 const actualReasoning = await import("../src/lib/reasoning");
 mock.module("@/lib/reasoning", () => actualReasoning);
 
@@ -206,6 +209,28 @@ const fireworksGroup: RouterModelGroup = {
   }],
 };
 
+// Copilot also serves Claude Opus 5, so its plans follow Anthropic's.
+const copilotGroup: RouterModelGroup = {
+  provider: "github-copilot",
+  provider_label: "GitHub Copilot",
+  models: [{ ...anthropicGroup.models[0], provider: "github-copilot" }],
+};
+
+// An open-weights model on Fireworks that two flat plans also serve.
+const kimiModel = {
+  id: "moonshotai/kimi-k3",
+  display_name: "Kimi K3",
+  supported_thinking_levels: ["medium" as const],
+  supports_fast_mode: false,
+  supports_managed_key: true,
+  cost: { input: 1, cached_input: 0.1, output: 4 },
+};
+const kimiGroups: RouterModelGroup[] = [
+  { provider: "opencode-go", provider_label: "OpenCode Go", models: [{ ...kimiModel, provider: "opencode-go" }] },
+  { provider: "fireworks", provider_label: "Fireworks", models: [{ ...kimiModel, provider: "fireworks" }] },
+  { provider: "github-copilot", provider_label: "GitHub Copilot", models: [{ ...kimiModel, provider: "github-copilot" }] },
+];
+
 function renderCredentialEditing(props: {
   value: Record<string, ("medium" | "high")[]>;
   modelProviders: Record<string, string>;
@@ -219,7 +244,7 @@ function renderCredentialEditing(props: {
     renderToStaticMarkup(
       <MemoryRouter>
         <RouterModelChecklist
-          groups={[...groups, anthropicGroup, fireworksGroup]}
+          groups={[...groups, copilotGroup, anthropicGroup, fireworksGroup, ...kimiGroups]}
           value={props.value}
           onChange={() => undefined}
           modelProviders={props.modelProviders}
@@ -240,7 +265,7 @@ function renderCredentialEditing(props: {
   );
 }
 
-test("offers Subscription only for models with an OpenAI or Anthropic offering", async () => {
+test("offers Subscription only for models with a plan offering", async () => {
   const anthropic = await renderCredentialEditing({
     value: { "anthropic/claude-opus-5": ["high"] },
     modelProviders: { "anthropic/claude-opus-5": "anthropic" },
@@ -253,12 +278,13 @@ test("offers Subscription only for models with an OpenAI or Anthropic offering",
   expect(anthropic).toMatch(/aria-pressed="false"[^>]*>Subscription</);
   expect(anthropic).toMatch(/aria-pressed="true"[^>]*>Managed</);
   expect(anthropic).not.toContain("API Fallback");
+  expect(anthropic).not.toContain("Claude Opus 5 Plans");
   expect(fireworks).not.toContain(">Subscription<");
   expect(fireworks).toContain(">Saved<");
   expect(fireworks).toContain(">Managed<");
 });
 
-test("a subscription provider picks its per-model API fallback: None, Managed, or Saved", async () => {
+test("a subscribed model lists its plans in order and picks its API fallback: None, Managed, or Saved", async () => {
   const subscribed = {
     value: { "anthropic/claude-opus-5": ["high"] as ("high")[] },
     modelProviders: { "anthropic/claude-opus-5": "anthropic" },
@@ -289,14 +315,18 @@ test("a subscription provider picks its per-model API fallback: None, Managed, o
   expect(notConnected).toMatch(/aria-pressed="true"[^>]*>Subscription</);
   expect(notConnected).toContain('aria-label="Claude Opus 5 API Fallback"');
   expect(notConnected).not.toContain("API Fallback Credential");
-  expect(notConnected).toContain("Claude subscriptions only serve Claude Code");
-  expect(notConnected).toContain("You have no Claude Code subscription connected.");
+  // The maker's plan first, then the other plans that offer the model.
+  expect(notConnected).toMatch(
+    /aria-label="Claude Opus 5 Plans".*Claude Code<\/li>.*GitHub Copilot<\/li><\/ol>/,
+  );
+  expect(notConnected).toContain("Claude Code plans only serve Claude Code.");
+  expect(notConnected).toContain("You have no plan connected that serves this model.");
   expect(notConnected).toContain('href="/credentials"');
   expect(notConnected).toMatch(/aria-pressed="true"[^>]*>None</);
-  expect(notConnected).toContain("pauses until the subscription is back");
+  expect(notConnected).toContain("pauses until a plan is");
   expect(notConnected).not.toContain("Saved Credential");
 
-  expect(connected).not.toContain("subscription connected");
+  expect(connected).not.toContain("no plan connected");
   expect(connected).toMatch(/aria-pressed="false"[^>]*>None</);
   expect(connected).toMatch(/aria-pressed="true"[^>]*>Saved</);
   // The fallback credential is the subscription provider's own saved key.
@@ -308,6 +338,23 @@ test("a subscription provider picks its per-model API fallback: None, Managed, o
   expect(noFallbackMissingSavedKey).toContain('aria-label="Claude Opus 5 Saved Credential"');
   expect(noFallbackWithSavedKey).toMatch(/aria-pressed="true"[^>]*>None</);
   expect(noFallbackWithSavedKey).not.toContain("Saved Credential");
+});
+
+test("Subscription keeps a model on its own provider and tries the plans that offer it", async () => {
+  const markup = await renderCredentialEditing({
+    value: { "moonshotai/kimi-k3": ["medium"] },
+    modelProviders: { "moonshotai/kimi-k3": "fireworks" },
+    subscriptionProviders: ["fireworks"],
+    connectedSubscriptionProviders: new Set(["opencode-go"]),
+  });
+
+  expect(markup).toMatch(/aria-pressed="true"[^>]*>Subscription</);
+  expect(markup).toMatch(
+    /aria-label="Kimi K3 Plans".*OpenCode Go<\/li>.*GitHub Copilot<\/li><\/ol>/,
+  );
+  expect(markup).not.toContain("no plan connected");
+  // Fireworks has its own key, so the API fallback still applies.
+  expect(markup).toContain('aria-label="Kimi K3 API Fallback"');
 });
 
 test("surfaces an unavailable saved provider binding with repair controls", async () => {

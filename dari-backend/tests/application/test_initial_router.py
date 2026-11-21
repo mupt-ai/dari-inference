@@ -122,7 +122,6 @@ async def test_initial_router_is_an_ordinary_editable_default_router() -> None:
             )
             assert legacy_initial.provider_key_sources == {"openai": "managed"}
 
-
             resolved = await service.resolve_router_for_organization(
                 session,
                 router_id="default",

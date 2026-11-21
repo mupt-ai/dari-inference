@@ -28,10 +28,10 @@ from agent_host.db import ModelRouter, OrganizationCredential
 
 from .errors import RouterClientKeyConflictError
 from .routing import (
-    SUBSCRIPTION_OAUTH_PROVIDERS,
     SUBSCRIPTION_ONLY_PROVIDERS,
     ModelRouterService,
     ModelRouterSummary,
+    subscription_capable_providers,
 )
 from .routing_model_catalog import (
     normalize_model_provider_bindings,
@@ -262,9 +262,7 @@ async def _router_config(
     allow = set(spec.payment.allow)
     providers = list(dict.fromkeys(served_by.values()))
     subscriptions = (
-        {provider for provider in providers if provider in SUBSCRIPTION_OAUTH_PROVIDERS}
-        if "subscription" in allow
-        else set()
+        subscription_capable_providers(served_by) if "subscription" in allow else set()
     )
     own_keys = (
         await _own_provider_credentials(session, organization_id)

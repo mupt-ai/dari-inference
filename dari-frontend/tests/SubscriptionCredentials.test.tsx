@@ -62,6 +62,8 @@ mock.module("@/lib/auth", () => ({
 }));
 const utils = await import("../src/lib/utils");
 mock.module("@/lib/utils", () => utils);
+const logo = await import("../src/components/SubscriptionLogo");
+mock.module("@/components/SubscriptionLogo", () => logo);
 const connectDialog =
   await import("../src/components/SubscriptionConnectDialog");
 mock.module("@/components/SubscriptionConnectDialog", () => connectDialog);
@@ -113,15 +115,26 @@ test("offers one Add button per plan and an empty state", () => {
   const markup = render([]);
 
   expect(markup).toContain("Personal Subscriptions");
-  expect(markup).toContain('aria-label="Add Codex Subscription"');
-  expect(markup).toContain('aria-label="Add Claude Code Subscription"');
-  expect(markup).toContain('aria-label="Add Muse Code Subscription"');
-  expect(markup).toContain('aria-label="Add OpenCode Go Subscription"');
-  expect(markup.split("Not Connected")).toHaveLength(5);
+  const plans = [
+    "Codex",
+    "Claude Code",
+    "GitHub Copilot",
+    "Grok",
+    "Muse Code",
+    "OpenCode Go",
+    "Vercel Token Pass",
+  ];
+  const added = plans.map((plan) =>
+    markup.indexOf(`aria-label="Add ${plan} Subscription"`),
+  );
+  expect(added).not.toContain(-1);
+  expect(added).toEqual([...added].sort((left, right) => left - right));
+  expect(markup.split("Not Connected")).toHaveLength(plans.length + 1);
   expect(markup).toContain('aria-label="Buy Codex Subscription"');
   expect(markup).toContain('aria-label="Buy Claude Code Subscription"');
   expect(markup).toContain('aria-label="Buy Muse Code Subscription"');
   expect(markup).toContain('aria-label="Buy OpenCode Go Subscription"');
+  expect(markup).toContain('aria-label="Buy Vercel Token Pass Subscription"');
   expect(markup).not.toContain("<table");
 });
 

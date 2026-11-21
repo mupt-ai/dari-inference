@@ -46,9 +46,7 @@ async def test_coding_agents_move_between_routers_and_leave_deleted_ones() -> No
     )
 
     async def coding_agents(session, organization_id, user_id) -> dict[str, tuple]:
-        routers = await service.list_routers(
-            session, organization_id, user_id=user_id
-        )
+        routers = await service.list_routers(session, organization_id, user_id=user_id)
         return {router.name: router.coding_agents for router in routers}
 
     try:

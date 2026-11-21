@@ -102,7 +102,7 @@ provider_credential_ids:
 
 ### Subscriptions
 
-`subscription_providers` serves those providers' models from each person's own subscription. The provider's credential above becomes the fallback, used only by models in `subscription_api_fallback_models`. To keep some of those providers' models on the credential instead, list the ones the subscription serves in `subscription_models`; omitted, it serves them all. A model you enable later is served by the subscription until a list leaves it out.
+`subscription_providers` lists the providers whose models try each person's own plans first: every connected plan that serves the model, the maker's plan first. Any provider works, such as `fireworks` for the GLM models OpenCode Go also serves; its models no plan serves stay on its credential. The provider's credential above becomes the fallback, used only by models in `subscription_api_fallback_models`. To keep some of those providers' models on the credential instead, list the ones the subscription serves in `subscription_models`; omitted, it serves them all. A model you enable later is served by the subscription until a list leaves it out.
 
 ```yaml
 subscription_providers:

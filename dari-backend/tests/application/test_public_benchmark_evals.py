@@ -2697,9 +2697,7 @@ SELFBENCH_SOURCE_TEXT = json.dumps(
                             0.58,
                         ),
                         _selfbench_setting("glm-5.3|codex|high", "GLM 5.3", 60.0, 1.3),
-                        _selfbench_setting(
-                            "kimi-k3|pi|high", "Kimi K3", None, 1.2
-                        ),
+                        _selfbench_setting("kimi-k3|pi|high", "Kimi K3", None, 1.2),
                     ],
                 }
             },
@@ -2741,10 +2739,9 @@ def test_selfbench_extractor_reads_the_configured_publishers_release() -> None:
     )
     assert extraction.unmapped_labels == ("glm-5.3|codex|high",)
     assert extraction.dropped_labels == ("kimi-k3|pi|high",)
-    assert (
-        extract_selfbench_results(SELFBENCH_SOURCE_TEXT, aliases, publisher="nobody")
-        == PublicBenchmarkExtraction(results=())
-    )
+    assert extract_selfbench_results(
+        SELFBENCH_SOURCE_TEXT, aliases, publisher="nobody"
+    ) == PublicBenchmarkExtraction(results=())
 
 
 def test_selfbench_maps_both_reviewed_haiku_5_5_claude_code_efforts() -> None:
@@ -2827,5 +2824,9 @@ async def test_selfbench_sync_reads_the_public_results_api() -> None:
     assert by_model["openai/gpt-6-luna"].score == 51.2
     assert by_model["openai/gpt-6-luna"].metadata_json["thinking_level"] == "high"
     assert by_model["openai/gpt-6-luna"].metadata_json["cost_per_task_usd"] == 0.0242
-    assert by_model["openai/gpt-6-luna"].metadata_json["cost_per_task_estimated"] is False
-    assert by_model["anthropic/claude-opus-5-5"].metadata_json["thinking_level"] == "low"
+    assert (
+        by_model["openai/gpt-6-luna"].metadata_json["cost_per_task_estimated"] is False
+    )
+    assert (
+        by_model["anthropic/claude-opus-5-5"].metadata_json["thinking_level"] == "low"
+    )

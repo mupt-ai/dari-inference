@@ -362,9 +362,7 @@ def test_meta_offerings_use_the_responses_api() -> None:
 
     # Meta denies Muse Code subscription keys on chat completions.
     meta = [
-        entry
-        for entry in built_in_router_model_offerings()
-        if entry.provider == "meta"
+        entry for entry in built_in_router_model_offerings() if entry.provider == "meta"
     ]
 
     assert meta
@@ -399,7 +397,12 @@ def test_google_offerings_are_byok_on_the_gemini_api() -> None:
 
 def test_default_preset_is_the_only_source_of_initial_router_models() -> None:
     presets = routing_model_catalog_loader.router_model_suggestions_document()
-    assert {item.id for item in presets.suggestions} == {"codex", "claude", "default", "muse"}
+    assert {item.id for item in presets.suggestions} == {
+        "codex",
+        "claude",
+        "default",
+        "muse",
+    }
     default = next(item for item in presets.suggestions if item.id == "default")
     config = initial_router_configuration()
     assert config.enabled_models == tuple(default.models)

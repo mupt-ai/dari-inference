@@ -178,12 +178,13 @@ async def test_a_link_grant_routes_only_on_its_subscriptions() -> None:
             assert all(model.startswith("openai/") for model in resolved.link_models)
             assert set(resolved.model_configs) == set(resolved.link_models)
             assert (resolved.link_unserved, resolved.link_held) == ([], {})
-            assert resolved.provider_keys == {
-                "openai": "codex-b",
-                "openai-codex": "codex-b",
+            assert resolved.provider_keys == {}
+            assert resolved.provider_credentials["openai/gpt-5.6-sol"] == {
+                "apiKey": "codex-b",
+                "subscription": "openai_codex",
+                "credentialId": codex_b,
             }
-            assert set(resolved.provider_key_sources.values()) == {"subscription"}
-            assert resolved.subscription_credential_ids["openai"] == codex_b
+            assert resolved.model_fallbacks == {}
             assert resolved.link_grant_id == grant.id
             assert resolved.attributed_user_id == user_id
             assert resolved.api_key_id is None
@@ -443,7 +444,9 @@ async def test_a_child_token_serves_only_its_models() -> None:
                 {"model": "openai/gpt-5.6-sol", "thinking": "high"}
             ]
             assert pinned.link_tags == {"run": "r1", "trial": "7"}
-            assert pinned.provider_keys["openai"] == "codex"
+            assert (
+                pinned.provider_credentials["openai/gpt-5.6-sol"]["apiKey"] == "codex"
+            )
 
             # A child token pinned to a model its plan cannot serve this
             # client is refused with the reason.

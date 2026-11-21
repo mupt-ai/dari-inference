@@ -10,19 +10,47 @@ import { providerSupportsManagedKey } from "../routes/routerModels";
 export type ProviderKeyMode = "managed" | "existing";
 
 // Model providers a personal subscription can serve, with the subscription
-// that serves each.
+// that serves each. Insertion order is the order a model tries the plans that
+// offer it: makers' plans first, then the multi-model plans. The backend
+// (SUBSCRIPTION_OAUTH_PROVIDERS) and gateway (SUBSCRIPTION_MODEL_PROVIDERS)
+// keep the same order.
 export const SUBSCRIPTION_MODEL_PROVIDERS: Partial<
   Record<string, { oauthProvider: SubscriptionOAuthProvider; title: string }>
 > = {
   anthropic: { oauthProvider: "anthropic_claude_code", title: "Claude Code" },
   openai: { oauthProvider: "openai_codex", title: "Codex" },
+  xai: { oauthProvider: "xai_grok", title: "Grok" },
   meta: { oauthProvider: "meta_muse", title: "Muse Code" },
   "opencode-go": { oauthProvider: "opencode_go", title: "OpenCode Go" },
+  "github-copilot": { oauthProvider: "github_copilot", title: "GitHub Copilot" },
+  "vercel-token-pass": { oauthProvider: "vercel_token_pass", title: "Vercel Token Pass" },
 };
 
-// Providers only a personal subscription serves: OpenCode Go has no API
-// credential behind the plan, so they take no router key and always use it.
-export const SUBSCRIPTION_ONLY_PROVIDERS = new Set(["opencode-go"]);
+// The plan providers with a catalog offering of the model, in the order the
+// model tries them.
+export function modelPlanProviders(
+  modelId: string,
+  groups: RouterModelGroup[] | null,
+): string[] {
+  const offered = new Set(
+    (groups ?? []).flatMap((group) =>
+      group.models
+        .filter((model) => model.id === modelId && !model.custom)
+        .map((model) => model.provider),
+    ),
+  );
+  return Object.keys(SUBSCRIPTION_MODEL_PROVIDERS).filter((provider) =>
+    offered.has(provider),
+  );
+}
+
+// Providers only a personal subscription serves: these plans have no API
+// credential behind them, so they take no router key and always use it.
+export const SUBSCRIPTION_ONLY_PROVIDERS = new Set([
+  "github-copilot",
+  "opencode-go",
+  "vercel-token-pass",
+]);
 
 type RouterCredentialSnapshot = {
   provider_key_sources: Record<string, ResolvedProviderKeySource>;

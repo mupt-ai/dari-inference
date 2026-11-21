@@ -9,6 +9,7 @@ import {
 } from "@/lib/auth";
 import {
   initialProviderKeyMode,
+  modelPlanProviders,
   SUBSCRIPTION_MODEL_PROVIDERS,
   SUBSCRIPTION_ONLY_PROVIDERS,
   type ProviderKeyMode,
@@ -126,19 +127,25 @@ export function useRouterProviderCredentials({
       !SUBSCRIPTION_ONLY_PROVIDERS.has(provider) &&
       providerRequiresRouterKey(provider, modelGroups, models),
   );
-  // Only providers that still have enabled models can be served by a
-  // subscription, and only their models can fall back to the API.
+  // A provider's models try the user's plans first only when one of its
+  // enabled models has a plan offering, and only those models can fall back
+  // to the API. Until the catalog loads, every model counts.
+  const servedByPlans = (model: string) =>
+    modelGroups === null || modelPlanProviders(model, modelGroups).length > 0;
   const subscriptionProviders = providers.filter(
     (provider) =>
-      SUBSCRIPTION_MODEL_PROVIDERS[provider] !== undefined &&
       (SUBSCRIPTION_ONLY_PROVIDERS.has(provider) ||
-        subscriptionSelection.includes(provider)),
+        subscriptionSelection.includes(provider)) &&
+      models.some(
+        (model) => modelProviders[model] === provider && servedByPlans(model),
+      ),
   );
   const subscriptionApiFallbackModels = models.filter(
     (model) =>
       apiFallbackSelection.includes(model) &&
       subscriptionProviders.includes(modelProviders[model]) &&
-      !SUBSCRIPTION_ONLY_PROVIDERS.has(modelProviders[model]),
+      !SUBSCRIPTION_ONLY_PROVIDERS.has(modelProviders[model]) &&
+      servedByPlans(model),
   );
   const resolvedProviderKeyModes = useMemo(
     () =>

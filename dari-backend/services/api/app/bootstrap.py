@@ -47,9 +47,12 @@ from agent_host.execution import (
 )
 from agent_host.execution.oauth_connections import (
     AnthropicClaudeCodeOAuthConnection,
+    GitHubCopilotOAuthConnection,
     MetaMuseOAuthConnection,
     OpenAIOAuthConnection,
     OpenCodeGoConnection,
+    VercelTokenPassConnection,
+    XaiGrokOAuthConnection,
 )
 from app.auth import SupabaseJwtVerifier
 from app.invitation_emails import build_organization_invitation_email_sender
@@ -92,6 +95,9 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             AnthropicClaudeCodeOAuthConnection(),
             MetaMuseOAuthConnection(),
             OpenCodeGoConnection(),
+            GitHubCopilotOAuthConnection(),
+            XaiGrokOAuthConnection(),
+            VercelTokenPassConnection(),
         )
     )
     routing = RoutingInternalClient(

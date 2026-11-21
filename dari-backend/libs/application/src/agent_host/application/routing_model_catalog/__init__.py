@@ -17,6 +17,7 @@ from .pricing import (
 from .providers import normalize_provider_name, provider_label
 from .queries import (
     list_router_model_catalog,
+    model_offering_execution_configs,
     normalize_model_provider_bindings,
     router_model_execution_configs,
     router_model_ids,
@@ -51,6 +52,7 @@ __all__ = [
     "provider_for_model",
     "provider_label",
     "provider_min_cache_tokens",
+    "model_offering_execution_configs",
     "router_model_execution_configs",
     "router_model_suggestions_document",
     "router_model_ids",

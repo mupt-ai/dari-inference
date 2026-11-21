@@ -487,7 +487,7 @@ test("saves and selects Bedrock credentials", async ({ page, request }) => {
     "true",
   );
   await expect(
-    page.getByText("You have no Claude Code subscription connected."),
+    page.getByText("You have no plan connected that serves this model."),
   ).toBeVisible();
   await apiFallback.getByRole("button", { name: "Saved" }).click();
   await expect(apiFallback.getByRole("button", { name: "Saved" })).toHaveAttribute(

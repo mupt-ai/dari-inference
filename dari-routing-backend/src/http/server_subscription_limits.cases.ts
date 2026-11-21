@@ -34,12 +34,21 @@ function codexLimitResponse(): Response {
   );
 }
 
+// A plan comes per model, with the credential it is; provider keys are the
+// router's API keys only.
+function planFor(apiKey: string, subscription: string, credentialId: string): Record<string, unknown> {
+  return { apiKey, subscription, credentialId };
+}
+
 function subscriptionRouter(overrides: Record<string, unknown>): Record<string, unknown> {
   return {
     ...routerBase,
     enabled_models: ["anthropic/claude-sonnet-4-6", "openai/gpt-4.1-mini"],
-    provider_keys: { anthropic: "sk-ant-oat-subscription", openai: "sk-managed-openai" },
-    provider_key_sources: { anthropic: "subscription", openai: "managed" },
+    provider_keys: { openai: "sk-managed-openai" },
+    provider_key_sources: { openai: "managed" },
+    provider_credentials: {
+      "anthropic/claude-sonnet-4-6": planFor("sk-ant-oat-subscription", "anthropic_claude_code", "cred_claude"),
+    },
     model_configs: {
       "anthropic/claude-sonnet-4-6": {
         provider: "anthropic",
@@ -82,6 +91,7 @@ test("an exhausted Claude Code subscription skips retries and tells the control 
   expect(testState.subscriptionUnavailableCalls).toEqual([{
     user_id: "usr_attributed",
     oauth_provider: "anthropic_claude_code",
+    credential_id: "cred_claude",
     unavailable_until: RESET_ISO,
     reason: "Claude Code five hour usage limit reached.",
   }]);
@@ -137,10 +147,116 @@ for (const anotherPlan of [false, true]) test(`a Claude Code model limit ${anoth
   expect(testState.subscriptionUnavailableCalls).toEqual([{
     user_id: "usr_attributed",
     oauth_provider: "anthropic_claude_code",
+    credential_id: "cred_claude",
     model: "anthropic/claude-sonnet-4-6",
     unavailable_until: RESET_ISO,
     reason: "Claude Code seven day sonnet usage limit reached.",
   }]);
+});
+
+// One model on several of the user's plans, then on the router's API key:
+// the first candidate comes as model_configs + provider_credentials, the rest
+// as model_fallbacks, and the gateway fails over between them in the request.
+const SONNET_COST = { input: 3, output: 15 };
+function failoverRouter(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return subscriptionRouter({
+    provider_keys: { anthropic: "sk-ant-api", openai: "sk-managed-openai" },
+    provider_key_sources: { anthropic: "user", openai: "managed" },
+    model_fallbacks: {
+      "anthropic/claude-sonnet-4-6": [
+        {
+          config: {
+            provider: "github-copilot",
+            native_model_id: "claude-sonnet-4.6",
+            api: "anthropic-messages",
+            base_url: "https://api.individual.githubcopilot.com",
+            cost: SONNET_COST,
+          },
+          subscription: "github_copilot",
+        },
+        {
+          config: {
+            provider: "anthropic",
+            native_model_id: "claude-sonnet-4-6",
+            api: "anthropic-messages",
+            base_url: "https://api.anthropic.com",
+            cost: SONNET_COST,
+          },
+          subscription: null,
+        },
+      ],
+    },
+    ...overrides,
+  });
+}
+
+const sonnetCalls = () => testState.providerCalls
+  .filter((call) => call.model === "anthropic/claude-sonnet-4-6")
+  .map(({ provider, apiKey, baseUrl }) => ({ provider, apiKey, baseUrl }));
+
+test("a usage limit with no other plan of its kind fails over to the user's next plan in the request", async () => {
+  testState.providerHttpErrorOnceByModel["anthropic/claude-sonnet-4-6"] = claudeCodeLimitResponse;
+  const lookups: Array<Record<string, unknown>> = [];
+  testState.nextSubscription = (payload) => {
+    lookups.push(payload);
+    return { credential_id: "cred_copilot", api_key: "tid=1;proxy-ep=proxy.business.githubcopilot.com" };
+  };
+  selectClaude();
+  globalThis.fetch = routerFetchMock({ resolveResponse: failoverRouter() });
+
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
+
+  expect(response.status).toBe(200);
+  await response.text();
+  expect(sonnetCalls()).toEqual([
+    { provider: "anthropic", apiKey: "sk-ant-oat-subscription", baseUrl: undefined },
+    // The Copilot token names its account's own API origin.
+    { provider: "github-copilot", apiKey: "tid=1;proxy-ep=proxy.business.githubcopilot.com", baseUrl: "https://api.business.githubcopilot.com" },
+  ]);
+  expect(lookups).toEqual([{ user_id: "usr_attributed", oauth_provider: "github_copilot", model: "anthropic/claude-sonnet-4-6" }]);
+  expect(testState.subscriptionUnavailableCalls).toEqual([expect.objectContaining({
+    oauth_provider: "anthropic_claude_code",
+    credential_id: "cred_claude",
+  })]);
+  expect(testState.ingestPayloads[0]).toMatchObject({
+    status: "completed",
+    billing_provider_attempts: [
+      { provider: "anthropic", provider_key_source: "subscription", outcome: "provider_failed" },
+      { provider: "github-copilot", provider_key_source: "subscription", outcome: "completed" },
+    ],
+  });
+});
+
+test("a refused plan token fails over without holding the plan, then to the API key", async () => {
+  testState.providerHttpErrorOnceByModel["anthropic/claude-sonnet-4-6"] = () => Response.json(
+    { type: "error", error: { type: "authentication_error", message: "OAuth token has been revoked." } },
+    { status: 401 },
+  );
+  // No Copilot plan serves this user now.
+  testState.nextSubscription = () => ({});
+  selectClaude();
+  globalThis.fetch = routerFetchMock({ resolveResponse: failoverRouter() });
+
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
+
+  expect(response.status).toBe(200);
+  expect(response.headers.get("x-dari-provider-key-source")).toBe("user");
+  await response.text();
+  expect(sonnetCalls().map((call) => call.apiKey)).toEqual(["sk-ant-oat-subscription", "sk-ant-api"]);
+  expect(testState.subscriptionUnavailableCalls).toEqual([]);
+});
+
+test("exhausted credits keep a usage limit from failing over to the API key", async () => {
+  testState.providerHttpErrorOnceByModel["anthropic/claude-sonnet-4-6"] = claudeCodeLimitResponse;
+  testState.nextSubscription = () => ({});
+  selectClaude();
+  globalThis.fetch = routerFetchMock({ resolveResponse: failoverRouter({ credit_exhausted: true }) });
+
+  const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
+
+  expect(response.status).toBe(429);
+  await response.text();
+  expect(sonnetCalls().map((call) => call.apiKey)).toEqual(["sk-ant-oat-subscription"]);
 });
 
 test("Claude Code gets a rate_limit_error with the reset time", async () => {
@@ -186,8 +302,8 @@ test("an exhausted ChatGPT subscription is reported with the Codex reset time", 
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
-      provider_keys: { openai: "chatgpt-oauth", "openai-codex": "chatgpt-oauth" },
-      provider_key_sources: { openai: "subscription", "openai-codex": "subscription" },
+      provider_keys: {},
+      provider_credentials: { "openai/gpt-4.1-mini": planFor("chatgpt-oauth", "openai_codex", "cred_codex") },
       model_configs: {
         "openai/gpt-4.1-mini": {
           provider: "openai-codex",
@@ -227,6 +343,7 @@ test("an exhausted ChatGPT subscription is reported with the Codex reset time", 
   expect(testState.subscriptionUnavailableCalls).toEqual([{
     user_id: "usr_attributed",
     oauth_provider: "openai_codex",
+    credential_id: "cred_codex",
     unavailable_until: RESET_ISO,
     reason: "ChatGPT usage limit reached (plus plan).",
   }]);
@@ -241,8 +358,8 @@ test("an exhausted Muse Code subscription is held until Meta's reset and named i
     resolveResponse: {
       ...routerBase,
       enabled_models: ["meta/muse-spark-1.3"],
-      provider_keys: { meta: "muse-minted-key" },
-      provider_key_sources: { meta: "subscription" },
+      provider_keys: {},
+      provider_credentials: { "meta/muse-spark-1.3": planFor("muse-minted-key", "meta_muse", "cred_muse") },
       model_configs: {
         "meta/muse-spark-1.3": {
           provider: "meta",
@@ -270,6 +387,7 @@ test("an exhausted Muse Code subscription is held until Meta's reset and named i
   expect(testState.subscriptionUnavailableCalls).toEqual([{
     user_id: "usr_attributed",
     oauth_provider: "meta_muse",
+    credential_id: "cred_muse",
     unavailable_until: RESET_ISO,
     reason: "Muse Code usage limit reached.",
   }]);
@@ -296,8 +414,8 @@ test("the production Codex usage-limit stream error holds the subscription witho
   globalThis.fetch = routerFetchMock({
     resolveResponse: {
       ...routerBase,
-      provider_keys: { openai: "chatgpt-oauth", "openai-codex": "chatgpt-oauth" },
-      provider_key_sources: { openai: "subscription", "openai-codex": "subscription" },
+      provider_keys: {},
+      provider_credentials: { "openai/gpt-4.1-mini": planFor("chatgpt-oauth", "openai_codex", "cred_codex") },
       model_configs: {
         "openai/gpt-4.1-mini": {
           provider: "openai-codex",
@@ -325,6 +443,7 @@ test("the production Codex usage-limit stream error holds the subscription witho
   expect(testState.subscriptionUnavailableCalls).toEqual([{
     user_id: "usr_attributed",
     oauth_provider: "openai_codex",
+    credential_id: "cred_codex",
     unavailable_until: expect.any(String),
     reason: "ChatGPT usage limit reached.",
   }]);
@@ -357,7 +476,7 @@ test("a subscription 429 without a rejected unified window stays a retryable pro
 
 // A stand-in for the control plane's subscription store: the active
 // subscription serves every resolve until a hold moves routing to the next.
-function connectedSubscriptions(provider: "anthropic" | "openai-codex", keys: string[]) {
+function connectedSubscriptions(model: string, kind: "anthropic_claude_code" | "openai_codex", keys: string[]) {
   const store = { active: 0, held: new Set<number>() };
   testState.subscriptionHold = (payload) => {
     const index = keys.findIndex((_, i) => `cred_${i}` === payload.credential_id);
@@ -372,21 +491,16 @@ function connectedSubscriptions(provider: "anthropic" | "openai-codex", keys: st
     }
     return { updated: true, next_available: false };
   };
-  const resolve = (router: Record<string, unknown>) => () => {
-    const key = keys[store.active]!;
-    const aliases = provider === "openai-codex" ? ["openai", "openai-codex"] : ["anthropic"];
-    return {
-      ...router,
-      provider_keys: { ...(router.provider_keys as object), ...Object.fromEntries(aliases.map((p) => [p, key])) },
-      subscription_credential_ids: Object.fromEntries(aliases.map((p) => [p, `cred_${store.active}`])),
-    };
-  };
+  const resolve = (router: Record<string, unknown>) => () => ({
+    ...router,
+    provider_credentials: { [model]: planFor(keys[store.active]!, kind, `cred_${store.active}`) },
+  });
   return { store, resolve };
 }
 
 test("Claude Code stays on one subscription until its usage limit, then switches and stays", async () => {
   selectClaude();
-  const subscriptions = connectedSubscriptions("anthropic", ["sk-ant-oat-first", "sk-ant-oat-second"]);
+  const subscriptions = connectedSubscriptions("anthropic/claude-sonnet-4-6", "anthropic_claude_code", ["sk-ant-oat-first", "sk-ant-oat-second"]);
   globalThis.fetch = routerFetchMock({ resolveResponse: subscriptions.resolve(subscriptionRouter({})) });
   const claudeKeys = () => testState.providerCalls
     .filter((call) => call.model === "anthropic/claude-sonnet-4-6")
@@ -437,12 +551,11 @@ test("Claude Code stays on one subscription until its usage limit, then switches
 });
 
 test("Codex switches ChatGPT subscriptions on usage_limit_reached and reports the limit once all are exhausted", async () => {
-  const subscriptions = connectedSubscriptions("openai-codex", ["chatgpt-first", "chatgpt-second"]);
+  const subscriptions = connectedSubscriptions("openai/gpt-4.1-mini", "openai_codex", ["chatgpt-first", "chatgpt-second"]);
   const router = {
     ...routerBase,
     enabled_models: ["openai/gpt-4.1-mini"],
     provider_keys: {},
-    provider_key_sources: { openai: "subscription", "openai-codex": "subscription" },
     model_configs: {
       "openai/gpt-4.1-mini": {
         provider: "openai-codex",

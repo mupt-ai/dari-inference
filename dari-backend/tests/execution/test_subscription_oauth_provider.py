@@ -21,17 +21,22 @@ from agent_host.execution import (
 )
 from agent_host.execution.oauth_connections import (
     AnthropicClaudeCodeOAuthConnection,
+    GitHubCopilotOAuthConnection,
     MetaMuseOAuthConnection,
     OpenAIOAuthConnection,
     OpenCodeGoConnection,
+    VercelTokenPassConnection,
+    XaiGrokOAuthConnection,
     anthropic,
     authorization,
     encoding,
+    github,
     http,
     meta,
     opencode,
     openai,
     tokens,
+    xai,
 )
 
 
@@ -581,6 +586,7 @@ async def test_post_helpers_encode_provider_requests(monkeypatch) -> None:
         "https://example.test/form",
         {"code": "a b"},
         operation="Form test",
+        headers={"User-Agent": "Editor/1.0"},
     ) == {"ok": True}
     assert requests == [
         (
@@ -602,7 +608,7 @@ async def test_post_helpers_encode_provider_requests(monkeypatch) -> None:
             b"code=a+b",
             "application/x-www-form-urlencoded",
             "Form test",
-            None,
+            {"User-Agent": "Editor/1.0"},
         ),
     ]
 
@@ -907,3 +913,194 @@ async def test_opencode_go_usage_is_read_for_the_plans_workspace(monkeypatch) ->
         )
     ]
     assert usage is not None and usage.utilization == 0.5
+
+
+@pytest.mark.asyncio
+async def test_github_copilot_device_flow_buys_copilot_tokens_with_the_github_token(
+    monkeypatch,
+) -> None:
+    forms: list[tuple[str, dict, dict | None]] = []
+    gets: list[tuple[str, dict | None]] = []
+    token_responses = [
+        # GitHub answers a pending approval with 200 and an error body.
+        {"error": "authorization_pending"},
+        {"access_token": "gho_github", "token_type": "bearer"},
+    ]
+    copilot_expiry = int((datetime.now(tz=UTC) + timedelta(minutes=30)).timestamp())
+
+    async def fake_post_form(url, payload, *, operation, headers=None):  # noqa: ANN001, ANN202
+        forms.append((url, payload, headers))
+        if url == github.DEVICE_CODE_URL:
+            return {
+                "device_code": "gh-device",
+                "user_code": "ABCD-1234",
+                "verification_uri": "https://github.com/login/device",
+                "expires_in": 900,
+                "interval": 5,
+            }
+        return token_responses.pop(0)
+
+    async def fake_get_json(url, *, operation, headers=None):  # noqa: ANN001, ANN202
+        gets.append((url, headers))
+        if url == github.USER_URL:
+            return {"login": "octocat", "email": None}
+        return {
+            "token": "tid=1;exp=2;proxy-ep=proxy.individual.githubcopilot.com;",
+            "expires_at": copilot_expiry,
+        }
+
+    monkeypatch.setattr(github, "post_form", fake_post_form)
+    monkeypatch.setattr(github, "get_json", fake_get_json)
+    connection = GitHubCopilotOAuthConnection()
+
+    started = await connection.start()
+    assert started.authorization_url == "https://github.com/login/device"
+    assert started.user_code == "ABCD-1234"
+    assert forms[0][1] == {"client_id": "Iv1.b507a08c87ecfe98", "scope": "read:user"}
+
+    with pytest.raises(ValueError, match="still pending"):
+        await connection.complete(
+            flow_payload=started.flow_payload, authorization_response=""
+        )
+    credential = await connection.complete(
+        flow_payload=started.flow_payload, authorization_response=""
+    )
+    assert forms[-1][1] == {
+        "client_id": "Iv1.b507a08c87ecfe98",
+        "device_code": "gh-device",
+        "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
+    }
+    assert credential.provider is SubscriptionOAuthProvider.GITHUB_COPILOT
+    assert credential.access_token.startswith("tid=1;")
+    assert credential.refresh_token == "gho_github"
+    assert credential.expires_at == datetime.fromtimestamp(
+        copilot_expiry, tz=UTC
+    ) - timedelta(minutes=5)
+    # A private email leaves the login to name the account.
+    assert credential.account_email == "octocat"
+    token_headers = dict(gets)["https://api.github.com/copilot_internal/v2/token"]
+    assert token_headers == {
+        "Authorization": "Bearer gho_github",
+        "User-Agent": "GitHubCopilotChat/0.35.0",
+        "Editor-Version": "vscode/1.107.0",
+        "Editor-Plugin-Version": "copilot-chat/0.35.0",
+        "Copilot-Integration-Id": "vscode-chat",
+    }
+
+    gets.clear()
+    refreshed = await connection.refresh(credential)
+    assert [url for url, _ in gets] == [github.COPILOT_TOKEN_URL]
+    assert refreshed.refresh_token == "gho_github"
+    assert refreshed.account_email == credential.account_email
+
+
+@pytest.mark.asyncio
+async def test_github_copilot_refusal_says_what_github_said(monkeypatch) -> None:
+    def refuse(request, timeout):  # noqa: ANN001, ANN202
+        raise HTTPError(
+            request.full_url,
+            403,
+            "Forbidden",
+            {},
+            BytesIO(b'{"message": "Copilot is not enabled for this account"}'),
+        )
+
+    monkeypatch.setattr("agent_host.execution.oauth_connections.http.urlopen", refuse)
+
+    with pytest.raises(
+        SubscriptionOAuthProviderError,
+        match="GitHub says: Copilot is not enabled for this account",
+    ):
+        await github.copilot_credential("gho_github")
+
+
+@pytest.mark.asyncio
+async def test_xai_grok_refresh_keeps_an_unrotated_refresh_token(monkeypatch) -> None:
+    forms: list[dict] = []
+    id_token = ".".join(
+        (
+            encoding.url_safe_base64(b'{"alg":"none"}'),
+            encoding.url_safe_base64(b'{"email":"grok@example.test"}'),
+            "signature",
+        )
+    )
+    token_responses = [
+        SubscriptionOAuthProviderError("pending", error_code="authorization_pending"),
+        {
+            "access_token": "xai-access",
+            "refresh_token": "xai-refresh",
+            "id_token": id_token,
+            "expires_in": 3600,
+        },
+        {"access_token": "xai-access-2"},
+    ]
+
+    async def fake_post_form(url, payload, *, operation, headers=None):  # noqa: ANN001, ANN202
+        forms.append(payload)
+        if url == xai.DEVICE_CODE_URL:
+            return {
+                "device_code": "xai-device",
+                "user_code": "GROK-1234",
+                "verification_uri": "https://accounts.x.ai/device",
+                "verification_uri_complete": "https://accounts.x.ai/device?code=GROK-1234",
+                "expires_in": 600,
+            }
+        response = token_responses.pop(0)
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+    monkeypatch.setattr(xai, "post_form", fake_post_form)
+    connection = XaiGrokOAuthConnection()
+    started = await connection.start()
+    assert started.authorization_url == "https://accounts.x.ai/device?code=GROK-1234"
+    assert forms[0] == {"client_id": xai.CLIENT_ID, "scope": xai.SCOPE}
+
+    with pytest.raises(ValueError, match="still pending"):
+        await connection.complete(
+            flow_payload=started.flow_payload, authorization_response=""
+        )
+    credential = await connection.complete(
+        flow_payload=started.flow_payload, authorization_response=""
+    )
+    assert credential.provider is SubscriptionOAuthProvider.XAI_GROK
+    assert credential.account_email == "grok@example.test"
+
+    refreshed = await connection.refresh(credential)
+    assert forms[-1] == {
+        "grant_type": "refresh_token",
+        "client_id": xai.CLIENT_ID,
+        "refresh_token": "xai-refresh",
+    }
+    assert (refreshed.access_token, refreshed.refresh_token) == (
+        "xai-access-2",
+        "xai-refresh",
+    )
+    # A token without a stated lifetime lasts xAI's default hour.
+    assert refreshed.expires_at > datetime.now(tz=UTC) + timedelta(minutes=59)
+    # The refresh carries no ID token; the signed-in account stays.
+    assert refreshed.account_email == "grok@example.test"
+
+
+@pytest.mark.asyncio
+async def test_vercel_token_pass_stores_the_pasted_key_without_refresh() -> None:
+    client = SubscriptionOAuthClient((VercelTokenPassConnection(),))
+    started = await client.start(SubscriptionOAuthProvider.VERCEL_TOKEN_PASS)
+    # The CLI opens the page where a Token Pass key is created.
+    assert started.authorization_url.startswith("https://vercel.com/")
+    assert started.user_code is None
+
+    with pytest.raises(ValueError, match="Token Pass"):
+        await client.complete(
+            SubscriptionOAuthProvider.VERCEL_TOKEN_PASS,
+            flow_payload=started.flow_payload,
+            authorization_response="not a key",
+        )
+    credential = await client.complete(
+        SubscriptionOAuthProvider.VERCEL_TOKEN_PASS,
+        flow_payload=started.flow_payload,
+        authorization_response="  vck_token_pass  ",
+    )
+    assert credential.access_token == "vck_token_pass"
+    assert credential.expires_at > datetime.now(tz=UTC) + timedelta(days=365)
+    assert await client.refresh(credential) == credential

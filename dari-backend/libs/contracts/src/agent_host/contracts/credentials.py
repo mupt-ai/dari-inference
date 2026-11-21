@@ -24,6 +24,9 @@ class SubscriptionOAuthProvider(StrEnum):
     ANTHROPIC_CLAUDE_CODE = "anthropic_claude_code"
     META_MUSE = "meta_muse"
     OPENCODE_GO = "opencode_go"
+    GITHUB_COPILOT = "github_copilot"
+    XAI_GROK = "xai_grok"
+    VERCEL_TOKEN_PASS = "vercel_token_pass"
 
 
 FIVE_HOUR_MINUTES = 5 * 60

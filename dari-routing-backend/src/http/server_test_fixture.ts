@@ -27,6 +27,9 @@ export const testState: {
   providerCalls: Array<{
     model: string;
     apiKey: string;
+    // The execution provider and endpoint the call went to.
+    provider?: string;
+    baseUrl?: string | null;
     pricing?: Record<string, unknown> | null;
     sessionId?: string;
     selectedReasoningEffort?: string;
@@ -125,6 +128,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 type ProviderMockArgs = {
   model: string;
   apiKey: string;
+  config?: { provider?: string; base_url?: string | null };
+  endpoint?: { baseUrl?: string };
   pricing?: Record<string, unknown> | null;
   request: InteractionRequest;
   sessionId?: string;
@@ -162,6 +167,8 @@ async function completeProviderMock(args: ProviderMockArgs): Promise<ProviderCom
   testState.providerCalls.push({
     model: args.model,
     apiKey: args.apiKey,
+    provider: args.config?.provider,
+    baseUrl: args.endpoint?.baseUrl ?? args.config?.base_url,
     pricing: args.pricing,
     sessionId: args.sessionId,
     selectedReasoningEffort: args.selectedReasoningEffort,
@@ -256,6 +263,8 @@ async function streamProviderMock(args: ProviderMockArgs): Promise<ProviderEvent
   testState.providerCalls.push({
     model: args.model,
     apiKey: args.apiKey,
+    provider: args.config?.provider,
+    baseUrl: args.endpoint?.baseUrl ?? args.config?.base_url,
     pricing: args.pricing,
     sessionId: args.sessionId,
     selectedReasoningEffort: args.selectedReasoningEffort,

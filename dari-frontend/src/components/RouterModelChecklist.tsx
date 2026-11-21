@@ -4,6 +4,7 @@ import { CircleHelp, Plus, Search, Trash2, X } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { HelpTooltip } from "@/components/EvalFormSections";
+import { SubscriptionLogo } from "@/components/SubscriptionLogo";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -23,6 +24,7 @@ import type {
   RouterModelGroup,
 } from "@/lib/auth";
 import {
+  modelPlanProviders,
   SUBSCRIPTION_MODEL_PROVIDERS,
   SUBSCRIPTION_ONLY_PROVIDERS,
   type ProviderKeyMode,
@@ -547,9 +549,9 @@ type SavedCredentialOption = {
   credentialId?: string;
 };
 
-// The provider's credential: its user's personal subscription (OpenAI and
-// Anthropic only), a saved credential, or a Dari-managed key. A subscription
-// keeps an API credential behind it for models with API fallback.
+// The provider's credential: the attributed user's plans that offer the model,
+// a saved credential, or a Dari-managed key. Subscription keeps the provider's
+// API credential behind the plans for models with API fallback.
 function ModelCredentialSourceRows({
   row,
   currentProvider,
@@ -599,25 +601,16 @@ function ModelCredentialSourceRows({
     groups,
     [row.id],
   );
-  const subscription = providerUnavailable
-    ? undefined
-    : SUBSCRIPTION_MODEL_PROVIDERS[currentProvider];
+  const planProviders = providerUnavailable
+    ? []
+    : modelPlanProviders(row.id, groups);
   const subscribed =
-    subscription !== undefined && subscriptionProviders.includes(currentProvider);
+    planProviders.length > 0 && subscriptionProviders.includes(currentProvider);
   const apiMode =
     currentCatalogCredentialId || providerKeyModes[currentProvider] !== "managed"
       ? "existing"
       : "managed";
   const mode = subscribed ? "subscription" : apiMode;
-  const subscriptionOffering =
-    row.offerings.find(
-      (offering) =>
-        offering.model.provider === currentProvider &&
-        SUBSCRIPTION_MODEL_PROVIDERS[offering.model.provider],
-    ) ??
-    row.offerings.find(
-      (offering) => SUBSCRIPTION_MODEL_PROVIDERS[offering.model.provider],
-    );
   const managedOffering =
     row.offerings.find(
       (offering) =>
@@ -676,10 +669,9 @@ function ModelCredentialSourceRows({
         ? `credential:${providerCredentialIds[currentProvider]}`
         : "";
 
+  // Subscription keeps the model on its provider: the plans go first.
   const selectSubscription = () => {
-    if (!subscriptionOffering) return;
-    onProviderChange(subscriptionOffering.model.provider);
-    onProviderSubscriptionChange(subscriptionOffering.model.provider, true);
+    onProviderSubscriptionChange(currentProvider, true);
   };
 
   const selectManaged = () => {
@@ -738,7 +730,7 @@ function ModelCredentialSourceRows({
     </ControlGroup>
   );
 
-  // OpenCode Go has no API credential to save, manage, or fall back to, so
+  // A subscription-only plan has no API credential to save, manage, or fall back to, so
   // Saved moves the model to another provider's offering.
   const subscriptionOnly = SUBSCRIPTION_ONLY_PROVIDERS.has(currentProvider);
   const keyedOffering = subscriptionOnly
@@ -749,7 +741,7 @@ function ModelCredentialSourceRows({
     <>
       <ControlGroup label="Credential Source">
         <SegmentedControl ariaLabel={`${row.displayName} Credential Source`}>
-          {subscriptionOffering ? (
+          {planProviders.length ? (
             <SegmentButton
               selected={mode === "subscription"}
               onClick={selectSubscription}
@@ -782,29 +774,57 @@ function ModelCredentialSourceRows({
 
       {mode === "existing" ? savedCredentialPicker(savedOptions) : null}
 
-      {subscription && subscribed ? (
+      {subscribed ? (
         <>
-          <div className="space-y-1 border-b border-border py-2 text-muted-foreground">
-            <p>
-              {subscriptionOnly
-                ? `${subscription.title} plans serve every client. Users without one connected skip these models.`
-                : currentProvider === "anthropic"
-                  ? "Claude subscriptions only serve Claude Code; other clients use the API fallback credential."
-                  : currentProvider === "meta"
-                    ? "Muse Code subscriptions only serve Muse Code; other clients use the API fallback credential."
-                    : "Requests use the attributed user's Codex subscription."}
+          <ControlGroup
+            label={
+              <span className="inline-flex items-center gap-1.5">
+                Plans
+                <HelpTooltip label={`Plans Help for ${row.displayName}`} compact>
+                  Requests use the attributed user's plans in this order
+                  {subscriptionOnly
+                    ? ". Users without one skip this model."
+                    : ", then the API fallback."}
+                  {planProviders.includes("anthropic")
+                    ? " Claude Code plans only serve Claude Code."
+                    : ""}
+                  {planProviders.includes("meta")
+                    ? " Muse Code plans only serve Muse Code."
+                    : ""}
+                </HelpTooltip>
+              </span>
+            }
+          >
+            <ol
+              aria-label={`${row.displayName} Plans`}
+              className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 text-foreground"
+            >
+              {planProviders.map((provider) => {
+                const plan = SUBSCRIPTION_MODEL_PROVIDERS[provider]!;
+                return (
+                  <li key={provider} className="inline-flex items-center gap-1.5">
+                    <SubscriptionLogo
+                      provider={plan.oauthProvider}
+                      className="size-3.5 text-muted-foreground"
+                    />
+                    {plan.title}
+                  </li>
+                );
+              })}
+            </ol>
+          </ControlGroup>
+          {connectedSubscriptionProviders !== null &&
+          !planProviders.some((provider) =>
+            connectedSubscriptionProviders.has(provider),
+          ) ? (
+            <p className="border-b border-border py-2 text-muted-foreground">
+              You have no plan connected that serves this model.{" "}
+              <Link to="/credentials" className="text-foreground underline underline-offset-2">
+                Connect one in Subscriptions & Keys
+              </Link>
+              .
             </p>
-            {connectedSubscriptionProviders !== null &&
-            !connectedSubscriptionProviders.has(currentProvider) ? (
-              <p>
-                You have no {subscription.title} subscription connected.{" "}
-                <Link to="/credentials" className="text-foreground underline underline-offset-2">
-                  Connect one in Subscriptions & Keys
-                </Link>
-                .
-              </p>
-            ) : null}
-          </div>
+          ) : null}
           {subscriptionOnly ? null : (
           <>
           <ControlGroup
@@ -822,9 +842,9 @@ function ModelCredentialSourceRows({
                     </span>
                   </TooltipTrigger>
                   <TooltipContent side="top" className="max-w-xs">
-                    When the subscription is unavailable, this model keeps running
-                    on the chosen API credential. With None it pauses until the
-                    subscription is back.
+                    When no plan can serve a request, this model runs on the
+                    chosen API credential. With None it pauses until a plan is
+                    back.
                   </TooltipContent>
                 </Tooltip>
               </span>

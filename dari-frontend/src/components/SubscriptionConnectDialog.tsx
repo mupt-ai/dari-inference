@@ -8,6 +8,7 @@ import {
   DIALOG_OVERLAY_CLASS,
 } from "@/components/ui/dialog-classes";
 import { Input } from "@/components/ui/input";
+import { SubscriptionLogo } from "@/components/SubscriptionLogo";
 import {
   completeSubscriptionOAuth,
   renameSubscription,
@@ -27,6 +28,8 @@ export type SubscriptionProviderConfig = {
   buyUrl?: string;
   // Where the signed-in account changes or cancels its plan.
   billingUrl?: string;
+  // Set when the plan connects with a pasted key instead of a sign-in.
+  pastedKey?: { label: string; placeholder: string };
 };
 
 export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
@@ -49,6 +52,24 @@ export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
     billingUrl: "https://claude.ai/settings/billing",
   },
   {
+    provider: "github_copilot",
+    title: "GitHub Copilot",
+    vendor: "GitHub",
+    instructions:
+      "Continue to GitHub, enter the one-time code with the account that holds your Copilot plan, then return here.",
+    buyUrl: "https://github.com/features/copilot/plans",
+    billingUrl: "https://github.com/settings/copilot",
+  },
+  {
+    provider: "xai_grok",
+    title: "Grok",
+    vendor: "xAI",
+    instructions:
+      "Continue to xAI, approve the one-time code with the account that holds your SuperGrok plan, then return here.",
+    buyUrl: "https://grok.com/plans",
+    billingUrl: "https://grok.com/plans",
+  },
+  {
     provider: "meta_muse",
     title: "Muse Code",
     vendor: "Meta",
@@ -65,6 +86,17 @@ export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
       "Continue to OpenCode, approve the one-time code in the workspace that holds your Go subscription, then return here.",
     buyUrl: "https://opencode.ai/go",
     billingUrl: "https://opencode.ai/console",
+  },
+  {
+    provider: "vercel_token_pass",
+    title: "Vercel Token Pass",
+    vendor: "Vercel",
+    instructions:
+      "Create a Token Pass key with vercel token-pass, or an AI Gateway key restricted to Token Pass only, then paste it here.",
+    buyUrl: "https://vercel.com/get/token-pass",
+    billingUrl:
+      "https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Ftoken-pass",
+    pastedKey: { label: "Token Pass Key", placeholder: "Paste key" },
   },
 ];
 
@@ -153,6 +185,29 @@ export function useSubscriptionOAuth(
     }
   }
 
+  // A pasted-key plan has nothing to open: start the session and finish it
+  // with the key.
+  async function connectKey(key: string): Promise<OrganizationCredential | null> {
+    setCompleting(true);
+    setError(null);
+    try {
+      const started = await startSubscriptionOAuth(
+        organizationId,
+        provider,
+        credentialName,
+      );
+      return await completeSubscriptionOAuth(
+        organizationId,
+        started.session_token,
+        key.trim(),
+      );
+    } catch (connectError) {
+      setError(errorMessage(connectError));
+      setCompleting(false);
+      return null;
+    }
+  }
+
   return {
     flow,
     response,
@@ -163,6 +218,7 @@ export function useSubscriptionOAuth(
     error,
     open,
     complete,
+    connectKey,
   };
 }
 
@@ -184,7 +240,9 @@ export function SubscriptionConnectDialog({
 
   async function finishAuthorization(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    let saved = await oauth.complete();
+    let saved = config.pastedKey
+      ? await oauth.connectKey(oauth.response)
+      : await oauth.complete();
     if (!saved) return;
     // The connection is saved; a failed rename must not offer to connect again.
     const label = name.trim();
@@ -220,7 +278,8 @@ export function SubscriptionConnectDialog({
           )}
         >
           <div className="flex items-center justify-between gap-4 border-b border-border px-4 py-3">
-            <div>
+            <div className="flex min-w-0 items-center gap-2">
+              <SubscriptionLogo provider={config.provider} />
               <DialogPrimitive.Title className="text-sm font-medium">
                 {target.mode === "reconnect"
                   ? `Reconnect ${target.displayName}`
@@ -239,7 +298,68 @@ export function SubscriptionConnectDialog({
             </DialogPrimitive.Close>
           </div>
 
-          {activeFlow ? (
+          {config.pastedKey ? (
+            <form onSubmit={finishAuthorization}>
+              <fieldset className="space-y-4 px-4 py-4" disabled={completing}>
+                {reconnecting ? null : (
+                  <label
+                    htmlFor="subscription-name"
+                    className="block space-y-1.5"
+                  >
+                    <span className="text-xs text-faint">
+                      Name{" "}
+                      <span className="normal-case tracking-normal">
+                        (optional)
+                      </span>
+                    </span>
+                    <Input
+                      id="subscription-name"
+                      value={name}
+                      maxLength={120}
+                      onChange={(event) => setName(event.target.value)}
+                      placeholder="e.g. Work"
+                    />
+                  </label>
+                )}
+                <p className="text-xs leading-5 text-muted-foreground">
+                  {config.instructions}
+                </p>
+                <label
+                  htmlFor="subscription-pasted-key"
+                  className="block space-y-1.5"
+                >
+                  <span className="text-xs text-faint">
+                    {config.pastedKey.label}
+                  </span>
+                  <Input
+                    id="subscription-pasted-key"
+                    type="password"
+                    value={oauth.response}
+                    onChange={(event) => oauth.setResponse(event.target.value)}
+                    placeholder={config.pastedKey.placeholder}
+                    autoCapitalize="off"
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="font-mono"
+                    autoFocus
+                  />
+                </label>
+                {error ? <ConnectionError message={error} /> : null}
+              </fieldset>
+              <div className="flex justify-end border-t border-border px-4 py-3">
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={completing || !oauth.response.trim()}
+                >
+                  {completing ? (
+                    <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />
+                  ) : null}
+                  {completing ? "Connecting…" : "Connect Subscription"}
+                </Button>
+              </div>
+            </form>
+          ) : activeFlow ? (
             <form onSubmit={finishAuthorization}>
               <fieldset className="space-y-4 px-4 py-4" disabled={completing}>
                 {activeFlow.user_code ? (

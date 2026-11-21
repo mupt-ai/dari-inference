@@ -253,16 +253,6 @@ def provider_credential_ids(
     }
 
 
-def subscription_credential_ids(
-    credentials: dict[str, StoredProviderCredential],
-) -> dict[str, str]:
-    return {
-        provider: credential.subscription_credential_id
-        for provider, credential in sorted(credentials.items())
-        if credential.subscription_credential_id is not None
-    }
-
-
 def provider_auth_summaries(
     credentials: dict[str, StoredProviderCredential],
 ) -> dict[str, dict[str, str]]:
@@ -564,28 +554,6 @@ def _model_config_for_credential(
     if endpoint is not None:
         return replace(config, base_url=azure_model_base_url(endpoint, config.api))
     return model_config_for_oauth(config, oauth_providers, codex_backend_url)
-
-
-def with_subscription_provider_aliases[T](
-    mapping: dict[str, T],
-    credentials: dict[str, StoredProviderCredential],
-) -> dict[str, T]:
-    """Mirror credential entries under the subscription serving provider.
-
-    model_config_for_oauth rewrites a config's provider (openai ->
-    openai-codex) when the stored credential is a personal subscription, and
-    the runtime looks provider keys up by that serving provider, so the
-    resolution response must carry the credential under both names.
-    """
-    aliased = dict(mapping)
-    for provider, credential in credentials.items():
-        if (
-            provider == "openai"
-            and credential.oauth_provider == SubscriptionOAuthProvider.OPENAI_CODEX
-            and provider in aliased
-        ):
-            aliased["openai-codex"] = aliased[provider]
-    return aliased
 
 
 def model_config_for_oauth(

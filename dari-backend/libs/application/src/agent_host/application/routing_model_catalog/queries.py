@@ -104,6 +104,28 @@ async def router_model_execution_configs(
     return await configs_with_live_gateway_prices(configs)
 
 
+def model_offering_execution_configs(
+    models: Sequence[str], providers: Sequence[str]
+) -> dict[str, dict[str, RouterModelExecutionConfig]]:
+    """Model -> each of ``providers`` with a built-in offering of it -> that
+    offering's execution config, in ``providers`` order."""
+    requested = set(models)
+    offerings = {
+        (entry.id, entry.provider): entry
+        for entry in built_in_router_model_offerings()
+        if entry.id in requested
+    }
+    configs: dict[str, dict[str, RouterModelExecutionConfig]] = {}
+    for model in dict.fromkeys(models):
+        for provider in providers:
+            entry = offerings.get((model, provider))
+            if entry is not None:
+                configs.setdefault(model, {})[provider] = execution_config_from_entry(
+                    entry
+                )
+    return configs
+
+
 async def normalize_model_provider_bindings(
     session: AsyncSession,
     models: Sequence[str],

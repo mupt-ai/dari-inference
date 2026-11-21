@@ -1,10 +1,10 @@
 ---
 title: "Subscriptions"
-description: "Serve requests from your Claude Code, ChatGPT, Muse Code, or OpenCode Go plans, pooled across accounts."
+description: "Serve requests from your ChatGPT, Claude Code, GitHub Copilot, Grok, Muse Code, OpenCode Go, and Vercel Token Pass plans, pooled across accounts."
 icon: "id-card"
 ---
 
-The gateway can serve requests from a personal Claude Code, ChatGPT, Muse Code, or OpenCode Go plan instead of an API key. Connect each plan once. Routers with `subscriptions: true` use them.
+The gateway can serve requests from a personal ChatGPT, Claude Code, GitHub Copilot, Grok, Muse Code, OpenCode Go, or Vercel Token Pass plan instead of an API key. Connect each plan once. Routers with `subscriptions: true` use them.
 
 ## Connect A Plan
 
@@ -18,16 +18,22 @@ export DARI_GATEWAY_KEY=<one of DARI_GATEWAY_KEYS>
 
 dari accounts subscription connect claude-code
 dari accounts subscription connect codex
+dari accounts subscription connect github-copilot
+dari accounts subscription connect grok
 dari accounts subscription connect muse-code
 dari accounts subscription connect opencode-go
+dari accounts subscription connect vercel-token-pass
 ```
 
 Each provider signs in differently:
 
 - **Claude Code.** Sign in with Anthropic in your browser, then paste the code it shows into the terminal.
 - **ChatGPT (`codex`).** Enter the device code shown in the terminal on OpenAI's page. The gateway waits for you to approve it.
+- **GitHub Copilot.** Enter the device code shown in the terminal on GitHub's page, with the account that holds your Copilot plan. GitHub Enterprise accounts aren't supported yet.
+- **Grok.** Enter the device code shown in the terminal on xAI's page, with the account that holds your SuperGrok plan.
 - **Muse Code.** Enter the device code shown in the terminal on Meta's page. The gateway then mints a Model API key for the subscription.
 - **OpenCode Go.** Enter the device code shown in the terminal in the OpenCode console, and choose the workspace that holds your Go subscription. This is the sign-in `opencode auth login` runs.
+- **Vercel Token Pass.** Create a Token Pass key with `vercel token-pass`, or create an AI Gateway API key and choose **Restrict to Token Pass only**, then paste it into the terminal. A Token Pass key serves only Vercel's featured models and never bills overage.
 
 Without a terminal, as when an agent runs the command, the device-code sign-ins wait for your approval by themselves for up to 10 minutes.
 
@@ -51,8 +57,12 @@ Reconnect a plan that has expired with `--reconnect <name>`. Commands that take 
 When a plan hits its usage limit, the gateway holds it until the provider's reset time. The refused request goes to the next connection at once, so the client gets an answer instead of the error.
 
 - **Per-model limits.** A limit on one model holds only that model. The connection keeps serving the router's other models. The refused request returns a retryable `503`, and the retry routes elsewhere. `dari accounts subscription list` shows these as `model_holds`.
-- **No connection left.** If every connection for a provider is held, the provider's API key serves, if one is set. Otherwise the request returns `424 personal_subscription_unavailable`.
+- **No connection left.** If every connection of a plan is held, the request moves to the next plan that serves the model, then to the provider's API key, if one is set. Otherwise the request returns `424 personal_subscription_unavailable`.
 - **Ending a hold.** A held connection or model returns when its reset passes, or when you run `mark-available`. `list` shows each connection's reported `usage`.
+
+## One Model, Several Plans
+
+Several plans can serve the same model. GitHub Copilot, for example, also serves Claude and GPT models. A request tries the model maker's plan first, then the other connected plans that serve it, in this order: Claude Code, ChatGPT, Grok, Muse Code, OpenCode Go, GitHub Copilot, Vercel Token Pass. The provider's API key comes last. The gateway moves on within the same request, before the client sees any output, when a plan is held, hits its limit, or the provider rejects its sign-in.
 
 ## Pooling
 
@@ -70,8 +80,11 @@ Each plan serves only the clients its terms allow:
 | --- | --- | --- |
 | Claude Code | Anthropic models | Claude Code only |
 | ChatGPT (`codex`) | OpenAI models | Every client |
+| GitHub Copilot | `github-copilot/<model>` models | Every client |
+| Grok | xAI models | Every client |
 | Muse Code | Meta models | Muse Code only |
 | OpenCode Go | `opencode-go/<model>` models | Every client |
+| Vercel Token Pass | Vercel's featured models, as `vercel-token-pass/<model>` | Every client |
 
 The gateway recognizes Muse Code by the `x-client-id` header it sends. Requests from other clients fall through to the provider's API key, or are refused if none is set.
 

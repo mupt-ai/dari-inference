@@ -82,9 +82,13 @@ def test_organization_tables_track_memberships_invitations_and_api_keys() -> Non
         "ix_organizations_slug",
     } <= {index.name for index in organization_table.indexes}
 
-    assert {"organization_id", "user_id", "role", "created_at", "agent_preferences"} == set(
-        membership_table.c.keys()
-    )
+    assert {
+        "organization_id",
+        "user_id",
+        "role",
+        "created_at",
+        "agent_preferences",
+    } == set(membership_table.c.keys())
     assert membership_table.c.agent_preferences.nullable is True
 
     assert {

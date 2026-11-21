@@ -845,6 +845,13 @@ class ResolveRouterPrefixHitBody(BaseModel):
     updated_at: datetime
 
 
+class ResolveRouterModelFallbackBody(BaseModel):
+    """A later candidate for a model in a resolved router."""
+
+    config: ResolveRouterModelConfigBody
+    subscription: SubscriptionOAuthProvider | None = None
+
+
 class ResolveRouterResponseBody(BaseModel):
     """Internal response containing router config and decrypted provider keys."""
 
@@ -856,10 +863,17 @@ class ResolveRouterResponseBody(BaseModel):
     provider_keys: ProviderKeys
     provider_auth: dict[str, ResolvedProviderAuthBody] = Field(default_factory=dict)
     provider_key_sources: ResolvedProviderKeySources
-    # Execution provider -> the user's subscription credential serving it, so
-    # a usage-limit hold lands on exactly that subscription.
-    subscription_credential_ids: dict[str, str] = Field(default_factory=dict)
+    # Model -> the user's plan serving it first (`apiKey`, `subscription`,
+    # `credentialId`); provider_keys/provider_auth hold only the router's API
+    # credentials.
     provider_credentials: dict[str, dict[str, str]] = Field(default_factory=dict)
+    # Model -> what serves it, in order, after model_configs[model] +
+    # provider_credentials[model] fail: a plan of `subscription` kind (its
+    # token fetched when reached), or, without one, the API credential for
+    # `config.provider`. Absent for a model with one candidate.
+    model_fallbacks: dict[str, list[ResolveRouterModelFallbackBody]] = Field(
+        default_factory=dict
+    )
     # Set when a Dari Link token resolved the router: only that grant's
     # subscriptions serve the request.
     link_grant_id: str | None = None
@@ -1497,6 +1511,8 @@ class RecordRoutingUsagePayload(BaseModel):
         "xai",
         "google",
         "opencode-go",
+        "github-copilot",
+        "vercel-token-pass",
         "dari",
         "amazon-bedrock",
     ]

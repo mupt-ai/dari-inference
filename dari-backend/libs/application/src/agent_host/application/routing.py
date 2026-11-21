@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Mapping, Sequence
+from collections.abc import AsyncIterator, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 import hashlib
@@ -85,6 +85,7 @@ from .routing_model_catalog import (
     router_model_suggestions_document,
     router_model_thinking_level_alias_rank,
     router_model_execution_configs,
+    model_offering_execution_configs,
     router_model_ids,
     upsert_custom_router_model,
 )
@@ -191,17 +192,24 @@ class ModelRouterSummary:
     selector_image_input_enabled: bool = True
 
 
-# Model providers a personal subscription can serve, and the subscription
-# that serves each.
+# Plan providers, each with the subscription that serves it. Insertion order is
+# the failover order across plans for a model (maker's plan first), mirrored in
+# the gateway's SUBSCRIPTION_MODEL_PROVIDERS and the frontend's
+# routerProviderCredentials; the router's API credential comes last.
 SUBSCRIPTION_OAUTH_PROVIDERS = {
     "anthropic": SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
-    "meta": SubscriptionOAuthProvider.META_MUSE,
     "openai": SubscriptionOAuthProvider.OPENAI_CODEX,
+    "xai": SubscriptionOAuthProvider.XAI_GROK,
+    "meta": SubscriptionOAuthProvider.META_MUSE,
     "opencode-go": SubscriptionOAuthProvider.OPENCODE_GO,
+    "github-copilot": SubscriptionOAuthProvider.GITHUB_COPILOT,
+    "vercel-token-pass": SubscriptionOAuthProvider.VERCEL_TOKEN_PASS,
 }
-# Providers only a personal subscription serves: OpenCode Go is a flat plan with
-# no pay-as-you-go API behind it to fall back to.
-SUBSCRIPTION_ONLY_PROVIDERS = frozenset({"opencode-go"})
+# Providers only a personal subscription serves: flat plans with no
+# pay-as-you-go API behind them to fall back to.
+SUBSCRIPTION_ONLY_PROVIDERS = frozenset(
+    {"github-copilot", "opencode-go", "vercel-token-pass"}
+)
 # The only client each provider lets its subscription serve: Claude Code for a
 # Claude subscription, Muse Code for a Muse Code subscription.
 SUBSCRIPTION_CLIENT_HARNESSES = {
@@ -274,6 +282,16 @@ class ResolvedRoutingPrefixHit:
 
 
 @dataclass(frozen=True, slots=True)
+class ResolvedModelFallback:
+    """A later candidate for a model: a plan of ``subscription`` kind, whose
+    token the gateway fetches when it gets there, or (None) the router's API
+    credential for ``config.provider``."""
+
+    config: RouterModelExecutionConfig
+    subscription: SubscriptionOAuthProvider | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ResolvedModelRouter:
     organization_id: str
     api_key_id: str | None
@@ -285,10 +303,13 @@ class ResolvedModelRouter:
     zdr: bool
     evals: tuple[ResolvedRouterEval, ...]
     router_id: str
-    # Execution provider -> the user's subscription credential serving it.
-    subscription_credential_ids: dict[str, str] = field(default_factory=dict)
-    # Model-specific failover, leaving the provider's active plan unchanged.
+    # Model -> the user's plan serving it first; provider_keys hold only the
+    # router's API credentials.
     provider_credentials: dict[str, dict[str, str]] = field(default_factory=dict)
+    # Model -> what serves it after the first candidate, in order.
+    model_fallbacks: dict[str, tuple[ResolvedModelFallback, ...]] = field(
+        default_factory=dict
+    )
     prefix_hits: tuple[ResolvedRoutingPrefixHit, ...] = ()
     routing_strategy: str = ROUTING_STRATEGY_DARI
     custom_config: CustomRouterConfig | None = None
@@ -774,13 +795,16 @@ class ModelRouterService:
             model_configs=model_configs,
         )
         credential_providers = tuple(dict.fromkeys(normalized_model_providers.values()))
+        subscription_capable = subscription_capable_providers(
+            normalized_model_providers
+        )
         normalized_subscription_providers = _normalize_subscription_providers(
             _legacy_subscription_providers(
                 subscription_providers,
                 personal_oauth_enabled,
-                providers=credential_providers,
+                providers=subscription_capable,
             ),
-            providers=credential_providers,
+            providers=subscription_capable,
         )
         normalized_subscription_models = _normalize_subscription_models(
             subscription_models,
@@ -1060,6 +1084,9 @@ class ModelRouterService:
             current=current_fast_models,
         )
         credential_providers = tuple(dict.fromkeys(normalized_model_providers.values()))
+        subscription_capable = subscription_capable_providers(
+            normalized_model_providers
+        )
         (
             current_subscription_providers,
             current_api_fallback_models,
@@ -1068,9 +1095,9 @@ class ModelRouterService:
             _legacy_subscription_providers(
                 subscription_providers,
                 personal_oauth_enabled,
-                providers=credential_providers,
+                providers=subscription_capable,
             ),
-            providers=credential_providers,
+            providers=subscription_capable,
             current=current_subscription_providers,
         )
         normalized_subscription_models = _normalize_subscription_models(
@@ -1416,9 +1443,11 @@ class ModelRouterService:
         granted: list[OrganizationCredential] = []
         granted_keys: list[OrganizationCredential] = []
         if link_grant is not None:
-            # A grant may also name any other catalog model of its plans'
-            # providers, and each model a granted gateway key maps; a child
-            # token serves only its one model.
+            # A grant may also name any other catalog model one of its plans
+            # has an offering of, whoever makes it (every OpenCode Go model is
+            # another maker's), each of its keys' providers' models, and each
+            # model a granted gateway key maps; a child token serves only its
+            # one model.
             plans = [
                 record
                 for record in await user_link_plans(session, user_id=link_grant.user_id)
@@ -1426,18 +1455,23 @@ class ModelRouterService:
             ]
             granted = [r for r in plans if r.credential_kind == "oauth"]
             granted_keys = [r for r in plans if r.credential_kind != "oauth"]
-            served = {_subscription_model_provider(r) for r in granted} | {
-                r.provider or "" for r in granted_keys
-            }
+            plan_providers = {_subscription_model_provider(r) for r in granted}
+            served = plan_providers | {r.provider or "" for r in granted_keys}
+            plan_models: set[str] = set()
+            gateway_providers: dict[str, str] = {}
+            for entry in built_in_router_model_offerings():
+                if entry.provider in plan_providers:
+                    plan_models.add(entry.id)
+                elif entry.provider in GATEWAYS and entry.provider in served:
+                    gateway_providers.setdefault(entry.id, entry.provider)
+            # Each model keeps its own provider: its plans serve it first,
+            # then the grant's key for that provider.
             catalog_providers = {
                 entry.id: entry.provider
                 for entry in built_in_router_model_catalog_entries()
                 if entry.provider in served
+                or entry.id in plan_models
             }
-            gateway_providers: dict[str, str] = {}
-            for entry in built_in_router_model_offerings():
-                if entry.provider in GATEWAYS and entry.provider in served:
-                    gateway_providers.setdefault(entry.id, entry.provider)
             enabled_models = tuple(
                 dict.fromkeys((*enabled_models, *catalog_providers, *gateway_providers))
             )
@@ -1447,15 +1481,19 @@ class ModelRouterService:
                     model for model in enabled_models if model in pinned
                 )
             # The router's own provider choice for a model it lists stands
-            # when the grant serves it; else the model's own provider, else a
-            # granted gateway.
+            # when the grant serves it; else the model's own provider when
+            # the grant serves that, else a granted gateway, else the model's
+            # own provider, which only its plans then serve.
             model_providers = {
                 model: _link_model_provider(
                     model_providers.get(model),
                     served=served,
                     fallbacks=(
-                        catalog_providers.get(model),
+                        catalog_providers.get(model)
+                        if catalog_providers.get(model) in served
+                        else None,
                         gateway_providers.get(model),
+                        catalog_providers.get(model),
                     ),
                 )
                 for model in enabled_models
@@ -1476,14 +1514,7 @@ class ModelRouterService:
             subscription_providers,
             api_fallback_models,
         ) = await _router_subscription_settings(session, router.id)
-        if link_grant is not None:
-            # The user chose the grant's subscriptions, whatever the router
-            # allows, and nothing falls back to the API.
-            subscription_providers = tuple(SUBSCRIPTION_OAUTH_PROVIDERS)
-            api_fallback_models = ()
-        execution_providers = {
-            model_configs[model].provider for model in routable_models
-        }
+        api_fallback = set(api_fallback_models)
         # A subscription provider's models the router keeps off the
         # subscription run on the provider's API credential.
         api_credential_models = (
@@ -1491,97 +1522,134 @@ class ModelRouterService:
             if router.subscription_excluded_models is None or link_grant is not None
             else set(router.subscription_excluded_models)
         )
-        unavailable_providers: set[str] = set()
-        held_models: set[str] = set()
-        provider_credentials: dict[str, dict[str, str]] = {}
-        # Model -> the subscription serving it while its provider's other
-        # models stay on the API credential.
-        model_subscriptions: dict[str, SubscriptionOAuthProvider] = {}
-        for model_provider in subscription_providers:
-            # A Claude or Muse Code subscription serves only its own client;
-            # every other client runs on the provider's API credential.
-            required_harness = SUBSCRIPTION_CLIENT_HARNESSES.get(model_provider)
-            if required_harness is not None and client_harness != required_harness:
-                continue
-            provider_models = [
-                model
-                for model in routable_models
-                if model_configs[model].provider == model_provider
-            ]
-            subscription_models = [
-                model for model in provider_models if model not in api_credential_models
-            ]
-            if provider_models and not subscription_models:
-                continue
-            resolution = await self._resolve_attributed_user_oauth_credential(
+        # The user chose the grant's plans, whatever the router allows, and
+        # each model fails over among them, then to the grant's key for it.
+        granted_kinds = {
+            SubscriptionOAuthProvider(record.oauth_provider) for record in granted
+        }
+        granted_key_providers = {record.provider or "" for record in granted_keys}
+        plan_offerings = model_offering_execution_configs(
+            routable_models, tuple(SUBSCRIPTION_OAUTH_PROVIDERS)
+        )
+        plans: dict[str, _AttributedUserOAuthResolution] = {}
+        # Model -> the plan holding it at its own limit, with no other plan
+        # of that kind to take over.
+        held_by: dict[str, str] = {}
+
+        async def plan_for(
+            plan_provider: str, model: str
+        ) -> routing_credentials.StoredProviderCredential | None:
+            oauth_provider = SUBSCRIPTION_OAUTH_PROVIDERS[plan_provider]
+            credential_ids = link_grant.credential_ids if link_grant else None
+            if plan_provider not in plans:
+                plans[
+                    plan_provider
+                ] = await self._resolve_attributed_user_oauth_credential(
+                    session,
+                    credential_user_id=credential_user_id,
+                    model_provider=plan_provider,
+                    oauth_provider=oauth_provider,
+                    credential_ids=credential_ids,
+                )
+            resolution = plans[plan_provider]
+            if resolution.credential is None:
+                return None
+            if model not in resolution.held_models:
+                return resolution.credential
+            alternate = await self._resolve_attributed_user_oauth_credential(
                 session,
                 credential_user_id=credential_user_id,
-                execution_providers=execution_providers,
-                model_provider=model_provider,
-                oauth_provider=SUBSCRIPTION_OAUTH_PROVIDERS[model_provider],
-                credential_ids=(
-                    link_grant.credential_ids if link_grant is not None else None
-                ),
+                model_provider=plan_provider,
+                oauth_provider=oauth_provider,
+                credential_ids=credential_ids,
+                model=model,
             )
-            if resolution.credential is not None:
-                if len(subscription_models) == len(provider_models):
-                    credentials[model_provider] = resolution.credential
-                else:
-                    # The provider credential stays the API one; the
-                    # subscription serves its chosen models only.
-                    for model in subscription_models:
-                        provider_credentials[model] = _subscription_model_credential(
-                            resolution.credential
-                        )
-                        model_subscriptions[model] = SUBSCRIPTION_OAUTH_PROVIDERS[
-                            model_provider
-                        ]
-                for model in resolution.held_models:
-                    if model not in subscription_models:
-                        continue
-                    alternate = await self._resolve_attributed_user_oauth_credential(
-                        session,
-                        credential_user_id=credential_user_id,
-                        execution_providers=execution_providers,
-                        model_provider=model_provider,
-                        oauth_provider=SUBSCRIPTION_OAUTH_PROVIDERS[model_provider],
-                        credential_ids=(
-                            link_grant.credential_ids
-                            if link_grant is not None
-                            else None
-                        ),
-                        model=model,
-                    )
-                    if alternate.credential is None:
-                        held_models.add(model)
-                    else:
-                        provider_credentials[model] = _subscription_model_credential(
-                            alternate.credential
-                        )
-            elif (
-                resolution.unavailable or model_provider in SUBSCRIPTION_ONLY_PROVIDERS
-            ):
-                # Without a connected subscription these have nothing to run on.
-                unavailable_providers.add(model_provider)
-        # A granted API key serves its provider when no granted subscription
-        # does: a subscription serves first.
-        link_key_credential_ids: dict[str, str] = {}
-        for record in granted_keys:
-            provider = record.provider or ""
-            if provider in execution_providers and provider not in credentials:
-                link_key_credential_ids[provider] = record.id
-                credentials[provider] = routing_credentials.StoredProviderCredential(
-                    source="user",
-                    key=(
-                        await self._cipher.decrypt(
-                            record.ciphertext, key_name=record.kms_key_name
-                        )
-                    ).strip(),
+            if alternate.credential is None:
+                held_by.setdefault(model, oauth_provider.value)
+            return alternate.credential
+
+        # Model -> what can serve it, in order: the user's plans with an
+        # offering of it (SUBSCRIPTION_OAUTH_PROVIDERS order), then the API
+        # credential of its own provider. A plan candidate carries its
+        # subscription; the API one carries None.
+        candidates: dict[
+            str,
+            list[
+                tuple[
+                    RouterModelExecutionConfig,
+                    routing_credentials.StoredProviderCredential | None,
+                ]
+            ],
+        ] = {}
+        for model in routable_models:
+            config = model_configs[model]
+            offered = plan_offerings.get(model, {})
+            if link_grant is not None:
+                offered = {
+                    plan_provider: plan_config
+                    for plan_provider, plan_config in offered.items()
+                    if SUBSCRIPTION_OAUTH_PROVIDERS[plan_provider] in granted_kinds
+                }
+            served = bool(offered) and (
+                link_grant is not None
+                or (
+                    config.provider in subscription_providers
+                    and model not in api_credential_models
                 )
+            )
+            model_candidates: list[
+                tuple[
+                    RouterModelExecutionConfig,
+                    routing_credentials.StoredProviderCredential | None,
+                ]
+            ] = []
+            own_plan_client_limited = False
+            for plan_provider, plan_config in offered.items() if served else ():
+                # A Claude or Muse Code subscription serves only its own client.
+                required_harness = SUBSCRIPTION_CLIENT_HARNESSES.get(plan_provider)
+                if required_harness is not None and client_harness != required_harness:
+                    own_plan_client_limited |= plan_provider == config.provider
+                    continue
+                credential = await plan_for(plan_provider, model)
+                if credential is not None:
+                    model_candidates.append(
+                        (
+                            routing_credentials.model_config_for_oauth(
+                                plan_config,
+                                {
+                                    plan_provider: SUBSCRIPTION_OAUTH_PROVIDERS[
+                                        plan_provider
+                                    ]
+                                },
+                                self._codex_backend_url,
+                            ),
+                            credential,
+                        )
+                    )
+            if link_grant is not None:
+                api = config.provider in granted_key_providers
+            else:
+                api = config.provider not in SUBSCRIPTION_ONLY_PROVIDERS and (
+                    not served
+                    # Plans fall back to the router's key only when it has one.
+                    or (
+                        config.provider in credentials
+                        and (model in api_fallback or own_plan_client_limited)
+                    )
+                )
+            if api:
+                model_candidates.append((config, None))
+            if model_candidates:
+                candidates[model] = model_candidates
         link_facts: dict[str, Any] = {}
         if link_grant is not None:
             # What the grant cannot serve now, for the gateway to word. A hold
             # may name a model this resolve does not configure.
+            wanted_providers = {
+                provider
+                for model in routable_models
+                for provider in plan_offerings.get(model, {})
+            }
             link_facts = {
                 "link_granted": [
                     {
@@ -1596,55 +1664,55 @@ class ModelRouterService:
                 ],
                 "link_unserved": sorted(
                     {
-                        _subscription_model_provider(record)
-                        for record in granted
-                        if _subscription_model_provider(record) in execution_providers
-                        and _subscription_model_provider(record) not in credentials
+                        provider
+                        for provider in map(_subscription_model_provider, granted)
+                        if provider in wanted_providers
+                        and (
+                            provider not in plans or plans[provider].credential is None
+                        )
                     }
                 ),
                 "link_held": {
-                    model: SUBSCRIPTION_OAUTH_PROVIDERS[
-                        model_configs[model].provider
-                    ].value
-                    for model in sorted(held_models)
-                    if model in model_configs
+                    model: held_by[model]
+                    for model in sorted(held_by)
+                    if model not in candidates
                 },
             }
-            # Only models a granted subscription serves stay.
-            routable_models = tuple(
-                model
-                for model in routable_models
-                if model_configs[model].provider in credentials
-                and model not in held_models
+        dropped = len(candidates) != len(routable_models)
+        routable_models = tuple(
+            model for model in routable_models if model in candidates
+        )
+        if link_grant is not None and not routable_models:
+            raise LinkGrantUnavailableError(link_facts)
+        if dropped and not routable_models:
+            raise PersonalSubscriptionUnavailableError(
+                "Your personal subscription is unavailable for every model "
+                "on this router, and none falls back to the API. Reconnect "
+                "it or mark it available at https://app.dari.dev/credentials, "
+                "or turn on API fallback for a model on the router."
             )
-            if not routable_models:
-                raise LinkGrantUnavailableError(link_facts)
-            model_configs = {model: model_configs[model] for model in routable_models}
-        elif unavailable_providers or held_models:
-            # Models without API fallback leave routing until the subscription
-            # is back; the rest run on the provider's API credential. A model
-            # held at its own limit leaves routing while the subscription
-            # serves the provider's other models.
-            api_fallback = set(api_fallback_models)
-            routable_models = tuple(
-                model
-                for model in routable_models
-                if model not in held_models
-                and (
-                    model_providers[model] not in unavailable_providers
-                    or model in api_fallback
-                    or model in api_credential_models
+        # Dropped models must not reach custom rules, prices, or prefix hits.
+        model_configs = {model: model_configs[model] for model in routable_models}
+        api_providers = {
+            config.provider
+            for model in routable_models
+            for config, credential in candidates[model]
+            if credential is None
+        }
+        # A granted API key serves its provider after the granted plans.
+        link_key_credential_ids: dict[str, str] = {}
+        for record in granted_keys:
+            provider = record.provider or ""
+            if provider in api_providers and provider not in credentials:
+                link_key_credential_ids[provider] = record.id
+                credentials[provider] = routing_credentials.StoredProviderCredential(
+                    source="user",
+                    key=(
+                        await self._cipher.decrypt(
+                            record.ciphertext, key_name=record.kms_key_name
+                        )
+                    ).strip(),
                 )
-            )
-            if not routable_models:
-                raise PersonalSubscriptionUnavailableError(
-                    "Your personal subscription is unavailable for every model "
-                    "on this router, and none falls back to the API. Reconnect "
-                    "it or mark it available at https://app.dari.dev/credentials, "
-                    "or turn on API fallback for a model on the router."
-                )
-            # Dropped models must not reach custom rules, prices, or prefix hits.
-            model_configs = {model: model_configs[model] for model in routable_models}
         # A Dari Link grant is served by its own plans alone, never the
         # organization's custom provider credentials.
         custom_credentials = (
@@ -1657,9 +1725,9 @@ class ModelRouterService:
             )
         )
         credentials = credentials | custom_credentials
+        # Only the router's API credentials: every plan travels per model.
         active_credentials = routing_credentials.credentials_for_providers(
-            credentials,
-            (model_configs[model].provider for model in routable_models),
+            credentials, api_providers
         )
         routing_credentials.validate_managed_key_sources_supported(
             active_credentials, model_configs
@@ -1676,25 +1744,24 @@ class ModelRouterService:
             model_configs=model_configs,
             current=router.model_thinking_levels,
         )
-        # A copy: the per-model rewrites below must not change the configs the
-        # rest of routing (evals, prefix hits, custom routing) reads.
-        runtime_model_configs = dict(
-            routing_credentials.model_configs_for_credentials(
-                model_configs,
-                active_credentials,
-                codex_backend_url=self._codex_backend_url,
-            )
+        # The rest of routing (evals, prefix hits, custom routing) reads the
+        # model's own configs; execution reads its candidates'.
+        api_model_configs = routing_credentials.model_configs_for_credentials(
+            model_configs,
+            active_credentials,
+            codex_backend_url=self._codex_backend_url,
         )
-        for model, oauth_provider in model_subscriptions.items():
-            if model in runtime_model_configs:
-                config = runtime_model_configs[model]
-                runtime_model_configs[model] = (
-                    routing_credentials.model_config_for_oauth(
-                        config,
-                        {config.provider: oauth_provider},
-                        self._codex_backend_url,
-                    )
-                )
+        execution_candidates = {
+            model: [
+                (api_model_configs[model] if credential is None else config, credential)
+                for config, credential in candidates[model]
+            ]
+            for model in routable_models
+        }
+        runtime_model_configs = {
+            model: model_candidates[0][0]
+            for model, model_candidates in execution_candidates.items()
+        }
         fast_models = _normalize_fast_models(
             None,
             models=routable_models,
@@ -1708,16 +1775,42 @@ class ModelRouterService:
             model_thinking_levels=model_thinking_levels,
             current=router.model_output_token_overrides,
         )
-        resolved_model_configs = {
-            model_id: replace(
+
+        def resolved_config(
+            model_id: str, config: RouterModelExecutionConfig
+        ) -> RouterModelExecutionConfig:
+            return replace(
                 config,
-                fast_mode=model_id in fast_model_set,
+                fast_mode=model_id in fast_model_set and config.supports_fast_mode,
                 average_output_tokens=_merged_average_output_tokens(
                     config.average_output_tokens,
                     output_token_overrides.get(model_id),
                 ),
             )
+
+        resolved_model_configs = {
+            model_id: resolved_config(model_id, config)
             for model_id, config in runtime_model_configs.items()
+        }
+        # The first candidate is model_configs + provider_credentials; the
+        # rest are the gateway's in-request failover.
+        provider_credentials = {
+            model: _subscription_model_credential(model_candidates[0][1])
+            for model, model_candidates in execution_candidates.items()
+            if model_candidates[0][1] is not None
+        }
+        model_fallbacks = {
+            model: tuple(
+                ResolvedModelFallback(
+                    config=resolved_config(model, config),
+                    subscription=(
+                        None if credential is None else credential.oauth_provider
+                    ),
+                )
+                for config, credential in model_candidates[1:]
+            )
+            for model, model_candidates in execution_candidates.items()
+            if len(model_candidates) > 1
         }
         routing_models = routable_models
         resolved = ResolvedModelRouter(
@@ -1725,21 +1818,12 @@ class ModelRouterService:
             api_key_id=api_key_id,
             attributed_user_id=attributed_user_id,
             enabled_models=routing_models,
-            provider_keys=routing_credentials.with_subscription_provider_aliases(
-                self._resolved_provider_keys(active_credentials),
-                active_credentials,
-            ),
+            provider_keys=self._resolved_provider_keys(active_credentials),
             provider_auth=self._resolved_provider_auth(active_credentials),
             provider_credentials=provider_credentials,
-            provider_key_sources=routing_credentials.with_subscription_provider_aliases(
-                routing_credentials.provider_key_sources(active_credentials),
-                active_credentials,
-            ),
-            subscription_credential_ids=(
-                routing_credentials.with_subscription_provider_aliases(
-                    routing_credentials.subscription_credential_ids(active_credentials),
-                    active_credentials,
-                )
+            model_fallbacks=model_fallbacks,
+            provider_key_sources=routing_credentials.provider_key_sources(
+                active_credentials
             ),
             # A grant that does not save history keeps no request content.
             zdr=router.zdr or (link_grant is not None and not link_grant.save_history),
@@ -2613,14 +2697,11 @@ class ModelRouterService:
         session: AsyncSession,
         *,
         credential_user_id: str | None,
-        execution_providers: set[str],
         model_provider: str,
         oauth_provider: SubscriptionOAuthProvider,
         credential_ids: frozenset[str] | None = None,
         model: str | None = None,
     ) -> _AttributedUserOAuthResolution:
-        if model_provider not in execution_providers:
-            return _AttributedUserOAuthResolution()
         provider_name = provider_label(model_provider)
         # Without an attributed user there is no subscription to serve.
         if credential_user_id is None:
@@ -3616,7 +3697,7 @@ def _legacy_subscription_providers(
     value: list[str] | None,
     personal_oauth_enabled: bool | None,
     *,
-    providers: tuple[str, ...],
+    providers: Collection[str],
 ) -> list[str] | None:
     """Translate the deprecated router-wide subscription switch sent by
     released CLIs: on means every subscription-capable provider."""
@@ -3650,36 +3731,50 @@ def _legacy_api_fallback_models(
     ]
 
 
+def model_plan_providers(model: str) -> tuple[str, ...]:
+    """The plan providers with an offering of ``model``, in failover order."""
+    offered = {
+        entry.provider
+        for entry in built_in_router_model_offerings()
+        if entry.id == model
+    }
+    return tuple(p for p in SUBSCRIPTION_OAUTH_PROVIDERS if p in offered)
+
+
+def subscription_capable_providers(model_providers: Mapping[str, str]) -> set[str]:
+    """The providers some of whose enabled models a personal plan can serve:
+    the ones ``subscription_providers`` may name."""
+    return {
+        provider
+        for model, provider in model_providers.items()
+        if model_plan_providers(model)
+    }
+
+
 def _normalize_subscription_providers(
     value: list[str] | None,
     *,
-    providers: tuple[str, ...],
+    providers: Iterable[str],
     current: tuple[str, ...] = (),
 ) -> tuple[str, ...]:
-    """Providers served by a personal subscription; stored ones whose models
-    were all removed drop out. Providers only a subscription serves are always
+    """Providers whose models try the user's plans first, of ``providers``
+    (those with an enabled model a plan serves); stored ones that lost every
+    such model drop out. Providers only a subscription serves are always
     included."""
+    capable = set(providers)
     required = {
-        provider for provider in providers if provider in SUBSCRIPTION_ONLY_PROVIDERS
+        provider for provider in capable if provider in SUBSCRIPTION_ONLY_PROVIDERS
     }
     if value is None:
-        kept = {provider for provider in current if provider in providers}
+        kept = {provider for provider in current if provider in capable}
         return tuple(sorted(kept | required))
     selected: set[str] = set(required)
     for raw in value:
         provider = normalize_provider_name(raw)
-        if provider not in SUBSCRIPTION_OAUTH_PROVIDERS:
-            supported = ", ".join(
-                provider_label(p) for p in SUBSCRIPTION_OAUTH_PROVIDERS
-            )
-            raise ValueError(
-                f"{provider_label(provider)} has no personal subscription; "
-                f"subscriptions serve {supported}."
-            )
-        if provider not in providers:
+        if provider not in capable:
             raise ValueError(
                 f"Subscription provider {provider_label(provider)} has no enabled "
-                "models on this router."
+                "models a personal subscription serves on this router."
             )
         selected.add(provider)
     return tuple(sorted(selected))

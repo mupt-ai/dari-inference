@@ -78,8 +78,10 @@ def ingest_payload(request_metadata: object) -> dict[str, object]:
 def test_retains_allowlisted_agent_headers_even_under_zdr() -> None:
     value = metadata()
     value["agent_context"] = {
-        "requestClass": "workflow", "agentId": "agent-a",
-        "parentAgentId": "parent", "agentType": "Explore",
+        "requestClass": "workflow",
+        "agentId": "agent-a",
+        "parentAgentId": "parent",
+        "agentType": "Explore",
     }
     payload = ingest_payload(value)
     payload["zdr"] = True
