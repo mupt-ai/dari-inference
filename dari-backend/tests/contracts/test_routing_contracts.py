@@ -699,3 +699,45 @@ def test_record_routing_usage_accepts_every_builtin_execution_provider() -> None
         assert payload.provider == provider
     with pytest.raises(ValidationError):
         RecordRoutingUsagePayload.model_validate({**base, "provider": "acme"})
+
+
+def test_billing_attempts_may_fail_over_credentials_but_not_models() -> None:
+    from agent_host.contracts.routing_billing_api import (
+        RoutingBillingProviderAttemptPayload,
+        validate_routing_billing_provider_attempt_sequence,
+    )
+
+    def attempt(
+        number: int, provider: str, source: str, model: str, outcome: str
+    ) -> RoutingBillingProviderAttemptPayload:
+        return RoutingBillingProviderAttemptPayload(
+            provider=provider,
+            model=model,
+            provider_key_source=source,
+            role="primary",
+            attempt=number,
+            outcome=outcome,
+            provider_pricing_known=False,
+        )
+
+    # A Claude plan fails, then a managed Bedrock key, then the router's own key.
+    validate_routing_billing_provider_attempt_sequence(
+        [
+            attempt(1, "anthropic", "subscription", "anthropic/m", "provider_failed"),
+            attempt(
+                2, "amazon-bedrock", "managed", "anthropic/m", "provider_failed"
+            ),
+            attempt(3, "anthropic", "user", "anthropic/m", "completed"),
+        ],
+        "completed",
+    )
+    with pytest.raises(ValueError, match="model must be stable"):
+        validate_routing_billing_provider_attempt_sequence(
+            [
+                attempt(
+                    1, "anthropic", "subscription", "anthropic/m", "provider_failed"
+                ),
+                attempt(2, "anthropic", "subscription", "anthropic/n", "completed"),
+            ],
+            "completed",
+        )

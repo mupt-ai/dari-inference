@@ -122,7 +122,9 @@ def validate_routing_billing_provider_attempt_sequence(
     if any(attempt.outcome != "provider_failed" for attempt in provider_attempts[:-1]):
         raise ValueError("Only the final provider attempt may complete or be canceled.")
     fallback_started = False
-    role_identities: dict[str, tuple[str, str, str]] = {}
+    # A role serves one model; its attempts may fail over between the
+    # credentials (plans, then the API key) that serve it.
+    role_models: dict[str, str] = {}
     role_counts: dict[str, int] = {"primary": 0, "fallback": 0}
     for attempt in provider_attempts:
         if attempt.role == "fallback":
@@ -134,9 +136,5 @@ def validate_routing_billing_provider_attempt_sequence(
             raise ValueError(
                 "Provider attempt numbers must be contiguous within each role."
             )
-        identity = (attempt.provider, attempt.model, attempt.provider_key_source)
-        previous_identity = role_identities.setdefault(attempt.role, identity)
-        if previous_identity != identity:
-            raise ValueError(
-                "Provider identity and key source must be stable within a role."
-            )
+        if role_models.setdefault(attempt.role, attempt.model) != attempt.model:
+            raise ValueError("The model must be stable within a role.")
