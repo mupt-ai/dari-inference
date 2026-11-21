@@ -18,7 +18,7 @@ from agent_host.db import (
     RoutingRequest,
     User,
 )
-from agent_host.db import aggregate_cost_events_by_scope, summarize_active_credit_grants
+from agent_host.db import sum_managed_cost_usd, summarize_active_credit_grants
 from agent_host.domain import generate_prefixed_id
 
 from agent_host.contracts.helpers.datetimes import normalize_utc
@@ -272,14 +272,10 @@ class AdminService:
                 organization_id=organization.id,
                 now=now,
             )
-            cost_rows = await aggregate_cost_events_by_scope(
-                session,
-                scope="organization",
-                scope_id=organization.id,
-                managed=True,
-            )
             credit_granted = credit_grants.total_granted_usd
-            credit_used = sum((row.total_cost_usd for row in cost_rows), Decimal("0"))
+            credit_used = await sum_managed_cost_usd(
+                session, organization_id=organization.id
+            )
             pro_subscription = await active_pro_subscription(
                 session, organization_id=organization.id
             )

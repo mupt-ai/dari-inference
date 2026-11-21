@@ -16,6 +16,7 @@ from agent_host.db import (
     Organization,
     OrganizationBillingSubscription,
     aggregate_cost_events_by_scope,
+    sum_managed_cost_usd,
     summarize_active_credit_grants,
 )
 
@@ -75,7 +76,6 @@ class CostEventService:
         *,
         organization_id: str,
         principal_id: str,
-        include_billing_state: bool = True,
     ) -> CostSummary:
         if organization_id != principal_id:
             raise OrganizationAccessError(
@@ -88,17 +88,9 @@ class CostEventService:
             scope="organization",
             scope_id=organization_id,
         )
-        credit_rows = await aggregate_cost_events_by_scope(
-            session,
-            scope="organization",
-            scope_id=organization_id,
-            managed=True,
+        credit_used_usd = await sum_managed_cost_usd(
+            session, organization_id=organization_id
         )
-        credit_used_usd = _build_summary(
-            "organization",
-            organization_id,
-            credit_rows,
-        ).total_cost_usd
         credit_grants = await summarize_active_credit_grants(
             session,
             organization_id=organization_id,
@@ -111,12 +103,8 @@ class CostEventService:
             credit_granted_usd=credit_grants.total_granted_usd,
             credit_used_usd=credit_used_usd,
             next_credit_expiration_at=credit_grants.next_expiration_at,
-            **(
-                await _billing_state_for_organization(
-                    session, organization_id=organization_id
-                )
-                if include_billing_state
-                else {}
+            **await _billing_state_for_organization(
+                session, organization_id=organization_id
             ),
         )
 
@@ -127,13 +115,15 @@ class CostEventService:
         organization_id: str,
     ) -> bool:
         """Whether managed spend has consumed all of the org's active credits."""
-        summary = await self.get_organization_cost_summary(
+        credit_grants = await summarize_active_credit_grants(
             session,
             organization_id=organization_id,
-            principal_id=organization_id,
-            include_billing_state=False,
+            now=datetime.now(tz=UTC),
         )
-        return summary.credit_exhausted is True
+        credit_used_usd = await sum_managed_cost_usd(
+            session, organization_id=organization_id
+        )
+        return credit_grants.total_granted_usd - credit_used_usd <= 0
 
     async def is_organization_autorouting_allowed(
         self,

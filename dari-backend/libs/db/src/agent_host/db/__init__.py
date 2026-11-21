@@ -43,6 +43,7 @@ from .repositories import (
     CostEventAggregateRow,
     CostEventScope,
     aggregate_cost_events_by_scope,
+    sum_managed_cost_usd,
     summarize_active_credit_grants,
 )
 from .session import build_async_engine, build_async_session_factory
@@ -93,5 +94,6 @@ __all__ = [
     "build_async_engine",
     "build_async_session_factory",
     "metadata",
+    "sum_managed_cost_usd",
     "summarize_active_credit_grants",
 ]

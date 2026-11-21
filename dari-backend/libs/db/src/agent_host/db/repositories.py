@@ -81,18 +81,31 @@ async def summarize_active_credit_grants(
     )
 
 
+async def sum_managed_cost_usd(
+    session: AsyncSession,
+    *,
+    organization_id: str,
+) -> Decimal:
+    """Total managed spend for one organization, the side drawn from credits."""
+    result = await session.execute(
+        select(func.coalesce(func.sum(CostEvent.total_cost_usd), 0)).where(
+            CostEvent.organization_id == organization_id,
+            # Plain `managed`, not `managed IS true`: Postgres only matches
+            # the partial index predicate verbatim.
+            CostEvent.managed,
+        )
+    )
+    return as_decimal(result.scalar_one())
+
+
 async def aggregate_cost_events_by_scope(
     session: AsyncSession,
     *,
     scope: CostEventScope,
     scope_id: str,
-    managed: bool | None = None,
 ) -> list[CostEventAggregateRow]:
     """Sum cost-event metrics grouped by (event_kind, provider) for one scope."""
     column = _COST_EVENT_SCOPE_COLUMNS[scope]
-    filters = [column == scope_id]
-    if managed is not None:
-        filters.append(CostEvent.managed.is_(managed))
     result = await session.execute(
         select(
             CostEvent.event_kind,
@@ -105,7 +118,7 @@ async def aggregate_cost_events_by_scope(
             func.coalesce(func.sum(CostEvent.output_tokens), 0),
             func.coalesce(func.sum(CostEvent.duration_ms), 0),
         )
-        .where(*filters)
+        .where(column == scope_id)
         .group_by(CostEvent.event_kind, CostEvent.provider)
     )
     return [

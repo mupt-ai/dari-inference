@@ -1221,6 +1221,14 @@ class CostEvent(Base):
             "created_at",
         ),
         Index("ix_cost_events_event_kind", "event_kind"),
+        # Covers the per-request credit gate's managed-spend sum as an
+        # index-only scan.
+        Index(
+            "ix_cost_events_organization_id_managed_cost",
+            "organization_id",
+            postgresql_include=["total_cost_usd"],
+            postgresql_where=text("managed"),
+        ),
         # Backs the write-path idempotency lookup. Deliberately not unique:
         # sandbox-runtime events reuse one provider_request_id (the sandbox
         # id) across suspend/resume billing intervals, so the key repeats
