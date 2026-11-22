@@ -36,6 +36,56 @@ resource "google_secret_manager_secret_iam_member" "routing_activity_database_ur
   member    = "serviceAccount:${google_service_account.routing.email}"
 }
 
+# Direct reads and writes: the routing service's own login. The role it is
+# granted (routing_service_writer) and its grants come from the database
+# migrations, which run after this apply.
+resource "random_password" "routing_service_database_password" {
+  length  = 32
+  special = false
+}
+
+resource "google_sql_user" "routing_service" {
+  project  = var.project_id
+  instance = google_sql_database_instance.postgres.name
+  name     = "routing_service"
+  password = random_password.routing_service_database_password.result
+}
+
+resource "google_secret_manager_secret" "routing_service_database_url" {
+  project   = var.project_id
+  secret_id = "dari-routing-service-database-url"
+
+  replication {
+    auto {}
+  }
+
+  depends_on = [google_project_service.required]
+}
+
+resource "google_secret_manager_secret_version" "routing_service_database_url" {
+  secret      = google_secret_manager_secret.routing_service_database_url.id
+  secret_data = "postgres://${google_sql_user.routing_service.name}:${random_password.routing_service_database_password.result}@${google_sql_database_instance.postgres.private_ip_address}:5432/${google_sql_database.app.name}"
+}
+
+resource "google_secret_manager_secret_iam_member" "routing_service_database_url_access" {
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.routing_service_database_url.secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.routing.email}"
+}
+
+resource "google_kms_crypto_key_iam_member" "routing_credentials_access" {
+  crypto_key_id = google_kms_crypto_key.credentials.id
+  role          = "roles/cloudkms.cryptoKeyEncrypterDecrypter"
+  member        = "serviceAccount:${google_service_account.routing.email}"
+}
+
+resource "google_storage_bucket_iam_member" "routing_routing_logs_bucket_access" {
+  bucket = google_storage_bucket.routing_logs.name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${google_service_account.routing.email}"
+}
+
 resource "google_service_account" "routing" {
   account_id   = local.routing_service_account_id
   display_name = "Dari routing (${var.environment})"
@@ -198,6 +248,42 @@ resource "google_cloud_run_v2_service" "routing" {
       }
 
       env {
+        name  = "DARI_ACTIVITY_DATABASE_POOL_SIZE"
+        value = tostring(var.routing_activity_database_pool_size)
+      }
+
+      env {
+        name = "DARI_ROUTING_DATABASE_URL"
+
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.routing_service_database_url.secret_id
+            version = google_secret_manager_secret_version.routing_service_database_url.version
+          }
+        }
+      }
+
+      env {
+        name  = "DARI_ROUTING_DATABASE_POOL_SIZE"
+        value = tostring(var.routing_database_pool_size)
+      }
+
+      env {
+        name  = "CREDENTIALS_KMS_KEY_NAME"
+        value = google_kms_crypto_key.credentials.id
+      }
+
+      env {
+        name  = "OBJECT_STORE_BACKEND"
+        value = "gcs"
+      }
+
+      env {
+        name  = "ROUTING_LOG_BUCKET"
+        value = google_storage_bucket.routing_logs.name
+      }
+
+      env {
         name  = "DARI_LINK_SESSION_SECRET"
         value = random_password.link_session_secret.result
       }
@@ -317,12 +403,15 @@ resource "google_cloud_run_v2_service" "routing" {
   depends_on = [
     google_artifact_registry_repository.main,
     google_cloud_run_v2_service.api,
+    google_kms_crypto_key_iam_member.routing_credentials_access,
     google_secret_manager_secret_iam_member.routing_activity_database_url_access,
     google_secret_manager_secret_iam_member.routing_aws_assume_role_secret_access,
     google_secret_manager_secret_iam_member.routing_grpo_policy_token_access,
     google_secret_manager_secret_iam_member.routing_jev_api_key_access,
     google_secret_manager_secret_iam_member.routing_openai_api_key_access,
     google_secret_manager_secret_iam_member.routing_posthog_api_key_access,
+    google_secret_manager_secret_iam_member.routing_service_database_url_access,
+    google_storage_bucket_iam_member.routing_routing_logs_bucket_access,
   ]
 }
 

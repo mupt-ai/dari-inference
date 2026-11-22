@@ -94,17 +94,20 @@ The `PR Checks` workflow uses the same GitHub environments as deploys, so Terraf
 ## Runtime capacity and rollout safety
 
 Production defaults: API concurrency 8, pool 10 with zero overflow and a 1-second
-checkout wait, max 8 instances; routing concurrency 16, max 16 instances. Routing
-holds long provider requests but has no direct database connections. Lower
-concurrency lets Cloud Run scale on I/O pressure rather than waiting for CPU.
-Each API container runs one Uvicorn process; adding workers multiplies its pools.
+checkout wait, max 8 instances; routing concurrency 16, max 16 instances, each
+routing instance holding an Activity reader pool of 2 and a routing writer pool
+of 3. Lower concurrency lets Cloud Run scale on I/O pressure rather than waiting
+for CPU. Each API container runs one Uvicorn process; adding workers multiplies
+its pools.
 
 Production `SHOW max_connections` was verified as 400 on 2026-10-13, with 3
-superuser-reserved slots. The API allocation is 200, not the whole DB limit.
-The plan rejects `(2 * API max instances + 1) * pool size > allocation`: current
-settings budget 170 slots for two full revisions and one overshoot pool, leaving
-230 of 400 for jobs, operators, reserved sessions and further overshoot. Dev
-allocates 100 (50 used with max 2). Recheck actual DB settings and other consumers
+superuser-reserved slots. The API and routing allocation is 340, not the whole
+DB limit. The plan rejects `(2 * API max instances + 1) * API pool size +
+(2 * routing max instances + 1) * (Activity pool + writer pool) > allocation`:
+current settings budget 170 API slots and 165 routing slots (335) for two full
+revisions of each plus one overshoot instance, leaving 65 of 400 for jobs,
+operators, reserved sessions and further overshoot. Dev allocates 100 (75 used
+with max 2 of each). Recheck actual DB settings and other consumers
 before changing these values or the DB tier. Cloud Run revision caps can be
 briefly exceeded; this arithmetic is headroom, not a hard database admission
 controller or a throughput guarantee. Do not increase DB max_connections to

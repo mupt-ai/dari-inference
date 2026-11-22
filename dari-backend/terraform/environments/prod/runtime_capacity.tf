@@ -11,9 +11,9 @@ variable "api_database_pool_size" {
 }
 
 variable "database_connection_budget" {
-  description = "API rollout connection budget, excluding Cloud SQL reserves and other consumers. Prod max_connections was verified as 400; recheck when changing the DB tier."
+  description = "API and routing rollout connection budget, excluding Cloud SQL reserves and other consumers. Prod max_connections was verified as 400; recheck when changing the DB tier."
   type        = number
-  default     = 200
+  default     = 340
 }
 
 variable "routing_request_concurrency" {

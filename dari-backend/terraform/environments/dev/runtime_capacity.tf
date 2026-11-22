@@ -11,7 +11,7 @@ variable "api_database_pool_size" {
 }
 
 variable "database_connection_budget" {
-  description = "API rollout connection budget, excluding Cloud SQL reserves and other consumers; verify against SHOW max_connections before raising."
+  description = "API and routing rollout connection budget, excluding Cloud SQL reserves and other consumers; verify against SHOW max_connections before raising."
   type        = number
   default     = 100
 }

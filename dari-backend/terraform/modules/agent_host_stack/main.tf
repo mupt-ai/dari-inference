@@ -591,8 +591,8 @@ resource "google_cloud_run_v2_service" "api" {
       error_message = "API request concurrency must not exceed its bounded DB pool."
     }
     precondition {
-      condition     = local.api_rollout_connection_ceiling <= var.database_connection_budget
-      error_message = "Two API revisions plus an overshoot instance exceed the database connection budget. Reduce API max instances or pool size."
+      condition     = local.api_rollout_connection_ceiling + local.routing_rollout_connection_ceiling <= var.database_connection_budget
+      error_message = "Two API and two routing revisions plus an overshoot instance of each exceed the database connection budget. Reduce max instances or pool sizes."
     }
     precondition {
       condition     = var.cloud_run_min_instances >= 0 && var.cloud_run_max_instances >= max(1, var.cloud_run_min_instances) && floor(var.cloud_run_max_instances) == var.cloud_run_max_instances

@@ -37,6 +37,16 @@ run "bounded_production_capacity" {
     error_message = "Prod rollout must budget 2 * 8 * 10 plus one overshoot pool."
   }
   assert {
+    condition     = local.routing_rollout_connection_ceiling == 165 && local.api_rollout_connection_ceiling + local.routing_rollout_connection_ceiling <= var.database_connection_budget
+    error_message = "Prod routing rollout must budget 2 * 16 * (2 + 3) plus one overshoot instance, within the shared budget."
+  }
+  assert {
+    condition = length([for env in google_cloud_run_v2_service.routing.template[0].containers[0].env : env if
+      (env.name == "DARI_ACTIVITY_DATABASE_POOL_SIZE" && env.value == "2") ||
+    (env.name == "DARI_ROUTING_DATABASE_POOL_SIZE" && env.value == "3")]) == 2
+    error_message = "Routing pools must match the budgeted sizes."
+  }
+  assert {
     condition     = google_cloud_run_v2_service.api.template[0].max_instance_request_concurrency == 8 && google_cloud_run_v2_service.routing.template[0].max_instance_request_concurrency == 16
     error_message = "Set explicit DB-aware API and stream-aware routing concurrency."
   }
@@ -58,6 +68,14 @@ run "reject_unsafe_instance_cap" {
   command = plan
   variables {
     cloud_run_max_instances = 10
+  }
+  expect_failures = [google_cloud_run_v2_service.api]
+}
+
+run "reject_unsafe_routing_pools" {
+  command = plan
+  variables {
+    routing_database_pool_size = 5
   }
   expect_failures = [google_cloud_run_v2_service.api]
 }
