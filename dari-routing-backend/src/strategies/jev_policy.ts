@@ -20,6 +20,7 @@ import {
   type SelectorBackend,
   type SelectorRun,
 } from "@mupt-ai/dari-gateway/strategies/routing";
+import { leasePolicyPreflight } from "./lease_policy_guard";
 
 // TypeSafe Jev as the first fallback when Dari's policy endpoint is
 // unavailable: the same anonymized selector input the GRPO policy consumes,
@@ -37,31 +38,8 @@ export function createJevPolicySelectorBackend(jev: ResolvedJevConfig): Selector
     contextWindowChars: async () => JEV_SELECTOR_CONTEXT_WINDOW_CHARS,
     prepareMessages: (messages) => compactRoutingHistory(messages, ROUTER_HISTORY_CHAR_BUDGET),
     select: async (args) => {
-      if (args.leaseContextEnabled === false) {
-        throw new HttpError(
-          500,
-          "The Jev selector requires lease context. " +
-            "Enable lease_context_enabled on this router or use a different selector.",
-          "configuration_error",
-        );
-      }
-      if (args.candidates.length === 1) {
-        const only = args.candidates[0]!;
-        return {
-          decision: {
-            selectedModel: only.model,
-            reasoningEffort: only.reasoningEffort,
-            reason: "The router has only one compatible model/thinking-level pair.",
-          },
-          selectorModel,
-          candidates: args.candidates,
-          selectorInput: args.selectorInput,
-          selectorRequest: args.selectorRequest,
-          outputText: "",
-          usage: { policy_bypassed: "single_candidate" },
-          latencyMs: Date.now() - args.startedAt,
-        };
-      }
+      const bypass = leasePolicyPreflight(args, "Jev selector", selectorModel);
+      if (bypass !== null) return bypass;
       // Conversation-stable letters over the full roster, exactly like the
       // GRPO policy, so lease-history actions keep their meaning turn over
       // turn.

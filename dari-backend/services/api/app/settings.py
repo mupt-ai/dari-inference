@@ -82,10 +82,6 @@ class Settings(BaseSettings):
         default=0.1,
         validation_alias="SENTRY_TRACES_SAMPLE_RATE",
     )
-    public_api_base_url: str | None = Field(
-        default=None,
-        validation_alias="PUBLIC_API_BASE_URL",
-    )
     supabase_url: str | None = Field(
         default=None,
         validation_alias="SUPABASE_URL",
@@ -139,10 +135,6 @@ class Settings(BaseSettings):
     posthog_host: str = Field(
         default="https://us.i.posthog.com",
         validation_alias="POSTHOG_HOST",
-    )
-    posthog_feature_flags_api_key: str | None = Field(
-        default=None,
-        validation_alias="POSTHOG_FEATURE_FLAGS_API_KEY",
     )
     fireworks_api_key: str | None = Field(
         default=None,
@@ -226,28 +218,6 @@ class Settings(BaseSettings):
         normalized = value.upper()
         if normalized not in logging.getLevelNamesMapping():
             msg = f"Unsupported log level: {value}"
-            raise ValueError(msg)
-        return normalized
-
-    @field_validator("public_api_base_url", mode="before")
-    @classmethod
-    def normalize_public_api_base_url(cls, value: object) -> object:
-        """Normalize a configured public API origin used for absolute URLs."""
-        if value in (None, ""):
-            return None
-        if not isinstance(value, str):
-            return value
-
-        normalized = value.strip().rstrip("/")
-        parsed = urlsplit(normalized)
-        if (
-            parsed.scheme not in {"http", "https"}
-            or not parsed.netloc
-            or parsed.path not in ("", "/")
-            or parsed.query
-            or parsed.fragment
-        ):
-            msg = "PUBLIC_API_BASE_URL must be an absolute http(s) origin"
             raise ValueError(msg)
         return normalized
 

@@ -46,112 +46,14 @@ payment:
 
 Each model is paid for with your subscription, then your org's saved key, then Dari credits, as `payment.allow` permits. Applying again to an existing router keeps the choices it already made, such as a provider you moved to Dari credits. Change them on the router's **Models & Keys** tab.
 
-## Router Manifest
+## Credentials
 
-The older manifest below sets credentials too. `dari router create` takes it.
+A spec carries no credentials. `apply` pays for each model as `payment.allow` permits, using your org's saved keys from [Subscriptions And API Keys](/router/configure-provider-keys). To serve a model through a gateway or your own cloud account, set its `provider` in the spec and save that provider's key first. See [Cloud Providers](/router/cloud-providers) for Bedrock and Azure.
 
-```yaml
-name: Production Router
-enabled_models:
-  - openai/gpt-6.2-sol
-  - anthropic/claude-sonnet-5-5
-provider_key_sources:
-  openai: managed
-  anthropic: managed
-```
-
-```bash
-dari router create ./router.yml
-dari router get <router_id>
-```
-
-The router's endpoint looks like `https://routing.dari.dev/rtr_123/chat/completions`. New routers have [Speculative Routing](/router/speculative-routing) on.
-
-### Models
-
-`enabled_models` lists the models the router may pick. `dari router models` shows the catalog and each model's default provider.
-
-Limit a model's reasoning levels with `model_thinking_levels`. Levels are `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`. Leave a model out to allow every level it supports.
-
-```yaml
-model_thinking_levels:
-  openai/gpt-6.2-sol: [low, medium, high]
-```
-
-### Credentials
-
-Each provider uses Dari's key (`managed`) or a saved API key. Save the key first on [Subscriptions And API Keys](/router/configure-provider-keys), then reference its `cred_...` ID:
-
-```yaml
-provider_key_sources:
-  openai: managed
-provider_credential_ids:
-  anthropic: cred_...
-```
-
-To serve a model through a gateway or your own cloud account instead of its default provider, bind it with `model_providers`. Gateways, Amazon Bedrock, and Microsoft Azure need a saved key. See [Cloud Providers](/router/cloud-providers) for Bedrock and Azure.
-
-```yaml
-model_providers:
-  openai/gpt-6.2-astra: openrouter
-  xai/grok-4.7: vercel-ai-gateway
-provider_credential_ids:
-  openrouter: cred_...
-  vercel-ai-gateway: cred_...
-```
-
-### Subscriptions
-
-`subscription_providers` lists the providers whose models try each person's own plans first: every connected plan that serves the model, the maker's plan first. Any provider works, such as `fireworks` for the GLM models OpenCode Go also serves; its models no plan serves stay on its credential. The provider's credential above becomes the fallback, used only by models in `subscription_api_fallback_models`. To keep some of those providers' models on the credential instead, list the ones the subscription serves in `subscription_models`; omitted, it serves them all. A model you enable later is served by the subscription until a list leaves it out.
-
-```yaml
-subscription_providers:
-  - openai
-  - anthropic
-subscription_models:
-  - openai/gpt-6.1-sol
-  - anthropic/claude-fable-5
-subscription_api_fallback_models:
-  - openai/gpt-6.2-sol
-```
-
-### Role Models
-
-Pin the main agent or subagents to one model. A pinned role always gets that model, whatever the client asks for. Leave a role `null` to route it. `role_prompts` adds text to the end of a role's system prompt.
-
-```yaml
-role_models:
-  main: anthropic/claude-sonnet-5-5
-  subagent: null
-role_prompts:
-  main: Delegate codebase exploration and independent edits to subagents.
-```
-
-Subagents include Claude Code workflow agents. Background requests, such as compaction, get neither.
-
-### Routing Instructions
-
-Steer Dari Routing with plain-language rules. A request no rule matches is routed among all enabled models.
-
-```yaml
-custom_config:
-  rules:
-    - when: planning, architecture, or difficult debugging
-      use: openai/gpt-6.2-sol
-      thinking_level: high
-```
-
-### Other Settings
-
-| Key | Effect |
-| --- | --- |
-| `session_pinning: true` | Pick once per session. See [Session Pinning](/router/session-pinning). |
-| `native_compaction: true` | Let Codex compact context with the provider's native compaction. Requests that carry compaction state route only to models that support it. |
-
-### Custom Models
+## Custom Models
 
 To add an OpenAI-compatible model that isn't in the catalog, open **Models** in the [Dari Dashboard](https://app.dari.dev) and choose **Add Model**. Enter its base URL, model ID, context limit, pricing, and API key. Custom models are private to your organization.
 
-### CLI Flags
+## CLI Flags
 
-`dari router create <name>` and `dari router update <router_id>` take flags for most of these settings, such as `--model`, `--provider-credential`, `--managed-key`, `--subscription`, `--subscription-model`, `--api-fallback`, `--main-model`, `--subagent-model`, `--main-prompt`, and `--session-pinning`. On update, list flags replace the current list, and an empty value clears it. `model_providers` has no flag, so use a file.
+`dari router create <name>` and `dari router update <router_id>` take flags for most of these settings, such as `--model`, `--provider-credential`, `--managed-key`, `--subscription`, `--subscription-model`, `--api-fallback`, `--main-model`, `--subagent-model`, `--main-prompt`, and `--session-pinning`. On update, list flags replace the current list, and an empty value clears it. A model's `provider` has no flag, so use a spec.

@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent_host.application import OrganizationService
 from agent_host.contracts import (
     AuthConfigResponseBody,
-    AuthUserInfoResponseBody,
     BootstrapUserRequest,
     BootstrapUserResponseBody,
     OrganizationResponseBody,
@@ -45,18 +44,6 @@ async def get_auth_config(
         supabase_publishable_key=settings.supabase_publishable_key,
         providers=["google", "email"],
         web_app_url=settings.web_app_url,
-    )
-
-
-@router.get("/auth/userinfo", response_model=AuthUserInfoResponseBody)
-async def get_auth_userinfo(
-    verified_user: VerifiedSupabaseUser = Depends(get_verified_user),
-) -> AuthUserInfoResponseBody:
-    """Return verified identity claims without bootstrapping a platform account."""
-    return AuthUserInfoResponseBody(
-        auth_subject=verified_user.subject,
-        email=verified_user.email,
-        display_name=verified_user.display_name,
     )
 
 

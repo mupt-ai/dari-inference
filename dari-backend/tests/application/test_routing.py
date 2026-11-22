@@ -351,10 +351,10 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
             assert routing_key.metadata.attributed_to_user_id == bootstrapped.user_id
             # Capture the default router provisioned at org creation.
             initial_default_id = (
-                await router_service.resolve_router_for_organization(
+                await router_service.resolve_router(
                     session,
                     router_id="default",
-                    organization_id=organization_id,
+                    plaintext_api_key=routing_key.api_key,
                 )
             ).router_id
             catalog = await router_service.list_model_catalog(
@@ -559,21 +559,6 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
             missing_resolved = await router_service.resolve_router(
                 session, router_id="rtr_missing", plaintext_api_key=routing_key.api_key
             )
-            org_resolved = await router_service.resolve_router_for_organization(
-                session,
-                router_id=router.id,
-                organization_id=organization_id,
-            )
-            wrong_org_resolved = await router_service.resolve_router_for_organization(
-                session,
-                router_id=router.id,
-                organization_id=other_organization_id,
-            )
-            missing_org_resolved = await router_service.resolve_router_for_organization(
-                session,
-                router_id="rtr_missing",
-                organization_id=organization_id,
-            )
             default_resolved = await router_service.resolve_router(
                 session, router_id="default", plaintext_api_key=routing_key.api_key
             )
@@ -641,6 +626,7 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert unassigned_resolved is not None
     assert unassigned_resolved.api_key_id == routing_key.metadata.id
     assert unassigned_resolved.attributed_user_id is None
+    assert unassigned_resolved.provider_keys == {"fireworks": "sk-fireworks"}
     assert resolved.enabled_models == ("deepseek-ai/DeepSeek-V4-Pro-0813",)
     assert resolved.model_thinking_levels == {
         "deepseek-ai/DeepSeek-V4-Pro-0813": ["high"]
@@ -674,12 +660,6 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert other_key_record is not None
     assert other_key_record.last_used_at is None
     assert missing_resolved is None
-    assert org_resolved is not None
-    assert org_resolved.api_key_id is None
-    assert org_resolved.attributed_user_id is None
-    assert org_resolved.provider_keys == {"fireworks": "sk-fireworks"}
-    assert wrong_org_resolved is None
-    assert missing_org_resolved is None
     assert default_resolved is not None
     assert default_resolved.router_id == initial_default_id
     assert invalid_default_resolved is None
@@ -1180,10 +1160,16 @@ async def test_custom_bedrock_model_resolves_amazon_sigv4_credential() -> None:
                 provider_keys={},
                 provider_key_sources={"prox-bedrock": "user"},
             )
-            resolved = await router_service.resolve_router_for_organization(
+            routing_key = await _create_unassigned_routing_key(
+                session,
+                organization_service,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+            )
+            resolved = await router_service.resolve_router(
                 session,
                 router_id=router.id,
-                organization_id=organization_id,
+                plaintext_api_key=routing_key.api_key,
             )
 
         assert resolved is not None
@@ -1680,18 +1666,24 @@ async def test_model_router_service_uses_existing_organization_credential() -> N
             assert binding is not None
             assert binding.source == "credential"
             assert binding.credential_id == credential.id
-            resolved = await router_service.resolve_router_for_organization(
+            routing_key = await _create_unassigned_routing_key(
+                session,
+                organization_service,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+            )
+            resolved = await router_service.resolve_router(
                 session,
                 router_id=router.id,
-                organization_id=organization_id,
+                plaintext_api_key=routing_key.api_key,
             )
             await session.refresh(credential)
             credential.ciphertext = await cipher.encrypt("sk-rotated-openai")
             await session.commit()
-            rotated_resolved = await router_service.resolve_router_for_organization(
+            rotated_resolved = await router_service.resolve_router(
                 session,
                 router_id=router.id,
-                organization_id=organization_id,
+                plaintext_api_key=routing_key.api_key,
             )
             replacement_credential = await _add_credential(
                 session,
@@ -1716,10 +1708,10 @@ async def test_model_router_service_uses_existing_organization_credential() -> N
                 },
                 provider_key_sources={"openai": "user"},
             )
-            updated_resolved = await router_service.resolve_router_for_organization(
+            updated_resolved = await router_service.resolve_router(
                 session,
                 router_id=router.id,
-                organization_id=organization_id,
+                plaintext_api_key=routing_key.api_key,
             )
 
             with pytest.raises(ValueError, match="not both"):
@@ -1901,12 +1893,6 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 router_id=router.id,
                 plaintext_api_key=routing_key.api_key,
             )
-            hosted = await router_service.resolve_router_for_organization(
-                session,
-                router_id=router.id,
-                organization_id=organization_id,
-                user_id=bootstrapped.user_id,
-            )
             await organization_service.set_api_key_attribution(
                 session,
                 organization_id,
@@ -1919,11 +1905,10 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 router_id=router.id,
                 plaintext_api_key=routing_key.api_key,
             )
-            credential_only = await router_service.resolve_router_for_organization(
+            credential_only = await router_service.resolve_router(
                 session,
                 router_id=router_credential_only.id,
-                organization_id=organization_id,
-                user_id=bootstrapped.user_id,
+                plaintext_api_key=routing_key.api_key,
             )
 
             assert unassigned is not None
@@ -1937,32 +1922,32 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 cached_input=0.4,
                 cache_write=5.0,
             )
-            for resolved in (hosted, assigned):
-                assert resolved is not None
-                # The plan serves first; the router's key is the fallback.
-                assert resolved.provider_credentials["openai/gpt-5.6-terra"] == {
-                    "apiKey": "personal-oauth-access",
-                    "subscription": "openai_codex",
-                    "credentialId": stored.credential.id,
-                }
-                assert resolved.provider_keys == {"openai": "sk-fallback-openai"}
-                (fallback,) = resolved.model_fallbacks["openai/gpt-5.6-terra"]
-                assert fallback.subscription is None
-                assert fallback.config.provider == "openai"
-                assert fallback.config.fast_mode is False
-                assert resolved.fast_models == ()
-                runtime_config = resolved.model_configs["openai/gpt-5.6-terra"]
-                assert runtime_config.provider == "openai-codex"
-                assert runtime_config.base_url == "https://chatgpt.com/backend-api"
-                assert runtime_config.supports_fast_mode is False
-                assert runtime_config.fast_mode is False
-                assert resolved.model_prices["openai/gpt-5.6-terra"] == RouterModelCost(
-                    tiers=(RouterModelCostTier(272000, 4, 18, 0.4, 5),),
-                    input=2,
-                    output=12,
-                    cached_input=0.2,
-                    cache_write=2.5,
-                )
+            resolved = assigned
+            assert resolved is not None
+            # The plan serves first; the router's key is the fallback.
+            assert resolved.provider_credentials["openai/gpt-5.6-terra"] == {
+                "apiKey": "personal-oauth-access",
+                "subscription": "openai_codex",
+                "credentialId": stored.credential.id,
+            }
+            assert resolved.provider_keys == {"openai": "sk-fallback-openai"}
+            (fallback,) = resolved.model_fallbacks["openai/gpt-5.6-terra"]
+            assert fallback.subscription is None
+            assert fallback.config.provider == "openai"
+            assert fallback.config.fast_mode is False
+            assert resolved.fast_models == ()
+            runtime_config = resolved.model_configs["openai/gpt-5.6-terra"]
+            assert runtime_config.provider == "openai-codex"
+            assert runtime_config.base_url == "https://chatgpt.com/backend-api"
+            assert runtime_config.supports_fast_mode is False
+            assert runtime_config.fast_mode is False
+            assert resolved.model_prices["openai/gpt-5.6-terra"] == RouterModelCost(
+                tiers=(RouterModelCostTier(272000, 4, 18, 0.4, 5),),
+                input=2,
+                output=12,
+                cached_input=0.2,
+                cache_write=2.5,
+            )
 
             assert credential_only is not None
             assert credential_only.provider_keys == {"openai": "sk-router-credential"}
@@ -1977,13 +1962,10 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                 subscription_providers=["openai"],
             )
             assert oauth_enabled.subscription_providers == ("openai",)
-            oauth_enabled_resolved = (
-                await router_service.resolve_router_for_organization(
-                    session,
-                    router_id=router_credential_only.id,
-                    organization_id=organization_id,
-                    user_id=bootstrapped.user_id,
-                )
+            oauth_enabled_resolved = await router_service.resolve_router(
+                session,
+                router_id=router_credential_only.id,
+                plaintext_api_key=routing_key.api_key,
             )
             assert oauth_enabled_resolved is not None
             assert oauth_enabled_resolved.provider_keys == {}
@@ -2020,14 +2002,21 @@ async def test_personal_oauth_preference_requires_trusted_user_attribution() -> 
                     plaintext_api_key=routing_key.api_key,
                 )
             # An unattributed request has no subscription to serve either.
+            await organization_service.set_api_key_attribution(
+                session,
+                organization_id,
+                routing_key.metadata.id,
+                SetOrganizationApiKeyAttributionRequest(user_id=None),
+                user_id=bootstrapped.user_id,
+            )
             with pytest.raises(
                 PersonalSubscriptionUnavailableError,
                 match="none falls back to the API",
             ):
-                await router_service.resolve_router_for_organization(
+                await router_service.resolve_router(
                     session,
                     router_id=strict_router.id,
-                    organization_id=organization_id,
+                    plaintext_api_key=routing_key.api_key,
                 )
             assert stored.credential.credential_scope == "user"
             assert stored.credential.owner_user_id == bootstrapped.user_id
@@ -2432,11 +2421,16 @@ async def test_personal_oauth_refresh_failure_uses_only_configured_fallback() ->
                 subscription_providers=["openai"],
             )
 
-            resolved = await router_service.resolve_router_for_organization(
+            routing_key = await organization_service.create_api_key(
+                session,
+                organization_id,
+                CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
+                user_id=bootstrapped.user_id,
+            )
+            resolved = await router_service.resolve_router(
                 session,
                 router_id=fallback_router.id,
-                organization_id=organization_id,
-                user_id=bootstrapped.user_id,
+                plaintext_api_key=routing_key.api_key,
             )
             assert resolved is not None
             assert resolved.provider_keys == {"openai": "sk-refresh-fallback"}
@@ -2444,11 +2438,10 @@ async def test_personal_oauth_refresh_failure_uses_only_configured_fallback() ->
                 PersonalSubscriptionUnavailableError,
                 match="none falls back to the API",
             ):
-                await router_service.resolve_router_for_organization(
+                await router_service.resolve_router(
                     session,
                     router_id=strict_router.id,
-                    organization_id=organization_id,
-                    user_id=bootstrapped.user_id,
+                    plaintext_api_key=routing_key.api_key,
                 )
     finally:
         await engine.dispose()
@@ -2576,10 +2569,16 @@ async def test_model_router_service_clamps_stale_catalog_thinking_levels() -> No
                 router.id,
                 user_id=bootstrapped.user_id,
             )
-            resolved = await router_service.resolve_router_for_organization(
+            routing_key = await _create_unassigned_routing_key(
+                session,
+                organization_service,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+            )
+            resolved = await router_service.resolve_router(
                 session,
                 router_id=router.id,
-                organization_id=organization_id,
+                plaintext_api_key=routing_key.api_key,
             )
     finally:
         await engine.dispose()
@@ -2638,10 +2637,16 @@ async def test_model_router_service_omits_models_missing_execution_configs() -> 
                 router.id,
                 user_id=bootstrapped.user_id,
             )
-            resolved = await router_service.resolve_router_for_organization(
+            routing_key = await _create_unassigned_routing_key(
+                session,
+                organization_service,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+            )
+            resolved = await router_service.resolve_router(
                 session,
                 router_id=router.id,
-                organization_id=organization_id,
+                plaintext_api_key=routing_key.api_key,
             )
     finally:
         await engine.dispose()
@@ -3530,19 +3535,6 @@ def test_custom_router_config_validation_edges() -> None:
                         "use": "openai/gpt-5.6-sol",
                         "thinking_level": "off",
                     }
-                ]
-                * 21,
-            },
-            r"at most 20 rules",
-        ),
-        (
-            {
-                "rules": [
-                    {
-                        "when": "planning",
-                        "use": "openai/gpt-5.6-sol",
-                        "thinking_level": "off",
-                    }
                 ],
                 "extra": 1,
             },
@@ -3680,10 +3672,16 @@ async def test_model_router_service_custom_strategy_lifecycle() -> None:
                 routing_strategy="custom",
                 custom_config=dict(custom_config),
             )
-            resolved = await router_service.resolve_router_for_organization(
+            routing_key = await _create_unassigned_routing_key(
+                session,
+                organization_service,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+            )
+            resolved = await router_service.resolve_router(
                 session,
                 router_id=custom_router.id,
-                organization_id=organization_id,
+                plaintext_api_key=routing_key.api_key,
             )
             # An update that does not resend the config keeps the stored rules.
             renamed = await router_service.update_router(
@@ -3874,10 +3872,16 @@ async def test_model_router_service_output_token_overrides_lifecycle() -> None:
                 "acme/qwen3-coder": {"off": 512},
             }
 
-            resolved = await router_service.resolve_router_for_organization(
+            routing_key = await _create_unassigned_routing_key(
+                session,
+                organization_service,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+            )
+            resolved = await router_service.resolve_router(
                 session,
                 router_id=router.id,
-                organization_id=organization_id,
+                plaintext_api_key=routing_key.api_key,
             )
             assert resolved is not None
             sonnet = resolved.model_configs["anthropic/claude-sonnet-5"]
@@ -4036,10 +4040,16 @@ async def test_router_binds_canonical_model_to_openrouter() -> None:
             }
             assert router.providers == ("openrouter",)
 
-            resolved = await router_service.resolve_router_for_organization(
+            routing_key = await _create_unassigned_routing_key(
+                session,
+                organization_service,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+            )
+            resolved = await router_service.resolve_router(
                 session,
                 router_id=router.id,
-                organization_id=organization_id,
+                plaintext_api_key=routing_key.api_key,
             )
             assert resolved is not None
             assert resolved.provider_keys == {"openrouter": "test-openrouter-key"}
@@ -4117,10 +4127,16 @@ async def test_model_router_service_stores_bedrock_sigv4_credentials() -> None:
             )
             assert json.loads(aws_plaintext) == sigv4_auth
 
-            resolved = await router_service.resolve_router_for_organization(
+            routing_key = await _create_unassigned_routing_key(
+                session,
+                organization_service,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+            )
+            resolved = await router_service.resolve_router(
                 session,
                 router_id=router.id,
-                organization_id=organization_id,
+                plaintext_api_key=routing_key.api_key,
             )
             assert resolved.provider_keys == {}
             assert resolved.provider_auth == {"amazon-bedrock": sigv4_auth}
@@ -4155,10 +4171,10 @@ async def test_model_router_service_stores_bedrock_sigv4_credentials() -> None:
             }
             await session.refresh(migrated_credential)
             assert migrated_credential.safe_metadata == {"region": "us-west-2"}
-            resolved = await router_service.resolve_router_for_organization(
+            resolved = await router_service.resolve_router(
                 session,
                 router_id=router.id,
-                organization_id=organization_id,
+                plaintext_api_key=routing_key.api_key,
             )
             assert resolved.provider_auth == {
                 "amazon-bedrock": {
@@ -4275,11 +4291,17 @@ async def test_model_router_service_rejects_cross_organization_aws_binding() -> 
             binding.credential_id = other_credential.id
             await session.commit()
 
+            routing_key = await _create_unassigned_routing_key(
+                session,
+                organization_service,
+                organization_id=first_organization_id,
+                user_id=first.user_id,
+            )
             with pytest.raises(ValueError, match="is unavailable"):
-                await router_service.resolve_router_for_organization(
+                await router_service.resolve_router(
                     session,
                     router_id=router.id,
-                    organization_id=first_organization_id,
+                    plaintext_api_key=routing_key.api_key,
                 )
     finally:
         await engine.dispose()
@@ -4334,10 +4356,16 @@ async def test_azure_credential_resolves_per_model_base_urls() -> None:
             assert router.provider_credential_ids == {"azure": credential.id}
             assert router.provider_auth == {}
 
-            resolved = await router_service.resolve_router_for_organization(
+            routing_key = await _create_unassigned_routing_key(
+                session,
+                organization_service,
+                organization_id=organization_id,
+                user_id=bootstrapped.user_id,
+            )
+            resolved = await router_service.resolve_router(
                 session,
                 router_id=router.id,
-                organization_id=organization_id,
+                plaintext_api_key=routing_key.api_key,
             )
             assert resolved.provider_keys == {"azure": "azure-key"}
             assert resolved.provider_auth == {}
@@ -4958,97 +4986,6 @@ async def test_router_subscription_settings_validate_and_persist() -> None:
         await engine.dispose()
 
 
-@pytest.mark.asyncio
-async def test_deprecated_router_subscription_switches_translate() -> None:
-    engine, session_factory = await _build_sqlite_engine_and_factory()
-    organization_service, router_service = _services()
-    models = ["anthropic/claude-opus-5", "openai/gpt-5.6-luna"]
-    keys = {"anthropic": "sk-ant", "openai": "sk-openai"}
-    try:
-        async with session_factory() as session:
-            bootstrapped = await organization_service.bootstrap_user(
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_router_sub_legacy",
-                    email="router-sub-legacy@example.test",
-                    display_name="Router Subscription Legacy",
-                ),
-            )
-            organization_id = bootstrapped.organizations[0].id
-            user_id = bootstrapped.user_id
-
-            async def create(name: str, **kwargs: object) -> ModelRouterSummary:
-                return await router_service.create_router(
-                    session,
-                    organization_id,
-                    user_id=user_id,
-                    name=name,
-                    enabled_models=models,
-                    provider_keys=keys,
-                    **kwargs,
-                )
-
-            # Released CLIs send the router-wide switches: on means every
-            # subscription-capable provider, and every model they serve.
-            lenient = await create(
-                "Lenient",
-                personal_oauth_enabled=True,
-                personal_oauth_fallback_enabled=True,
-            )
-            assert lenient.subscription_providers == ("anthropic", "openai")
-            assert lenient.subscription_api_fallback_models == tuple(models)
-            strict = await create(
-                "Strict",
-                personal_oauth_enabled=True,
-                personal_oauth_fallback_enabled=False,
-            )
-            assert strict.subscription_providers == ("anthropic", "openai")
-            assert strict.subscription_api_fallback_models == ()
-            off = await create("Off", personal_oauth_enabled=False)
-            assert off.subscription_providers == ()
-            # Without either switch a router has no subscription.
-            default = await create("Default")
-            assert default.subscription_providers == ()
-            # The new fields win over the deprecated switches.
-            explicit = await create(
-                "Explicit",
-                subscription_providers=["openai"],
-                subscription_api_fallback_models=[],
-                personal_oauth_enabled=True,
-                personal_oauth_fallback_enabled=True,
-            )
-            assert explicit.subscription_providers == ("openai",)
-            assert explicit.subscription_api_fallback_models == ()
-
-            # On update the fallback switch applies to the stored subscriptions.
-            updated = await router_service.update_router(
-                session,
-                organization_id,
-                strict.id,
-                user_id=user_id,
-                name=strict.name,
-                enabled_models=models,
-                provider_keys={},
-                personal_oauth_fallback_enabled=True,
-            )
-            assert updated.subscription_providers == ("anthropic", "openai")
-            assert updated.subscription_api_fallback_models == tuple(models)
-            disabled = await router_service.update_router(
-                session,
-                organization_id,
-                strict.id,
-                user_id=user_id,
-                name=strict.name,
-                enabled_models=models,
-                provider_keys={},
-                personal_oauth_enabled=False,
-            )
-            assert disabled.subscription_providers == ()
-            assert disabled.subscription_api_fallback_models == ()
-    finally:
-        await engine.dispose()
-
-
 def test_chatgpt_subscriptions_execute_against_the_configured_backend(
     thinking_model_configs: dict[str, RouterModelExecutionConfig],
 ) -> None:
@@ -5081,7 +5018,6 @@ def test_flat_plans_are_always_served_by_their_subscription_without_api_fallback
     plan_provider: str,
 ) -> None:
     from agent_host.application.routing import (
-        _legacy_api_fallback_models,
         _normalize_subscription_api_fallback_models,
         _normalize_subscription_providers,
     )
@@ -5094,13 +5030,6 @@ def test_flat_plans_are_always_served_by_their_subscription_without_api_fallback
         plan_provider,
     )
     assert _normalize_subscription_providers(None, providers=("fireworks",)) == ()
-    # Released CLIs' router-wide fallback switch never covers plan models.
-    assert _legacy_api_fallback_models(
-        None,
-        True,
-        model_providers={"zai-org/GLM-5.3": plan_provider, "openai/gpt-5.5": "openai"},
-        subscription_served=("zai-org/GLM-5.3", "openai/gpt-5.5"),
-    ) == ["openai/gpt-5.5"]
     with pytest.raises(ValueError, match="no API credential"):
         _normalize_subscription_api_fallback_models(
             ["zai-org/GLM-5.3"],

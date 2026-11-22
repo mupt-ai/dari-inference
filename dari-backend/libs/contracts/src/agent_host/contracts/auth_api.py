@@ -12,11 +12,3 @@ class AuthConfigResponseBody(BaseModel):
     supabase_publishable_key: str
     providers: list[str]
     web_app_url: str | None = None
-
-
-class AuthUserInfoResponseBody(BaseModel):
-    """Side-effect-free identity claims for a verified user session."""
-
-    auth_subject: str
-    email: str
-    display_name: str | None = None

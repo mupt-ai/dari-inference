@@ -30,6 +30,7 @@ module "agent_host_stack" {
   business_landing_page_hostnames           = var.business_landing_page_hostnames
   business_landing_page_backend_bucket_id   = module.business_landing_page.backend_bucket_id
   business_landing_page_ssl_certificate_ids = module.business_landing_page.ssl_certificate_ids
+  public_eval_sync_image                    = var.public_eval_sync_image
   db_migration_image                        = var.db_migration_image
   cloud_run_image                           = var.cloud_run_image
   cloud_run_max_instances                   = var.cloud_run_max_instances

@@ -18,6 +18,7 @@ variables {
   routing_grpo_policy_endpoint       = "https://policy.example.test"
   routing_grpo_policy_model          = "test"
   db_migration_image                 = "example.test/migrate:test"
+  public_eval_sync_image             = "example.test/sync:test"
   cloud_run_min_instances            = 1
   cloud_run_max_instances            = 8
   routing_cloud_run_min_instances    = 1

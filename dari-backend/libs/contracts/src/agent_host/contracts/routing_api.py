@@ -127,12 +127,6 @@ class RouterCustomConfigBody(BaseModel):
     rules: list[RouterCustomRuleBody] = Field(
         min_length=1, max_length=ROUTER_CUSTOM_RULES_MAX_COUNT
     )
-    # Ignored: a request no rule matches is routed among every enabled model.
-    # Accepted only so released CLIs that still send it keep working.
-    default: str | None = Field(default=None, deprecated=True, exclude=True)
-    default_thinking_level: ReasoningEffort | None = Field(
-        default=None, deprecated=True, exclude=True
-    )
 
 
 class AwsSigV4ProviderAuthBody(BaseModel):
@@ -294,9 +288,6 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     )
     model_providers: dict[str, str] | None = None
     provider_key_sources: ProviderKeySources | None = None
-    # Ignored: Dari picks the relevant evals for each request. Accepted only so
-    # released CLIs that still send it keep working.
-    eval_ids: list[str] | None = Field(default=None, deprecated=True)
     routing_strategy: RoutingStrategy = "dari"
     custom_config: RouterCustomConfigBody | None = None
     role_models: RouterRoleModelsBody | None = None
@@ -316,12 +307,6 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
         ge=0,
         le=ROUTER_PRIMARY_RETRIES_MAX,
     )
-    # Ignored: model fallback was removed. Accepted only so released CLIs that
-    # still send it keep working.
-    model_fallback_enabled: bool | None = Field(default=None, deprecated=True)
-    fallback_requires_different_provider: bool | None = Field(
-        default=None, deprecated=True
-    )
     # Providers served by the attributed user's personal subscription. Their
     # provider key source is the API credential behind the subscription.
     subscription_providers: list[str] | None = None
@@ -333,14 +318,6 @@ class CreateRouterPayload(ProviderCredentialSelectionMixin):
     # every model of a subscription provider. A model enabled later is served
     # by the subscription until a list leaves it out.
     subscription_models: list[str] | None = None
-    # Deprecated router-wide subscription switches, translated when the fields
-    # above are omitted. Accepted only so released CLIs keep working.
-    personal_oauth_enabled: bool | None = Field(default=None, deprecated=True)
-    personal_oauth_fallback_enabled: bool | None = Field(default=None, deprecated=True)
-    # Ignored: subscription replacement models were removed.
-    subscription_fallback_models: dict[str, object] | None = Field(
-        default=None, deprecated=True
-    )
     eval_score_imputation: bool = True
     image_capability_filtering: bool = True
     allow_long_context: bool = False
@@ -365,9 +342,6 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
     )
     model_providers: dict[str, str] | None = None
     provider_key_sources: ProviderKeySources | None = None
-    # Ignored: Dari picks the relevant evals for each request. Accepted only so
-    # released CLIs that still send it keep working.
-    eval_ids: list[str] | None = Field(default=None, deprecated=True)
     routing_strategy: RoutingStrategy | None = None
     custom_config: RouterCustomConfigBody | None = None
     # Replaces both roles when sent; omitted keeps them.
@@ -384,21 +358,10 @@ class UpdateRouterPayload(ProviderCredentialSelectionMixin):
         ge=0,
         le=ROUTER_PRIMARY_RETRIES_MAX,
     )
-    # Ignored; see CreateRouterPayload.
-    model_fallback_enabled: bool | None = Field(default=None, deprecated=True)
-    fallback_requires_different_provider: bool | None = Field(
-        default=None, deprecated=True
-    )
     subscription_providers: list[str] | None = None
     subscription_api_fallback_models: list[str] | None = None
     # Omitted keeps the current choice; a list replaces it.
     subscription_models: list[str] | None = None
-    # Deprecated; see CreateRouterPayload.
-    personal_oauth_enabled: bool | None = Field(default=None, deprecated=True)
-    personal_oauth_fallback_enabled: bool | None = Field(default=None, deprecated=True)
-    subscription_fallback_models: dict[str, object] | None = Field(
-        default=None, deprecated=True
-    )
     eval_score_imputation: bool | None = None
     image_capability_filtering: bool | None = None
     allow_long_context: bool | None = None
@@ -552,9 +515,6 @@ class RouterResponseBody(BaseModel):
     # Enabled models the subscription serves, resolved: when none were chosen,
     # every model of a subscription provider.
     subscription_models: list[str]
-    # Deprecated: derived from the two fields above for released CLIs.
-    personal_oauth_enabled: bool
-    personal_oauth_fallback_enabled: bool
     eval_score_imputation: bool
     image_capability_filtering: bool
     allow_long_context: bool = False
@@ -653,12 +613,6 @@ class RouterRequestResponseBody(BaseModel):
     provider: RouterRequestProviderResponseBody | None
     stored_content: RouterRequestStoredContentResponseBody
     client_request_format: RoutingRequestBlobFormat | None
-    # API path of the normalized retained request representation, when a
-    # payload blob was stored. Populated by the view, not the summary.
-    client_request_url: str | None = None
-    # API path of the stored selector output (the policy's thinking trace and
-    # action), when its blob was stored. Populated by the view, not the summary.
-    selector_output_url: str | None = None
     selector_latency_ms: int | None
     provider_latency_ms: int | None
     total_latency_ms: int | None

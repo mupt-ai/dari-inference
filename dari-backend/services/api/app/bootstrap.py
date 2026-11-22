@@ -155,7 +155,9 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             resolver=organization_credential_resolver,
             credential_service=organization_credential_service,
             codex_usage_reader=codex_client.subscription_usage,
-            claude_usage_reader=lambda token, _account_id: claude_client.subscription_usage(token),
+            claude_usage_reader=lambda token, _account_id: (
+                claude_client.subscription_usage(token)
+            ),
         ),
         subscription_resets=SubscriptionResets(
             resolver=organization_credential_resolver,
@@ -168,7 +170,6 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             organization_service=organization_service,
             managed_key_resolver=managed_keys,
             organization_credential_resolver=organization_credential_resolver,
-            object_store=object_store,
             codex_backend_url=settings.codex_backend_url,
         ),
         routing_conversation_title_service=(

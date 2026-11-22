@@ -1,6 +1,8 @@
 import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
 
 export const INTERNAL_BACKEND_TIMEOUT_MS = 5_000;
+// Pause before a retry; only background reports ask for more than one attempt.
+const RETRY_DELAY_MS = 250;
 
 export interface InternalBackendFetchOptions {
   /**
@@ -11,8 +13,6 @@ export interface InternalBackendFetchOptions {
    * request id, because the abandoned attempt may still land on the API.
    */
   attempts?: number;
-  /** Pause before a retry, for background reports that can afford to wait. */
-  retryDelayMs?: number;
   /** Per-attempt deadline, for writes larger than a routing report. */
   timeoutMs?: number;
 }
@@ -34,15 +34,12 @@ export async function internalBackendFetch(
   const url = `${baseUrl.replace(/\/$/, "")}${path}`;
   const serialized = typeof body === "string" ? body : JSON.stringify(body);
   const attempts = Math.max(1, Math.floor(options.attempts ?? 1));
-  const retryDelayMs = Math.max(0, options.retryDelayMs ?? 0);
   for (let attempt = 1; ; attempt += 1) {
     try {
       return await fetchOnce(url, serialized, internalToken, options.timeoutMs ?? INTERNAL_BACKEND_TIMEOUT_MS);
     } catch (error) {
       if (attempt >= attempts || !isRetryableFailure(error)) throw error;
-      if (retryDelayMs > 0) {
-        await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
-      }
+      await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
     }
   }
 }

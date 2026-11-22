@@ -17,62 +17,6 @@ from agent_host.db import (
 from tests.helpers import build_test_client, install_test_supabase_user
 
 
-def test_get_organization_cost_summary_aggregates_rows() -> None:
-    with build_test_client() as client:
-        org_a, _ = _seed_org_with_costs(
-            client.app,
-            api_key="test-api-key-a",
-            cost_rows=[
-                _llm_row(total=Decimal("0.001"), input_tokens=10, output_tokens=5),
-                _llm_row(total=Decimal("0.002"), input_tokens=20, output_tokens=7),
-            ],
-        )
-
-        response = client.get(
-            f"/v1/costs/organizations/{org_a}",
-            headers={"Authorization": "Bearer test-api-key-a"},
-        )
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["scope_kind"] == "organization"
-    assert body["scope_id"] == org_a
-    assert body["event_count"] == 2
-    assert Decimal(body["total_cost_usd"]) == Decimal("0.003")
-    assert body["llm"]["event_count"] == 2
-    assert Decimal(body["llm"]["total_cost_usd"]) == Decimal("0.003")
-    assert body["llm"]["input_tokens"] == 30
-    assert body["llm"]["cached_input_tokens"] == 0
-    assert body["llm"]["reasoning_tokens"] == 0
-    assert body["llm"]["output_tokens"] == 12
-    assert Decimal(body["cost_by_provider"]["fireworks"]) == Decimal("0.003")
-    assert Decimal(body["credit_granted_usd"]) == Decimal("10.0000000000")
-    assert Decimal(body["credit_used_usd"]) == Decimal("0.003")
-    assert Decimal(body["credit_remaining_usd"]) == Decimal("9.9970000000")
-    assert body["credit_exhausted"] is False
-    assert body["next_credit_expiration_at"] is not None
-    assert body["billing_plan"] == "free"
-
-
-def test_get_organization_cost_summary_rejects_other_orgs() -> None:
-    with build_test_client() as client:
-        org_a, _ = _seed_org_with_costs(
-            client.app,
-            api_key="test-api-key-a",
-            cost_rows=[],
-        )
-        _seed_org_with_costs(
-            client.app,
-            api_key="test-api-key-b",
-            cost_rows=[],
-        )
-        response = client.get(
-            f"/v1/costs/organizations/{org_a}",
-            headers={"Authorization": "Bearer test-api-key-b"},
-        )
-    assert response.status_code == 403
-
-
 def test_get_organization_usage_allows_member_jwt() -> None:
     with build_test_client() as client:
         user_token = install_test_supabase_user(
@@ -236,13 +180,20 @@ def test_get_organization_usage_reports_free_after_subscription_deleted() -> Non
 
 def test_get_organization_usage_ignores_expired_and_deleted_grants() -> None:
     with build_test_client() as client:
-        org_id, _ = _seed_org_with_costs(
+        user_token = install_test_supabase_user(
             client.app,
-            api_key="test-api-key-expired-grants",
-            cost_rows=[
-                _llm_row(total=Decimal("0.50"), input_tokens=1, output_tokens=1)
-            ],
+            token="header.owner.expired-grants",
+            subject="sup_owner_expired_grants",
+            email="expired-grants-owner@gmail.com",
+            display_name="Expired Grants Owner",
         )
+        bootstrap = client.post(
+            "/v1/me/bootstrap",
+            headers={"Authorization": f"Bearer {user_token}"},
+        )
+        assert bootstrap.status_code == 200
+        org_id = bootstrap.json()["organizations"][0]["id"]
+        _seed_org_only_cost(client.app, organization_id=org_id, total=Decimal("0.50"))
         _replace_credit_grants_for_test(
             client.app,
             organization_id=org_id,
@@ -269,8 +220,8 @@ def test_get_organization_usage_ignores_expired_and_deleted_grants() -> None:
         )
 
         response = client.get(
-            f"/v1/costs/organizations/{org_id}",
-            headers={"Authorization": "Bearer test-api-key-expired-grants"},
+            f"/v1/organizations/{org_id}/usage",
+            headers={"Authorization": f"Bearer {user_token}"},
         )
 
     assert response.status_code == 200
@@ -279,63 +230,6 @@ def test_get_organization_usage_ignores_expired_and_deleted_grants() -> None:
     assert Decimal(body["credit_used_usd"]) == Decimal("0.5000000000")
     assert Decimal(body["credit_remaining_usd"]) == Decimal("1.5000000000")
     assert body["next_credit_expiration_at"] is not None
-
-
-def _llm_row(
-    *,
-    total: Decimal,
-    input_tokens: int,
-    output_tokens: int,
-) -> dict[str, object]:
-    return {
-        "event_kind": "llm_call",
-        "provider": "fireworks",
-        "managed": True,
-        "model": "openai/gpt-4o-mini",
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-        "total_cost_usd": total,
-    }
-
-
-def _seed_org_with_costs(
-    app,
-    *,
-    api_key: str,
-    cost_rows: list[dict[str, object]],
-) -> tuple[str, dict[str, str]]:
-    """Seed an org and insert cost_events rows inline."""
-
-    async def seed() -> tuple[str, dict[str, str]]:
-        session_factory = app.state.db_session_factory
-        organization_service = app.state.organization_service
-        async with session_factory() as session:
-            auth_context = await organization_service.ensure_test_api_key(
-                session,
-                plaintext_key=api_key,
-            )
-            organization_id = auth_context.organization_id
-
-            for idx, row in enumerate(cost_rows):
-                session.add(
-                    CostEvent(
-                        id=f"cost_{api_key.replace('-', '_')}_{idx}",
-                        organization_id=organization_id,
-                        event_kind=row["event_kind"],
-                        provider=row["provider"],
-                        managed=row["managed"],
-                        model=row.get("model"),
-                        input_tokens=row.get("input_tokens"),
-                        output_tokens=row.get("output_tokens"),
-                        duration_ms=row.get("duration_ms"),
-                        total_cost_usd=row["total_cost_usd"],
-                    )
-                )
-            await session.commit()
-
-            return organization_id, {}
-
-    return asyncio.run(seed())
 
 
 def _seed_org_only_cost(app, *, organization_id: str, total: Decimal) -> None:

@@ -22,11 +22,6 @@ from agent_host.application import (
     OrganizationService,
 )
 from agent_host.application.eval_scores import visible_eval_scores_by_eval
-from agent_host.application.public_benchmark_evals import HIL_EVAL_ID
-from agent_host.application.public_benchmark_evals.benchmarks.registry import (
-    HIL_SOURCE_URL,
-    PUBLIC_BENCHMARK_EVALS,
-)
 from agent_host.application.routing_model_catalog import (
     RouterModelCost,
     RouterModelExecutionConfig,
@@ -36,6 +31,21 @@ from agent_host.contracts import BootstrapUserRequest
 from agent_host.db import Eval, EvalScore, metadata
 
 NOW = datetime(2026, 6, 1, tzinfo=UTC)
+
+HIL_EVAL_ID = "evl_public_hil"
+HIL_SOURCE_URL = "https://labs.scale.com/leaderboard/hil"
+HIL_HARNESS = "Scale AI HIL leaderboard"
+
+
+def _public_score_metadata() -> dict[str, object]:
+    return {
+        "public_benchmark": True,
+        "sync_status": "active",
+        "source_id": "scale_ai",
+        "source_name": "Scale AI",
+        "source_url": HIL_SOURCE_URL,
+        "harness": HIL_HARNESS,
+    }
 
 
 def _execution_config(*, aliases: dict[str, str]) -> RouterModelExecutionConfig:
@@ -499,7 +509,7 @@ async def test_eval_service_lists_global_scorecards_for_orgs() -> None:
                     model_id="openai/gpt-5.5",
                     score=72.0,
                     notes=None,
-                    metadata_json={},
+                    metadata_json=_public_score_metadata(),
                     created_at=NOW,
                 )
             )
@@ -542,15 +552,14 @@ async def test_eval_service_resolves_all_active_public_calibration_scores() -> N
     _, eval_service = _services()
     try:
         async with session_factory() as session:
-            config = PUBLIC_BENCHMARK_EVALS[HIL_EVAL_ID]
             session.add(
                 Eval(
-                    id=config.id,
+                    id=HIL_EVAL_ID,
                     organization_id=None,
-                    name=config.name,
-                    description=config.description,
-                    min_score=config.min_score,
-                    max_score=config.max_score,
+                    name="Humanity's Last Exam",
+                    description="Public calibration scorecard.",
+                    min_score=0,
+                    max_score=100,
                     created_by_user_id=None,
                     created_at=NOW,
                     updated_at=NOW,
@@ -561,14 +570,13 @@ async def test_eval_service_resolves_all_active_public_calibration_scores() -> N
                 [
                     EvalScore(
                         id="evr_catalog_visible",
-                        eval_id=config.id,
+                        eval_id=HIL_EVAL_ID,
                         row_index=0,
                         model_id="deepseek-ai/DeepSeek-V4-Pro-0813",
                         score=72.0,
                         notes="DeepSeek V4 Pro, 2026-07-01",
                         metadata_json={
-                            "public_benchmark": True,
-                            "sync_status": "active",
+                            **_public_score_metadata(),
                             "thinking_level": "low",
                             "source_row_name": "DeepSeek V4 Pro",
                             "source_date": "2026-07-01",
@@ -579,7 +587,7 @@ async def test_eval_service_resolves_all_active_public_calibration_scores() -> N
                     ),
                     EvalScore(
                         id="evr_catalog_medium_alias",
-                        eval_id=config.id,
+                        eval_id=HIL_EVAL_ID,
                         row_index=1,
                         model_id="deepseek-ai/DeepSeek-V4-Pro-0813",
                         score=74.0,
@@ -594,7 +602,7 @@ async def test_eval_service_resolves_all_active_public_calibration_scores() -> N
                     ),
                     EvalScore(
                         id="evr_catalog_canonical_high",
-                        eval_id=config.id,
+                        eval_id=HIL_EVAL_ID,
                         row_index=2,
                         model_id="deepseek-ai/DeepSeek-V4-Pro-0813",
                         score=76.0,
@@ -612,7 +620,7 @@ async def test_eval_service_resolves_all_active_public_calibration_scores() -> N
                     ),
                     EvalScore(
                         id="evr_catalog_calibrator_max",
-                        eval_id=config.id,
+                        eval_id=HIL_EVAL_ID,
                         row_index=3,
                         model_id="anthropic/claude-fable-5",
                         score=75.0,
@@ -626,7 +634,7 @@ async def test_eval_service_resolves_all_active_public_calibration_scores() -> N
                     ),
                     EvalScore(
                         id="evr_catalog_calibrator_xhigh",
-                        eval_id=config.id,
+                        eval_id=HIL_EVAL_ID,
                         row_index=4,
                         model_id="anthropic/claude-fable-5",
                         score=73.0,
@@ -640,7 +648,7 @@ async def test_eval_service_resolves_all_active_public_calibration_scores() -> N
                     ),
                     EvalScore(
                         id="evr_catalog_inactive",
-                        eval_id=config.id,
+                        eval_id=HIL_EVAL_ID,
                         row_index=5,
                         model_id="openai/gpt-5.5",
                         score=70.0,
@@ -654,7 +662,7 @@ async def test_eval_service_resolves_all_active_public_calibration_scores() -> N
                     ),
                     EvalScore(
                         id="evr_catalog_legacy",
-                        eval_id=config.id,
+                        eval_id=HIL_EVAL_ID,
                         row_index=6,
                         model_id="openai/gpt-5.5",
                         score=71.0,
@@ -690,10 +698,10 @@ async def test_eval_service_resolves_all_active_public_calibration_scores() -> N
     finally:
         await engine.dispose()
 
-    enabled_count = sum(config.enabled for config in PUBLIC_BENCHMARK_EVALS.values())
-    assert len(catalog) == enabled_count
-    card = next(card for card in catalog if card.id == HIL_EVAL_ID)
-    assert card.description == PUBLIC_BENCHMARK_EVALS[HIL_EVAL_ID].description
+    assert [card.id for card in catalog] == [HIL_EVAL_ID]
+    card = catalog[0]
+    assert card.description == "Public calibration scorecard."
+    assert card.source_id == "scale_ai"
     assert card.source_url == HIL_SOURCE_URL
     assert card.updated_at == NOW.replace(tzinfo=None)
     assert len(card.scores) == 3
@@ -712,9 +720,6 @@ async def test_eval_service_resolves_all_active_public_calibration_scores() -> N
         for score in card.scores
         if score.model_id == "anthropic/claude-fable-5"
     } == {"max", "xhigh"}
-    unsynced = next(card for card in catalog if card.id != HIL_EVAL_ID)
-    assert unsynced.updated_at is None
-    assert unsynced.scores == ()
 
 
 @pytest.mark.asyncio

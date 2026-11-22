@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from decimal import Decimal
 import inspect
 from typing import Any
 
@@ -9,8 +8,6 @@ from fastapi import HTTPException
 import pytest
 
 from agent_host.application import (
-    CostSummary,
-    LlmCostBreakdown,
     OrganizationAccessError,
     OrganizationCredentialNotFoundError,
     OrganizationNotFoundError,
@@ -27,7 +24,6 @@ from agent_host.contracts import (
 )
 from agent_host.execution import SubscriptionOAuthProviderError
 from app.dependencies import OrganizationRouteAuthContext
-from app.routes.v1.costs import views as cost_views
 from app.routes.v1.credentials import views as credential_views
 from tests.helpers import build_settings
 
@@ -85,17 +81,6 @@ def _oauth_start() -> SubscriptionOAuthStart:
         session_token="oauth-session",
         authorization_url="https://auth.example.test",
         expires_at=NOW,
-    )
-
-
-def _cost_summary(scope_id: str) -> CostSummary:
-    return CostSummary(
-        scope_kind="organization",
-        scope_id=scope_id,
-        total_cost_usd=Decimal("0.10"),
-        event_count=1,
-        llm=LlmCostBreakdown(total_cost_usd=Decimal("0.10"), event_count=1),
-        cost_by_provider={},
     )
 
 
@@ -269,32 +254,6 @@ async def test_oauth_credential_routes_translate_service_errors(
                 session=object(),
                 org=_org_route_auth(),
                 oauth_service=FakeService(exc=exc),
-            ),
-            status_code,
-        )
-
-
-@pytest.mark.asyncio
-async def test_cost_routes_translate_service_errors() -> None:
-    summary = _cost_summary("org_123")
-    response = await cost_views.get_organization_cost_summary(
-        "org_123",
-        principal_id="org_123",
-        session=object(),
-        cost_event_service=FakeService(result=summary),
-    )
-    assert response.scope_id == summary.scope_id
-
-    for exc, status_code in (
-        (OrganizationAccessError("denied"), 403),
-        (OrganizationNotFoundError("missing"), 404),
-    ):
-        await _assert_http(
-            cost_views.get_organization_cost_summary(
-                "org_123",
-                principal_id="org_123",
-                session=object(),
-                cost_event_service=FakeService(exc=exc),
             ),
             status_code,
         )

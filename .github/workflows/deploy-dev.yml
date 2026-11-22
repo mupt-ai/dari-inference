@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - "dari-backend/services/**"
+      - "dari-benchmark-sync/**"
       - "dari-backend/libs/**"
       - "dari-backend/tests/**"
       - "dari-backend/terraform/**"

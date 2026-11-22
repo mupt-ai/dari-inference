@@ -60,6 +60,43 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash dari-backend/scripts/run_predeploy_checks.sh
 
+  benchmark-sync:
+    name: benchmark-sync
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    defaults:
+      run:
+        working-directory: dari-benchmark-sync
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: dari-benchmark-sync/uv.lock
+
+      - name: uv sync
+        run: uv sync --group dev --frozen
+
+      - name: lock file is current
+        run: uv lock --check
+
+      - name: ruff check
+        run: uv run ruff check src tests
+
+      - name: ruff format
+        run: uv run ruff format --check src tests
+
+      - name: pytest
+        run: uv run pytest
+
+      - name: build image
+        working-directory: ${{ github.workspace }}
+        run: docker build -f dari-benchmark-sync/Dockerfile -t dari-benchmark-sync:ci .
+
   production-images:
     name: production-images
     runs-on: blacksmith-4vcpu-ubuntu-2404
@@ -78,17 +115,20 @@ jobs:
     if: always()
     needs:
       - backend-tests
+      - benchmark-sync
       - production-images
     runs-on: blacksmith-4vcpu-ubuntu-2404
 
     steps:
-      - name: Require backend and production-image checks
+      - name: Require backend, benchmark sync, and production-image checks
         env:
           BACKEND_RESULT: ${{ needs.backend-tests.result }}
+          BENCHMARK_SYNC_RESULT: ${{ needs.benchmark-sync.result }}
           PRODUCTION_IMAGES_RESULT: ${{ needs.production-images.result }}
         run: |
-          if [ "${BACKEND_RESULT}" != "success" ] || [ "${PRODUCTION_IMAGES_RESULT}" != "success" ]; then
+          if [ "${BACKEND_RESULT}" != "success" ] || [ "${BENCHMARK_SYNC_RESULT}" != "success" ] || [ "${PRODUCTION_IMAGES_RESULT}" != "success" ]; then
             echo "backend-tests=${BACKEND_RESULT}" >&2
+            echo "benchmark-sync=${BENCHMARK_SYNC_RESULT}" >&2
             echo "production-images=${PRODUCTION_IMAGES_RESULT}" >&2
             exit 1
           fi

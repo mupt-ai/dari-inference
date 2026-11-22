@@ -85,6 +85,12 @@ variable "db_migration_image" {
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
 
+variable "public_eval_sync_image" {
+  description = "Public benchmark sync image for dev."
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/hello"
+}
+
 variable "cloud_run_min_instances" {
   description = "Minimum Cloud Run instances in dev."
   type        = number

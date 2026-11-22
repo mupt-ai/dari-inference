@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, fields
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -36,7 +36,6 @@ from .eval_scores import (
 )
 from .errors import EvalNotFoundError
 from .organizations import _require_admin_membership
-from .public_benchmark_evals.benchmarks.registry import PUBLIC_BENCHMARK_EVALS
 from .public_benchmark_evals.metadata import (
     PUBLIC_BENCHMARK_METADATA_KEY,
     is_active_public_benchmark_score,
@@ -146,7 +145,6 @@ class PublicEvalCatalogCard:
     scores: tuple[PublicEvalCatalogScore, ...]
 
 
-# Plain values, not ORM rows: the cache outlives the session that read them.
 @dataclass(frozen=True)
 class _PublicCatalogScoreRow:
     model_id: str
@@ -156,8 +154,28 @@ class _PublicCatalogScoreRow:
 
 
 @dataclass(frozen=True)
+class _PublicCatalogSource:
+    source_id: str
+    source_name: str
+    source_url: str
+    harness: str
+
+
+# Plain values, not ORM rows: the cache outlives the session that read them.
+@dataclass(frozen=True)
+class _PublicCatalogEval:
+    id: str
+    name: str
+    description: str | None
+    min_score: float
+    max_score: float
+    updated_at: datetime
+    source: _PublicCatalogSource | None
+
+
+@dataclass(frozen=True)
 class _PublicCatalogRows:
-    updated_at: Mapping[str, datetime]
+    evals: tuple[_PublicCatalogEval, ...]
     scores: Mapping[str, Sequence[_PublicCatalogScoreRow]]
 
 
@@ -206,6 +224,9 @@ class EvalService:
                     )
                     for model_id, score, metadata_json in scores_by_eval[record.id]
                 ],
+                source=_public_catalog_source(
+                    metadata_json for _, _, metadata_json in scores_by_eval[record.id]
+                ),
             )
             for record in records
         ]
@@ -238,30 +259,30 @@ class EvalService:
         rows = await self._public_catalog_rows(session)
         return tuple(
             PublicEvalCatalogCard(
-                id=config.id,
-                name=config.name,
-                description=config.description,
-                min_score=config.min_score,
-                max_score=config.max_score,
-                source_id=config.source_id,
-                source_name=config.source_name,
-                source_url=config.source_url,
-                harness=config.harness,
-                updated_at=rows.updated_at.get(config.id),
+                id=record.id,
+                name=record.name,
+                description=record.description or "",
+                min_score=record.min_score,
+                max_score=record.max_score,
+                source_id=record.source.source_id,
+                source_name=record.source.source_name,
+                source_url=record.source.source_url,
+                harness=record.source.harness,
+                updated_at=record.updated_at,
                 scores=_public_catalog_scores(
-                    rows.scores.get(config.id, ()),
+                    rows.scores.get(record.id, ()),
                     model_configs=model_configs,
                 ),
             )
-            for config in PUBLIC_BENCHMARK_EVALS.values()
-            if config.enabled
+            for record in rows.evals
+            if record.source is not None
         )
 
     async def _public_catalog_rows(self, session: AsyncSession) -> _PublicCatalogRows:
         """Public eval scores, shared by every router and reread once a minute.
 
-        Every routed request resolves this catalog, and it only changes when an
-        admin syncs the public benchmarks.
+        Every routed request resolves this catalog, and it only changes when the
+        benchmark sync writes public rows.
         """
         cached = self._public_catalog
         if (
@@ -270,25 +291,23 @@ class EvalService:
         ):
             return cached[1]
         result = await session.execute(
-            select(Eval.id, Eval.updated_at).where(
-                Eval.id.in_(
-                    tuple(
-                        config.id
-                        for config in PUBLIC_BENCHMARK_EVALS.values()
-                        if config.enabled
-                    )
-                ),
+            select(Eval)
+            .where(
                 Eval.organization_id.is_(None),
                 Eval.deleted_at.is_(None),
+                Eval.id.like("evl_public\\_%", escape="\\"),
             )
+            .order_by(Eval.id.asc())
         )
-        updated_at = {eval_id: updated for eval_id, updated in result}
+        records = list(result.scalars())
         scores: dict[str, list[_PublicCatalogScoreRow]] = {}
-        if updated_at:
+        sources: dict[str, _PublicCatalogSource] = {}
+        if records:
             # Imputation ratios are learned across models, including models that
             # are not candidates on this router. Restricting this catalog to the
             # enabled models can remove the only observations connecting two
-            # thinking levels (for example xhigh and max).
+            # thinking levels (for example xhigh and max). Inactive rows still
+            # carry the source a card is labelled with, so they are read too.
             score_result = await session.execute(
                 select(
                     EvalScore.eval_id,
@@ -297,7 +316,7 @@ class EvalService:
                     EvalScore.notes,
                     EvalScore.metadata_json,
                 )
-                .where(EvalScore.eval_id.in_(tuple(updated_at)))
+                .where(EvalScore.eval_id.in_(tuple(record.id for record in records)))
                 .order_by(
                     EvalScore.eval_id.asc(),
                     EvalScore.row_index.asc(),
@@ -305,9 +324,13 @@ class EvalService:
                 )
             )
             for eval_id, model_id, score, notes, metadata_json in score_result:
-                if metadata_json.get(
-                    PUBLIC_BENCHMARK_METADATA_KEY
-                ) is True and is_active_public_benchmark_score(metadata_json):
+                if metadata_json.get(PUBLIC_BENCHMARK_METADATA_KEY) is not True:
+                    continue
+                if eval_id not in sources:
+                    source = _public_catalog_source([metadata_json])
+                    if source is not None:
+                        sources[eval_id] = source
+                if is_active_public_benchmark_score(metadata_json):
                     scores.setdefault(eval_id, []).append(
                         _PublicCatalogScoreRow(
                             model_id=model_id,
@@ -316,7 +339,19 @@ class EvalService:
                             metadata_json=metadata_json,
                         )
                     )
-        rows = _PublicCatalogRows(updated_at=updated_at, scores=scores)
+        evals = tuple(
+            _PublicCatalogEval(
+                id=record.id,
+                name=record.name,
+                description=record.description,
+                min_score=record.min_score,
+                max_score=record.max_score,
+                updated_at=record.updated_at,
+                source=sources.get(record.id),
+            )
+            for record in records
+        )
+        rows = _PublicCatalogRows(evals=evals, scores=scores)
         self._public_catalog = (time.monotonic(), rows)
         return rows
 
@@ -543,8 +578,13 @@ class EvalService:
             raise EvalNotFoundError(f"Unknown eval {eval_id!r}.")
         return record
 
-    def _summary(self, record: Eval, *, points: Sequence[_ScorePoint]) -> EvalSummary:
-        source_name, source_url = _public_benchmark_source(record.id)
+    def _summary(
+        self,
+        record: Eval,
+        *,
+        points: Sequence[_ScorePoint],
+        source: _PublicCatalogSource | None = None,
+    ) -> EvalSummary:
         # Deprecated models keep their scores but, as in the model catalog, are
         # not listed as scored models or picked.
         current = [
@@ -556,8 +596,8 @@ class EvalService:
             description=record.description,
             min_score=record.min_score,
             max_score=record.max_score,
-            source_name=source_name,
-            source_url=source_url,
+            source_name=source.source_name if source is not None else None,
+            source_url=source.source_url if source is not None else None,
             organization_id=record.organization_id,
             created_by_user_id=record.created_by_user_id,
             row_count=len(points),
@@ -570,7 +610,14 @@ class EvalService:
 
     async def _detail(self, session: AsyncSession, record: Eval) -> EvalDetail:
         scores = tuple(await self._scores(session, record.id))
-        return _eval_detail(self._summary(record, points=_score_points(scores)), scores)
+        return _eval_detail(
+            self._summary(
+                record,
+                points=_score_points(scores),
+                source=_public_catalog_source(score.metadata_json for score in scores),
+            ),
+            scores,
+        )
 
     async def _score_count(self, session: AsyncSession, eval_id: str) -> int:
         return await visible_eval_score_count(session, eval_id)
@@ -981,8 +1028,17 @@ def _object_attributes(value: object) -> dict[str, object]:
     }
 
 
-def _public_benchmark_source(eval_id: str) -> tuple[str | None, str | None]:
-    config = PUBLIC_BENCHMARK_EVALS.get(eval_id)
-    if config is None:
-        return None, None
-    return config.source_name, config.source_url
+def _public_catalog_source(
+    metadata_items: Iterable[Mapping[str, object]],
+) -> _PublicCatalogSource | None:
+    """The source the benchmark sync stamped on a public eval's score rows."""
+    for metadata in metadata_items:
+        if metadata.get(PUBLIC_BENCHMARK_METADATA_KEY) is not True:
+            continue
+        values = [
+            _metadata_string(metadata, key)
+            for key in ("source_id", "source_name", "source_url", "harness")
+        ]
+        if all(values):
+            return _PublicCatalogSource(*values)
+    return None

@@ -123,21 +123,3 @@ class AdminCreditGrantResponseBody(BaseModel):
     expires_at: datetime | None = None
     created_at: datetime
     created_by_user_id: str
-
-
-class AdminPublicBenchmarkSyncResultResponseBody(BaseModel):
-    """Outcome of one public benchmark sync run entry."""
-
-    eval_id: str
-    score_count: int
-    inactive_score_count: int
-    skipped: bool
-    error: str | None = None
-    unmapped_labels: list[str]
-    dropped_labels: list[str] = []
-
-
-class AdminPublicBenchmarkSyncResponseBody(BaseModel):
-    """Outcome of an admin-triggered public benchmark sync run."""
-
-    results: list[AdminPublicBenchmarkSyncResultResponseBody]

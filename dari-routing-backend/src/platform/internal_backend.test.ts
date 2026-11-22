@@ -260,7 +260,7 @@ test("gives up with the same 503 once every attempt has timed out", async () => 
     });
   }) as typeof fetch;
 
-  const error = await internalBackendFetch("/internal/hung", {}, { attempts: 2, retryDelayMs: 1 }).catch(
+  const error = await internalBackendFetch("/internal/hung", {}, { attempts: 2 }).catch(
     (caught: unknown) => caught,
   );
 

@@ -8,7 +8,6 @@ from app.constants import PUBLIC_API_PREFIX
 from app.routes.v1.admin.views import router as admin_router
 from app.routes.v1.auth.views import router as auth_router
 from app.routes.v1.billing.views import router as billing_router
-from app.routes.v1.costs.views import router as costs_router
 from app.routes.v1.credentials.views import router as credentials_router
 from app.routes.v1.evals.views import router as evals_router
 from app.routes.v1.organizations.views import router as organizations_router
@@ -32,7 +31,6 @@ router.include_router(billing_router)
 router.include_router(credentials_router)
 router.include_router(link_router)
 router.include_router(link_sign_in_router)
-router.include_router(costs_router)
 router.include_router(admin_router)
 
 # Router product surfaces.

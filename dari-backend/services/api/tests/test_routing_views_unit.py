@@ -24,7 +24,6 @@ from agent_host.application import (
     RouterModelCatalogGroup,
     RouterModelCost,
     RouterClientKeyConflictError,
-    RouterRequestClientPayload,
     RouterRequestPage,
     RouterRequestStoredContentSummary,
     RouterRequestSummary,
@@ -186,62 +185,11 @@ async def test_router_request_views_translate_successes_and_errors() -> None:
         org=_org_context(),
         service=FakeRouterService(result=page),
     )
-    assert listed.requests[0].client_request_url == (
-        "/v1/organizations/org_123/routers/rtr_123/requests/rreq_123/client-request"
-    )
-    assert listed.requests[0].selector_output_url == (
-        "/v1/organizations/org_123/routers/rtr_123/requests/rreq_123/selector-output"
-    )
-    assert listed.requests[1].client_request_url is None
-    assert listed.requests[1].selector_output_url is None
     assert listed.requests[0].request_id == "attempt-rreq_123"
     assert listed.requests[0].client_request_id == "caller-correlation-id"
     assert listed.requests[0].api_key_id == "oak_123"
     assert listed.requests[0].attributed_user_id == "usr_attributed"
     assert listed.next_offset == 2
-
-    async def _chunks() -> Any:
-        yield b'{"model":'
-        yield b'"x"}'
-
-    streamed = await routing_views.get_router_request_client_payload(
-        "rtr_123",
-        "rreq_123",
-        session=object(),
-        org=_org_context(),
-        service=FakeRouterService(
-            result=RouterRequestClientPayload(
-                content_type="application/json",
-                chunks=_chunks(),
-                request_format="interaction_request_v1",
-            )
-        ),
-    )
-    assert streamed.media_type == "application/json"
-    assert streamed.headers["cache-control"] == "no-store"
-    assert streamed.headers["x-dari-request-format"] == "interaction_request_v1"
-    body = b"".join([chunk async for chunk in streamed.body_iterator])
-    assert body == b'{"model":"x"}'
-
-    async def _trace_chunks() -> Any:
-        yield b"<think>cheap model suffices</think>"
-        yield b'{"action":"A"}'
-
-    traced = await routing_views.get_router_request_selector_output(
-        "rtr_123",
-        "rreq_123",
-        session=object(),
-        org=_org_context(),
-        service=FakeRouterService(
-            result=RouterRequestClientPayload(
-                content_type="text/plain; charset=utf-8", chunks=_trace_chunks()
-            )
-        ),
-    )
-    assert traced.media_type == "text/plain; charset=utf-8"
-    assert traced.headers["cache-control"] == "no-store"
-    trace_body = b"".join([chunk async for chunk in traced.body_iterator])
-    assert trace_body == b'<think>cheap model suffices</think>{"action":"A"}'
 
     request_route_cases: list[
         tuple[str, tuple[Any, ...], list[tuple[Exception, int]]]
@@ -254,24 +202,6 @@ async def test_router_request_views_translate_successes_and_errors() -> None:
                 (OrganizationAccessError("denied"), 403),
                 (OrganizationPermissionError("admin"), 403),
                 (ValueError("bad page"), 400),
-            ],
-        ),
-        (
-            "get_router_request_client_payload",
-            ("rtr_123", "rreq_123"),
-            [
-                (OrganizationNotFoundError("missing"), 404),
-                (OrganizationAccessError("denied"), 403),
-                (OrganizationPermissionError("admin"), 403),
-            ],
-        ),
-        (
-            "get_router_request_selector_output",
-            ("rtr_123", "rreq_123"),
-            [
-                (OrganizationNotFoundError("missing"), 404),
-                (OrganizationAccessError("denied"), 403),
-                (OrganizationPermissionError("admin"), 403),
             ],
         ),
     ]
@@ -304,9 +234,6 @@ async def test_router_views_translate_successes_and_errors() -> None:
         provider_key_sources={"openai": "managed"},
         subscription_providers=["openai"],
         subscription_api_fallback_models=["openai/gpt-5.6-sol"],
-        # Released CLIs still send the removed model fallback switches.
-        model_fallback_enabled=False,
-        fallback_requires_different_provider=False,
         session_pinning=True,
         native_compaction=True,
     )
@@ -314,8 +241,6 @@ async def test_router_views_translate_successes_and_errors() -> None:
         name="Router",
         enabled_models=["openai/gpt-5.6-sol"],
         provider_key_sources={"openai": "managed"},
-        model_fallback_enabled=True,
-        fallback_requires_different_provider=True,
         session_pinning=True,
         native_compaction=True,
     )
@@ -391,24 +316,13 @@ async def test_router_views_translate_successes_and_errors() -> None:
     assert created.session_pinning is True
     assert created.native_compaction is True
     assert created.primary_retries == 3
-    assert "model_fallback_enabled" not in created.model_dump()
-    assert "fallback_requires_different_provider" not in created.model_dump()
     create_kwargs = create_service.calls[0][1]
-    # The removed model fallback switches are accepted but never forwarded.
-    assert "model_fallback_enabled" not in create_kwargs
-    assert "fallback_requires_different_provider" not in create_kwargs
-    update_kwargs = update_service.calls[0][1]
-    assert "model_fallback_enabled" not in update_kwargs
-    assert "fallback_requires_different_provider" not in update_kwargs
     assert create_kwargs["session_pinning"] is True
     assert create_kwargs["native_compaction"] is True
     assert create_kwargs["subscription_providers"] == ["openai"]
     assert create_kwargs["subscription_api_fallback_models"] == ["openai/gpt-5.6-sol"]
-    assert create_kwargs["personal_oauth_enabled"] is None
     assert created.subscription_providers == ["openai"]
     assert created.subscription_api_fallback_models == ["openai/gpt-5.6-sol"]
-    assert created.personal_oauth_enabled is True
-    assert created.personal_oauth_fallback_enabled is True
     assert listed.routers[0].subscription_providers == ["openai"]
     assert listed.routers[0].id == "rtr_123"
     assert found.id == "rtr_123"
@@ -580,7 +494,6 @@ async def test_internal_routing_view_translates_resolution_edges() -> None:
     assert response.session_pinning is True
     assert response.native_compaction is True
     assert response.primary_retries == 2
-    assert "model_fallback_enabled" not in response.model_dump()
     assert response.credit_exhausted is False
     assert response.autorouting_enabled is True
     assert router_service.calls == [

@@ -9,7 +9,6 @@ from typing import Any
 from agent_host.contracts import (
     REASONING_EFFORT_VALUES,
     ROUTER_CUSTOM_RULE_WHEN_MAX_LENGTH,
-    ROUTER_CUSTOM_RULES_MAX_COUNT,
 )
 
 _CUSTOM_CONFIG_FIELDS = frozenset({"rules"})
@@ -63,10 +62,6 @@ class CustomRouterConfig:
         rules = config.get("rules")
         if not isinstance(rules, list) or not rules:
             raise ValueError("custom_config.rules must be a non-empty array.")
-        if len(rules) > ROUTER_CUSTOM_RULES_MAX_COUNT:
-            raise ValueError(
-                f"custom_config supports at most {ROUTER_CUSTOM_RULES_MAX_COUNT} rules."
-            )
         parsed_rules = tuple(
             _parse_rule(rule, index) for index, rule in enumerate(rules)
         )
@@ -119,7 +114,9 @@ class RouterRoleModels:
         return parsed
 
     @classmethod
-    def from_storage(cls, value: Mapping[str, object] | None) -> RouterRoleModels | None:
+    def from_storage(
+        cls, value: Mapping[str, object] | None
+    ) -> RouterRoleModels | None:
         if value is None:
             return None
 

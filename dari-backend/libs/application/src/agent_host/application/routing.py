@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Collection, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 import hashlib
-from collections.abc import Callable
 from typing import Any, Protocol
 
 from sqlalchemy import and_, delete, or_, select, update
@@ -19,7 +18,6 @@ from agent_host.contracts import (
     DEFAULT_ROUTER_ALIAS,
     REASONING_EFFORT_VALUES,
     ROUTER_PRIMARY_RETRIES_DEFAULT,
-    ROUTER_PRIMARY_RETRIES_MAX,
     ROUTING_PREFIX_HASHES_MAX_COUNT,
     ReasoningEffort,
     RoutingRequestBlobFormat,
@@ -41,7 +39,6 @@ from agent_host.db import (
     RoutingRequest,
 )
 from agent_host.domain import generate_prefixed_id
-from agent_host.execution import ObjectStore
 from agent_host.observability import capture_async as capture_event
 
 from .credentials import CredentialCipher
@@ -216,8 +213,6 @@ SUBSCRIPTION_CLIENT_HARNESSES = {
     "anthropic": "claude_code",
     "meta": "muse_code",
 }
-# The providers released CLIs meant by the deprecated router-wide switch.
-_LEGACY_SUBSCRIPTION_PROVIDERS = ("anthropic", "openai")
 
 
 @dataclass(frozen=True, slots=True)
@@ -431,15 +426,6 @@ class RouterRequestPage:
     next_offset: int | None
 
 
-@dataclass(frozen=True, slots=True)
-class RouterRequestClientPayload:
-    """Normalized client request payload streamed from the routing blob store."""
-
-    content_type: str
-    chunks: AsyncIterator[bytes]
-    request_format: RoutingRequestBlobFormat | None = None
-
-
 class ModelRouterService:
     def __init__(
         self,
@@ -449,7 +435,6 @@ class ModelRouterService:
         managed_key_resolver: ManagedProviderKeyResolver | None = None,
         organization_credential_resolver: OrganizationCredentialValueResolver
         | None = None,
-        object_store: ObjectStore | None = None,
         codex_backend_url: str = routing_credentials.CHATGPT_BACKEND_URL,
     ) -> None:
         self._cipher = cipher
@@ -457,7 +442,6 @@ class ModelRouterService:
         self._organization_service = organization_service
         self._managed_key_resolver = managed_key_resolver
         self._organization_credential_resolver = organization_credential_resolver
-        self._object_store = object_store
 
     async def list_routers(
         self,
@@ -621,103 +605,6 @@ class ModelRouterService:
             next_offset=(offset + limit if has_more else None),
         )
 
-    async def get_router_request_client_payload(
-        self,
-        session: AsyncSession,
-        organization_id: str,
-        router_id: str,
-        request_id: str,
-        *,
-        user_id: str,
-    ) -> RouterRequestClientPayload:
-        return await self._get_router_request_blob(
-            session,
-            organization_id,
-            router_id,
-            request_id,
-            user_id=user_id,
-            kind="client request payload",
-            key=lambda record: record.request_blob_key,
-            content_type="application/json",
-            include_request_format=True,
-        )
-
-    async def get_router_request_selector_output(
-        self,
-        session: AsyncSession,
-        organization_id: str,
-        router_id: str,
-        request_id: str,
-        *,
-        user_id: str,
-    ) -> RouterRequestClientPayload:
-        return await self._get_router_request_blob(
-            session,
-            organization_id,
-            router_id,
-            request_id,
-            user_id=user_id,
-            kind="selector output",
-            key=lambda record: record.selector_output_blob_key,
-            content_type="text/plain; charset=utf-8",
-        )
-
-    async def _get_router_request_blob(
-        self,
-        session: AsyncSession,
-        organization_id: str,
-        router_id: str,
-        request_id: str,
-        *,
-        user_id: str,
-        kind: str,
-        key: Callable[[RoutingRequest], str | None],
-        content_type: str,
-        include_request_format: bool = False,
-    ) -> RouterRequestClientPayload:
-        await _require_admin_membership(
-            session, organization_id=organization_id, user_id=user_id
-        )
-        router = await self._get_active_router(session, organization_id, router_id)
-        record = await session.get(RoutingRequest, request_id)
-        if (
-            record is None
-            or record.organization_id != organization_id
-            or record.router_id != router.id
-        ):
-            raise OrganizationNotFoundError(f"Unknown routing request {request_id!r}.")
-        object_key = key(record)
-        if record.blob_bucket is None or object_key is None:
-            raise OrganizationNotFoundError(
-                f"No {kind} is stored for this routing request."
-            )
-        if self._object_store is None:
-            raise RuntimeError(
-                "Object store is not configured for routing request payloads."
-            )
-        chunks = self._object_store.read_object_chunks(
-            bucket=record.blob_bucket,
-            object_key=object_key,
-        )
-        # read_object_chunks is lazy: a missing blob only raises on first
-        # iteration, which inside StreamingResponse is after the 200 status
-        # has been sent. Prime the first chunk so it surfaces as 404 here.
-        try:
-            first_chunk: bytes | None = await anext(chunks)
-        except StopAsyncIteration:
-            first_chunk = None
-        except FileNotFoundError as exc:
-            raise OrganizationNotFoundError(
-                f"No {kind} is stored for this routing request."
-            ) from exc
-        return RouterRequestClientPayload(
-            content_type=content_type,
-            chunks=_prepend_chunk(first_chunk, chunks),
-            request_format=(
-                routing_request_blob_format(record) if include_request_format else None
-            ),
-        )
-
     async def create_router(
         self,
         session: AsyncSession,
@@ -747,8 +634,6 @@ class ModelRouterService:
         subscription_providers: list[str] | None = None,
         subscription_api_fallback_models: list[str] | None = None,
         subscription_models: list[str] | None = None,
-        personal_oauth_enabled: bool | None = None,
-        personal_oauth_fallback_enabled: bool | None = None,
         eval_score_imputation: bool | None = True,
         image_capability_filtering: bool | None = None,
         allow_long_context: bool | None = None,
@@ -799,11 +684,7 @@ class ModelRouterService:
             normalized_model_providers
         )
         normalized_subscription_providers = _normalize_subscription_providers(
-            _legacy_subscription_providers(
-                subscription_providers,
-                personal_oauth_enabled,
-                providers=subscription_capable,
-            ),
+            subscription_providers,
             providers=subscription_capable,
         )
         normalized_subscription_models = _normalize_subscription_models(
@@ -819,12 +700,7 @@ class ModelRouterService:
             subscription_providers=normalized_subscription_providers,
         )
         normalized_api_fallback_models = _normalize_subscription_api_fallback_models(
-            _legacy_api_fallback_models(
-                subscription_api_fallback_models,
-                personal_oauth_fallback_enabled,
-                model_providers=normalized_model_providers,
-                subscription_served=subscription_served,
-            ),
+            subscription_api_fallback_models,
             models=normalized_models,
             model_providers=normalized_model_providers,
             subscription_served=subscription_served,
@@ -894,7 +770,11 @@ class ModelRouterService:
             ),
             session_pinning=session_pinning is True,
             native_compaction=native_compaction is True,
-            primary_retries=_normalize_primary_retries(primary_retries),
+            primary_retries=(
+                ROUTER_PRIMARY_RETRIES_DEFAULT
+                if primary_retries is None
+                else primary_retries
+            ),
             eval_score_imputation=(
                 True if eval_score_imputation is None else eval_score_imputation
             ),
@@ -1010,8 +890,6 @@ class ModelRouterService:
         subscription_providers: list[str] | None = None,
         subscription_api_fallback_models: list[str] | None = None,
         subscription_models: list[str] | None = None,
-        personal_oauth_enabled: bool | None = None,
-        personal_oauth_fallback_enabled: bool | None = None,
         eval_score_imputation: bool | None = None,
         image_capability_filtering: bool | None = None,
         allow_long_context: bool | None = None,
@@ -1092,11 +970,7 @@ class ModelRouterService:
             current_api_fallback_models,
         ) = await _router_subscription_settings(session, record.id)
         normalized_subscription_providers = _normalize_subscription_providers(
-            _legacy_subscription_providers(
-                subscription_providers,
-                personal_oauth_enabled,
-                providers=subscription_capable,
-            ),
+            subscription_providers,
             providers=subscription_capable,
             current=current_subscription_providers,
         )
@@ -1118,12 +992,7 @@ class ModelRouterService:
             subscription_providers=normalized_subscription_providers,
         )
         normalized_api_fallback_models = _normalize_subscription_api_fallback_models(
-            _legacy_api_fallback_models(
-                subscription_api_fallback_models,
-                personal_oauth_fallback_enabled,
-                model_providers=normalized_model_providers,
-                subscription_served=subscription_served,
-            ),
+            subscription_api_fallback_models,
             models=normalized_models,
             model_providers=normalized_model_providers,
             subscription_served=subscription_served,
@@ -1213,10 +1082,8 @@ class ModelRouterService:
             record.session_pinning = session_pinning
         if native_compaction is not None:
             record.native_compaction = native_compaction
-        record.primary_retries = _normalize_primary_retries(
-            primary_retries,
-            current=record.primary_retries,
-        )
+        if primary_retries is not None:
+            record.primary_retries = primary_retries
         if eval_score_imputation is not None:
             record.eval_score_imputation = eval_score_imputation
         if image_capability_filtering is not None:
@@ -1386,37 +1253,6 @@ class ModelRouterService:
             link_grant=grant,
         )
 
-    async def resolve_router_for_organization(
-        self,
-        session: AsyncSession,
-        *,
-        router_id: str,
-        organization_id: str,
-        user_id: str | None = None,
-        prefix_hashes: list[str] | None = None,
-        conversation_id: str | None = None,
-        client_harness: ClientHarness | None = None,
-    ) -> ResolvedModelRouter | None:
-        if router_id == DEFAULT_ROUTER_ALIAS:
-            router = await self._get_default_router(session, organization_id)
-        else:
-            try:
-                router = await self._get_active_router(
-                    session, organization_id, router_id
-                )
-            except OrganizationNotFoundError:
-                return None
-        if router is None:
-            return None
-        return await self._resolved_router(
-            session,
-            router,
-            credential_user_id=user_id,
-            prefix_hashes=prefix_hashes,
-            conversation_id=conversation_id,
-            client_harness=client_harness,
-        )
-
     async def _resolved_router(
         self,
         session: AsyncSession,
@@ -1469,8 +1305,7 @@ class ModelRouterService:
             catalog_providers = {
                 entry.id: entry.provider
                 for entry in built_in_router_model_catalog_entries()
-                if entry.provider in served
-                or entry.id in plan_models
+                if entry.provider in served or entry.id in plan_models
             }
             enabled_models = tuple(
                 dict.fromkeys((*enabled_models, *catalog_providers, *gateway_providers))
@@ -3035,15 +2870,6 @@ def _validate_request_offset(value: int) -> int:
     return value
 
 
-async def _prepend_chunk(
-    first: bytes | None, rest: AsyncIterator[bytes]
-) -> AsyncIterator[bytes]:
-    if first is not None:
-        yield first
-    async for chunk in rest:
-        yield chunk
-
-
 def _router_request_summary(
     record: RoutingRequest,
 ) -> RouterRequestSummary:
@@ -3693,44 +3519,6 @@ async def _router_subscription_settings(
     return tuple(providers), tuple(models)
 
 
-def _legacy_subscription_providers(
-    value: list[str] | None,
-    personal_oauth_enabled: bool | None,
-    *,
-    providers: Collection[str],
-) -> list[str] | None:
-    """Translate the deprecated router-wide subscription switch sent by
-    released CLIs: on means every subscription-capable provider."""
-    if value is not None or personal_oauth_enabled is None:
-        return value
-    if not personal_oauth_enabled:
-        return []
-    return [
-        provider for provider in _LEGACY_SUBSCRIPTION_PROVIDERS if provider in providers
-    ]
-
-
-def _legacy_api_fallback_models(
-    value: list[str] | None,
-    personal_oauth_fallback_enabled: bool | None,
-    *,
-    model_providers: Mapping[str, str],
-    subscription_served: tuple[str, ...],
-) -> list[str] | None:
-    """Translate the deprecated router-wide fallback switch: on means every
-    model a subscription serves falls back to the API, except those whose
-    provider only a subscription serves."""
-    if value is not None or personal_oauth_fallback_enabled is None:
-        return value
-    if not personal_oauth_fallback_enabled:
-        return []
-    return [
-        model
-        for model in subscription_served
-        if model_providers[model] not in SUBSCRIPTION_ONLY_PROVIDERS
-    ]
-
-
 def model_plan_providers(model: str) -> tuple[str, ...]:
     """The plan providers with an offering of ``model``, in failover order."""
     offered = {
@@ -3942,23 +3730,6 @@ def _stored_speculative_routing(
     if current is not None:
         return current
     return True
-
-
-def _normalize_primary_retries(
-    value: int | None,
-    *,
-    current: int | None = None,
-) -> int:
-    retries = value if value is not None else current
-    if retries is None:
-        return ROUTER_PRIMARY_RETRIES_DEFAULT
-    if isinstance(retries, bool) or not isinstance(retries, int):
-        raise ValueError("primary_retries must be an integer.")
-    if retries < 0 or retries > ROUTER_PRIMARY_RETRIES_MAX:
-        raise ValueError(
-            f"primary_retries must be between 0 and {ROUTER_PRIMARY_RETRIES_MAX}."
-        )
-    return retries
 
 
 def _normalize_routing_strategy(value: object) -> str:

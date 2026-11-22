@@ -12,6 +12,7 @@ from agent_host.application.routing import ModelRouterService
 from agent_host.application.routing_model_catalog import initial_router_configuration
 from agent_host.contracts import (
     BootstrapUserRequest,
+    CreateOrganizationApiKeyRequest,
     SubscriptionOAuthProvider,
 )
 from agent_host.db import (
@@ -94,6 +95,12 @@ async def test_initial_router_is_an_ordinary_editable_default_router() -> None:
             )
             organization_id = bootstrapped.organizations[0].id
             user_id = bootstrapped.user_id
+            routing_key = await organization_service.create_api_key(
+                session,
+                organization_id,
+                CreateOrganizationApiKeyRequest(label="routing", key_type="routing"),
+                user_id=user_id,
+            )
 
             routers = await service.list_routers(
                 session,
@@ -122,11 +129,10 @@ async def test_initial_router_is_an_ordinary_editable_default_router() -> None:
             )
             assert legacy_initial.provider_key_sources == {"openai": "managed"}
 
-            resolved = await service.resolve_router_for_organization(
+            resolved = await service.resolve_router(
                 session,
                 router_id="default",
-                organization_id=organization_id,
-                user_id=user_id,
+                plaintext_api_key=routing_key.api_key,
             )
             assert resolved is not None
             assert resolved.router_id == initial.id
@@ -158,11 +164,10 @@ async def test_initial_router_is_an_ordinary_editable_default_router() -> None:
             flags = dict(result.all())
             assert flags == {initial.id: False, second.id: True}
 
-            resolved = await service.resolve_router_for_organization(
+            resolved = await service.resolve_router(
                 session,
                 router_id="default",
-                organization_id=organization_id,
-                user_id=user_id,
+                plaintext_api_key=routing_key.api_key,
             )
             assert resolved is not None
             assert resolved.router_id == second.id

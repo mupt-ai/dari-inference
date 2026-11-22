@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.responses import StreamingResponse
 
 from agent_host.application import (
     ROUTER_REQUESTS_DEFAULT_LIMIT,
@@ -17,7 +16,6 @@ from agent_host.application import (
     ModelRouterService,
     ModelRouterSummary,
     OrganizationCredentialNotFoundError,
-    RouterRequestSummary,
     RouterClientKeyConflictError,
 )
 from agent_host.contracts import (
@@ -116,8 +114,6 @@ async def create_router(
             subscription_providers=payload.subscription_providers,
             subscription_api_fallback_models=payload.subscription_api_fallback_models,
             subscription_models=payload.subscription_models,
-            personal_oauth_enabled=payload.personal_oauth_enabled,
-            personal_oauth_fallback_enabled=payload.personal_oauth_fallback_enabled,
             eval_score_imputation=payload.eval_score_imputation,
             image_capability_filtering=payload.image_capability_filtering,
             allow_long_context=payload.allow_long_context,
@@ -313,92 +309,12 @@ async def list_router_requests(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return RouterRequestsResponseBody(
         requests=[
-            _router_request_body(
-                item, organization_id=org.organization_id, router_id=router_id
-            )
+            RouterRequestResponseBody.model_validate(item, from_attributes=True)
             for item in page.requests
         ],
         limit=page.limit,
         offset=page.offset,
         next_offset=page.next_offset,
-    )
-
-
-def _router_request_body(
-    item: RouterRequestSummary, *, organization_id: str, router_id: str
-) -> RouterRequestResponseBody:
-    body = RouterRequestResponseBody.model_validate(item, from_attributes=True)
-    request_base = (
-        f"/v1/organizations/{organization_id}/routers/{router_id}/requests/{item.id}"
-    )
-    urls: dict[str, str] = {}
-    if item.stored_content.client_request:
-        urls["client_request_url"] = f"{request_base}/client-request"
-    if item.stored_content.selector_output:
-        urls["selector_output_url"] = f"{request_base}/selector-output"
-    return body.model_copy(update=urls) if urls else body
-
-
-@router.get("/{router_id}/requests/{request_id}/selector-output")
-async def get_router_request_selector_output(
-    router_id: str,
-    request_id: str,
-    session: AsyncSession = Depends(get_db_session),
-    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
-    service: ModelRouterService = Depends(get_model_router_service),
-) -> StreamingResponse:
-    try:
-        payload = await service.get_router_request_selector_output(
-            session,
-            org.organization_id,
-            router_id,
-            request_id,
-            user_id=org.user_id,
-        )
-    except OrganizationNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except (OrganizationAccessError, OrganizationPermissionError) as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return StreamingResponse(
-        payload.chunks,
-        media_type=payload.content_type,
-        # Selector output can paraphrase user content; keep it out of caches.
-        headers={"Cache-Control": "no-store"},
-    )
-
-
-@router.get("/{router_id}/requests/{request_id}/client-request")
-async def get_router_request_client_payload(
-    router_id: str,
-    request_id: str,
-    session: AsyncSession = Depends(get_db_session),
-    org: OrganizationRouteAuthContext = Depends(get_organization_route_auth_context),
-    service: ModelRouterService = Depends(get_model_router_service),
-) -> StreamingResponse:
-    try:
-        payload = await service.get_router_request_client_payload(
-            session,
-            org.organization_id,
-            router_id,
-            request_id,
-            user_id=org.user_id,
-        )
-    except OrganizationNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except (OrganizationAccessError, OrganizationPermissionError) as exc:
-        raise HTTPException(status_code=403, detail=str(exc)) from exc
-    return StreamingResponse(
-        payload.chunks,
-        media_type=payload.content_type,
-        # The payload contains stored user prompts; keep it out of caches.
-        headers={
-            "Cache-Control": "no-store",
-            **(
-                {"X-Dari-Request-Format": payload.request_format}
-                if payload.request_format is not None
-                else {}
-            ),
-        },
     )
 
 
@@ -452,8 +368,6 @@ async def update_router(
             subscription_providers=payload.subscription_providers,
             subscription_api_fallback_models=payload.subscription_api_fallback_models,
             subscription_models=payload.subscription_models,
-            personal_oauth_enabled=payload.personal_oauth_enabled,
-            personal_oauth_fallback_enabled=payload.personal_oauth_fallback_enabled,
             eval_score_imputation=payload.eval_score_imputation,
             image_capability_filtering=payload.image_capability_filtering,
             allow_long_context=payload.allow_long_context,
@@ -573,11 +487,6 @@ def _router_response_body(item: ModelRouterSummary) -> RouterResponseBody:
                 item.subscription_api_fallback_models
             ),
             "subscription_models": list(item.subscription_models),
-            # Deprecated: released CLIs read these router-wide switches.
-            "personal_oauth_enabled": bool(item.subscription_providers),
-            "personal_oauth_fallback_enabled": bool(
-                item.subscription_api_fallback_models
-            ),
             "eval_score_imputation": item.eval_score_imputation,
             "image_capability_filtering": item.image_capability_filtering,
             "allow_long_context": item.allow_long_context,

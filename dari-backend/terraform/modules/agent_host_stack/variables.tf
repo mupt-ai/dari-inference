@@ -108,6 +108,11 @@ variable "db_migration_image" {
   type        = string
 }
 
+variable "public_eval_sync_image" {
+  description = "Container image for the Cloud Run public benchmark sync jobs."
+  type        = string
+}
+
 variable "cloud_run_min_instances" {
   description = "Minimum Cloud Run instances."
   type        = number

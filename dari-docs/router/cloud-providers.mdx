@@ -4,19 +4,18 @@ description: "Serve models from your own Amazon Bedrock or Microsoft Azure accou
 icon: "cloud"
 ---
 
-Serve Claude and OpenAI models from your own cloud account, so usage bills there. Save the credential, then bind models to it with `model_providers` in a [router file](/router/create-a-router#credentials).
+Serve Claude and OpenAI models from your own cloud account, so usage bills there. Save the credential, then set each model's `provider` in a [router spec](/router/create-a-router#credentials) and run `dari router apply`.
 
 ## Amazon Bedrock
 
 Supported Claude models can be served through Bedrock:
 
 ```yaml
-enabled_models:
-  - anthropic/claude-sonnet-5-5
-model_providers:
-  anthropic/claude-sonnet-5-5: amazon-bedrock
-provider_credential_ids:
-  amazon-bedrock: cred_...
+models:
+  - id: anthropic/claude-sonnet-5-5
+    provider: amazon-bedrock
+payment:
+  allow: [key]
 ```
 
 Bedrock uses `us.` cross-region inference profiles by default. The credential's AWS Region selects the Bedrock endpoint. A region in an inference-profile ARN takes precedence.
@@ -60,14 +59,13 @@ Omit `--aws-session-token-env` for long-lived keys. Instance profiles and ambien
 A **Microsoft Foundry** resource (`https://<resource>.services.ai.azure.com`) serves OpenAI and Claude models. A classic **Azure OpenAI** resource (`https://<resource>.openai.azure.com`) serves OpenAI models only.
 
 ```yaml
-enabled_models:
-  - anthropic/claude-opus-5-5
-  - anthropic/claude-sonnet-5-5
-model_providers:
-  anthropic/claude-opus-5-5: azure
-  anthropic/claude-sonnet-5-5: azure
-provider_credential_ids:
-  azure: cred_...
+models:
+  - id: anthropic/claude-opus-5-5
+    provider: azure
+  - id: anthropic/claude-sonnet-5-5
+    provider: azure
+payment:
+  allow: [key]
 ```
 
 Save the resource's API key and endpoint, without a path, under **Subscriptions & Keys → Add Credential → Microsoft Azure**, or:

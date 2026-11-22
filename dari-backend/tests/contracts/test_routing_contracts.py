@@ -11,7 +11,6 @@ from agent_host.contracts import (
     ResolveRouterResponseBody,
     RecordRoutingUsagePayload,
     ROUTING_PREFIX_HASHES_MAX_COUNT,
-    RouterResponseBody,
     RoutingPrefixEntryIngest,
     RoutingSessionPinLookupPayload,
     RoutingSessionPinUpsertPayload,
@@ -177,24 +176,6 @@ def test_router_payload_rejects_ambiguous_provider_credential_updates() -> None:
             )
 
 
-def test_router_payloads_accept_and_ignore_legacy_eval_ids() -> None:
-    # Released CLIs still send eval_ids; Dari now picks evals per request.
-    for payload_type in (CreateRouterPayload, UpdateRouterPayload):
-        payload = payload_type(
-            name="Router",
-            enabled_models=["openai/gpt-5.5"],
-            provider_keys={"openai": "sk-openai"},
-            eval_ids=[f"evl_{index}" for index in range(20)],
-        )
-        assert payload.eval_ids is not None
-        assert payload_type(
-            name="Router",
-            enabled_models=["openai/gpt-5.5"],
-            provider_keys={"openai": "sk-openai"},
-            eval_ids=None,
-        ).eval_ids is None
-
-
 def test_router_payloads_accept_routing_strategy_options() -> None:
     default_strategy = CreateRouterPayload(
         name="Router",
@@ -228,15 +209,6 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
         subscription_providers=["openai"],
         subscription_api_fallback_models=["openai/gpt-5.5"],
     )
-    released_cli = CreateRouterPayload.model_validate(
-        {
-            "name": "Router",
-            "enabled_models": ["openai/gpt-5.5"],
-            "personal_oauth_enabled": True,
-            "personal_oauth_fallback_enabled": False,
-            "subscription_fallback_models": {"openai/gpt-5.5": None},
-        }
-    )
 
     assert default_strategy.routing_strategy == "dari"
     assert default_strategy.speculative_routing is True
@@ -245,8 +217,6 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert default_strategy.primary_retries == 1
     assert default_strategy.subscription_providers is None
     assert default_strategy.subscription_api_fallback_models is None
-    assert default_strategy.personal_oauth_enabled is None
-    assert default_strategy.personal_oauth_fallback_enabled is None
     assert default_strategy.eval_score_imputation is True
     assert default_strategy.image_capability_filtering is True
     assert default_strategy.lease_context_enabled is True
@@ -256,9 +226,6 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert speculative_routing_disabled.subscription_api_fallback_models == [
         "openai/gpt-5.5"
     ]
-    assert released_cli.personal_oauth_enabled is True
-    assert released_cli.personal_oauth_fallback_enabled is False
-    assert released_cli.subscription_providers is None
     assert speculative_routing_disabled.eval_score_imputation is True
     assert described.routing_strategy == "custom"
     assert described.custom_config is not None
@@ -270,8 +237,6 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
     assert update_default.primary_retries is None
     assert update_default.subscription_providers is None
     assert update_default.subscription_api_fallback_models is None
-    assert update_default.personal_oauth_enabled is None
-    assert update_default.personal_oauth_fallback_enabled is None
     assert update_default.image_capability_filtering is None
     assert update_default.lease_context_enabled is None
     assert update_default.selector_image_input_enabled is None
@@ -297,24 +262,6 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
             provider_keys={"openai": "sk-openai"},
             retired_config={},
         )
-
-
-def test_router_payloads_accept_removed_model_fallback_fields() -> None:
-    # Released CLIs still send the router-wide model fallback switches. Both
-    # payloads accept them; neither response carries them any more.
-    for payload_type in (CreateRouterPayload, UpdateRouterPayload):
-        payload_type.model_validate(
-            {
-                "name": "Router",
-                "enabled_models": ["openai/gpt-5.5"],
-                "provider_keys": {"openai": "sk-openai"},
-                "model_fallback_enabled": False,
-                "fallback_requires_different_provider": False,
-            }
-        )
-    for response_type in (RouterResponseBody, ResolveRouterResponseBody):
-        assert "model_fallback_enabled" not in response_type.model_fields
-        assert "fallback_requires_different_provider" not in response_type.model_fields
 
 
 def test_resolve_router_response_defaults_to_dari_routing() -> None:
@@ -724,9 +671,7 @@ def test_billing_attempts_may_fail_over_credentials_but_not_models() -> None:
     validate_routing_billing_provider_attempt_sequence(
         [
             attempt(1, "anthropic", "subscription", "anthropic/m", "provider_failed"),
-            attempt(
-                2, "amazon-bedrock", "managed", "anthropic/m", "provider_failed"
-            ),
+            attempt(2, "amazon-bedrock", "managed", "anthropic/m", "provider_failed"),
             attempt(3, "anthropic", "user", "anthropic/m", "completed"),
         ],
         "completed",

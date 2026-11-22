@@ -2,21 +2,15 @@
 
 from __future__ import annotations
 
-from threading import Lock
-
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.application import (
     AdminService,
     BillingService,
-    ExperimentalRouterService,
-    PublicBenchmarkEvalService,
     UserErasureService,
 )
 from agent_host.contracts import (
-    AdminPublicBenchmarkSyncResponseBody,
-    AdminPublicBenchmarkSyncResultResponseBody,
     AdminCreditGrantResponseBody,
     AdminEraseUserPayload,
     AdminEraseUserResponseBody,
@@ -34,7 +28,6 @@ from app.dependencies import (
     get_admin_user_id,
     get_billing_service,
     get_db_session,
-    get_experimental_router_service,
     get_user_erasure_service,
 )
 
@@ -215,54 +208,3 @@ async def erase_admin_user(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return AdminEraseUserResponseBody.model_validate(result, from_attributes=True)
-
-
-@router.delete("/experimental-routers/{flag}", status_code=204)
-async def unpublish_experimental_router(
-    flag: str,
-    _admin_user_id: str = Depends(get_admin_user_id),
-    session: AsyncSession = Depends(get_db_session),
-    service: ExperimentalRouterService = Depends(get_experimental_router_service),
-) -> None:
-    """Take down any organization's flag. Routers set up from it keep
-    working."""
-    try:
-        await service.unpublish(session, flag=flag, organization_id=None)
-    except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-
-
-_public_benchmark_sync_gate = Lock()
-
-
-@router.post(
-    "/public-benchmarks/sync",
-    response_model=AdminPublicBenchmarkSyncResponseBody,
-)
-async def run_admin_public_benchmark_sync(
-    _admin_user_id: str = Depends(get_admin_user_id),
-    session: AsyncSession = Depends(get_db_session),
-) -> AdminPublicBenchmarkSyncResponseBody:
-    """Run the public benchmark sync in-process."""
-    if not _public_benchmark_sync_gate.acquire(blocking=False):
-        raise HTTPException(
-            status_code=409, detail="A public benchmark sync is already running."
-        )
-    try:
-        results = await PublicBenchmarkEvalService().sync_all(session, strict=True)
-    finally:
-        _public_benchmark_sync_gate.release()
-    return AdminPublicBenchmarkSyncResponseBody(
-        results=[
-            AdminPublicBenchmarkSyncResultResponseBody(
-                eval_id=result.eval_id,
-                score_count=result.score_count,
-                inactive_score_count=result.inactive_score_count,
-                skipped=result.skipped,
-                error=result.error,
-                unmapped_labels=list(result.unmapped_labels),
-                dropped_labels=list(result.dropped_labels),
-            )
-            for result in results
-        ]
-    )

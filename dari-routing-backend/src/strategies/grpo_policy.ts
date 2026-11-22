@@ -17,6 +17,7 @@ import {
 import { randomInt } from "node:crypto";
 
 import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
+import { leasePolicyPreflight } from "./lease_policy_guard";
 import {
   parseGrpoPolicyCompletion,
   type GrpoPolicyCompletion,
@@ -156,31 +157,8 @@ async function callGrpoPolicy(
   config: Required<GrpoPolicyConfig>,
   advertisement: () => Promise<PolicyAdvertisement>,
 ): Promise<SelectorRun> {
-  // The trained policy's protocol is built around lease-history context;
-  // running it without that context would silently degrade routing quality. Refuse loudly so the misconfiguration is visible instead.
-  if (args.leaseContextEnabled === false) {
-    throw configurationError(
-      "The GRPO policy selector requires lease context. " +
-        "Enable lease_context_enabled on this router or use a different selector.",
-    );
-  }
-  if (args.candidates.length === 1) {
-    const only = args.candidates[0]!;
-    return {
-      decision: {
-        selectedModel: only.model,
-        reasoningEffort: only.reasoningEffort,
-        reason: "The router has only one compatible model/thinking-level pair.",
-      },
-      selectorModel: "grpo-policy",
-      candidates: args.candidates,
-      selectorInput: args.selectorInput,
-      selectorRequest: args.selectorRequest,
-      outputText: "",
-      usage: { policy_bypassed: "single_candidate" },
-      latencyMs: Date.now() - args.startedAt,
-    };
-  }
+  const bypass = leasePolicyPreflight(args, "GRPO policy selector", "grpo-policy");
+  if (bypass !== null) return bypass;
 
   const policy = await advertisement();
   const menu = leaseMenu(policy);

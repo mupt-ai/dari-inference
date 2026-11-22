@@ -132,10 +132,10 @@ async def test_harness_conversation_id_round_trips_through_prefix_resolution(
     assert request is not None
     assert request.conversation_id == HARNESS_CONVERSATION_ID
 
-    resolved = await log_env.router_service.resolve_router_for_organization(
+    resolved = await log_env.router_service.resolve_router(
         log_env.session,
         router_id=log_env.router_id,
-        organization_id=log_env.organization_id,
+        plaintext_api_key=log_env.api_key,
         prefix_hashes=[PREFIX_HASH],
     )
     assert resolved is not None
@@ -865,29 +865,29 @@ async def test_resolve_returns_recent_and_loose_matched_entries(
             ),
         )
 
-    resolved = await log_env.router_service.resolve_router_for_organization(
+    resolved = await log_env.router_service.resolve_router(
         log_env.session,
         router_id=log_env.router_id,
-        organization_id=log_env.organization_id,
+        plaintext_api_key=log_env.api_key,
         prefix_hashes=["f" * 64],
     )
     assert resolved is not None
     assert [hit.hash for hit in resolved.prefix_hits] == ["f" * 64]
     assert resolved.prefix_hits[0].loose_hash == "d" * 64
 
-    stale_resolved = await log_env.router_service.resolve_router_for_organization(
+    stale_resolved = await log_env.router_service.resolve_router(
         log_env.session,
         router_id=log_env.router_id,
-        organization_id=log_env.organization_id,
+        plaintext_api_key=log_env.api_key,
         prefix_hashes=["e" * 64, "c" * 64],
     )
     assert stale_resolved is not None
     assert stale_resolved.prefix_hits == ()
 
-    loose_resolved = await log_env.router_service.resolve_router_for_organization(
+    loose_resolved = await log_env.router_service.resolve_router(
         log_env.session,
         router_id=log_env.router_id,
-        organization_id=log_env.organization_id,
+        plaintext_api_key=log_env.api_key,
         prefix_hashes=["d" * 64],
     )
     assert loose_resolved is not None

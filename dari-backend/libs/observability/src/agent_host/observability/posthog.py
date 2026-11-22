@@ -15,8 +15,6 @@ logger = logging.getLogger(__name__)
 
 ORGANIZATION_GROUP_TYPE = "organization"
 
-FeatureFlagValue = bool | str
-
 _client: Any | None = None
 
 
@@ -24,9 +22,8 @@ def init_posthog(
     *,
     api_key: str | None,
     host: str = "https://us.i.posthog.com",
-    feature_flags_api_key: str | None = None,
 ) -> None:
-    """Initialize analytics and preload feature flags for local evaluation."""
+    """Initialize analytics capture."""
     global _client
     if _client is not None:
         return
@@ -37,59 +34,7 @@ def init_posthog(
     except ImportError:
         logger.warning("telemetry.posthog_import_failed")
         return
-    kwargs: dict[str, Any] = {
-        "project_api_key": api_key,
-        "host": host,
-        "sync_mode": True,
-        "timeout": 2,
-    }
-    if feature_flags_api_key:
-        kwargs["personal_api_key"] = feature_flags_api_key
-    _client = Posthog(**kwargs)
-    if feature_flags_api_key:
-        try:
-            _client.load_feature_flags()
-        except Exception:
-            logger.warning(
-                "telemetry.posthog_feature_flags_load_failed",
-                exc_info=True,
-            )
-
-
-def get_feature_flag(
-    key: str,
-    distinct_id: str,
-    *,
-    default: FeatureFlagValue,
-    groups: dict[str, str] | None = None,
-    person_properties: dict[str, Any] | None = None,
-    group_properties: dict[str, Any] | None = None,
-) -> FeatureFlagValue:
-    """Evaluate a cached PostHog flag locally, falling back to ``default``.
-
-    This never makes a request-time PostHog call. Definitions are loaded at
-    startup and refreshed by the SDK's background poller.
-    """
-    if _client is None or not getattr(_client, "feature_flags", None):
-        return default
-    try:
-        value = _client.get_feature_flag(
-            key,
-            distinct_id,
-            groups=groups or {},
-            person_properties=person_properties or {},
-            group_properties=group_properties or {},
-            only_evaluate_locally=True,
-            send_feature_flag_events=False,
-        )
-    except Exception:
-        logger.warning(
-            "telemetry.feature_flag_evaluation_failed",
-            extra={"feature_flag": key},
-            exc_info=True,
-        )
-        return default
-    return value if isinstance(value, (bool, str)) else default
+    _client = Posthog(project_api_key=api_key, host=host, sync_mode=True, timeout=2)
 
 
 def is_enabled() -> bool:

@@ -176,8 +176,7 @@ def test_default_router_resolves_and_can_be_switched() -> None:
     ]
     assert routers_b.json()["routers"][0]["subscription_providers"] == []
     assert routers_b.json()["routers"][0]["subscription_api_fallback_models"] == []
-    assert routers_b.json()["routers"][0]["personal_oauth_enabled"] is False
-    assert routers_b.json()["routers"][0]["personal_oauth_fallback_enabled"] is False
+    assert routers_b.json()["routers"][0]["subscription_providers"] == []
     assert protected_delete.status_code == 400
     assert all(last_used_at.values())
 

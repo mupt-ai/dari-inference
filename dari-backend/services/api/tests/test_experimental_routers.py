@@ -217,22 +217,6 @@ def test_organization_publishes_router_that_other_organizations_set_up() -> None
         assert kept.status_code == 200
 
         # A deleted source router drops out of the list.
-        # Dari admins can take down any organization's flag.
-        dari_admin_token, _ = _bootstrap(
-            client,
-            token="header.experiment_dari_admin.sig",
-            subject="sup_experiment_dari_admin",
-            email="avyay@mupt.ai",
-        )
-        client.post(
-            publish_url, headers=_headers(admin_token), json=publish_body
-        ).raise_for_status()
-        taken_down = client.delete(
-            "/v1/admin/experimental-routers/deepseek-subagent",
-            headers=_headers(dari_admin_token),
-        )
-        assert taken_down.status_code == 204
-
         client.post(
             publish_url, headers=_headers(admin_token), json=publish_body
         ).raise_for_status()

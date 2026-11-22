@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=70", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dari-benchmark-sync"
+version = "0.1.0"
+description = "Private sync of Dari-curated public benchmark scorecards into the Dari database."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "agent-host",
+  "httpx>=0.28,<1",
+  "sqlalchemy>=2.0.40,<3",
+]
+
+[dependency-groups]
+dev = [
+  "aiosqlite>=0.20,<1",
+  "pytest>=8.3,<9",
+  "pytest-asyncio>=0.25,<1",
+  "ruff>=0.15,<1",
+]
+
+# The sync writes the shared eval tables and validates Dari model slugs against
+# the same catalog the API reads, so it consumes the backend's libraries in
+# place instead of keeping a second copy of the models.
+[tool.uv.sources]
+agent-host = { path = "../dari-backend", editable = true }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+dari_benchmark_sync = ["benchmarks/*/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+
+[tool.ruff]
+target-version = "py312"

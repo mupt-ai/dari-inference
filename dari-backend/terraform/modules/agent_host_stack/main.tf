@@ -63,7 +63,6 @@ locals {
   api_lb_http_proxy_name              = "${local.api_lb_prefix}-http-proxy"
   api_lb_https_rule_name              = "${local.api_lb_prefix}-https-forwarding-rule"
   api_lb_http_rule_name               = "${local.api_lb_prefix}-http-forwarding-rule"
-  public_api_base_url                 = var.api_hostname == null ? null : "https://${var.api_hostname}"
   public_routing_base_url             = local.routing_lb_configured ? "https://${var.routing_hostname}" : null
   web_origin                          = var.web_hostname == null ? null : "https://${var.web_hostname}"
   web_hostnames                       = var.web_hostname == null ? [] : [var.web_hostname]
@@ -640,15 +639,6 @@ resource "google_cloud_run_v2_service" "api" {
       }
 
       dynamic "env" {
-        for_each = local.public_api_base_url == null ? [] : [local.public_api_base_url]
-
-        content {
-          name  = "PUBLIC_API_BASE_URL"
-          value = env.value
-        }
-      }
-
-      dynamic "env" {
         for_each = length(local.effective_cors_allow_origins) == 0 ? [] : [join(",", local.effective_cors_allow_origins)]
 
         content {
@@ -1038,9 +1028,9 @@ resource "google_cloud_run_v2_job" "public_eval_sync" {
       }
 
       containers {
-        image   = var.db_migration_image
+        image   = var.public_eval_sync_image
         command = ["python"]
-        args    = ["scripts/sync_public_benchmark_evals.py", "--strict"]
+        args    = ["-m", "dari_benchmark_sync", "--strict"]
 
         env {
           name  = "DATABASE_HOST"
@@ -1110,9 +1100,9 @@ resource "google_cloud_run_v2_job" "public_eval_sync_scheduled" {
       }
 
       containers {
-        image   = var.db_migration_image
+        image   = var.public_eval_sync_image
         command = ["python"]
-        args    = ["scripts/sync_public_benchmark_evals.py"]
+        args    = ["-m", "dari_benchmark_sync"]
 
         env {
           name  = "DATABASE_HOST"

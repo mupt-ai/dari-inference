@@ -70,12 +70,6 @@ packages = [
   "agent_host",
   "agent_host.application",
   "agent_host.application.public_benchmark_evals",
-  "agent_host.application.public_benchmark_evals.benchmarks",
-  "agent_host.application.public_benchmark_evals.benchmarks.artificial_analysis",
-  "agent_host.application.public_benchmark_evals.benchmarks.designarena",
-  "agent_host.application.public_benchmark_evals.benchmarks.scale_ai",
-  "agent_host.application.public_benchmark_evals.benchmarks.selfbench",
-  "agent_host.application.public_benchmark_evals.benchmarks.vals_ai",
   "agent_host.application.routing_model_catalog",
   "agent_host.contracts",
   "agent_host.contracts.helpers",
@@ -92,12 +86,6 @@ packages = [
 agent_host = "libs/db/src/agent_host"
 "agent_host.application" = "libs/application/src/agent_host/application"
 "agent_host.application.public_benchmark_evals" = "libs/application/src/agent_host/application/public_benchmark_evals"
-"agent_host.application.public_benchmark_evals.benchmarks" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks"
-"agent_host.application.public_benchmark_evals.benchmarks.artificial_analysis" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/artificial_analysis"
-"agent_host.application.public_benchmark_evals.benchmarks.designarena" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/designarena"
-"agent_host.application.public_benchmark_evals.benchmarks.scale_ai" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/scale_ai"
-"agent_host.application.public_benchmark_evals.benchmarks.selfbench" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/selfbench"
-"agent_host.application.public_benchmark_evals.benchmarks.vals_ai" = "libs/application/src/agent_host/application/public_benchmark_evals/benchmarks/vals_ai"
 "agent_host.application.routing_model_catalog" = "libs/application/src/agent_host/application/routing_model_catalog"
 "agent_host.contracts" = "libs/contracts/src/agent_host/contracts"
 "agent_host.contracts.helpers" = "libs/contracts/src/agent_host/contracts/helpers"
@@ -108,8 +96,3 @@ agent_host = "libs/db/src/agent_host"
 "agent_host.execution.oauth_connections" = "libs/execution/src/agent_host/execution/oauth_connections"
 "agent_host.execution.storage" = "libs/execution/src/agent_host/execution/storage"
 "agent_host.observability" = "libs/observability/src/agent_host/observability"
-
-[tool.setuptools.package-data]
-"agent_host.application" = [
-  "public_benchmark_evals/benchmarks/*/*.json",
-]

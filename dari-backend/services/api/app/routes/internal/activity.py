@@ -33,7 +33,7 @@ from agent_host.contracts.routing_api import (
     RoutingGitEventIngest,
     RoutingSourceProtocol,
 )
-from agent_host.db.models import RoutingGitEvent, RoutingRequest
+from agent_host.db.models import RoutingGitEvent
 from app.dependencies import (
     get_app_settings,
     get_db_session,
@@ -180,56 +180,6 @@ async def read_activity_blob(
             yield chunk
 
     return StreamingResponse(body(), media_type="application/octet-stream")
-
-
-class ActivityGitEventsPayload(BaseModel):
-    organization_id: str
-    routing_request_id: str
-    events: list[RoutingGitEventIngest] = Field(max_length=500)
-
-
-@router.post("/git-events", status_code=204)
-async def save_activity_git_events(
-    payload: ActivityGitEventsPayload,
-    session: AsyncSession = Depends(get_db_session),
-) -> None:
-    """Store a step's git events, read from its retained request after the fact.
-
-    A step that already has events keeps them, so a backfill can run again;
-    a step with no agent session has none to keep.
-    """
-    step = (
-        await session.execute(
-            select(
-                RoutingRequest.source_protocol,
-                RoutingRequest.agent_session_id,
-                RoutingRequest.received_at,
-            ).where(
-                RoutingRequest.id == payload.routing_request_id,
-                RoutingRequest.organization_id == payload.organization_id,
-            )
-        )
-    ).one_or_none()
-    if step is None or not step.agent_session_id or not step.source_protocol:
-        return
-    existing = await session.scalar(
-        select(RoutingGitEvent.id)
-        .where(RoutingGitEvent.routing_request_id == payload.routing_request_id)
-        .limit(1)
-    )
-    if existing is not None:
-        return
-    session.add_all(
-        git_event_rows(
-            payload.events,
-            organization_id=payload.organization_id,
-            routing_request_id=payload.routing_request_id,
-            source_protocol=step.source_protocol,
-            agent_session_id=step.agent_session_id,
-            occurred_at=step.received_at,
-        )
-    )
-    await session.commit()
 
 
 class ActivitySessionGitEventsPayload(BaseModel):

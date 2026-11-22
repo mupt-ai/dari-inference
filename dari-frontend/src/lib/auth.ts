@@ -473,9 +473,6 @@ export type RouterRequest = {
   provider: RouterRequestProvider | null;
   stored_content: RouterRequestStoredContent;
   client_request_format: "chat_projection_v1" | "interaction_request_v1" | null;
-  // API path of the normalized retained request; null when no blob is stored.
-  client_request_url: string | null;
-  selector_output_url: string | null;
   selector_latency_ms: number | null;
   provider_latency_ms: number | null;
   total_latency_ms: number | null;

@@ -15,8 +15,6 @@ from .admin_api import (
     AdminEraseUserResponseBody,
     AdminGrantCreditsPayload,
     AdminRouterSummaryResponseBody,
-    AdminPublicBenchmarkSyncResponseBody,
-    AdminPublicBenchmarkSyncResultResponseBody,
     AdminUpdateComplimentaryProPayload,
     AdminUpdateRouterRetentionPayload,
     AdminOrganizationDetailResponseBody,
@@ -26,7 +24,6 @@ from .admin_api import (
 )
 from .auth_api import (
     AuthConfigResponseBody,
-    AuthUserInfoResponseBody,
 )
 from .billing_api import (
     CancelSubscriptionResponseBody,
@@ -244,8 +241,6 @@ __all__ = [
     "AdminEraseUserResponseBody",
     "AdminRouterSummaryResponseBody",
     "AdminGrantCreditsPayload",
-    "AdminPublicBenchmarkSyncResponseBody",
-    "AdminPublicBenchmarkSyncResultResponseBody",
     "AdminUpdateComplimentaryProPayload",
     "AdminUpdateRouterRetentionPayload",
     "AdminOrganizationDetailResponseBody",
@@ -285,7 +280,6 @@ __all__ = [
     "IssuedOrganizationApiKey",
     "IssuedOrganizationApiKeyResponseBody",
     "AuthConfigResponseBody",
-    "AuthUserInfoResponseBody",
     "BootstrapUserRequest",
     "BootstrapUserResponse",
     "BootstrapUserResponseBody",

@@ -155,9 +155,12 @@ jobs:
               - 'dari-backend/libs/db/alembic/**'
               - 'dari-backend/Dockerfile.db-migrate'
             public_evals:
+              - 'dari-benchmark-sync/**'
+              - 'dari-backend/config/**'
               - 'dari-backend/libs/application/src/agent_host/application/public_benchmark_evals/**'
-              - 'dari-backend/Dockerfile.db-migrate'
-              - 'dari-backend/scripts/sync_public_benchmark_evals.py'
+              - 'dari-backend/libs/application/src/agent_host/application/routing_model_catalog/**'
+              - 'dari-backend/libs/contracts/src/**'
+              - 'dari-backend/libs/db/src/**'
               - 'dari-backend/pyproject.toml'
               - 'dari-backend/uv.lock'
             routing:
@@ -422,10 +425,19 @@ jobs:
             echo "Dari routing service does not exist yet; Terraform will bootstrap it with ${bootstrap_routing_image}."
           fi
 
+          # The sync job's image is replaced on every sync run and Terraform
+          # ignores image drift, so a first deploy only needs any image that exists.
+          sync_job_image="$(gcloud run jobs describe agent-host-public-eval-sync \
+            --region "${GCP_REGION}" \
+            --project "${GCP_PROJECT_ID}" \
+            --format=json 2>/dev/null \
+            | jq -r '.template.template.containers[0].image // empty' || true)"
+
           {
             echo "TF_VAR_cloud_run_image=${api_image}"
             echo "TF_VAR_routing_cloud_run_image=${routing_image}"
             echo "TF_VAR_db_migration_image=${migration_image}"
+            echo "TF_VAR_public_eval_sync_image=${sync_job_image:-${migration_image}}"
             echo "BOOTSTRAP_ROUTING_IMAGE=${bootstrap_routing_image}"
           } >> "${GITHUB_ENV}"
 
@@ -686,7 +698,6 @@ jobs:
       GCP_REGION: ${{ vars.GCP_REGION }}
       PUBLIC_EVAL_SYNC_JOB_NAME: agent-host-public-eval-sync
       SCHEDULED_PUBLIC_EVAL_SYNC_JOB_NAME: agent-host-public-eval-sync-scheduled
-      DB_MIGRATION_IMAGE: ${{ needs.apply-db-migrations.outputs.db_migration_image }}
 
     steps:
       - name: Check out repository
@@ -708,16 +719,11 @@ jobs:
       - name: Configure Docker for Artifact Registry
         run: gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
 
-      - name: Resolve public eval sync image
+      - name: Build and push public eval sync image
         run: |
           set -euo pipefail
-          if [ -n "${DB_MIGRATION_IMAGE}" ]; then
-            echo "PUBLIC_EVAL_SYNC_IMAGE=${DB_MIGRATION_IMAGE}" >> "$GITHUB_ENV"
-            exit 0
-          fi
-
-          image="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/agent-host-db-migrate:${GITHUB_SHA}"
-          docker build -f dari-backend/Dockerfile.db-migrate -t "${image}" dari-backend
+          image="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/agent-host/agent-host-public-eval-sync:${GITHUB_SHA}"
+          docker build -f dari-benchmark-sync/Dockerfile -t "${image}" .
           docker push "${image}"
           echo "PUBLIC_EVAL_SYNC_IMAGE=${image}" >> "$GITHUB_ENV"
 

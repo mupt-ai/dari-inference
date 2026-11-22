@@ -99,15 +99,13 @@ async def build_sqlite_engine_and_factory() -> tuple[
 
 async def bootstrap_org_and_router(
     session: AsyncSession,
-    object_store: InMemoryObjectStore,
-) -> tuple[ModelRouterService, str, str, str, str]:
+) -> tuple[ModelRouterService, str, str, str, str, str]:
     organization_service = OrganizationService(
         invitation_email_sender=UnexpectedInvitationEmailSender(),
     )
     router_service = ModelRouterService(
         cipher=InsecureTestCredentialCipher(),
         organization_service=organization_service,
-        object_store=object_store,
     )
     bootstrapped = await organization_service.bootstrap_user(
         session,
@@ -138,6 +136,7 @@ async def bootstrap_org_and_router(
         router.id,
         bootstrapped.user_id,
         api_key.metadata.id,
+        api_key.api_key,
     )
 
 
@@ -151,6 +150,7 @@ class LogEnv:
     router_id: str
     user_id: str
     api_key_id: str
+    api_key: str
 
 
 @pytest.fixture
@@ -165,7 +165,8 @@ async def log_env() -> AsyncIterator[LogEnv]:
             router_id,
             user_id,
             api_key_id,
-        ) = await bootstrap_org_and_router(session, object_store)
+            api_key,
+        ) = await bootstrap_org_and_router(session)
         yield LogEnv(
             session=session,
             object_store=object_store,
@@ -175,6 +176,7 @@ async def log_env() -> AsyncIterator[LogEnv]:
             router_id=router_id,
             user_id=user_id,
             api_key_id=api_key_id,
+            api_key=api_key,
         )
     await engine.dispose()
 

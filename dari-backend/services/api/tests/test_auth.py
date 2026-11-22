@@ -1,16 +1,13 @@
-import asyncio
 from fastapi import APIRouter, Depends
 from fastapi.testclient import TestClient
 import jwt
 import pytest
-from sqlalchemy import func, select
 
-from agent_host.db import Organization, OrganizationCreditGrant, User
 from app import auth as auth_module
 from app.auth import SupabaseJwtVerifier, VerifiedSupabaseUser, _fetch_issuer
 from app.dependencies import require_bearer_token
 from app.settings import Settings
-from tests.helpers import build_test_app, build_test_client, install_test_supabase_user
+from tests.helpers import build_test_app, build_test_client
 
 
 def test_route_dependency_rejects_non_bearer_auth_scheme() -> None:
@@ -54,55 +51,6 @@ def test_auth_config_includes_web_cli_magic_link_config() -> None:
     assert response.status_code == 200
     assert response.json()["providers"] == ["google", "email"]
     assert response.json()["web_app_url"] == "https://app.dari.test"
-
-
-def test_auth_userinfo_returns_identity_without_platform_bootstrap() -> None:
-    with build_test_client() as client:
-        user_token = install_test_supabase_user(
-            client.app,
-            token="header.userinfo.payload",
-            subject="sup_userinfo_123",
-            email="userinfo@example.test",
-            display_name="User Info",
-        )
-
-        response = client.get(
-            "/v1/auth/userinfo",
-            headers={"Authorization": f"Bearer {user_token}"},
-        )
-
-        async def count_platform_rows() -> tuple[int, int, int]:
-            async with client.app.state.db_session_factory() as session:
-                users = await session.scalar(select(func.count()).select_from(User))
-                organizations = await session.scalar(
-                    select(func.count()).select_from(Organization),
-                )
-                credit_grants = await session.scalar(
-                    select(func.count()).select_from(OrganizationCreditGrant),
-                )
-                return users or 0, organizations or 0, credit_grants or 0
-
-        platform_rows = asyncio.run(count_platform_rows())
-
-    assert response.status_code == 200
-    assert response.json() == {
-        "auth_subject": "sup_userinfo_123",
-        "email": "userinfo@example.test",
-        "display_name": "User Info",
-    }
-    assert platform_rows == (0, 0, 0)
-
-
-def test_auth_userinfo_rejects_invalid_session() -> None:
-    with build_test_client() as client:
-        install_test_supabase_user(client.app, token="known-token")
-        response = client.get(
-            "/v1/auth/userinfo",
-            headers={"Authorization": "Bearer unknown-token"},
-        )
-
-    assert response.status_code == 401
-    assert response.json()["detail"] == "Missing or invalid user session"
 
 
 def test_supabase_jwt_verifier_requires_supabase_config() -> None:

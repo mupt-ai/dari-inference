@@ -29,9 +29,6 @@ import {
   conversationTitleTaskForRequest,
   processConversationTitleTask,
 } from "../telemetry/conversations/title";
-import { scrubSecrets } from "@mupt-ai/dari-gateway/telemetry/scrub";
-import { compareRouterSelection } from "../runtime/router_shadow";
-import { hostedLeaseStore } from "./hosted_lease_store";
 import { hostedLink, hostedLinkStore, hostedLinkUsers } from "./hosted_link";
 import { subscriptionOAuthProviderFor } from "@mupt-ai/dari-gateway/providers/subscription_limits";
 import { internalBackendFetch } from "./internal_backend";
@@ -307,7 +304,6 @@ async function recordUsage(usage: Record<string, unknown>): Promise<void> {
 
 function recordRequest(record: RequestRecord): void {
   captureRouterOutcome({ distinctId: record.distinctId, properties: record.summary });
-  if (process.env.DARI_ROUTER_SHADOW === "1") trackBackgroundTelemetry(shadowRouterSelection(record));
   const requestReport = reportRoutingRequest(record.row);
   trackBackgroundTelemetry(requestReport);
   const titleTask = conversationTitleTaskForRequest({
@@ -327,25 +323,6 @@ function recordRequest(record: RequestRecord): void {
         .catch(() => {
           console.error("conversation title report failed");
         }),
-    );
-  }
-}
-
-// Shadow state is kept apart from serving state, so switching a router to
-// router selection starts clean.
-const SHADOW_LEASE_KEY_PREFIX = "shadow:";
-
-async function shadowRouterSelection(record: RequestRecord): Promise<void> {
-  try {
-    const comparison = await compareRouterSelection(
-      record,
-      hostedLeaseStore(record.summary.router_id, SHADOW_LEASE_KEY_PREFIX),
-    );
-    if (comparison !== null) console.info("router shadow", JSON.stringify(comparison));
-  } catch (error) {
-    console.error(
-      "router shadow failed",
-      scrubSecrets(error instanceof Error ? error.message : String(error)),
     );
   }
 }
@@ -390,7 +367,6 @@ function reportRoutingRequest(payload: Record<string, unknown>): Promise<string 
   // after a timed-out attempt cannot duplicate the record or its fee.
   return internalBackendFetch("/internal/routing/requests", boundedIngestBody(payload), {
     attempts: 2,
-    retryDelayMs: 250,
   })
     .then(async (response) => {
       if (!response.ok) {

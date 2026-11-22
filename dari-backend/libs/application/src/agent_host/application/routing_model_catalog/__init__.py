@@ -1,4 +1,4 @@
-"""Router model catalog domain, configuration, persistence, and pricing API."""
+"""Router model catalog domain, configuration, and persistence API."""
 
 from .loader import (
     built_in_router_model_catalog_entries,
@@ -8,12 +8,6 @@ from .loader import (
     router_model_suggestions_document,
 )
 from .persistence import delete_custom_router_model, upsert_custom_router_model
-from .pricing import (
-    benchmark_replay_cost_expression,
-    cached_rate,
-    fresh_rate,
-    provider_min_cache_tokens,
-)
 from .providers import normalize_provider_name, provider_label
 from .queries import (
     list_router_model_catalog,
@@ -38,12 +32,9 @@ __all__ = [
     "RouterModelCatalogGroup",
     "RouterModelCost",
     "RouterModelExecutionConfig",
-    "benchmark_replay_cost_expression",
     "built_in_router_model_catalog_entries",
-    "cached_rate",
     "catalog_document",
     "delete_custom_router_model",
-    "fresh_rate",
     "initial_router_configuration",
     "list_router_model_catalog",
     "normalize_model_provider_bindings",
@@ -51,7 +42,6 @@ __all__ = [
     "normalize_router_model_thinking_level",
     "provider_for_model",
     "provider_label",
-    "provider_min_cache_tokens",
     "model_offering_execution_configs",
     "router_model_execution_configs",
     "router_model_suggestions_document",

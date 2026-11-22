@@ -14,7 +14,6 @@ enabled_models:
 provider_key_sources:
   openai: managed
   anthropic: managed
-routing_strategy: dari
 ```
 
 ```bash

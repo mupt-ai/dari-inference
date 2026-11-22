@@ -22,7 +22,7 @@ Session pinning is off by default.
 dari router update <router_id> --session-pinning
 ```
 
-- **CLI:** pass `--session-pinning` to `dari router create` or `dari router update`, or set `session_pinning: true` in `router.yml`. Use `--session-pinning=false` on update to turn it off.
+- **CLI:** pass `--session-pinning` to `dari router create` or `dari router update`, or set `routing.session_pinning: true` in a [router spec](/router/create-a-router) and run `dari router apply`. Use `--session-pinning=false` on update to turn it off.
 - **Dashboard:** open the router in the [Dari Dashboard](https://app.dari.dev), expand **Advanced Settings**, and turn on **Pin Model Per Session**.
 - **API:** set `session_pinning` to `true` when you create or update a router.
 - **Self-hosted gateway:** set `sessionPinning: true` on the router in `dari-gateway.yaml`. Pins are stored in the gateway's SQLite database.

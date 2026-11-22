@@ -378,21 +378,6 @@ def parse_aws_sigv4_credential_payload(
     return credential.aws_sigv4
 
 
-def serialize_aws_assume_role_credential_payload(
-    auth: _AwsAssumeRoleProviderAuth,
-) -> str:
-    return json.dumps(
-        {
-            "type": "aws_assume_role",
-            "role_arn": auth.role_arn,
-            "external_id": auth.external_id,
-            "region": auth.region,
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-
-
 def parse_aws_assume_role_credential_payload(
     plaintext: str,
 ) -> _AwsAssumeRoleProviderAuth:

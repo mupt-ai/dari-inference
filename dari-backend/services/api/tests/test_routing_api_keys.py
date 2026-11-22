@@ -82,7 +82,6 @@ def test_router_lifecycle_and_internal_resolve() -> None:
                 "enabled_models": ["openai/gpt-5.6-sol"],
                 "model_thinking_levels": {"openai/gpt-5.6-sol": ["off"]},
                 "provider_keys": {"openai": "sk-openai"},
-                "eval_ids": [eval_card.json()["id"]],
                 "eval_score_imputation": False,
             },
         )
@@ -685,8 +684,6 @@ def test_router_custom_strategy_round_trip() -> None:
                 "use": "openai/gpt-5.6-sol",
             },
         ],
-        # Released CLIs may still send a fallback; it is accepted and ignored.
-        "default": "openai/gpt-5.6-sol",
     }
     canonical_config = {
         "rules": [
@@ -1147,61 +1144,6 @@ def test_internal_resolve_requires_routing_key_and_router_org() -> None:
     assert resolved_with_management_key.status_code == 401
     assert resolved_with_other_org_key.status_code == 401
     assert resolved_without_internal_token.status_code == 401
-
-
-def test_router_create_and_update_ignore_legacy_eval_ids() -> None:
-    with build_test_client() as client:
-        token, organization_id = _bootstrap_org(
-            client,
-            token="header.routing.eval_update_user",
-            subject="sup_routing_eval_update_user",
-            email="routing-eval-update@example.test",
-        )
-        eval_card = client.post(
-            f"/v1/organizations/{organization_id}/evals",
-            headers=_auth_headers(token),
-            json={
-                "name": "Router Update Benchmark",
-                "scores": [{"model_id": "openai/gpt-5.6-sol", "score": 91}],
-            },
-        )
-        created = client.post(
-            f"/v1/organizations/{organization_id}/routers",
-            headers=_auth_headers(token),
-            json={
-                "name": "Eval update router",
-                "enabled_models": ["openai/gpt-5.6-sol"],
-                "provider_keys": {"openai": "sk-openai"},
-                "eval_ids": [eval_card.json()["id"]],
-            },
-        )
-        preserved = client.put(
-            f"/v1/organizations/{organization_id}/routers/{created.json()['id']}",
-            headers=_auth_headers(token),
-            json={
-                "name": "Eval update router renamed",
-                "enabled_models": ["openai/gpt-5.6-sol"],
-                "provider_keys": {"openai": ""},
-            },
-        )
-        cleared = client.put(
-            f"/v1/organizations/{organization_id}/routers/{created.json()['id']}",
-            headers=_auth_headers(token),
-            json={
-                "name": "Eval update router cleared",
-                "enabled_models": ["openai/gpt-5.6-sol"],
-                "provider_keys": {"openai": ""},
-                "eval_ids": [],
-            },
-        )
-
-    # Released CLIs still send eval_ids; Dari now picks evals per request.
-    assert eval_card.status_code == 201
-    assert created.status_code == 201
-    assert "evals" not in created.json()
-    assert preserved.status_code == 200
-    assert cleared.status_code == 200
-    assert "evals" not in cleared.json()
 
 
 def test_router_update_preserves_blank_keys_and_removes_unused_providers() -> None:
@@ -1706,19 +1648,6 @@ def test_router_subscription_settings_round_trip() -> None:
             },
         )
         router_url = f"{routers_url}/{created.json()['id']}"
-        # Released CLIs still send the deprecated fields; the removed
-        # replacement models are accepted and ignored.
-        legacy = client.put(
-            router_url,
-            headers=_auth_headers(token),
-            json={
-                "name": base["name"],
-                "enabled_models": base["enabled_models"],
-                "provider_keys": {},
-                "personal_oauth_fallback_enabled": True,
-                "subscription_fallback_models": {"anthropic": None},
-            },
-        )
         strict = client.put(
             router_url,
             headers=_auth_headers(token),
@@ -1765,21 +1694,12 @@ def test_router_subscription_settings_round_trip() -> None:
         "anthropic": "user",
         "openai": "user",
     }
-    assert created.json()["personal_oauth_enabled"] is True
-    assert created.json()["personal_oauth_fallback_enabled"] is True
-    assert "subscription_fallback_models" not in created.json()
-    assert legacy.status_code == 200
-    assert legacy.json()["subscription_providers"] == ["anthropic", "openai"]
-    assert legacy.json()["subscription_api_fallback_models"] == base["enabled_models"]
     assert strict.status_code == 200
     assert strict.json()["subscription_api_fallback_models"] == []
-    assert strict.json()["personal_oauth_enabled"] is True
-    assert strict.json()["personal_oauth_fallback_enabled"] is False
     assert unavailable.status_code == 424
     assert unavailable.json()["detail"]["code"] == "personal_subscription_unavailable"
     assert cleared.status_code == 200
     assert cleared.json()["subscription_providers"] == []
-    assert cleared.json()["personal_oauth_enabled"] is False
 
 
 def test_router_subscription_models_round_trip() -> None:
@@ -1853,8 +1773,7 @@ def test_router_subscription_models_round_trip() -> None:
     assert kept.json()["subscription_models"] == ["anthropic/claude-opus-5"]
     assert fallback_off_subscription.status_code == 400
     assert (
-        "is not served by a subscription"
-        in fallback_off_subscription.json()["detail"]
+        "is not served by a subscription" in fallback_off_subscription.json()["detail"]
     )
     assert replaced.status_code == 200
     assert replaced.json()["subscription_models"] == ["anthropic/claude-sonnet-5"]

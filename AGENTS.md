@@ -10,6 +10,7 @@ This is the sole repository-owned `AGENTS.md` for the Dari monorepo. Root `CLAUD
 ## Project boundaries
 
 - `dari-backend/` — private FastAPI control plane, shared Python libraries, and Terraform.
+- `dari-benchmark-sync/` — private Python job that pulls public benchmark leaderboards, maps upstream labels to Dari slugs, and writes the scorecard rows the API reads. Depends on `dari-backend` libraries by path; nothing in `dari-backend` imports it.
 - `dari-frontend/` — authenticated Vite/React app (`app.dari.dev`), and the Dari Link developer console (`console.dari.dev`): a second bundle over the same sources, entered at `console/index.html` with its pages in `src/console/`.
 - `dari-landing-page/` — `dari.dev` developer marketing site.
 - `dari-business-landing-page/` — `usedari.com` business marketing site.
@@ -52,7 +53,8 @@ This is the sole repository-owned `AGENTS.md` for the Dari monorepo. Root `CLAUD
 
 ## Public benchmark evals
 
-- Keep model aliases in each source's reviewed `model-mappings.json`, never in database or admin state.
+- Pulling, extraction, and mapping live in `dari-benchmark-sync/`, not the API. The API serves only the stored `Eval` and `EvalScore` rows the sync writes.
+- Keep model aliases in each source's reviewed `dari-benchmark-sync/src/dari_benchmark_sync/benchmarks/<source>/model-mappings.json`, never in database or admin state.
 - Map upstream labels to exact Dari model slugs and reasoning levels. Distinct variants remain distinct; inference settings remain separate rows for the same model family. Within a benchmark scope, allow at most one upstream label per Dari slug and reasoning level. Verify ambiguous labels against source documentation.
 - Prefer the latest dated release, or a dateless official-release row over dated rows for the same model.
 - Verify the source score field and whether higher or lower is better; encode direction, metric, units, and score field in config and tests.
@@ -64,6 +66,7 @@ Run commands from the relevant subproject:
 
 ```bash
 (cd dari-backend && bash scripts/run_predeploy_checks.sh)
+(cd dari-benchmark-sync && uv sync --group dev --frozen && uv lock --check && uv run ruff check src tests && uv run ruff format --check src tests && uv run pytest)
 (cd dari && go vet ./... && go test -race ./... && go build ./...)
 (cd dari-frontend && bun install --frozen-lockfile && bun run typecheck && bun run test && bun run build && bun run build:console)
 (cd dari-frontend && bunx playwright install chromium && bun run test:browser)
@@ -85,7 +88,7 @@ docker compose port web 5173
 docker compose port routing 8080
 ```
 
-The frontend uses same-origin proxies when API/routing URLs are unset. Add `routing` when router endpoints are needed. Public eval data is opt-in: `docker compose --profile public-evals run --rm public-evals`.
+The frontend uses same-origin proxies when API/routing URLs are unset. Add `routing` when router endpoints are needed. Public eval data is opt-in: `docker compose --profile public-evals run --rm public-evals` (image built from `dari-benchmark-sync/Dockerfile`).
 
 For managed-router examples, follow `dari/packages/router/examples/managed/README.md`. Router creation has no dry-run; validate against a test organization.
 

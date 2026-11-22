@@ -65,9 +65,6 @@ from .invitation_emails import (
 )
 from .organizations import AuthenticatedOrganizationApiKey, OrganizationService
 from .organization_members import OrganizationMemberService
-from .public_benchmark_evals import (
-    PublicBenchmarkEvalService,
-)
 from .routing import (
     ResolvedModelRouter,
     ROUTER_REQUESTS_DEFAULT_LIMIT,
@@ -75,7 +72,6 @@ from .routing import (
     ResolvedRouterEval,
     ResolvedRouterEvalScore,
     ResolvedRoutingPrefixHit,
-    RouterRequestClientPayload,
     RouterRequestPage,
     RouterRequestProviderSummary,
     RouterRequestSelectorSummary,
@@ -167,12 +163,10 @@ __all__ = [
     "OrganizationPermissionError",
     "RouterClientKeyConflictError",
     "OrganizationService",
-    "PublicBenchmarkEvalService",
     "ResolvedModelRouter",
     "ResolvedRouterEval",
     "ResolvedRouterEvalScore",
     "ResolvedRoutingPrefixHit",
-    "RouterRequestClientPayload",
     "RouterRequestPage",
     "RouterRequestProviderSummary",
     "RouterRequestSelectorSummary",
