@@ -376,8 +376,8 @@ test("creates a personal endpoint with a quota share per plan and a monthly limi
     budget: [],
     limits: [{ credential_id: "cred_codex", max_percent: 70 }, { credential_id: "cred_openai", monthly_usd: 50 }],
     spend: [
-      { credential_id: "cred_codex", spent_usd: 12.4, monthly_usd: null, max_percent: 70, used_percent: 42, reached: false, resets_at: null },
-      { credential_id: "cred_openai", spent_usd: 12.4, monthly_usd: 50, max_percent: null, used_percent: null, reached: false, resets_at: null },
+      { credential_id: "cred_codex", spent_usd: 12.4, requests: 31, tokens: 1_240_000, monthly_usd: null, max_percent: 70, used_percent: 42, reached: false, resets_at: null },
+      { credential_id: "cred_openai", spent_usd: 12.4, requests: 0, tokens: 0, monthly_usd: 50, max_percent: null, used_percent: null, reached: false, resets_at: null },
     ],
   };
   // An app's Link connection is not an endpoint, and is not listed.
@@ -418,6 +418,8 @@ test("creates a personal endpoint with a quota share per plan and a monthly limi
   const card = page.getByRole("region", { name: "Cursor" });
   await expect(card).toContainText("42% Used · Stops At 70%");
   await expect(card).toContainText("$12.40 of $50.00");
+  await expect(card).toContainText("31 Requests · 1.2M Tokens · $12.40 At API Prices This Month");
+  await expect(card).toContainText("No Requests This Month");
   await expect(card).toContainText("dlk_key_personal");
   await expect(card).toContainText("/v1");
   await expect(page.getByRole("region", { name: "Notes" })).toHaveCount(0);

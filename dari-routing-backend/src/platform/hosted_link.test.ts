@@ -246,8 +246,8 @@ test("an app registers with an organization key, and only with one", async () =>
     budget: [{ windowMinutes: 10080, maxTokens: 500_000, usedTokens: 512_000, resetsAt: new Date(now - 2 * HOUR + 10080 * 60_000).toISOString() }],
     endpoint: false,
     spend: [
-      { credentialId: "cred_a", spentUsd: 0, monthlyUsd: null, maxPercent: null, usedPercent: null, reached: false, resetsAt: null },
-      { credentialId: "cred_k", spentUsd: 0, monthlyUsd: null, maxPercent: null, usedPercent: null, reached: false, resetsAt: null },
+      { credentialId: "cred_a", spentUsd: 0, requests: 0, tokens: 0, monthlyUsd: null, maxPercent: null, usedPercent: null, reached: false, resetsAt: null },
+      { credentialId: "cred_k", spentUsd: 0, requests: 0, tokens: 0, monthlyUsd: null, maxPercent: null, usedPercent: null, reached: false, resetsAt: null },
     ],
   });
   // The control plane sees the token's hash and then the grant's id, never the token.

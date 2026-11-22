@@ -45,11 +45,17 @@ import { cn, copyTextToClipboard, errorMessage } from "@/lib/utils";
 const PERSONAL_USE_TERMS =
   "Only for me, in apps that take my key. Not for serving others.";
 
+const count = (value: number) =>
+  new Intl.NumberFormat("en-US", { notation: "compact" }).format(value);
+
+// Under a cent still shows it was spent.
 const usd = (value: number) =>
-  `$${value.toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })}`;
+  value > 0 && value < 0.005
+    ? "<$0.01"
+    : `$${value.toLocaleString(undefined, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })}`;
 
 export function PersonalEndpoints({ disabled = false }: { disabled?: boolean }) {
   const [endpoints, setEndpoints] = useState<PersonalEndpoint[] | null>(null);
@@ -327,6 +333,11 @@ function CredentialSpend({
         </div>
         <div className="truncate text-xs text-faint">
           {plan ? planDetail(plan) : null}
+        </div>
+        <div className="truncate text-xs text-faint tabular-nums">
+          {spend.requests === 0
+            ? "No Requests This Month"
+            : `${count(spend.requests)} ${spend.requests === 1 ? "Request" : "Requests"} · ${count(spend.tokens)} Tokens${key ? "" : ` · ${usd(spend.spent_usd)} At API Prices`} This Month`}
         </div>
       </div>
       <div className="w-36 shrink-0 text-right sm:w-44">

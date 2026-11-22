@@ -10,6 +10,9 @@ export type EndpointSpend = {
   // This calendar month (UTC); a plan's is what its requests would have cost
   // at API prices.
   spent_usd: number;
+  // The endpoint's requests it served this month, and their tokens.
+  requests: number;
+  tokens: number;
   // A key's limit.
   monthly_usd: number | null;
   // A plan's limit: the share of its quota past which the endpoint stops
