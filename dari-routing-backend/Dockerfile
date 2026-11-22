@@ -22,6 +22,8 @@ COPY dari-routing-backend/package.json dari-routing-backend/bun.lock ./
 RUN bun install --frozen-lockfile --production
 
 COPY dari-routing-backend/src ./src
+# The control plane's model catalog and mappings, read from ../dari-backend/config.
+COPY dari-backend/config/router-model-catalog.json dari-backend/config/provider-model-mappings.json dari-backend/config/gateway-model-mappings.json /app/dari-backend/config/
 
 EXPOSE 8080
 

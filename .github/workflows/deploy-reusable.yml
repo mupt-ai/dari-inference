@@ -169,6 +169,7 @@ jobs:
               - 'dari/bun.lock'
               - 'dari/bunfig.toml'
               - 'dari-routing-backend/**'
+              - 'dari-backend/config/**'
             web:
               - 'dari/packages/router/**'
               - 'dari/package.json'
