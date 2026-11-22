@@ -24,9 +24,12 @@ COPY services/api/uv.lock ./services/api/uv.lock
 
 WORKDIR /app/services/api
 
-RUN uv sync --frozen --no-dev
+# Compile bytecode at build time: without it every new instance recompiles the
+# whole dependency tree from source before it can serve, a cold start of 10-25 s.
+RUN uv sync --frozen --no-dev --compile-bytecode
 
 COPY services/api/app ./app
+RUN /app/services/api/.venv/bin/python -m compileall -q /app/services/api/app /app/libs
 
 RUN chown -R app:app /app
 

@@ -605,6 +605,8 @@ resource "google_cloud_run_v2_service" "api" {
     service_account                  = google_service_account.api.email
     timeout                          = "1800s"
     max_instance_request_concurrency = var.api_request_concurrency
+    # Gen2 reads the many small files a Python import touches far faster than gen1.
+    execution_environment = "EXECUTION_ENVIRONMENT_GEN2"
 
     scaling {
       min_instance_count = var.cloud_run_min_instances
@@ -623,6 +625,8 @@ resource "google_cloud_run_v2_service" "api" {
         limits = {
           memory = var.api_memory_limit
         }
+        # Routing calls this service with a 5 s deadline; a new instance must be up well inside it.
+        startup_cpu_boost = true
       }
 
       env {

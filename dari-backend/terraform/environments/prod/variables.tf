@@ -86,9 +86,9 @@ variable "db_migration_image" {
 }
 
 variable "cloud_run_min_instances" {
-  description = "Minimum Cloud Run instances in prod."
+  description = "Minimum Cloud Run instances in prod. Two, so a scale-up under load isn't served by a lone instance while new ones cold start."
   type        = number
-  default     = 1
+  default     = 2
 }
 
 variable "cloud_run_max_instances" {
