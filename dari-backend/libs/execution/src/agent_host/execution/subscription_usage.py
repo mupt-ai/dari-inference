@@ -3,7 +3,8 @@
 The routing gateway records usage from the responses it serves, so a plan
 reads as fresh only while it is in use. OpenCode Go never reports it there,
 and ChatGPT and Claude Code go stale when idle, so the accounts views ask for
-a fresh reading of these plans when the last one is stale. Plans are read in
+a fresh reading of these plans when the last one is stale. Vercel Token Pass
+reports its remaining credit only from the AI Gateway credits endpoint. Plans are read in
 parallel, each in its own session, so a listing waits on the slowest provider
 rather than all of them in turn. Muse Code has no usage endpoint.
 """
@@ -23,6 +24,7 @@ from agent_host.contracts import SubscriptionOAuthProvider, SubscriptionUsage
 from agent_host.db import OrganizationCredential
 
 from .oauth_connections.opencode import read_go_usage
+from .oauth_connections.vercel import read_token_pass_usage
 from .organization_credentials import OrganizationCredentialResolver
 
 logger = logging.getLogger(__name__)
@@ -45,6 +47,7 @@ class SubscriptionUsageReader:
         codex_usage_reader: UsageReader,
         claude_usage_reader: UsageReader,
         go_usage_reader: UsageReader = read_go_usage,
+        token_pass_usage_reader: UsageReader = read_token_pass_usage,
     ) -> None:
         self._session_factory = session_factory
         self._resolver = resolver
@@ -52,6 +55,7 @@ class SubscriptionUsageReader:
         self._read_codex_usage = codex_usage_reader
         self._read_claude_usage = claude_usage_reader
         self._read_go_usage = go_usage_reader
+        self._read_token_pass_usage = token_pass_usage_reader
         # Reads that recorded nothing (failed, or no running window), so such a
         # plan is not re-read on every listing. A recorded reading stamps the
         # credential itself, which a reconnect clears.
@@ -72,6 +76,7 @@ class SubscriptionUsageReader:
                                 SubscriptionOAuthProvider.OPENCODE_GO.value,
                                 SubscriptionOAuthProvider.OPENAI_CODEX.value,
                                 SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE.value,
+                                SubscriptionOAuthProvider.VERCEL_TOKEN_PASS.value,
                             ]
                         ),
                     )
@@ -112,6 +117,7 @@ class SubscriptionUsageReader:
             SubscriptionOAuthProvider.OPENCODE_GO.value: self._read_go_usage,
             SubscriptionOAuthProvider.OPENAI_CODEX.value: self._read_codex_usage,
             SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE.value: self._read_claude_usage,
+            SubscriptionOAuthProvider.VERCEL_TOKEN_PASS.value: self._read_token_pass_usage,
         }[record.oauth_provider]
         token, account_id = await self._resolver.subscription_access(session, record)
         # Keep a refreshed token, and hold no row lock over the provider call,

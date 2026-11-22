@@ -36,6 +36,7 @@ from agent_host.execution.oauth_connections import (
     opencode,
     openai,
     tokens,
+    vercel,
     xai,
 )
 
@@ -911,6 +912,44 @@ async def test_opencode_go_usage_is_read_for_the_plans_workspace(monkeypatch) ->
             # The accounts view waits on this read.
             8,
         )
+    ]
+    assert usage is not None and usage.utilization == 0.5
+
+
+def test_token_pass_usage_is_spent_credit_out_of_the_monthly_grant() -> None:
+    now = datetime(2026, 11, 22, tzinfo=UTC)
+    usage = vercel.token_pass_usage_from_credits(
+        {
+            "balance": "10",
+            "token_pass": {"remaining": "112.50", "resets_at": "2026-12-01T00:00:00.000Z"},
+        },
+        now=now,
+    )
+    assert usage is not None
+    assert [(window.minutes, window.utilization) for window in usage.windows] == [
+        (43200, 0.25)
+    ]
+    assert usage.resets_at == datetime(2026, 12, 1, tzinfo=UTC)
+    spent = {"token_pass": {"remaining": "0", "resets_at": "2026-12-01T00:00:00Z"}}
+    assert vercel.token_pass_usage_from_credits(spent, now=now).utilization == 1.0
+    # No active pass, or a balance Vercel cannot read right now.
+    assert vercel.token_pass_usage_from_credits({"token_pass": None}, now=now) is None
+    unread = {"token_pass": {"remaining": None, "resets_at": "2026-12-01T00:00:00Z"}}
+    assert vercel.token_pass_usage_from_credits(unread, now=now) is None
+
+
+@pytest.mark.asyncio
+async def test_token_pass_usage_is_read_with_the_pass_key(monkeypatch) -> None:
+    calls = []
+
+    async def fake_get_json(url, *, operation, headers=None, timeout=30):  # noqa: ANN001, ANN202
+        calls.append((url, headers, timeout))
+        return {"token_pass": {"remaining": "75", "resets_at": "2999-01-01T00:00:00Z"}}
+
+    monkeypatch.setattr(vercel, "get_json", fake_get_json)
+    usage = await vercel.read_token_pass_usage("vck_pass", None)
+    assert calls == [
+        ("https://ai-gateway.vercel.sh/v1/credits", {"Authorization": "Bearer vck_pass"}, 8)
     ]
     assert usage is not None and usage.utilization == 0.5
 
