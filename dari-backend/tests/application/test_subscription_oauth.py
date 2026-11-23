@@ -1166,7 +1166,8 @@ async def test_one_email_connects_each_workspace_separately() -> None:
         await connect(None, None)
         await connect("org-a", "Mupt")
         assert await workspaces() == ["Mupt", "None"]
-        await connect("org-me", "Personal", plan="Max")
+        # Claude may name the same personal plan differently now (Ultra).
+        await connect("org-me", "Personal", plan="Ultra")
         assert await workspaces() == ["Mupt", "Personal"]
         # Another workspace on the same email is its own subscription.
         await connect("org-b", "Acme")
