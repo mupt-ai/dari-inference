@@ -927,21 +927,6 @@ def test_a_personal_endpoint_is_a_grant_with_a_key_and_monthly_limits() -> None:
             {"credential_id": codex, "max_percent": 80.0, "monthly_usd": None}
         ]
         token = _record(client, key)
-        # The router keeps a grant's leases under the grant's id.
-        lease = client.post(
-            "/internal/routing/leases",
-            headers=INTERNAL,
-            json={
-                "router_id": grant_id,
-                "lease_key": "speculation:conv-1",
-                "model": "openai/gpt-5.6-sol",
-                "reasoning_effort": "medium",
-                "start_turn": 0,
-                "turns_remaining": 2,
-                "expires_at": (datetime.now(tz=UTC) + timedelta(minutes=5)).isoformat(),
-            },
-        )
-        assert lease.status_code == 200, lease.text
         assert token is not None
         assert (token["kind"], token["expires_at"], token["usable"]) == (
             "key",

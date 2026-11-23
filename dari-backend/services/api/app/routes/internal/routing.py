@@ -31,13 +31,6 @@ from agent_host.contracts import (
     RoutingConversationTitleIngestResponseBody,
     RoutingConversationTitleEligibilityPayload,
     RoutingConversationTitleEligibilityResponseBody,
-    RoutingLeaseAppliedResponseBody,
-    RoutingLeaseBody,
-    RoutingLeaseKeyPayload,
-    RoutingLeaseLookupResponseBody,
-    RoutingLeasePrunePayload,
-    RoutingLeasePruneResponseBody,
-    RoutingLeaseUpsertPayload,
     RoutingPendingLeaseIngestPayload,
     RoutingPendingLeaseIngestResponseBody,
     RoutingPrefixStateIngestPayload,
@@ -84,13 +77,6 @@ from agent_host.application.link import link_grant_has_available_subscription
 from agent_host.application.organizations import OrganizationService
 from agent_host.application.routing_model_catalog import RouterModelExecutionConfig
 from agent_host.application.routing_request_costs import request_costs
-from agent_host.application.routing_leases import (
-    RoutingLeaseValue,
-    delete_routing_lease,
-    lookup_routing_lease,
-    prune_routing_leases,
-    upsert_routing_lease,
-)
 from agent_host.application.routing_session_pins import (
     lookup_session_pin,
     upsert_session_pin,
@@ -536,88 +522,6 @@ async def upsert_routing_session_pin(
     except OrganizationNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     return RoutingSessionPinUpsertResponseBody(applied=True)
-
-
-@router.post("/leases/lookup", response_model=RoutingLeaseLookupResponseBody)
-async def lookup_router_lease(
-    payload: RoutingLeaseKeyPayload,
-    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
-    settings: Settings = Depends(get_app_settings),
-    session: AsyncSession = Depends(get_db_session),
-) -> RoutingLeaseLookupResponseBody:
-    """Return the router's unexpired lease-store value under one key, or null."""
-    require_internal_token(settings, internal_token)
-    value = await lookup_routing_lease(
-        session, router_id=payload.router_id, lease_key=payload.lease_key
-    )
-    return RoutingLeaseLookupResponseBody(
-        lease=(
-            None
-            if value is None
-            else RoutingLeaseBody(
-                model=value.model,
-                reasoning_effort=value.reasoning_effort,
-                start_turn=value.start_turn,
-                turns_remaining=value.turns_remaining,
-                expires_at=value.expires_at,
-            )
-        ),
-    )
-
-
-@router.post("/leases", response_model=RoutingLeaseAppliedResponseBody)
-async def upsert_router_lease(
-    payload: RoutingLeaseUpsertPayload,
-    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
-    settings: Settings = Depends(get_app_settings),
-    session: AsyncSession = Depends(get_db_session),
-) -> RoutingLeaseAppliedResponseBody:
-    """Set the router's lease-store value under one key; the last write wins."""
-    require_internal_token(settings, internal_token)
-    try:
-        await upsert_routing_lease(
-            session,
-            router_id=payload.router_id,
-            lease_key=payload.lease_key,
-            value=RoutingLeaseValue(
-                model=payload.model,
-                reasoning_effort=payload.reasoning_effort,
-                start_turn=payload.start_turn,
-                turns_remaining=payload.turns_remaining,
-                expires_at=payload.expires_at,
-            ),
-        )
-    except OrganizationNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return RoutingLeaseAppliedResponseBody(applied=True)
-
-
-@router.post("/leases/delete", response_model=RoutingLeaseAppliedResponseBody)
-async def delete_router_lease(
-    payload: RoutingLeaseKeyPayload,
-    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
-    settings: Settings = Depends(get_app_settings),
-    session: AsyncSession = Depends(get_db_session),
-) -> RoutingLeaseAppliedResponseBody:
-    """Remove the router's lease-store value under one key, if any."""
-    require_internal_token(settings, internal_token)
-    await delete_routing_lease(
-        session, router_id=payload.router_id, lease_key=payload.lease_key
-    )
-    return RoutingLeaseAppliedResponseBody(applied=True)
-
-
-@router.post("/leases/prune", response_model=RoutingLeasePruneResponseBody)
-async def prune_router_leases(
-    payload: RoutingLeasePrunePayload,
-    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
-    settings: Settings = Depends(get_app_settings),
-    session: AsyncSession = Depends(get_db_session),
-) -> RoutingLeasePruneResponseBody:
-    """Remove the router's expired lease-store values."""
-    require_internal_token(settings, internal_token)
-    pruned = await prune_routing_leases(session, router_id=payload.router_id)
-    return RoutingLeasePruneResponseBody(pruned=pruned)
 
 
 @router.post(
