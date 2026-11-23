@@ -148,7 +148,21 @@ async def with_profile_plan(
         "claude_enterprise": "Enterprise",
     }
     plan = plans.get(organization_type) if isinstance(organization_type, str) else None
-    return replace(credential, plan=plan)
+    workspace_id = organization.get("uuid") if isinstance(organization, dict) else None
+    name = organization.get("name") if isinstance(organization, dict) else None
+    return replace(
+        credential,
+        plan=plan,
+        workspace_id=workspace_id if isinstance(workspace_id, str) and workspace_id else None,
+        # A personal plan's organization is named for the email; say Personal.
+        workspace_name=(
+            "Personal"
+            if plan in ("Pro", "Max")
+            else name
+            if isinstance(name, str) and name
+            else None
+        ),
+    )
 
 
 def credential_from_token(

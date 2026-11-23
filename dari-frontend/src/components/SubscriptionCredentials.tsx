@@ -269,6 +269,7 @@ function SubscriptionRow({
     account_email: accountEmail,
     plan,
     renews_at: renewsAt,
+    workspace_name: workspaceName,
   } = credential.safe_metadata;
   const billingUrl = credential.oauth_provider
     ? subscriptionProvider(credential.oauth_provider).billingUrl
@@ -319,9 +320,14 @@ function SubscriptionRow({
                 Banked Resets
               </span>
             ) : null}
-            {plan ? (
-              <span className="rounded-sm border border-border px-1.5 py-px text-xs text-faint">
-                {plan} Plan
+            {plan || workspaceName ? (
+              <span
+                className="max-w-56 truncate rounded-sm border border-border px-1.5 py-px text-xs text-faint"
+                title={workspaceName}
+              >
+                {[plan ? `${plan} Plan` : null, workspaceName]
+                  .filter(Boolean)
+                  .join(" · ")}
               </span>
             ) : null}
           </div>

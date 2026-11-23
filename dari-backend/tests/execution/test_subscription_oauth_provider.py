@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 import json
@@ -239,6 +240,8 @@ async def test_openai_device_code_flow(monkeypatch) -> None:
     assert completed.account_email == "plus@example.test"
     assert completed.safe_metadata() == {
         "account_email": "plus@example.test",
+        "workspace_id": "acct_123",
+        "workspace_name": "Personal",
         "plan": "Plus",
         "renews_at": "2026-12-01T00:00:00+00:00",
     }
@@ -341,6 +344,8 @@ async def test_openai_refresh_without_id_token_reads_the_plan_from_the_access_to
     )
 
     assert refreshed.safe_metadata() == {
+        "workspace_id": "acct_123",
+        "workspace_name": "Personal",
         "plan": "Pro",
         "renews_at": "2026-12-01T00:00:00+00:00",
     }
@@ -1143,3 +1148,73 @@ async def test_vercel_token_pass_stores_the_pasted_key_without_refresh() -> None
     assert credential.access_token == "vck_token_pass"
     assert credential.expires_at > datetime.now(tz=UTC) + timedelta(days=365)
     assert await client.refresh(credential) == credential
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("organization", "expected"),
+    [
+        (
+            {"uuid": "org-team", "name": "Mupt", "organization_type": "claude_team"},
+            ("org-team", "Mupt"),
+        ),
+        (
+            {
+                "uuid": "org-me",
+                "name": "max@example.test's Organization",
+                "organization_type": "claude_max",
+            },
+            ("org-me", "Personal"),
+        ),
+        ({"organization_type": "claude_team"}, (None, None)),
+    ],
+)
+async def test_anthropic_profile_names_the_organization(
+    monkeypatch, organization, expected
+) -> None:
+    async def fake_get_json(url, *, operation, headers=None, timeout=30):  # noqa: ANN001, ANN202
+        return {"organization": organization}
+
+    monkeypatch.setattr(anthropic, "get_json", fake_get_json)
+    credential = await anthropic.with_profile_plan(
+        anthropic.credential_from_token(
+            {"access_token": "a", "refresh_token": "r", "expires_in": 60}
+        )
+    )
+    assert (credential.workspace_id, credential.workspace_name) == expected
+
+
+
+@pytest.mark.asyncio
+async def test_openai_names_a_shared_workspace(monkeypatch) -> None:
+    looked_up: list[dict[str, str]] = []
+
+    async def fake_get_json(url, *, operation, headers=None, timeout=30):  # noqa: ANN001, ANN202
+        assert url == openai.ACCOUNTS_URL
+        looked_up.append(headers)
+        return {"accounts": {"acct_team": {"account": {"name": "Mupt"}}}}
+
+    monkeypatch.setattr(openai, "get_json", fake_get_json)
+    team = SubscriptionOAuthCredential(
+        provider=SubscriptionOAuthProvider.OPENAI_CODEX,
+        access_token="access",
+        refresh_token="refresh",
+        expires_at=datetime.now(tz=UTC),
+        account_id="acct_team",
+        plan="Team",
+        workspace_id="acct_team",
+    )
+    named = await openai.with_workspace_name(team)
+    assert named.workspace_name == "Mupt"
+    assert looked_up[0]["chatgpt-account-id"] == "acct_team"
+
+    # A personal plan is already named, so nothing is looked up.
+    personal = replace(team, workspace_name="Personal")
+    assert await openai.with_workspace_name(personal) is personal
+    assert len(looked_up) == 1
+
+    async def failing_get_json(url, *, operation, headers=None, timeout=30):  # noqa: ANN001, ANN202
+        raise SubscriptionOAuthProviderError("unavailable")
+
+    monkeypatch.setattr(openai, "get_json", failing_get_json)
+    assert (await openai.with_workspace_name(team)).workspace_name is None

@@ -1115,3 +1115,57 @@ async def test_a_later_report_never_shortens_a_hold() -> None:
         assert await current() == (later, "later limit")
     finally:
         await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_one_email_connects_each_workspace_separately() -> None:
+    engine, factory = await build_database()
+    cipher = InsecureTestCredentialCipher()
+    credentials = OrganizationCredentialService(
+        cipher=cipher, key_checker=StaticProviderKeyChecker()
+    )
+    provider = SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
+    name = "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN"
+    try:
+
+        async def connect(workspace: str | None, workspace_name: str | None) -> None:
+            credential = replace(
+                subscription_credential(provider),
+                account_email="ben@example.test",
+                workspace_id=workspace,
+                workspace_name=workspace_name,
+            )
+            async with factory() as session:
+                await credentials.upsert_oauth_credential(
+                    session,
+                    "org_123",
+                    name=name,
+                    credential=credential,
+                    encrypted_value=await cipher.encrypt(
+                        serialize_subscription_oauth_credential(credential)
+                    ),
+                    user_id="usr_owner",
+                )
+
+        async def workspaces() -> list[str | None]:
+            async with factory() as session:
+                records = await live_user_subscriptions(
+                    session, user_id="usr_owner", provider=provider
+                )
+                return sorted(
+                    str(record.safe_metadata.get("workspace_name")) for record in records
+                )
+
+        # A connection saved before workspaces were recorded matches by email,
+        # so its first sign-in after the change takes the workspace over.
+        await connect(None, None)
+        await connect("org-a", "Mupt")
+        assert await workspaces() == ["Mupt"]
+        # Another workspace on the same email is its own subscription.
+        await connect("org-b", "Acme")
+        assert await workspaces() == ["Acme", "Mupt"]
+        # Signing in to a workspace again replaces only that one.
+        await connect("org-a", "Mupt Renamed")
+        assert await workspaces() == ["Acme", "Mupt Renamed"]
+    finally:
+        await engine.dispose()

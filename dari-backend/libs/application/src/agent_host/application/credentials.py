@@ -427,8 +427,7 @@ class OrganizationCredentialService:
                 (
                     candidate
                     for candidate in live
-                    if credential.account_email is not None
-                    and _account_email(candidate) == credential.account_email
+                    if _same_subscription_account(candidate, credential)
                 ),
                 None,
             )
@@ -458,10 +457,7 @@ class OrganizationCredentialService:
             record.subscription_activated_at = None
             record.auto_redeem_resets = False
             record.label = None
-        elif (
-            credential.account_email is None
-            or credential.account_email != _account_email(record)
-        ):
+        elif not _same_subscription_account(record, credential):
             # Reconnecting a card to another (or an unidentified) account must not
             # inherit the previous account's holds or banked-reset choice.
             record.unavailable_until = None
@@ -1015,6 +1011,22 @@ def shown_subscription_usage(
 
 def _account_email(record: OrganizationCredential) -> str | None:
     return record.safe_metadata.get("account_email")
+
+
+def _same_subscription_account(
+    record: OrganizationCredential, credential: SubscriptionOAuthCredential
+) -> bool:
+    """Whether a sign-in is the account a stored connection holds. One email
+    can belong to several ChatGPT workspaces or Claude organizations, each its
+    own subscription, so the workspace decides when both know it; a connection
+    saved before workspaces were recorded falls back to its email."""
+    workspace = record.safe_metadata.get("workspace_id")
+    if workspace is not None and credential.workspace_id is not None:
+        return workspace == credential.workspace_id
+    return (
+        credential.account_email is not None
+        and _account_email(record) == credential.account_email
+    )
 
 
 def _active_unavailable_until(record: OrganizationCredential) -> datetime | None:

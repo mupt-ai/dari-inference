@@ -222,11 +222,17 @@ class SubscriptionOAuthCredential:
     account_email: str | None = None
     plan: str | None = None
     renews_at: datetime | None = None
+    # The ChatGPT workspace or Claude organization signed in to. One email can
+    # belong to several, each its own subscription, so connections match on it.
+    workspace_id: str | None = None
+    workspace_name: str | None = None
 
     def safe_metadata(self) -> dict[str, str]:
         """The display-only account details shown with the subscription."""
         metadata = {
             "account_email": self.account_email,
+            "workspace_id": self.workspace_id,
+            "workspace_name": self.workspace_name,
             "plan": self.plan,
             "renews_at": self.renews_at.isoformat() if self.renews_at else None,
         }

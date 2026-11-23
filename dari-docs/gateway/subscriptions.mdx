@@ -50,6 +50,8 @@ The same operations work from scripts:
 | `dari accounts subscription mark-available codex` | Clears a usage-limit hold early. |
 | `dari accounts subscription disconnect codex` | Removes a connection. |
 
+Each ChatGPT workspace or Claude organization is its own plan, even when one email belongs to several. Connect each one separately and pick it when the provider asks which to sign in to; `dari accounts` shows the workspace next to the plan, such as `Team · Acme`, and personal plans as `Personal`. Signing in to the same workspace again updates that plan rather than adding another.
+
 Reconnect a plan that has expired with `--reconnect <name>`. Commands that take a plan accept `claude-code` or `codex`, or the name of a connection from `list`.
 
 ## Usage Limits
