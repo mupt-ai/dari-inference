@@ -1019,13 +1019,16 @@ def _same_subscription_account(
     """Whether a sign-in is the account a stored connection holds. One email
     can belong to several ChatGPT workspaces or Claude organizations, each its
     own subscription, so the workspace decides when both know it; a connection
-    saved before workspaces were recorded falls back to its email."""
+    saved before workspaces were recorded falls back to its email, and to its
+    plan when both are known, so a Team sign-in never takes over a Max one."""
     workspace = record.safe_metadata.get("workspace_id")
     if workspace is not None and credential.workspace_id is not None:
         return workspace == credential.workspace_id
+    plan = record.safe_metadata.get("plan")
     return (
         credential.account_email is not None
         and _account_email(record) == credential.account_email
+        and (plan is None or credential.plan is None or plan == credential.plan)
     )
 
 

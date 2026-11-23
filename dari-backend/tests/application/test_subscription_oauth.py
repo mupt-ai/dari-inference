@@ -1128,10 +1128,13 @@ async def test_one_email_connects_each_workspace_separately() -> None:
     name = "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN"
     try:
 
-        async def connect(workspace: str | None, workspace_name: str | None) -> None:
+        async def connect(
+            workspace: str | None, workspace_name: str | None, plan: str = "Team"
+        ) -> None:
             credential = replace(
                 subscription_credential(provider),
                 account_email="ben@example.test",
+                plan=plan,
                 workspace_id=workspace,
                 workspace_name=workspace_name,
             )
@@ -1156,16 +1159,20 @@ async def test_one_email_connects_each_workspace_separately() -> None:
                     str(record.safe_metadata.get("workspace_name")) for record in records
                 )
 
-        # A connection saved before workspaces were recorded matches by email,
-        # so its first sign-in after the change takes the workspace over.
+        # A connection saved before workspaces were recorded matches by email
+        # and plan: a Team sign-in leaves an older Max connection alone, and
+        # one on the same plan takes it over.
+        await connect(None, None, plan="Max")
         await connect(None, None)
         await connect("org-a", "Mupt")
-        assert await workspaces() == ["Mupt"]
+        assert await workspaces() == ["Mupt", "None"]
+        await connect("org-me", "Personal", plan="Max")
+        assert await workspaces() == ["Mupt", "Personal"]
         # Another workspace on the same email is its own subscription.
         await connect("org-b", "Acme")
-        assert await workspaces() == ["Acme", "Mupt"]
+        assert await workspaces() == ["Acme", "Mupt", "Personal"]
         # Signing in to a workspace again replaces only that one.
         await connect("org-a", "Mupt Renamed")
-        assert await workspaces() == ["Acme", "Mupt Renamed"]
+        assert await workspaces() == ["Acme", "Mupt Renamed", "Personal"]
     finally:
         await engine.dispose()
