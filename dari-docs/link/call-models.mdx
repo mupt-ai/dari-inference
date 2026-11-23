@@ -121,8 +121,8 @@ Save what [`exchange`](/link/reference/http#exchange-code) returns the same way 
 | `POST /v1/messages` | Anthropic Messages |
 | `GET /v1/models` | Models this connection can name now. See [Get Models](/link/reference/http#get-models). |
 
-The endpoint is your client's protocol, not the provider. Any model the connection serves answers all three, so a ChatGPT plan's model serves `/v1/messages` too.
+The endpoint is your client's protocol, not the provider: any model the connection serves answers all three, so a ChatGPT plan's model answers `/v1/messages`.
 
 ## Thinking Level
 
-Name a level the way your protocol does: `reasoning_effort` on Chat Completions, `reasoning.effort` on Responses, `thinking` on Messages. A model named exactly is served at that level or refused with `400` (`thinking_level_unavailable` or `unsupported_reasoning_effort`); with none named, the provider's default applies. `X-Dari-Thinking-Level` on the reply says what was served.
+Name a level the way your protocol does: `reasoning_effort` on Chat Completions, `reasoning.effort` on Responses, `output_config.effort` on Messages. A model named exactly is served at that level, or refused with `400` (`thinking_level_unavailable` or `unsupported_reasoning_effort`) when it lacks it. With no level named, the provider's default applies. `X-Dari-Thinking-Level` on the reply says what was served.

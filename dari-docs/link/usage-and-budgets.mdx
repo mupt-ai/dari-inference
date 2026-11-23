@@ -40,7 +40,7 @@ Tags are comma-separated `key=value` pairs. Usage filters and groups by them.
 
 A user can cap the tokens your app may use per 5 hours and per week, such as "500K tokens / week". One cap covers the whole connection: all its plans and keys.
 
-It is set over the API, not on the connections page, which has [plan and key limits](#plan-and-key-limits) instead. Your app doesn't set it for them. On a self-hosted gateway, the operator sets it with the gateway key. On hosted Dari, only the user can, with their personal key or signed-in session.
+The user sets it over the API below. The connections page has [plan and key limits](#plan-and-key-limits), not this cap. Your app doesn't set it for them. On a self-hosted gateway, the operator sets it with the gateway key. On hosted Dari, only the user can, with their personal key or signed-in session.
 
 ```bash
 curl -X PUT $DARI_GATEWAY_URL/v1/link/grants/<grant id>/budget \

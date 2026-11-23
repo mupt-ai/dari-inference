@@ -10,7 +10,7 @@ npm install @mupt-ai/dari-gateway
 
 Everything below imports from `@mupt-ai/dari-gateway/link/client`. Walkthrough: the [Quickstart](/link/quickstart).
 
-The browser calls (`DariLink`) are an ES module: bundle them into your page with your bundler (Vite, esbuild), whatever language your server is in.
+`DariLink` runs in the browser as an ES module. Bundle it into your page (Vite, esbuild), also when your server isn't Node.
 
 ## createLinkToken()
 
@@ -48,7 +48,7 @@ const { code } = await DariLink.open(async () => ({
 - `error`: `access_denied`, `popup_closed`, `popup_blocked`, or, without a link token, `insecure_context` on a page that is neither `https` nor `localhost`.
 - `step`: `connect_subscription` or `choose_plans`, the last step the user reached.
 
-`open` first fetches `/.well-known/oauth-authorization-server` from the gateway. With a Content Security Policy, allow the gateway's origin in `connect-src`.
+`open` fetches `/.well-known/oauth-authorization-server` from the gateway. With a Content Security Policy, allow the gateway's origin in `connect-src`.
 
 ## DariLink.renderButton()
 
@@ -76,7 +76,7 @@ const { refreshToken, grantId } = await exchange({ gatewayUrl, clientId, clientS
 | `childToken()` | A short-lived token for a sandbox. See [Sandboxes](/link/sandboxes). |
 | `revoke()` | Disconnects. See [Manage Connections](/link/manage-connections#disconnect). |
 
-These calls throw `LinkError` with `code`, `status`, and `unlinked`. `linkFetch` is a `fetch`: it returns the gateway's response, refusals included, and throws only when its refresh fails.
+These calls throw `LinkError` with `code`, `status`, and `unlinked`. `linkFetch` is a `fetch`: it returns the gateway's response, refusals included, and throws only when it has no access token to send: a failed refresh, or `not_linked`.
 
 ## Redirect Page
 

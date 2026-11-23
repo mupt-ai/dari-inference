@@ -229,7 +229,7 @@ Each `plans[]` entry:
 | `serves` | `any_app`, `claude_code_only`, or `muse_code_only`. |
 | `state` | `ready`, or `plan_limit`: at its own usage limit until `available_at`. |
 | `available_at` | When a `plan_limit` plan serves again. `null` when ready. |
-| `usage` | Quota windows the plan last reported: `window_minutes`, `utilization` (0 to 1), `resets_at`, and `model_family` when one family applies. These are the plan's own windows, not your app's: empty until the plan has served a request through Dari for any app, so a new connection can already show them. |
+| `usage` | Quota windows the plan last reported: `window_minutes`, `utilization` (0 to 1), `resets_at`, and `model_family` when one family applies. The plan's windows, not your app's: empty until the plan has served a request through Dari, for any app. |
 | `models` | Models this plan serves: `id` and `name`. Empty while at its limit. |
 
 ---
@@ -333,7 +333,7 @@ The Link approval page. With a link token, [`DariLink.open`](/link/web#darilink-
 | `code_challenge` | yes | The base64url SHA-256 of the verifier your app keeps |
 | `code_challenge_method` | yes | `S256` |
 | `scope` | no | `route`, the only scope |
-| `response_mode` | no | `web_message` posts `{"type": "dari-link", "code", "state"}` (or `error`) to the opening window. Before it, the page posts each step the user reaches as `{"type": "dari-link-event", …}`: ignore every other type. Default: a redirect to `redirect_uri`. |
+| `response_mode` | no | `web_message` posts `{"type": "dari-link", "code", "state"}` (or `error`) to the opening window. Before it, the page posts each step the user reaches as `{"type": "dari-link-event", …}`; act only on `dari-link`. Default: a redirect to `redirect_uri`. |
 | `plans`, `key_providers`, `client`, `purpose_any_app` | no | The [`createLinkToken`](/link/web#createlinktoken) options in space-separated form: `plans`, `keyProviders`, `clients`, and `purposes`. `purpose_claude_code` and `purpose_muse_code` also exist. |
 | `grant_id` | no | An existing connection, to open in [update mode](/link/manage-connections#update-mode). |
 

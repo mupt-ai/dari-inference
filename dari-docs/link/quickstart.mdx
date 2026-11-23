@@ -14,7 +14,7 @@ npm install @mupt-ai/dari-gateway
 
 ## 2. Create A Link Token
 
-Your server makes a link token for the signed-in user. The routes below are for an Express app with `express.json()` and your own sign-in: check the user's session in each, and protect them from cross-site requests like any route that changes an account.
+Your server makes a link token for the signed-in user. The routes below assume an Express app with `express.json()` and your own sign-in. Check the user's session in each, and protect `/api/dari/connect` from cross-site requests: it changes the user's account.
 
 ```ts
 import { createLinkToken } from "@mupt-ai/dari-gateway/link/client";

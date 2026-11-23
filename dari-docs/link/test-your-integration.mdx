@@ -27,8 +27,7 @@ test("a user connects, and your app calls a model", async () => {
   try {
     const app = "http://localhost:3000"; // your app, started with dari.app's settings
 
-    // 1. Your page asks your server for a link token. Keep your app's session cookie
-    //    (sign in to your app first if this route doesn't start the session).
+    // 1. Your page asks your server for a link token. Keep your app's session cookie.
     const started = await fetch(`${app}/api/dari/link-token`, { method: "POST" });
     const cookie = started.headers.get("set-cookie")!.split(";")[0]!;
     const { linkToken } = await started.json();
@@ -49,7 +48,7 @@ test("a user connects, and your app calls a model", async () => {
     expect((await fetch(`${app}/api/ask`, { method: "POST", headers: { cookie } })).status).toBe(200);
 
     // 5. Check what reached the provider.
-    //    `call.model` is the model that served: with `dari/routing`, the router's pick.
+    //    `call.model` is the model served: with `dari/routing`, the router's pick.
     expect(dari.calls.map((call) => call.kind)).toEqual(["openai_codex"]);
   } finally {
     await dari.stop(); // always stop, even when the test fails
@@ -121,7 +120,7 @@ An unknown plan or key, or a non-numeric port, makes the stub exit with a messag
 
 ## Options
 
-Node `startStubGateway` takes the same settings in camelCase: `plans`, `keys`, `models` (a non-catalog name fails the start), `redirectUri`, `gatewayKey`, `port`, `allowHttpRedirectHosts`, and `owner` (`"gateway"` connects plans as the gateway owner's; default `"link_user"`). `upstream` is a Node-only function that answers each provider call: it takes the call (`kind`, `path`, `model`, and more) and returns a `Response` in that provider's own format. Each start uses a fresh database.
+Node `startStubGateway` takes the same settings in camelCase: `plans`, `keys`, `models` (a non-catalog name fails the start), `redirectUri`, `gatewayKey`, `port`, `allowHttpRedirectHosts`, and `owner` (`"gateway"` connects plans as the gateway owner's; default `"link_user"`). `upstream` is a Node-only function that answers each provider call: it takes the call (`kind`, `provider`, `path`, `model`, `effort`, `thinking`, `headers`) and returns a `Response` in that provider's own format. Each start uses a fresh database.
 
 A Claude plan serves only Claude Code, so name the agent:
 
