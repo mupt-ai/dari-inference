@@ -4,114 +4,185 @@ description: "Run your tests against a real gateway on stand-in plans."
 icon: "flask"
 ---
 
-The stub gateway is the real self-hosted gateway with stand-in plans behind it. Nothing reaches a provider and nothing is paid for, so you don't need a fake Dari.
+The stub gateway is the real self-hosted gateway with stand-in plans behind it. Nothing reaches a provider or costs anything.
 
-<CodeGroup>
-```ts Node
+## Setup
+
+The stub runs on [Bun](https://bun.sh) 1.3 or later, even from a Python, Go, or other project: install Bun and Node, then the package.
+
+```bash
+npm install -D @mupt-ai/dari-gateway
+```
+
+In a Bun test, import `@mupt-ai/dari-gateway/self_host/stub_gateway`. From any other runner, run `npx dari-gateway-stub`, which needs the package installed (an `npm install -D` in a throwaway `package.json` is enough) and `bun` on your `PATH`.
+
+## Run It In A Bun Test
+
+```ts Node (Bun test)
+import { expect, test } from "bun:test";
 import { startStubGateway } from "@mupt-ai/dari-gateway/self_host/stub_gateway";
 
-const dari = await startStubGateway({ plans: ["openai_codex"] });
+test("a user connects, and your app calls a model", async () => {
+  const dari = await startStubGateway({ plans: ["openai_codex"] }); // one ChatGPT plan
+  try {
+    const app = "http://localhost:3000"; // your app, started with dari.app's settings
 
-// Point your app at it: gatewayUrl, clientId, clientSecret, redirectUri.
-configure(dari.app);
+    // 1. Your page asks your server for a link token. Keep the session cookie.
+    const started = await fetch(`${app}/api/dari/link-token`, { method: "POST" });
+    const cookie = started.headers.get("set-cookie")!.split(";")[0]!;
+    const { linkToken } = await started.json();
 
-// The user clicks Connect with Dari and approves. This is what your page gets:
-const { code, codeVerifier } = await dari.connect();
-await myApp.post("/api/dari/connect", { code, codeVerifier });
+    // 2. The user approves. approve() drives the approval page as the stub's user.
+    const url = `${dari.baseUrl}/v1/link/authorize?link_token=${encodeURIComponent(linkToken)}&response_mode=web_message`;
+    const { message } = await dari.approve(url);
 
-// Run what your app does, then check what reached the provider.
-expect(dari.calls).toEqual([expect.objectContaining({ kind: "openai_codex", model: "gpt-5.5" })]);
+    // 3. Your page sends the code to your server.
+    const connected = await fetch(`${app}/api/dari/connect`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie },
+      body: JSON.stringify({ code: message.code }),
+    });
+    expect(connected.status).toBe(204);
 
-await dari.stop();
+    // 4. Your app asks a model a question through its own route.
+    expect((await fetch(`${app}/api/ask`, { method: "POST", headers: { cookie } })).status).toBe(200);
+
+    // 5. Check what reached the provider.
+    expect(dari.calls.map((call) => [call.kind, call.model])).toEqual([["openai_codex", "gpt-5.6-sol"]]);
+  } finally {
+    await dari.stop(); // always stop, even when the test fails
+  }
+});
 ```
 
-```python Python
-import json, subprocess, requests
+Approve through `approve` with your app's link token. `connect()` skips the page but makes its own PKCE pair, so its `code` needs `codeVerifier` and `redirectUri` at the exchange: it suits an app without a server, not a link-token connect endpoint.
 
-stub = subprocess.Popen(["npx", "dari-gateway-stub", "--plans", "openai_codex"],
-    stdout=subprocess.PIPE, text=True)
-dari = json.loads(stub.stdout.readline())
+Access tokens last an hour, and the stub has no clock to move. To test an expired one, send a made-up `dlk_at_…` token: it gets the same `401` (`authentication_error`). Usage is recorded just after the reply, so poll `GET /v1/link/usage/requests/<X-Request-Id>` until it stops answering `404`.
 
-# Point your app at it: gatewayUrl, clientId, clientSecret, redirectUri.
-configure(dari["app"])
+## Run It As A Process
 
-# The user clicks Connect with Dari and approves. This is what your page gets:
-approved = requests.post(f"{dari['controlUrl']}/connect").json()
-my_app.post("/api/dari/connect",
-    json={"code": approved["code"], "codeVerifier": approved["code_verifier"]})
+From any other runner, the stub prints one JSON line, then serves until stopped:
 
-# Run what your app does, then check what reached the provider.
-calls = requests.get(f"{dari['controlUrl']}/served").json()["calls"]
-assert [(call["kind"], call["model"]) for call in calls] == [("openai_codex", "gpt-5.5")]
-
-stub.terminate()
+```bash
+npx dari-gateway-stub --plans openai_codex --port 8787 --redirect-uri http://localhost:3000/dari/callback
 ```
 
-```go Go
-stub := exec.Command("npx", "dari-gateway-stub", "--plans", "openai_codex")
-out, _ := stub.StdoutPipe()
-if err := stub.Start(); err != nil {
-	t.Fatal(err)
+```json startup line
+{
+  "baseUrl": "http://127.0.0.1:8787",
+  "gatewayKey": "k",
+  "planIds": ["cred_…"],
+  "keyIds": [],
+  "userCookie": "dari_link_user=eyJ…",
+  "controlUrl": "http://127.0.0.1:52341",
+  "app": {
+    "gatewayUrl": "http://127.0.0.1:8787",
+    "clientId": "lnk_…",
+    "clientSecret": "dlk_cs_…",
+    "redirectUri": "http://localhost:3000/dari/callback"
+  }
 }
-defer stub.Process.Signal(os.Interrupt)
-
-var dari struct {
-	ControlURL string `json:"controlUrl"`
-	App        struct{ GatewayURL, ClientID, ClientSecret, RedirectURI string }
-}
-json.NewDecoder(out).Decode(&dari)
-
-// Point your app at it.
-configure(dari.App.GatewayURL, dari.App.ClientID, dari.App.ClientSecret, dari.App.RedirectURI)
-
-// The user clicks Connect with Dari and approves. This is what your page gets:
-var approved struct {
-	Code         string `json:"code"`
-	CodeVerifier string `json:"code_verifier"`
-}
-res, err := http.Post(dari.ControlURL+"/connect", "application/json", nil)
-if err != nil {
-	t.Fatal(err)
-}
-json.NewDecoder(res.Body).Decode(&approved)
-myApp.Connect(approved.Code, approved.CodeVerifier)
-
-// Run what your app does, then check what reached the provider.
-var served struct {
-	Calls []struct{ Kind, Model string }
-}
-res, _ = http.Get(dari.ControlURL + "/served")
-json.NewDecoder(res.Body).Decode(&served)
 ```
-</CodeGroup>
 
-The Node tab runs the gateway inside a Bun test. Any other runner starts it as a process, as the Python and Go tabs do (`npm install -D @mupt-ai/dari-gateway`; Bun runs it): it prints one JSON line with `app` and a `controlUrl`, and `POST <controlUrl>/connect` answers `{"code", "code_verifier", "state"}`.
-
-## What You Can Set Up
-
-| Option | Does |
+| Field | Use |
 | --- | --- |
-| `plans` | One stand-in plan each: `openai_codex`, `anthropic_claude_code` |
-| `keys` | An API key each for the same user: `anthropic`, `openai`, `openrouter` |
-| `models` | The models the gateway serves |
-| `redirectUri` | The redirect URI `app` is registered with |
+| `baseUrl` | The gateway. Your app's `gatewayUrl`, and the approval page's origin. |
+| `app` | Your app's settings, already registered as a Server app. |
+| `controlUrl` | The stand-in provider and test endpoints. Not the gateway. |
+| `gatewayKey` | Manages every connection. For budgets and disconnects in tests. |
+| `planIds`, `keyIds` | The user's plan and key ids, in the order requested. |
+| `userCookie` | The `Cookie` value that signs the approval page in as the stub's user. |
 
-## What The User Does
+Control endpoints on `controlUrl`, JSON in and out:
 
-The process form takes the same options as JSON on `POST <controlUrl>/connect`: `credential_ids`, `grant_id`, `deny`.
+| Endpoint | Does |
+| --- | --- |
+| `POST /approve` | Drives the approval page with `{"url": <authorize URL>}`, such as `<baseUrl>/v1/link/authorize?link_token=…&response_mode=web_message`. Answers `{"message": {code, state}, "target_origin"}`. |
+| `POST /connect` | Approves for you, as `connect()` does. Answers `{"code", "code_verifier", "state"}`. Takes optional `credential_ids`, `deny`, `clients`, `plans`, `key_providers`, `grant_id`. |
+| `GET /served` | Every provider call so far: `{"calls": [...]}`. |
+| `GET /messages` | Every `/approve` answer so far. |
+| `POST /state` | Sets the error state, as `setState()` does. |
+
+### Flags
+
+| Flag | Does |
+| --- | --- |
+| `--plans` | `openai_codex` (ChatGPT), `anthropic_claude_code` (Claude). Default: one ChatGPT plan. |
+| `--keys` | API keys for the same user: `anthropic`, `openai`, `openrouter`. Default: none. |
+| `--models` | Default router models, canonical ids such as `openai/gpt-5.6-sol`. |
+| `--key` | The gateway key. Default: `k`. |
+| `--port` | Gateway port. `0` or omitted picks a free port; `baseUrl` shows it. |
+| `--redirect-uri` | The redirect URI `app` is registered with. Default: `https://app.test/dari/callback`. |
+| `--allow-http-redirect-host` | A host allowed to register `http` redirect URIs, such as `*.example.ts.net`. Repeat per host. `localhost`, `127.0.0.1`, `[::1]` always are. |
+
+An unknown plan or key, or a non-numeric port, makes the stub exit with a message.
+
+## Options
+
+Node `startStubGateway` takes the same settings in camelCase: `plans`, `keys`, `models` (a non-catalog name fails the start), `redirectUri`, `gatewayKey`, `port`, `allowHttpRedirectHosts`, and `owner` (`"gateway"` connects plans as the gateway owner's; default `"link_user"`). `upstream` is a Node-only function that answers each provider call. Each start uses a fresh database.
+
+A Claude plan serves only Claude Code, so name the agent:
+
+```ts Node (Bun test)
+const claude = await startStubGateway({ plans: ["anthropic_claude_code"] });
+await claude.connect({ clients: ["claude_code"] }); // Claude Code only
+```
+
+## Test Approvals
 
 | Call | The user |
 | --- | --- |
-| `dari.connect()` | Shares everything your app can use |
+| `dari.connect()` | Shares everything; returns `{code, codeVerifier, state}` |
 | `dari.connect({ credentialIds: [dari.planIds[0]] })` | Shares only that plan |
+| `dari.connect({ clients: ["claude_code"] })` | Offers Claude plans to a Claude Code app |
 | `dari.connect({ grantId })` | Changes an existing connection |
-| `dari.connect({ deny: true })` | Denies. Rejects with `access_denied`, as `DariLink.open` does |
+| `dari.connect({ deny: true })` | Denies. Rejects with `LinkError`, `code` `access_denied` |
+| `dari.approve(url, { credentialIds?, deny? })` | Drives the approval page at `url`: `<baseUrl>/v1/link/authorize?link_token=…&response_mode=web_message`. Returns `{message, targetOrigin}`; `message.code` is the code |
+
+## Click Through The Stub By Hand
+
+Run the stub on a fixed port with a `localhost` redirect URI, then:
+
+1. Set your app's `gatewayUrl` to `baseUrl`, and `clientId`, `clientSecret`, `redirectUri` to the `app` values.
+2. Click **Connect with Dari**. The popup shows the stub's approval page, with no user yet.
+3. Add a cookie for `127.0.0.1` named `dari_link_user`, with the value from `userCookie` (the part after `dari_link_user=`), and path `/v1/link/`. Reload the popup. Without it, the page asks for a real plan.
+4. Tick the stub's plan and allow the app. The popup closes and your app gets its `code`.
 
 ## Force An Error
 
 | Call | Then |
 | --- | --- |
-| `dari.setState({ limited: true })` | Every plan is at its usage limit: requests are refused, and `plans[].state` goes `plan_limit` |
-| `dari.setState({ weekly: 0.9 })` | Plans report 90% of the week used |
-| `POST <controlUrl>/state` with the same JSON | The same, for the process form |
-| [`revoke`](/link/manage-connections#disconnect) | The connection is gone: `unlinked` errors |
+| `dari.setState({ limited: true })` | Every plan is at its limit for an hour. `plans[].state` is `plan_limit`. Link requests get `424 subscription_exhausted` with `error.resets_at` and `Retry-After`. |
+| `dari.setState({ limited: false })` | Clears the limit. |
+| `dari.setState({ weekly: 0.9 })` | Replies report 90% of the week used, which fills `plans[].usage`. `five_hour` works the same way. |
+
+### Force A Budget Hit
+
+Set a one-token cap on a connection with nothing used in the window. Once the first request is recorded, the next gets `424 grant_budget_exhausted` with `error.resets_at` and `Retry-After`:
+
+```ts Node (Bun test)
+await fetch(`${dari.baseUrl}/v1/link/grants/${grantId}/budget`, {
+  method: "PUT",
+  headers: { authorization: `Bearer ${dari.gatewayKey}`, "content-type": "application/json" },
+  body: JSON.stringify({ budget: [{ window_minutes: 300, max_tokens: 1 }] }),
+});
+```
+
+`grantId` is the `grantId` from `exchange`. Send `"budget": []` to lift it.
+
+### Disconnect
+
+| Who | How in a test | Next call gets |
+| --- | --- | --- |
+| The user, at Dari | `DELETE <baseUrl>/v1/link/grants/<grantId>` with `Authorization: Bearer <gatewayKey>` | `401 grant_revoked`, `error.revoked_by: "user"` |
+| Your app | [`revoke`](/link/manage-connections#disconnect) with the refresh token | `401 grant_revoked`, `error.revoked_by: "app"` |
+
+Only the user's disconnect shows Reconnect; after your own, delete the token and show Connect. Once the access token is gone, a refresh answers `400 invalid_grant` for both, with no `revoked_by`. See [When To Show Reconnect](/link/manage-connections#when-to-show-reconnect).
+
+### Reset Everything
+
+Set `setState({ limited: false })`, `"budget": []`, and `"limits": []`. A fresh `startStubGateway` starts with none.
+
+## The Stub Versus Production
+
+The stub runs the gateway's own code, so its answers match. It differs in three ways: its plans and keys never reach a provider, its users come from `userCookie` rather than sign-in, and each start creates a fresh app database.

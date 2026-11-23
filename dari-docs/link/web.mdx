@@ -1,323 +1,87 @@
 ---
 title: "Link Web SDK"
-description: "Reference for integrating with the Link JavaScript SDK."
+description: "Reference for the Link JavaScript SDK."
 icon: "code"
 ---
 
-Prefer to learn with a walkthrough? See the [Quickstart](/link/quickstart).
-
-## Installation
-
-<CodeGroup>
-```bash npm
+```bash
 npm install @mupt-ai/dari-gateway
 ```
 
-```html Script Tag
-<script type="module">
-  import { DariLink } from "https://cdn.jsdelivr.net/npm/@mupt-ai/dari-gateway@1/dist/link/client.js";
-</script>
-```
-</CodeGroup>
+Everything below imports from `@mupt-ai/dari-gateway/link/client`. Walkthrough: the [Quickstart](/link/quickstart).
 
-With npm, import the client where you use it:
+## createLinkToken()
 
-```js Import Link
-import { DariLink } from "@mupt-ai/dari-gateway/link/client";
-```
+On your server, for the signed-in user. Lasts four hours.
 
-The client is one file with no dependencies. It works in any framework: in React, call it from an event handler, as the samples below show.
-
-### CSP Directives
-
-If you are using a Content Security Policy (CSP), use the following directives to allow Link traffic:
-
-```text CSP Directives
-connect-src https://routing.dari.dev;
-script-src https://cdn.jsdelivr.net;
-```
-
-`connect-src` is your gateway's origin, which Link asks where to expect the result from. `script-src` is needed only for the script tag.
-
-## open()
-
-`DariLink.open` accepts one argument, a configuration `Object`, opens Link in a popup, and returns a `Promise`. The promise resolves with a `code` once your user allows your app, and rejects with a `LinkError` when they leave without allowing it.
-
-Call `open` straight from a click handler, so the browser allows the popup. If the configuration comes from your server, pass a function that returns it (`DariLink.open(async () => ({ ... }))`): Link opens the popup first and then awaits it.
-
-**Properties**
-
-<ParamField path="gatewayUrl" type="string" required>
-  The environment to connect on: `https://routing.dari.dev` for hosted Dari, or your own gateway's URL.
-</ParamField>
-
-<ParamField path="clientId" type="string" required>
-  Your app's `client_id`.
-</ParamField>
-
-<ParamField path="redirectUri" type="string" required>
-  One of your app's registered redirect URIs. Link returns to it when the popup cannot reach your window. Its page must call [`callback()`](#callback).
-</ParamField>
-
-<ParamField path="plans" type="[string]">
-  The kinds of plan to offer. By default Link offers every kind your app can use.
-
-  Possible values: `openai_codex`, `anthropic_claude_code`, `github_copilot`, `xai_grok`, `opencode_go`, `meta_muse`, `vercel_token_pass`, `api_key`
-</ParamField>
-
-<ParamField path="keyProviders" type="[string]">
-  The providers whose API keys your app can use, such as `["openai", "openrouter"]`. By default Link offers every one. See [What Users Can Connect](/link/what-users-can-connect#api-keys).
-</ParamField>
-
-<ParamField path="clients" type="[string]">
-  The coding agents your app runs itself. A Claude plan serves only Claude Code, and a Meta Muse plan only Muse Code, so Link offers those plans only to an app that names the agent.
-
-  Possible values: `claude_code`, `codex`, `muse_code`, `opencode`, `pi`, `openclaw`, `hermes`
-</ParamField>
-
-<ParamField path="purposes" type="object">
-  What your app does with the plans, shown beside them in Link.
-
-  <Expandable title="properties">
-    <ParamField path="any_app" type="string">
-      For plans and keys that serve any app, such as `"Runs your evals"`.
-    </ParamField>
-    <ParamField path="claude_code" type="string">
-      For plans that serve only Claude Code.
-    </ParamField>
-    <ParamField path="muse_code" type="string">
-      For plans that serve only Muse Code.
-    </ParamField>
-  </Expandable>
-</ParamField>
-
-<ParamField path="grantId" type="string">
-  The `grant_id` of an existing connection. Opens Link in [update mode](/link/manage-connections#update-mode), where the user changes what that connection shares.
-</ParamField>
-
-<ParamField path="onEvent" type="callback">
-  A function that is called when your user reaches a step in Link. See [onEvent](#onevent).
-</ParamField>
-
-<ParamField path="onExit" type="callback">
-  A function that is called when your user leaves Link without allowing your app. See [onExit](#onexit).
-</ParamField>
-
-<ParamField path="codeChallenge" type="string">
-  A PKCE challenge made on your server, with `state`. See [Server-Made PKCE](#server-made-pkce).
-</ParamField>
-
-<ParamField path="state" type="string">
-  The `state` made with `codeChallenge`.
-</ParamField>
-
-<CodeGroup>
-```js JavaScript
-button.onclick = async () => {
-  const { code, codeVerifier } = await DariLink.open({
-    gatewayUrl: "https://routing.dari.dev",
-    clientId: "lnk_…",
-    redirectUri: "https://myapp.com/dari/callback",
-    onEvent: (step) => {},
-    onExit: ({ error, step }) => {},
-  });
-  // send code and codeVerifier to your server
-};
-```
-
-```tsx React
-const connect = async () => {
-  const { code, codeVerifier } = await DariLink.open({
-    gatewayUrl: "https://routing.dari.dev",
-    clientId: "lnk_…",
-    redirectUri: "https://myapp.com/dari/callback",
-    onEvent: (step) => {},
-    onExit: ({ error, step }) => {},
-  });
-  // send code and codeVerifier to your server
-};
-
-return <button onClick={connect}>Connect with Dari</button>;
-```
-</CodeGroup>
-
-**Returns**
-
-<ResponseField name="code" type="string">
-  A temporary code for the new connection. Send it to your server, which exchanges it at [`/v1/link/token`](/link/reference/http#exchange-code). It is single-use and expires in 10 minutes.
-</ResponseField>
-
-<ResponseField name="codeVerifier" type="nullable, string">
-  The PKCE verifier that redeems `code`. Send it to your server with the code. `null` when your server made the pair.
-</ResponseField>
-
-<ResponseField name="state" type="string">
-  The state of this Link session.
-</ResponseField>
-
-```js Result schema
-{
-  code: 'dlk_code_9mVxq3hTnA1cJ7oYb0sKe2Rw',
-  codeVerifier: 'w6uP8zQxHn3vTdKbY1mEoLr5cJ7sA0fG2iX4tNqWy9U',
-  state: 'c0Vd3nXo7Q2kLm5PzR8tYw',
-}
-```
-
-## onEvent
-
-The `onEvent` callback is called when your user reaches a step in Link. It takes one argument, a `step` string. Use it to see where users drop off.
-
-**Properties**
-
-<ParamField path="step" type="string">
-  The step the user just reached.
-
-  `connect_subscription`: The user has nothing to share yet and is connecting a plan or key.
-
-  `choose_plans`: The user is choosing which plans and keys your app may use.
-</ParamField>
-
-```js JavaScript
-DariLink.open({
-  ...,
-  onEvent: (step) => {
-    // send the step to your analytics
-    analytics.track("dari_step", { step });
-  },
+```ts
+const { linkToken } = await createLinkToken({
+  gatewayUrl: "https://routing.dari.dev",
+  clientId: process.env.DARI_CLIENT_ID,
+  clientSecret: process.env.DARI_CLIENT_SECRET,
 });
 ```
 
-## onExit
+| Option | Meaning |
+| --- | --- |
+| `plans` | Plan kinds to offer, such as `["openai_codex", "api_key"]`. Default: all. See [What Users Can Connect](/link/what-users-can-connect). |
+| `keyProviders` | API key providers, such as `["openai", "openrouter"]`. Default: all. |
+| `clients` | Coding agents your app runs, such as `["claude_code"]`. Claude and Muse plans need this. |
+| `purposes` | Text shown beside the plans: `{ any_app, claude_code, muse_code }`. |
+| `grantId` | An existing connection, to let the user change it ([update mode](/link/manage-connections#update-mode)). |
 
-The `onExit` callback is called when your user leaves Link without allowing your app, just before `open` rejects. It takes one argument, an `Object` with the `error` and the last `step`. `open` rejects with a `LinkError` whose `code` is the same `error`.
+## DariLink.open()
 
-**Properties**
+In the browser, from a click. Resolves with `{ code }`; rejects with a `LinkError` if the user leaves.
 
-<ParamField path="error" type="string">
-  Why Link ended.
-
-  `access_denied`: The user chose Deny.
-
-  `popup_closed`: The user closed the popup.
-
-  `popup_blocked`: The browser blocked the popup. Call `open` straight from a click.
-
-  `insecure_context`: The page is not https or localhost, so it cannot make its PKCE pair. See [Server-Made PKCE](#server-made-pkce).
-</ParamField>
-
-<ParamField path="step" type="nullable, string">
-  The last step the user reached: `connect_subscription` or `choose_plans`. `denied` when the user chose Deny, and `null` when they reached no step.
-</ParamField>
-
-```js JavaScript
-try {
-  await DariLink.open({
-    ...,
-    onExit: ({ error, step }) => {
-      analytics.track("dari_exit", { error, step });
-    },
-  });
-} catch (error) {
-  if (error.code === "popup_blocked") showAllowPopups();
-}
+```js
+const { code } = await DariLink.open(async () => ({
+  gatewayUrl: "https://routing.dari.dev",
+  linkToken: (await (await fetch("/api/dari/link-token", { method: "POST" })).json()).linkToken,
+  onExit: ({ error, step }) => {}, // optional
+  onEvent: (step) => {}, // optional
+}));
 ```
 
-```js Exit schema
-{
-  error: 'popup_closed',
-  step: 'choose_plans',
-}
+- `error`: `access_denied`, `popup_closed`, or `popup_blocked`.
+- `step`: `connect_subscription` or `choose_plans`, the last step the user reached.
+
+## DariLink.renderButton()
+
+```js
+DariLink.renderButton(document.getElementById("connect-dari"), { onClick: () => { /* call open */ } });
 ```
 
-## callback()
+`theme`: `dark` (default, for light pages) or `light`. `label`: defaults to "Connect with Dari".
 
-`DariLink.callback` hands a result that arrived on your redirect URI back to the window that called `open`, then closes the popup. A popup that signed your user in along the way can lose its link to your window, and Link then returns to your redirect URI instead. Call `callback` on that page.
+## exchange()
 
-<CodeGroup>
-```js JavaScript
-DariLink.callback();
+On your server. Redeems the code once, within 10 minutes. Save `refreshToken` with the user.
+
+```ts
+const { refreshToken, grantId } = await exchange({ gatewayUrl, clientId, clientSecret, code });
 ```
 
-```html Script Tag
+## Other Server Calls
+
+| Call | Does |
+| --- | --- |
+| `linkFetch({ ..., refreshToken })` | A `fetch` for the gateway that attaches and refreshes the access token. See [Call Models](/link/call-models). |
+| `grant()` | The connection's plans, models, and state. See [Get Grant](/link/reference/http#get-grant). |
+| `usage()` | Tokens and cost. See [Usage And Budgets](/link/usage-and-budgets). |
+| `childToken()` | A short-lived token for a sandbox. See [Sandboxes](/link/sandboxes). |
+| `revoke()` | Disconnects. See [Manage Connections](/link/manage-connections#disconnect). |
+
+Every call throws `LinkError` with `code`, `status`, and `unlinked`.
+
+## Redirect Page
+
+If a sign-in inside the popup loses its link to your page, Link finishes on your redirect URI instead. Serve this there:
+
+```html
 <script src="https://routing.dari.dev/v1/link/callback.js"></script>
 ```
-</CodeGroup>
 
-The script tag is the whole page: your gateway serves it. `callback` returns `false` when the page holds no Link result.
+## Apps Without A Server
 
-## renderButton()
-
-`DariLink.renderButton` draws the standard **Connect with Dari** button into an element. It takes the element and a configuration `Object`.
-
-**Properties**
-
-<ParamField path="onClick" type="callback" required>
-  A function that is called when the button is pressed. Call `open` from it.
-</ParamField>
-
-<ParamField path="theme" type="string">
-  `dark` is a black button for light pages, and `light` a white button for dark pages.
-
-  Default: `dark`
-</ParamField>
-
-<ParamField path="label" type="string">
-  The button's text. Keep "Connect with Dari", or "Reconnect Dari" for a connection that is gone.
-
-  Default: `Connect with Dari`
-</ParamField>
-
-```js JavaScript
-DariLink.renderButton(document.getElementById("connect-dari"), {
-  onClick: connect,
-  theme: "dark",
-});
-```
-
-## Server-Made PKCE
-
-`open` makes its PKCE pair in the page, which needs https or localhost. If your page is neither, or you want the verifier never to reach the browser, make the pair on your server and pass `codeChallenge` and `state` to `open`.
-
-<CodeGroup>
-```ts Node
-import { createAuthorization } from "@mupt-ai/dari-gateway/link/client";
-
-app.post("/api/dari/start", async (req, res) => {
-  const { codeVerifier, codeChallenge, state } = await createAuthorization();
-  req.session.dari = { codeVerifier, state };
-  res.json({ codeChallenge, state });
-});
-```
-
-```python Python
-import base64, hashlib, secrets
-
-@app.post("/api/dari/start")
-def start():
-    code_verifier = secrets.token_urlsafe(32)
-    digest = hashlib.sha256(code_verifier.encode()).digest()
-    code_challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
-    state = secrets.token_urlsafe(16)
-    session["dari"] = {"code_verifier": code_verifier, "state": state}
-    return {"codeChallenge": code_challenge, "state": state}
-```
-
-```go Go
-func start(w http.ResponseWriter, r *http.Request) {
-	random := func(bytes int) string {
-		b := make([]byte, bytes)
-		rand.Read(b) // crypto/rand
-		return base64.RawURLEncoding.EncodeToString(b)
-	}
-	codeVerifier, state := random(32), random(16)
-	digest := sha256.Sum256([]byte(codeVerifier))
-	// Keep codeVerifier and state in your user's session.
-	json.NewEncoder(w).Encode(map[string]string{
-		"codeChallenge": base64.RawURLEncoding.EncodeToString(digest[:]),
-		"state":         state,
-	})
-}
-```
-</CodeGroup>
-
-`open` then resolves with a `null` `codeVerifier`. Check the returned `state` against the session, and exchange the `code` with the verifier you kept.
+With no secret, there's no link token. Pass `clientId` and `redirectUri` to `open` instead; it resolves with `{ code, codeVerifier }`, and `exchange` takes both plus `redirectUri`. For CLIs and desktop apps, see [CLIs And Desktop Apps](/link/cli).

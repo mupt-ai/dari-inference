@@ -504,6 +504,7 @@ test("the approval page runs here: the user signs in with Dari, then adds a key"
       code_expires_at: expect.any(Number),
       credential_ids: ["cred_k"],
       budget: [],
+      limits: [],
       now: expect.any(Number),
     });
   } finally {

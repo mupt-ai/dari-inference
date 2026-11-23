@@ -15,57 +15,11 @@ const sandbox = await childToken({
   clientId: CLIENT_ID,
   clientSecret: CLIENT_SECRET,
   refreshToken,
-  models: [{ model: "gpt-5.5", thinking: "high" }],
+  models: [{ model: "dari/model/openai/gpt-5.6-sol", thinking: "high" }],
   expiresIn: 6 * 3600,          // up to 12 hours
   tags: { run: "r1", trial: "7" },
 });
-
-// pass sandbox.accessToken (dlk_ct_…) into the sandbox
-```
-
-```python Python
-import requests
-
-sandbox = requests.post(f"{DARI_GATEWAY_URL}/v1/link/token",
-    auth=(CLIENT_ID, CLIENT_SECRET),
-    data={
-        "grant_type": "urn:ietf:params:oauth:grant-type:token-exchange",
-        "subject_token": access_token,
-        "subject_token_type": "urn:ietf:params:oauth:token-type:access_token",
-        "model": "gpt-5.5",
-        "thinking": "high",
-        "expires_in": 6 * 3600,  # up to 12 hours
-        "tags": "run=r1,trial=7",
-    }).json()
-
-# pass sandbox["access_token"] (dlk_ct_…) into the sandbox
-```
-
-```go Go
-form := url.Values{
-	"grant_type":         {"urn:ietf:params:oauth:grant-type:token-exchange"},
-	"subject_token":      {accessToken},
-	"subject_token_type": {"urn:ietf:params:oauth:token-type:access_token"},
-	"model":              {"gpt-5.5"},
-	"thinking":           {"high"},
-	"expires_in":         {"21600"}, // seconds, up to 12 hours
-	"tags":               {"run=r1,trial=7"},
-}
-req, _ := http.NewRequest("POST", dariGatewayURL+"/v1/link/token",
-	strings.NewReader(form.Encode()))
-req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-req.SetBasicAuth(clientID, clientSecret)
-res, err := http.DefaultClient.Do(req)
-if err != nil {
-	return err
-}
-defer res.Body.Close()
-var sandbox struct {
-	AccessToken string `json:"access_token"`
-}
-json.NewDecoder(res.Body).Decode(&sandbox)
-
-// pass sandbox.AccessToken (dlk_ct_…) into the sandbox
+// Pass sandbox.accessToken (dlk_ct_…) into the sandbox.
 ```
 
 ```bash cURL
@@ -73,13 +27,15 @@ curl -X POST $DARI_GATEWAY_URL/v1/link/token -u "$CLIENT_ID:$CLIENT_SECRET" \
   -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
   -d subject_token=$ACCESS_TOKEN \
   -d subject_token_type=urn:ietf:params:oauth:token-type:access_token \
-  -d model=gpt-5.5 -d thinking=high -d expires_in=21600 -d tags=run=r1,trial=7
+  -d model=dari/model/openai/gpt-5.6-sol -d thinking=high -d expires_in=21600 -d tags=run=r1,trial=7
 ```
 </CodeGroup>
 
-In the Python, Go, and cURL tabs, the subject token is the user's access token. One call makes it from the refresh token you saved, and it lasts an hour: see [Refresh](/link/reference/http#refresh). The Node client makes it for you.
+Over cURL, the subject token is the user's access token, made from the saved refresh token (see [Refresh](/link/reference/http#refresh)). The Node client makes it for you.
 
-In the sandbox it is an ordinary API key: base URL `DARI_GATEWAY_URL/v1` for OpenAI clients, `DARI_GATEWAY_URL` for Anthropic ones. A model or thinking level the connection can't serve fails here, with `invalid_target`, before anything starts.
+Give `model` as an id from [`GET /v1/models`](/link/reference/http#get-models). [Model Names](/link/call-models#model-names) lists the other forms. A model the connection can't serve fails at mint time with `invalid_target`, before anything starts in the sandbox.
+
+Inside the sandbox it is an ordinary API key: base URL `DARI_GATEWAY_URL/v1` for OpenAI clients, `DARI_GATEWAY_URL` for Anthropic ones. Full parameters: [Create Child Token](/link/reference/http#create-child-token).
 
 ## What A Child Token Can Do
 
@@ -87,15 +43,17 @@ In the sandbox it is an ordinary API key: base URL `DARI_GATEWAY_URL/v1` for Ope
 | --- | --- |
 | Call the models you listed (up to 16) | Call any other model, or `dari/routing` |
 | Use the thinking level you pinned | Refresh, or mint more tokens |
-| Tag its requests for usage | Read the grant or usage |
+| Tag its requests for usage | Read the connection or its usage (`403 permission_denied`) |
 
-It stops working when it expires or the user disconnects.
+It stops working when it expires, when the user disconnects, or when your app revokes the connection.
 
 ## Network
 
-The sandbox only needs HTTPS to your Dari gateway's host. It never talks to OpenAI, Anthropic, or your app.
+The sandbox needs only HTTPS to your Dari gateway's host. It never talks to OpenAI, Anthropic, or your app.
 
 ## Get A Trial's Cost
+
+Your server reads a tag's usage with the parent access token. The child token can't read it.
 
 <CodeGroup>
 ```ts Node
@@ -108,22 +66,7 @@ const report = await usage({
   refreshToken,
   tags: { trial: "7" },
 });
-```
-
-```python Python
-import requests
-
-report = requests.get(f"{DARI_GATEWAY_URL}/v1/link/usage",
-    params={"tag": "trial=7"},
-    headers={"Authorization": f"Bearer {access_token}"}).json()
-```
-
-```go Go
-query := url.Values{"tag": {"trial=7"}}
-endpoint := dariGatewayURL + "/v1/link/usage?" + query.Encode()
-req, _ := http.NewRequest("GET", endpoint, nil)
-req.Header.Set("Authorization", "Bearer "+accessToken)
-report, err := http.DefaultClient.Do(req) // the body is the report, as JSON
+// report.inputTokens, report.outputTokens, report.byModel (camelCase)
 ```
 
 ```bash cURL
@@ -131,4 +74,4 @@ curl "$DARI_GATEWAY_URL/v1/link/usage?tag=trial%3D7" -H "Authorization: Bearer $
 ```
 </CodeGroup>
 
-See [Usage And Budgets](/link/usage-and-budgets).
+The report counts tokens, not money. Each response's `usage.cost` (and a stream's final event) gives one request's estimated USD cost, which your app can add up. See [Usage And Budgets](/link/usage-and-budgets#read-usage).

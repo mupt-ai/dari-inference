@@ -295,6 +295,7 @@ class LinkGrantSavePayload(BaseModel):
     code_expires_at: int = _MILLISECONDS
     credential_ids: list[str] = Field(min_length=1, max_length=50)
     budget: list[LinkBudgetEntry] = Field(default_factory=list, max_length=8)
+    limits: list[LinkLimitEntry] = Field(default_factory=list, max_length=50)
     now: int = _MILLISECONDS
 
 

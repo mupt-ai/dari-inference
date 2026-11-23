@@ -76,6 +76,7 @@ async def approve(
         code_expires_at=now + timedelta(minutes=10),
         credential_ids=credential_ids,
         budget=budget or [],
+        limits=[],
         now=now,
     )
     return saved, code

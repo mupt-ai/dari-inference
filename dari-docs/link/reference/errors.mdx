@@ -1,24 +1,81 @@
 ---
 title: "Errors"
-description: "Every error, and what to do about it."
+description: "Every error Dari Link returns, and what to do about it."
 icon: "triangle-exclamation"
 ---
 
-| Status | Code | Do this |
-| --- | --- | --- |
-| 400 | `invalid_grant` | Code or refresh token is used, expired, or revoked. Reconnect |
-| 400 | `invalid_grant` + `refresh_race` | Another request just refreshed. Use the tokens it saved |
-| 400 | `invalid_target` | Child token asked for a model or thinking level the grant can't serve |
-| 400 | `invalid_request` | Fix the request |
-| 400 | `thinking_level_unavailable` | Model doesn't offer that thinking level |
-| 401 | `invalid_client` | Wrong client ID or secret |
-| 401 | `link_token_expired` | Refresh and retry (`linkFetch` does this) |
-| 401 | `grant_revoked` | User disconnected. Show Reconnect |
-| 403 | `permission_denied` | Child tokens can't read grants or usage |
-| 424 | `model_not_granted` | User's plans can't serve that model. Check `GET /v1/models` |
-| 424 | `subscription_exhausted` | Plans at their limit. Wait for `resets_at` |
-| 424 | `grant_budget_exhausted` | Used the user's token cap for your app. Wait for `resets_at` |
-| 424 | `subscription_client_mismatch` | Plan only serves Claude Code or Muse Code. Ask for another plan |
-| 5xx | `link_request_failed` | Retry. Report the `request_id` |
+Branch on `code`, never on `message`. Messages name models, plans, and endpoints for developers reading logs. Show your user your own text, keyed on the code.
 
-Token endpoints reply `{"error", "error_description"}`. Everything else replies `{"error": {"code", "message"}}`.
+## Error Shapes
+
+**Gateway endpoints** (`/v1/link/grant`, `/v1/link/usage`, `/v1/link/grants`, model requests):
+
+```json
+{
+  "error": {
+    "message": "Every plan that could serve this request is at its usage limit.",
+    "type": "invalid_request_error",
+    "code": "subscription_exhausted",
+    "resets_at": "2026-11-23T05:39:13.727Z"
+  }
+}
+```
+
+- `code`: branch on this. Extra fields sit beside it inside `error`.
+- `type`: `invalid_request_error` (4xx, except 429), `rate_limit_error` (429), or `server_error` (5xx).
+- `param`: the request field that was wrong, when one was.
+- `resets_at`: ISO 8601, present only when known. `Retry-After` gives the same moment in seconds from now.
+
+**OAuth endpoints** (`/v1/link/token`, `/v1/link/revoke`, `/v1/link/register`):
+
+```json
+{ "error": "invalid_grant", "error_description": "The refresh token is invalid or revoked." }
+```
+
+Some add `error_code`, which reports `refresh_race`. **Model requests on `/v1/messages`** use Anthropic's envelope: `{"type": "error", "error": {"type", "message", "code"}}`.
+
+The Node client throws all of these as a `LinkError`: `code` is `error.code` (or the OAuth `error`, with `error_code` taking precedence). `status` is the HTTP status, `detail` holds the other fields, and `unlinked` is true when the connection is gone.
+
+## Codes
+
+| Status | Code | Means | Do this |
+| --- | --- | --- | --- |
+| 400 | `invalid_grant` | Code or refresh token used, expired, or revoked; or the connection is gone. | Show Reconnect. `unlinked` is true. |
+| 400 | `invalid_grant`, `error_code` `refresh_race` | Public clients only: another request just rotated the refresh token. | Use the tokens that request saved. Server apps never see this. |
+| 400 | `invalid_request` | A field is missing or malformed. | Fix it. `error_description` names the field. |
+| 400 | `unsupported_grant_type` | `grant_type` not accepted. | Use `authorization_code`, `refresh_token`, or token exchange. |
+| 400 | `invalid_target` | A child token asked for a model the connection can't serve now, named a model twice, or a thinking level the model lacks. | Nothing minted. Fix the list. See [Get Grant](/link/reference/http#get-grant). |
+| 400 | `thinking_level_unavailable` | A `dari/model/<id>` request names a thinking level that model lacks. | Drop it, or pick another. |
+| 400 | `invalid_request_error` | A usage filter, budget, or limit is malformed. | Fix the field in `param`. |
+| 401 | `invalid_client` | Unknown `client_id`, or wrong or missing `client_secret`. | Check credentials. |
+| 401 | `authentication_error` | Access token unknown, a refresh token, or not a Dari Link token. | Send the `access_token`. If it is right, the connection is gone: show Reconnect. |
+| 401 | `link_token_expired` | Access token older than an hour. | Refresh and retry once. [`linkFetch`](/link/call-models#from-your-server) does this. |
+| 401 | `grant_revoked` | User or app disconnected. `error.revoked_by` (`user`, `app`, `reuse_detected`) and `error.revoked_at` say who and when. | Show Reconnect. |
+| 403 | `permission_denied` | A child token tried to read the connection or its usage. | Read usage with the parent's token, on your server. |
+| 404 | `not_found` | Unknown route, grant, or request id. A usage lookup answers 404 until the request is recorded. | Check the id. Retry a usage lookup shortly after. |
+| 424 | `model_not_granted` | No plan or key the connection holds serves that model, or the name isn't a catalog model. | Pick from [`GET /v1/models`](/link/call-models#model-names). |
+| 424 | `subscription_client_mismatch` | The only plans serving that model are Claude Code or Muse Code plans, and your request isn't from that agent. | Ask for a plan that serves any app, such as ChatGPT. See [Claude And Muse Plans](/link/what-users-can-connect#claude-and-muse-plans). |
+| 424 | `subscription_exhausted` | Every plan that could serve the request is at its usage limit. `error.resets_at` and `Retry-After` say when the first is back, when known. | Wait, or try another model. Check `plans[].state` and `available_at`. |
+| 424 | `grant_budget_exhausted` | The user's token budget for your app is used up, or every plan and key is at its spend limit. `error.resets_at` and `Retry-After` say when it serves again. | Wait. The user can change it at `manage_url`. |
+| 500 | `internal_error` | A model request failed inside the gateway. | Retry. Report `X-Request-Id` if it persists. |
+| 5xx | `link_request_failed` | A Link request failed on the gateway. `error.request_id` names it in the gateway's logs. | Retry with backoff. Report `request_id` if it persists. |
+
+## Approval And Connections Pages
+
+Your user sees these, not your app. They are listed so you can recognize them in a report.
+
+Also seen on the pages (400 `invalid_request` for a refused sign-in or key, 400 `invalid_client` for an unregistered redirect URI, 403 `permission_denied`, 502 `provider_error`), and 503 `link_not_configured` when a self-hosted gateway has no `DARI_GATEWAY_ENCRYPTION_KEY` (see [Run A Gateway](/link/run-a-gateway)).
+
+## Registration
+
+`POST /v1/link/register` refuses in the OAuth shape: `invalid_redirect_uri` (not `https`, or `http` off localhost), or `invalid_client_metadata` (a bad field, or a body over 8 KB). It answers 429 with `temporarily_unavailable` when too many apps are registered in a minute.
+
+## In-Stream Errors
+
+A stream that fails after it starts can't change its status, so the error arrives inside the stream. The code is `provider_execution_failed` (Messages uses `api_error`):
+
+- **Chat Completions**: a chunk with `finish_reason: "error"` and an `error` object. Usage for what was delivered is in that chunk.
+- **Responses**: a `response.failed` event, whose `response.error` carries the code.
+- **Messages**: an `error` event, `{"type": "error", "error": {"type": "api_error", "message"}}`.
+
+Treat the stream as failed and retry as with any other error. [Streaming](/link/call-models#streaming) covers the rest.

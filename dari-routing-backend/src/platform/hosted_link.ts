@@ -112,6 +112,7 @@ export const hostedLinkStore: LinkStore = {
       code_expires_at: request.codeExpiresAt,
       credential_ids: request.credentialIds,
       budget: budgetBody(request.budget),
+      limits: limitsBody(request.limits),
       now: request.now,
     });
     return optionalText(body.grant_id);

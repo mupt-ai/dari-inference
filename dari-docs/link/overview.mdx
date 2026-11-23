@@ -6,31 +6,27 @@ icon: "link"
 
 ## Introduction To Link
 
-Dari Link is the client-side component that your users interact with to connect their AI subscriptions and API keys to your app. Once a user connects, your app makes model requests on what they shared. You never see their credentials, and you don't pay for their usage.
-
-An example Link flow. Your user's exact flow may differ.
+Dari Link is the component your users use to connect their AI subscriptions and API keys to your app. Your app then makes model requests on what they shared. You never see their credentials, and you don't pay for their usage.
 
 <Steps>
   <Step title="The user clicks Connect with Dari">
-    A small popup opens.
+    A popup opens.
   </Step>
   <Step title="Signs in with Dari">
-    With Google or an email link. On hosted Dari this is their Dari account, so anything they already connected there is ready to share.
+    On hosted Dari, their Dari account, so plans they already connected there are ready to share.
   </Step>
   <Step title="Picks what to connect">
     A subscription (ChatGPT, Claude, OpenCode Go, Meta Muse) or an API key (OpenAI, Anthropic, OpenRouter, and more).
   </Step>
   <Step title="Signs in to that provider">
-    The same sign-in they already know.
+    The sign-in they already know.
   </Step>
   <Step title="And allows your app">
     The popup closes. Your app is connected.
   </Step>
 </Steps>
 
-Link handles provider sign-in, choosing which plans and keys to share, consent, and the errors along the way. The next app that uses Link is one click for the same user: Dari remembers what they connected.
-
-## Link Supported Platforms
+## Platforms
 
 | For... | Use... |
 | --- | --- |
@@ -38,91 +34,39 @@ Link handles provider sign-in, choosing which plans and keys to share, consent, 
 | A browser-only, desktop, or CLI app | The [Link Web SDK](/link/web) or the [authorize URL](/link/reference/http#authorize), with a **Browser Or Native** app |
 | Users on your own infrastructure | The [self-hosted gateway](/link/run-a-gateway), which serves the same Link |
 
-## Initializing Link
+## Link Flow
 
-Link is opened with your app's `client_id`, which you get by registering your app. There is nothing to create on your server before opening it. For details, see the [Quickstart](/link/quickstart) and the [Link Web SDK](/link/web).
+- **Backend:** your server makes a link token with its client secret.
+- **Frontend:** `DariLink.open` with that token resolves with a `code` once the user allows your app.
+- **Backend:** your server exchanges the `code` (single-use, 10 minutes) with its secret, stores the `refresh_token`, and uses it for every later call.
 
-## Link Flow Overview
-
-Link gives your app a temporary `code`, which your server exchanges for a permanent `refresh_token`.
-
-**The Link flow** begins when your user wants to connect their AI subscription to your app.
-
-```mermaid
-sequenceDiagram
-  participant U as User
-  participant A as Your app
-  participant D as Dari
-  participant P as OpenAI / Anthropic / …
-  U->>A: Click Connect with Dari
-  A->>D: Open Link
-  U->>D: Connect a plan, click Allow
-  D->>A: code
-  A->>D: Exchange code for refresh_token
-  A->>D: Model requests
-  D->>P: Served on the user's plan
-```
-
-<Steps>
-  <Step>
-    Call [`DariLink.open`](/link/web#open) to open Link for your user. When they allow your app, Link provides a temporary `code`.
-  </Step>
-  <Step>
-    Call [`/v1/link/token`](/link/reference/http#exchange-code) to exchange the `code` for a permanent `refresh_token` and `grant_id` for the new connection.
-  </Step>
-  <Step>
-    Store the `refresh_token`. It is the only thing your app keeps for the connection.
-  </Step>
-  <Step>
-    Use the `refresh_token` to make model requests on what your user connected.
-  </Step>
-</Steps>
-
-In code, the flow has two halves:
-
-- **On the frontend:** `DariLink.open` resolves with the `code` once the user allows your app.
-- **On the backend:** your server sends the `code` to `/v1/link/token`, stores the `refresh_token` it gets back, and uses it for every later call.
+The [Quickstart](/link/quickstart) has the code.
 
 ## What Link Handles
 
-Dari checks each of these on every request, so your app does not build them.
+Dari checks each of these on every request, so your app doesn't build them.
 
 | Your app does not build | Because |
 | --- | --- |
-| Token storage beyond the one string, or a refresh lock | A server's refresh token never rotates. Any number of processes can use it at once |
-| A check that a model is allowed | Dari refuses it with `424 model_not_granted`, and refuses to mint a [child token](/link/sandboxes) for it |
-| Tracking plan limits or the user's budget | Dari refuses the request and says why. Show its message |
-| Polling for a disconnect | The next call answers `401 grant_revoked`. Show **Reconnect** |
-| Counting tokens out of responses | [`/v1/link/usage`](/link/usage-and-budgets) reads them back, by your own tags |
-| Plan and usage screens | Link to the grant's `manage_url`, Dari's page for that connection |
-| A fake Dari for tests | The [stub gateway](/link/test-your-integration) is a real one on stand-in plans |
+| Token storage beyond one string, or a refresh lock | A server's refresh token never rotates. Many processes can use it at once |
+| A check that a model is allowed | Dari refuses with `424 model_not_granted`, and won't mint a [child token](/link/sandboxes) for it. [`GET /v1/models`](/link/reference/http#get-models) lists what works |
+| Tracking plan limits or the user's budget | Dari refuses with `424` and a code (`subscription_exhausted`, `grant_budget_exhausted`), plus `resets_at` when known |
+| Polling for a disconnect | The next call answers `401 grant_revoked`, or a refresh answers `invalid_grant`. Show **Reconnect** |
+| Counting tokens | [`/v1/link/usage`](/link/usage-and-budgets) reads them back, by your own tags |
+| Plan and usage screens | Link to the grant's `manage_url` |
+| A fake Dari for tests | The [stub gateway](/link/test-your-integration) is a real gateway on stand-in plans |
 
 ## What Users Can Connect
 
-Users connect ChatGPT, Claude, OpenCode Go, and Meta Muse subscriptions, and API keys for model providers and gateways. Some plans serve any app, and some only their vendor's own coding agent. To learn more, see [What Users Can Connect](/link/what-users-can-connect).
+ChatGPT, Claude, OpenCode Go, and Meta Muse subscriptions, and API keys for model providers and gateways. Some plans serve any app; others serve only their vendor's coding agent. See [What Users Can Connect](/link/what-users-can-connect).
 
-## Error-Handling Flows
+## More
 
-Your user can change what they shared with your app without connecting again. This is called update mode. For more information, see [Manage Connections](/link/manage-connections#update-mode).
-
-A user can disconnect your app from Dari at any time. Your next call for that connection answers `401 grant_revoked`, and your app should offer to connect again. For information on handling this flow, see [Manage Connections](/link/manage-connections#when-to-show-reconnect).
-
-A `code` is single-use and expires 10 minutes after Link provides it. Exchange it as soon as your app receives it.
-
-## Sandboxes And Workers
-
-If your app runs agents in sandboxes, give each one a short-lived child token that serves only the models it needs, instead of your user's own token. To learn more, see [Sandboxes And Workers](/link/sandboxes).
-
-## Usage And Budgets
-
-Dari records what every request of a connection used, and your app reads it back by its own tags. Your user can also cap what your app may use. To learn more, see [Usage And Budgets](/link/usage-and-budgets).
-
-## Testing
-
-The stub gateway is the real gateway on stand-in plans, so your tests run the whole flow without a subscription or a paid call. To learn more, see [Test Your Integration](/link/test-your-integration).
+- **Update mode and disconnects:** users change what they shared without connecting again, and a disconnect shows Reconnect. See [Manage Connections](/link/manage-connections).
+- **Sandboxes and workers:** give each one a short-lived child token that serves only its models. See [Sandboxes And Workers](/link/sandboxes).
+- **Usage and budgets:** read what each tag used, and let users cap your app. See [Usage And Budgets](/link/usage-and-budgets).
+- **Testing:** the [stub gateway](/link/test-your-integration) runs the whole flow with no subscription.
 
 ## Hosted Or Self-Hosted
 
-Point your app at hosted Dari (`https://routing.dari.dev`), or run the [self-hosted gateway](/link/run-a-gateway) for your own users. Both serve the same Link and the same rules. On hosted Dari, users sign in with their Dari account, and their plans are that account's. A self-hosted gateway has no accounts: a user's first plan makes their connection, and their browser remembers it.
-
-Users see and manage what they connected at `/v1/link/connections` on the same host. Conversations are not stored. Dari keeps only routing data.
+Point your app at hosted Dari (`https://routing.dari.dev`), or run the [self-hosted gateway](/link/run-a-gateway). Both serve the same Link and rules. On hosted Dari, plans belong to the user's Dari account, and conversations are not stored. A self-hosted gateway has no accounts: a user's first plan makes their connection. Its Activity keeps each request's body unless the router sets `zdr: true`: see [Run A Gateway](/link/run-a-gateway#what-it-stores).

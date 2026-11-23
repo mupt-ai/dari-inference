@@ -519,6 +519,7 @@ async def save_link_grant(
     code_expires_at: datetime,
     credential_ids: list[str],
     budget: LinkBudget,
+    limits: LinkLimits,
     now: datetime,
 ) -> str | None:
     """Store an approved grant with its one-time code; return its id.
@@ -555,6 +556,7 @@ async def save_link_grant(
         session.add(grant)
     grant.credential_ids = list(credential_ids)
     grant.budget = _budget_json(budget)
+    grant.credential_limits = _limits_json(limits)
     grant.code_hash = code_hash
     grant.code_challenge = code_challenge
     grant.redirect_uri = redirect_uri

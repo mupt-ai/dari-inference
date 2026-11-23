@@ -9,33 +9,45 @@ icon: "plug"
 | Plan | `kind` | Serves |
 | --- | --- | --- |
 | ChatGPT (Plus, Pro, …) | `openai_codex` | Any app |
-| GitHub Copilot | `github_copilot` | Any app (the models the plan runs, such as `openai/gpt-5.6-sol`) |
+| GitHub Copilot | `github_copilot` | Any app (such as `openai/gpt-5.6-sol`) |
 | Grok (SuperGrok) | `xai_grok` | Any app (xAI models) |
-| OpenCode Go | `opencode_go` | Any app (the models the plan runs, such as `zai-org/GLM-5.3`) |
-| Vercel Token Pass | `vercel_token_pass` | Any app (the models the plan runs, such as `moonshotai/Kimi-K3`) |
-| Claude (Pro, Max, Ultra) | `anthropic_claude_code` | Only apps that run **Claude Code** |
-| Meta Muse | `meta_muse` | Only apps that run **Muse Code** |
+| OpenCode Go | `opencode_go` | Any app (such as `zai-org/GLM-5.3`) |
+| Vercel Token Pass | `vercel_token_pass` | Any app (such as `moonshotai/Kimi-K3`) |
+| Claude (Pro, Max, Ultra) | `anthropic_claude_code` | Only Claude Code |
+| Meta Muse | `meta_muse` | Only Muse Code |
 
-Claude and Muse plans only work inside their own coding agents. If your app runs Claude Code itself, say so and the user is offered Claude:
+A connection's models are listed in [Get Grant](/link/reference/http#get-grant) under `plans[].models`. Those ids are what your app requests.
 
-<CodeGroup>
-```js JavaScript
-DariLink.open({
-  gatewayUrl: DARI_GATEWAY_URL,
-  clientId: "lnk_…",
-  redirectUri: "https://myapp.com/dari/callback",
+## Claude And Muse Plans
+
+A Claude plan serves only Claude Code, and a Meta Muse plan only Muse Code. Dari refuses other clients that ask for them, so a Claude plan helps your app only when your app runs Claude Code itself.
+
+**Offering the plan.** Name the agent your app runs, and Link offers those plans. Without it, the user sees only any-app plans:
+
+```ts Node
+import { createLinkToken } from "@mupt-ai/dari-gateway/link/client";
+
+const { linkToken } = await createLinkToken({
+  gatewayUrl: "https://routing.dari.dev",
+  clientId: process.env.DARI_CLIENT_ID,
+  clientSecret: process.env.DARI_CLIENT_SECRET,
   clients: ["claude_code"],
 });
 ```
 
-```text Authorize URL
-/v1/link/authorize?…&client=claude_code
-```
-</CodeGroup>
+**Requests from your server.** A Claude-only connection has an empty `models` list and `routes: false`, because your own HTTP requests are not Claude Code. Requests on it get `424 subscription_client_mismatch`. Ask the user for a plan that serves any app, such as ChatGPT.
+
+**Pointing Claude Code at Dari.** To run Claude Code on a Claude plan, give it the gateway as its Anthropic endpoint and the connection's token as its key. The Dari CLI sets this up:
+
+- `ANTHROPIC_BASE_URL`: your gateway's origin. Claude Code adds `/v1/messages` itself.
+- `ANTHROPIC_AUTH_TOKEN`: the access token, or a [child token](/link/sandboxes) for a sandbox.
+- If Claude Code is signed in to claude.ai on that machine, use `ANTHROPIC_CUSTOM_HEADERS` set to `Authorization: Bearer <token>` instead.
+
+The gateway recognizes Claude Code by its `User-Agent` (`claude-cli/…`), the `x-app: cli` header, and its session header. Other clients don't get a Claude plan. Muse Code plans work the same way, with `clients: ["muse_code"]`.
 
 ## API Keys
 
-A user can add a key instead of (or as well as) a plan. Any app can use a key.
+A user can add a key instead of, or as well as, a plan. Any app can use a key.
 
 | Provider | ID |
 | --- | --- |
@@ -51,22 +63,18 @@ A user can add a key instead of (or as well as) a plan. Any app can use a key.
 
 Limit the list to what your app can run:
 
-<CodeGroup>
-```js JavaScript
-DariLink.open({
-  gatewayUrl: DARI_GATEWAY_URL,
-  clientId: "lnk_…",
-  redirectUri: "https://myapp.com/dari/callback",
+```ts Node
+import { createLinkToken } from "@mupt-ai/dari-gateway/link/client";
+
+const { linkToken } = await createLinkToken({
+  gatewayUrl: "https://routing.dari.dev",
+  clientId: process.env.DARI_CLIENT_ID,
+  clientSecret: process.env.DARI_CLIENT_SECRET,
   keyProviders: ["openai", "openrouter"],
 });
 ```
 
-```text Authorize URL
-/v1/link/authorize?…&key_providers=openai+openrouter
-```
-</CodeGroup>
-
-Usage on a key is billed to the user by that provider. On hosted Dari, an OpenRouter or Vercel key serves the catalog models that gateway carries.
+The provider bills the user for key usage. On hosted Dari, an OpenRouter or Vercel key serves the catalog models that gateway carries, named `openrouter/<id>` or `vercel-ai-gateway/<id>`.
 
 ## Many Connections
 
@@ -74,4 +82,4 @@ Users can connect as many plans and keys as they like, including several of one 
 
 ## Who Pays
 
-The user. Their plan's limits or their key's bill. You pay nothing to the provider.
+The user, through their plan's limits or their key's bill. You pay nothing to the provider.

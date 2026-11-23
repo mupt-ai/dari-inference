@@ -74,6 +74,7 @@
               "link/overview",
               "link/quickstart",
               "link/web",
+              "link/cli",
               {
                 "group": "Guides",
                 "icon": "book-open",

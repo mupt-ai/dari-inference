@@ -1,14 +1,13 @@
 ---
 title: "Manage Connections"
-description: "Let users change or remove what they shared."
+description: "Check a connection, let users change or remove what they shared, and handle a disconnect."
 icon: "sliders"
 ---
 
 ## Check A Connection
 
-Before a long job, see if the user's plans have room. It's cheap: no provider call.
+Before a long job, check that the user's plans can serve it. No provider call is made.
 
-<CodeGroup>
 ```ts Node
 import { grant } from "@mupt-ai/dari-gateway/link/client";
 
@@ -18,69 +17,48 @@ const connection = await grant({
   clientSecret: CLIENT_SECRET,
   refreshToken,
 });
+// connection.plans, connection.models, connection.manageUrl
 ```
 
-```python Python
-import requests
+Over HTTP, send an access token made from the saved refresh token (see [Refresh](/link/reference/http#refresh)): `curl $DARI_GATEWAY_URL/v1/link/grant -H "Authorization: Bearer $ACCESS_TOKEN"`.
 
-connection = requests.get(f"{DARI_GATEWAY_URL}/v1/link/grant",
-    headers={"Authorization": f"Bearer {access_token}"}).json()
-```
+Show `connection.plans` in your app's connections list. Link your user to `manageUrl` for usage and budgets, rather than rebuilding that page.
 
-```go Go
-req, _ := http.NewRequest("GET", dariGatewayURL+"/v1/link/grant", nil)
-req.Header.Set("Authorization", "Bearer "+accessToken)
-connection, err := http.DefaultClient.Do(req) // the body is the grant
-```
+Each plan's `plans[].state` is `ready` (it can serve now) or `plan_limit` (at its own usage limit until `plans[].available_at`). The connection's `state` is `ready` (the budget lets your app serve) or `budget_limit` (the user's budget is used up until `available_at`).
 
-```bash cURL
-curl $DARI_GATEWAY_URL/v1/link/grant -H "Authorization: Bearer $ACCESS_TOKEN"
-```
-</CodeGroup>
+Check `plans[].state` before a long run. While every plan is at its limit, `models` is empty and `routes` is false. The grant's own `state` stays `ready` for a plan limit.
 
-The Python, Go, and cURL tabs send an access token. One call makes it from the refresh token you saved, and it lasts an hour: see [Refresh](/link/reference/http#refresh). The Node client makes and keeps it for you.
+You needn't check before each request. Dari refuses one it can't serve, with a code and, when known, `resets_at` and `Retry-After`. See [Errors](/link/reference/errors).
 
-This is also what a connections list in your app shows: `connection.plans` for what the user shared, and `connection.manageUrl` (`manage_url` over HTTP) for Dari's page with its usage and limits.
-
-Each plan in `connection.plans` has a `state`:
-
-| `state` | Means |
-| --- | --- |
-| `ready` | Can serve now |
-| `plan_limit` | Plan hit its own usage limit. `available_at` says when it's back |
-
-The grant itself has a `state` too: `budget_limit` when your app used its token cap, until `connection.availableAt` (`available_at` over HTTP).
-
-You don't have to check before every request: Dari refuses a request it can't serve and says when to retry.
+A connection holding only a Claude plan has empty `models` and `routes: false`, because that plan serves only Claude Code. Its models are under `plans[].models`. See [Claude And Muse Plans](/link/what-users-can-connect#claude-and-muse-plans).
 
 ## Update Mode
 
-Your user can change what they shared without connecting again. Open Link with the connection's `grant_id`:
+Your user changes what they shared without connecting again. Make the link token with the connection's `grantId`:
 
-<CodeGroup>
-```js JavaScript
-DariLink.open({
-  gatewayUrl: DARI_GATEWAY_URL,
-  clientId: "lnk_…",
-  redirectUri: "https://myapp.com/dari/callback",
-  grantId: connection.grantId,
+```ts Node
+import { createLinkToken } from "@mupt-ai/dari-gateway/link/client";
+
+const { linkToken } = await createLinkToken({
+  gatewayUrl: "https://routing.dari.dev",
+  clientId: process.env.DARI_CLIENT_ID,
+  clientSecret: process.env.DARI_CLIENT_SECRET,
+  grantId, // the grantId you saved for this user
 });
 ```
 
-```text Authorize URL
-/v1/link/authorize?…&grant_id=lgr_…
-```
-</CodeGroup>
-
-The user sees what they shared, ticked, and can add or remove plans. The same `grantId` and refresh token keep working, so there is nothing new to store. If they open it from another browser, they get a fresh connection instead.
+Open Link with it as usual. The user sees what they shared and can add or remove plans. The code redeems for the same `grant_id`, and the refresh token you stored keeps working, so nothing new is stored. Opened from another browser, it creates a new connection instead.
 
 ## Where Users Manage It
 
-Users see every app they connected at `/v1/link/connections` on your gateway, in the browser they connected from: what each app shares and used, its token caps, and **Disconnect**. Link there with `grant.manage_url`.
+Users see every app they connected at `/v1/link/connections` on your gateway, in the browser they connected from: what each app shares and used, its budget, and **Disconnect**.
+
+A user can also disconnect from Dari. Your next call fails as below, and your app shows Reconnect.
 
 ## Disconnect
 
-<CodeGroup>
+When your user disconnects in your app, end the connection:
+
 ```ts Node
 import { revoke } from "@mupt-ai/dari-gateway/link/client";
 
@@ -93,86 +71,35 @@ await revoke({
 // Then delete the refresh token from your database.
 ```
 
-```python Python
-import requests
-
-requests.post(f"{DARI_GATEWAY_URL}/v1/link/revoke",
-    auth=(CLIENT_ID, CLIENT_SECRET),
-    data={"token": refresh_token})
-# Then delete the refresh token from your database.
-```
-
-```go Go
-form := url.Values{"token": {refreshToken}}
-req, _ := http.NewRequest("POST", dariGatewayURL+"/v1/link/revoke",
-	strings.NewReader(form.Encode()))
-req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-req.SetBasicAuth(clientID, clientSecret)
-if _, err := http.DefaultClient.Do(req); err != nil {
-	return err
-}
-// Then delete the refresh token from your database.
-```
-
-```bash cURL
-curl -X POST $DARI_GATEWAY_URL/v1/link/revoke -u "$CLIENT_ID:$CLIENT_SECRET" -d token=$REFRESH_TOKEN
-```
-</CodeGroup>
-
-Every token for that connection stops working right away.
+Every token of the connection stops working at once. Revoking a dead token still answers `200`.
 
 ## When To Show Reconnect
 
-A connection that is gone answers `401` with the code `grant_revoked`, and its refresh token answers `400 invalid_grant`. The Node client throws both as a `LinkError` whose `unlinked` is true:
+A gone connection is refused in one of three places:
 
-<CodeGroup>
+| Where | Status | `code` | Means |
+| --- | --- | --- | --- |
+| A call with a still-live access token (`/v1/link/grant`, `/v1/link/usage`, a model request) | 401 | `grant_revoked` | The connection ended. `error.revoked_by` says who (`user`, `app`, or `reuse_detected`). |
+| A refresh with the refresh token (`/v1/link/token`) | 400 | `invalid_grant` | The connection ended. No `revoked_by` here. |
+| The Node client's storage | none | `not_linked` | A public client's storage holds no tokens. Show Connect, not Reconnect. |
+
+The Node client throws all three as a `LinkError` with `unlinked` set to true, so one check covers them:
+
 ```ts Node
 import { grant, LinkError } from "@mupt-ai/dari-gateway/link/client";
 
 try {
-  await grant({
-    gatewayUrl: DARI_GATEWAY_URL,
-    clientId: CLIENT_ID,
-    clientSecret: CLIENT_SECRET,
-    refreshToken,
-  });
+  await grant({ gatewayUrl: DARI_GATEWAY_URL, clientId: CLIENT_ID, clientSecret: CLIENT_SECRET, refreshToken });
 } catch (error) {
   if (!(error instanceof LinkError && error.unlinked)) throw error;
-  // The user disconnected: show your Reconnect button.
+  // The connection ended: show your Reconnect button.
 }
 ```
 
-```python Python
-import requests
+To tell a user disconnect from your own, delete the refresh token when your app revokes (as in [Disconnect](#disconnect)). Then any `unlinked` error on a token you still hold means the user, or Dari, ended it: show Reconnect. A user who disconnected in your app should see Connect, not Reconnect.
 
-reply = requests.get(f"{DARI_GATEWAY_URL}/v1/link/grant",
-    headers={"Authorization": f"Bearer {access_token}"})
-disconnected = (reply.status_code == 401
-    and reply.json()["error"]["code"] == "grant_revoked")
-# If disconnected, show your Reconnect button.
-```
+Over HTTP, a `401` from a call with `error.code` `grant_revoked`, or a refresh answering `400 invalid_grant`, means the same.
 
-```go Go
-req, _ := http.NewRequest("GET", dariGatewayURL+"/v1/link/grant", nil)
-req.Header.Set("Authorization", "Bearer "+accessToken)
-res, err := http.DefaultClient.Do(req)
-if err != nil {
-	return err
-}
-defer res.Body.Close()
-var refused struct{ Error struct{ Code string } }
-if res.StatusCode == http.StatusUnauthorized {
-	json.NewDecoder(res.Body).Decode(&refused)
-}
-disconnected := refused.Error.Code == "grant_revoked"
-// If disconnected, show your Reconnect button.
-```
-</CodeGroup>
+`linkFetch` returns the response instead of throwing, so check it for `401` with `grant_revoked`. It refreshes first, though: if the refresh token is dead, it throws `LinkError` (`invalid_grant`, `unlinked`) before your request is sent.
 
-`linkFetch` is a `fetch`, so it returns Dari's response instead of throwing: check it for `401` and `grant_revoked` the same way.
-
-| `error.code` | Means |
-| --- | --- |
-| `grant_revoked` | User or app disconnected |
-| `invalid_grant` | The refresh token is no longer good |
-| `not_linked` | A public client's storage holds no tokens |
+A public client's refresh can also fail with `invalid_grant` because Dari saw a rotated refresh token used again. That revokes the connection, so treat it as disconnected. A refresh that loses a race with another process (`refresh_race`) is not a disconnect, and a server app never sees it. See [Errors](/link/reference/errors).

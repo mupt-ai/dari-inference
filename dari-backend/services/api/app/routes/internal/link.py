@@ -554,6 +554,7 @@ async def save_grant(
             code_expires_at=_at(payload.code_expires_at),
             credential_ids=payload.credential_ids,
             budget=_budget(payload.budget),
+            limits=_limits(payload.limits),
             now=_at(payload.now),
         )
     )
