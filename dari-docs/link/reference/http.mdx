@@ -225,8 +225,8 @@ Each `plans[]` entry:
 | `provider` | For an API key, its provider, such as `openrouter`. |
 | `model_prefix` | For an OpenRouter or Vercel AI Gateway key: serves any model with this prefix, such as `openrouter/`. `models` is empty. |
 | `serves` | `any_app`, `claude_code_only`, or `muse_code_only`. |
-| `state` | `ready`, or `plan_limit`: at its own usage limit until `available_at`. |
-| `available_at` | When a `plan_limit` plan serves again. `null` when ready. |
+| `state` | `ready`; `plan_limit`: at its own usage limit; or `user_limit`: at the [limit the user set for your app](/link/usage-and-budgets#plan-and-key-limits). A limit lasts until `available_at`. |
+| `available_at` | When a plan or key at a limit serves again. `null` when ready. |
 | `usage` | Quota windows the plan last reported: `window_minutes`, `utilization` (0 to 1), `resets_at`, and `model_family` when one family applies. Empty until it has served a request. |
 | `models` | Models this plan serves: `id` and `name`. Empty while at its limit. |
 
