@@ -12,7 +12,9 @@ import { randomUUID } from "node:crypto";
 import { bearerToken } from "@mupt-ai/dari-gateway/http/auth";
 import { errorResponse, HttpError } from "@mupt-ai/dari-gateway/http/errors";
 import { captureRequestError } from "../observability/sentry";
-import { internalBackendFetch } from "../platform/internal_backend";
+import { authenticateApiKey } from "../auth/api_keys";
+import type { RoutingDb } from "../db/client";
+import { autoroutingAllowed, creditExhausted } from "../store/billing";
 import type { SelectorBackend, SelectorRun } from "@mupt-ai/dari-gateway/strategies/routing";
 import { creditExhaustedError, reportRoutingUsage } from "@mupt-ai/dari-gateway/telemetry/usage";
 import { trackBackgroundTelemetry } from "@mupt-ai/dari-gateway/telemetry/background";
@@ -26,6 +28,7 @@ const AUTO_ROUTER_COST_PER_CALL_USD = 0.01;
 export async function handleAutoRouterSelect(
   request: Request,
   selectorBackend: SelectorBackend,
+  authorizeAutoRouter: AutoRouterAuthorizer,
 ): Promise<Response> {
   const requestId = randomUUID();
   let organizationId: string | undefined;
@@ -87,38 +90,39 @@ export async function handleAutoRouterSelect(
   }
 }
 
-interface AutoRouterAuthorization {
+export interface AutoRouterAuthorization {
   organization_id: string;
   autorouting_enabled: boolean;
   credit_exhausted: boolean;
 }
 
+export type AutoRouterAuthorizer = (apiKey: string) => Promise<AutoRouterAuthorization>;
+
 /**
- * Authenticate the key and read the org's entitlements. Selection runs no
- * model on the caller's credentials, so this never resolves a router: a
- * default router whose subscription is unavailable must not block selection.
+ * Authenticate the key and read the org's entitlements straight from
+ * Postgres. Selection runs no model on the caller's credentials, so this
+ * never resolves a router: a default router whose subscription is
+ * unavailable must not block selection. Any key type is accepted.
  */
-async function authorizeAutoRouter(apiKey: string): Promise<AutoRouterAuthorization> {
-  let response: Response;
-  try {
-    response = await internalBackendFetch("/internal/routing/auto-router/authorize", { api_key: apiKey });
-  } catch (error) {
-    if (error instanceof HttpError) throw error;
-    throw new HttpError(502, "Auto Router authorization failed.", "routing_key_resolution_failed");
-  }
-  if (response.status === 401) {
-    throw new HttpError(401, "Missing or invalid API key.", "routing_key_resolution_failed");
-  }
-  const body: unknown = response.ok ? await response.json().catch(() => null) : null;
-  if (
-    !isRecord(body)
-    || typeof body.organization_id !== "string"
-    || typeof body.autorouting_enabled !== "boolean"
-    || typeof body.credit_exhausted !== "boolean"
-  ) {
-    throw new HttpError(502, "Auto Router authorization failed.", "routing_key_resolution_failed");
-  }
-  return body as unknown as AutoRouterAuthorization;
+export function authorizeAutoRouterFromDb(db: () => RoutingDb): AutoRouterAuthorizer {
+  return async (apiKey) => {
+    try {
+      return await db().run(async (sql) => {
+        const auth = await authenticateApiKey(sql, apiKey, { requiredKeyType: null });
+        if (auth === null) {
+          throw new HttpError(401, "Missing or invalid API key.", "routing_key_resolution_failed");
+        }
+        return {
+          organization_id: auth.organizationId,
+          autorouting_enabled: await autoroutingAllowed(sql, auth.organizationId),
+          credit_exhausted: await creditExhausted(sql, auth.organizationId),
+        };
+      });
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new HttpError(502, "Auto Router authorization failed.", "routing_key_resolution_failed");
+    }
+  };
 }
 
 function decisionToResponseText(

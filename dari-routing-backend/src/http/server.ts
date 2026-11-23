@@ -6,7 +6,12 @@ import {
 import type { GatewayPlatform } from "@mupt-ai/dari-gateway/platform/platform";
 import type { SelectorBackend } from "@mupt-ai/dari-gateway/strategies/routing";
 import { handleRequestCosts } from "../ingress/request_costs";
-import { handleAutoRouterSelect } from "../ingress/auto_router";
+import { sharedRoutingDb } from "../db/client";
+import {
+  authorizeAutoRouterFromDb,
+  handleAutoRouterSelect,
+  type AutoRouterAuthorizer,
+} from "../ingress/auto_router";
 import { handleLinkAppNew, handleLinkClientSecretNew } from "../ingress/link_apps";
 import { handleProviderKeyCheck } from "../ingress/provider_key_check";
 import { initPostHog, shutdownPostHog } from "../observability/posthog";
@@ -25,6 +30,7 @@ const port = Number(process.env.PORT ?? "8080");
 export function createRequestHandler(
   selectorBackend: SelectorBackend,
   platform: GatewayPlatform = hostedPlatform,
+  authorizeAutoRouter: AutoRouterAuthorizer = authorizeAutoRouterFromDb(sharedRoutingDb),
 ) {
   const gateway = createGatewayHandler({ platform, selectorBackend });
   return async function handleRequest(request: Request): Promise<Response> {
@@ -42,7 +48,7 @@ export function createRequestHandler(
       return await handleLinkClientSecretNew(request);
     }
     if (url.pathname === "/v1/auto-router/select" && request.method === "POST") {
-      return await handleAutoRouterSelect(request, selectorBackend);
+      return await handleAutoRouterSelect(request, selectorBackend, authorizeAutoRouter);
     }
     return await gateway(request);
   };

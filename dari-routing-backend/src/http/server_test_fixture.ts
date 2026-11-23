@@ -419,8 +419,19 @@ const {
 } = await import("./server");
 mock.restore();
 
+type AutoRouterAuthorize = Parameters<typeof createRequestHandler>[2] & {};
+const noAutoRouterAuthorize: AutoRouterAuthorize = async () => {
+  throw new Error("Auto Router authorization was not mocked.");
+};
+let autoRouterAuthorize: AutoRouterAuthorize = noAutoRouterAuthorize;
+
+/** What the Auto Router's key lookup answers in the next requests. */
+export function mockAutoRouterAuthorizer(authorize: AutoRouterAuthorize = noAutoRouterAuthorize): void {
+  autoRouterAuthorize = authorize;
+}
+
 export function handleRequest(request: Request): Promise<Response> {
-  return createRequestHandler(selectorBackendForTest())(request);
+  return createRequestHandler(selectorBackendForTest(), undefined, (apiKey) => autoRouterAuthorize(apiKey))(request);
 }
 
 export function startServer(listenPort: number) {
@@ -739,6 +750,7 @@ export function sseEvents(text: string): Array<{ event: string; data: Record<str
 }
 
 beforeEach(() => {
+  mockAutoRouterAuthorizer();
   testState.providerCalls = [];
   testState.selectorRequests = [];
   testState.titleRequests = [];

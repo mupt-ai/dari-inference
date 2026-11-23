@@ -61,6 +61,14 @@ export function routingDb(env: Env = process.env): RoutingDb {
   };
 }
 
+let shared: RoutingDb | undefined;
+
+/** The process's one pool, opened on first use so an unconfigured URL fails the request that needs it. */
+export function sharedRoutingDb(): RoutingDb {
+  shared ??= routingDb();
+  return shared;
+}
+
 function poolExhausted(): HttpError {
   return new HttpError(503, "Dari is busy. Retry shortly.", "database_pool_exhausted", undefined, {
     "Retry-After": "1",

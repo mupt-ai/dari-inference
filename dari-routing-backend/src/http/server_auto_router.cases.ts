@@ -5,8 +5,10 @@ import {
 } from "@mupt-ai/dari-router/policy-engine";
 import { expect, test } from "bun:test";
 
+import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
 import {
   handleRequest,
+  mockAutoRouterAuthorizer,
   routerBase,
   routerFetchMock,
   testState,
@@ -49,23 +51,22 @@ function firstCandidateRun(
 
 function mockAutoRouterAuthorize(
   overrides: Record<string, unknown> = {},
-  onAuthorize: (body: Record<string, unknown>) => void = () => {},
+  onAuthorize: (apiKey: string) => void = () => {},
 ): void {
-  // Any router resolve fails the test: selection never resolves a router.
-  const otherInternal = routerFetchMock({ expectedRouterId: "none", resolveResponse: routerBase });
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    if (!String(input).endsWith("/internal/routing/auto-router/authorize")) {
-      return await otherInternal(input, init);
+  // Any control-plane call fails the test: selection never resolves a router.
+  globalThis.fetch = routerFetchMock({ expectedRouterId: "none", resolveResponse: routerBase });
+  mockAutoRouterAuthorizer(async (apiKey) => {
+    onAuthorize(apiKey);
+    if (overrides.status === 401) {
+      throw new HttpError(401, "Missing or invalid API key.", "routing_key_resolution_failed");
     }
-    onAuthorize(JSON.parse(String(init?.body)));
-    if (overrides.status === 401) return Response.json({ detail: "Invalid Dari API key." }, { status: 401 });
-    return Response.json({
+    return {
       organization_id: routerBase.organization_id,
       autorouting_enabled: true,
       credit_exhausted: false,
       ...overrides,
-    });
-  }) as typeof fetch;
+    } as never;
+  });
 }
 
 function selectorRequestBody(candidates: RoutingCandidate[]): ChatCompletionRequest {
@@ -171,9 +172,9 @@ test("auto-router select bills and returns a decision for a single candidate", a
 
 test("auto-router select returns its request id and bills the selection with it", async () => {
   testState.dariBackend = mockGrpoBackend((cands) => firstCandidateRun(cands));
-  let authorizeBody: Record<string, unknown> | undefined;
-  mockAutoRouterAuthorize({}, (body) => {
-    authorizeBody = body;
+  let authorizedKey: string | undefined;
+  mockAutoRouterAuthorize({}, (apiKey) => {
+    authorizedKey = apiKey;
   });
 
   const response = await postAutoRouterSelect(selectorRequestBody(TWO_CANDIDATES));
@@ -181,7 +182,7 @@ test("auto-router select returns its request id and bills the selection with it"
   expect(response.status).toBe(200);
   const requestId = response.headers.get("X-Request-Id");
   expect(requestId).toMatch(/^[0-9a-f-]{36}$/);
-  expect(authorizeBody).toEqual({ api_key: "dak_router" });
+  expect(authorizedKey).toBe("dak_router");
   expect(testState.usageCalls).toHaveLength(1);
   expect(testState.usageCalls[0]?.body).toMatchObject({
     provider_request_id: `auto-router-${requestId}`,
