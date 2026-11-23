@@ -10,6 +10,8 @@ npm install @mupt-ai/dari-gateway
 
 Everything below imports from `@mupt-ai/dari-gateway/link/client`. Walkthrough: the [Quickstart](/link/quickstart).
 
+`DariLink` runs in the browser as an ES module, so bundle it into your page with a tool such as Vite or esbuild, whatever your server runs.
+
 ## createLinkToken()
 
 On your server, for the signed-in user. Lasts four hours.
@@ -43,8 +45,10 @@ const { code } = await DariLink.open(async () => ({
 }));
 ```
 
-- `error`: `access_denied`, `popup_closed`, or `popup_blocked`.
+- `error`: `access_denied`, `popup_closed`, or `popup_blocked`. Without a link token, also `insecure_context`, on a page that is neither `https` nor `localhost`.
 - `step`: `connect_subscription` or `choose_plans`, the last step the user reached.
+
+`open` fetches `/.well-known/oauth-authorization-server` from the gateway. With a Content Security Policy, allow the gateway's origin in `connect-src`.
 
 ## DariLink.renderButton()
 
@@ -68,11 +72,11 @@ const { refreshToken, grantId } = await exchange({ gatewayUrl, clientId, clientS
 | --- | --- |
 | `linkFetch({ ..., refreshToken })` | A `fetch` for the gateway that attaches and refreshes the access token. See [Call Models](/link/call-models). |
 | `grant()` | The connection's plans, models, and state. See [Get Grant](/link/reference/http#get-grant). |
-| `usage()` | Tokens and cost. See [Usage And Budgets](/link/usage-and-budgets). |
+| `usage()` | Request and token totals. See [Usage And Budgets](/link/usage-and-budgets). |
 | `childToken()` | A short-lived token for a sandbox. See [Sandboxes](/link/sandboxes). |
 | `revoke()` | Disconnects. See [Manage Connections](/link/manage-connections#disconnect). |
 
-Every call throws `LinkError` with `code`, `status`, and `unlinked`.
+These calls throw `LinkError` with `code`, `status`, and `unlinked`, except `linkFetch`. It is a `fetch`: it returns the gateway's response, a refusal included. It throws only when it cannot send an access token: a failed refresh, or `not_linked`.
 
 ## Redirect Page
 
@@ -81,6 +85,8 @@ If a sign-in inside the popup loses its link to your page, Link finishes on your
 ```html
 <script src="https://routing.dari.dev/v1/link/callback.js"></script>
 ```
+
+Or call `DariLink.callback()` on that page from your own bundle. It takes no arguments.
 
 ## Apps Without A Server
 

@@ -6,7 +6,7 @@ icon: "message"
 
 ## From Your Server
 
-Examples assume `refreshToken`, the one you saved, and `access_token`, made from it (see [Make Model Requests](/link/quickstart#make-model-requests)).
+Examples assume `refreshToken`, the one you saved, and `access_token`, made from it (see [Make A Request](/link/quickstart#5-make-a-request)).
 
 <CodeGroup>
 ```ts Node
@@ -83,6 +83,8 @@ Send `"stream": true`. Usage and errors arrive differently from a non-streamed r
 - **Responses**: the `response.completed` event carries `response.usage`.
 - **Messages**: the `message_delta` event carries `usage`.
 
+`cost` is the request's estimated USD cost. A non-streamed reply carries it in `usage` too.
+
 [Usage And Budgets](/link/usage-and-budgets) reports every request, streamed or not, once recorded.
 
 **Errors.** A stream that fails after it starts delivers the error inside the stream. See [In-Stream Errors](/link/reference/errors#in-stream-errors).
@@ -118,3 +120,9 @@ Save what [`exchange`](/link/reference/http#exchange-code) returns the same way 
 | `POST /v1/responses` | OpenAI Responses |
 | `POST /v1/messages` | Anthropic Messages |
 | `GET /v1/models` | Models this connection can name now. See [Get Models](/link/reference/http#get-models). |
+
+Each endpoint is a request format, not a provider. Any model the connection serves answers all three, so a ChatGPT plan's model answers `/v1/messages`.
+
+## Thinking Level
+
+Name a level, such as `high`, the way your protocol does: `reasoning_effort` on Chat Completions, `reasoning.effort` on Responses, `output_config.effort` on Messages. A request for a named model, not `dari/routing`, is served at that level, or refused with `400` (`thinking_level_unavailable` or `unsupported_reasoning_effort`) when the model lacks it. With no level named, the provider's default applies. `X-Dari-Thinking-Level` on the reply says what was served.

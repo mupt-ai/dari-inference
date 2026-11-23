@@ -187,6 +187,8 @@ curl -X POST $DARI_GATEWAY_URL/v1/link/token -u "$CLIENT_ID:$CLIENT_SECRET" \
 | `tags` | The tags on its requests. Absent when none were given. |
 | `grant_id` | The connection it belongs to. |
 
+The Node client's `childToken()` returns `{ accessToken, expiresAt, models }`, with `expiresAt` in milliseconds since the epoch.
+
 ---
 
 ## Get Grant
@@ -199,7 +201,7 @@ Gets what your connection holds: its plans and API keys, whether each can serve,
 curl $DARI_GATEWAY_URL/v1/link/grant -H "Authorization: Bearer $ACCESS_TOKEN"
 ```
 
-The Node client's `grant()` renames only the top-level fields to camelCase (`grantId`, `manageUrl`, `availableAt`). Items inside `plans` and `budget` keep the snake_case names below, such as `plans[0].available_at`.
+The Node client's `grant()` renames only the top-level fields to camelCase (`grantId`, `manageUrl`, `availableAt`), and leaves out `app_name`, `client_id`, and `created_at`. Items inside `plans` and `budget` keep the snake_case names below, such as `plans[0].available_at`.
 
 | Field | Meaning |
 | --- | --- |
@@ -227,7 +229,7 @@ Each `plans[]` entry:
 | `serves` | `any_app`, `claude_code_only`, or `muse_code_only`. |
 | `state` | `ready`, or `plan_limit`: at its own usage limit until `available_at`. |
 | `available_at` | When a `plan_limit` plan serves again. `null` when ready. |
-| `usage` | Quota windows the plan last reported: `window_minutes`, `utilization` (0 to 1), `resets_at`, and `model_family` when one family applies. Empty until it has served a request. |
+| `usage` | Quota windows the plan last reported: `window_minutes`, `utilization` (0 to 1), `resets_at`, and `model_family` when one family applies. The plan's windows, not your app's. Empty until the plan has served a request through Dari, for any app. |
 | `models` | Models this plan serves: `id` and `name`. Empty while at its limit. |
 
 ---
@@ -320,7 +322,7 @@ The reply has `client_id`, and `client_secret` for Server apps only, returned on
 
 `GET /v1/link/authorize`
 
-The Link approval page. With a link token, [`DariLink.open`](/link/web#darilink-open) opens `/v1/link/authorize?link_token=…` and nothing else is needed. An app without a server, such as a CLI, builds the full URL below and receives the `code` on its redirect URI.
+The Link approval page. With a link token, [`DariLink.open`](/link/web#darilink-open) opens `/v1/link/authorize?link_token=…` and nothing else is needed. The `state` Link returns is then the link token, not a value your app made. An app without a server, such as a CLI, builds the full URL below and receives the `code` on its redirect URI.
 
 | Query | Required | Value |
 | --- | --- | --- |
@@ -331,7 +333,7 @@ The Link approval page. With a link token, [`DariLink.open`](/link/web#darilink-
 | `code_challenge` | yes | The base64url SHA-256 of the verifier your app keeps |
 | `code_challenge_method` | yes | `S256` |
 | `scope` | no | `route`, the only scope |
-| `response_mode` | no | `web_message` posts `{"type": "dari-link", "code", "state"}` (or `error`) to the opening window. Default: a redirect to `redirect_uri`. |
+| `response_mode` | no | `web_message` posts `{"type": "dari-link", "code", "state"}` (or `error`) to the opening window. Before that message, the page posts each step the user reaches as `{"type": "dari-link-event", …}`: act only on `dari-link`. Default: a redirect to `redirect_uri`. |
 | `plans`, `key_providers`, `client`, `purpose_any_app` | no | The [`createLinkToken`](/link/web#createlinktoken) options in space-separated form: `plans`, `keyProviders`, `clients`, and `purposes`. `purpose_claude_code` and `purpose_muse_code` also exist. |
 | `grant_id` | no | An existing connection, to open in [update mode](/link/manage-connections#update-mode). |
 
