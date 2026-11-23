@@ -28,8 +28,6 @@ Each plan's `plans[].state` is `ready` (it can serve now) or `plan_limit` (at it
 
 Check `plans[].state` before a long run. While every plan is at its limit, `models` is empty and `routes` is false. The grant's own `state` stays `ready` for a plan limit.
 
-A plan stopped by the [limit the user set for your app](/link/usage-and-budgets#plan-and-key-limits) still reads `ready` in `plans[].state`, which shows only the provider's usage limit. While every plan and key is at a user-set limit, `models` is empty, `routes` is false, and requests get `424 grant_budget_exhausted` with `resets_at`.
-
 You needn't check before each request. Dari refuses one it can't serve, with a code and, when known, `resets_at` and `Retry-After`. See [Errors](/link/reference/errors).
 
 A connection holding only a Claude plan has empty `models` and `routes: false`, because that plan serves only Claude Code. Its models are under `plans[].models`. See [Claude And Muse Plans](/link/what-users-can-connect#claude-and-muse-plans).

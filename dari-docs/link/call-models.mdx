@@ -77,13 +77,13 @@ The same model has several names. [`GET /v1/models`](/link/reference/http#get-mo
 
 Send `"stream": true`. Usage and errors arrive differently from a non-streamed reply.
 
-**Usage.** Headers go out before tokens are known, so a stream carries usage in its final event:
+**Usage.** Headers go out before tokens are known, so a stream carries usage in its final event, with `cost`:
 
-- **Chat Completions**: the last chunk, with `finish_reason`, has a `usage` object that includes `cost`.
+- **Chat Completions**: the last chunk, with `finish_reason`, has a `usage` object.
 - **Responses**: the `response.completed` event carries `response.usage`.
 - **Messages**: the `message_delta` event carries `usage`.
 
-`cost` is the request's estimated USD cost. Only Chat Completions replies carry it, streamed or not; Responses and Messages replies report tokens alone.
+`cost` is the request's estimated USD cost. A non-streamed reply carries it in `usage` too.
 
 [Usage And Budgets](/link/usage-and-budgets) reports every request, streamed or not, once recorded.
 
