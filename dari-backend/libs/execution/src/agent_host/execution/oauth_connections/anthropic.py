@@ -147,7 +147,11 @@ async def with_profile_plan(
         "claude_team": "Team",
         "claude_enterprise": "Enterprise",
     }
-    plan = plans.get(organization_type) if isinstance(organization_type, str) else None
+    plan_type = plans.get(organization_type) if isinstance(organization_type, str) else None
+    # Claude names some plans differently from their type: a claude_max
+    # organization can be on Ultra.
+    display = organization.get("plan_display_name") if isinstance(organization, dict) else None
+    plan = display if isinstance(display, str) and display else plan_type
     workspace_id = organization.get("uuid") if isinstance(organization, dict) else None
     name = organization.get("name") if isinstance(organization, dict) else None
     return replace(
@@ -157,7 +161,7 @@ async def with_profile_plan(
         # A personal plan's organization is named for the email; say Personal.
         workspace_name=(
             "Personal"
-            if plan in ("Pro", "Max")
+            if plan_type in ("Pro", "Max")
             else name
             if isinstance(name, str) and name
             else None

@@ -1166,6 +1166,15 @@ async def test_vercel_token_pass_stores_the_pasted_key_without_refresh() -> None
             },
             ("org-me", "Personal"),
         ),
+        (
+            {
+                "uuid": "org-ultra",
+                "name": "max@example.test's Organization",
+                "organization_type": "claude_max",
+                "plan_display_name": "Ultra",
+            },
+            ("org-ultra", "Personal"),
+        ),
         ({"organization_type": "claude_team"}, (None, None)),
     ],
 )
@@ -1182,6 +1191,8 @@ async def test_anthropic_profile_names_the_organization(
         )
     )
     assert (credential.workspace_id, credential.workspace_name) == expected
+    if organization.get("plan_display_name"):
+        assert credential.plan == "Ultra"
 
 
 
