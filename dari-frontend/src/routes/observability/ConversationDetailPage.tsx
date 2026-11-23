@@ -287,9 +287,11 @@ function ConversationDetailContent({
               commits={commits}
               title={title}
             />
-            <SessionStreamPicker streams={streams} requestClass={requestClass ?? "unknown"}
-              agentId={agentId} onChange={changeStream} />
-            {background ? (
+            {conversation.retention === "zdr" ? null : (
+              <SessionStreamPicker streams={streams} requestClass={requestClass ?? "unknown"}
+                agentId={agentId} onChange={changeStream} />
+            )}
+            {conversation.retention === "zdr" ? null : background ? (
               <ConversationQueryList steps={steps} totalSteps={filteredSteps}
                 hasMore={hasMore} loadingMore={loadingMore} loadMoreError={loadMoreError}
                 onLoadMore={loadMore} focusStepId={activeFocusStepId} />
@@ -442,7 +444,7 @@ function ConversationHeader({
       {conversation.retention !== "retained" ? (
         <p className="mt-2 text-pretty text-xs text-muted-foreground">
           {conversation.retention === "zdr"
-            ? "Request and response content was not retained under Zero Data Retention."
+            ? "Zero Data Retention: only usage is recorded for this session."
             : "Some model steps do not have retained request or response content."}
         </p>
       ) : null}
