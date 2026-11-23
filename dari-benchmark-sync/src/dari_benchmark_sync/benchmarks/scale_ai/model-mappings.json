@@ -11,12 +11,12 @@
       "openai/gpt-5.6-sol": {"high": "gpt-5.6-sol-high"}
     },
     "evl_public_scale_prbench_finance": {
-      "anthropic/claude-fable-5-1": {"xhigh": "Fable 5.1 (xHigh)"},
-      "openai/gpt-5.6-sol": {"max": "gpt-5.6-sol (max)"}
+      "anthropic/claude-fable-5-1": {"xhigh": "Claude Fable 5.1 (one-pass-agent) xhigh"},
+      "openai/gpt-5.6-sol": {"max": "GPT 5.6 Sol (one-pass-agent) max"}
     },
     "evl_public_scale_prbench_legal": {
-      "anthropic/claude-fable-5-1": {"xhigh": "Fable 5.1 (xHigh)"},
-      "openai/gpt-5.6-sol": {"max": "gpt-5.6-sol (max)"}
+      "anthropic/claude-fable-5-1": {"xhigh": "Claude Fable 5.1 (one-pass-agent) xhigh"},
+      "openai/gpt-5.6-sol": {"max": "GPT 5.6 Sol (one-pass-agent) max"}
     },
     "evl_public_scale_hle": {
       "anthropic/claude-fable-5-1": {"xhigh": "Fable 5.1 (xhigh)"},
@@ -24,27 +24,27 @@
     },
     "evl_public_hil": {
       "openai/gpt-5.6-sol": {
-        "medium": "GPT 5.6 Sol"
+        "medium": "GPT 5.6 Sol (SWE-agent)"
       },
       "anthropic/claude-fable-5": {
-        "high": "Claude Fable 5"
+        "high": "Claude Fable 5 (SWE-agent)"
       },
       "zai-org/GLM-5.2": {
-        "max": "GLM 5.2"
+        "max": "GLM 5.2 (SWE-agent)"
       }
     },
     "evl_public_mcp_atlas": {
       "anthropic/claude-opus-5": {
-        "xhigh": "claude-opus-5 (xhigh)"
+        "xhigh": "Claude Opus 5 (mcp-atlas) xhigh"
       },
       "openai/gpt-5.6-sol": {
-        "medium": "gpt-5.6 (sol)"
+        "medium": "GPT 5.6 Sol (mcp-atlas)"
       },
       "anthropic/claude-fable-5": {
-        "high": "Claude Fable 5"
+        "high": "Claude Fable 5 (mcp-atlas)"
       },
       "moonshotai/Kimi-K3": {
-        "max": "Kimi K3 (max)"
+        "max": "Kimi K3 (mcp-atlas) max"
       }
     },
     "evl_public_swe_atlas_refactoring": {

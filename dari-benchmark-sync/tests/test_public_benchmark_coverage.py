@@ -99,8 +99,8 @@ def test_new_vals_boards_preserve_zero_and_require_effort(suffix) -> None:
     [
         ("drugdiscoverybench", "Claude Sonnet 5 (mini-swe-agent) max", "max", 50.04),
         ("enigma", "gpt-5.6-sol-high", "high", 37.12),
-        ("prbench_finance", "gpt-5.6-sol (max)", "max", 50.45),
-        ("prbench_legal", "Fable 5.1 (xHigh)", "xhigh", 51.6),
+        ("prbench_finance", "GPT 5.6 Sol (one-pass-agent) max", "max", 50.45),
+        ("prbench_legal", "Claude Fable 5.1 (one-pass-agent) xhigh", "xhigh", 51.6),
         ("hle", "Fable 5.1 (xhigh)", "xhigh", 46.5),
     ],
 )

@@ -164,9 +164,9 @@ VALS_TEST_ALIASES = _alias_mapping(
 HIL_TEST_ALIASES = _alias_mapping(
     {
         "openai/gpt-5.5": (("GPT-5.5", "medium"),),
-        "openai/gpt-5.6-sol": (("GPT 5.6 Sol", "medium"),),
-        "anthropic/claude-fable-5": (("Claude Fable 5", "high"),),
-        "zai-org/GLM-5.2": (("GLM 5.2", "max"),),
+        "openai/gpt-5.6-sol": (("GPT 5.6 Sol (SWE-agent)", "medium"),),
+        "anthropic/claude-fable-5": (("Claude Fable 5 (SWE-agent)", "high"),),
+        "zai-org/GLM-5.2": (("GLM 5.2 (SWE-agent)", "max"),),
     }
 )
 SWE_ATLAS_REFACTORING_ENTRIES = [
@@ -259,7 +259,7 @@ HIL_ENTRIES = [
         "createdAt": "2026-04-29T23:26:37.000Z",
     },
     {
-        "model": "Claude Fable 5",
+        "model": "Claude Fable 5 (SWE-agent)",
         "rank": 1,
         "score": 56.33,
         "confidenceInterval_upper": 5.5,
@@ -281,7 +281,7 @@ HIL_ENTRIES = [
         "createdAt": "2026-04-16T15:15:12.000Z",
     },
     {
-        "model": "GPT 5.6 Sol",
+        "model": "GPT 5.6 Sol (SWE-agent)",
         "rank": 2,
         "score": 32.33,
         "confidenceInterval_upper": 5.49,
@@ -289,7 +289,7 @@ HIL_ENTRIES = [
         "createdAt": "2026-07-20T20:29:06.000Z",
     },
     {
-        "model": "GLM 5.2",
+        "model": "GLM 5.2 (SWE-agent)",
         "rank": 2,
         "score": 43.67,
         "confidenceInterval_upper": 5.65,
@@ -341,7 +341,7 @@ MCP_ATLAS_ENTRIES = [
         "createdAt": "2026-04-28T17:25:29.000Z",
     },
     {
-        "model": "gpt-5.6 (sol)",
+        "model": "GPT 5.6 Sol (mcp-atlas)",
         "rank": 2,
         "score": 81.8,
         "confidenceInterval_upper": 2.4,
@@ -351,7 +351,7 @@ MCP_ATLAS_ENTRIES = [
         "createdAt": "2026-07-15T19:04:43.000Z",
     },
     {
-        "model": "Claude Fable 5",
+        "model": "Claude Fable 5 (mcp-atlas)",
         "rank": 6,
         "score": 74.8,
         "company": "anthropic",
@@ -2386,7 +2386,7 @@ async def test_public_benchmark_service_marks_missing_rows_inactive() -> None:
                 [
                     entry
                     for entry in MCP_ATLAS_ENTRIES
-                    if entry["model"] != "gpt-5.6 (sol)"
+                    if entry["model"] != "GPT 5.6 Sol (mcp-atlas)"
                 ]
             )
             service = PublicBenchmarkEvalService(
