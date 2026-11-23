@@ -74,4 +74,4 @@ curl "$DARI_GATEWAY_URL/v1/link/usage?tag=trial%3D7" -H "Authorization: Bearer $
 ```
 </CodeGroup>
 
-The report counts tokens, not money. Each response's `usage.cost` (and a stream's final event) gives one request's estimated USD cost, which your app can add up. See [Usage And Budgets](/link/usage-and-budgets#read-usage).
+The report counts tokens, not money. A Chat Completions response's `usage.cost` (in a stream, the final chunk's) gives one request's estimated USD cost, which your app can add up; Responses and Messages replies carry none. See [Usage And Budgets](/link/usage-and-budgets#read-usage).

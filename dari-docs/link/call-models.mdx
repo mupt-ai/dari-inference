@@ -6,7 +6,7 @@ icon: "message"
 
 ## From Your Server
 
-Examples assume `refreshToken`, the one you saved, and `access_token`, made from it (see [Make Model Requests](/link/quickstart#make-model-requests)).
+Examples assume `refreshToken`, the one you saved, and `access_token`, made from it (see [Make A Request](/link/quickstart#5-make-a-request)).
 
 <CodeGroup>
 ```ts Node
@@ -77,11 +77,13 @@ The same model has several names. [`GET /v1/models`](/link/reference/http#get-mo
 
 Send `"stream": true`. Usage and errors arrive differently from a non-streamed reply.
 
-**Usage.** Headers go out before tokens are known, so a stream carries usage in its final event, with `cost`:
+**Usage.** Headers go out before tokens are known, so a stream carries usage in its final event:
 
-- **Chat Completions**: the last chunk, with `finish_reason`, has a `usage` object.
+- **Chat Completions**: the last chunk, with `finish_reason`, has a `usage` object, with `cost`.
 - **Responses**: the `response.completed` event carries `response.usage`.
 - **Messages**: the `message_delta` event carries `usage`.
+
+`cost` is the request's estimated USD cost. Only Chat Completions replies carry it, streamed or not; Responses and Messages replies report tokens alone.
 
 [Usage And Budgets](/link/usage-and-budgets) reports every request, streamed or not, once recorded.
 
@@ -118,3 +120,9 @@ Save what [`exchange`](/link/reference/http#exchange-code) returns the same way 
 | `POST /v1/responses` | OpenAI Responses |
 | `POST /v1/messages` | Anthropic Messages |
 | `GET /v1/models` | Models this connection can name now. See [Get Models](/link/reference/http#get-models). |
+
+The endpoint is your client's protocol, not the provider. Any model the connection serves answers all three, so a ChatGPT plan's model serves `/v1/messages` too.
+
+## Thinking Level
+
+Name a level the way your protocol does: `reasoning_effort` on Chat Completions, `reasoning.effort` on Responses, `thinking` on Messages. A model named exactly is served at that level or refused with `400` (`thinking_level_unavailable` or `unsupported_reasoning_effort`); with none named, the provider's default applies. `X-Dari-Thinking-Level` on the reply says what was served.
