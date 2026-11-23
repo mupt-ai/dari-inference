@@ -18,6 +18,18 @@ dari auth login
 dari auth status
 ```
 
+## Organizations
+
+Commands and agent launches act on your current organization. `dari org list` shows the organizations you belong to, and `dari org switch <org>` changes the current one for every command on the machine.
+
+To run one launch in another organization without switching, pass its slug or ID:
+
+```bash
+dari codex --org acme --router rtr_123
+```
+
+Only that launch changes, so launches in different organizations can run side by side. `--org` uses your CLI login on hosted Dari: it does not go with `DARI_API_KEY`, `DARI_ROUTING_API_KEY`, a gateway, or `--default`. OpenClaw and Hermes Agent route on their own setup, so they do not take it.
+
 ## Management Key
 
 Export a Management key as `DARI_API_KEY`. Supported CLI commands use it instead of cached browser login.
