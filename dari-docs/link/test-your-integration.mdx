@@ -48,7 +48,7 @@ test("a user connects, and your app calls a model", async () => {
     expect((await fetch(`${app}/api/ask`, { method: "POST", headers: { cookie } })).status).toBe(200);
 
     // 5. Check what reached the provider.
-    //    `call.model` is the model served: with `dari/routing`, the router's pick.
+    //    With `dari/routing` the router picks `call.model`, so check the plan.
     expect(dari.calls.map((call) => call.kind)).toEqual(["openai_codex"]);
   } finally {
     await dari.stop(); // always stop, even when the test fails
@@ -58,7 +58,9 @@ test("a user connects, and your app calls a model", async () => {
 
 Approve through `approve` with your app's link token. `connect()` skips the page but makes its own PKCE pair, so its `code` needs `codeVerifier` and `redirectUri` at the exchange: it suits an app without a server, not a link-token connect endpoint.
 
-Access tokens last an hour, and the stub has no clock to move. A made-up `dlk_at_…` token gets `401 authentication_error`, not an expired token's `link_token_expired`. To see a real expiry, mint a [child token](/link/sandboxes) with `expires_in=60` and wait. Usage is recorded just after the reply, so poll `GET /v1/link/usage/requests/<X-Request-Id>` until it stops answering `404`.
+Access tokens last an hour, and the stub has no clock to move. A made-up `dlk_at_…` token gets `401 authentication_error`, not an expired token's `link_token_expired`. To see a real expiry, mint a [child token](/link/sandboxes) with `expires_in=60` and wait.
+
+Usage is recorded just after the reply, so poll `GET /v1/link/usage/requests/<X-Request-Id>` until it stops answering `404`.
 
 ## Run It As A Process
 
@@ -120,7 +122,7 @@ An unknown plan or key, or a non-numeric port, makes the stub exit with a messag
 
 ## Options
 
-Node `startStubGateway` takes the same settings in camelCase: `plans`, `keys`, `models` (a non-catalog name fails the start), `redirectUri`, `gatewayKey`, `port`, `allowHttpRedirectHosts`, and `owner` (`"gateway"` connects plans as the gateway owner's; default `"link_user"`). `upstream` is a Node-only function that answers each provider call: it takes the call (`kind`, `provider`, `path`, `model`, `effort`, `thinking`, `headers`) and returns a `Response` in that provider's own format. Each start uses a fresh database.
+Node `startStubGateway` takes the same settings in camelCase: `plans`, `keys`, `models` (a non-catalog name fails the start), `redirectUri`, `gatewayKey`, `port`, `allowHttpRedirectHosts`, and `owner` (`"gateway"` connects plans as the gateway owner's; default `"link_user"`). `upstream` is a Node-only function that answers each provider call. It takes a `StubUpstreamCall` (`kind`, `provider`, `path`, `model`, `effort`, `thinking`, `headers`) and returns a `Response` in that provider's own format. Each start uses a fresh database.
 
 A Claude plan serves only Claude Code, so name the agent:
 
@@ -144,7 +146,7 @@ await claude.connect({ clients: ["claude_code"] }); // Claude Code only
 
 Run the stub on a fixed port with a `localhost` redirect URI, then:
 
-1. Set your app's `gatewayUrl` to `baseUrl`, and `clientId`, `clientSecret`, `redirectUri` to the `app` values. `app` is a Server app: for an app without a secret, register your own with `POST <baseUrl>/v1/link/register`.
+1. Set your app's `gatewayUrl` to `baseUrl`, and `clientId`, `clientSecret`, `redirectUri` to the `app` values. `app` is a Server app: for an app without a secret, register your own with [`POST <baseUrl>/v1/link/register`](/link/reference/http#register-app).
 2. Click **Connect with Dari**. The popup shows the stub's approval page, with no user yet.
 3. Add a cookie for `127.0.0.1` named `dari_link_user`, with the value from `userCookie` (the part after `dari_link_user=`), and path `/v1/link/`. Reload the popup. Without it, the page asks for a real plan.
 4. Tick the stub's plan and allow the app. The popup closes and your app gets its `code`.

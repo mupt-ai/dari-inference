@@ -34,7 +34,7 @@ Branch on `code`, never on `message`. Messages name models, plans, and endpoints
 
 Some add `error_code`, which reports `refresh_race`. **Model requests on `/v1/messages`** use Anthropic's envelope: `{"type": "error", "error": {"type", "message", "code"}}`.
 
-The Node client throws all of these as a `LinkError`: `code` is `error.code` (or the OAuth `error`, with `error_code` taking precedence). `status` is the HTTP status, `detail` holds the other fields, and `unlinked` is true when the connection is gone. `linkFetch` is the exception: it returns a refused model request as the response it is.
+The Node client throws all of these as a `LinkError`: `code` is `error.code` (or the OAuth `error`, with `error_code` taking precedence). `status` is the HTTP status, `detail` holds the other fields, and `unlinked` is true when the connection is gone. `linkFetch` is the exception: it returns a refused model request as an ordinary response.
 
 ## Codes
 

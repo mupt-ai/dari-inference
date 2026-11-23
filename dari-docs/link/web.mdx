@@ -10,7 +10,7 @@ npm install @mupt-ai/dari-gateway
 
 Everything below imports from `@mupt-ai/dari-gateway/link/client`. Walkthrough: the [Quickstart](/link/quickstart).
 
-`DariLink` runs in the browser as an ES module. Bundle it into your page (Vite, esbuild), also when your server isn't Node.
+`DariLink` runs in the browser as an ES module, so bundle it into your page with a tool such as Vite or esbuild, whatever your server runs.
 
 ## createLinkToken()
 
@@ -45,7 +45,7 @@ const { code } = await DariLink.open(async () => ({
 }));
 ```
 
-- `error`: `access_denied`, `popup_closed`, `popup_blocked`, or, without a link token, `insecure_context` on a page that is neither `https` nor `localhost`.
+- `error`: `access_denied`, `popup_closed`, or `popup_blocked`. Without a link token, also `insecure_context`, on a page that is neither `https` nor `localhost`.
 - `step`: `connect_subscription` or `choose_plans`, the last step the user reached.
 
 `open` fetches `/.well-known/oauth-authorization-server` from the gateway. With a Content Security Policy, allow the gateway's origin in `connect-src`.
@@ -76,7 +76,7 @@ const { refreshToken, grantId } = await exchange({ gatewayUrl, clientId, clientS
 | `childToken()` | A short-lived token for a sandbox. See [Sandboxes](/link/sandboxes). |
 | `revoke()` | Disconnects. See [Manage Connections](/link/manage-connections#disconnect). |
 
-These calls throw `LinkError` with `code`, `status`, and `unlinked`. `linkFetch` is a `fetch`: it returns the gateway's response, refusals included, and throws only when it has no access token to send: a failed refresh, or `not_linked`.
+These calls throw `LinkError` with `code`, `status`, and `unlinked`, except `linkFetch`. It is a `fetch`: it returns the gateway's response, a refusal included. It throws only when it cannot send an access token: a failed refresh, or `not_linked`.
 
 ## Redirect Page
 
@@ -86,7 +86,7 @@ If a sign-in inside the popup loses its link to your page, Link finishes on your
 <script src="https://routing.dari.dev/v1/link/callback.js"></script>
 ```
 
-Or call `DariLink.callback()` on that page from your own bundle.
+Or call `DariLink.callback()` on that page from your own bundle. It takes no arguments.
 
 ## Apps Without A Server
 

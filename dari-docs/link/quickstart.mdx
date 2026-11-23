@@ -14,7 +14,7 @@ npm install @mupt-ai/dari-gateway
 
 ## 2. Create A Link Token
 
-Your server makes a link token for the signed-in user. The routes below assume an Express app with `express.json()` and your own sign-in. Check the user's session in each, and protect `/api/dari/connect` from cross-site requests: it changes the user's account.
+Your server makes a link token for the signed-in user. The routes below assume an Express app with `express.json()` and your own sign-in. Check the user's session in each route. Protect `/api/dari/connect` from cross-site requests, since it changes the user's account.
 
 ```ts
 import { createLinkToken } from "@mupt-ai/dari-gateway/link/client";
@@ -51,7 +51,7 @@ DariLink.renderButton(document.getElementById("connect-dari"), {
 });
 ```
 
-Serve this page at your redirect URI. If a sign-in inside the popup loses its link to your page, Link finishes there:
+Serve a page with this script at your redirect URI. If a sign-in inside the popup loses its link to your page, Link finishes on your redirect URI instead, and the script hands the result to your page:
 
 ```html
 <script src="https://routing.dari.dev/v1/link/callback.js"></script>

@@ -22,13 +22,13 @@ const connection = await grant({
 
 Over HTTP, send an access token made from the saved refresh token (see [Refresh](/link/reference/http#refresh)): `curl $DARI_GATEWAY_URL/v1/link/grant -H "Authorization: Bearer $ACCESS_TOKEN"`.
 
-Show `connection.plans` in your app's connections list. Link your user to `manageUrl` for usage and budgets, rather than rebuilding that page.
+Show `connection.plans` in your app's connections list. Link your user to `manageUrl` for usage and limits, rather than rebuilding that page.
 
 Each plan's `plans[].state` is `ready` (it can serve now) or `plan_limit` (at its own usage limit until `plans[].available_at`). The connection's `state` is `ready` (the budget lets your app serve) or `budget_limit` (the user's budget is used up until `available_at`).
 
 Check `plans[].state` before a long run. While every plan is at its limit, `models` is empty and `routes` is false. The grant's own `state` stays `ready` for a plan limit.
 
-A plan stopped by the [limit the user set for your app](/link/usage-and-budgets#plan-and-key-limits) still reads `ready`: `plans[].state` is the plan's own limit only. While every plan and key is at such a limit, `models` is empty, `routes` is false, and requests get `424 grant_budget_exhausted` with `resets_at`.
+A plan stopped by the [limit the user set for your app](/link/usage-and-budgets#plan-and-key-limits) still reads `ready` in `plans[].state`, which shows only the provider's usage limit. While every plan and key is at a user-set limit, `models` is empty, `routes` is false, and requests get `424 grant_budget_exhausted` with `resets_at`.
 
 You needn't check before each request. Dari refuses one it can't serve, with a code and, when known, `resets_at` and `Retry-After`. See [Errors](/link/reference/errors).
 
