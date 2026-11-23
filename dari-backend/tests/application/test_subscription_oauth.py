@@ -1160,10 +1160,9 @@ async def test_one_email_connects_each_workspace_separately() -> None:
                 )
 
         # A connection saved before workspaces were recorded matches by email
-        # and plan: a Team sign-in leaves an older Max connection alone, and
-        # one on the same plan takes it over.
+        # when both are personal: a Team sign-in leaves an older Max connection
+        # alone, and a personal sign-in takes it over.
         await connect(None, None, plan="Max")
-        await connect(None, None)
         await connect("org-a", "Mupt")
         assert await workspaces() == ["Mupt", "None"]
         # Claude may name the same personal plan differently now (Ultra).
