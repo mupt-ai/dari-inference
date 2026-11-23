@@ -34,7 +34,7 @@ Branch on `code`, never on `message`. Messages name models, plans, and endpoints
 
 Some add `error_code`, which reports `refresh_race`. **Model requests on `/v1/messages`** use Anthropic's envelope: `{"type": "error", "error": {"type", "message", "code"}}`.
 
-The Node client throws all of these as a `LinkError`: `code` is `error.code` (or the OAuth `error`, with `error_code` taking precedence). `status` is the HTTP status, `detail` holds the other fields, and `unlinked` is true when the connection is gone.
+The Node client throws all of these as a `LinkError`: `code` is `error.code` (or the OAuth `error`, with `error_code` taking precedence). `status` is the HTTP status, `detail` holds the other fields, and `unlinked` is true when the connection is gone. `linkFetch` is the exception: it returns a refused model request as an ordinary response.
 
 ## Codes
 
@@ -45,11 +45,11 @@ The Node client throws all of these as a `LinkError`: `code` is `error.code` (or
 | 400 | `invalid_request` | A field is missing or malformed. | Fix it. `error_description` names the field. |
 | 400 | `unsupported_grant_type` | `grant_type` not accepted. | Use `authorization_code`, `refresh_token`, or token exchange. |
 | 400 | `invalid_target` | A child token asked for a model the connection can't serve now, named a model twice, or a thinking level the model lacks. | Nothing minted. Fix the list. See [Get Grant](/link/reference/http#get-grant). |
-| 400 | `thinking_level_unavailable` | A `dari/model/<id>` request names a thinking level that model lacks. | Drop it, or pick another. |
+| 400 | `thinking_level_unavailable`, `unsupported_reasoning_effort` | A request names a [thinking level](/link/call-models#thinking-level) the model lacks. | Drop it, or pick another. |
 | 400 | `invalid_request_error` | A usage filter, budget, or limit is malformed. | Fix the field in `param`. |
 | 401 | `invalid_client` | Unknown `client_id`, or wrong or missing `client_secret`. | Check credentials. |
 | 401 | `authentication_error` | Access token unknown, a refresh token, or not a Dari Link token. | Send the `access_token`. If it is right, the connection is gone: show Reconnect. |
-| 401 | `link_token_expired` | Access token older than an hour. | Refresh and retry once. [`linkFetch`](/link/call-models#from-your-server) does this. |
+| 401 | `link_token_expired` | Access or child token past its expiry. | Refresh and retry once. [`linkFetch`](/link/call-models#from-your-server) does this. A child token can't refresh: mint a new one. |
 | 401 | `grant_revoked` | User or app disconnected. `error.revoked_by` (`user`, `app`, `reuse_detected`) and `error.revoked_at` say who and when. | Show Reconnect. |
 | 403 | `permission_denied` | A child token tried to read the connection or its usage. | Read usage with the parent's token, on your server. |
 | 404 | `not_found` | Unknown route, grant, or request id. A usage lookup answers 404 until the request is recorded. | Check the id. Retry a usage lookup shortly after. |
