@@ -72,11 +72,9 @@ import {
 } from "../store/resolve_reads";
 
 /**
- * `POST /internal/routing/routers/{router_id}/resolve`, composed here from
- * Postgres: the port of `resolve_model_router` and
- * `ModelRouterService._resolved_router`. It answers with the status and JSON
- * body the control plane would, so the hosted platform handles either one
- * the same way.
+ * Router resolve, composed from Postgres: what a router or Dari Link grant
+ * serves this request, answered as a status and a JSON body for the hosted
+ * platform.
  *
  * No pooled connection is held across a KMS decrypt, a token refresh, or a
  * gateway price fetch: each read takes its own short `db.run`.
@@ -86,7 +84,7 @@ export const DEFAULT_ROUTER_ALIAS = "default";
 const ROUTER_PRIMARY_RETRIES_DEFAULT = 1;
 const PREFIX_HASHES_MAX = 200;
 
-/** The control plane's `ResolveRouterPayload`, as the hosted platform builds it. */
+/** The resolve request, as the hosted platform builds it. */
 export type ResolvePayload = {
   api_key?: string;
   link_grant?: {
@@ -101,7 +99,7 @@ export type ResolvePayload = {
   client_harness?: string;
 };
 
-/** What the control plane answers: a status and its JSON body. */
+/** What resolve answers: a status and its JSON body. */
 export type ResolveOutcome = { status: number; body: unknown };
 
 export type ResolveDeps = {
@@ -109,12 +107,6 @@ export type ResolveDeps = {
   cipher: CredentialCipher;
   fetch: SubscriptionAccessDeps["fetch"];
   env: Record<string, string | undefined>;
-  /**
-   * Shadow mode: change nothing. No last-used stamps, no plan activation, no
-   * token refresh (the stored token is served as-is); the control plane
-   * answering the same request does those.
-   */
-  readOnly?: boolean;
 };
 
 // Plan providers, each with its subscription, in failover order.
@@ -140,10 +132,10 @@ class SubscriptionUnavailable extends Error {
   }
 }
 
-/** A credential Python cannot find (`OrganizationCredentialNotFoundError`): a 503. */
+/** A chosen credential that is missing: a 503. */
 class CredentialNotFound extends Error {}
 
-/** A token refresh the provider refused (`SubscriptionOAuthProviderError`): a 503. */
+/** A token refresh the provider refused: a 503. */
 class RefreshFailed extends Error {}
 
 export async function composeResolve(routerId: string, payload: ResolvePayload, deps: ResolveDeps): Promise<ResolveOutcome> {
@@ -199,7 +191,6 @@ type LinkGrant = {
 };
 
 async function resolvePrincipal(routerId: string, payload: ResolvePayload, deps: ResolveDeps): Promise<Resolved | null> {
-  const touch = !deps.readOnly;
   const common = {
     prefixHashes: payload.prefix_hashes ?? null,
     conversationId: payload.conversation_id ?? null,
@@ -209,7 +200,7 @@ async function resolvePrincipal(routerId: string, payload: ResolvePayload, deps:
     const apiKey = payload.api_key;
     const found = await deps.db.run(async (sql) => {
       if (routerId === DEFAULT_ROUTER_ALIAS) {
-        const auth = await authenticateApiKey(sql, apiKey, { requiredKeyType: null, touchLastUsed: touch });
+        const auth = await authenticateApiKey(sql, apiKey, { requiredKeyType: null });
         if (auth === null) return null;
         const router = await defaultRouter(sql, auth.organizationId);
         return router === null ? null : { router, auth };
@@ -219,7 +210,6 @@ async function resolvePrincipal(routerId: string, payload: ResolvePayload, deps:
       const auth = await authenticateApiKey(sql, apiKey, {
         requiredKeyType: "routing",
         organizationId: router.organization_id,
-        touchLastUsed: touch,
       });
       return auth === null ? null : { router, auth };
     });
@@ -586,7 +576,7 @@ async function storedProviderCredential(deps: ResolveDeps, record: SecretRow): P
   return stored("user", { credential_id: record.id, aws_sigv4: parseAwsSigV4(plaintext) });
 }
 
-/** `resolve_by_id`: an organization secret, decrypted, its use stamped. */
+/** An organization secret, decrypted, its use stamped. */
 async function organizationCredentialValue(
   deps: ResolveDeps,
   organizationId: string,
@@ -595,7 +585,7 @@ async function organizationCredentialValue(
   const record = await deps.db.run((sql) => organizationSecret(sql, organizationId, credentialId));
   if (record === null) throw new CredentialNotFound("Selected credential is unavailable for this organization.");
   const value = await deps.cipher.decrypt(record.ciphertext, record.kms_key_name);
-  if (!deps.readOnly) await deps.db.run((sql) => touchCredential(sql, record.id));
+  await deps.db.run((sql) => touchCredential(sql, record.id));
   return { ...record, value };
 }
 
@@ -621,7 +611,7 @@ async function customProviderCredentials(
   return credentials;
 }
 
-/** `_resolve_referenced_provider_credentials`: every chosen organization secret, read and checked. */
+/** Every chosen organization secret, read and checked. */
 async function referencedCredentials(
   deps: ResolveDeps,
   organizationId: string,
@@ -642,10 +632,9 @@ async function referencedCredentials(
 }
 
 /**
- * `_resolve_attributed_user_oauth_credential` over `resolve_user_oauth`: the
- * user's plan of this kind serving now (within `credentialIds`, skipping
- * plans holding `model`), with the models it holds; no credential when none
- * serves.
+ * The user's plan of this kind serving now (within `credentialIds`,
+ * skipping plans holding `model`), with the models it holds; no credential
+ * when none serves.
  */
 async function userPlan(
   deps: ResolveDeps,
@@ -657,7 +646,7 @@ async function userPlan(
   const unavailable: PlanResolution = { credential: null, heldModels: new Set() };
   if (userId === null) return unavailable;
   // Only the user's own plain resolve moves their active plan.
-  const moveActive = credentialIds === null && model === undefined && !deps.readOnly;
+  const moveActive = credentialIds === null && model === undefined;
   const row = await deps.db.run((sql) => userPlanToServe(sql, {
     userId,
     provider: oauth,
@@ -668,7 +657,7 @@ async function userPlan(
   if (row === null) return unavailable;
   const accessToken = await planAccessToken(deps, row);
   if (accessToken === null) return unavailable;
-  if (!deps.readOnly) await deps.db.run((sql) => touchLastUsed(sql, row));
+  await deps.db.run((sql) => touchLastUsed(sql, row));
   if (!accessToken.trim()) return unavailable;
   return {
     credential: stored("subscription", {
@@ -680,7 +669,7 @@ async function userPlan(
   };
 }
 
-// As the control plane's resolve: a credential the cipher cannot open, or a
+// A credential the cipher cannot open, or a
 // refresh the provider refuses, fails the resolve (503) rather than reading as
 // every plan held; a stored bundle that does not parse is only that plan
 // unavailable (its `ValueError`), so other providers still serve.
@@ -691,13 +680,11 @@ async function planAccessToken(deps: ResolveDeps, row: SubscriptionRow): Promise
   } catch (error) {
     throw new RefreshFailed(error instanceof Error ? error.message : String(error));
   }
-  let storedToken: string;
   try {
-    storedToken = storedCredential(row.oauthProvider, plaintext).accessToken;
+    storedCredential(row.oauthProvider, plaintext);
   } catch {
     return null;
   }
-  if (deps.readOnly) return storedToken;
   try {
     return (await subscriptionAccess(deps.db, row, { cipher: deps.cipher, fetch: deps.fetch })).accessToken;
   } catch (error) {
@@ -885,7 +872,7 @@ function costBody(cost: ModelCost): Record<string, unknown> {
     output: cost.output,
     cached_input: cost.cached_input,
     cache_write: cost.cache_write,
-    // An empty tier list is left out, as the control plane's body does.
+    // An empty tier list is left out.
     ...(cost.tiers.length > 0
       ? {
           tiers: cost.tiers.map((tier) => ({
@@ -900,7 +887,7 @@ function costBody(cost: ModelCost): Record<string, unknown> {
   };
 }
 
-/** `_model_config_body` through `ResolveRouterModelConfigBody`. */
+/** One model's execution config, as resolve answers it. */
 function modelConfigBody(config: ExecutionConfig): Record<string, unknown> {
   return {
     provider: config.provider,
@@ -909,7 +896,7 @@ function modelConfigBody(config: ExecutionConfig): Record<string, unknown> {
     base_url: config.base_url,
     context_window: config.context_window,
     standard_context_limit: config.standard_context_limit,
-    // Left out when unset, as the control plane's body does.
+    // Left out when unset.
     ...(config.max_output_tokens === null ? {} : { max_output_tokens: config.max_output_tokens }),
     supported_thinking_levels: config.supported_thinking_levels === null ? null : [...config.supported_thinking_levels],
     default_thinking_level: config.default_thinking_level,

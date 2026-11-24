@@ -108,32 +108,6 @@ class CostEventService:
             ),
         )
 
-    async def is_organization_credit_exhausted(
-        self,
-        session: AsyncSession,
-        *,
-        organization_id: str,
-    ) -> bool:
-        """Whether managed spend has consumed all of the org's active credits."""
-        credit_grants = await summarize_active_credit_grants(
-            session,
-            organization_id=organization_id,
-            now=datetime.now(tz=UTC),
-        )
-        credit_used_usd = await sum_managed_cost_usd(
-            session, organization_id=organization_id
-        )
-        return credit_grants.total_granted_usd - credit_used_usd <= 0
-
-    async def is_organization_autorouting_allowed(
-        self,
-        session: AsyncSession,
-        *,
-        organization_id: str,
-    ) -> bool:
-        """Whether the organization is on the Autorouting plan."""
-        return await autorouting_allowed(session, organization_id=organization_id)
-
 
 def _build_summary(
     scope_kind: CostScopeKind,

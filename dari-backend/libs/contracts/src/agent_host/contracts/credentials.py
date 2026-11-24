@@ -165,22 +165,6 @@ class OrganizationCredentialSummary:
     usage: SubscriptionUsage | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class ResolvedOrganizationCredential:
-    """A decrypted credential resolved for runtime use."""
-
-    name: str
-    value: str
-    provider: str | None = None
-    auth_scheme: CredentialAuthScheme | None = None
-    credential_kind: CredentialKind = "secret"
-    credential_scope: CredentialScope = "organization"
-    owner_user_id: str | None = None
-    oauth_provider: SubscriptionOAuthProvider | None = None
-    unavailable_until: datetime | None = None
-    credential_id: str | None = None
-    # Models this subscription refuses until their own usage limit resets.
-    held_models: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)

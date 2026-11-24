@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -183,70 +182,10 @@ def _ingest_payload(
     }
 
 
-def _request_observability_metadata() -> dict[str, Any]:
-    return {
-        "schema_version": 1,
-        "item_counts": {
-            "total": 3,
-            "message": 3,
-            "reasoning": 0,
-            "tool_call": 0,
-            "tool_result": 0,
-            "hosted_tool_call": 0,
-            "hosted_tool_result": 0,
-        },
-        "message_role_counts": {
-            "system": 1,
-            "developer": 0,
-            "user": 1,
-            "assistant": 1,
-        },
-        "tool_call_counts": {
-            "function": 0,
-            "custom": 0,
-            "hosted": 0,
-        },
-        "declared_tool_counts": {
-            "total": 0,
-            "function": 0,
-            "custom": 0,
-            "hosted": 0,
-        },
-        "item_content_modality_counts": {
-            "text": 3,
-            "image": 0,
-        },
-        "continuation_state_counts": {
-            "total": 0,
-            "openai_reasoning": 0,
-            "anthropic_thinking": 0,
-            "anthropic_redacted_thinking": 0,
-            "google_thought_signatures": 0,
-        },
-        "instructions_present": True,
-        "reasoning_history_present": False,
-        "prompt_cache_key_present": False,
-        "user_present": False,
-        "controls": {},
-    }
 
 
-def _stored_object(client, *, organization_id: str, ingest_id: str, kind: str):
-    return asyncio.run(
-        client.app.state.object_store.get_object_metadata(
-            bucket="test-routing-logs",
-            object_key=f"routing/{organization_id}/{ingest_id}/{kind}.json",
-        )
-    )
 
 
-def _stored_object_bytes(
-    client, *, organization_id: str, ingest_id: str, kind: str
-) -> bytes:
-    # The test client's in-memory store keeps what ingest wrote.
-    return client.app.state.object_store._objects[
-        ("test-routing-logs", f"routing/{organization_id}/{ingest_id}/{kind}.json")
-    ]
 
 
 def test_ingest_auth_and_unconfigured_bucket() -> None:
@@ -287,155 +226,8 @@ def test_ingest_auth_and_unconfigured_bucket() -> None:
     assert no_internal_auth.status_code == 503
 
 
-def test_ingest_happy_path_idempotency_and_prefix_hits() -> None:
-    with build_test_client(routing_log_bucket="test-routing-logs") as client:
-        token, organization_id = _bootstrap_org(
-            client,
-            token="header.ingest.happy",
-            subject="sup_ingest_happy",
-            email="ingest-happy@example.test",
-        )
-        router = _create_router(client, token=token, organization_id=organization_id)
-        payload = _ingest_payload(
-            organization_id=organization_id, router_id=router["id"]
-        )
-        payload["source_protocol"] = "anthropic_messages"
-        payload["request_metadata"] = _request_observability_metadata()
-
-        ingested = client.post(
-            "/internal/routing/requests", headers=INTERNAL_HEADERS, json=payload
-        )
-        replayed = client.post(
-            "/internal/routing/requests", headers=INTERNAL_HEADERS, json=payload
-        )
-        resolved = client.post(
-            f"/internal/routing/routers/{router['id']}/resolve",
-            headers=INTERNAL_HEADERS,
-            json={
-                "api_key": router["_routing_api_key"],
-                "prefix_hashes": [PREFIX_HASH, "f" * 64],
-            },
-        )
-        resolved_by_conversation = client.post(
-            f"/internal/routing/routers/{router['id']}/resolve",
-            headers=INTERNAL_HEADERS,
-            json={
-                "api_key": router["_routing_api_key"],
-                "conversation_id": "c-123",
-            },
-        )
-
-        assert ingested.status_code == 202
-        ingest_id = ingested.json()["id"]
-        assert ingest_id.startswith("rreq")
-        assert replayed.status_code == 202
-        assert replayed.json()["id"] == ingest_id
-        listed = client.get(
-            f"/v1/organizations/{organization_id}/routers/{router['id']}/requests",
-            headers=_auth_headers(token),
-        )
-        assert listed.status_code == 200
-        listed_request = next(
-            request
-            for request in listed.json()["requests"]
-            if request["id"] == ingest_id
-        )
-        assert listed_request["request_metadata"] == payload["request_metadata"]
-        assert listed_request["client_request_format"] == "interaction_request_v1"
-
-        for kind in (
-            "client_request",
-            "client_response",
-            "selector_prompt",
-            "selector_output",
-        ):
-            assert (
-                _stored_object(
-                    client,
-                    organization_id=organization_id,
-                    ingest_id=ingest_id,
-                    kind=kind,
-                )
-                is not None
-            )
-
-        stored_request = json.loads(
-            _stored_object_bytes(
-                client,
-                organization_id=organization_id,
-                ingest_id=ingest_id,
-                kind="client_request",
-            )
-        )
-        assert stored_request["sourceProtocol"] == "anthropic_messages"
-        assert stored_request["items"][0]["content"][0]["text"] == "hello"
-        assert "messages" not in stored_request
-
-        assert resolved.status_code == 200
-        assert resolved_by_conversation.status_code == 200
-        assert [
-            hit["hash"] for hit in resolved_by_conversation.json()["prefix_hits"]
-        ] == [PREFIX_HASH]
-        body = resolved.json()
-        assert body["zdr"] is False
-        assert len(body["prefix_hits"]) == 1
-        hit = body["prefix_hits"][0]
-        assert hit["hash"] == PREFIX_HASH
-        assert hit["conversation_id"] == "c-123"
-        assert hit["model"] == "openai/gpt-5.6-sol"
-        assert hit["next_model"] == "openai/gpt-5.4-mini"
-        assert hit["prompt_tokens"] == 2510
-        assert hit["provider_block_depth"] == 5
-        assert hit["prompt_anchor_depth"] == 3
-        assert hit["tool_choice_fp"] == "t" * 64
 
 
-def test_resolve_orders_tied_conversation_hits_by_depth() -> None:
-    # A warm cache read bumps a shallower row's updated_at to the serving
-    # turn's clock without rewriting its lease fields, so the touch ties the
-    # newest clock with the turn's own deeper write. Conversation resolves
-    # must surface the deeper row first: it carries the latest decision.
-    with build_test_client(routing_log_bucket="test-routing-logs") as client:
-        token, organization_id = _bootstrap_org(
-            client,
-            token="header.ingest.resolve-tie",
-            subject="sup_ingest_resolve_tie",
-            email="ingest-resolve-tie@example.test",
-        )
-        router = _create_router(client, token=token, organization_id=organization_id)
-        received_at = datetime.now(tz=UTC).isoformat()
-
-        for request_id, hash, depth in (
-            ("chatcmpl-shallow", "b" * 64, 1),
-            ("chatcmpl-deep", "c" * 64, 5),
-        ):
-            payload = _ingest_payload(
-                organization_id=organization_id,
-                router_id=router["id"],
-                request_id=request_id,
-            )
-            payload["received_at"] = received_at
-            payload["completed_at"] = received_at
-            payload["prefix_entry"]["prefix_hash"] = hash
-            payload["prefix_entry"]["message_depth"] = depth
-            ingested = client.post(
-                "/internal/routing/requests", headers=INTERNAL_HEADERS, json=payload
-            )
-            assert ingested.status_code == 202
-
-        resolved = client.post(
-            f"/internal/routing/routers/{router['id']}/resolve",
-            headers=INTERNAL_HEADERS,
-            json={
-                "api_key": router["_routing_api_key"],
-                "conversation_id": "c-123",
-            },
-        )
-        assert resolved.status_code == 200
-        assert [hit["hash"] for hit in resolved.json()["prefix_hits"]] == [
-            "c" * 64,
-            "b" * 64,
-        ]
 
 
 def test_ingest_discards_malformed_metadata_without_losing_request() -> None:
@@ -471,72 +263,6 @@ def test_ingest_discards_malformed_metadata_without_losing_request() -> None:
     assert request["request_metadata"] == {}
 
 
-def test_ingest_zdr_router_skips_blobs() -> None:
-    with build_test_client(routing_log_bucket="test-routing-logs") as client:
-        token, organization_id = _bootstrap_org(
-            client,
-            token="header.ingest.zdr",
-            subject="sup_ingest_zdr",
-            email="avyay@mupt.ai",
-        )
-        router = _create_router(client, token=token, organization_id=organization_id)
-        retention = _update_router_retention(
-            client,
-            token=token,
-            organization_id=organization_id,
-            router_id=router["id"],
-            zdr=True,
-        )
-        assert router["zdr"] is False
-        assert retention["zdr"] is True
-
-        resolved = client.post(
-            f"/internal/routing/routers/{router['id']}/resolve",
-            headers=INTERNAL_HEADERS,
-            json={"api_key": router["_routing_api_key"]},
-        )
-        assert resolved.status_code == 200
-        assert resolved.json()["zdr"] is True
-
-        ingested = client.post(
-            "/internal/routing/requests",
-            headers=INTERNAL_HEADERS,
-            json=_ingest_payload(
-                organization_id=organization_id,
-                router_id=router["id"],
-                request_id="chatcmpl-ingest-zdr",
-                zdr=True,
-            ),
-        )
-        assert ingested.status_code == 202
-        ingest_id = ingested.json()["id"]
-        for kind in (
-            "client_request",
-            "client_response",
-            "selector_prompt",
-            "selector_output",
-        ):
-            assert (
-                _stored_object(
-                    client,
-                    organization_id=organization_id,
-                    ingest_id=ingest_id,
-                    kind=kind,
-                )
-                is None
-            )
-
-        # The content-free prefix entry is still served on resolve.
-        resolved_after = client.post(
-            f"/internal/routing/routers/{router['id']}/resolve",
-            headers=INTERNAL_HEADERS,
-            json={
-                "api_key": router["_routing_api_key"],
-                "prefix_hashes": [PREFIX_HASH],
-            },
-        )
-        assert resolved_after.status_code == 200
-        assert len(resolved_after.json()["prefix_hits"]) == 1
 
 
 def test_router_zdr_is_admin_managed() -> None:
@@ -627,117 +353,8 @@ async def test_ingest_requires_content_length() -> None:
     assert exc_info.value.status_code == 411
 
 
-def test_resolve_serves_stored_reasons_regardless_of_retention_toggle() -> None:
-    # ZDR is enforced at ingest: entries written under ZDR store no reasons.
-    # Entries stored before the toggle keep serving as-is.
-    with build_test_client(routing_log_bucket="test-routing-logs") as client:
-        token, organization_id = _bootstrap_org(
-            client,
-            token="header.ingest.zdr-toggle",
-            subject="sup_ingest_zdr_toggle",
-            email="avyay@mupt.ai",
-        )
-        router = _create_router(client, token=token, organization_id=organization_id)
-        ingested = client.post(
-            "/internal/routing/requests",
-            headers=INTERNAL_HEADERS,
-            json=_ingest_payload(
-                organization_id=organization_id, router_id=router["id"]
-            ),
-        )
-        assert ingested.status_code == 202
-
-        resolve_body = {
-            "api_key": router["_routing_api_key"],
-            "prefix_hashes": [PREFIX_HASH],
-        }
-        before = client.post(
-            f"/internal/routing/routers/{router['id']}/resolve",
-            headers=INTERNAL_HEADERS,
-            json=resolve_body,
-        )
-
-        toggled = _update_router_retention(
-            client,
-            token=token,
-            organization_id=organization_id,
-            router_id=router["id"],
-            zdr=True,
-        )
-        after = client.post(
-            f"/internal/routing/routers/{router['id']}/resolve",
-            headers=INTERNAL_HEADERS,
-            json=resolve_body,
-        )
-
-    assert before.status_code == 200
-    assert before.json()["prefix_hits"][0]["reason"] == "warm cache"
-    assert toggled["zdr"] is True
-    assert after.status_code == 200
-    assert after.json()["prefix_hits"][0]["reason"] == "warm cache"
 
 
-def test_resolve_applies_the_conversation_lookback_to_prefix_entries() -> None:
-    # Prefix freshness is stamped from received_at (the provider cache clock).
-    # Entries past the ~5-minute warmth window still resolve — the runtime
-    # downgrades them to conversation-identity-only — but entries past the
-    # conversation lookback are never served.
-    with build_test_client(routing_log_bucket="test-routing-logs") as client:
-        token, organization_id = _bootstrap_org(
-            client,
-            token="header.ingest.stale",
-            subject="sup_ingest_stale",
-            email="ingest-stale@example.test",
-        )
-        router = _create_router(client, token=token, organization_id=organization_id)
-        payload = _ingest_payload(
-            organization_id=organization_id, router_id=router["id"]
-        )
-        stale = (datetime.now(tz=UTC) - timedelta(minutes=10)).isoformat()
-        payload["received_at"] = stale
-        payload["completed_at"] = stale
-
-        ingested = client.post(
-            "/internal/routing/requests", headers=INTERNAL_HEADERS, json=payload
-        )
-        resolved = client.post(
-            f"/internal/routing/routers/{router['id']}/resolve",
-            headers=INTERNAL_HEADERS,
-            json={
-                "api_key": router["_routing_api_key"],
-                "prefix_hashes": [PREFIX_HASH],
-            },
-        )
-
-        beyond_lookback = (datetime.now(tz=UTC) - timedelta(minutes=40)).isoformat()
-        expired_payload = _ingest_payload(
-            organization_id=organization_id,
-            router_id=router["id"],
-            request_id="chatcmpl-ingest-expired",
-        )
-        expired_payload["received_at"] = beyond_lookback
-        expired_payload["completed_at"] = beyond_lookback
-        expired_payload["prefix_entry"]["prefix_hash"] = "9" * 64
-        expired_ingested = client.post(
-            "/internal/routing/requests", headers=INTERNAL_HEADERS, json=expired_payload
-        )
-        expired_resolved = client.post(
-            f"/internal/routing/routers/{router['id']}/resolve",
-            headers=INTERNAL_HEADERS,
-            json={
-                "api_key": router["_routing_api_key"],
-                "prefix_hashes": ["9" * 64],
-            },
-        )
-
-    assert ingested.status_code == 202
-    assert resolved.status_code == 200
-    hits = resolved.json()["prefix_hits"]
-    assert len(hits) == 1
-    assert hits[0]["hash"] == PREFIX_HASH
-    assert expired_ingested.status_code == 202
-    assert expired_resolved.status_code == 200
-    assert expired_resolved.json()["prefix_hits"] == []
 
 
 def test_ingest_rejects_naive_received_at() -> None:

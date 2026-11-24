@@ -49,7 +49,7 @@ from .routing_log_projection import (
 
 ROUTING_BLOB_CONTENT_TYPE = "application/json"
 # Prefix entries are useless for warmth prediction after ~5 minutes and for
-# conversation identity after ROUTING_CONVERSATION_LOOKBACK; rows older than
+# conversation identity after 30 minutes; rows older than
 # this are deleted opportunistically on ingest.
 ROUTING_PREFIX_RETENTION = timedelta(hours=1)
 # A session pin unused this long is dropped; its session reselects next turn.

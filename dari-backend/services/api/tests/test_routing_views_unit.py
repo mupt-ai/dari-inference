@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from typing import Any
 
 from fastapi import HTTPException, Response
@@ -14,12 +13,6 @@ from agent_host.application import (
     OrganizationCredentialNotFoundError,
     OrganizationNotFoundError,
     OrganizationPermissionError,
-    PersonalSubscriptionUnavailableError,
-    PublicEvalCatalogCard,
-    PublicEvalCatalogScore,
-    ResolvedModelRouter,
-    ResolvedRouterEval,
-    ResolvedRouterEvalScore,
     RouterModelCatalogEntry,
     RouterModelCatalogGroup,
     RouterModelCost,
@@ -28,15 +21,11 @@ from agent_host.application import (
     RouterRequestStoredContentSummary,
     RouterRequestSummary,
 )
-from agent_host.application.routing_model_catalog import RouterModelExecutionConfig
 from agent_host.contracts import (
     CreateRouterPayload,
-    ResolveRouterPayload,
     UpdateRouterPayload,
 )
-from agent_host.execution import SubscriptionOAuthProviderError
 from app.dependencies import OrganizationRouteAuthContext
-from app.routes.internal import routing as internal_routing_views
 from app.routes.v1.routing import views as routing_views
 
 NOW = datetime(2026, 6, 1, tzinfo=UTC)
@@ -62,37 +51,8 @@ class FakeRouterService:
         return method
 
 
-class FakeCostEventService:
-    def __init__(
-        self, *, credit_exhausted: bool = False, autorouting_allowed: bool = True
-    ) -> None:
-        self.credit_exhausted = credit_exhausted
-        self.autorouting_allowed = autorouting_allowed
-        self.calls = 0
-
-    async def is_organization_credit_exhausted(self, *args: Any, **kwargs: Any) -> bool:
-        self.calls += 1
-        return self.credit_exhausted
-
-    async def is_organization_autorouting_allowed(
-        self, *args: Any, **kwargs: Any
-    ) -> bool:
-        return self.autorouting_allowed
 
 
-class FakeEvalService:
-    def __init__(self, cards: tuple[PublicEvalCatalogCard, ...]) -> None:
-        self.cards = cards
-        self.model_ids: tuple[str, ...] | None = None
-
-    async def resolve_public_catalog(
-        self,
-        session: object,
-        *,
-        model_configs: dict[str, RouterModelExecutionConfig],
-    ) -> tuple[PublicEvalCatalogCard, ...]:
-        self.model_ids = tuple(model_configs)
-        return self.cards
 
 
 def _router_summary(*, deleted: bool = False) -> ModelRouterSummary:
@@ -413,309 +373,3 @@ async def test_router_views_translate_successes_and_errors() -> None:
                 ),
                 status_code,
             )
-
-
-@pytest.mark.asyncio
-async def test_internal_routing_view_translates_resolution_edges() -> None:
-    payload = ResolveRouterPayload(api_key="dak_router")
-    settings = SimpleNamespace(routing_internal_token="internal-token")
-    resolved = ResolvedModelRouter(
-        router_id="rtr_123",
-        organization_id="org_123",
-        api_key_id="oak_123",
-        attributed_user_id="usr_attributed",
-        enabled_models=("openai/gpt-5.6-sol",),
-        provider_keys={"openai": "sk-managed"},
-        provider_auth={},
-        provider_key_sources={"openai": "managed"},
-        zdr=False,
-        session_pinning=True,
-        native_compaction=True,
-        primary_retries=2,
-        eval_score_imputation=False,
-        routing_strategy="dari",
-        model_prices={"openai/gpt-5.6-sol": RouterModelCost(input=0.4, output=1.6)},
-        model_configs={
-            "openai/gpt-5.6-sol": RouterModelExecutionConfig(
-                provider="openai",
-                native_model_id="gpt-4.1-mini",
-                api="openai-responses",
-                base_url="https://api.openai.com/v1",
-                context_window=1_000_000,
-                cost=RouterModelCost(input=0.4, output=1.6),
-                supported_thinking_levels=("off",),
-                average_output_tokens={"off": 1200},
-                supports_managed_key=True,
-            )
-        },
-        evals=(
-            ResolvedRouterEval(
-                id="evl_123",
-                name="SWE-bench Verified",
-                description="Benchmark scores.",
-                min_score=0,
-                max_score=100,
-                scores=(
-                    ResolvedRouterEvalScore(
-                        model_id="openai/gpt-5.6-sol",
-                        score=87.0,
-                        notes="strong run",
-                    ),
-                ),
-            ),
-        ),
-    )
-
-    class ResolveSession:
-        commits = 0
-
-        def __init__(self) -> None:
-            self.info: dict[str, object] = {}
-
-        async def commit(self) -> None:
-            self.commits += 1
-
-    session = ResolveSession()
-    router_service = FakeRouterService(result=resolved)
-    response = await internal_routing_views.resolve_model_router(
-        "rtr_123",
-        payload,
-        internal_token="internal-token",
-        settings=settings,
-        session=session,
-        service=router_service,
-        cost_event_service=FakeCostEventService(),
-    )
-    assert session.commits == 1
-    assert response.provider_key_sources == {"openai": "managed"}
-    assert response.api_key_id == "oak_123"
-    assert response.attributed_user_id == "usr_attributed"
-    assert response.speculative_routing is True
-    assert response.session_pinning is True
-    assert response.native_compaction is True
-    assert response.primary_retries == 2
-    assert response.credit_exhausted is False
-    assert response.autorouting_enabled is True
-    assert router_service.calls == [
-        (
-            "resolve_router",
-            {
-                "router_id": "rtr_123",
-                "plaintext_api_key": "dak_router",
-                "prefix_hashes": None,
-                "conversation_id": None,
-                "client_harness": None,
-            },
-        )
-    ]
-
-    exhausted = await internal_routing_views.resolve_model_router(
-        "rtr_123",
-        payload,
-        internal_token="internal-token",
-        settings=settings,
-        session=session,
-        service=FakeRouterService(result=resolved),
-        cost_event_service=FakeCostEventService(credit_exhausted=True),
-    )
-    assert exhausted.credit_exhausted is True
-
-    gateway = await internal_routing_views.resolve_model_router(
-        "rtr_123",
-        payload,
-        internal_token="internal-token",
-        settings=settings,
-        session=session,
-        service=FakeRouterService(result=resolved),
-        cost_event_service=FakeCostEventService(autorouting_allowed=False),
-    )
-    assert gateway.autorouting_enabled is False
-
-    catalog_service = FakeEvalService(
-        (
-            PublicEvalCatalogCard(
-                id="evl_public_test",
-                name="Public Test",
-                description="Routing benchmark description.",
-                min_score=0,
-                max_score=100,
-                source_id="test",
-                source_name="Test",
-                source_url="https://example.test",
-                harness="Test harness",
-                updated_at=NOW,
-                scores=(
-                    PublicEvalCatalogScore(
-                        model_id="openai/gpt-5.6-sol",
-                        score=80,
-                        notes="upstream row",
-                        thinking_level="off",
-                        source_row_name="GPT Mini",
-                        source_date=None,
-                        last_synced_at=None,
-                        sample_count=None,
-                        cost_per_task_usd=0.42,
-                    ),
-                ),
-            ),
-        )
-    )
-    experiment_resolve = await internal_routing_views.resolve_model_router(
-        "rtr_123",
-        ResolveRouterPayload(
-            api_key="dak_router",
-            include_public_eval_catalog=True,
-        ),
-        internal_token="internal-token",
-        settings=settings,
-        session=session,
-        service=FakeRouterService(result=resolved),
-        eval_service=catalog_service,
-        cost_event_service=FakeCostEventService(),
-    )
-    assert catalog_service.model_ids == ("openai/gpt-5.6-sol",)
-    assert experiment_resolve.public_eval_catalog is not None
-    assert experiment_resolve.public_eval_catalog[0].description == (
-        "Routing benchmark description."
-    )
-    assert experiment_resolve.public_eval_catalog[0].scores[0].cost_per_task_usd == 0.42
-
-    catalog_service.model_ids = None
-    imputation_resolve = await internal_routing_views.resolve_model_router(
-        "rtr_123",
-        ResolveRouterPayload(api_key="dak_router"),
-        internal_token="internal-token",
-        settings=settings,
-        session=session,
-        service=FakeRouterService(result=replace(resolved, eval_score_imputation=True)),
-        eval_service=catalog_service,
-        cost_event_service=FakeCostEventService(),
-    )
-    assert catalog_service.model_ids == ("openai/gpt-5.6-sol",)
-    assert imputation_resolve.eval_score_imputation is True
-    assert imputation_resolve.public_eval_catalog is not None
-
-    empty_catalog_service = FakeEvalService(catalog_service.cards)
-    empty_imputation_resolve = await internal_routing_views.resolve_model_router(
-        "rtr_123",
-        ResolveRouterPayload(api_key="dak_router"),
-        internal_token="internal-token",
-        settings=settings,
-        session=session,
-        service=FakeRouterService(
-            result=replace(resolved, eval_score_imputation=True, evals=())
-        ),
-        eval_service=empty_catalog_service,
-        cost_event_service=FakeCostEventService(),
-    )
-    assert empty_catalog_service.model_ids is None
-    assert empty_imputation_resolve.public_eval_catalog is None
-
-    assert "source_kind" not in response.evals[0].model_dump()
-    assert "source_kind" not in experiment_resolve.public_eval_catalog[0].model_dump()
-    assert "synced" not in experiment_resolve.public_eval_catalog[0].model_dump()
-    assert response.evals[0].scores[0].score == 87.0
-    assert response.routing_strategy == "dari"
-    assert response.model_prices["openai/gpt-5.6-sol"].input == 0.4
-    assert response.model_prices["openai/gpt-5.6-sol"].output == 1.6
-    assert response.model_configs["openai/gpt-5.6-sol"].average_output_tokens == {
-        "off": 1200
-    }
-
-    await _assert_http(
-        internal_routing_views.resolve_model_router(
-            "rtr_123",
-            payload,
-            internal_token="internal-token",
-            settings=SimpleNamespace(routing_internal_token=None),
-            session=object(),
-            service=FakeRouterService(result=resolved),
-            cost_event_service=FakeCostEventService(),
-        ),
-        503,
-    )
-    await _assert_http(
-        internal_routing_views.resolve_model_router(
-            "rtr_123",
-            payload,
-            internal_token="wrong-token",
-            settings=settings,
-            session=object(),
-            service=FakeRouterService(result=resolved),
-            cost_event_service=FakeCostEventService(),
-        ),
-        401,
-    )
-    await _assert_http(
-        internal_routing_views.resolve_model_router(
-            "rtr_123",
-            payload,
-            internal_token="internal-token",
-            settings=settings,
-            session=ResolveSession(),
-            service=FakeRouterService(result=None),
-            cost_event_service=FakeCostEventService(),
-        ),
-        401,
-    )
-    for exc in (
-        ValueError("managed key missing"),
-        OrganizationCredentialNotFoundError("selected credential missing"),
-        OrganizationNotFoundError("organization missing"),
-        RuntimeError("OAuth refresh is not configured"),
-        SubscriptionOAuthProviderError("OAuth provider unavailable"),
-    ):
-        await _assert_http(
-            internal_routing_views.resolve_model_router(
-                "rtr_123",
-                payload,
-                internal_token="internal-token",
-                settings=settings,
-                session=ResolveSession(),
-                service=FakeRouterService(exc=exc),
-                cost_event_service=FakeCostEventService(),
-            ),
-            503,
-        )
-
-    # Refresh rotation is irreversible at the provider. Persist the replacement
-    # even if later resolve work rejects another credential or raises unexpectedly.
-    for error in (ValueError("later credential invalid"), KeyError("later eval")):
-        refreshed_session = ResolveSession()
-
-        class RefreshThenFail:
-            async def resolve_router(self, session, **kwargs):
-                await session.info["organization_credential_refresh_commit"]()
-                raise error
-
-        with pytest.raises((HTTPException, KeyError)):
-            await internal_routing_views.resolve_model_router(
-                "rtr_123",
-                payload,
-                internal_token="internal-token",
-                settings=settings,
-                session=refreshed_session,
-                service=RefreshThenFail(),
-                cost_event_service=FakeCostEventService(),
-            )
-        assert refreshed_session.commits == 1
-        assert "organization_credential_refresh_commit" not in refreshed_session.info
-
-    subscription_error = PersonalSubscriptionUnavailableError(
-        "Reconnect your Anthropic subscription."
-    )
-    with pytest.raises(HTTPException) as exc_info:
-        await internal_routing_views.resolve_model_router(
-            "rtr_123",
-            payload,
-            internal_token="internal-token",
-            settings=settings,
-            session=ResolveSession(),
-            service=FakeRouterService(exc=subscription_error),
-            cost_event_service=FakeCostEventService(),
-        )
-    assert exc_info.value.status_code == 424
-    assert exc_info.value.detail == {
-        "code": "personal_subscription_unavailable",
-        "message": "Reconnect your Anthropic subscription.",
-    }

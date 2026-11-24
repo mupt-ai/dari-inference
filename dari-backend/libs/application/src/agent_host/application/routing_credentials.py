@@ -2,15 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import hashlib
 import json
 import re
 from typing import Literal
 
 from agent_host.contracts import (
-    ResolvedOrganizationCredential,
     SubscriptionOAuthProvider,
 )
 
@@ -50,10 +48,6 @@ AWS_AUTH_SCHEMES = frozenset({"aws_sigv4", "aws_assume_role"})
 AZURE_API_KEY_SCHEME = "azure_api_key"
 
 
-# Where ChatGPT subscriptions execute Codex requests and read usage.
-CHATGPT_BACKEND_URL = "https://chatgpt.com/backend-api"
-
-
 @dataclass(frozen=True, slots=True)
 class StoredProviderCredential:
     source: ResolvedProviderKeySource
@@ -61,13 +55,7 @@ class StoredProviderCredential:
     credential_id: str | None = None
     aws_sigv4: _AwsSigV4ProviderAuth | None = None
     aws_assume_role: _AwsAssumeRoleProviderAuth | None = None
-    # Microsoft Azure keys ride in `key`; the resource origin that keys the
-    # per-model base URL is kept alongside it.
-    azure_endpoint: str | None = None
     oauth_provider: SubscriptionOAuthProvider | None = None
-    # The user's subscription credential row serving this provider. Kept apart
-    # from `credential_id`, which names an organization secret to resolve.
-    subscription_credential_id: str | None = None
 
     @property
     def aws_auth(self) -> _AwsSigV4ProviderAuth | _AwsAssumeRoleProviderAuth | None:
@@ -208,13 +196,6 @@ def normalize_azure_api_key_auth(value: object) -> _AzureApiKeyProviderAuth:
     )
 
 
-def azure_model_base_url(endpoint: str, api: str) -> str:
-    """Per-model base URL on one Azure resource: Claude under /anthropic, else /openai/v1."""
-    if api == "anthropic-messages":
-        return f"{endpoint}/anthropic"
-    return f"{endpoint}/openai/v1"
-
-
 def normalize_aws_assume_role_auth(value: object) -> _AwsAssumeRoleProviderAuth:
     """Validate one decoded ``aws_assume_role`` credential payload."""
     if not isinstance(value, dict) or value.get("type") != "aws_assume_role":
@@ -272,19 +253,6 @@ def provider_auth_summaries(
     return summaries
 
 
-def credentials_for_providers(
-    credentials: dict[str, StoredProviderCredential], providers: Iterable[str]
-) -> dict[str, StoredProviderCredential]:
-    required_providers = set(providers)
-    missing = required_providers - set(credentials)
-    if missing:
-        provider = sorted(missing)[0]
-        raise ValueError(
-            f"Stored router provider credentials for {provider_label(provider)} are missing."
-        )
-    return {provider: credentials[provider] for provider in sorted(required_providers)}
-
-
 def provider_managed_key_support(
     model_configs: dict[str, RouterModelExecutionConfig],
 ) -> dict[str, bool]:
@@ -310,18 +278,6 @@ def custom_provider_credential_ids(
             )
         credentials[config.provider] = config.credential_id
     return credentials
-
-
-def validate_managed_key_sources_supported(
-    credentials: dict[str, StoredProviderCredential],
-    model_configs: dict[str, RouterModelExecutionConfig],
-) -> None:
-    support = provider_managed_key_support(model_configs)
-    for provider, credential in credentials.items():
-        if credential.source == "managed" and not support.get(provider, False):
-            raise ValueError(
-                f"Dari-managed {provider_label(provider)} provider keys are not available for one or more enabled models."
-            )
 
 
 def selected_provider_key_source(
@@ -410,37 +366,6 @@ def azure_stored_provider_credential(
         source="user",
         key=auth.api_key,
         credential_id=credential_id,
-        azure_endpoint=auth.endpoint,
-    )
-
-
-def resolved_organization_provider_credential(
-    stored: ResolvedOrganizationCredential,
-    *,
-    credential_id: str,
-) -> StoredProviderCredential:
-    value = stored.value.strip()
-    if not value:
-        raise ValueError(f"Credential {stored.name} is empty.")
-    if stored.auth_scheme == "aws_sigv4":
-        return StoredProviderCredential(
-            source="user",
-            credential_id=credential_id,
-            aws_sigv4=parse_aws_sigv4_credential_payload(value),
-        )
-    if stored.auth_scheme == "aws_assume_role":
-        return StoredProviderCredential(
-            source="user",
-            credential_id=credential_id,
-            aws_assume_role=parse_aws_assume_role_credential_payload(value),
-        )
-    if stored.auth_scheme == AZURE_API_KEY_SCHEME:
-        return azure_stored_provider_credential(value, credential_id=credential_id)
-    return StoredProviderCredential(
-        source="user",
-        key=value,
-        credential_id=credential_id,
-        oauth_provider=stored.oauth_provider,
     )
 
 
@@ -488,84 +413,3 @@ def validate_organization_credential_provider(
         raise ValueError(
             f"Credential {credential_name} is not compatible with {provider_label(provider)}."
         )
-
-
-def model_configs_for_credentials(
-    model_configs: dict[str, RouterModelExecutionConfig],
-    credentials: dict[str, StoredProviderCredential],
-    *,
-    codex_backend_url: str = CHATGPT_BACKEND_URL,
-) -> dict[str, RouterModelExecutionConfig]:
-    oauth_providers = {
-        provider: credential.oauth_provider
-        for provider, credential in credentials.items()
-        if credential.oauth_provider is not None
-    }
-    aws_providers = {
-        provider
-        for provider, credential in credentials.items()
-        if credential.aws_auth is not None
-    }
-    azure_endpoints = {
-        provider: credential.azure_endpoint
-        for provider, credential in credentials.items()
-        if credential.azure_endpoint is not None
-    }
-    if not oauth_providers and not aws_providers and not azure_endpoints:
-        return model_configs
-    return {
-        model_id: _model_config_for_credential(
-            config,
-            oauth_providers=oauth_providers,
-            aws_providers=aws_providers,
-            azure_endpoints=azure_endpoints,
-            codex_backend_url=codex_backend_url,
-        )
-        for model_id, config in model_configs.items()
-    }
-
-
-def _model_config_for_credential(
-    config: RouterModelExecutionConfig,
-    *,
-    oauth_providers: dict[str, SubscriptionOAuthProvider],
-    aws_providers: set[str],
-    azure_endpoints: dict[str, str],
-    codex_backend_url: str,
-) -> RouterModelExecutionConfig:
-    if config.provider in aws_providers:
-        return replace(config, api="bedrock-converse-stream")
-    endpoint = azure_endpoints.get(config.provider)
-    if endpoint is not None:
-        return replace(config, base_url=azure_model_base_url(endpoint, config.api))
-    return model_config_for_oauth(config, oauth_providers, codex_backend_url)
-
-
-def model_config_for_oauth(
-    config: RouterModelExecutionConfig,
-    oauth_providers: dict[str, SubscriptionOAuthProvider],
-    codex_backend_url: str,
-) -> RouterModelExecutionConfig:
-    oauth_provider = oauth_providers.get(config.provider)
-    if (
-        config.provider == "openai"
-        and oauth_provider == SubscriptionOAuthProvider.OPENAI_CODEX
-    ):
-        return replace(
-            config,
-            provider="openai-codex",
-            api="openai-codex-responses",
-            base_url=codex_backend_url,
-            supports_fast_mode=False,
-            fast_mode_cost=None,
-        )
-    if (
-        config.provider == "anthropic"
-        and oauth_provider == SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
-    ):
-        return replace(
-            config,
-            supports_fast_mode=False,
-            fast_mode_cost=None,
-        )
-    return config

@@ -112,7 +112,7 @@ export async function loadProductionRoutingExperiment(
     organizationId: string;
     apiKey?: string;
     // A router resolution captured earlier. Runs the experiment against a fixed
-    // router with no control-plane call, which is what makes an offline
+    // router with no live resolve, which is what makes an offline
     // training run reproducible: the candidate set, pricing, and eval catalog
     // cannot shift underneath it mid-run.
     frozenResolve?: JsonObject;

@@ -1550,7 +1550,7 @@ test(
     testState.selectorDelayMs = 13_000;
     testState.streamGapMsByModel = { "openai/gpt-4.1-mini": 13_000 };
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      const routerId = String(input).match(/\/internal\/routing\/routers\/([^/]+)\/resolve/)?.[1];
+      const routerId = String(input).match(/^https:\/\/resolve\.test\/routers\/([^/]+)\/resolve$/)?.[1];
       if (!routerId) return originalFetch(input, init);
       if (routerId === "rtr_slow_selector") {
         return Response.json({

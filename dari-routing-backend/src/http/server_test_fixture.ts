@@ -417,7 +417,8 @@ mock.module("@mupt-ai/dari-gateway/providers/pi", () => ({
 }));
 
 const { createLlmSelectorBackend } = await import("@mupt-ai/dari-gateway/strategies/routing");
-const { createHostedPlatform, hostedReporting } = await import("../platform/hosted_platform");
+const { createHostedPlatform, hostedReporting, hostedResolveRouter } = await import("../platform/hosted_platform");
+const { resolveOverFetch, TEST_RESOLVE_ORIGIN } = await import("../platform/resolve_test_support");
 const {
   createRequestHandler,
   startServer: startServerWithBackend,
@@ -493,10 +494,12 @@ const fixturePlatform = createHostedPlatform(fixtureSubscriptions);
 
 const sessionPins = new Map<string, SessionPin>();
 
-// The hosted platform with its Postgres-backed prefix state and session pins
-// held in memory (their store has its own database tests).
+// The hosted platform with resolve answered by the fetch mock, and its
+// Postgres-backed prefix state and session pins held in memory (resolve and
+// that store have their own database tests).
 const testPlatform: GatewayPlatform = {
   ...fixturePlatform,
+  resolveRouter: hostedResolveRouter(resolveOverFetch),
   ...hostedReporting(testIngest),
   writePrefixState: async (write) => {
     if (testState.prefixStateDelayMs > 0) await sleep(testState.prefixStateDelayMs);
@@ -585,7 +588,7 @@ export function routerFetchMock(args: {
       );
     }
     expect(url).toBe(
-      `https://api.internal/internal/routing/routers/${args.expectedRouterId ?? "rtr_managed"}/resolve`,
+      `${TEST_RESOLVE_ORIGIN}/routers/${args.expectedRouterId ?? "rtr_managed"}/resolve`,
     );
     expect(init?.method).toBe("POST");
     const resolveBody = JSON.parse(String(init?.body));

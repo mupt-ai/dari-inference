@@ -2,9 +2,8 @@ import type { SQL } from "bun";
 import { isoTimestamp } from "../db/client";
 
 /**
- * The rows resolve reads, as the control plane's `routing.py`, `link.py`,
- * `eval_scores.py`, `evals.py`, `organization_credentials.py`, and the router
- * model catalog select them.
+ * The rows resolve reads: routers, API keys, Link grants, credentials, evals,
+ * and the router model catalog.
  * Each takes one pooled connection's `sql`; none calls out of the database.
  */
 
@@ -85,7 +84,7 @@ export type LinkGrantRow = {
   save_history: boolean;
 };
 
-/** `authenticated_link_grant`'s grant: unrevoked, its organization live with its user in it. */
+/** A Link grant resolve serves: unrevoked, its organization live with its user in it. */
 export async function usableLinkGrant(sql: SQL, grantId: string): Promise<LinkGrantRow | null> {
   const [row] = (await sql`
     SELECT g.id, g.user_id, g.organization_id, g.credential_ids, g.save_history
@@ -180,7 +179,7 @@ export type LinkPlanRow = {
   unavailable_until: string | null;
 };
 
-/** `user_link_plans`: the user's subscriptions and own API keys, in connection order. */
+/** The user's subscriptions and own API keys, in connection order. */
 export async function userLinkPlans(sql: SQL, userId: string): Promise<LinkPlanRow[]> {
   return (await sql.unsafe(
     `SELECT id, credential_kind, oauth_provider, provider, ciphertext, kms_key_name,
@@ -192,7 +191,7 @@ export async function userLinkPlans(sql: SQL, userId: string): Promise<LinkPlanR
   )) as LinkPlanRow[];
 }
 
-/** An organization's live secret by id (`resolve_by_id`), or null. */
+/** An organization's live secret by id, or null. */
 export async function organizationSecret(sql: SQL, organizationId: string, credentialId: string): Promise<SecretRow | null> {
   const [row] = (await sql`
     SELECT id, name, credential_kind, provider, auth_scheme, oauth_provider, ciphertext, kms_key_name, false AS deleted
@@ -202,7 +201,7 @@ export async function organizationSecret(sql: SQL, organizationId: string, crede
   return row ?? null;
 }
 
-/** Stamp a credential's use at most every five minutes, as `_touch_last_used` does. */
+/** Stamp a credential's use at most every five minutes. */
 export async function touchCredential(sql: SQL, credentialId: string): Promise<void> {
   await sql`
     UPDATE organization_credentials SET last_used_at = now()

@@ -8,34 +8,26 @@ from datetime import UTC, datetime, timedelta
 import hashlib
 from typing import Any, Protocol
 
-from sqlalchemy import and_, delete, or_, select, update
+from sqlalchemy import and_, delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
-    ClientHarness,
     CodingAgent,
-    DEFAULT_ROUTER_ALIAS,
     REASONING_EFFORT_VALUES,
     ROUTER_PRIMARY_RETRIES_DEFAULT,
-    ROUTING_PREFIX_HASHES_MAX_COUNT,
     ReasoningEffort,
     RoutingRequestBlobFormat,
-    ResolvedOrganizationCredential,
     SubscriptionOAuthProvider,
 )
-from agent_host.contracts.helpers.datetimes import normalize_utc
 from agent_host.contracts.managed_llm import managed_llm_credential_for_provider
 from agent_host.db import (
     CodingAgentRouter,
-    Eval,
-    EvalScore,
     ModelRouter,
     ModelRouterEnabledModel,
     ModelRouterProviderCredentialBinding,
     Organization,
     OrganizationCredential,
-    RoutingPrefixEntry,
     RoutingRequest,
 )
 from agent_host.domain import generate_prefixed_id
@@ -47,30 +39,18 @@ from .custom_router_config import (
     RouterRoleModels,
     RouterRolePrompts,
 )
-from .eval_scores import visible_eval_scores_by_eval
-from .link import (
-    AuthenticatedLinkGrant,
-    authenticated_link_grant,
-    user_link_plans,
-)
 from .errors import (
-    LinkGrantUnavailableError,
-    OrganizationCredentialNotFoundError,
     OrganizationNotFoundError,
-    PersonalSubscriptionUnavailableError,
     RouterClientKeyConflictError,
 )
 from .organizations import (
-    API_KEY_TYPE_ROUTING,
     OrganizationService,
     _require_admin_membership,
 )
 from .routing_model_catalog import (
     RouterModelCatalogEntry,
     RouterModelCatalogGroup,
-    RouterModelCost,
     RouterModelExecutionConfig,
-    built_in_router_model_catalog_entries,
     catalog_document,
     delete_custom_router_model,
     list_router_model_catalog,
@@ -80,13 +60,10 @@ from .routing_model_catalog import (
     provider_for_model,
     provider_label,
     router_model_suggestions_document,
-    router_model_thinking_level_alias_rank,
     router_model_execution_configs,
-    model_offering_execution_configs,
     router_model_ids,
     upsert_custom_router_model,
 )
-from .routing_model_catalog.gateways import GATEWAYS
 from .routing_model_catalog.loader import built_in_router_model_offerings
 from .routing_model_catalog.providers import endpoint_from_credential
 from .routing_model_catalog.schemas import RouterModelSuggestionsFile
@@ -100,11 +77,6 @@ SUPPORTED_PROVIDER_KEY_SOURCES = {"user", "managed", "subscription"}
 # per-hit (entries older than it are identity-only), so it must stay in sync
 # with PREFIX_WARMTH_WINDOW_MS in dari/packages/router/src/cache_behavior.ts.
 ROUTING_PREFIX_FRESHNESS = timedelta(minutes=5)
-# Conversation identity outlives cache warmth: resolve returns entries up to
-# this age so a continuation after a pause (or a long generation + tool run)
-# still recovers its conversation id and previous decision. Must stay below
-# ROUTING_PREFIX_RETENTION, which physically deletes rows.
-ROUTING_CONVERSATION_LOOKBACK = timedelta(minutes=30)
 
 ROUTING_STRATEGY_DARI = "dari"
 ROUTING_STRATEGY_CUSTOM = "custom"
@@ -118,28 +90,6 @@ ROUTER_REQUESTS_MAX_LIMIT = 100
 
 class ManagedProviderKeyResolver(Protocol):
     def managed_key_for(self, name: str) -> str | None: ...
-
-
-class OrganizationCredentialValueResolver(Protocol):
-    async def resolve_user_oauth(
-        self,
-        session: AsyncSession,
-        user_id: str,
-        provider: SubscriptionOAuthProvider,
-        *,
-        touch_last_used: bool = True,
-        credential_ids: frozenset[str] | None = None,
-        model: str | None = None,
-    ) -> ResolvedOrganizationCredential: ...
-
-    async def resolve_by_id(
-        self,
-        session: AsyncSession,
-        organization_id: str,
-        credential_id: str,
-        *,
-        touch_last_used: bool = True,
-    ) -> ResolvedOrganizationCredential: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,140 +157,6 @@ SUBSCRIPTION_OAUTH_PROVIDERS = {
 SUBSCRIPTION_ONLY_PROVIDERS = frozenset(
     {"github-copilot", "opencode-go", "vercel-token-pass"}
 )
-# The only client each provider lets its subscription serve: Claude Code for a
-# Claude subscription, Muse Code for a Muse Code subscription.
-SUBSCRIPTION_CLIENT_HARNESSES = {
-    "anthropic": "claude_code",
-    "meta": "muse_code",
-}
-
-
-@dataclass(frozen=True, slots=True)
-class _AttributedUserOAuthResolution:
-    credential: routing_credentials.StoredProviderCredential | None = None
-    unavailable: bool = False
-    # Set when the user's subscription exists but is held out by a usage limit.
-    unavailable_until: datetime | None = None
-    # Models the serving subscription refuses until their own limit resets.
-    held_models: frozenset[str] = frozenset()
-
-
-@dataclass(frozen=True, slots=True)
-class ResolvedRouterEvalScore:
-    model_id: str
-    score: float
-    notes: str | None
-    thinking_level: str | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class ResolvedRouterEval:
-    id: str
-    name: str
-    description: str | None
-    min_score: float
-    max_score: float
-    scores: tuple[ResolvedRouterEvalScore, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class ResolvedRoutingPrefixHit:
-    hash: str
-    # Client-durable variant of the chain hash (reasoning, item ids, and
-    # provider-specific canonicalization excluded); None on entries written
-    # before the loose tier existed.
-    loose_hash: str | None
-    conversation_id: str
-    model: str
-    next_model: str | None
-    next_reasoning_effort: str | None
-    message_depth: int
-    prompt_tokens: int
-    benchmark_replay_depth: int | None
-    input_tokens: int
-    cache_read_tokens: int
-    cache_write_tokens: int
-    tool_choice_fp: str
-    response_format_fp: str
-    reasoning_bucket: str | None
-    lease_turns_remaining: int | None
-    pending_lease_model: str | None
-    pending_lease_reasoning_effort: str | None
-    pending_lease_turns: int | None
-    pending_lease_reason: str | None
-    pending_lease_output_text: str | None
-    reason: str | None
-    updated_at: datetime
-    provider: str | None = None
-    provider_block_depth: int | None = None
-    prompt_anchor_depth: int | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class ResolvedModelFallback:
-    """A later candidate for a model: a plan of ``subscription`` kind, whose
-    token the gateway fetches when it gets there, or (None) the router's API
-    credential for ``config.provider``."""
-
-    config: RouterModelExecutionConfig
-    subscription: SubscriptionOAuthProvider | None = None
-
-
-@dataclass(frozen=True, slots=True)
-class ResolvedModelRouter:
-    organization_id: str
-    api_key_id: str | None
-    attributed_user_id: str | None
-    enabled_models: tuple[str, ...]
-    provider_keys: dict[str, str]
-    provider_auth: dict[str, dict[str, str | None]]
-    provider_key_sources: dict[str, routing_credentials.ResolvedProviderKeySource]
-    zdr: bool
-    evals: tuple[ResolvedRouterEval, ...]
-    router_id: str
-    # Model -> the user's plan serving it first; provider_keys hold only the
-    # router's API credentials.
-    provider_credentials: dict[str, dict[str, str]] = field(default_factory=dict)
-    # Model -> what serves it after the first candidate, in order.
-    model_fallbacks: dict[str, tuple[ResolvedModelFallback, ...]] = field(
-        default_factory=dict
-    )
-    prefix_hits: tuple[ResolvedRoutingPrefixHit, ...] = ()
-    routing_strategy: str = ROUTING_STRATEGY_DARI
-    custom_config: CustomRouterConfig | None = None
-    role_models: RouterRoleModels = field(default_factory=RouterRoleModels)
-    role_prompts: RouterRolePrompts = field(default_factory=RouterRolePrompts)
-    model_thinking_levels: dict[str, list[str]] = field(default_factory=dict)
-    fast_models: tuple[str, ...] = ()
-    model_prices: dict[str, RouterModelCost] = field(default_factory=dict)
-    model_configs: dict[str, RouterModelExecutionConfig] = field(default_factory=dict)
-    speculative_routing: bool = True
-    session_pinning: bool = False
-    native_compaction: bool = False
-    primary_retries: int = ROUTER_PRIMARY_RETRIES_DEFAULT
-    eval_score_imputation: bool = True
-    image_capability_filtering: bool = True
-    allow_long_context: bool = False
-    lease_context_enabled: bool = True
-    selector_image_input_enabled: bool = True
-    # The Dari Link grant whose token resolved this request.
-    link_grant_id: str | None = None
-    # Every model the grant can serve this client now; ``enabled_models`` is
-    # what ``dari/routing`` chooses among.
-    link_models: tuple[str, ...] | None = None
-    # Provider or gateway -> the granted API key serving it.
-    link_key_credential_ids: dict[str, str] | None = None
-    # What the gateway words why the grant cannot serve something now
-    # from: its granted subscriptions (``kind``, ``unavailable_until``), the
-    # providers the request wanted that none of them served, and each model
-    # held at its own limit with the plan that holds it.
-    link_granted: list[dict[str, str | None]] | None = None
-    link_unserved: list[str] | None = None
-    link_held: dict[str, str] | None = None
-    # A child token's models, each with its pinned thinking level.
-    link_pins: list[dict[str, str | None]] | None = None
-    # Tags a child token carries onto every request it makes.
-    link_tags: dict[str, str] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -433,15 +249,10 @@ class ModelRouterService:
         cipher: CredentialCipher,
         organization_service: OrganizationService,
         managed_key_resolver: ManagedProviderKeyResolver | None = None,
-        organization_credential_resolver: OrganizationCredentialValueResolver
-        | None = None,
-        codex_backend_url: str = routing_credentials.CHATGPT_BACKEND_URL,
     ) -> None:
         self._cipher = cipher
-        self._codex_backend_url = codex_backend_url
         self._organization_service = organization_service
         self._managed_key_resolver = managed_key_resolver
-        self._organization_credential_resolver = organization_credential_resolver
 
     async def list_routers(
         self,
@@ -1165,667 +976,6 @@ class ModelRouterService:
         await session.commit()
         return await self._summary(session, record)
 
-    async def resolve_router(
-        self,
-        session: AsyncSession,
-        *,
-        router_id: str,
-        plaintext_api_key: str,
-        prefix_hashes: list[str] | None = None,
-        conversation_id: str | None = None,
-        client_harness: ClientHarness | None = None,
-    ) -> ResolvedModelRouter | None:
-        if router_id == DEFAULT_ROUTER_ALIAS:
-            auth = await self._organization_service.authenticate_api_key(
-                session,
-                plaintext_key=plaintext_api_key,
-                required_key_type=None,
-            )
-            if auth is None:
-                return None
-            router = await self._get_default_router(session, auth.organization_id)
-            if router is None:
-                return None
-        else:
-            router = await session.get(ModelRouter, router_id)
-            if router is None or router.deleted_at is not None:
-                return None
-            auth = await self._organization_service.authenticate_api_key(
-                session,
-                plaintext_key=plaintext_api_key,
-                required_key_type=API_KEY_TYPE_ROUTING,
-                organization_id=router.organization_id,
-            )
-            if auth is None:
-                return None
-        return await self._resolved_router(
-            session,
-            router,
-            api_key_id=auth.api_key_id,
-            attributed_user_id=auth.credential_user_id,
-            credential_user_id=auth.credential_user_id,
-            prefix_hashes=prefix_hashes,
-            conversation_id=conversation_id,
-            client_harness=client_harness,
-        )
-
-    async def resolve_link_router(
-        self,
-        session: AsyncSession,
-        *,
-        router_id: str,
-        grant_id: str,
-        pins: list[tuple[str, str | None]] | None = None,
-        tags: dict[str, str] | None = None,
-        prefix_hashes: list[str] | None = None,
-        conversation_id: str | None = None,
-        client_harness: ClientHarness | None = None,
-        credential_ids: list[str] | None = None,
-    ) -> ResolvedModelRouter | None:
-        """Resolve for a Dari Link grant the routing service authenticated by
-        one of its tokens (a child token's ``pins`` and ``tags`` with it), on
-        ``credential_ids`` of its plans and keys when given.
-
-        A grant runs apart from any router: on only its plans and keys, with
-        ``dari/routing`` choosing among every catalog model they serve. It
-        comes in on the default router's path. None for any other path and
-        for a grant that is not live.
-        """
-        if router_id != DEFAULT_ROUTER_ALIAS:
-            return None
-        grant = await authenticated_link_grant(
-            session,
-            grant_id=grant_id,
-            pins=pins,
-            tags=tags,
-            credential_ids=credential_ids,
-        )
-        if grant is None:
-            return None
-        return await self._resolved_router(
-            session,
-            _link_route(grant),
-            attributed_user_id=grant.user_id,
-            credential_user_id=grant.user_id,
-            prefix_hashes=prefix_hashes,
-            conversation_id=conversation_id,
-            client_harness=client_harness,
-            link_grant=grant,
-        )
-
-    async def _resolved_router(
-        self,
-        session: AsyncSession,
-        router: ModelRouter,
-        *,
-        credential_user_id: str | None,
-        prefix_hashes: list[str] | None = None,
-        conversation_id: str | None = None,
-        client_harness: ClientHarness | None = None,
-        api_key_id: str | None = None,
-        attributed_user_id: str | None = None,
-        link_grant: AuthenticatedLinkGrant | None = None,
-    ) -> ResolvedModelRouter:
-        # A Dari Link grant is served by its subscriptions and API keys alone:
-        # none of the router's own credentials.
-        credentials = (
-            {}
-            if link_grant is not None
-            else await self._provider_credentials(session, router)
-        )
-        model_settings = await _router_model_settings_for(session, router.id)
-        enabled_models = tuple(model for model, _, _ in model_settings)
-        model_providers = {model: provider for model, provider, _ in model_settings}
-        granted: list[OrganizationCredential] = []
-        granted_keys: list[OrganizationCredential] = []
-        if link_grant is not None:
-            # A grant may also name any other catalog model one of its plans
-            # has an offering of, whoever makes it (every OpenCode Go model is
-            # another maker's), each of its keys' providers' models, and each
-            # model a granted gateway key maps; a child token serves only its
-            # one model.
-            plans = [
-                record
-                for record in await user_link_plans(session, user_id=link_grant.user_id)
-                if record.id in link_grant.credential_ids
-            ]
-            granted = [r for r in plans if r.credential_kind == "oauth"]
-            granted_keys = [r for r in plans if r.credential_kind != "oauth"]
-            plan_providers = {_subscription_model_provider(r) for r in granted}
-            served = plan_providers | {r.provider or "" for r in granted_keys}
-            plan_models: set[str] = set()
-            gateway_providers: dict[str, str] = {}
-            for entry in built_in_router_model_offerings():
-                if entry.provider in plan_providers:
-                    plan_models.add(entry.id)
-                elif entry.provider in GATEWAYS and entry.provider in served:
-                    gateway_providers.setdefault(entry.id, entry.provider)
-            # Each model keeps its own provider: its plans serve it first,
-            # then the grant's key for that provider.
-            catalog_providers = {
-                entry.id: entry.provider
-                for entry in built_in_router_model_catalog_entries()
-                if entry.provider in served or entry.id in plan_models
-            }
-            enabled_models = tuple(
-                dict.fromkeys((*enabled_models, *catalog_providers, *gateway_providers))
-            )
-            if link_grant.pins is not None:
-                pinned = {model for model, _ in link_grant.pins}
-                enabled_models = tuple(
-                    model for model in enabled_models if model in pinned
-                )
-            # The router's own provider choice for a model it lists stands
-            # when the grant serves it; else the model's own provider when
-            # the grant serves that, else a granted gateway, else the model's
-            # own provider, which only its plans then serve.
-            model_providers = {
-                model: _link_model_provider(
-                    model_providers.get(model),
-                    served=served,
-                    fallbacks=(
-                        catalog_providers.get(model)
-                        if catalog_providers.get(model) in served
-                        else None,
-                        gateway_providers.get(model),
-                        catalog_providers.get(model),
-                    ),
-                )
-                for model in enabled_models
-            }
-        stored_fast_models = tuple(
-            model for model, _, fast_mode in model_settings if fast_mode
-        )
-        model_configs = await router_model_execution_configs(
-            session,
-            enabled_models,
-            organization_id=router.organization_id,
-            model_providers=model_providers,
-        )
-        routable_models = tuple(
-            model for model in enabled_models if model in model_configs
-        )
-        (
-            subscription_providers,
-            api_fallback_models,
-        ) = await _router_subscription_settings(session, router.id)
-        api_fallback = set(api_fallback_models)
-        # A subscription provider's models the router keeps off the
-        # subscription run on the provider's API credential.
-        api_credential_models = (
-            set()
-            if router.subscription_excluded_models is None or link_grant is not None
-            else set(router.subscription_excluded_models)
-        )
-        # The user chose the grant's plans, whatever the router allows, and
-        # each model fails over among them, then to the grant's key for it.
-        granted_kinds = {
-            SubscriptionOAuthProvider(record.oauth_provider) for record in granted
-        }
-        granted_key_providers = {record.provider or "" for record in granted_keys}
-        plan_offerings = model_offering_execution_configs(
-            routable_models, tuple(SUBSCRIPTION_OAUTH_PROVIDERS)
-        )
-        plans: dict[str, _AttributedUserOAuthResolution] = {}
-        # Model -> the plan holding it at its own limit, with no other plan
-        # of that kind to take over.
-        held_by: dict[str, str] = {}
-
-        async def plan_for(
-            plan_provider: str, model: str
-        ) -> routing_credentials.StoredProviderCredential | None:
-            oauth_provider = SUBSCRIPTION_OAUTH_PROVIDERS[plan_provider]
-            credential_ids = link_grant.credential_ids if link_grant else None
-            if plan_provider not in plans:
-                plans[
-                    plan_provider
-                ] = await self._resolve_attributed_user_oauth_credential(
-                    session,
-                    credential_user_id=credential_user_id,
-                    model_provider=plan_provider,
-                    oauth_provider=oauth_provider,
-                    credential_ids=credential_ids,
-                )
-            resolution = plans[plan_provider]
-            if resolution.credential is None:
-                return None
-            if model not in resolution.held_models:
-                return resolution.credential
-            alternate = await self._resolve_attributed_user_oauth_credential(
-                session,
-                credential_user_id=credential_user_id,
-                model_provider=plan_provider,
-                oauth_provider=oauth_provider,
-                credential_ids=credential_ids,
-                model=model,
-            )
-            if alternate.credential is None:
-                held_by.setdefault(model, oauth_provider.value)
-            return alternate.credential
-
-        # Model -> what can serve it, in order: the user's plans with an
-        # offering of it (SUBSCRIPTION_OAUTH_PROVIDERS order), then the API
-        # credential of its own provider. A plan candidate carries its
-        # subscription; the API one carries None.
-        candidates: dict[
-            str,
-            list[
-                tuple[
-                    RouterModelExecutionConfig,
-                    routing_credentials.StoredProviderCredential | None,
-                ]
-            ],
-        ] = {}
-        for model in routable_models:
-            config = model_configs[model]
-            offered = plan_offerings.get(model, {})
-            if link_grant is not None:
-                offered = {
-                    plan_provider: plan_config
-                    for plan_provider, plan_config in offered.items()
-                    if SUBSCRIPTION_OAUTH_PROVIDERS[plan_provider] in granted_kinds
-                }
-            served = bool(offered) and (
-                link_grant is not None
-                or (
-                    config.provider in subscription_providers
-                    and model not in api_credential_models
-                )
-            )
-            model_candidates: list[
-                tuple[
-                    RouterModelExecutionConfig,
-                    routing_credentials.StoredProviderCredential | None,
-                ]
-            ] = []
-            own_plan_client_limited = False
-            for plan_provider, plan_config in offered.items() if served else ():
-                # A Claude or Muse Code subscription serves only its own client.
-                required_harness = SUBSCRIPTION_CLIENT_HARNESSES.get(plan_provider)
-                if required_harness is not None and client_harness != required_harness:
-                    own_plan_client_limited |= plan_provider == config.provider
-                    continue
-                credential = await plan_for(plan_provider, model)
-                if credential is not None:
-                    model_candidates.append(
-                        (
-                            routing_credentials.model_config_for_oauth(
-                                plan_config,
-                                {
-                                    plan_provider: SUBSCRIPTION_OAUTH_PROVIDERS[
-                                        plan_provider
-                                    ]
-                                },
-                                self._codex_backend_url,
-                            ),
-                            credential,
-                        )
-                    )
-            if link_grant is not None:
-                api = config.provider in granted_key_providers
-            else:
-                api = config.provider not in SUBSCRIPTION_ONLY_PROVIDERS and (
-                    not served
-                    # Plans fall back to the router's key only when it has one.
-                    or (
-                        config.provider in credentials
-                        and (model in api_fallback or own_plan_client_limited)
-                    )
-                )
-            if api:
-                model_candidates.append((config, None))
-            if model_candidates:
-                candidates[model] = model_candidates
-        link_facts: dict[str, Any] = {}
-        if link_grant is not None:
-            # What the grant cannot serve now, for the gateway to word. A hold
-            # may name a model this resolve does not configure.
-            wanted_providers = {
-                provider
-                for model in routable_models
-                for provider in plan_offerings.get(model, {})
-            }
-            link_facts = {
-                "link_granted": [
-                    {
-                        "kind": record.oauth_provider,
-                        "unavailable_until": (
-                            None
-                            if record.unavailable_until is None
-                            else normalize_utc(record.unavailable_until).isoformat()
-                        ),
-                    }
-                    for record in granted
-                ],
-                "link_unserved": sorted(
-                    {
-                        provider
-                        for provider in map(_subscription_model_provider, granted)
-                        if provider in wanted_providers
-                        and (
-                            provider not in plans or plans[provider].credential is None
-                        )
-                    }
-                ),
-                "link_held": {
-                    model: held_by[model]
-                    for model in sorted(held_by)
-                    if model not in candidates
-                },
-            }
-        dropped = len(candidates) != len(routable_models)
-        routable_models = tuple(
-            model for model in routable_models if model in candidates
-        )
-        if link_grant is not None and not routable_models:
-            raise LinkGrantUnavailableError(link_facts)
-        if dropped and not routable_models:
-            raise PersonalSubscriptionUnavailableError(
-                "Your personal subscription is unavailable for every model "
-                "on this router, and none falls back to the API. Reconnect "
-                "it or mark it available at https://app.dari.dev/credentials, "
-                "or turn on API fallback for a model on the router."
-            )
-        # Dropped models must not reach custom rules, prices, or prefix hits.
-        model_configs = {model: model_configs[model] for model in routable_models}
-        api_providers = {
-            config.provider
-            for model in routable_models
-            for config, credential in candidates[model]
-            if credential is None
-        }
-        # A granted API key serves its provider after the granted plans.
-        link_key_credential_ids: dict[str, str] = {}
-        for record in granted_keys:
-            provider = record.provider or ""
-            if provider in api_providers and provider not in credentials:
-                link_key_credential_ids[provider] = record.id
-                credentials[provider] = routing_credentials.StoredProviderCredential(
-                    source="user",
-                    key=(
-                        await self._cipher.decrypt(
-                            record.ciphertext, key_name=record.kms_key_name
-                        )
-                    ).strip(),
-                )
-        # A Dari Link grant is served by its own plans alone, never the
-        # organization's custom provider credentials.
-        custom_credentials = (
-            {}
-            if link_grant is not None
-            else await self._custom_provider_credentials(
-                session,
-                organization_id=router.organization_id,
-                model_configs=model_configs,
-            )
-        )
-        credentials = credentials | custom_credentials
-        # Only the router's API credentials: every plan travels per model.
-        active_credentials = routing_credentials.credentials_for_providers(
-            credentials, api_providers
-        )
-        routing_credentials.validate_managed_key_sources_supported(
-            active_credentials, model_configs
-        )
-        active_credentials = await self._resolve_referenced_provider_credentials(
-            session,
-            organization_id=router.organization_id,
-            credentials=active_credentials,
-            custom_providers=set(custom_credentials),
-        )
-        model_thinking_levels = _normalize_model_thinking_levels(
-            None,
-            models=routable_models,
-            model_configs=model_configs,
-            current=router.model_thinking_levels,
-        )
-        # The rest of routing (evals, prefix hits, custom routing) reads the
-        # model's own configs; execution reads its candidates'.
-        api_model_configs = routing_credentials.model_configs_for_credentials(
-            model_configs,
-            active_credentials,
-            codex_backend_url=self._codex_backend_url,
-        )
-        execution_candidates = {
-            model: [
-                (api_model_configs[model] if credential is None else config, credential)
-                for config, credential in candidates[model]
-            ]
-            for model in routable_models
-        }
-        runtime_model_configs = {
-            model: model_candidates[0][0]
-            for model, model_candidates in execution_candidates.items()
-        }
-        fast_models = _normalize_fast_models(
-            None,
-            models=routable_models,
-            model_configs=runtime_model_configs,
-            current=stored_fast_models,
-        )
-        fast_model_set = set(fast_models)
-        output_token_overrides = _normalize_model_output_token_overrides(
-            None,
-            models=routable_models,
-            model_thinking_levels=model_thinking_levels,
-            current=router.model_output_token_overrides,
-        )
-
-        def resolved_config(
-            model_id: str, config: RouterModelExecutionConfig
-        ) -> RouterModelExecutionConfig:
-            return replace(
-                config,
-                fast_mode=model_id in fast_model_set and config.supports_fast_mode,
-                average_output_tokens=_merged_average_output_tokens(
-                    config.average_output_tokens,
-                    output_token_overrides.get(model_id),
-                ),
-            )
-
-        resolved_model_configs = {
-            model_id: resolved_config(model_id, config)
-            for model_id, config in runtime_model_configs.items()
-        }
-        # The first candidate is model_configs + provider_credentials; the
-        # rest are the gateway's in-request failover.
-        provider_credentials = {
-            model: _subscription_model_credential(model_candidates[0][1])
-            for model, model_candidates in execution_candidates.items()
-            if model_candidates[0][1] is not None
-        }
-        model_fallbacks = {
-            model: tuple(
-                ResolvedModelFallback(
-                    config=resolved_config(model, config),
-                    subscription=(
-                        None if credential is None else credential.oauth_provider
-                    ),
-                )
-                for config, credential in model_candidates[1:]
-            )
-            for model, model_candidates in execution_candidates.items()
-            if len(model_candidates) > 1
-        }
-        routing_models = routable_models
-        resolved = ResolvedModelRouter(
-            organization_id=router.organization_id,
-            api_key_id=api_key_id,
-            attributed_user_id=attributed_user_id,
-            enabled_models=routing_models,
-            provider_keys=self._resolved_provider_keys(active_credentials),
-            provider_auth=self._resolved_provider_auth(active_credentials),
-            provider_credentials=provider_credentials,
-            model_fallbacks=model_fallbacks,
-            provider_key_sources=routing_credentials.provider_key_sources(
-                active_credentials
-            ),
-            # A grant that does not save history keeps no request content.
-            zdr=router.zdr or (link_grant is not None and not link_grant.save_history),
-            evals=tuple(
-                await self._resolved_organization_evals(
-                    session,
-                    organization_id=router.organization_id,
-                    enabled_models=routable_models,
-                    model_configs=model_configs,
-                    include_reference_scores=router.eval_score_imputation,
-                )
-            ),
-            router_id=router.id,
-            prefix_hits=await self._fresh_prefix_hits(
-                session,
-                router_id=router.id,
-                prefix_hashes=prefix_hashes,
-                conversation_id=conversation_id,
-                model_configs=model_configs,
-            ),
-            routing_strategy=router.routing_strategy,
-            custom_config=_stored_custom_router_config(
-                router.custom_config_json,
-                model_configs=model_configs,
-            ),
-            # A grant's request is served the model it named, never a role's.
-            role_models=(
-                RouterRoleModels.from_storage(router.role_models) or RouterRoleModels()
-                if link_grant is None
-                else RouterRoleModels()
-            ),
-            role_prompts=(
-                RouterRolePrompts.from_storage(router.role_prompts)
-                if link_grant is None
-                else RouterRolePrompts()
-            ),
-            model_thinking_levels=model_thinking_levels,
-            fast_models=fast_models,
-            model_prices={
-                model_id: (
-                    config.fast_mode_cost
-                    if model_id in fast_model_set and config.fast_mode_cost is not None
-                    else config.cost
-                )
-                for model_id, config in model_configs.items()
-            },
-            model_configs=resolved_model_configs,
-            speculative_routing=router.speculative_routing,
-            session_pinning=router.session_pinning,
-            native_compaction=router.native_compaction,
-            primary_retries=router.primary_retries,
-            eval_score_imputation=router.eval_score_imputation,
-            image_capability_filtering=router.image_capability_filtering,
-            allow_long_context=router.allow_long_context,
-            lease_context_enabled=router.lease_context_enabled,
-            selector_image_input_enabled=router.selector_image_input_enabled,
-            link_grant_id=link_grant.id if link_grant is not None else None,
-            link_models=routable_models if link_grant is not None else None,
-            link_key_credential_ids=(
-                link_key_credential_ids if link_grant is not None else None
-            ),
-            link_granted=link_facts.get("link_granted"),
-            link_unserved=link_facts.get("link_unserved"),
-            link_held=link_facts.get("link_held"),
-            link_pins=(
-                [
-                    {"model": model, "thinking": thinking}
-                    for model, thinking in link_grant.pins
-                ]
-                if link_grant is not None and link_grant.pins is not None
-                else None
-            ),
-            link_tags=link_grant.tags if link_grant is not None else None,
-        )
-        return resolved
-
-    async def _fresh_prefix_hits(
-        self,
-        session: AsyncSession,
-        *,
-        router_id: str,
-        prefix_hashes: list[str] | None,
-        conversation_id: str | None,
-        model_configs: dict[str, RouterModelExecutionConfig],
-    ) -> tuple[ResolvedRoutingPrefixHit, ...]:
-        """Entries matching the lookup hashes on either hash tier.
-
-        The cutoff is the conversation-identity lookback, not the cache
-        warmth window: the runtime downgrades hits older than the warmth
-        window to identity-only itself, using each hit's updated_at.
-        """
-        if not prefix_hashes and not conversation_id:
-            return ()
-        cutoff = datetime.now(tz=UTC) - ROUTING_CONVERSATION_LOOKBACK
-        base_query = (
-            select(RoutingPrefixEntry)
-            .where(
-                RoutingPrefixEntry.router_id == router_id,
-                RoutingPrefixEntry.updated_at > cutoff,
-            )
-            .order_by(
-                RoutingPrefixEntry.updated_at.desc(),
-                RoutingPrefixEntry.message_depth.desc(),
-            )
-        )
-        entries: list[RoutingPrefixEntry] = []
-        if prefix_hashes:
-            prefix_result = await session.execute(
-                base_query.where(
-                    or_(
-                        RoutingPrefixEntry.prefix_hash.in_(prefix_hashes),
-                        RoutingPrefixEntry.loose_prefix_hash.in_(prefix_hashes),
-                    )
-                ).limit(ROUTING_PREFIX_HASHES_MAX_COUNT)
-            )
-            entries.extend(prefix_result.scalars())
-        if conversation_id:
-            conversation_result = await session.execute(
-                base_query.where(
-                    RoutingPrefixEntry.conversation_id == conversation_id,
-                ).limit(ROUTING_PREFIX_HASHES_MAX_COUNT)
-            )
-            entries.extend(conversation_result.scalars())
-        unique_entries = {
-            (entry.conversation_id, entry.prefix_hash, entry.message_depth): entry
-            for entry in entries
-        }.values()
-        return tuple(
-            ResolvedRoutingPrefixHit(
-                hash=entry.prefix_hash,
-                loose_hash=entry.loose_prefix_hash,
-                conversation_id=entry.conversation_id,
-                model=entry.model,
-                provider=entry.provider,
-                next_model=entry.next_model,
-                next_reasoning_effort=normalize_router_model_thinking_level(
-                    entry.next_reasoning_effort,
-                    model_id=entry.next_model,
-                    model_configs=model_configs,
-                ),
-                message_depth=entry.message_depth,
-                provider_block_depth=entry.provider_block_depth,
-                prompt_anchor_depth=entry.prompt_anchor_depth,
-                prompt_tokens=entry.prompt_tokens,
-                benchmark_replay_depth=entry.benchmark_replay_depth,
-                input_tokens=entry.input_tokens,
-                cache_read_tokens=entry.cache_read_tokens,
-                cache_write_tokens=entry.cache_write_tokens,
-                tool_choice_fp=entry.tool_choice_fp,
-                response_format_fp=entry.response_format_fp,
-                reasoning_bucket=normalize_router_model_thinking_level(
-                    entry.reasoning_bucket,
-                    model_id=entry.model,
-                    model_configs=model_configs,
-                ),
-                lease_turns_remaining=entry.lease_turns_remaining,
-                pending_lease_model=entry.pending_lease_model,
-                pending_lease_reasoning_effort=entry.pending_lease_reasoning_effort,
-                pending_lease_turns=entry.pending_lease_turns,
-                pending_lease_reason=entry.pending_lease_reason,
-                pending_lease_output_text=entry.pending_lease_output_text,
-                reason=entry.reason,
-                updated_at=entry.updated_at,
-            )
-            for entry in unique_entries
-        )
-
     async def active_router_summary(
         self, session: AsyncSession, router_id: str
     ) -> ModelRouterSummary:
@@ -1847,17 +997,6 @@ class ModelRouterService:
         ):
             raise OrganizationNotFoundError(f"Unknown router {router_id!r}.")
         return record
-
-    async def _get_default_router(
-        self, session: AsyncSession, organization_id: str
-    ) -> ModelRouter | None:
-        return await session.scalar(
-            select(ModelRouter).where(
-                ModelRouter.organization_id == organization_id,
-                ModelRouter.is_default.is_(True),
-                ModelRouter.deleted_at.is_(None),
-            )
-        )
 
     async def set_default_router(
         self,
@@ -2008,94 +1147,6 @@ class ModelRouterService:
             lease_context_enabled=record.lease_context_enabled,
             selector_image_input_enabled=record.selector_image_input_enabled,
         )
-
-    async def _resolved_organization_evals(
-        self,
-        session: AsyncSession,
-        *,
-        organization_id: str,
-        enabled_models: tuple[str, ...],
-        model_configs: dict[str, RouterModelExecutionConfig],
-        include_reference_scores: bool = False,
-    ) -> list[ResolvedRouterEval]:
-        # Every eval the organization owns is a routing candidate; the routing
-        # service adds the public catalog and keeps the cards relevant to each
-        # request.
-        result = await session.execute(
-            select(Eval)
-            .where(
-                Eval.organization_id == organization_id,
-                Eval.deleted_at.is_(None),
-            )
-            .order_by(Eval.created_at.asc(), Eval.id.asc())
-        )
-        organization_evals = result.scalars().all()
-        scores_by_eval = await visible_eval_scores_by_eval(
-            session,
-            [eval_record.id for eval_record in organization_evals],
-            model_ids=None if include_reference_scores else enabled_models,
-        )
-        evals: list[ResolvedRouterEval] = []
-        for eval_record in organization_evals:
-            evals.append(
-                ResolvedRouterEval(
-                    id=eval_record.id,
-                    name=eval_record.name,
-                    description=eval_record.description,
-                    min_score=eval_record.min_score,
-                    max_score=eval_record.max_score,
-                    scores=tuple(
-                        self._resolved_eval_scores(
-                            scores_by_eval[eval_record.id],
-                            enabled_models,
-                            model_configs,
-                            include_reference_scores=include_reference_scores,
-                        )
-                    ),
-                )
-            )
-        return evals
-
-    def _resolved_eval_scores(
-        self,
-        scores: Sequence[EvalScore],
-        enabled_models: tuple[str, ...],
-        model_configs: dict[str, RouterModelExecutionConfig],
-        *,
-        include_reference_scores: bool = False,
-    ) -> list[ResolvedRouterEvalScore]:
-        resolved: dict[
-            tuple[str, str | None],
-            tuple[tuple[int, int], ResolvedRouterEvalScore],
-        ] = {}
-        enabled_model_set = set(enabled_models)
-        for score in scores:
-            if not include_reference_scores and score.model_id not in enabled_model_set:
-                continue
-            source_level = _eval_score_thinking_level(score.metadata_json)
-            thinking_level = normalize_router_model_thinking_level(
-                source_level,
-                model_id=score.model_id,
-                model_configs=model_configs,
-            )
-            key = (score.model_id, thinking_level)
-            rank = router_model_thinking_level_alias_rank(
-                source_level,
-                normalized_level=thinking_level,
-            )
-            existing = resolved.get(key)
-            if existing is not None and existing[0] <= rank:
-                continue
-            resolved[key] = (
-                rank,
-                ResolvedRouterEvalScore(
-                    model_id=score.model_id,
-                    score=score.score,
-                    notes=score.notes,
-                    thinking_level=thinking_level,
-                ),
-            )
-        return [score for _, score in resolved.values()]
 
     async def _provider_credentials(
         self,
@@ -2493,105 +1544,6 @@ class ModelRouterService:
             "enabled models."
         )
 
-    async def _resolve_attributed_user_oauth_credential(
-        self,
-        session: AsyncSession,
-        *,
-        credential_user_id: str | None,
-        model_provider: str,
-        oauth_provider: SubscriptionOAuthProvider,
-        credential_ids: frozenset[str] | None = None,
-        model: str | None = None,
-    ) -> _AttributedUserOAuthResolution:
-        provider_name = provider_label(model_provider)
-        # Without an attributed user there is no subscription to serve.
-        if credential_user_id is None:
-            return _AttributedUserOAuthResolution(unavailable=True)
-        if self._organization_credential_resolver is None:
-            raise RuntimeError(
-                "Organization credential resolution is not configured for routers."
-            )
-
-        try:
-            stored = await self._organization_credential_resolver.resolve_user_oauth(
-                session,
-                credential_user_id,
-                oauth_provider,
-                credential_ids=credential_ids,
-                **({"model": model} if model is not None else {}),
-            )
-            if (
-                stored.credential_scope != "user"
-                or stored.owner_user_id != credential_user_id
-                or stored.oauth_provider != oauth_provider
-                or (stored.unavailable_until is None and not stored.value.strip())
-            ):
-                raise ValueError(
-                    f"The user's {provider_name} subscription credential is invalid."
-                )
-        except (OrganizationCredentialNotFoundError, RuntimeError, ValueError):
-            return _AttributedUserOAuthResolution(unavailable=True)
-
-        if stored.unavailable_until is not None:
-            return _AttributedUserOAuthResolution(
-                unavailable=True,
-                unavailable_until=stored.unavailable_until,
-            )
-        return _AttributedUserOAuthResolution(
-            credential=routing_credentials.StoredProviderCredential(
-                source="subscription",
-                key=stored.value.strip(),
-                oauth_provider=oauth_provider,
-                subscription_credential_id=stored.credential_id,
-            ),
-            held_models=stored.held_models,
-        )
-
-    async def _custom_provider_credentials(
-        self,
-        session: AsyncSession,
-        *,
-        organization_id: str,
-        model_configs: dict[str, RouterModelExecutionConfig],
-    ) -> dict[str, routing_credentials.StoredProviderCredential]:
-        credential_ids = routing_credentials.custom_provider_credential_ids(
-            model_configs
-        )
-        if not credential_ids:
-            return {}
-        if self._organization_credential_resolver is None:
-            raise RuntimeError(
-                "Organization credential resolution is not configured for routers."
-            )
-
-        credentials: dict[str, routing_credentials.StoredProviderCredential] = {}
-        for provider, credential_id in credential_ids.items():
-            try:
-                stored = await self._organization_credential_resolver.resolve_by_id(
-                    session,
-                    organization_id,
-                    credential_id,
-                )
-            except OrganizationCredentialNotFoundError as exc:
-                raise ValueError(
-                    f"Custom provider {provider_label(provider)} credential is missing."
-                ) from exc
-            routing_credentials.validate_organization_credential_provider(
-                provider,
-                credential_name=stored.name,
-                credential_kind=stored.credential_kind,
-                credential_provider=stored.provider,
-                auth_scheme=stored.auth_scheme,
-                allow_custom_bedrock=True,
-            )
-            credentials[provider] = (
-                routing_credentials.resolved_organization_provider_credential(
-                    stored,
-                    credential_id=credential_id,
-                )
-            )
-        return credentials
-
     async def _selected_organization_provider_credentials(
         self,
         session: AsyncSession,
@@ -2684,121 +1636,6 @@ class ModelRouterService:
             direct_provider_keys,
             selected_provider_credentials | structured_provider_credentials,
         )
-
-    async def _resolve_referenced_provider_credentials(
-        self,
-        session: AsyncSession,
-        *,
-        organization_id: str,
-        credentials: dict[str, routing_credentials.StoredProviderCredential],
-        custom_providers: set[str],
-    ) -> dict[str, routing_credentials.StoredProviderCredential]:
-        resolved: dict[str, routing_credentials.StoredProviderCredential] = {}
-        for provider, credential in credentials.items():
-            if credential.credential_id is None:
-                resolved[provider] = credential
-                continue
-            if self._organization_credential_resolver is None:
-                record = await session.scalar(
-                    select(OrganizationCredential).where(
-                        OrganizationCredential.scope == "organization",
-                        OrganizationCredential.organization_id == organization_id,
-                        OrganizationCredential.id == credential.credential_id,
-                        OrganizationCredential.deleted_at.is_(None),
-                    )
-                )
-                if record is None:
-                    raise ValueError(
-                        f"Selected credential for {provider_label(provider)} is unavailable."
-                    )
-                plaintext = await self._cipher.decrypt(
-                    record.ciphertext,
-                    key_name=record.kms_key_name,
-                )
-                record.last_used_at = datetime.now(tz=UTC)
-                stored = ResolvedOrganizationCredential(
-                    name=record.name,
-                    value=plaintext,
-                    provider=record.provider,
-                    auth_scheme=record.auth_scheme,
-                    credential_kind=record.credential_kind,
-                    credential_scope="organization",
-                    oauth_provider=(
-                        SubscriptionOAuthProvider(record.oauth_provider)
-                        if record.oauth_provider is not None
-                        else None
-                    ),
-                )
-            else:
-                stored = await self._organization_credential_resolver.resolve_by_id(
-                    session,
-                    organization_id,
-                    credential.credential_id,
-                )
-            routing_credentials.validate_organization_credential_provider(
-                provider,
-                credential_name=stored.name,
-                credential_kind=stored.credential_kind,
-                credential_provider=stored.provider,
-                auth_scheme=stored.auth_scheme,
-                allow_custom_bedrock=provider in custom_providers,
-            )
-            resolved[provider] = (
-                routing_credentials.resolved_organization_provider_credential(
-                    stored,
-                    credential_id=credential.credential_id,
-                )
-            )
-        return resolved
-
-    def _resolved_provider_keys(
-        self, credentials: dict[str, routing_credentials.StoredProviderCredential]
-    ) -> dict[str, str]:
-        return {
-            provider: self._resolved_provider_key(provider, credential)
-            for provider, credential in credentials.items()
-            if credential.aws_auth is None
-        }
-
-    def _resolved_provider_auth(
-        self, credentials: dict[str, routing_credentials.StoredProviderCredential]
-    ) -> dict[str, dict[str, str | None]]:
-        resolved: dict[str, dict[str, str | None]] = {}
-        for provider, credential in credentials.items():
-            if credential.aws_sigv4 is not None:
-                resolved[provider] = {
-                    "type": "aws_sigv4",
-                    "access_key_id": credential.aws_sigv4.access_key_id,
-                    "secret_access_key": credential.aws_sigv4.secret_access_key,
-                    "session_token": credential.aws_sigv4.session_token,
-                    "region": credential.aws_sigv4.region,
-                }
-            elif credential.aws_assume_role is not None:
-                resolved[provider] = {
-                    "type": "aws_assume_role",
-                    "role_arn": credential.aws_assume_role.role_arn,
-                    "external_id": credential.aws_assume_role.external_id,
-                    "region": credential.aws_assume_role.region,
-                }
-        return resolved
-
-    def _resolved_provider_key(
-        self, provider: str, credential: routing_credentials.StoredProviderCredential
-    ) -> str:
-        # Managed keys are resolved from configuration; every other source
-        # (the org's own key, or a personal subscription token) carries its own.
-        if credential.source != "managed":
-            if credential.key is None:
-                raise ValueError(
-                    f"Stored router provider key for {provider_label(provider)} is missing."
-                )
-            return credential.key
-        managed_key = self._managed_provider_key(provider)
-        if managed_key is None:
-            raise ValueError(
-                f"Dari-managed {provider_label(provider)} provider key is not configured."
-            )
-        return managed_key
 
     def _require_managed_provider_key(self, provider: str) -> str:
         managed_key = self._managed_provider_key(provider)
@@ -3187,22 +2024,6 @@ def _normalize_model_output_token_overrides(
     return normalized
 
 
-def _merged_average_output_tokens(
-    catalog: dict[str, int] | None,
-    overrides: dict[str, int] | None,
-) -> dict[str, int] | None:
-    """Overlay router overrides on catalog per-level averages.
-
-    Custom models may have no catalog averages at all; an override alone then
-    enables fixed-turn cost projection for the overridden levels.
-    """
-    if not overrides:
-        return catalog
-    merged = dict(catalog or {})
-    merged.update(overrides)
-    return merged
-
-
 def _stored_custom_router_config(
     value: dict[str, Any] | None,
     *,
@@ -3272,20 +2093,6 @@ def _normalize_fast_models(
     return tuple(model for model in models if model in selected)
 
 
-def _eval_score_thinking_level(
-    metadata_json: object,
-) -> str | None:
-    if not isinstance(metadata_json, dict):
-        return None
-    value = metadata_json.get("thinking_level")
-    if not isinstance(value, str):
-        return None
-    normalized = value.strip().lower()
-    if normalized not in REASONING_EFFORT_VALUES:
-        return None
-    return normalized
-
-
 def _normalize_name(value: str) -> str:
     normalized = value.strip()
     if not normalized:
@@ -3319,33 +2126,6 @@ async def _assign_coding_agent(
         assignment.router_id = router_id
         assignment.updated_at = now
     await session.flush()
-
-
-def _link_route(grant: AuthenticatedLinkGrant) -> ModelRouter:
-    """What a Dari Link grant routes on: no router of its organization, only
-    a fresh router's settings under the grant's own id, never stored."""
-    return ModelRouter(
-        id=grant.id,
-        organization_id=grant.organization_id,
-        name="Dari Link",
-        routing_strategy=ROUTING_STRATEGY_DARI,
-        custom_config_json=None,
-        role_models=None,
-        role_prompts=None,
-        model_thinking_levels=None,
-        model_output_token_overrides=None,
-        subscription_excluded_models=None,
-        speculative_routing=True,
-        session_pinning=False,
-        native_compaction=False,
-        primary_retries=ROUTER_PRIMARY_RETRIES_DEFAULT,
-        eval_score_imputation=True,
-        image_capability_filtering=True,
-        allow_long_context=False,
-        lease_context_enabled=True,
-        selector_image_input_enabled=True,
-        zdr=False,
-    )
 
 
 def _normalize_client_key(value: str | None) -> str | None:
@@ -3446,17 +2226,6 @@ async def _router_model_settings_for(
     return tuple(
         (model_id, provider, fast_mode) for model_id, provider, fast_mode in result
     )
-
-
-def _subscription_model_credential(
-    credential: routing_credentials.StoredProviderCredential,
-) -> dict[str, str]:
-    """A subscription serving one model, in place of its provider's key."""
-    return {
-        "apiKey": credential.key,
-        "subscription": credential.oauth_provider.value,
-        "credentialId": credential.subscription_credential_id,
-    }
 
 
 async def _router_subscription_settings(
@@ -3780,22 +2549,3 @@ def _normalize_provider_key_sources(
             )
         normalized[name] = source
     return normalized
-
-
-def _subscription_model_provider(record: OrganizationCredential) -> str:
-    """The model provider whose models a subscription serves, such as openai."""
-    oauth = SubscriptionOAuthProvider(record.oauth_provider)
-    return next(
-        provider
-        for provider, candidate in SUBSCRIPTION_OAUTH_PROVIDERS.items()
-        if candidate == oauth
-    )
-
-
-def _link_model_provider(
-    own: str | None, *, served: set[str], fallbacks: tuple[str | None, ...]
-) -> str:
-    """The provider a Dari Link grant runs a model on."""
-    if own is not None and own in served:
-        return own
-    return next((p for p in fallbacks if p is not None), own or "")

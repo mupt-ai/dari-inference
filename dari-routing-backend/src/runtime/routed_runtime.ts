@@ -42,7 +42,7 @@ export async function loadProductionRoutedRuntimeExperiment(
     organizationId: string;
     apiKey?: string;
     // A router resolution captured earlier, so an experiment can run against a
-    // fixed router without the control plane.
+    // fixed router without a live resolve from the routing database.
     frozenCredentials?: ResolvedRouter;
     // Whether missing eval scores are imputed for the experiment's own evals,
     // calibrated against the resolve's public eval catalog.

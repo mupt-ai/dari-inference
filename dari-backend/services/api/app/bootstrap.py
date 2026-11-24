@@ -152,8 +152,6 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             cipher=credential_cipher,
             organization_service=organization_service,
             managed_key_resolver=managed_keys,
-            organization_credential_resolver=organization_credential_resolver,
-            codex_backend_url=settings.codex_backend_url,
         ),
         routing_request_log_service=(
             RoutingRequestLogService(

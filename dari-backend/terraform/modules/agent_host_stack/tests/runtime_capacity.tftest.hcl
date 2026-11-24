@@ -47,10 +47,6 @@ run "bounded_production_capacity" {
     error_message = "Routing pools must match the budgeted sizes."
   }
   assert {
-    condition     = length([for env in google_cloud_run_v2_service.routing.template[0].containers[0].env : env if env.name == "DARI_ROUTING_RESOLVE_MODE" && env.value == "direct"]) == 1
-    error_message = "Routing must serve resolve directly by default."
-  }
-  assert {
     condition     = google_cloud_run_v2_service.api.template[0].max_instance_request_concurrency == 8 && google_cloud_run_v2_service.routing.template[0].max_instance_request_concurrency == 16
     error_message = "Set explicit DB-aware API and stream-aware routing concurrency."
   }

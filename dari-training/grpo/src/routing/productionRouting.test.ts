@@ -1,5 +1,3 @@
-import { createServer } from "node:http";
-
 import { describe, expect, it } from "vitest";
 
 import type { JsonObject } from "../types.js";
@@ -101,60 +99,18 @@ function credentials(strategy = "dari"): JsonObject {
   };
 }
 
-interface ResolvedRouterRequest {
-  path: string;
-  token: string;
-  body: unknown;
-}
-
+// The experiment over a router resolution captured earlier.
 async function withResolvedRouter<T>(
   resolvedRouter: JsonObject,
-  run: (
-    experiment: ProductionRoutingExperiment,
-    received: ResolvedRouterRequest,
-  ) => Promise<T>,
+  run: (experiment: ProductionRoutingExperiment) => Promise<T>,
 ): Promise<T> {
-  const received: ResolvedRouterRequest = { path: "", token: "", body: undefined };
-  const server = createServer((incoming, response) => {
-    received.path = incoming.url ?? "";
-    received.token = String(incoming.headers["x-dari-internal-token"] ?? "");
-    const chunks: Buffer[] = [];
-    incoming.on("data", (chunk: Buffer) => chunks.push(chunk));
-    incoming.on("end", () => {
-      received.body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      response.writeHead(200, { "Content-Type": "application/json" });
-      response.end(JSON.stringify({
-        ...resolvedRouter,
-        public_eval_catalog: resolvedRouter["public_eval_catalog"] ?? [],
-      }));
-    });
+  const experiment = await loadProductionRoutingExperiment({
+    evalScoreImputation: false,
+    routerId: "rtr_test",
+    organizationId: "org_test",
+    frozenResolve: resolvedRouter,
   });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  if (address === null || typeof address === "string") {
-    throw new Error("test server did not bind a TCP port");
-  }
-  const previousUrl = process.env["DARI_BACKEND_INTERNAL_URL"];
-  const previousToken = process.env["DARI_ROUTING_INTERNAL_TOKEN"];
-  process.env["DARI_BACKEND_INTERNAL_URL"] = `http://127.0.0.1:${address.port}`;
-  process.env["DARI_ROUTING_INTERNAL_TOKEN"] = "internal-test-token";
-  try {
-    const experiment = await loadProductionRoutingExperiment({
-      evalScoreImputation: false,
-      routerId: "rtr_test",
-      organizationId: "org_test",
-      apiKey: "dak_test",
-    });
-    return run(experiment, received);
-  } finally {
-    if (previousUrl === undefined) delete process.env["DARI_BACKEND_INTERNAL_URL"];
-    else process.env["DARI_BACKEND_INTERNAL_URL"] = previousUrl;
-    if (previousToken === undefined) delete process.env["DARI_ROUTING_INTERNAL_TOKEN"];
-    else process.env["DARI_ROUTING_INTERNAL_TOKEN"] = previousToken;
-    await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve()))
-    );
-  }
+  return run(experiment);
 }
 
 describe("production routing state", () => {
@@ -218,7 +174,7 @@ describe("production routing state", () => {
     };
     const resolved = credentials("custom");
     resolved["eval_score_imputation"] = true;
-    await withResolvedRouter(resolved, async (experiment, received) => {
+    await withResolvedRouter(resolved, async (experiment) => {
       const state = await experiment.buildRoutingState({
         interaction: interaction(),
         evals: [evalCard],
@@ -247,9 +203,6 @@ describe("production routing state", () => {
           candidates: [{ model: CHEAP, reasoningEffort: "high" }],
         }),
       ).rejects.toThrow(`Candidate ${CHEAP}/high is not enabled on the router`);
-      expect(received.path).toBe("/internal/routing/routers/rtr_test/resolve");
-      expect(received.token).toBe("internal-test-token");
-      expect(received.body).toEqual({ api_key: "dak_test" });
       expect(JSON.stringify(experiment)).not.toContain("must-not-leak");
     });
   });

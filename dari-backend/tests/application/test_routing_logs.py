@@ -40,7 +40,6 @@ from routing_logs_test_support import (
     routing_log_payload,
 )
 
-HARNESS_CONVERSATION_ID = f"hconv_{'a' * 58}"
 
 
 async def test_record_request_writes_row_blobs_and_prefix_entry(
@@ -113,34 +112,6 @@ async def test_record_request_writes_row_blobs_and_prefix_entry(
     assert entry.reasoning_bucket == "high"
 
 
-async def test_harness_conversation_id_round_trips_through_prefix_resolution(
-    log_env: LogEnv,
-) -> None:
-    payload = env_payload(log_env)
-    assert payload.prefix_entry is not None
-    payload = payload.model_copy(
-        update={
-            "conversation_id": HARNESS_CONVERSATION_ID,
-            "prefix_entry": payload.prefix_entry.model_copy(
-                update={"conversation_id": HARNESS_CONVERSATION_ID}
-            ),
-        }
-    )
-
-    result = await log_env.service.record_request(log_env.session, payload)
-    request = await log_env.session.get(RoutingRequest, result.id)
-    assert request is not None
-    assert request.conversation_id == HARNESS_CONVERSATION_ID
-
-    resolved = await log_env.router_service.resolve_router(
-        log_env.session,
-        router_id=log_env.router_id,
-        plaintext_api_key=log_env.api_key,
-        prefix_hashes=[PREFIX_HASH],
-    )
-    assert resolved is not None
-    assert len(resolved.prefix_hits) == 1
-    assert resolved.prefix_hits[0].conversation_id == HARNESS_CONVERSATION_ID
 
 
 async def test_record_request_persists_client_correlation_and_activity_shape(
@@ -763,66 +734,6 @@ async def test_record_request_touches_and_cleans_prefix_entries(
     assert pin_keys == {"pin-recent"}
 
 
-async def test_resolve_returns_recent_and_loose_matched_entries(
-    log_env: LogEnv,
-) -> None:
-    """Lookback and loose-hash matching at the resolve query.
-
-    A 10-minute-old entry is stale for cache warmth but must still resolve
-    for conversation identity; a 40-minute-old one is past the lookback. A
-    lookup by loose hash alone must find its entry.
-    """
-    payload = env_payload(log_env)
-    base_entry = payload.prefix_entry
-    assert base_entry is not None
-    now = datetime.now(tz=UTC)
-    for prefix_hash, loose_hash, age in (
-        ("f" * 64, "d" * 64, timedelta(minutes=10)),
-        ("e" * 64, "c" * 64, timedelta(minutes=40)),
-    ):
-        await log_env.service.record_request(
-            log_env.session,
-            payload.model_copy(
-                update={
-                    "request_id": f"prefix-{prefix_hash[0]}",
-                    "received_at": now - age,
-                    "prefix_entry": base_entry.model_copy(
-                        update={
-                            "prefix_hash": prefix_hash,
-                            "loose_prefix_hash": loose_hash,
-                        }
-                    ),
-                }
-            ),
-        )
-
-    resolved = await log_env.router_service.resolve_router(
-        log_env.session,
-        router_id=log_env.router_id,
-        plaintext_api_key=log_env.api_key,
-        prefix_hashes=["f" * 64],
-    )
-    assert resolved is not None
-    assert [hit.hash for hit in resolved.prefix_hits] == ["f" * 64]
-    assert resolved.prefix_hits[0].loose_hash == "d" * 64
-
-    stale_resolved = await log_env.router_service.resolve_router(
-        log_env.session,
-        router_id=log_env.router_id,
-        plaintext_api_key=log_env.api_key,
-        prefix_hashes=["e" * 64, "c" * 64],
-    )
-    assert stale_resolved is not None
-    assert stale_resolved.prefix_hits == ()
-
-    loose_resolved = await log_env.router_service.resolve_router(
-        log_env.session,
-        router_id=log_env.router_id,
-        plaintext_api_key=log_env.api_key,
-        prefix_hashes=["d" * 64],
-    )
-    assert loose_resolved is not None
-    assert [hit.hash for hit in loose_resolved.prefix_hits] == ["f" * 64]
 
 
 async def test_prefix_entry_insert_matches_supported_dialects() -> None:

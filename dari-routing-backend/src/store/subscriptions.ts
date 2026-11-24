@@ -591,8 +591,7 @@ async function writeRefreshedCredential(
 /**
  * The subscription a user's next retry of `model` is served on, within a Link
  * grant if any. Null when no subscription can serve, or when the grant is
- * unknown, revoked, another user's, or its user has left its organization
- * (`authenticated_link_grant`).
+ * unknown, revoked, another user's, or its user has left its organization.
  */
 export async function nextUserSubscription(
   sql: SQL,

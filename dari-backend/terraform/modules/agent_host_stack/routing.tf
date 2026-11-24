@@ -346,11 +346,6 @@ resource "google_cloud_run_v2_service" "routing" {
         }
       }
 
-      env {
-        name  = "DARI_ROUTING_RESOLVE_MODE"
-        value = var.routing_resolve_mode
-      }
-
       # Dari-managed provider key, served to managed-key resolves. Prefixed:
       # the provider library reads the bare name as an ambient fallback.
       dynamic "env" {

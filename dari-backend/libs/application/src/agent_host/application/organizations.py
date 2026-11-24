@@ -102,11 +102,6 @@ class AuthenticatedOrganizationApiKey:
         """
         return self.created_for_user_id or self.created_by_user_id
 
-    @property
-    def credential_user_id(self) -> str | None:
-        """Return only an explicitly trusted user principal for credentials."""
-        return self.created_for_user_id or self.attributed_to_user_id
-
 
 class OrganizationService:
     """Own user bootstrap, organization membership, and org API key flows."""

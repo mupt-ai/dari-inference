@@ -27,15 +27,15 @@ import {
 } from "../telemetry/conversations/title";
 import { hostedLink, hostedLinkStore, hostedLinkUsers } from "./hosted_link";
 import { subscriptionOAuthProviderFor } from "@mupt-ai/dari-gateway/providers/subscription_limits";
-import { internalBackendFetch } from "./internal_backend";
 import { hostedSubscriptions, type HostedSubscriptions } from "./hosted_subscriptions";
 import { sharedRoutingDb } from "../db/client";
 import { credentialCipher } from "../credentials/cipher";
 import { composeResolve, type ResolveDeps, type ResolveOutcome, type ResolvePayload } from "../resolve/resolve";
-import { resolveMode, shadowResolve } from "../resolve/shadow";
 import { ReportError } from "../store/routing_report";
 import { routingIngestFromDb, type RoutingIngest } from "./hosted_ingest";
 import { routingStateFromDb } from "../store/routing_state";
+
+export const resolveRouter = hostedResolveRouter();
 
 /** The hosted Dari platform: Postgres, the control plane's internal API, Sentry, and PostHog. */
 export function createHostedPlatform(
@@ -57,12 +57,19 @@ export function createHostedPlatform(
 
 export const hostedPlatform: GatewayPlatform = createHostedPlatform();
 
-// The backend enforces the same limit defensively. Fingerprint lookup variants
-// are already capped and ordered by their caller; this slice protects other
-// internal callers from exceeding the control-plane contract.
-export async function resolveRouter(args: ResolveRouterRequest): Promise<ResolvedRouter> {
-  // A Dari Link token is checked here, live and within its budget; the
-  // control plane serves its grant's plans.
+/** Resolve one router's request: a status and body, as `composeResolve` answers. */
+export type ComposeResolve = (routerId: string, body: ResolvePayload) => Promise<ResolveOutcome>;
+
+/** Resolve, composed from Postgres unless another composer is given. */
+export function hostedResolveRouter(
+  compose: ComposeResolve = (routerId, body) => composeResolve(routerId, body, resolveDeps()),
+): (args: ResolveRouterRequest) => Promise<ResolvedRouter> {
+  return (args) => resolveWith(compose, args);
+}
+
+async function resolveWith(compose: ComposeResolve, args: ResolveRouterRequest): Promise<ResolvedRouter> {
+  // A Dari Link token is checked here, live and within its budget; resolve
+  // serves its grant's plans.
   const grant = await linkTokenGrant(hostedLinkStore, hostedLinkUsers, args.apiKey);
   if (grant !== null && args.routerId !== DEFAULT_ROUTER_ALIAS) {
     throw new HttpError(403, "Dari Link tokens serve only the default router.", "permission_denied");
@@ -84,13 +91,20 @@ export async function resolveRouter(args: ResolveRouterRequest): Promise<Resolve
       : {}),
     ...(args.conversationId ? { conversation_id: args.conversationId } : {}),
     ...(args.includePublicEvalCatalog ? { include_public_eval_catalog: true } : {}),
-    // The control plane takes only the clients a subscription is limited to.
+    // Resolve takes only the clients a subscription is limited to.
     ...(args.clientHarness === "claude_code" || args.clientHarness === "muse_code"
       ? { client_harness: args.clientHarness }
       : {}),
   };
 
-  const outcome = await resolveOutcome(args.routerId, body);
+  let outcome: ResolveOutcome;
+  try {
+    outcome = await compose(args.routerId, body);
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    captureOperationalError(error, { code: "routing_resolve_failed", routerId: args.routerId });
+    throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
+  }
   if (outcome.status !== 200) {
     if (outcome.status === 401) {
       throw new HttpError(401, "Missing or invalid router/API key.", "routing_key_resolution_failed");
@@ -129,53 +143,7 @@ function resolveDeps(): ResolveDeps {
 }
 
 /**
- * The control plane's answer to resolve, or (DARI_ROUTING_RESOLVE_MODE)
- * the one composed here from Postgres; in shadow mode the control plane's is
- * served and the composed one only compared.
- */
-async function resolveOutcome(routerId: string, body: ResolvePayload): Promise<ResolveOutcome> {
-  const mode = resolveMode();
-  if (mode === "direct") {
-    try {
-      return await composeResolve(routerId, body, resolveDeps());
-    } catch (error) {
-      if (error instanceof HttpError) throw error;
-      captureOperationalError(error, { code: "routing_resolve_failed", routerId });
-      throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
-    }
-  }
-  const python = await pythonResolve(routerId, body);
-  if (mode === "shadow") {
-    void shadowResolve(routerId, python, () => composeResolve(routerId, body, { ...resolveDeps(), readOnly: true }));
-  }
-  return python;
-}
-
-async function pythonResolve(routerId: string, body: ResolvePayload): Promise<ResolveOutcome> {
-  let response: Response;
-  try {
-    // Resolve is a read on the client's critical path: one more attempt
-    // turns a single slow or dropped control-plane call into a slow success.
-    response = await internalBackendFetch(
-      `/internal/routing/routers/${encodeURIComponent(routerId)}/resolve`,
-      body,
-      { attempts: 2 },
-    );
-  } catch (error) {
-    if (error instanceof HttpError) throw error;
-    throw new HttpError(502, "Router resolution failed.", "routing_key_resolution_failed");
-  }
-  let payload: unknown = null;
-  try {
-    payload = await response.json();
-  } catch {
-    // A 200 without a JSON body fails the shape check below.
-  }
-  return { status: response.status, body: payload };
-}
-
-/**
- * Why the grant cannot serve what it cannot, from the facts the control plane
+ * Why the grant cannot serve what it cannot, from the facts resolve
  * found (its granted plans, the providers none served, the models held at
  * their own limits), worded by the gateway as on every platform.
  */
@@ -204,16 +172,11 @@ function expectedResolutionError(
   args: ResolveRouterRequest,
   grant: { pins?: readonly { model: string }[] } | null,
 ): HttpError | null {
-  if (outcome.status !== 424 && outcome.status !== 503) return null;
+  if (outcome.status !== 424) return null;
   const payload = outcome.body;
   if (!isRecord(payload) || !isRecord(payload.detail)) return null;
   const code = payload.detail.code;
   const message = payload.detail.message;
-  if (outcome.status === 503) {
-    return code === "database_pool_exhausted"
-      ? new HttpError(503, "Dari is busy. Retry shortly.", "database_pool_exhausted", undefined, { "Retry-After": "1" })
-      : null;
-  }
   // A grant that serves the request nothing: the gateway says why.
   if (code === "link_grant_unserved" && grant !== null) {
     return linkNothingServed(linkUnavailableFrom(payload.detail, args), grant.pins);

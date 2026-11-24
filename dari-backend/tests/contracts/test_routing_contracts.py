@@ -7,9 +7,6 @@ from pydantic import ValidationError
 
 from agent_host.contracts import (
     CreateRouterPayload,
-    ResolveRouterPayload,
-    ResolveRouterResponseBody,
-    ROUTING_PREFIX_HASHES_MAX_COUNT,
     RoutingPrefixEntryIngest,
     RoutingRequestIngestPayload,
     RoutingToolResultObservationIngest,
@@ -261,126 +258,12 @@ def test_router_payloads_accept_routing_strategy_options() -> None:
         )
 
 
-def test_resolve_router_response_defaults_to_dari_routing() -> None:
-    response = ResolveRouterResponseBody(
-        router_id="rtr_1",
-        organization_id="org_1",
-        api_key_id=None,
-        attributed_user_id=None,
-        enabled_models=["openai/gpt-5.5"],
-        provider_keys={"openai": "sk-openai"},
-        provider_key_sources={"openai": "user"},
-        evals=[],
-    )
-
-    assert response.routing_strategy == "dari"
-    assert response.api_key_id is None
-    assert response.attributed_user_id is None
-    assert response.speculative_routing is True
-    assert response.session_pinning is False
-    assert response.native_compaction is False
-    assert response.primary_retries == 1
-    assert response.model_prices == {}
-    assert response.public_eval_catalog is None
-    assert "public_eval_catalog" not in response.model_dump()
 
 
-def test_resolve_router_response_accepts_bedrock_sigv4_authentication() -> None:
-    response = ResolveRouterResponseBody(
-        router_id="rtr_1",
-        organization_id="org_1",
-        api_key_id=None,
-        attributed_user_id=None,
-        enabled_models=["openai/gpt-5.6-sol"],
-        provider_keys={},
-        provider_auth={
-            "amazon-bedrock": {
-                "type": "aws_sigv4",
-                "access_key_id": "AKIAEXAMPLE",
-                "secret_access_key": "secret-example",
-                "session_token": "session-example",
-                "region": "us-east-1",
-            }
-        },
-        provider_key_sources={"amazon-bedrock": "user"},
-        evals=[],
-    )
-
-    auth = response.provider_auth["amazon-bedrock"]
-    assert auth.type == "aws_sigv4"
-    assert auth.session_token == "session-example"
 
 
-def test_resolve_router_response_accepts_bedrock_assume_role_authentication() -> None:
-    response = ResolveRouterResponseBody(
-        router_id="rtr_1",
-        organization_id="org_1",
-        api_key_id=None,
-        attributed_user_id=None,
-        enabled_models=["openai/gpt-5.6-sol"],
-        provider_keys={},
-        provider_auth={
-            "amazon-bedrock": {
-                "type": "aws_assume_role",
-                "role_arn": "arn:aws:iam::123456789012:role/dari-bedrock",
-                "external_id": "org_1",
-                "region": "us-east-1",
-            }
-        },
-        provider_key_sources={"amazon-bedrock": "user"},
-        evals=[],
-    )
-
-    auth = response.provider_auth["amazon-bedrock"]
-    assert auth.type == "aws_assume_role"
-    assert auth.external_id == "org_1"
 
 
-def test_resolve_router_accepts_full_public_eval_catalog() -> None:
-    payload = ResolveRouterPayload(
-        api_key="dak_router",
-        include_public_eval_catalog=True,
-    )
-    response = ResolveRouterResponseBody(
-        router_id="rtr_1",
-        organization_id="org_1",
-        api_key_id=None,
-        attributed_user_id=None,
-        enabled_models=["openai/gpt-5.5"],
-        provider_keys={"openai": "sk-openai"},
-        provider_key_sources={"openai": "user"},
-        evals=[],
-        public_eval_catalog=[
-            {
-                "id": "evl_public_test",
-                "name": "Public Test",
-                "description": "A routing benchmark.",
-                "min_score": 0,
-                "max_score": 100,
-                "source_id": "test_source",
-                "source_name": "Test Source",
-                "source_url": "https://example.test/benchmark",
-                "harness": "Test harness",
-                "updated_at": "2026-07-14T00:00:00Z",
-                "scores": [
-                    {
-                        "model_id": "openai/gpt-5.5",
-                        "thinking_level": "high",
-                        "score": 80,
-                        "notes": "upstream row",
-                        "source_row_name": "GPT-5.5 High",
-                        "sample_count": 500,
-                    }
-                ],
-            }
-        ],
-    )
-
-    assert payload.include_public_eval_catalog is True
-    assert response.public_eval_catalog is not None
-    assert response.public_eval_catalog[0].description == "A routing benchmark."
-    assert response.public_eval_catalog[0].updated_at is not None
-    assert response.public_eval_catalog[0].scores[0].source_row_name == "GPT-5.5 High"
 
 
 def test_routing_request_attribution_requires_an_api_key() -> None:
@@ -521,60 +404,10 @@ def test_routing_request_rejects_duplicate_tool_result_ordinals() -> None:
         RoutingRequestIngestPayload.model_validate(required)
 
 
-def test_resolve_router_payload_limits_prefix_hashes() -> None:
-    hashes = ["a" * 64] * ROUTING_PREFIX_HASHES_MAX_COUNT
-    assert (
-        ResolveRouterPayload(api_key="dak_router", prefix_hashes=hashes).prefix_hashes
-        == hashes
-    )
-
-    with pytest.raises(ValidationError):
-        ResolveRouterPayload(api_key="dak_router", prefix_hashes=[*hashes, "b" * 64])
 
 
-def test_resolve_router_payload_rejects_obsolete_runtime_identity_fields() -> None:
-    for field in ("organization_id", "user_id"):
-        with pytest.raises(ValidationError, match="extra_forbidden"):
-            ResolveRouterPayload.model_validate(
-                {"api_key": "dak_router", field: "obsolete"}
-            )
 
 
-def test_router_mutation_payloads_reject_unknown_fields() -> None:
-    with pytest.raises(ValidationError, match="extra_forbidden"):
-        CreateRouterPayload(
-            name="Router",
-            enabled_models=["openai/gpt-5.5"],
-            provider_keys={"openai": "sk-openai"},
-            eval_id="evl_singular_typo",
-        )
-
-    with pytest.raises(ValidationError, match="extra_forbidden"):
-        CreateRouterPayload(
-            name="Router",
-            enabled_models=["openai/gpt-5.5"],
-            provider_keys={"openai": "sk-openai"},
-            zdr=True,
-        )
-
-    with pytest.raises(ValidationError, match="extra_forbidden"):
-        UpdateRouterPayload(
-            name="Router",
-            enabled_models=["openai/gpt-5.5"],
-            provider_keys={"openai": "sk-openai"},
-            provider_source={"openai": "user"},
-        )
-
-    with pytest.raises(ValidationError, match="extra_forbidden"):
-        UpdateRouterPayload(
-            name="Router",
-            enabled_models=["openai/gpt-5.5"],
-            provider_keys={"openai": "sk-openai"},
-            zdr=False,
-        )
-
-    with pytest.raises(ValidationError, match="extra_forbidden"):
-        ResolveRouterPayload(api_key="dak_router", router_id="rtr_123")
 
 
 def test_routing_request_status_matches_db_check_constraint() -> None:

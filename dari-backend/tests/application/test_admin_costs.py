@@ -302,47 +302,6 @@ async def test_cost_event_service_summaries_and_access_edges() -> None:
         await engine.dispose()
 
 
-@pytest.mark.asyncio
-async def test_credit_exhausted_counts_only_managed_spend() -> None:
-    engine, session_factory = await _build_session_factory()
-    service = CostEventService()
-    now = datetime.now(UTC)
-    try:
-        async with session_factory() as session:
-            await _seed_admin_org(session)
-            session.add(
-                CostEvent(
-                    id="ce_own_key",
-                    organization_id="org_admin",
-                    event_kind=COST_EVENT_KIND_LLM_CALL,
-                    provider="openai",
-                    managed=False,
-                    total_cost_usd=Decimal("100"),
-                    created_at=now,
-                )
-            )
-            await session.commit()
-            assert not await service.is_organization_credit_exhausted(
-                session, organization_id="org_admin"
-            )
-
-            session.add(
-                CostEvent(
-                    id="ce_managed_rest",
-                    organization_id="org_admin",
-                    event_kind=COST_EVENT_KIND_LLM_CALL,
-                    provider="fireworks",
-                    managed=True,
-                    total_cost_usd=Decimal("11.25"),
-                    created_at=now,
-                )
-            )
-            await session.commit()
-            assert await service.is_organization_credit_exhausted(
-                session, organization_id="org_admin"
-            )
-    finally:
-        await engine.dispose()
 
 
 @pytest.mark.asyncio

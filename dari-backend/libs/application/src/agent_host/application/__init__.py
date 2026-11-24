@@ -37,8 +37,6 @@ from .evals import (
     EvalScoreSummary,
     EvalService,
     EvalSummary,
-    PublicEvalCatalogCard,
-    PublicEvalCatalogScore,
 )
 from .provider_key_check import RoutingProviderKeyChecker
 from .routing_internal import RoutingInternalClient
@@ -65,12 +63,8 @@ from .invitation_emails import (
 from .organizations import AuthenticatedOrganizationApiKey, OrganizationService
 from .organization_members import OrganizationMemberService
 from .routing import (
-    ResolvedModelRouter,
     ROUTER_REQUESTS_DEFAULT_LIMIT,
     ROUTER_REQUESTS_MAX_LIMIT,
-    ResolvedRouterEval,
-    ResolvedRouterEvalScore,
-    ResolvedRoutingPrefixHit,
     RouterRequestPage,
     RouterRequestProviderSummary,
     RouterRequestSelectorSummary,
@@ -124,8 +118,6 @@ __all__ = [
     "EvalScoreSummary",
     "EvalService",
     "EvalSummary",
-    "PublicEvalCatalogCard",
-    "PublicEvalCatalogScore",
     "ExpectedUserError",
     "LlmCostBreakdown",
     "LinkGrantUnavailableError",
@@ -158,10 +150,6 @@ __all__ = [
     "OrganizationPermissionError",
     "RouterClientKeyConflictError",
     "OrganizationService",
-    "ResolvedModelRouter",
-    "ResolvedRouterEval",
-    "ResolvedRouterEvalScore",
-    "ResolvedRoutingPrefixHit",
     "RouterRequestPage",
     "RouterRequestProviderSummary",
     "RouterRequestSelectorSummary",

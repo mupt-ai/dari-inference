@@ -7,7 +7,6 @@ from dataclasses import dataclass, fields
 from datetime import UTC, datetime
 from functools import lru_cache
 import math
-import time
 
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,13 +37,9 @@ from .errors import EvalNotFoundError
 from .organizations import _require_admin_membership
 from .public_benchmark_evals.metadata import (
     PUBLIC_BENCHMARK_METADATA_KEY,
-    is_active_public_benchmark_score,
 )
 from .routing_model_catalog import (
-    RouterModelExecutionConfig,
     built_in_router_model_catalog_entries,
-    normalize_router_model_thinking_level,
-    router_model_thinking_level_alias_rank,
 )
 
 
@@ -117,42 +112,6 @@ class EvalDetail(EvalSummary):
     scores: tuple[EvalScoreSummary, ...]
 
 
-@dataclass(frozen=True, slots=True)
-class PublicEvalCatalogScore:
-    model_id: str
-    score: float
-    notes: str | None
-    thinking_level: str | None
-    source_row_name: str | None
-    source_date: str | None
-    last_synced_at: str | None
-    sample_count: int | None
-    cost_per_task_usd: float | None
-
-
-@dataclass(frozen=True, slots=True)
-class PublicEvalCatalogCard:
-    id: str
-    name: str
-    description: str
-    min_score: float
-    max_score: float
-    source_id: str
-    source_name: str
-    source_url: str
-    harness: str
-    updated_at: datetime | None
-    scores: tuple[PublicEvalCatalogScore, ...]
-
-
-@dataclass(frozen=True)
-class _PublicCatalogScoreRow:
-    model_id: str
-    score: float
-    notes: str | None
-    metadata_json: dict[str, object]
-
-
 @dataclass(frozen=True)
 class _PublicCatalogSource:
     source_id: str
@@ -161,31 +120,7 @@ class _PublicCatalogSource:
     harness: str
 
 
-# Plain values, not ORM rows: the cache outlives the session that read them.
-@dataclass(frozen=True)
-class _PublicCatalogEval:
-    id: str
-    name: str
-    description: str | None
-    min_score: float
-    max_score: float
-    updated_at: datetime
-    source: _PublicCatalogSource | None
-
-
-@dataclass(frozen=True)
-class _PublicCatalogRows:
-    evals: tuple[_PublicCatalogEval, ...]
-    scores: Mapping[str, Sequence[_PublicCatalogScoreRow]]
-
-
-_PUBLIC_CATALOG_REFRESH_SECONDS = 60.0
-
-
 class EvalService:
-    def __init__(self) -> None:
-        self._public_catalog: tuple[float, _PublicCatalogRows] | None = None
-
     async def list_evals(
         self,
         session: AsyncSession,
@@ -249,111 +184,6 @@ class EvalService:
         )
         record = await self._get_visible_eval(session, organization_id, eval_id)
         return await self._detail(session, record)
-
-    async def resolve_public_catalog(
-        self,
-        session: AsyncSession,
-        *,
-        model_configs: Mapping[str, RouterModelExecutionConfig],
-    ) -> tuple[PublicEvalCatalogCard, ...]:
-        rows = await self._public_catalog_rows(session)
-        return tuple(
-            PublicEvalCatalogCard(
-                id=record.id,
-                name=record.name,
-                description=record.description or "",
-                min_score=record.min_score,
-                max_score=record.max_score,
-                source_id=record.source.source_id,
-                source_name=record.source.source_name,
-                source_url=record.source.source_url,
-                harness=record.source.harness,
-                updated_at=record.updated_at,
-                scores=_public_catalog_scores(
-                    rows.scores.get(record.id, ()),
-                    model_configs=model_configs,
-                ),
-            )
-            for record in rows.evals
-            if record.source is not None
-        )
-
-    async def _public_catalog_rows(self, session: AsyncSession) -> _PublicCatalogRows:
-        """Public eval scores, shared by every router and reread once a minute.
-
-        Every routed request resolves this catalog, and it only changes when the
-        benchmark sync writes public rows.
-        """
-        cached = self._public_catalog
-        if (
-            cached is not None
-            and time.monotonic() - cached[0] < _PUBLIC_CATALOG_REFRESH_SECONDS
-        ):
-            return cached[1]
-        result = await session.execute(
-            select(Eval)
-            .where(
-                Eval.organization_id.is_(None),
-                Eval.deleted_at.is_(None),
-                Eval.id.like("evl_public\\_%", escape="\\"),
-            )
-            .order_by(Eval.id.asc())
-        )
-        records = list(result.scalars())
-        scores: dict[str, list[_PublicCatalogScoreRow]] = {}
-        sources: dict[str, _PublicCatalogSource] = {}
-        if records:
-            # Imputation ratios are learned across models, including models that
-            # are not candidates on this router. Restricting this catalog to the
-            # enabled models can remove the only observations connecting two
-            # thinking levels (for example xhigh and max). Inactive rows still
-            # carry the source a card is labelled with, so they are read too.
-            score_result = await session.execute(
-                select(
-                    EvalScore.eval_id,
-                    EvalScore.model_id,
-                    EvalScore.score,
-                    EvalScore.notes,
-                    EvalScore.metadata_json,
-                )
-                .where(EvalScore.eval_id.in_(tuple(record.id for record in records)))
-                .order_by(
-                    EvalScore.eval_id.asc(),
-                    EvalScore.row_index.asc(),
-                    EvalScore.id.asc(),
-                )
-            )
-            for eval_id, model_id, score, notes, metadata_json in score_result:
-                if metadata_json.get(PUBLIC_BENCHMARK_METADATA_KEY) is not True:
-                    continue
-                if eval_id not in sources:
-                    source = _public_catalog_source([metadata_json])
-                    if source is not None:
-                        sources[eval_id] = source
-                if is_active_public_benchmark_score(metadata_json):
-                    scores.setdefault(eval_id, []).append(
-                        _PublicCatalogScoreRow(
-                            model_id=model_id,
-                            score=score,
-                            notes=notes,
-                            metadata_json=metadata_json,
-                        )
-                    )
-        evals = tuple(
-            _PublicCatalogEval(
-                id=record.id,
-                name=record.name,
-                description=record.description,
-                min_score=record.min_score,
-                max_score=record.max_score,
-                updated_at=record.updated_at,
-                source=sources.get(record.id),
-            )
-            for record in records
-        )
-        rows = _PublicCatalogRows(evals=evals, scores=scores)
-        self._public_catalog = (time.monotonic(), rows)
-        return rows
 
     async def create_eval(
         self,
@@ -823,52 +653,6 @@ def _eval_score_summary(
     )
 
 
-def _public_catalog_scores(
-    scores: Sequence[_PublicCatalogScoreRow],
-    *,
-    model_configs: Mapping[str, RouterModelExecutionConfig],
-) -> tuple[PublicEvalCatalogScore, ...]:
-    resolved: dict[
-        tuple[str, str | None],
-        tuple[tuple[int, int], PublicEvalCatalogScore],
-    ] = {}
-    for score in scores:
-        source_level = _metadata_thinking_level(score.metadata_json)
-        thinking_level = normalize_router_model_thinking_level(
-            source_level,
-            model_id=score.model_id,
-            model_configs=model_configs,
-        )
-        key = (score.model_id, thinking_level)
-        rank = router_model_thinking_level_alias_rank(
-            source_level,
-            normalized_level=thinking_level,
-        )
-        existing = resolved.get(key)
-        if existing is not None and existing[0] <= rank:
-            continue
-        resolved[key] = (rank, _public_catalog_score(score, thinking_level))
-    return tuple(score for _, score in resolved.values())
-
-
-def _public_catalog_score(
-    score: _PublicCatalogScoreRow,
-    thinking_level: str | None,
-) -> PublicEvalCatalogScore:
-    metadata_json = score.metadata_json
-    return PublicEvalCatalogScore(
-        model_id=score.model_id,
-        score=score.score,
-        notes=score.notes,
-        thinking_level=thinking_level,
-        source_row_name=_metadata_string(metadata_json, "source_row_name"),
-        source_date=_metadata_string(metadata_json, "source_date"),
-        last_synced_at=_metadata_string(metadata_json, "last_synced_at"),
-        sample_count=_metadata_positive_int(metadata_json, "sample_count"),
-        cost_per_task_usd=_metadata_cost_per_task(metadata_json),
-    )
-
-
 def _metadata_string(metadata_json: object, key: str) -> str | None:
     if not isinstance(metadata_json, dict):
         return None
@@ -883,15 +667,6 @@ def _metadata_cost_per_task(metadata_json: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, int | float):
         return None
     return float(value) if math.isfinite(value) and value >= 0 else None
-
-
-def _metadata_positive_int(metadata_json: object, key: str) -> int | None:
-    if not isinstance(metadata_json, dict):
-        return None
-    value = metadata_json.get(key)
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        return None
-    return value
 
 
 def _normalize_score_rows(

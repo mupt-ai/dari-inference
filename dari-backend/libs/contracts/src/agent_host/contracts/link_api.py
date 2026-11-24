@@ -19,13 +19,6 @@ class LinkAppBody(BaseModel):
     confidential: bool
 
 
-class LinkPinBody(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    model: str = Field(min_length=1, max_length=200)
-    thinking: str | None = Field(default=None, min_length=1, max_length=32)
-
-
 # Public: sign-in to the Link pages, and app registration, on the Dari app.
 
 

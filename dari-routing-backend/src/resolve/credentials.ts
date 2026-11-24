@@ -1,8 +1,7 @@
 import { endpointFromCredential, providerLabel, type ExecutionConfig } from "./catalog";
 
 /**
- * Router provider credentials as resolve adapts them for the gateway: the
- * port of the control plane's `routing_credentials.py` read side.
+ * Router provider credentials as resolve adapts them for the gateway.
  */
 
 export type KeySource = "user" | "managed" | "subscription";
@@ -28,7 +27,7 @@ export type StoredCredential = {
   subscription_credential_id: string | null;
 };
 
-/** A failure Python raises as `ValueError`; resolve answers it with a 503. */
+/** A stored configuration resolve cannot use; it answers with a 503. */
 export class ResolveConfigError extends Error {}
 
 export function stored(source: KeySource, fields: Partial<StoredCredential> = {}): StoredCredential {

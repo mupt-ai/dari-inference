@@ -21,12 +21,6 @@ class UnexpectedInvitationEmailSender:
         raise AssertionError("this test should not send invitation emails")
 
 
-class UnexpectedCredentialResolver:
-    async def resolve_user_oauth(self, *args: object, **kwargs: object) -> object:
-        raise AssertionError("this test should not resolve subscriptions")
-
-    async def resolve_by_id(self, *args: object) -> object:
-        raise AssertionError("this test should not resolve credentials")
 
 
 @pytest.mark.asyncio
@@ -42,7 +36,6 @@ async def test_coding_agents_move_between_routers_and_leave_deleted_ones() -> No
         cipher=InsecureTestCredentialCipher(),
         organization_service=organization_service,
         managed_key_resolver=NoManagedKeys(),
-        organization_credential_resolver=UnexpectedCredentialResolver(),
     )
 
     async def coding_agents(session, organization_id, user_id) -> dict[str, tuple]:

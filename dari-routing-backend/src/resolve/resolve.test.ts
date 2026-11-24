@@ -1,33 +1,25 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { SQL } from "bun";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 
 import { credentialCipher } from "../credentials/cipher";
 import type { RoutingDb } from "../db/client";
 import { newId } from "../db/ids";
-import { adminSql, describeWithDatabase, seedOrganization, TEST_DATABASE_URL, writerSql } from "../db/test_support";
+import { adminSql, describeWithDatabase, seedOrganization, writerSql } from "../db/test_support";
 import { setGatewayPriceFeedsForTests } from "./catalog";
 import { composeResolve, resetPublicEvalCatalogForTests, type ResolveOutcome, type ResolvePayload } from "./resolve";
-import { resolveDiffs } from "./shadow";
 
 /**
- * Resolve composed here against the control plane's own endpoint, over one
- * seeded database. Every case asserts what the control plane's tests expect;
- * where `uv` and dari-backend are present (CI's routing job has both), each
- * answer must also equal the Python endpoint's exactly.
+ * Resolve composed from Postgres, over one seeded database: each case asserts
+ * what the request should be served.
  */
 
-const BACKEND = join(import.meta.dir, "../../../dari-backend");
-const PARITY = process.env.DARI_ROUTING_RESOLVE_PARITY !== "0" && existsSync(BACKEND) && Bun.which("uv") !== null;
 const MANAGED = { openai: "sk-managed-openai", anthropic: "sk-managed-anthropic", fireworks: "fw-managed" };
-// The routing service reads managed keys under DARI_MANAGED_; the control plane under the bare names.
+// The routing service reads managed keys under DARI_MANAGED_.
 const ENV = {
   DARI_MANAGED_OPENAI_API_KEY: MANAGED.openai,
   DARI_MANAGED_ANTHROPIC_API_KEY: MANAGED.anthropic,
   DARI_MANAGED_FIREWORKS_API_KEY: MANAGED.fireworks,
 };
-const PYTHON_ENV = { OPENAI_API_KEY: MANAGED.openai, ANTHROPIC_API_KEY: MANAGED.anthropic, FIREWORKS_API_KEY: MANAGED.fireworks };
 const cipher = credentialCipher({ CREDENTIALS_CIPHER_BACKEND: "insecure" });
 const encrypt = (plaintext: string) => Buffer.from(plaintext, "utf8").toString("base64");
 const FAR = Date.now() / 1000 + 30 * 24 * 3600;
@@ -36,72 +28,27 @@ describeWithDatabase("resolve composed from Postgres", () => {
   let admin: SQL;
   let writer: SQL;
   let db: RoutingDb;
-  let python: ((routerId: string, payload: ResolvePayload) => Promise<ResolveOutcome>) | null = null;
-  let stopPython = () => {};
 
   beforeAll(async () => {
     admin = adminSql();
     writer = await writerSql();
     db = { run: (use) => use(writer), close: async () => {} };
-    if (!PARITY) {
-      console.warn("Resolve parity with the Python endpoint is skipped: no uv or dari-backend.");
-      return;
-    }
-    const child = Bun.spawn(["uv", "run", "--frozen", "python", join(import.meta.dir, "python_resolve.py"), TEST_DATABASE_URL!], {
-      cwd: join(BACKEND, "services/api"),
-      stdin: "pipe",
-      stdout: "pipe",
-      stderr: "inherit",
-      env: { ...process.env, ...PYTHON_ENV },
-    });
-    const reader = child.stdout.getReader();
-    let buffered = "";
-    const nextLine = async (): Promise<string> => {
-      while (!buffered.includes("\n")) {
-        const { value, done } = await reader.read();
-        if (done) throw new Error("The Python resolve harness exited.");
-        buffered += new TextDecoder().decode(value);
-      }
-      const index = buffered.indexOf("\n");
-      const line = buffered.slice(0, index);
-      buffered = buffered.slice(index + 1);
-      return line;
-    };
-    python = async (routerId, payload) => {
-      child.stdin.write(`${JSON.stringify({ router_id: routerId, payload })}\n`);
-      child.stdin.flush();
-      return JSON.parse(await nextLine()) as ResolveOutcome;
-    };
-    stopPython = () => {
-      child.stdin.end();
-      child.kill();
-    };
   });
 
   afterAll(async () => {
-    stopPython();
     setGatewayPriceFeedsForTests(null);
     await writer.close();
     await admin.close();
   });
 
   beforeEach(() => {
-    // Snapshot prices on both sides, and a fresh public catalog each case.
+    // Snapshot prices, and a fresh public catalog each case.
     setGatewayPriceFeedsForTests(new Map());
     resetPublicEvalCatalogForTests();
   });
 
-  /** Resolve here (read-only and writing) and, with parity, in Python: all three must agree. */
-  const resolve = async (routerId: string, payload: ResolvePayload): Promise<ResolveOutcome> => {
-    const expected = python === null ? null : await python(routerId, payload);
-    resetPublicEvalCatalogForTests();
-    const shadow = await composeResolve(routerId, payload, { db, cipher, fetch, env: ENV, readOnly: true });
-    resetPublicEvalCatalogForTests();
-    const direct = await composeResolve(routerId, payload, { db, cipher, fetch, env: ENV });
-    expect(resolveDiffs(shadow, direct)).toEqual([]);
-    if (expected !== null) expect(resolveDiffs(expected, direct)).toEqual([]);
-    return direct;
-  };
+  const resolve = (routerId: string, payload: ResolvePayload): Promise<ResolveOutcome> =>
+    composeResolve(routerId, payload, { db, cipher, fetch, env: ENV });
 
   const ok = (outcome: ResolveOutcome): Record<string, any> => {
     if (outcome.status !== 200) throw new Error(`resolve answered ${outcome.status}: ${JSON.stringify(outcome.body)}`);

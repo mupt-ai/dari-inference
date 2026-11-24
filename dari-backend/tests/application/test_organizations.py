@@ -590,7 +590,6 @@ async def test_api_key_attribution_is_administrative_and_clearable() -> None:
             )
             assert creator_auth is not None
             assert creator_auth.effective_user_id == owner.user_id
-            assert creator_auth.credential_user_id == owner.user_id
 
             attributed = await service.set_api_key_attribution(
                 session,
@@ -608,7 +607,6 @@ async def test_api_key_attribution_is_administrative_and_clearable() -> None:
             )
             assert authenticated is not None
             assert authenticated.effective_user_id == owner.user_id
-            assert authenticated.credential_user_id == member.id
 
             with pytest.raises(OrganizationPermissionError):
                 await service.set_api_key_attribution(
@@ -672,7 +670,6 @@ async def test_api_key_attribution_is_administrative_and_clearable() -> None:
                 plaintext_key=issued.api_key,
             )
             assert cleared_auth is not None
-            assert cleared_auth.credential_user_id is None
 
             await service.revoke_api_key(
                 session,

@@ -10,7 +10,8 @@ import { newId } from "../db/ids";
 import { TEST_DATABASE_URL, adminSql, describeWithDatabase, seedOrganization } from "../db/test_support";
 import { credentialCipher } from "../credentials/cipher";
 import { hostedLink, hostedLinkStore } from "./hosted_link";
-import { createHostedPlatform, resolveRouter } from "./hosted_platform";
+import { createHostedPlatform, hostedResolveRouter } from "./hosted_platform";
+import { resolveOverFetch } from "./resolve_test_support";
 import type { SubscriptionHoldRequest } from "./hosted_subscriptions";
 
 // The Link store opens the process's pool on first use; here, the test
@@ -57,7 +58,9 @@ function controlPlane(routes: Record<string, unknown>, calls: Call[] = []) {
   return calls;
 }
 
-const RESOLVE = "/internal/routing/routers/default/resolve";
+// Resolve, answered by the fetch mock at its path.
+const resolveRouter = hostedResolveRouter(resolveOverFetch);
+const RESOLVE = "/routers/default/resolve";
 const HOUR = 3_600_000;
 
 async function failure(promise: Promise<unknown>): Promise<HttpError> {

@@ -521,48 +521,9 @@ def test_subscription_oauth_credential_deserialization_rejects_invalid_values(
 
 
 @pytest.mark.asyncio
-async def test_resolver_does_not_commit_unrelated_caller_changes() -> None:
-    engine, factory = await build_database()
-    cipher = InsecureTestCredentialCipher()
-    credential = subscription_credential(SubscriptionOAuthProvider.OPENAI_CODEX)
-    try:
-        async with factory() as session:
-            await OrganizationCredentialService(
-                cipher=cipher, key_checker=StaticProviderKeyChecker()
-            ).upsert_oauth_credential(
-                session,
-                "org_123",
-                name="OPENAI_CODEX_OAUTH_TOKEN",
-                credential=credential,
-                encrypted_value=await cipher.encrypt(
-                    serialize_subscription_oauth_credential(credential)
-                ),
-                user_id="usr_owner",
-            )
-        async with factory() as session:
-            org = await session.get(Organization, "org_123")
-            assert org is not None
-            org.name = "Must Roll Back"
-            resolved = await OrganizationCredentialResolver(
-                cipher=cipher,
-                oauth_client=FakeOAuthClient(),
-            ).resolve_user_oauth(
-                session, "usr_owner", SubscriptionOAuthProvider.OPENAI_CODEX
-            )
-            assert resolved.value == credential.access_token
-            await session.rollback()
-        async with factory() as session:
-            org = await session.get(Organization, "org_123")
-            assert org is not None and org.name == "Test Org"
-    finally:
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("commit_before_later_failure", [False, True])
-async def test_resolver_refreshes_and_persists_oauth_credentials_without_touch(
-    commit_before_later_failure: bool,
-) -> None:
+async def test_resolver_refreshes_and_persists_oauth_credentials_without_touch() -> (
+    None
+):
     engine, session_factory = await build_database()
     cipher = InsecureTestCredentialCipher()
     fake_client = FakeOAuthClient()
@@ -589,23 +550,16 @@ async def test_resolver_refreshes_and_persists_oauth_credentials_without_touch(
         cipher=cipher,
         oauth_client=fake_client,
     )
-    async with session_factory() as session:
-        if commit_before_later_failure:
-            # The runtime route opts in to persisting rotation immediately.
-            session.info["organization_credential_refresh_commit"] = session.commit
-        resolved = await resolver.resolve_user_oauth(
-            session,
-            "usr_owner",
-            SubscriptionOAuthProvider.OPENAI_CODEX,
-            touch_last_used=False,
-        )
-        if commit_before_later_failure:
-            assert not session.in_transaction()
-            # A later router failure rolls back but cannot discard rotation.
-            await session.rollback()
-        else:
-            await session.commit()
 
+    async def access() -> str:
+        async with session_factory() as session:
+            record = await session.get(OrganizationCredential, stored.credential.id)
+            assert record is not None
+            token, _ = await resolver.subscription_access(session, record)
+            await session.commit()
+            return token
+
+    assert await access() == "refreshed-access"
     async with session_factory() as session:
         record = await session.get(OrganizationCredential, stored.credential.id)
         assert record is not None
@@ -614,23 +568,9 @@ async def test_resolver_refreshes_and_persists_oauth_credentials_without_touch(
         )
         assert record.last_used_at is None
         assert record.safe_metadata["plan"] == "Pro"
-
-    assert resolved.value == "refreshed-access"
     assert persisted.access_token == "refreshed-access"
-    assert fake_client.refreshes == 1
-
-    async with session_factory() as session:
-        resolved_again = await resolver.resolve_user_oauth(
-            session,
-            "usr_owner",
-            SubscriptionOAuthProvider.OPENAI_CODEX,
-        )
-        await session.commit()
-    assert resolved_again.value == "refreshed-access"
-    assert resolved_again.credential_kind == "oauth"
-    assert resolved_again.credential_scope == "user"
-    assert resolved_again.owner_user_id == "usr_owner"
-    assert resolved_again.oauth_provider == SubscriptionOAuthProvider.OPENAI_CODEX
+    # A fresh token is served as stored, without another refresh.
+    assert await access() == "refreshed-access"
     assert fake_client.refreshes == 1
     await engine.dispose()
 
@@ -773,10 +713,10 @@ async def test_resolver_requires_oauth_client_and_matching_metadata() -> None:
 
     resolver = OrganizationCredentialResolver(cipher=cipher)
     async with session_factory() as session:
+        record = await session.get(OrganizationCredential, stored.credential.id)
+        assert record is not None
         with pytest.raises(RuntimeError, match="refresh is not configured"):
-            await resolver.resolve_user_oauth(
-                session, "usr_owner", SubscriptionOAuthProvider.OPENAI_CODEX
-            )
+            await resolver.subscription_access(session, record)
 
     async with session_factory() as session:
         record = await session.get(OrganizationCredential, stored.credential.id)
@@ -789,108 +729,11 @@ async def test_resolver_requires_oauth_client_and_matching_metadata() -> None:
         oauth_client=FakeOAuthClient(),
     )
     async with session_factory() as session:
-        with pytest.raises(OrganizationCredentialNotFoundError):
-            await resolver.resolve_user_oauth(
-                session, "usr_owner", SubscriptionOAuthProvider.OPENAI_CODEX
-            )
+        record = await session.get(OrganizationCredential, stored.credential.id)
+        assert record is not None
+        with pytest.raises(ValueError, match="does not match its metadata"):
+            await resolver.subscription_access(session, record)
     await engine.dispose()
-
-
-@pytest.mark.asyncio
-async def test_resolver_sticks_to_one_subscription_until_it_is_exhausted() -> None:
-    engine, factory = await build_database()
-    cipher = InsecureTestCredentialCipher()
-    credentials = OrganizationCredentialService(
-        cipher=cipher, key_checker=StaticProviderKeyChecker()
-    )
-    resolver = OrganizationCredentialResolver(
-        cipher=cipher, oauth_client=FakeOAuthClient()
-    )
-    provider = SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
-    now = datetime.now(tz=UTC)
-    ids: list[str] = []
-    try:
-        for index in range(3):
-            credential = replace(
-                subscription_credential(provider),
-                access_token=f"access-{index}",
-                account_email=f"user{index}@example.test",
-            )
-            async with factory() as session:
-                stored = await credentials.upsert_oauth_credential(
-                    session,
-                    "org_123",
-                    name="ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
-                    credential=credential,
-                    encrypted_value=await cipher.encrypt(
-                        serialize_subscription_oauth_credential(credential)
-                    ),
-                    user_id="usr_owner",
-                )
-                record = await session.get(OrganizationCredential, stored.credential.id)
-                assert record is not None
-                record.created_at = now + timedelta(seconds=index)
-                await session.commit()
-                ids.append(stored.credential.id)
-
-        async def resolve() -> str | None:
-            async with factory() as session:
-                resolved = await resolver.resolve_user_oauth(
-                    session, "usr_owner", provider
-                )
-                await session.commit()
-                return resolved.credential_id
-
-        async def hold(credential_id: str | None, *, hours: float = 5):
-            async with factory() as session:
-                await hold_subscription(
-                    session,
-                    user_id="usr_owner",
-                    provider=provider,
-                    until=datetime.now(tz=UTC) + timedelta(hours=hours),
-                    reason="usage limit",
-                    credential_id=credential_id,
-                )
-
-        async def expire_hold(credential_id: str) -> None:
-            async with factory() as session:
-                record = await session.get(OrganizationCredential, credential_id)
-                assert record is not None
-                record.unavailable_until = datetime.now(tz=UTC) - timedelta(seconds=1)
-                await session.commit()
-
-        # The first connection serves every call until it runs out.
-        assert [await resolve() for _ in range(3)] == [ids[0]] * 3
-        await hold(ids[0])
-        # Legacy routing reports do not identify the exhausted credential;
-        # repeating the report extends the existing hold, not the next sub.
-        await hold(None)
-        assert [await resolve() for _ in range(3)] == [ids[1]] * 3
-        async with factory() as session:
-            records = await live_user_subscriptions(
-                session, user_id="usr_owner", provider=provider
-            )
-        assert records[0].unavailable_reason == "usage limit"
-        assert records[1].unavailable_reason is None
-        # A reset does not move routing back: the active one stays active.
-        await expire_hold(ids[0])
-        assert await resolve() == ids[1]
-        # Without a credential id the active subscription is the one held.
-        await hold(None)
-        assert await resolve() == ids[2]
-        # Exhausting the last one wraps to the first, which has reset.
-        await hold(ids[2])
-        assert await resolve() == ids[0]
-        # With every subscription held, the earliest reset is reported.
-        await hold(ids[0], hours=1)
-        async with factory() as session:
-            resolved = await resolver.resolve_user_oauth(session, "usr_owner", provider)
-        assert resolved.value == ""
-        assert resolved.credential_id is None
-        assert resolved.unavailable_until is not None
-        assert resolved.unavailable_until < datetime.now(tz=UTC) + timedelta(hours=2)
-    finally:
-        await engine.dispose()
 
 
 @pytest.mark.asyncio

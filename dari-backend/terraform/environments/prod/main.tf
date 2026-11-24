@@ -42,7 +42,6 @@ module "agent_host_stack" {
   routing_hostname                          = var.routing_hostname
   routing_cloud_run_image                   = var.routing_cloud_run_image
   routing_cloud_run_max_instances           = var.routing_cloud_run_max_instances
-  routing_resolve_mode                      = var.routing_resolve_mode
   routing_cloud_run_min_instances           = var.routing_cloud_run_min_instances
   routing_memory_limit                      = var.routing_memory_limit
   routing_grpo_policy_endpoint              = var.routing_grpo_policy_endpoint

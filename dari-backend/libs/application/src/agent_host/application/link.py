@@ -30,9 +30,7 @@ from agent_host.db import (
     LinkGrant,
     LinkToken,
     LinkUsage,
-    Organization,
     OrganizationCredential,
-    OrganizationMembership,
     RoutingRequest,
 )
 
@@ -59,21 +57,6 @@ class LinkGrantError(ValueError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(message)
         self.code = code
-
-
-@dataclass(frozen=True, slots=True)
-class AuthenticatedLinkGrant:
-    id: str
-    app_id: str
-    user_id: str
-    organization_id: str
-    credential_ids: frozenset[str]
-    # Whether the grant's requests keep their content; false means ZDR.
-    save_history: bool = False
-    # Set for a child token: the models it serves, each with its pinned
-    # thinking (None when not pinned).
-    pins: tuple[tuple[str, str | None], ...] | None = None
-    tags: dict[str, str] | None = None
 
 
 # Apps.
@@ -250,15 +233,6 @@ async def rotate_link_app_secret(
 # Users and their plans.
 
 
-async def user_link_plans(
-    session: AsyncSession, *, user_id: str
-) -> list[OrganizationCredential]:
-    """The user's subscriptions and own API keys, in connection order."""
-    return await _live_user_plans(
-        session, OrganizationCredential.owner_user_id == user_id
-    )
-
-
 async def link_plans_by_id(
     session: AsyncSession, credential_ids: list[str]
 ) -> list[OrganizationCredential]:
@@ -394,42 +368,6 @@ async def list_link_connections(
     )
 
 
-async def authenticated_link_grant(
-    session: AsyncSession,
-    *,
-    grant_id: str,
-    pins: list[tuple[str, str | None]] | None,
-    tags: dict[str, str] | None,
-    credential_ids: list[str] | None = None,
-) -> AuthenticatedLinkGrant | None:
-    """The live grant the routing service authenticated by one of its tokens,
-    for the router resolve. With ``credential_ids``, only those of its plans
-    and keys serve: the gateway leaves out the ones at their monthly limit.
-
-    None for an unknown or revoked grant, and when its user no longer belongs
-    to its organization.
-    """
-    grant = await session.get(LinkGrant, grant_id)
-    if (
-        grant is None
-        or grant.revoked_at is not None
-        or not await _grant_usable(session, grant)
-    ):
-        return None
-    return AuthenticatedLinkGrant(
-        id=grant.id,
-        app_id=grant.app_id,
-        user_id=grant.user_id,
-        organization_id=grant.organization_id,
-        credential_ids=frozenset(grant.credential_ids)
-        if credential_ids is None
-        else frozenset(grant.credential_ids) & frozenset(credential_ids),
-        save_history=grant.save_history,
-        pins=None if pins is None else tuple(pins),
-        tags=tags,
-    )
-
-
 # Codes and tokens.
 
 
@@ -454,20 +392,6 @@ def link_usage_row(
         cost_usd=link.cost_usd,
         credential_id=link.credential_id,
     )
-
-
-async def _grant_usable(session: AsyncSession, grant: LinkGrant) -> bool:
-    """Whether the grant's organization still exists with its user in it."""
-    organization = await session.get(Organization, grant.organization_id)
-    if organization is None or organization.deleted_at is not None:
-        return False
-    member = await session.scalar(
-        select(OrganizationMembership.user_id).where(
-            OrganizationMembership.organization_id == grant.organization_id,
-            OrganizationMembership.user_id == grant.user_id,
-        )
-    )
-    return member is not None
 
 
 async def _revoke(
