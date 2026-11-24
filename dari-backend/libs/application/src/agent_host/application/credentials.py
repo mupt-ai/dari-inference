@@ -469,7 +469,15 @@ class OrganizationCredentialService:
         record.ciphertext = encrypted_value
         record.kms_key_name = self._cipher.key_name
         record.value_fingerprint = _value_fingerprint(credential.access_token)
-        record.safe_metadata = credential.safe_metadata()
+        metadata = credential.safe_metadata()
+        if credential.workspace_id is None:
+            # A sign-in whose workspace could not be read keeps the one the
+            # connection already knew.
+            known = record.safe_metadata or {}
+            for key in ("workspace_id", "workspace_name"):
+                if key in known:
+                    metadata[key] = known[key]
+        record.safe_metadata = metadata
         record.updated_by_user_id = user_id
         record.updated_at = now
         record.deleted_at = None
@@ -1026,22 +1034,33 @@ def _same_subscription_account(
     whether it is a personal plan when both sides say, so a Team sign-in never
     takes over a personal one."""
     workspace = record.safe_metadata.get("workspace_id")
-    if workspace is not None and credential.workspace_id is not None:
+    if workspace is not None:
+        # A sign-in whose workspace could not be read never takes over a
+        # connection that knows its own: it may be another workspace.
         return workspace == credential.workspace_id
-    plan = record.safe_metadata.get("plan")
+    if (
+        credential.account_email is None
+        or _account_email(record) != credential.account_email
+    ):
+        return False
+    personal = _personal_connection(record)
     return (
-        credential.account_email is not None
-        and _account_email(record) == credential.account_email
-        and (
-            plan is None
-            or credential.workspace_name is None
-            or (plan in _PERSONAL_PLANS) == (credential.workspace_name == "Personal")
-        )
+        personal is None
+        or credential.workspace_name is None
+        or personal == (credential.workspace_name == "Personal")
     )
 
 
+def _personal_connection(record: OrganizationCredential) -> bool | None:
+    """Whether a stored connection is a personal plan, None when unknown."""
+    if name := record.safe_metadata.get("workspace_name"):
+        return name == "Personal"
+    plan = record.safe_metadata.get("plan")
+    return None if plan is None else plan in _PERSONAL_PLANS
+
+
 # Plan labels older connections stored for a personal account.
-_PERSONAL_PLANS = {"Free", "Go", "Plus", "Pro", "Max"}
+_PERSONAL_PLANS = {"Free", "Go", "Plus", "Pro", "Max", "Ultra"}
 
 
 def _active_unavailable_until(record: OrganizationCredential) -> datetime | None:

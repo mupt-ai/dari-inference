@@ -1163,7 +1163,8 @@ async def test_one_email_connects_each_workspace_separately() -> None:
         # A connection saved before workspaces were recorded matches by email
         # when both are personal: a Team sign-in leaves an older Max connection
         # alone, and a personal sign-in takes it over.
-        await connect(None, None, plan="Max")
+        # Ultra, which a usage read may store, still counts as personal.
+        await connect(None, None, plan="Ultra")
         await connect("org-a", "Mupt")
         assert await workspaces() == ["Mupt", "None"]
         # Claude may name the same personal plan differently now (Ultra).
@@ -1175,6 +1176,10 @@ async def test_one_email_connects_each_workspace_separately() -> None:
         # Signing in to a workspace again replaces only that one.
         await connect("org-a", "Mupt Renamed")
         assert await workspaces() == ["Acme", "Mupt Renamed", "Personal"]
+        # A sign-in whose workspace could not be read never takes over one
+        # that knows its own; it is added instead.
+        await connect(None, None)
+        assert await workspaces() == ["Acme", "Mupt Renamed", "None", "Personal"]
     finally:
         await engine.dispose()
 
