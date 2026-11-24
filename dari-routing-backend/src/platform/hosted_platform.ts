@@ -28,23 +28,30 @@ import {
 import { hostedLink, hostedLinkStore, hostedLinkUsers } from "./hosted_link";
 import { subscriptionOAuthProviderFor } from "@mupt-ai/dari-gateway/providers/subscription_limits";
 import { internalBackendFetch } from "./internal_backend";
+import { hostedSubscriptions, type HostedSubscriptions } from "./hosted_subscriptions";
 import { sharedRoutingDb } from "../db/client";
 import { routingStateFromDb } from "../store/routing_state";
 
-/** The hosted Dari platform: the control plane's internal API, Sentry, and PostHog. */
-export const hostedPlatform: GatewayPlatform = {
-  accountsUrl: "https://app.dari.dev/credentials",
-  resolveRouter,
-  ...routingStateFromDb(sharedRoutingDb),
-  markSubscriptionUnavailable,
-  nextSubscription,
-  recordSubscriptionUsage,
-  recordUsage,
-  recordRequest,
-  captureRequestError,
-  captureOperationalError,
-  link: hostedLink,
-};
+/** The hosted Dari platform: Postgres, the control plane's internal API, Sentry, and PostHog. */
+export function createHostedPlatform(
+  subscriptions: HostedSubscriptions = hostedSubscriptions(sharedRoutingDb),
+): GatewayPlatform {
+  return {
+    accountsUrl: "https://app.dari.dev/credentials",
+    resolveRouter,
+    ...routingStateFromDb(sharedRoutingDb),
+    markSubscriptionUnavailable: markSubscriptionUnavailable(subscriptions),
+    nextSubscription: nextSubscription(subscriptions),
+    recordSubscriptionUsage: recordSubscriptionUsage(subscriptions),
+    recordUsage,
+    recordRequest,
+    captureRequestError,
+    captureOperationalError,
+    link: hostedLink,
+  };
+}
+
+export const hostedPlatform: GatewayPlatform = createHostedPlatform();
 
 // The backend enforces the same limit defensively. Fingerprint lookup variants
 // are already capped and ordered by their caller; this slice protects other
@@ -183,65 +190,47 @@ async function expectedResolutionError(
  * fallback for it. A model hold tries the other subscriptions for that model
  * without moving the provider's other models off the active plan.
  */
-export async function markSubscriptionUnavailable(hold: SubscriptionHold): Promise<boolean> {
-  const response = await internalBackendFetch("/internal/routing/subscriptions/unavailable", {
-    user_id: hold.userId,
-    oauth_provider: hold.limit.oauthProvider,
-    ...(hold.credentialId ? { credential_id: hold.credentialId } : {}),
-    // A Link grant fails over only among the plans the user granted.
-    ...(hold.linkGrantId !== undefined ? { link_grant_id: hold.linkGrantId } : {}),
-    // A limit on one model holds only that model on the subscription.
-    ...(hold.limit.model !== undefined ? { model: hold.limit.model } : {}),
-    unavailable_until: hold.limit.resetsAt.toISOString(),
-    reason: hold.limit.reason,
-  });
-  if (!response.ok) {
-    throw new Error(`subscription-unavailable ingest failed with status ${response.status}`);
-  }
-  const body: unknown = await response.json();
-  return isRecord(body) && body.next_available === true;
+function markSubscriptionUnavailable(subscriptions: HostedSubscriptions) {
+  return async (hold: SubscriptionHold): Promise<boolean> =>
+    await subscriptions.markUnavailable({
+      userId: hold.userId,
+      provider: hold.limit.oauthProvider,
+      until: hold.limit.resetsAt,
+      reason: hold.limit.reason,
+      ...(hold.credentialId ? { credentialId: hold.credentialId } : {}),
+      // A limit on one model holds only that model on the subscription.
+      ...(hold.limit.model !== undefined ? { model: hold.limit.model } : {}),
+      // A Link grant fails over only among the plans the user granted.
+      ...(hold.linkGrantId !== undefined ? { linkGrantId: hold.linkGrantId } : {}),
+    });
 }
 
-async function nextSubscription(request: NextSubscriptionRequest): Promise<NextSubscription | undefined> {
-  const provider = subscriptionOAuthProviderFor(request.provider, "subscription");
-  if (provider === null) return undefined;
-  const response = await internalBackendFetch("/internal/routing/subscriptions/next", {
-    user_id: request.userId,
-    oauth_provider: provider,
-    model: request.model,
-    ...(request.linkGrantId === undefined ? {} : { link_grant_id: request.linkGrantId }),
-  });
-  if (!response.ok) throw new Error(`next subscription lookup failed with status ${response.status}`);
-  const body: unknown = await response.json();
-  if (!isRecord(body) || typeof body.credential_id !== "string" || typeof body.api_key !== "string") return undefined;
-  return { credentialId: body.credential_id, apiKey: body.api_key };
+function nextSubscription(subscriptions: HostedSubscriptions) {
+  return async (request: NextSubscriptionRequest): Promise<NextSubscription | undefined> => {
+    const provider = subscriptionOAuthProviderFor(request.provider, "subscription");
+    if (provider === null) return undefined;
+    return await subscriptions.next({
+      userId: request.userId,
+      provider,
+      model: request.model,
+      ...(request.linkGrantId === undefined ? {} : { linkGrantId: request.linkGrantId }),
+    });
+  };
 }
 
 // Claude Code and Codex plans report usage on every response; one write per
 // subscription a minute keeps what users see current without a write per
 // request.
 const SUBSCRIPTION_USAGE_INTERVAL_MS = 60_000;
-const subscriptionUsageSentAt = new Map<string, number>();
 
-export async function recordSubscriptionUsage(report: SubscriptionUsageReport, now = Date.now()): Promise<void> {
-  const sentAt = subscriptionUsageSentAt.get(report.credentialId);
-  if (sentAt !== undefined && now - sentAt < SUBSCRIPTION_USAGE_INTERVAL_MS) return;
-  subscriptionUsageSentAt.set(report.credentialId, now);
-  const response = await internalBackendFetch("/internal/routing/subscriptions/usage", {
-    user_id: report.userId,
-    credential_id: report.credentialId,
-    utilization: report.usage.utilization,
-    resets_at: report.usage.resetsAt.toISOString(),
-    windows: report.usage.windows.map((window) => ({
-      ...(window.modelFamily === undefined ? {} : { model_family: window.modelFamily }),
-      minutes: window.minutes,
-      utilization: window.utilization,
-      resets_at: window.resetsAt.toISOString(),
-    })),
-  });
-  if (!response.ok) {
-    throw new Error(`subscription usage ingest failed with status ${response.status}`);
-  }
+export function recordSubscriptionUsage(subscriptions: HostedSubscriptions) {
+  const sentAt = new Map<string, number>();
+  return async (report: SubscriptionUsageReport, now = Date.now()): Promise<void> => {
+    const last = sentAt.get(report.credentialId);
+    if (last !== undefined && now - last < SUBSCRIPTION_USAGE_INTERVAL_MS) return;
+    sentAt.set(report.credentialId, now);
+    await subscriptions.recordUsage(report);
+  };
 }
 
 async function recordUsage(usage: Record<string, unknown>): Promise<void> {

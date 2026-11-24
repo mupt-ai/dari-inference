@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 
+import type { SubscriptionUsageReport } from "@mupt-ai/dari-gateway/platform/platform";
+
 import { boundedIngestBody, recordSubscriptionUsage } from "./hosted_platform";
 
 const originalFetch = globalThis.fetch;
@@ -107,37 +109,25 @@ function payload(): Record<string, unknown> {
   };
 }
 
-test("subscription usage reaches the control plane at most once a minute per subscription", async () => {
-  process.env.DARI_BACKEND_INTERNAL_URL ??= "http://backend.test";
-  process.env.DARI_ROUTING_INTERNAL_TOKEN ??= "internal-token";
-  const sent: Array<{ url: string; body: unknown }> = [];
-  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    sent.push({ url: String(input), body: JSON.parse(String(init?.body)) });
-    return new Response(null, { status: 204 });
-  }) as typeof fetch;
+test("subscription usage is stored at most once a minute per subscription", async () => {
+  const stored: SubscriptionUsageReport[] = [];
+  const record = recordSubscriptionUsage({
+    markUnavailable: async () => false,
+    next: async () => undefined,
+    recordUsage: async (report) => {
+      stored.push(report);
+    },
+  });
   const resetsAt = new Date("2026-11-11T03:00:00.000Z");
   const report = (utilization: number) => ({
     userId: "usr_1",
     credentialId: "cred_usage_throttle",
-    usage: { utilization, resetsAt, windows: [
-      { minutes: 300, utilization, resetsAt },
-      { modelFamily: "fable" as const, minutes: 10080, utilization: 0.73, resetsAt },
-    ] },
+    usage: { utilization, resetsAt, windows: [{ minutes: 300, utilization, resetsAt }] },
   });
 
-  await recordSubscriptionUsage(report(0.4), 1_000);
-  await recordSubscriptionUsage(report(0.5), 30_000);
-  await recordSubscriptionUsage(report(0.6), 61_000);
+  await record(report(0.4), 1_000);
+  await record(report(0.5), 30_000);
+  await record(report(0.6), 61_000);
 
-  expect(sent.map((call) => call.url.endsWith("/internal/routing/subscriptions/usage"))).toEqual([true, true]);
-  expect(sent.map((call) => call.body)).toEqual([0.4, 0.6].map((utilization) => ({
-    user_id: "usr_1",
-    credential_id: "cred_usage_throttle",
-    utilization,
-    resets_at: "2026-11-11T03:00:00.000Z",
-    windows: [
-      { minutes: 300, utilization, resets_at: "2026-11-11T03:00:00.000Z" },
-      { model_family: "fable", minutes: 10080, utilization: 0.73, resets_at: "2026-11-11T03:00:00.000Z" },
-    ],
-  })));
+  expect(stored.map((call) => call.usage.utilization)).toEqual([0.4, 0.6]);
 });

@@ -9,6 +9,7 @@ import type { ProviderCompletion, ProviderEventStream } from "@mupt-ai/dari-gate
 import type { GatewayPlatform, SessionPin } from "@mupt-ai/dari-gateway/platform/platform";
 import type { SelectorBackend } from "@mupt-ai/dari-gateway/strategies/routing";
 import { drainBackgroundTelemetry } from "@mupt-ai/dari-gateway/telemetry/background";
+import type { HostedSubscriptions } from "../platform/hosted_subscriptions";
 
 export const originalFetch = globalThis.fetch;
 
@@ -414,19 +415,62 @@ mock.module("@mupt-ai/dari-gateway/providers/pi", () => ({
 }));
 
 const { createLlmSelectorBackend } = await import("@mupt-ai/dari-gateway/strategies/routing");
+const { createHostedPlatform } = await import("../platform/hosted_platform");
 const {
   createRequestHandler,
   startServer: startServerWithBackend,
 } = await import("./server");
-const { hostedPlatform } = await import("../platform/hosted_platform");
 mock.restore();
+
+// The control plane's subscription answers, as the cases set them in `testState`.
+const fixtureSubscriptions: HostedSubscriptions = {
+  async markUnavailable(hold) {
+    const payload: Record<string, unknown> = {
+      user_id: hold.userId,
+      oauth_provider: hold.provider,
+      ...(hold.credentialId === undefined ? {} : { credential_id: hold.credentialId }),
+      ...(hold.linkGrantId === undefined ? {} : { link_grant_id: hold.linkGrantId }),
+      ...(hold.model === undefined ? {} : { model: hold.model }),
+      unavailable_until: hold.until.toISOString(),
+      reason: hold.reason,
+    };
+    testState.subscriptionUnavailableCalls.push(payload);
+    return testState.subscriptionHold(payload).next_available;
+  },
+  async next(request) {
+    const body = testState.nextSubscription({
+      user_id: request.userId,
+      oauth_provider: request.provider,
+      model: request.model,
+      ...(request.linkGrantId === undefined ? {} : { link_grant_id: request.linkGrantId }),
+    });
+    return typeof body.credential_id === "string" && typeof body.api_key === "string"
+      ? { credentialId: body.credential_id, apiKey: body.api_key }
+      : undefined;
+  },
+  async recordUsage(report) {
+    testState.subscriptionUsageCalls.push({
+      user_id: report.userId,
+      credential_id: report.credentialId,
+      utilization: report.usage.utilization,
+      resets_at: report.usage.resetsAt.toISOString(),
+      windows: report.usage.windows.map((window) => ({
+        ...(window.modelFamily === undefined ? {} : { model_family: window.modelFamily }),
+        minutes: window.minutes,
+        utilization: window.utilization,
+        resets_at: window.resetsAt.toISOString(),
+      })),
+    });
+  },
+};
+const fixturePlatform = createHostedPlatform(fixtureSubscriptions);
 
 const sessionPins = new Map<string, SessionPin>();
 
 // The hosted platform with its Postgres-backed prefix state and session pins
 // held in memory (their store has its own database tests).
 const testPlatform: GatewayPlatform = {
-  ...hostedPlatform,
+  ...fixturePlatform,
   writePrefixState: async (write) => {
     if (testState.prefixStateDelayMs > 0) await sleep(testState.prefixStateDelayMs);
     testState.prefixStatePayloads.push(structuredClone(write) as Record<string, unknown>);
@@ -516,18 +560,6 @@ export function routerFetchMock(args: {
     if (url.endsWith("/internal/routing/requests")) {
       testState.ingestPayloads.push(JSON.parse(String(init?.body)));
       return Response.json({ id: "rreq_test" }, { status: 202 });
-    }
-    if (url.endsWith("/internal/routing/subscriptions/usage")) {
-      testState.subscriptionUsageCalls.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
-      return new Response(null, { status: 204 });
-    }
-    if (url.endsWith("/internal/routing/subscriptions/next")) {
-      return Response.json(testState.nextSubscription(JSON.parse(String(init?.body))));
-    }
-    if (url.endsWith("/internal/routing/subscriptions/unavailable")) {
-      const payload = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      testState.subscriptionUnavailableCalls.push(payload);
-      return Response.json(testState.subscriptionHold(payload));
     }
     const eligibilityMatch = url.match(
       /\/internal\/routing\/requests\/([^/]+)\/conversation-title\/eligibility$/,

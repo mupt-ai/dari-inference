@@ -9,7 +9,8 @@ import type { GatewayPlatform, SubscriptionHold } from "@mupt-ai/dari-gateway/pl
 import { newId } from "../db/ids";
 import { TEST_DATABASE_URL, adminSql, describeWithDatabase, seedOrganization } from "../db/test_support";
 import { hostedLink, hostedLinkStore } from "./hosted_link";
-import { markSubscriptionUnavailable, resolveRouter } from "./hosted_platform";
+import { createHostedPlatform, resolveRouter } from "./hosted_platform";
+import type { SubscriptionHoldRequest } from "./hosted_subscriptions";
 
 // The Link store opens the process's pool on first use; here, the test database.
 if (TEST_DATABASE_URL) process.env.DARI_ROUTING_DATABASE_URL = TEST_DATABASE_URL;
@@ -85,19 +86,24 @@ test("control-plane refusals keep their status and code; anything else is a 502"
   expect((await failure(hostedLink.grants("dari_x"))).status).toBe(502);
 });
 
-test("a hold under a Link grant asks the control plane about the grant's plans only", async () => {
-  const calls = answer(200, { updated: true, next_available: false });
-  const next = await markSubscriptionUnavailable({
+test("a hold under a Link grant asks about the grant's plans only", async () => {
+  const holds: SubscriptionHoldRequest[] = [];
+  const platform = createHostedPlatform({
+    markUnavailable: async (hold) => {
+      holds.push(hold);
+      return false;
+    },
+    next: async () => undefined,
+    recordUsage: async () => {},
+  });
+  const next = await platform.markSubscriptionUnavailable({
     userId: "user_1",
     credentialId: "cred_a",
     linkGrantId: "lgr_1",
     limit: { oauthProvider: "anthropic_claude_code", resetsAt: new Date("2026-11-14T00:00:00Z"), reason: "limit" },
   } as SubscriptionHold);
   expect(next).toBe(false);
-  expect(calls[0]).toEqual({
-    url: "http://backend.test/internal/routing/subscriptions/unavailable",
-    body: expect.objectContaining({ credential_id: "cred_a", link_grant_id: "lgr_1" }),
-  });
+  expect(holds).toEqual([expect.objectContaining({ credentialId: "cred_a", linkGrantId: "lgr_1" })]);
 });
 
 test("an app registers with an organization key, and only with one", async () => {
