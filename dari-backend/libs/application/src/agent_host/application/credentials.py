@@ -427,8 +427,7 @@ class OrganizationCredentialService:
                 (
                     candidate
                     for candidate in live
-                    if credential.account_email is not None
-                    and _account_email(candidate) == credential.account_email
+                    if _same_subscription_account(candidate, credential)
                 ),
                 None,
             )
@@ -458,10 +457,7 @@ class OrganizationCredentialService:
             record.subscription_activated_at = None
             record.auto_redeem_resets = False
             record.label = None
-        elif (
-            credential.account_email is None
-            or credential.account_email != _account_email(record)
-        ):
+        elif not _same_subscription_account(record, credential):
             # Reconnecting a card to another (or an unidentified) account must not
             # inherit the previous account's holds or banked-reset choice.
             record.unavailable_until = None
@@ -473,7 +469,16 @@ class OrganizationCredentialService:
         record.ciphertext = encrypted_value
         record.kms_key_name = self._cipher.key_name
         record.value_fingerprint = _value_fingerprint(credential.access_token)
-        record.safe_metadata = credential.safe_metadata()
+        metadata = credential.safe_metadata()
+        if credential.workspace_id is None and not created:
+            # A sign-in whose workspace could not be read keeps the one the
+            # connection already knew; a new connection reusing a disconnected
+            # one's name knows none.
+            known = record.safe_metadata or {}
+            for key in ("workspace_id", "workspace_name"):
+                if key in known:
+                    metadata[key] = known[key]
+        record.safe_metadata = metadata
         record.updated_by_user_id = user_id
         record.updated_at = now
         record.deleted_at = None
@@ -583,8 +588,10 @@ class OrganizationCredentialService:
         utilization: float,
         resets_at: datetime,
         windows: tuple[SubscriptionUsageWindow, ...],
+        account: dict[str, str] | None = None,
     ) -> bool:
-        """Store how much of its quota a subscription last reported used."""
+        """Store how much of its quota a subscription last reported used, and
+        the plan and workspace read with it."""
         # Locked like a token refresh, so neither write drops the other's keys.
         record = await session.scalar(
             select(OrganizationCredential)
@@ -628,6 +635,7 @@ class OrganizationCredentialService:
             )
         record.safe_metadata = {
             **record.safe_metadata,
+            **(account or {}),
             **usage.metadata(observed_at=now),
         }
         await session.commit()
@@ -1015,6 +1023,45 @@ def shown_subscription_usage(
 
 def _account_email(record: OrganizationCredential) -> str | None:
     return record.safe_metadata.get("account_email")
+
+
+def _same_subscription_account(
+    record: OrganizationCredential, credential: SubscriptionOAuthCredential
+) -> bool:
+    """Whether a sign-in is the account a stored connection holds. One email
+    can belong to several ChatGPT workspaces or Claude organizations, each its
+    own subscription, so the workspace decides when both know it; a connection
+    saved before workspaces were recorded falls back to its email, and to
+    whether it is a personal plan when both sides say, so a Team sign-in never
+    takes over a personal one."""
+    workspace = record.safe_metadata.get("workspace_id")
+    if workspace is not None:
+        # A sign-in whose workspace could not be read never takes over a
+        # connection that knows its own: it may be another workspace.
+        return workspace == credential.workspace_id
+    if (
+        credential.account_email is None
+        or _account_email(record) != credential.account_email
+    ):
+        return False
+    personal = _personal_connection(record)
+    return (
+        personal is None
+        or credential.workspace_name is None
+        or personal == (credential.workspace_name == "Personal")
+    )
+
+
+def _personal_connection(record: OrganizationCredential) -> bool | None:
+    """Whether a stored connection is a personal plan, None when unknown."""
+    if name := record.safe_metadata.get("workspace_name"):
+        return name == "Personal"
+    plan = record.safe_metadata.get("plan")
+    return None if plan is None else plan in _PERSONAL_PLANS
+
+
+# Plan labels older connections stored for a personal account.
+_PERSONAL_PLANS = {"Free", "Go", "Plus", "Pro", "Max", "Ultra"}
 
 
 def _active_unavailable_until(record: OrganizationCredential) -> datetime | None:

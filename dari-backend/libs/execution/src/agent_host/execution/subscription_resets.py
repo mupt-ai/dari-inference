@@ -227,4 +227,5 @@ class SubscriptionResets:
                 utilization=usage.utilization,
                 resets_at=usage.resets_at,
                 windows=usage.windows,
+                account=usage.account,
             )

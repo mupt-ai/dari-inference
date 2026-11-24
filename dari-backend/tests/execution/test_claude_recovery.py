@@ -345,11 +345,22 @@ async def test_http_client_reads_usage_windows_and_resets(monkeypatch) -> None:
         return responses[request.full_url.removeprefix("https://claude.example.test")]
 
     monkeypatch.setattr(claude_recovery, "_read_json", read)
+
+    async def profile_account(token):  # noqa: ANN001, ANN202
+        return {"plan": "Ultra", "workspace_id": "org-me", "workspace_name": "Personal"}
+
+    monkeypatch.setattr(claude_recovery, "profile_account", profile_account)
     client = HttpClaudeResetClient("https://claude.example.test")
 
     usage = await client.subscription_usage("tok")
     assert usage is not None
     assert [(w.label, w.utilization) for w in usage.windows] == [("Weekly", 0.19)]
+    # The label follows the plan the usage is measured against.
+    assert usage.account == {
+        "plan": "Ultra",
+        "workspace_id": "org-me",
+        "workspace_name": "Personal",
+    }
     assert [(r.id, r.label, r.usable) for r in await client.resets("tok")] == [
         ("monthly", "Weekly reset", False),
         ("launch", "Fable reset", True),

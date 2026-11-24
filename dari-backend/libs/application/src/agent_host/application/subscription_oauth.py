@@ -319,7 +319,14 @@ def serialize_subscription_oauth_credential(
 ) -> str:
     """Serialize an OAuth credential for encrypted persistence."""
     payload = asdict(credential)
-    del payload["account_email"], payload["plan"], payload["renews_at"]
+    for display_only in (
+        "account_email",
+        "plan",
+        "renews_at",
+        "workspace_id",
+        "workspace_name",
+    ):
+        del payload[display_only]
     payload["provider"] = credential.provider.value
     payload["expires_at"] = credential.expires_at.timestamp()
     payload["version"] = 1

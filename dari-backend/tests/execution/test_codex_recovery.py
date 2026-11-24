@@ -439,6 +439,7 @@ async def test_http_client_reads_usage_windows_and_resets(monkeypatch) -> None:
     reset_at = int((datetime.now(tz=UTC) + timedelta(hours=6)).timestamp())
     responses: dict[str, dict[str, Any]] = {
         "/wham/usage": {
+            "plan_type": "pro",
             "rate_limit": {
                 "primary_window": {
                     "used_percent": 100,
@@ -446,7 +447,7 @@ async def test_http_client_reads_usage_windows_and_resets(monkeypatch) -> None:
                     "reset_at": reset_at,
                 },
                 "secondary_window": None,
-            }
+            },
         },
         "/wham/rate-limit-reset-credits": {
             "credits": [
@@ -479,6 +480,8 @@ async def test_http_client_reads_usage_windows_and_resets(monkeypatch) -> None:
 
     usage = await client.subscription_usage("tok", None)
     assert usage is not None
+    # The label follows the plan the usage is measured against.
+    assert usage.account == {"plan": "Pro", "workspace_name": "Personal"}
     # The window's own length names it: a weekly-only plan reads as Weekly.
     assert [(w.label, w.utilization) for w in usage.windows] == [("Weekly", 1.0)]
     assert [

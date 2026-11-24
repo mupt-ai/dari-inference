@@ -22,6 +22,7 @@ from agent_host.contracts import (
     SubscriptionOAuthAuthorization,
     SubscriptionOAuthCredential,
     SubscriptionOAuthProvider,
+    SubscriptionUsageWindow,
 )
 from agent_host.db import (
     Organization,
@@ -1113,5 +1114,140 @@ async def test_a_later_report_never_shortens_a_hold() -> None:
         later = weekly + timedelta(hours=1)
         await hold(later, "later limit")
         assert await current() == (later, "later limit")
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_one_email_connects_each_workspace_separately() -> None:
+    engine, factory = await build_database()
+    cipher = InsecureTestCredentialCipher()
+    credentials = OrganizationCredentialService(
+        cipher=cipher, key_checker=StaticProviderKeyChecker()
+    )
+    provider = SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
+    name = "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN"
+    try:
+
+        async def connect(
+            workspace: str | None, workspace_name: str | None, plan: str = "Team"
+        ) -> None:
+            credential = replace(
+                subscription_credential(provider),
+                account_email="ben@example.test",
+                plan=plan,
+                workspace_id=workspace,
+                workspace_name=workspace_name,
+            )
+            async with factory() as session:
+                await credentials.upsert_oauth_credential(
+                    session,
+                    "org_123",
+                    name=name,
+                    credential=credential,
+                    encrypted_value=await cipher.encrypt(
+                        serialize_subscription_oauth_credential(credential)
+                    ),
+                    user_id="usr_owner",
+                )
+
+        async def workspaces() -> list[str | None]:
+            async with factory() as session:
+                records = await live_user_subscriptions(
+                    session, user_id="usr_owner", provider=provider
+                )
+                return sorted(
+                    str(record.safe_metadata.get("workspace_name")) for record in records
+                )
+
+        # A connection saved before workspaces were recorded matches by email
+        # when both are personal: a Team sign-in leaves an older Max connection
+        # alone, and a personal sign-in takes it over.
+        # Ultra, which a usage read may store, still counts as personal.
+        await connect(None, None, plan="Ultra")
+        await connect("org-a", "Mupt")
+        assert await workspaces() == ["Mupt", "None"]
+        # Claude may name the same personal plan differently now (Ultra).
+        await connect("org-me", "Personal", plan="Ultra")
+        assert await workspaces() == ["Mupt", "Personal"]
+        # Another workspace on the same email is its own subscription.
+        await connect("org-b", "Acme")
+        assert await workspaces() == ["Acme", "Mupt", "Personal"]
+        # Signing in to a workspace again replaces only that one.
+        await connect("org-a", "Mupt Renamed")
+        assert await workspaces() == ["Acme", "Mupt Renamed", "Personal"]
+        # A sign-in whose workspace could not be read never takes over one
+        # that knows its own; it is added instead.
+        await connect(None, None)
+        assert await workspaces() == ["Acme", "Mupt Renamed", "None", "Personal"]
+        # A new connection reusing a disconnected one's name does not inherit
+        # its workspace.
+        async with factory() as session:
+            records = await live_user_subscriptions(
+                session, user_id="usr_owner", provider=provider
+            )
+            for record in records:
+                record.deleted_at = datetime.now(tz=UTC)
+            await session.commit()
+        await connect(None, None)
+        assert await workspaces() == ["None"]
+    finally:
+        await engine.dispose()
+
+
+
+@pytest.mark.asyncio
+async def test_a_usage_reading_updates_the_plan_label() -> None:
+    engine, factory = await build_database()
+    cipher = InsecureTestCredentialCipher()
+    credentials = OrganizationCredentialService(
+        cipher=cipher, key_checker=StaticProviderKeyChecker()
+    )
+    provider = SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
+    name = "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN"
+    credential = replace(
+        subscription_credential(provider), account_email="ben@example.test", plan="Max"
+    )
+    try:
+        async with factory() as session:
+            await credentials.upsert_oauth_credential(
+                session,
+                "org_123",
+                name=name,
+                credential=credential,
+                encrypted_value=await cipher.encrypt(
+                    serialize_subscription_oauth_credential(credential)
+                ),
+                user_id="usr_owner",
+            )
+        async with factory() as session:
+            (record,) = await live_user_subscriptions(
+                session, user_id="usr_owner", provider=provider
+            )
+            resets_at = datetime.now(tz=UTC) + timedelta(days=2)
+            assert await credentials.record_user_oauth_usage(
+                session,
+                user_id="usr_owner",
+                credential_id=record.id,
+                utilization=0.1,
+                resets_at=resets_at,
+                windows=(
+                    SubscriptionUsageWindow(
+                        model_family=None,
+                        minutes=7 * 24 * 60,
+                        utilization=0.1,
+                        resets_at=resets_at,
+                    ),
+                ),
+                account={"plan": "Ultra", "workspace_id": "org-me"},
+            )
+        async with factory() as session:
+            (record,) = await live_user_subscriptions(
+                session, user_id="usr_owner", provider=provider
+            )
+            assert record.safe_metadata["plan"] == "Ultra"
+            assert record.safe_metadata["workspace_id"] == "org-me"
+            assert record.safe_metadata["account_email"] == "ben@example.test"
+            assert record.safe_metadata["usage_utilization"] == "0.1000"
     finally:
         await engine.dispose()

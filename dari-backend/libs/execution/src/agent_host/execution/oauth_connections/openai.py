@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.error import HTTPError
@@ -13,7 +15,7 @@ from agent_host.contracts import (
 )
 
 from ..subscription_oauth import SubscriptionOAuthProviderError
-from .http import post_form, post_json
+from .http import get_json, post_form, post_json
 from .tokens import jwt_payload, positive_int, required_string
 
 
@@ -25,6 +27,12 @@ TOKEN_URL = f"{AUTH_BASE_URL}/oauth/token"
 REDIRECT_URI = f"{AUTH_BASE_URL}/deviceauth/callback"
 FLOW_TIMEOUT = timedelta(minutes=15)
 ACCOUNT_CLAIM = "https://api.openai.com/auth"
+# ChatGPT's own list of the workspaces a login belongs to, with their names.
+ACCOUNTS_URL = "https://chatgpt.com/backend-api/accounts/check/v4-2023-04-27"
+# Plans of a personal account rather than a shared workspace.
+PERSONAL_PLANS = {"free", "go", "plus", "pro"}
+
+logger = logging.getLogger(__name__)
 
 
 class OpenAIOAuthConnection:
@@ -91,7 +99,7 @@ class OpenAIOAuthConnection:
             },
             operation="OpenAI subscription token exchange",
         )
-        return credential_from_token(token)
+        return await with_workspace_name(credential_from_token(token))
 
     async def refresh(
         self,
@@ -106,10 +114,12 @@ class OpenAIOAuthConnection:
             },
             operation="OpenAI subscription token refresh",
         )
-        return credential_from_token(
-            token,
-            fallback_refresh_token=credential.refresh_token,
-            fallback_account_id=credential.account_id,
+        return await with_workspace_name(
+            credential_from_token(
+                token,
+                fallback_refresh_token=credential.refresh_token,
+                fallback_account_id=credential.account_id,
+            )
         )
 
 
@@ -154,7 +164,40 @@ def credential_from_token(
         ),
         plan=plan.title() if isinstance(plan, str) and plan else None,
         renews_at=subscription_active_until(auth),
+        workspace_id=account_id,
+        workspace_name=(
+            "Personal" if isinstance(plan, str) and plan in PERSONAL_PLANS else None
+        ),
     )
+
+
+async def with_workspace_name(
+    credential: SubscriptionOAuthCredential,
+) -> SubscriptionOAuthCredential:
+    """Name a shared workspace from ChatGPT's account list. Display only: a
+    failed lookup leaves the name out and never blocks saving the token."""
+    if credential.workspace_name is not None or credential.workspace_id is None:
+        return credential
+    try:
+        payload = await get_json(
+            ACCOUNTS_URL,
+            operation="OpenAI workspace lookup",
+            headers={
+                "Authorization": f"Bearer {credential.access_token}",
+                "chatgpt-account-id": credential.workspace_id,
+            },
+            timeout=10,
+        )
+    except SubscriptionOAuthProviderError:
+        logger.warning("OpenAI workspace lookup failed; workspace name not updated.")
+        return credential
+    accounts = payload.get("accounts")
+    entry = accounts.get(credential.workspace_id) if isinstance(accounts, dict) else None
+    account = entry.get("account") if isinstance(entry, dict) else None
+    name = account.get("name") if isinstance(account, dict) else None
+    if not isinstance(name, str) or not name:
+        return credential
+    return replace(credential, workspace_name=name)
 
 
 def auth_claims(token: str) -> dict[str, Any]:
