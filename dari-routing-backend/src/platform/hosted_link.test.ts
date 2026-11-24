@@ -8,12 +8,17 @@ import type { GatewayPlatform, SubscriptionHold } from "@mupt-ai/dari-gateway/pl
 
 import { newId } from "../db/ids";
 import { TEST_DATABASE_URL, adminSql, describeWithDatabase, seedOrganization } from "../db/test_support";
+import { credentialCipher } from "../credentials/cipher";
 import { hostedLink, hostedLinkStore } from "./hosted_link";
 import { createHostedPlatform, resolveRouter } from "./hosted_platform";
 import type { SubscriptionHoldRequest } from "./hosted_subscriptions";
 
-// The Link store opens the process's pool on first use; here, the test database.
-if (TEST_DATABASE_URL) process.env.DARI_ROUTING_DATABASE_URL = TEST_DATABASE_URL;
+// The Link store opens the process's pool on first use; here, the test
+// database, with credentials and sign-in tickets sealed by the test cipher.
+if (TEST_DATABASE_URL) {
+  process.env.DARI_ROUTING_DATABASE_URL = TEST_DATABASE_URL;
+  process.env.CREDENTIALS_CIPHER_BACKEND = "insecure";
+}
 
 const originalFetch = globalThis.fetch;
 
@@ -53,16 +58,6 @@ function controlPlane(routes: Record<string, unknown>, calls: Call[] = []) {
 }
 
 const RESOLVE = "/internal/routing/routers/default/resolve";
-const PLAN = {
-  id: "cred_a",
-  kind: "openai_codex",
-  provider: "openai_codex",
-  name: "OPENAI_CODEX_OAUTH_TOKEN",
-  label: null,
-  account_email: "a@example.com",
-  unavailable_until: null,
-  usage: [],
-};
 const HOUR = 3_600_000;
 
 async function failure(promise: Promise<unknown>): Promise<HttpError> {
@@ -74,17 +69,6 @@ async function failure(promise: Promise<unknown>): Promise<HttpError> {
   }
   throw new Error("expected a failure");
 }
-
-test("control-plane refusals keep their status and code; anything else is a 502", async () => {
-  answer(403, { detail: { code: "permission_denied", message: "Use your personal Dari key." } });
-  expect(await failure(hostedLink.grants("dari_org"))).toMatchObject({ status: 403, code: "permission_denied" });
-  answer(401, { detail: "Invalid key." });
-  expect((await failure(hostedLink.grants("dari_x"))).status).toBe(401);
-  answer(500, { detail: "boom" });
-  expect((await failure(hostedLink.grants("dari_x"))).status).toBe(502);
-  answer(200, { user_id: 1 });
-  expect((await failure(hostedLink.grants("dari_x"))).status).toBe(502);
-});
 
 test("a hold under a Link grant asks about the grant's plans only", async () => {
   const holds: SubscriptionHoldRequest[] = [];
@@ -104,35 +88,6 @@ test("a hold under a Link grant asks about the grant's plans only", async () => 
   } as SubscriptionHold);
   expect(next).toBe(false);
   expect(holds).toEqual([expect.objectContaining({ credentialId: "cred_a", linkGrantId: "lgr_1" })]);
-});
-
-test("an app registers with an organization key, and only with one", async () => {
-  // Hosted Dari needs the key, so every app belongs to an organization.
-  await expect(hostedLink.registerApp({ name: "Open", redirectUris: ["https://app.example/cb"], confidential: true })).rejects.toMatchObject({
-    status: 401,
-  });
-
-  // The gateway makes the client id and the secret; the control plane stores the secret's hash.
-  const calls = controlPlane({ apps: {} });
-  const registered = await hostedLink.registerApp({
-    apiKey: "dak_org",
-    name: "Open",
-    redirectUris: ["https://app.example/cb"],
-    confidential: true,
-  });
-  expect(registered).toMatchObject({ name: "Open", redirectUris: ["https://app.example/cb"], confidential: true });
-  expect(registered.clientId).toStartWith("lnk_");
-  expect(registered.clientSecret).toStartWith("dlk_cs_");
-  expect(calls[0]).toEqual({
-    url: "apps",
-    body: {
-      client_id: registered.clientId,
-      name: "Open",
-      redirect_uris: ["https://app.example/cb"],
-      client_secret_hash: linkHash(registered.clientSecret!),
-      api_key: "dak_org",
-    },
-  });
 });
 
 test("without its cookie secret or the app to sign in on, the deployment connects nothing", () => {
@@ -160,6 +115,59 @@ describeWithDatabase("hosted Dari Link over the control plane's database", () =>
     `;
     return { organizationId, userId, clientId };
   }
+
+  // A management key: the user's personal one, or their organization's.
+  async function managementKey(organizationId: string, userId: string, { personal = true } = {}) {
+    const id = newId("oak");
+    const plaintext = `dari_${id}`;
+    await admin`
+      INSERT INTO organization_api_keys (
+        id, organization_id, label, key_prefix, key_hash, key_kind, key_type, created_by_user_id, created_for_user_id
+      ) VALUES (
+        ${id}, ${organizationId}, 'Test', ${id}, ${new Bun.CryptoHasher("sha256").update(plaintext).digest("hex")},
+        'MANUAL', 'management', ${userId}, ${personal ? userId : null}
+      )
+    `;
+    return plaintext;
+  }
+
+  // One of the user's plans: a subscription, or an API key for `provider`.
+  async function plan(userId: string, columns: { oauthProvider?: string; provider?: string; safeMetadata?: Record<string, string> }) {
+    const id = newId("cred");
+    await admin`
+      INSERT INTO organization_credentials (
+        id, owner_user_id, scope, name, provider, oauth_provider, credential_kind, ciphertext, kms_key_name,
+        value_fingerprint, created_by_user_id, updated_by_user_id, safe_metadata
+      ) VALUES (
+        ${id}, ${userId}, 'user', ${columns.oauthProvider ? "OPENAI_CODEX_OAUTH_TOKEN" : newId("PROVIDER")},
+        ${columns.provider ?? null}, ${columns.oauthProvider ?? null}, ${columns.oauthProvider ? "oauth" : "secret"},
+        'x', 'test-kms://local', 'f', ${userId}, ${userId}, ${JSON.stringify(columns.safeMetadata ?? {})}::jsonb
+      )
+    `;
+    return id;
+  }
+
+  test("only an owner's or admin's key registers an app, and only a personal key manages grants", async () => {
+    // Hosted Dari needs the key, so every app belongs to an organization.
+    await expect(hostedLink.registerApp({ name: "Open", redirectUris: ["https://app.example/cb"], confidential: true })).rejects.toMatchObject({
+      status: 401,
+    });
+    const { organizationId, userId } = await seed();
+    const registered = await hostedLink.registerApp({
+      apiKey: await managementKey(organizationId, userId, { personal: false }),
+      name: "Open",
+      redirectUris: ["https://app.example/cb"],
+      confidential: true,
+    });
+    expect(registered.clientId).toStartWith("lnk_");
+    // The gateway makes the client id and the secret; only the secret's hash is stored.
+    const [app] = await admin`SELECT organization_id, client_secret_hash FROM link_apps WHERE id = ${registered.clientId}`;
+    expect(app).toEqual({ organization_id: organizationId, client_secret_hash: linkHash(registered.clientSecret!) });
+
+    expect(await failure(hostedLink.grants(await managementKey(organizationId, userId, { personal: false }))))
+      .toMatchObject({ status: 403, code: "permission_denied" });
+    expect(await failure(hostedLink.grants("dari_unknown"))).toMatchObject({ status: 401 });
+  });
 
   type Seeded = { kind: "access" | "refresh" | "child" | "key"; expiresAt?: number | null; pins?: { model: string; thinking: string | null }[]; tags?: Record<string, string> };
 
@@ -260,41 +268,36 @@ describeWithDatabase("hosted Dari Link over the control plane's database", () =>
     });
   });
 
-  test("a grant reads its budget from its requests and its plans from the control plane", async () => {
+  test("a grant reads its budget from its requests and its plans from their rows", async () => {
     const access = `dlk_at_${newId("t")}`;
     const budget = [{ windowMinutes: 10080, maxTokens: 500_000 }];
-    const { grantId, clientId } = await grantWith({ [access]: { kind: "access" } }, { budget, credentialIds: ["cred_a", "cred_k"] });
+    const { grantId, clientId, userId } = await grantWith({ [access]: { kind: "access" } }, { budget });
+    // Times come back as the control plane wrote them for the gateway: microseconds, and `Z`.
+    const resetsAt = "2099-01-01T05:00:00.250+00:00";
+    const codex = await plan(userId, {
+      oauthProvider: "openai_codex",
+      safeMetadata: { account_email: "a@example.com", usage_utilization: "0.4000", usage_resets_at: resetsAt },
+    });
+    const key = await plan(userId, { provider: "openrouter" });
+    await admin`UPDATE link_grants SET credential_ids = ${JSON.stringify([codex, key])}::jsonb WHERE id = ${grantId}`;
     const now = Date.now();
     await usage(grantId, now - HOUR, { input: 300_000, output: 12_000, cacheRead: 0, cacheWrite: 0 });
     await usage(grantId, now - 2 * HOUR, { input: 200_000, output: 0, cacheRead: 0, cacheWrite: 0 });
-    const calls = controlPlane({
-      "plans/by-id": {
-        plans: [{ ...PLAN, usage: [{ minutes: 300, utilization: 0.4, resets_at: "2026-11-13T05:00:00Z" }] }, {
-          id: "cred_k",
-          kind: "api_key",
-          provider: "openrouter",
-          name: "PROVIDER_OPENROUTER_1",
-          label: "Key ending 4f2a",
-          account_email: null,
-          unavailable_until: null,
-          usage: [],
-        }],
-      },
-    });
+    const calls = controlPlane({});
     expect(await hostedLink.grant(access)).toMatchObject({
       id: grantId,
       clientId,
       appName: "Notes",
       subscriptions: [
-        { id: "cred_a", provider: "openai_codex", usage: [{ minutes: 300, utilization: 0.4, resetsAt: "2026-11-13T05:00:00Z" }] },
+        { id: codex, provider: "openai_codex", accountEmail: "a@example.com", usage: [{ utilization: 0.4, resetsAt: "2099-01-01T05:00:00.250000Z" }] },
         // An API key: the gateway's `api_key` provider, named for its provider.
-        { id: "cred_k", provider: "api_key", apiKeyProvider: "openrouter", name: "OpenRouter" },
+        { id: key, provider: "api_key", apiKeyProvider: "openrouter", name: "OpenRouter" },
       ],
       budget: [{ windowMinutes: 10080, maxTokens: 500_000, usedTokens: 512_000, resetsAt: new Date(now - 2 * HOUR + 10080 * 60_000).toISOString() }],
       endpoint: false,
     });
-    // The control plane is asked only for the plans; the grant and its uses are read here.
-    expect(new Set(calls.map((call) => call.url))).toEqual(new Set(["plans/by-id"]));
+    // Nothing is asked of the control plane's API.
+    expect(calls).toEqual([]);
   });
 
   test("a refresh token revokes its grant; a child token ends only itself; another client's is left alone", async () => {
@@ -472,39 +475,43 @@ describeWithDatabase("hosted Dari Link over the control plane's database", () =>
       // Signing out of Link ends the Dari sign-in there too.
       expect(hostedLink.approval.signIn!.signOutUrl()).toBe("https://app.test/link/sign-out");
       const pending = toSignIn.headers.getSetCookie()[0]!.split(";")[0]!;
-      const redeemed = controlPlane({
-        "sign-in/redeem": { sign_in: { user_id: userId, state: signIn.searchParams.get("state"), issued_at: Date.now() } },
-      });
+      // The ticket is sealed with the control plane's key, as the Dari app seals it.
+      const { ciphertext: ticket } = await credentialCipher().encrypt(
+        `{"issued_at":${Date.now()},"sign_in":true,"state":"${signIn.searchParams.get("state")}","user_id":"${userId}","version":1}`,
+      );
       const back = await handleLinkRequest(
-        new Request(`https://routing.test/v1/link/session?${new URLSearchParams({ ticket: "tk", next: signIn.searchParams.get("next")! })}`, {
+        new Request(`https://routing.test/v1/link/session?${new URLSearchParams({ ticket, next: signIn.searchParams.get("next")! })}`, {
           headers: { cookie: pending },
         }),
         platform,
       );
       expect(back.status).toBe(303);
-      expect(redeemed).toEqual([{ url: "sign-in/redeem", body: { ticket: "tk" } }]);
       const cookie = back.headers.getSetCookie().find((value) => value.startsWith("dari_link_user="))!;
       expect(cookie).toContain("Path=/v1/link/");
 
-      // The key is that account's.
-      const calls = controlPlane({ keys: { user_id: userId, credential_id: "cred_k" } });
+      // The key is that account's, once its provider does not refuse it.
+      const checked: string[] = [];
+      globalThis.fetch = (async (url: string) => {
+        checked.push(url);
+        return new Response(null, { status: 200 });
+      }) as unknown as typeof fetch;
       expect((await addKey({ cookie: cookie.split(";")[0]! })).status).toBe(303);
-      expect(calls).toEqual([{ url: "keys", body: { user_id: userId, provider: "openrouter", api_key: "sk-or-1" } }]);
+      expect(checked).toEqual(["https://openrouter.ai/api/v1/key"]);
+      const [key] = await admin`SELECT id, provider, label FROM organization_credentials WHERE owner_user_id = ${userId}`;
+      expect(key).toEqual({ id: expect.stringMatching(/^cred_/), provider: "openrouter", label: "Key ending or-1" });
 
       // That user's plans are theirs; approving stores the grant with a code hash.
-      const key = { ...PLAN, id: "cred_k", kind: "api_key", provider: "openrouter", account_email: null };
-      const choose = controlPlane({ plans: { plans: [key] } });
       const html = await (await handleLinkRequest(
         new Request(`https://routing.test/v1/link/authorize?${query}`, { headers: { cookie: cookie.split(";")[0]! } }),
         platform,
       )).text();
-      expect(choose).toEqual([{ url: "plans", body: { user_id: userId } }]);
+      expect(html).toContain(key.id);
       const csrf = /name="csrf" value="([^"]+)"/.exec(html)![1]!;
       const approved = await handleLinkRequest(
         new Request("https://routing.test/v1/link/authorize", {
           method: "POST",
           headers: { cookie: cookie.split(";")[0]! },
-          body: new URLSearchParams({ ...Object.fromEntries(query), decision: "approve", csrf, credential_id: "cred_k" }),
+          body: new URLSearchParams({ ...Object.fromEntries(query), decision: "approve", csrf, credential_id: key.id }),
         }),
         platform,
       );
@@ -518,7 +525,7 @@ describeWithDatabase("hosted Dari Link over the control plane's database", () =>
         user_id: userId,
         redirect_uri: "https://app.example/cb",
         code_challenge: "c".repeat(43),
-        credential_ids: ["cred_k"],
+        credential_ids: [key.id],
         budget: null,
         credential_limits: null,
       });
@@ -531,7 +538,7 @@ describeWithDatabase("hosted Dari Link over the control plane's database", () =>
   test("a grant's usage is totalled here from its rows, and its user manages it", async () => {
     const access = `dlk_at_${newId("t")}`;
     const child = `dlk_ct_${newId("t")}`;
-    const { grantId, userId } = await grantWith({
+    const { grantId, userId, organizationId } = await grantWith({
       [access]: { kind: "access" },
       [child]: { kind: "child", expiresAt: Date.now() + HOUR, pins: [{ model: "openai/gpt-5.5", thinking: null }] },
     });
@@ -553,40 +560,45 @@ describeWithDatabase("hosted Dari Link over the control plane's database", () =>
     expect(await failure(hostedLink.usage({ accessToken: child, tags: {} }))).toMatchObject({ status: 403, code: "permission_denied" });
 
     // The user sets a grant's budget with their personal key; another user's grant is not theirs.
-    controlPlane({ manager: { user_id: userId } });
-    expect(await hostedLink.setBudget({ apiKey: "dari_personal", grantId, budget: [{ windowMinutes: 300, maxTokens: 9 }] })).toBe(true);
+    const personal = await managementKey(organizationId, userId);
+    expect(await hostedLink.setBudget({ apiKey: personal, grantId, budget: [{ windowMinutes: 300, maxTokens: 9 }] })).toBe(true);
     expect((await hostedLinkStore.grant(grantId))?.budget).toEqual([{ windowMinutes: 300, maxTokens: 9 }]);
-    controlPlane({ manager: { user_id: "usr_someone_else" } });
-    expect(await hostedLink.revokeGrant({ apiKey: "dari_other", grantId })).toBe(false);
+    const other = await seed();
+    expect(await hostedLink.revokeGrant({ apiKey: await managementKey(other.organizationId, other.userId), grantId })).toBe(false);
     expect(await hostedLinkStore.grant(grantId)).not.toBeNull();
   });
 
   test("a personal endpoint is stored with its key, and its spend read back per plan and key", async () => {
-    const { userId } = await seed();
-    const resetsAt = new Date(Date.now() + HOUR).toISOString();
-    const plans = [
-      { ...PLAN, usage: [{ minutes: 300, utilization: 0.85, resets_at: resetsAt }] },
-      { ...PLAN, id: "cred_k", kind: "api_key", provider: "openai", name: "PROVIDER_OPENAI_1" },
-    ];
-    controlPlane({ manager: { user_id: userId }, plans: { plans }, "plans/by-id": { plans } });
+    const { userId, organizationId } = await seed();
+    const resetsAt = new Date(Math.ceil((Date.now() + HOUR) / 1000) * 1000).toISOString();
+    const codex = await plan(userId, {
+      oauthProvider: "openai_codex",
+      safeMetadata: {
+        usage_utilization: "0.8500",
+        usage_resets_at: resetsAt,
+        usage_windows: JSON.stringify([{ minutes: 300, utilization: 0.85, resets_at: resetsAt }]),
+      },
+    });
+    const openai = await plan(userId, { provider: "openai" });
     const { grant, key } = await hostedLink.createEndpoint({
-      apiKey: "dari_session",
+      apiKey: await managementKey(organizationId, userId),
       name: "Cursor",
-      credentialIds: ["cred_k", "cred_a"],
-      limits: [{ credentialId: "cred_a", maxPercent: 80 }, { credentialId: "cred_k", monthlyUsd: 50 }],
+      credentialIds: [openai, codex],
+      limits: [{ credentialId: codex, maxPercent: 80 }, { credentialId: openai, monthlyUsd: 50 }],
     });
     // Only the key's hash is stored.
     expect(await hostedLinkStore.tokenRecord(linkHash(key))).toMatchObject({ kind: "key", grantId: grant.id, expiresAt: null });
-    await usage(grant.id, Date.now() - 1000, { cost: 1.5, credentialId: "cred_a" });
+    await usage(grant.id, Date.now() - 1000, { cost: 1.5, credentialId: codex });
 
     expect(await hostedLink.grant(key)).toMatchObject({
       id: grant.id,
       appName: "Cursor",
       endpoint: true,
+      // Per plan and key, by id.
       spend: [
-        { credentialId: "cred_a", spentUsd: 1.5, maxPercent: 80, usedPercent: 85, reached: true, resetsAt },
-        { credentialId: "cred_k", spentUsd: 0, monthlyUsd: 50, reached: false },
-      ],
+        { credentialId: codex, spentUsd: 1.5, maxPercent: 80, usedPercent: 85, reached: true, resetsAt },
+        { credentialId: openai, spentUsd: 0, monthlyUsd: 50, reached: false },
+      ].sort((a, b) => a.credentialId.localeCompare(b.credentialId)),
     });
   });
 });

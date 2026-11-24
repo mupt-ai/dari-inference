@@ -16,14 +16,18 @@ export type CredentialCipher = {
 const INSECURE_KEY_NAME = "test-kms://local";
 const DECRYPT_CACHE_MAX_ENTRIES = 1024;
 
-/** The cipher `CREDENTIALS_CIPHER_BACKEND` names: `kms` (the default) or `insecure` for tests. */
-export function credentialCipher(env: Env = process.env): CredentialCipher {
+/**
+ * The cipher `CREDENTIALS_CIPHER_BACKEND` names: `kms` (the default) or
+ * `insecure` for tests. `keyName` is the key it encrypts with, which also
+ * opens what the control plane seals (`_unseal` decrypts with its own key).
+ */
+export function credentialCipher(env: Env = process.env): CredentialCipher & { keyName: string } {
   const backend = env.CREDENTIALS_CIPHER_BACKEND?.trim() || "kms";
-  if (backend === "insecure") return insecureCipher;
+  if (backend === "insecure") return { ...insecureCipher, keyName: INSECURE_KEY_NAME };
   if (backend !== "kms") throw new Error(`Unknown CREDENTIALS_CIPHER_BACKEND ${JSON.stringify(backend)}.`);
   const keyName = env.CREDENTIALS_KMS_KEY_NAME?.trim();
   if (!keyName) throw new Error("CREDENTIALS_KMS_KEY_NAME is not configured.");
-  return kmsCipher(keyName);
+  return { ...kmsCipher(keyName), keyName };
 }
 
 // InsecureTestCredentialCipher: base64 of the UTF-8 bytes, key name ignored.

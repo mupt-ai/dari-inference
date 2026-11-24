@@ -132,7 +132,7 @@ services:
       OBJECT_STORE_FILESYSTEM_ROOT: /tmp/agent-host-object-store
       # Activity verifies dashboard sessions against Supabase, as the API does.
       SUPABASE_URL: ${SUPABASE_URL:-}
-      # Subscription tokens, encrypted as the API encrypts them.
+      # Subscription tokens and Dari Link's sealed values, encrypted as the API encrypts them.
       CREDENTIALS_CIPHER_BACKEND: insecure
       ROUTING_LOG_BUCKET: local-routing-logs
       DARI_ROUTING_SELECTOR_API_KEY: ${DARI_ROUTING_SELECTOR_API_KEY:-${OPENAI_API_KEY:-}}
