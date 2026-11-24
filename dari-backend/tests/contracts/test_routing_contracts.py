@@ -9,11 +9,8 @@ from agent_host.contracts import (
     CreateRouterPayload,
     ResolveRouterPayload,
     ResolveRouterResponseBody,
-    RecordRoutingUsagePayload,
     ROUTING_PREFIX_HASHES_MAX_COUNT,
     RoutingPrefixEntryIngest,
-    RoutingSessionPinLookupPayload,
-    RoutingSessionPinUpsertPayload,
     RoutingRequestIngestPayload,
     RoutingToolResultObservationIngest,
     UpdateRouterPayload,
@@ -286,37 +283,6 @@ def test_resolve_router_response_defaults_to_dari_routing() -> None:
     assert response.model_prices == {}
     assert response.public_eval_catalog is None
     assert "public_eval_catalog" not in response.model_dump()
-
-
-def test_session_pin_payloads_bound_keys_and_reject_unknown_fields() -> None:
-    upsert = RoutingSessionPinUpsertPayload(
-        router_id="rtr_1",
-        pin_key="sess_" + "k" * 59,
-        model="openai/gpt-5.6-sol",
-        reasoning_effort="medium",
-    )
-    assert len(upsert.pin_key) == 64
-    assert RoutingSessionPinLookupPayload(router_id="rtr_1", pin_key="sess_1").pin_key
-
-    with pytest.raises(ValidationError):
-        RoutingSessionPinLookupPayload(router_id="rtr_1", pin_key="k" * 65)
-    with pytest.raises(ValidationError):
-        RoutingSessionPinLookupPayload(router_id="rtr_1", pin_key="")
-    with pytest.raises(ValidationError):
-        RoutingSessionPinUpsertPayload(
-            router_id="rtr_1",
-            pin_key="sess_1",
-            model="m" * 201,
-            reasoning_effort="medium",
-        )
-    with pytest.raises(ValidationError, match="extra_forbidden"):
-        RoutingSessionPinUpsertPayload(
-            router_id="rtr_1",
-            pin_key="sess_1",
-            model="openai/gpt-5.6-sol",
-            reasoning_effort="medium",
-            retired_field=True,
-        )
 
 
 def test_resolve_router_response_accepts_bedrock_sigv4_authentication() -> None:
@@ -620,32 +586,6 @@ def test_routing_request_status_matches_db_check_constraint() -> None:
     from agent_host.db.models import ROUTING_REQUEST_STATUS_VALUES
 
     assert set(get_args(RoutingRequestStatus)) == set(ROUTING_REQUEST_STATUS_VALUES)
-
-
-def test_record_routing_usage_accepts_every_builtin_execution_provider() -> None:
-    # Managed billing must accept any built-in execution provider so a
-    # provider gaining managed-key support cannot silently drop spend records.
-    base = {
-        "organization_id": "org_1",
-        "router_id": "rtr_1",
-        "model": "deepseek-ai/DeepSeek-V4-Pro-0813",
-        "provider_request_id": "req-1",
-        "input_tokens": 10,
-        "output_tokens": 5,
-        "input_cost_usd": "0.001",
-        "cached_input_cost_usd": "0",
-        "output_cost_usd": "0.002",
-        "total_cost_usd": "0.003",
-        "started_at": "2026-08-16T00:00:00Z",
-        "ended_at": "2026-08-16T00:00:01Z",
-    }
-    for provider in ("fireworks", "openai", "anthropic", "meta", "openrouter", "xai"):
-        payload = RecordRoutingUsagePayload.model_validate(
-            {**base, "provider": provider}
-        )
-        assert payload.provider == provider
-    with pytest.raises(ValidationError):
-        RecordRoutingUsagePayload.model_validate({**base, "provider": "acme"})
 
 
 def test_billing_attempts_may_fail_over_credentials_but_not_models() -> None:

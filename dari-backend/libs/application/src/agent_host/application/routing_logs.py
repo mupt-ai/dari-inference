@@ -7,12 +7,9 @@ import random
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from agent_host.application.routing import ROUTING_CONVERSATION_LOOKBACK
 from agent_host.application.routing_billing import router_fee_event
 from agent_host.contracts import (
-    RoutingPendingLeaseIngestPayload,
     RoutingPrefixEntryIngest,
-    RoutingPrefixStateIngestPayload,
     RoutingRequestIngestPayload,
     RoutingUsageIngest,
 )
@@ -33,7 +30,6 @@ from agent_host.db import (
 from agent_host.domain import generate_prefixed_id
 from agent_host.execution import ObjectStore
 from sqlalchemy import delete, func, select, update
-from sqlalchemy import or_ as sa_or
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
@@ -50,13 +46,14 @@ from .routing_log_projection import (
 from .routing_log_projection import (
     _bounded_json as _bounded_json,
 )
-from .routing_session_pins import SESSION_PIN_RETENTION
 
 ROUTING_BLOB_CONTENT_TYPE = "application/json"
 # Prefix entries are useless for warmth prediction after ~5 minutes and for
 # conversation identity after ROUTING_CONVERSATION_LOOKBACK; rows older than
 # this are deleted opportunistically on ingest.
 ROUTING_PREFIX_RETENTION = timedelta(hours=1)
+# A session pin unused this long is dropped; its session reselects next turn.
+SESSION_PIN_RETENTION = timedelta(days=30)
 # The expired-row sweep piggybacks on a random fraction of ingests (the PHP
 # session-GC pattern) so high request volume does not race redundant DELETEs;
 # expired rows are already invisible to resolve regardless of sweep timing.
@@ -399,109 +396,6 @@ class RoutingRequestLogService:
                 )
             except Exception:  # noqa: BLE001 - cleanup must never mask ingest failure
                 pass
-
-    async def record_prefix_state(
-        self,
-        session: AsyncSession,
-        payload: RoutingPrefixStateIngestPayload,
-    ) -> bool:
-        """Apply one turn's prefix entry and touch ahead of its full report.
-
-        The full report re-applies the same state later; the freshness
-        guards make that second application a no-op, so both orders and
-        duplicates are safe. Returns False (after rollback) on constraint
-        races instead of failing the caller — the full report is the
-        fallback writer.
-        """
-        route = await self._require_route_in_organization(
-            session,
-            organization_id=payload.organization_id,
-            router_id=payload.router_id,
-            api_key_id=None,
-        )
-        prefix_entry = (
-            _zdr_scrubbed_prefix_entry(payload.prefix_entry)
-            if payload.zdr or route.zdr
-            else payload.prefix_entry
-        )
-        try:
-            await self._apply_prefix_state(
-                session,
-                router_id=payload.router_id,
-                received_at=payload.received_at,
-                prefix_entry=prefix_entry,
-                touched_prefix_hash=payload.touched_prefix_hash,
-            )
-            await session.commit()
-        except IntegrityError:
-            await session.rollback()
-            return False
-        return True
-
-    async def record_pending_lease(
-        self,
-        session: AsyncSession,
-        payload: RoutingPendingLeaseIngestPayload,
-    ) -> int:
-        """Stamp or clear the conversation's prefetched lease decision.
-
-        Every recent row of the conversation is updated: the prefetch lands
-        asynchronously, and the expiry turn's resolve must find the result on
-        whichever row is deepest by then.
-        """
-        lease = payload.pending_lease
-        zdr = bool(
-            await session.scalar(
-                select(ModelRouter.zdr).where(ModelRouter.id == payload.router_id)
-            )
-        ) or (
-            # A Dari Link grant's conversation runs under the grant's id.
-            await session.scalar(
-                select(LinkGrant.save_history).where(LinkGrant.id == payload.router_id)
-            )
-            is False
-        )
-        if zdr and lease is not None:
-            lease = lease.model_copy(update={"reason": None, "output_text": None})
-        cutoff = datetime.now(tz=UTC) - ROUTING_CONVERSATION_LOOKBACK
-        result = await session.execute(
-            update(RoutingPrefixEntry)
-            .where(
-                RoutingPrefixEntry.router_id == payload.router_id,
-                RoutingPrefixEntry.conversation_id == payload.conversation_id,
-                RoutingPrefixEntry.updated_at > cutoff,
-                # Generation fence: a write decided at a shallower conversation
-                # depth than the last applied one is a stale prefetch.
-                sa_or(
-                    RoutingPrefixEntry.pending_lease_decided_at_depth.is_(None),
-                    RoutingPrefixEntry.pending_lease_decided_at_depth
-                    <= payload.decided_at_depth,
-                ),
-            )
-            # The in-Python criteria evaluator chokes on naive-vs-aware
-            # datetime comparison under SQLite; fetch-free synchronization is
-            # correct here because no loaded entries are reused after this.
-            .execution_options(synchronize_session=False)
-            .values(
-                pending_lease_model=None if lease is None else lease.model,
-                pending_lease_reasoning_effort=(
-                    None if lease is None else lease.reasoning_effort
-                ),
-                pending_lease_turns=None if lease is None else lease.turns,
-                pending_lease_reason=None if lease is None else lease.reason,
-                pending_lease_output_text=(
-                    None
-                    if lease is None
-                    else clip_optional_string(
-                        lease.output_text,
-                        max_chars=PENDING_LEASE_OUTPUT_TEXT_MAX_CHARS,
-                    )
-                ),
-                pending_lease_decided_at_depth=payload.decided_at_depth,
-            )
-        )
-        await session.commit()
-        return int(result.rowcount or 0)
 
     async def _write_blobs(
         self,

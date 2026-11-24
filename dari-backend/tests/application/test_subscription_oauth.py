@@ -36,7 +36,7 @@ from agent_host.execution import (
     InsecureTestCredentialCipher,
     OrganizationCredentialResolver,
 )
-from credential_test_support import StaticProviderKeyChecker
+from credential_test_support import StaticProviderKeyChecker, hold_subscription
 
 
 class FakeOAuthClient:
@@ -843,7 +843,7 @@ async def test_resolver_sticks_to_one_subscription_until_it_is_exhausted() -> No
 
         async def hold(credential_id: str | None, *, hours: float = 5):
             async with factory() as session:
-                return await credentials.mark_user_oauth_unavailable(
+                await hold_subscription(
                     session,
                     user_id="usr_owner",
                     provider=provider,
@@ -861,12 +861,10 @@ async def test_resolver_sticks_to_one_subscription_until_it_is_exhausted() -> No
 
         # The first connection serves every call until it runs out.
         assert [await resolve() for _ in range(3)] == [ids[0]] * 3
-        held = await hold(ids[0])
-        assert held.updated and held.next_available
+        await hold(ids[0])
         # Legacy routing reports do not identify the exhausted credential;
         # repeating the report extends the existing hold, not the next sub.
-        held_again = await hold(None)
-        assert held_again.updated and held_again.next_available
+        await hold(None)
         assert [await resolve() for _ in range(3)] == [ids[1]] * 3
         async with factory() as session:
             records = await live_user_subscriptions(
@@ -878,22 +876,19 @@ async def test_resolver_sticks_to_one_subscription_until_it_is_exhausted() -> No
         await expire_hold(ids[0])
         assert await resolve() == ids[1]
         # Without a credential id the active subscription is the one held.
-        held = await hold(None)
-        assert held.updated and held.next_available
+        await hold(None)
         assert await resolve() == ids[2]
         # Exhausting the last one wraps to the first, which has reset.
         await hold(ids[2])
         assert await resolve() == ids[0]
         # With every subscription held, the earliest reset is reported.
-        held = await hold(ids[0], hours=1)
-        assert held.updated and not held.next_available
+        await hold(ids[0], hours=1)
         async with factory() as session:
             resolved = await resolver.resolve_user_oauth(session, "usr_owner", provider)
         assert resolved.value == ""
         assert resolved.credential_id is None
         assert resolved.unavailable_until is not None
         assert resolved.unavailable_until < datetime.now(tz=UTC) + timedelta(hours=2)
-        assert not (await hold("cred_unknown")).updated
     finally:
         await engine.dispose()
 
@@ -987,7 +982,7 @@ async def test_reconnecting_another_account_clears_the_previous_hold() -> None:
                 await credentials.set_auto_redeem_resets(
                     session, "org_123", name, user_id="usr_owner", enabled=True
                 )
-                await credentials.mark_user_oauth_unavailable(
+                await hold_subscription(
                     session,
                     user_id="usr_owner",
                     provider=provider,
@@ -1065,60 +1060,6 @@ async def test_subscriptions_take_a_user_chosen_name() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_later_report_never_shortens_a_hold() -> None:
-    engine, factory = await build_database()
-    cipher = InsecureTestCredentialCipher()
-    credentials = OrganizationCredentialService(
-        cipher=cipher, key_checker=StaticProviderKeyChecker()
-    )
-    provider = SubscriptionOAuthProvider.OPENAI_CODEX
-    credential = subscription_credential(provider)
-    try:
-        async with factory() as session:
-            stored = await credentials.upsert_oauth_credential(
-                session,
-                "org_123",
-                name="OPENAI_CODEX_OAUTH_TOKEN",
-                credential=credential,
-                encrypted_value=await cipher.encrypt(
-                    serialize_subscription_oauth_credential(credential)
-                ),
-                user_id="usr_owner",
-            )
-        weekly = datetime.now(tz=UTC) + timedelta(days=3)
-
-        async def hold(until: datetime, reason: str) -> None:
-            async with factory() as session:
-                held = await credentials.mark_user_oauth_unavailable(
-                    session,
-                    user_id="usr_owner",
-                    provider=provider,
-                    until=until,
-                    reason=reason,
-                    credential_id=stored.credential.id,
-                )
-                assert held.updated
-
-        async def current() -> tuple[datetime | None, str | None]:
-            async with factory() as session:
-                record = await session.get(OrganizationCredential, stored.credential.id)
-                assert record is not None
-                until = record.unavailable_until
-                if until is not None and until.tzinfo is None:
-                    until = until.replace(tzinfo=UTC)
-                return until, record.unavailable_reason
-
-        await hold(weekly, "weekly limit")
-        await hold(datetime.now(tz=UTC) + timedelta(hours=1), "five hour limit")
-        assert await current() == (weekly, "weekly limit")
-        later = weekly + timedelta(hours=1)
-        await hold(later, "later limit")
-        assert await current() == (later, "later limit")
-    finally:
-        await engine.dispose()
-
-
-@pytest.mark.asyncio
 async def test_one_email_connects_each_workspace_separately() -> None:
     engine, factory = await build_database()
     cipher = InsecureTestCredentialCipher()
@@ -1157,7 +1098,8 @@ async def test_one_email_connects_each_workspace_separately() -> None:
                     session, user_id="usr_owner", provider=provider
                 )
                 return sorted(
-                    str(record.safe_metadata.get("workspace_name")) for record in records
+                    str(record.safe_metadata.get("workspace_name"))
+                    for record in records
                 )
 
         # A connection saved before workspaces were recorded matches by email
@@ -1193,7 +1135,6 @@ async def test_one_email_connects_each_workspace_separately() -> None:
         assert await workspaces() == ["None"]
     finally:
         await engine.dispose()
-
 
 
 @pytest.mark.asyncio

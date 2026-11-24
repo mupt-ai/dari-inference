@@ -2493,40 +2493,6 @@ class ModelRouterService:
             "enabled models."
         )
 
-    async def next_subscription(
-        self,
-        session: AsyncSession,
-        *,
-        user_id: str,
-        oauth_provider: SubscriptionOAuthProvider,
-        model: str,
-        link_grant_id: str | None = None,
-    ) -> ResolvedOrganizationCredential | None:
-        """Resolve a retry on a plan that can serve this model, within its grant."""
-        credential_ids = None
-        if link_grant_id is not None:
-            grant = await authenticated_link_grant(
-                session, grant_id=link_grant_id, pins=None, tags=None
-            )
-            if grant is None or grant.user_id != user_id:
-                return None
-            credential_ids = grant.credential_ids
-        if self._organization_credential_resolver is None:
-            raise RuntimeError(
-                "Organization credential resolution is not configured for routers."
-            )
-        try:
-            resolved = await self._organization_credential_resolver.resolve_user_oauth(
-                session,
-                user_id,
-                oauth_provider,
-                credential_ids=credential_ids,
-                model=model,
-            )
-        except OrganizationCredentialNotFoundError:
-            return None
-        return resolved if resolved.unavailable_until is None else None
-
     async def _resolve_attributed_user_oauth_credential(
         self,
         session: AsyncSession,

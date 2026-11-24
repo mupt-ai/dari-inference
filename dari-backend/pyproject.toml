@@ -76,7 +76,6 @@ packages = [
   "agent_host.db",
   "agent_host.domain",
   "agent_host.execution",
-  "agent_host.execution.cost_tracking",
   "agent_host.execution.oauth_connections",
   "agent_host.execution.storage",
   "agent_host.observability",
@@ -92,7 +91,6 @@ agent_host = "libs/db/src/agent_host"
 "agent_host.db" = "libs/db/src/agent_host/db"
 "agent_host.domain" = "libs/domain/src/agent_host/domain"
 "agent_host.execution" = "libs/execution/src/agent_host/execution"
-"agent_host.execution.cost_tracking" = "libs/execution/src/agent_host/execution/cost_tracking"
 "agent_host.execution.oauth_connections" = "libs/execution/src/agent_host/execution/oauth_connections"
 "agent_host.execution.storage" = "libs/execution/src/agent_host/execution/storage"
 "agent_host.observability" = "libs/observability/src/agent_host/observability"

@@ -19,12 +19,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from sqlalchemy import ColumnElement, and_, delete, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_host.application.credentials import live_user_subscriptions
 from agent_host.application.routing_internal import RoutingInternalClient
-from agent_host.contracts import RoutingRequestLinkIngest, SubscriptionOAuthProvider
+from agent_host.contracts import RoutingRequestLinkIngest
 from agent_host.contracts.helpers.datetimes import normalize_utc
 from agent_host.db import (
     LinkApp,
@@ -36,23 +35,12 @@ from agent_host.db import (
     OrganizationMembership,
     RoutingRequest,
 )
-from agent_host.domain import generate_prefixed_id
 
 LinkRevoker = Literal["user", "app", "reuse_detected"]
 
 # The kind of plan a provider API key is; a subscription's kind is its OAuth
 # provider, such as ``openai_codex``.
 LINK_API_KEY = "api_key"
-
-# A stored budget: ``[{"window_minutes": int, "max_tokens": int}]``.
-LinkBudget = list[tuple[int, int]]
-# Stored limits: ``[{"credential_id": str, "max_percent" | "monthly_usd": float}]``,
-# kept as ``(credential_id, field, amount)``.
-LinkLimits = list[tuple[str, str, float]]
-
-# The built-in app every personal endpoint's grant belongs to; nothing signs
-# in to it. The gateway names it too (``LINK_PERSONAL_CLIENT_ID``).
-LINK_PERSONAL_APP_ID = "lnk_personal"
 
 
 def link_plan_kind(record: OrganizationCredential) -> str:
@@ -63,43 +51,6 @@ def link_plan_kind(record: OrganizationCredential) -> str:
 def link_plan_provider(record: OrganizationCredential) -> str:
     """A subscription's OAuth provider, or the provider an API key is for."""
     return record.oauth_provider or record.provider or ""
-
-
-def parse_link_budget(value: list[dict[str, int]] | None) -> LinkBudget:
-    """``(window_minutes, max_tokens)`` of a stored budget, shortest window first.
-
-    An entry without ``max_tokens`` (a share-of-plan limit from before token
-    caps) is no limit.
-    """
-    return sorted(
-        (int(entry["window_minutes"]), int(entry["max_tokens"]))
-        for entry in value or []
-        if "max_tokens" in entry
-    )
-
-
-def parse_link_limits(value: list[dict[str, Any]] | None) -> LinkLimits:
-    """``(credential_id, field, amount)`` of stored limits."""
-    return [
-        (str(entry["credential_id"]), field, float(entry[field]))
-        for entry in value or []
-        for field in ("max_percent", "monthly_usd")
-        if entry.get(field) is not None
-    ]
-
-
-def _limits_json(limits: LinkLimits) -> list[dict[str, Any]] | None:
-    return [
-        {"credential_id": credential_id, field: amount}
-        for credential_id, field, amount in limits
-    ] or None
-
-
-def _budget_json(budget: LinkBudget) -> list[dict[str, int]] | None:
-    return [
-        {"window_minutes": minutes, "max_tokens": tokens}
-        for minutes, tokens in sorted(budget)
-    ] or None
 
 
 class LinkGrantError(ValueError):
@@ -296,23 +247,7 @@ async def rotate_link_app_secret(
     return client_secret
 
 
-async def link_app_record(session: AsyncSession, client_id: str) -> LinkApp | None:
-    """The app a client id names; None for an unknown or disabled one."""
-    app = await session.get(LinkApp, client_id)
-    return None if app is None or app.disabled_at is not None else app
-
-
 # Users and their plans.
-
-
-async def personal_organization_id(session: AsyncSession, user_id: str) -> str | None:
-    """The user's personal organization, where their grants route."""
-    return await session.scalar(
-        select(Organization.id).where(
-            Organization.personal_owner_user_id == user_id,
-            Organization.deleted_at.is_(None),
-        )
-    )
 
 
 async def user_link_plans(
@@ -354,44 +289,7 @@ async def _live_user_plans(
     )
 
 
-async def remove_link_plan(
-    session: AsyncSession, *, user_id: str, credential_id: str
-) -> bool:
-    """Forget one of the user's subscriptions or API keys; grants are untouched.
-
-    False when the user has none by that id.
-    """
-    now = datetime.now(tz=UTC)
-    removed = await session.execute(
-        update(OrganizationCredential)
-        .where(
-            OrganizationCredential.id == credential_id,
-            OrganizationCredential.scope == "user",
-            OrganizationCredential.owner_user_id == user_id,
-            OrganizationCredential.deleted_at.is_(None),
-        )
-        .values(deleted_at=now, updated_at=now, updated_by_user_id=user_id)
-    )
-    await session.commit()
-    return removed.rowcount > 0
-
-
 # Grants.
-
-
-async def list_link_grants(
-    session: AsyncSession, *, user_id: str | None
-) -> list[tuple[LinkGrant, LinkApp]]:
-    """Live grants, of one user or of everyone, oldest first."""
-    query = (
-        select(LinkGrant, LinkApp)
-        .join(LinkApp, LinkApp.id == LinkGrant.app_id)
-        .where(LinkGrant.revoked_at.is_(None))
-        .order_by(LinkGrant.created_at.asc(), LinkGrant.id.asc())
-    )
-    if user_id is not None:
-        query = query.where(LinkGrant.user_id == user_id)
-    return [(grant, app) for grant, app in (await session.execute(query)).all()]
 
 
 @dataclass(frozen=True)
@@ -496,165 +394,6 @@ async def list_link_connections(
     )
 
 
-async def live_link_grant(
-    session: AsyncSession, grant_id: str
-) -> tuple[LinkGrant, LinkApp] | None:
-    """A live grant and its app; None for an unknown or revoked one."""
-    grant = await session.get(LinkGrant, grant_id)
-    if grant is None or grant.revoked_at is not None:
-        return None
-    app = await session.get(LinkApp, grant.app_id)
-    return None if app is None else (grant, app)
-
-
-async def save_link_grant(
-    session: AsyncSession,
-    *,
-    grant_id: str | None,
-    user_id: str,
-    client_id: str,
-    redirect_uri: str,
-    code_hash: str,
-    code_challenge: str,
-    code_expires_at: datetime,
-    credential_ids: list[str],
-    budget: LinkBudget,
-    limits: LinkLimits,
-    now: datetime,
-) -> str | None:
-    """Store an approved grant with its one-time code; return its id.
-
-    Without ``grant_id``, a new grant in the user's personal organization.
-    With it, update that grant in place when it is the user's live grant for
-    this app (its tokens keep working); else None.
-    """
-    if grant_id is not None:
-        grant = await session.scalar(
-            select(LinkGrant)
-            .where(
-                LinkGrant.id == grant_id,
-                LinkGrant.user_id == user_id,
-                LinkGrant.app_id == client_id,
-                LinkGrant.revoked_at.is_(None),
-            )
-            .with_for_update()
-        )
-        if grant is None:
-            return None
-    else:
-        organization_id = await personal_organization_id(session, user_id)
-        if organization_id is None:
-            return None
-        grant = LinkGrant(
-            id=generate_prefixed_id("lgr"),
-            app_id=client_id,
-            user_id=user_id,
-            organization_id=organization_id,
-            created_at=now,
-            save_history=False,
-        )
-        session.add(grant)
-    grant.credential_ids = list(credential_ids)
-    grant.budget = _budget_json(budget)
-    grant.credential_limits = _limits_json(limits)
-    grant.code_hash = code_hash
-    grant.code_challenge = code_challenge
-    grant.redirect_uri = redirect_uri
-    grant.code_expires_at = code_expires_at
-    await session.commit()
-    return grant.id
-
-
-async def update_link_grant(
-    session: AsyncSession,
-    *,
-    grant_id: str,
-    credential_ids: list[str] | None,
-    budget: LinkBudget | None,
-    limits: LinkLimits | None = None,
-    name: str | None = None,
-) -> bool:
-    """Replace a live grant's plans, budget, or limits, or an endpoint's name;
-    None leaves one as it is.
-
-    False when no grant by that id is live.
-    """
-    grant = await session.scalar(
-        select(LinkGrant).where(LinkGrant.id == grant_id).with_for_update()
-    )
-    if grant is None or grant.revoked_at is not None:
-        await session.rollback()
-        return False
-    if credential_ids is not None:
-        grant.credential_ids = list(credential_ids)
-    if budget is not None:
-        grant.budget = _budget_json(budget)
-    if limits is not None:
-        grant.credential_limits = _limits_json(limits)
-    if name is not None:
-        grant.name = name
-    await session.commit()
-    return True
-
-
-async def create_link_endpoint(
-    session: AsyncSession,
-    *,
-    user_id: str,
-    name: str,
-    credential_ids: list[str],
-    limits: LinkLimits,
-    key: LinkTokenIssue,
-    now: datetime,
-) -> str | None:
-    """Store a personal endpoint: a live grant of the built-in personal app in
-    the user's personal organization, and its key; its id. None when the user
-    has no personal organization."""
-    organization_id = await personal_organization_id(session, user_id)
-    if organization_id is None:
-        return None
-    if await session.get(LinkApp, LINK_PERSONAL_APP_ID) is None:
-        session.add(
-            LinkApp(
-                id=LINK_PERSONAL_APP_ID,
-                name="Personal Endpoint",
-                redirect_uris=[],
-                created_at=now,
-            )
-        )
-        await session.flush()
-    grant = LinkGrant(
-        id=generate_prefixed_id("lgr"),
-        app_id=LINK_PERSONAL_APP_ID,
-        user_id=user_id,
-        organization_id=organization_id,
-        credential_ids=list(credential_ids),
-        credential_limits=_limits_json(limits),
-        name=name,
-        created_at=now,
-        save_history=False,
-    )
-    session.add(grant)
-    await session.flush()
-    session.add_all(_token_rows(grant.id, [key]))
-    await session.commit()
-    return grant.id
-
-
-async def link_grant_budget_uses(
-    session: AsyncSession, *, grant_id: str, since: datetime
-) -> list[LinkUsage]:
-    """The grant's requests received after ``since``, oldest first; what
-    counts against a budget is the gateway's."""
-    return list(
-        await session.scalars(
-            select(LinkUsage)
-            .where(LinkUsage.grant_id == grant_id, LinkUsage.received_at > since)
-            .order_by(LinkUsage.received_at.asc())
-        )
-    )
-
-
 async def authenticated_link_grant(
     session: AsyncSession,
     *,
@@ -691,146 +430,7 @@ async def authenticated_link_grant(
     )
 
 
-async def link_grant_has_available_subscription(
-    session: AsyncSession, *, grant_id: str, provider: SubscriptionOAuthProvider
-) -> bool:
-    """Whether any of the grant's subscriptions for the provider can serve now."""
-    grant = await session.get(LinkGrant, grant_id)
-    if grant is None or grant.revoked_at is not None:
-        return False
-    records = await live_user_subscriptions(
-        session, user_id=grant.user_id, provider=provider
-    )
-    now = datetime.now(tz=UTC)
-    return any(
-        record.unavailable_until is None
-        or normalize_utc(record.unavailable_until) <= now
-        for record in records
-        if record.id in grant.credential_ids
-    )
-
-
-async def end_link_grant(
-    session: AsyncSession, *, grant_id: str, by: LinkRevoker, now: datetime
-) -> bool:
-    """Revoke a grant by id; False when none is live by that id."""
-    grant = await session.scalar(
-        select(LinkGrant).where(LinkGrant.id == grant_id).with_for_update()
-    )
-    if grant is None or grant.revoked_at is not None:
-        return False
-    await _revoke(session, grant, by, now)
-    await session.commit()
-    return True
-
-
 # Codes and tokens.
-
-
-async def redeem_link_code(
-    session: AsyncSession,
-    *,
-    code_hash: str,
-    client_id: str,
-    redirect_uri: str,
-    code_challenge: str,
-    tokens: list[LinkTokenIssue],
-    now: datetime,
-) -> str | None:
-    """Consume a live grant's unexpired code issued for this client, redirect
-    URI, and PKCE challenge, storing its first tokens in the same commit: the
-    grant's id, once."""
-    grant_id = await session.scalar(
-        update(LinkGrant)
-        .where(
-            LinkGrant.code_hash == code_hash,
-            LinkGrant.app_id == client_id,
-            LinkGrant.redirect_uri == redirect_uri,
-            LinkGrant.code_challenge == code_challenge,
-            LinkGrant.code_expires_at > now,
-            LinkGrant.revoked_at.is_(None),
-        )
-        .values(code_hash=None, code_challenge=None, code_expires_at=None)
-        .returning(LinkGrant.id)
-    )
-    if grant_id is not None:
-        session.add_all(_token_rows(grant_id, tokens))
-    await session.commit()
-    return grant_id
-
-
-async def link_token_record(
-    session: AsyncSession, token_hash: str
-) -> tuple[LinkToken, LinkGrant, bool] | None:
-    """A stored token, its grant, and whether the grant can still be served."""
-    record = await session.get(LinkToken, token_hash)
-    grant = None if record is None else await session.get(LinkGrant, record.grant_id)
-    if record is None or grant is None:
-        return None
-    return record, grant, await _grant_usable(session, grant)
-
-
-@dataclass(frozen=True, slots=True)
-class LinkTokenIssue:
-    token_hash: str
-    kind: Literal["access", "refresh", "child", "key"]
-    expires_at: datetime | None
-    pins: list[dict[str, str | None]] | None = None
-    tags: dict[str, str] | None = None
-
-
-async def issue_link_tokens(
-    session: AsyncSession,
-    *,
-    grant_id: str,
-    tokens: list[LinkTokenIssue],
-    rotate: str | None,
-    now: datetime,
-    forget_before: datetime,
-) -> Literal["ok", "race", "revoked"]:
-    """Store tokens for a grant, all or none.
-
-    With ``rotate``, also mark that refresh token rotated: ``race`` when
-    another request already did. ``revoked`` when the grant is no longer live.
-    The grant's tokens that expired, or were rotated (except refresh tokens),
-    before ``forget_before`` go.
-    """
-    grant = await session.scalar(
-        select(LinkGrant).where(LinkGrant.id == grant_id).with_for_update()
-    )
-    if grant is None or grant.revoked_at is not None:
-        await session.rollback()
-        return "revoked"
-    if rotate is not None:
-        rotated = await session.execute(
-            update(LinkToken)
-            .where(
-                LinkToken.token_hash == rotate,
-                LinkToken.grant_id == grant_id,
-                LinkToken.rotated_at.is_(None),
-            )
-            .values(rotated_at=now)
-        )
-        if rotated.rowcount == 0:
-            await session.rollback()
-            return "race"
-    await session.execute(
-        delete(LinkToken).where(
-            LinkToken.grant_id == grant_id,
-            or_(
-                LinkToken.expires_at < forget_before,
-                and_(LinkToken.rotated_at < forget_before, LinkToken.kind != "refresh"),
-            ),
-        )
-    )
-    session.add_all(_token_rows(grant_id, tokens))
-    await session.commit()
-    return "ok"
-
-
-async def delete_link_token(session: AsyncSession, token_hash: str) -> None:
-    await session.execute(delete(LinkToken).where(LinkToken.token_hash == token_hash))
-    await session.commit()
 
 
 # Usage.
@@ -854,32 +454,6 @@ def link_usage_row(
         cost_usd=link.cost_usd,
         credential_id=link.credential_id,
     )
-
-
-async def link_usage_records(
-    session: AsyncSession,
-    *,
-    grant_id: str,
-    since: datetime | None,
-    until: datetime | None,
-    request_id: str | None,
-) -> list[tuple[LinkUsage, str]]:
-    """A grant's usage rows with each request's status, in the time range.
-
-    With ``request_id`` (the gateway's ``X-Request-Id``), only that request.
-    """
-    query = (
-        select(LinkUsage, RoutingRequest.status)
-        .join(RoutingRequest, RoutingRequest.id == LinkUsage.routing_request_id)
-        .where(LinkUsage.grant_id == grant_id)
-    )
-    if request_id is not None:
-        query = query.where(RoutingRequest.request_id == request_id)
-    if since is not None:
-        query = query.where(LinkUsage.received_at >= since)
-    if until is not None:
-        query = query.where(LinkUsage.received_at < until)
-    return [(row, status) for row, status in (await session.execute(query)).all()]
 
 
 async def _grant_usable(session: AsyncSession, grant: LinkGrant) -> bool:
@@ -911,17 +485,3 @@ async def _revoke(
             LinkToken.grant_id == grant.id, LinkToken.kind == "refresh"
         )
     )
-
-
-def _token_rows(grant_id: str, tokens: list[LinkTokenIssue]) -> list[LinkToken]:
-    return [
-        LinkToken(
-            token_hash=token.token_hash,
-            grant_id=grant_id,
-            kind=token.kind,
-            expires_at=token.expires_at,
-            pins=token.pins,
-            tags=token.tags,
-        )
-        for token in tokens
-    ]

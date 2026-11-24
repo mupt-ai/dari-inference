@@ -46,7 +46,6 @@ from .credentials import (
     CredentialCipher,
     OrganizationCredentialService,
     ProviderKeyChecker,
-    UserSubscriptionHold,
     activate_user_subscription,
     active_model_holds,
     active_user_subscription,
@@ -84,9 +83,6 @@ from .routing import (
 from .routing_logs import (
     RoutingRequestLogResult,
     RoutingRequestLogService,
-)
-from .routing_conversation_titles import (
-    RoutingConversationTitleService,
 )
 from .user_erasure import UserErasureResult, UserErasureService
 from .stripe_client import (
@@ -145,7 +141,6 @@ __all__ = [
     "ProviderKeyChecker",
     "RoutingInternalClient",
     "RoutingProviderKeyChecker",
-    "UserSubscriptionHold",
     "activate_user_subscription",
     "active_model_holds",
     "active_user_subscription",
@@ -176,7 +171,6 @@ __all__ = [
     "RoutingRequestLogResult",
     "RoutingRequestLogService",
     "ROUTER_DECISION_FEE_USD",
-    "RoutingConversationTitleService",
     "UserErasureResult",
     "UserErasureService",
     "RouterModelCatalogEntry",

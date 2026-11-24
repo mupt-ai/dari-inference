@@ -62,7 +62,6 @@ def test_missing_dependency_getters_raise_clear_errors() -> None:
         dependencies.get_model_router_service,
         dependencies.get_eval_service,
         dependencies.get_cost_event_service,
-        dependencies.get_routing_usage_recorder,
         dependencies.get_billing_service,
     ):
         with pytest.raises(RuntimeError, match="not configured"):

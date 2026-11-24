@@ -5,11 +5,10 @@ import { parseUsageCostReport } from "./routing_report";
 const ROUTING_REQUESTED_MODEL = "dari/routing";
 
 /**
- * Port of `RoutingUsageRecorder.record_llm_call`: one managed `llm_call` cost
- * event per routed call billed to a Dari-managed provider key, returning its
- * ID. A provider request ID the organization was already billed for returns
- * the existing event, so a retried report does not bill twice. The check is
- * best-effort, as in the control plane: there is deliberately no unique index
+ * One managed `llm_call` cost event per routed call billed to a Dari-managed
+ * provider key, returning its ID. A provider request ID the organization was
+ * already billed for returns the existing event, so a retried report does not
+ * bill twice. The check is best-effort: there is deliberately no unique index
  * on the key (sandbox events reuse one provider request ID across intervals),
  * so two truly concurrent reports can both land.
  */

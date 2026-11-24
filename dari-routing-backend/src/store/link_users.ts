@@ -57,8 +57,7 @@ const SIGN_IN_KEYS = ["issued_at", "sign_in", "state", "user_id", "version"];
 const INVALID_SESSION = "Invalid subscription authorization session.";
 
 /**
- * Link's users on hosted Dari, ported from the control plane's
- * `/internal/link` user routes and the services behind them: who a Dari key
+ * Link's users on hosted Dari: who a Dari key
  * or app session is, a user's plans and API keys, and the subscriptions and
  * keys they add. Rules stay the gateway's; this stores, reads, and checks.
  * Provider calls and encryption happen before a pooled connection is taken.

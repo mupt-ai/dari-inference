@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-import io
 
-from google.api_core.exceptions import NotFound
 import pytest
 
 from agent_host.execution.storage.object_store import (
@@ -25,25 +23,12 @@ async def test_in_memory_object_store_round_trips_and_chunks() -> None:
     assert await store.get_object_metadata(
         bucket="bucket", object_key="path/object.txt"
     )
-    assert [
-        chunk
-        async for chunk in store.read_object_chunks(
-            bucket="bucket", object_key="path/object.txt", chunk_size=5
-        )
-    ] == [b"hello", b" worl", b"d"]
 
     await store.delete_object(bucket="bucket", object_key="path/object.txt")
     assert (
         await store.get_object_metadata(bucket="bucket", object_key="path/object.txt")
         is None
     )
-    with pytest.raises(FileNotFoundError):
-        [
-            chunk
-            async for chunk in store.read_object_chunks(
-                bucket="bucket", object_key="path/object.txt"
-            )
-        ]
 
 
 @pytest.mark.asyncio
@@ -60,25 +45,12 @@ async def test_file_system_object_store_round_trips_files(tmp_path) -> None:
     assert (
         await store.get_object_metadata(bucket="bucket", object_key="nested/object.txt")
     ).size_bytes == 5
-    assert [
-        chunk
-        async for chunk in store.read_object_chunks(
-            bucket="bucket", object_key="nested/object.txt", chunk_size=2
-        )
-    ] == [b"he", b"ll", b"o"]
     await store.delete_object(bucket="bucket", object_key="nested/object.txt")
     await store.delete_object(bucket="bucket", object_key="nested/missing.txt")
     assert (
         await store.get_object_metadata(bucket="bucket", object_key="missing") is None
     )
 
-    with pytest.raises(FileNotFoundError):
-        [
-            chunk
-            async for chunk in store.read_object_chunks(
-                bucket="bucket", object_key="missing"
-            )
-        ]
     with pytest.raises(ValueError, match="stay within root"):
         store._path(bucket="bucket", object_key="../escape")
 
@@ -97,12 +69,6 @@ async def test_gcs_object_store_sync_operations() -> None:
 
         def upload_from_string(self, payload: bytes, *, content_type: str) -> None:
             self.uploads.append((payload, content_type))
-
-        def open(self, mode: str) -> io.BytesIO:
-            assert mode == "rb"
-            if self.missing:
-                raise NotFound("missing")
-            return io.BytesIO(b"abcdef")
 
     class FakeBucket:
         def __init__(self, blob: FakeBlob) -> None:
@@ -140,20 +106,5 @@ async def test_gcs_object_store_sync_operations() -> None:
     )
     assert blob.uploads == [(b"payload", "text/plain")]
 
-    assert [
-        chunk
-        async for chunk in store.read_object_chunks(
-            bucket="bucket", object_key="object", chunk_size=2
-        )
-    ] == [b"ab", b"cd", b"ef"]
     await store.delete_object(bucket="bucket", object_key="object")
     assert blob.deleted is True
-
-    blob.missing = True
-    with pytest.raises(FileNotFoundError, match="bucket/object"):
-        [
-            chunk
-            async for chunk in store.read_object_chunks(
-                bucket="bucket", object_key="object"
-            )
-        ]

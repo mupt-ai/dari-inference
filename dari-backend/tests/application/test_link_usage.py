@@ -1,5 +1,4 @@
-"""Dari Link requests are recorded, and their rows read back for the gateway
-to total and to hold a grant to its budget."""
+"""Dari Link requests record their usage rows, which the routing service reads."""
 
 from __future__ import annotations
 
@@ -8,9 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import select
 
-from agent_host.application.link import link_grant_budget_uses, link_usage_records
 from agent_host.contracts import RoutingRequestLinkIngest
-from agent_host.contracts.helpers.datetimes import normalize_utc
 from agent_host.db import LinkApp, LinkGrant, LinkUsage
 from routing_logs_test_support import (
     LogEnv,
@@ -70,7 +67,7 @@ async def _record(
 
 
 @pytest.mark.asyncio
-async def test_link_requests_are_recorded_and_read_back_by_time_and_request(
+async def test_link_requests_record_their_usage_once(
     log_env: LogEnv,
 ) -> None:
     await _grant(log_env)
@@ -100,54 +97,3 @@ async def test_link_requests_are_recorded_and_read_back_by_time_and_request(
     assert one.grant_id == "lgr_usage"
     assert one.model == "anthropic/claude-fable-5"
     assert one.input_tokens > 0 and one.output_tokens > 0
-
-    async def records(**query):
-        options = {"since": None, "until": None, "request_id": None} | query
-        return await link_usage_records(
-            log_env.session, grant_id="lgr_usage", **options
-        )
-
-    everything = await records()
-    assert {
-        (row.tags.get("trial"), row.thinking, status) for row, status in everything
-    } == {
-        ("1", "high", "completed"),
-        ("2", "high", "provider_error"),
-        (None, "budget:8000", "completed"),
-    }
-    later = await records(since=RECEIVED_AT + timedelta(minutes=30))
-    assert [row.tags for row, _ in later] == [{"run": "r2"}]
-    earlier = await records(until=RECEIVED_AT + timedelta(minutes=30))
-    assert len(earlier) == 2
-    [(only, status)] = await records(request_id="u-2")
-    assert only.tags == {"run": "r1", "trial": "2"}
-    assert status == "provider_error"
-    assert await records(request_id="plain") == []
-
-    # A budget reads each request received after `since`.
-    uses = await link_grant_budget_uses(
-        log_env.session, grant_id="lgr_usage", since=RECEIVED_AT
-    )
-    assert [normalize_utc(use.received_at) for use in uses] == [
-        RECEIVED_AT + timedelta(hours=1)
-    ]
-    assert (
-        len(
-            await link_grant_budget_uses(
-                log_env.session,
-                grant_id="lgr_usage",
-                since=RECEIVED_AT - timedelta(seconds=1),
-            )
-        )
-        == 3
-    )
-    assert (
-        await link_usage_records(
-            log_env.session,
-            grant_id="lgr_other",
-            since=None,
-            until=None,
-            request_id=None,
-        )
-        == []
-    )

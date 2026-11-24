@@ -12,130 +12,36 @@ from agent_host.application import (
     EvalService,
     ModelRouterService,
     OrganizationCredentialNotFoundError,
-    OrganizationCredentialService,
     OrganizationNotFoundError,
     LinkGrantUnavailableError,
     PersonalSubscriptionUnavailableError,
     RoutingRequestLogService,
-    RoutingConversationTitleService,
 )
 from agent_host.contracts import (
-    AutoRouterAuthorizePayload,
-    AutoRouterAuthorizeResponseBody,
-    RecordRoutingUsagePayload,
-    RecordRoutingUsageResponseBody,
     ResolveRouterPayload,
     ResolveRouterPrefixHitBody,
     ResolveRouterResponseBody,
-    RoutingConversationTitleIngestPayload,
-    RoutingConversationTitleIngestResponseBody,
-    RoutingConversationTitleEligibilityPayload,
-    RoutingConversationTitleEligibilityResponseBody,
-    RoutingPendingLeaseIngestPayload,
-    RoutingPendingLeaseIngestResponseBody,
-    RoutingPrefixStateIngestPayload,
-    RoutingPrefixStateIngestResponseBody,
     RoutingRequestIngestPayload,
     RoutingRequestIngestResponseBody,
-    RoutingSessionPinBody,
-    RoutingSessionPinLookupPayload,
-    RoutingSessionPinLookupResponseBody,
-    RoutingSessionPinUpsertPayload,
-    RoutingSessionPinUpsertResponseBody,
-    RoutingSubscriptionUnavailablePayload,
-    RoutingSubscriptionUsagePayload,
-    SubscriptionUsageWindow,
-    RoutingSubscriptionUnavailableResponseBody,
-    SubscriptionOAuthProvider,
-)
-from agent_host.contracts.routing_api import (
-    RoutingNextSubscriptionPayload,
-    RoutingNextSubscriptionResponseBody,
 )
 from agent_host.execution import (
-    ClaudeSubscriptionRecovery,
-    CodexSubscriptionRecovery,
-    RoutingUsageRecorder,
     SubscriptionOAuthProviderError,
 )
 from app.dependencies import (
     require_internal_token,
     get_app_settings,
-    get_claude_subscription_recovery,
-    get_codex_subscription_recovery,
     get_cost_event_service,
     get_db_session,
     get_eval_service,
     get_model_router_service,
-    get_organization_credential_service,
     get_routing_request_log_service,
-    get_routing_conversation_title_service,
-    get_routing_usage_recorder,
 )
 from app.settings import Settings
-from agent_host.application.link import link_grant_has_available_subscription
-from agent_host.application.organizations import OrganizationService
 from agent_host.application.routing_model_catalog import RouterModelExecutionConfig
-from agent_host.application.routing_request_costs import request_costs
-from agent_host.application.routing_session_pins import (
-    lookup_session_pin,
-    upsert_session_pin,
-)
-from agent_host.contracts.routing_request_costs_api import (
-    RoutingRequestCostsPayload,
-    RoutingRequestCostsResponse,
-)
-from app.dependencies import get_organization_service
 
 router = APIRouter(prefix="/internal/routing", tags=["internal-routing"])
 
 ROUTING_INGEST_MAX_BYTES = 64 * 1024 * 1024
-
-
-@router.post("/request-costs", response_model=RoutingRequestCostsResponse)
-async def get_routing_request_costs(
-    payload: RoutingRequestCostsPayload,
-    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
-    settings: Settings = Depends(get_app_settings),
-    session: AsyncSession = Depends(get_db_session),
-    organizations: OrganizationService = Depends(get_organization_service),
-) -> RoutingRequestCostsResponse:
-    require_internal_token(settings, internal_token)
-    result = await request_costs(session, organizations, payload)
-    if result is None:
-        raise HTTPException(status_code=401, detail="Invalid routing API key.")
-    return result
-
-
-@router.post("/auto-router/authorize", response_model=AutoRouterAuthorizeResponseBody)
-async def authorize_auto_router(
-    payload: AutoRouterAuthorizePayload,
-    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
-    settings: Settings = Depends(get_app_settings),
-    session: AsyncSession = Depends(get_db_session),
-    organizations: OrganizationService = Depends(get_organization_service),
-    cost_event_service: CostEventService = Depends(get_cost_event_service),
-) -> AutoRouterAuthorizeResponseBody:
-    """Authorize one Auto Router API call.
-
-    Selection runs no model on the caller's credentials, so unlike resolve this
-    never touches a router or its provider credentials.
-    """
-    require_internal_token(settings, internal_token)
-    auth = await organizations.authenticate_api_key(
-        session, plaintext_key=payload.api_key, required_key_type=None
-    )
-    if auth is None:
-        raise HTTPException(status_code=401, detail="Invalid Dari API key.")
-    return AutoRouterAuthorizeResponseBody(
-        organization_id=auth.organization_id,
-        autorouting_enabled=await cost_event_service.is_organization_autorouting_allowed(
-            session, organization_id=auth.organization_id
-        ),
-        credit_exhausted=await cost_event_service.is_organization_credit_exhausted(
-            session, organization_id=auth.organization_id
-        ),
-    )
 
 
 @router.post("/routers/{router_id}/resolve", response_model=ResolveRouterResponseBody)
@@ -416,305 +322,6 @@ async def ingest_routing_request(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return RoutingRequestIngestResponseBody(id=result.id)
-
-
-@router.post(
-    "/prefix-entries",
-    response_model=RoutingPrefixStateIngestResponseBody,
-    status_code=status.HTTP_202_ACCEPTED,
-)
-async def ingest_routing_prefix_state(
-    payload: RoutingPrefixStateIngestPayload,
-    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
-    settings: Settings = Depends(get_app_settings),
-    session: AsyncSession = Depends(get_db_session),
-    service: RoutingRequestLogService | None = Depends(get_routing_request_log_service),
-) -> RoutingPrefixStateIngestResponseBody:
-    """Synchronously persist one turn's prefix state ahead of its report.
-
-    The routing runtime holds the response's terminal marker on this write,
-    so it must stay small and fast: no blobs, one bounded transaction.
-    """
-    require_internal_token(settings, internal_token)
-    if service is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Routing log storage is not configured.",
-        )
-    try:
-        applied = await service.record_prefix_state(session, payload)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return RoutingPrefixStateIngestResponseBody(applied=applied)
-
-
-@router.post(
-    "/prefix-entries/pending-lease",
-    response_model=RoutingPendingLeaseIngestResponseBody,
-)
-async def ingest_routing_pending_lease(
-    payload: RoutingPendingLeaseIngestPayload,
-    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
-    settings: Settings = Depends(get_app_settings),
-    session: AsyncSession = Depends(get_db_session),
-    service: RoutingRequestLogService | None = Depends(get_routing_request_log_service),
-) -> RoutingPendingLeaseIngestResponseBody:
-    """Stamp or clear a conversation's prefetched lease decision."""
-    require_internal_token(settings, internal_token)
-    if service is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Routing log storage is not configured.",
-        )
-    updated = await service.record_pending_lease(session, payload)
-    return RoutingPendingLeaseIngestResponseBody(updated_rows=updated)
-
-
-@router.post(
-    "/session-pins/lookup",
-    response_model=RoutingSessionPinLookupResponseBody,
-)
-async def lookup_routing_session_pin(
-    payload: RoutingSessionPinLookupPayload,
-    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
-    settings: Settings = Depends(get_app_settings),
-    session: AsyncSession = Depends(get_db_session),
-) -> RoutingSessionPinLookupResponseBody:
-    """Return the pin held under one pin key, or null when it has none."""
-    require_internal_token(settings, internal_token)
-    pin = await lookup_session_pin(
-        session,
-        router_id=payload.router_id,
-        pin_key=payload.pin_key,
-    )
-    return RoutingSessionPinLookupResponseBody(
-        pin=(
-            None
-            if pin is None
-            else RoutingSessionPinBody(
-                model=pin.model,
-                reasoning_effort=pin.reasoning_effort,
-            )
-        ),
-    )
-
-
-@router.post(
-    "/session-pins",
-    response_model=RoutingSessionPinUpsertResponseBody,
-)
-async def upsert_routing_session_pin(
-    payload: RoutingSessionPinUpsertPayload,
-    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
-    settings: Settings = Depends(get_app_settings),
-    session: AsyncSession = Depends(get_db_session),
-) -> RoutingSessionPinUpsertResponseBody:
-    """Set the pin held under one pin key; the last write wins."""
-    require_internal_token(settings, internal_token)
-    try:
-        await upsert_session_pin(
-            session,
-            router_id=payload.router_id,
-            pin_key=payload.pin_key,
-            model=payload.model,
-            reasoning_effort=payload.reasoning_effort,
-        )
-    except OrganizationNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return RoutingSessionPinUpsertResponseBody(applied=True)
-
-
-@router.post(
-    "/subscriptions/unavailable",
-    response_model=RoutingSubscriptionUnavailableResponseBody,
-)
-async def mark_subscription_unavailable(
-    payload: RoutingSubscriptionUnavailablePayload,
-    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
-    settings: Settings = Depends(get_app_settings),
-    session: AsyncSession = Depends(get_db_session),
-    credential_service: OrganizationCredentialService = Depends(
-        get_organization_credential_service
-    ),
-    codex_recovery: CodexSubscriptionRecovery = Depends(
-        get_codex_subscription_recovery
-    ),
-    claude_recovery: ClaudeSubscriptionRecovery = Depends(
-        get_claude_subscription_recovery
-    ),
-) -> RoutingSubscriptionUnavailableResponseBody:
-    """Hold a user's exhausted subscription, or one of its models, until it resets."""
-    require_internal_token(settings, internal_token)
-    hold = await credential_service.mark_user_oauth_unavailable(
-        session,
-        user_id=payload.user_id,
-        provider=payload.oauth_provider,
-        until=payload.unavailable_until,
-        reason=payload.reason,
-        credential_id=payload.credential_id,
-        model=payload.model,
-    )
-    next_available = hold.next_available
-    if (
-        payload.model is None
-        and payload.oauth_provider == SubscriptionOAuthProvider.OPENAI_CODEX
-        and hold.credential_id is not None
-    ):
-        # Codex reports the real reset windows and can spend a banked reset.
-        next_available = await codex_recovery.reconcile(
-            session,
-            user_id=payload.user_id,
-            held_credential_id=hold.credential_id,
-        )
-    if (
-        payload.model is None
-        and payload.oauth_provider == SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
-        and hold.credential_id is not None
-        and not next_available
-    ):
-        # Claude Code can spend a banked limit reset once the whole pool is held.
-        next_available = await claude_recovery.reconcile(
-            session, user_id=payload.user_id
-        )
-    if payload.model is None and payload.link_grant_id is not None:
-        # A Link grant may only fail over among the plans the user granted.
-        next_available = await link_grant_has_available_subscription(
-            session,
-            grant_id=payload.link_grant_id,
-            provider=payload.oauth_provider,
-        )
-    return RoutingSubscriptionUnavailableResponseBody(
-        updated=hold.updated,
-        next_available=next_available,
-    )
-
-
-@router.post("/subscriptions/next", response_model=RoutingNextSubscriptionResponseBody)
-async def next_subscription(
-    payload: RoutingNextSubscriptionPayload,
-    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
-    settings: Settings = Depends(get_app_settings),
-    session: AsyncSession = Depends(get_db_session),
-    service: ModelRouterService = Depends(get_model_router_service),
-) -> RoutingNextSubscriptionResponseBody:
-    """Serve the same request on another plan after persisting its quota hold."""
-    require_internal_token(settings, internal_token)
-    resolved = await service.next_subscription(
-        session,
-        user_id=payload.user_id,
-        oauth_provider=payload.oauth_provider,
-        model=payload.model,
-        link_grant_id=payload.link_grant_id,
-    )
-    await session.commit()
-    if resolved is None:
-        return RoutingNextSubscriptionResponseBody()
-    return RoutingNextSubscriptionResponseBody(
-        credential_id=resolved.credential_id, api_key=resolved.value
-    )
-
-
-@router.post("/subscriptions/usage", status_code=204)
-async def record_subscription_usage(
-    payload: RoutingSubscriptionUsagePayload,
-    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
-    settings: Settings = Depends(get_app_settings),
-    session: AsyncSession = Depends(get_db_session),
-    credential_service: OrganizationCredentialService = Depends(
-        get_organization_credential_service
-    ),
-) -> None:
-    """Store how much of its quota a user's subscription last reported used."""
-    require_internal_token(settings, internal_token)
-    await credential_service.record_user_oauth_usage(
-        session,
-        user_id=payload.user_id,
-        credential_id=payload.credential_id,
-        utilization=payload.utilization,
-        resets_at=payload.resets_at,
-        windows=tuple(
-            SubscriptionUsageWindow(
-                model_family=window.model_family,
-                minutes=window.minutes,
-                utilization=window.utilization,
-                resets_at=window.resets_at,
-            )
-            for window in payload.windows
-        ),
-    )
-
-
-@router.post(
-    "/requests/{request_id}/conversation-title/eligibility",
-    response_model=RoutingConversationTitleEligibilityResponseBody,
-)
-async def get_routing_conversation_title_eligibility(
-    request_id: str,
-    payload: RoutingConversationTitleEligibilityPayload,
-    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
-    settings: Settings = Depends(get_app_settings),
-    session: AsyncSession = Depends(get_db_session),
-    service: RoutingConversationTitleService | None = Depends(
-        get_routing_conversation_title_service
-    ),
-) -> RoutingConversationTitleEligibilityResponseBody:
-    require_internal_token(settings, internal_token)
-    if service is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Routing log storage is not configured.",
-        )
-    generation = await service.eligible_generation(
-        session,
-        request_id=request_id,
-        trigger=payload.trigger,
-    )
-    return RoutingConversationTitleEligibilityResponseBody(
-        generation=generation,
-    )
-
-
-@router.post(
-    "/requests/{request_id}/conversation-title",
-    response_model=RoutingConversationTitleIngestResponseBody,
-)
-async def ingest_routing_conversation_title(
-    request_id: str,
-    payload: RoutingConversationTitleIngestPayload,
-    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
-    settings: Settings = Depends(get_app_settings),
-    session: AsyncSession = Depends(get_db_session),
-    service: RoutingConversationTitleService | None = Depends(
-        get_routing_conversation_title_service
-    ),
-) -> RoutingConversationTitleIngestResponseBody:
-    require_internal_token(settings, internal_token)
-    if service is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Routing log storage is not configured.",
-        )
-    updated = await service.record_title(
-        session,
-        request_id=request_id,
-        title=payload.title,
-    )
-    return RoutingConversationTitleIngestResponseBody(updated=updated)
-
-
-@router.post("/usage", response_model=RecordRoutingUsageResponseBody)
-async def record_routing_usage(
-    payload: RecordRoutingUsagePayload,
-    session: AsyncSession = Depends(get_db_session),
-    internal_token: str | None = Header(default=None, alias="X-Dari-Internal-Token"),
-    settings: Settings = Depends(get_app_settings),
-    recorder: RoutingUsageRecorder = Depends(get_routing_usage_recorder),
-) -> RecordRoutingUsageResponseBody:
-    """Bill one routed LLM call made with a Dari-managed provider key."""
-    require_internal_token(settings, internal_token)
-    return RecordRoutingUsageResponseBody(
-        event_id=await recorder.record_llm_call(payload)
-    )
 
 
 def _model_config_body(config: RouterModelExecutionConfig) -> dict[str, Any]:

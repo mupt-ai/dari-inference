@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 import hashlib
 import json
@@ -74,14 +73,6 @@ class ProviderKeyChecker(Protocol):
     """Ask a model provider whether it accepts an API key."""
 
     async def rejects(self, *, provider: str, key: str) -> bool: ...
-
-
-@dataclass(frozen=True, slots=True)
-class AcceptedUserApiKey:
-    """A user's provider API key that its provider accepted."""
-
-    provider: str
-    value: str
 
 
 class OrganizationCredentialService:
@@ -212,63 +203,6 @@ class OrganizationCredentialService:
         session.add(record)
         await session.commit()
         return self._build_summary(record)
-
-    async def accept_user_api_key(
-        self, *, provider: str, api_key: str
-    ) -> AcceptedUserApiKey:
-        """A provider API key once its provider accepts it; raises ValueError
-        for a key it refuses."""
-        provider = normalize_provider_name(provider)
-        value = api_key.strip()
-        if not value:
-            raise ValueError("The API key must be non-empty.")
-        await self._require_accepted_key(
-            provider=provider, auth_scheme="api_key", value=value
-        )
-        return AcceptedUserApiKey(provider=provider, value=value)
-
-    async def add_user_api_key(
-        self,
-        session: AsyncSession,
-        *,
-        user_id: str,
-        key: AcceptedUserApiKey,
-    ) -> OrganizationCredential:
-        """Save one of the user's own provider API keys, once accepted.
-
-        The key is the user's alone, like their subscriptions: it serves only
-        the Dari Link grants they give it to.
-        """
-        provider, value = key.provider, key.value
-        now = datetime.now(tz=UTC)
-        credential_id = generate_prefixed_id("cred")
-        record = OrganizationCredential(
-            id=credential_id,
-            organization_id=None,
-            owner_user_id=user_id,
-            scope="user",
-            name=_provider_credential_name(provider, credential_id),
-            label=f"Key ending {value[-4:]}",
-            provider=provider,
-            auth_scheme="api_key",
-            safe_metadata={},
-            payload_version=1,
-            migration_key=None,
-            credential_kind="secret",
-            oauth_provider=None,
-            ciphertext=await self._cipher.encrypt(value),
-            kms_key_name=self._cipher.key_name,
-            value_fingerprint=_value_fingerprint(value),
-            created_by_user_id=user_id,
-            updated_by_user_id=user_id,
-            created_at=now,
-            updated_at=now,
-            last_used_at=None,
-            deleted_at=None,
-        )
-        session.add(record)
-        await session.commit()
-        return record
 
     async def update_provider_credential(
         self,
@@ -515,69 +449,6 @@ class OrganizationCredentialService:
             record.updated_by_user_id = user_id
             await session.commit()
         return self._build_summary(record)
-
-    async def mark_user_oauth_unavailable(
-        self,
-        session: AsyncSession,
-        *,
-        user_id: str,
-        provider: SubscriptionOAuthProvider,
-        until: datetime,
-        reason: str,
-        credential_id: str | None = None,
-        model: str | None = None,
-    ) -> UserSubscriptionHold:
-        """Hold one exhausted subscription until its reset; activate the next.
-
-        Without `credential_id`, the subscription routing currently uses is held.
-        With `model`, only that model is held: the subscription stays active
-        for its other models, and `next_available` says the hold landed.
-        """
-        records = await live_user_subscriptions(
-            session, user_id=user_id, provider=provider
-        )
-        if credential_id is None:
-            held_records = [
-                candidate
-                for candidate in records
-                if _active_unavailable_until(candidate) is not None
-            ]
-            # Older routing backends cannot name the exhausted credential. A
-            # repeated report extends the newest hold instead of exhausting
-            # the active failover target.
-            record = (
-                max(
-                    held_records,
-                    key=lambda candidate: _active_unavailable_until(candidate),
-                )
-                if held_records
-                else active_user_subscription(records)
-            )
-        else:
-            record = next((r for r in records if r.id == credential_id), None)
-        if record is None:
-            return UserSubscriptionHold(
-                updated=False, next_available=False, credential_id=None
-            )
-        if model is not None:
-            _hold_model(record, model=model, until=until, reason=reason)
-            await session.commit()
-            return UserSubscriptionHold(
-                updated=True, next_available=True, credential_id=record.id
-            )
-        # A hold only ever grows: a later or concurrent report with an earlier
-        # reset must not undo a longer one (such as a Codex weekly window).
-        current = _active_unavailable_until(record)
-        if current is None or normalize_utc(until) > current:
-            record.unavailable_until = until
-            record.unavailable_reason = reason
-        next_active = activate_user_subscription(records)
-        await session.commit()
-        return UserSubscriptionHold(
-            updated=True,
-            next_available=next_active is not None,
-            credential_id=record.id,
-        )
 
     async def record_user_oauth_usage(
         self,
@@ -1006,9 +877,7 @@ def shown_subscription_usage(
                     for window in windows
                     if window.model_family is not None or window.minutes != minutes
                 ),
-                SubscriptionUsageWindow(
-                    minutes=minutes, utilization=1, resets_at=held
-                ),
+                SubscriptionUsageWindow(minutes=minutes, utilization=1, resets_at=held),
             ],
             key=lambda window: (window.minutes, window.model_family or ""),
         )
@@ -1101,45 +970,6 @@ def _model_display_name(model: str) -> str:
         ),
         model,
     )
-
-
-def _hold_model(
-    record: OrganizationCredential,
-    *,
-    model: str,
-    until: datetime,
-    reason: str,
-) -> None:
-    """Hold one model; a hold only grows, and reset holds are dropped."""
-    holds = {hold.model: hold for hold in active_model_holds(record)}
-    current = holds.get(model)
-    if until.tzinfo is None:
-        until = until.replace(tzinfo=UTC)
-    if current is None or until > current.unavailable_until:
-        holds[model] = SubscriptionModelHold(
-            model=model,
-            display_name=_model_display_name(model),
-            unavailable_until=until,
-            reason=reason,
-        )
-    # Reassigned, not mutated, so the JSON column change is persisted.
-    record.model_holds = {
-        hold.model: {
-            "until": hold.unavailable_until.isoformat(),
-            "reason": hold.reason,
-        }
-        for hold in holds.values()
-    }
-
-
-@dataclass(frozen=True, slots=True)
-class UserSubscriptionHold:
-    """Whether a hold landed, and whether another subscription now serves."""
-
-    updated: bool
-    next_available: bool
-    # The subscription the hold landed on.
-    credential_id: str | None
 
 
 async def live_user_subscriptions(

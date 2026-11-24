@@ -26,16 +26,10 @@ from agent_host.application import (
     OrganizationAccessError,
     OrganizationCredentialNotFoundError,
     OrganizationCredentialService,
-    OrganizationNotFoundError,
     PersonalSubscriptionUnavailableError,
     OrganizationService,
     RouterClientKeyConflictError,
     serialize_subscription_oauth_credential,
-)
-from agent_host.application.routing_session_pins import (
-    SessionPin,
-    lookup_session_pin,
-    upsert_session_pin,
 )
 from agent_host.application.routing import (
     ROUTER_OUTPUT_TOKEN_OVERRIDE_MAX,
@@ -89,7 +83,7 @@ from agent_host.contracts import (
     SubscriptionModelHold,
     SubscriptionOAuthProvider,
 )
-from credential_test_support import StaticProviderKeyChecker
+from credential_test_support import StaticProviderKeyChecker, hold_subscription
 from agent_host.db import (
     Eval,
     EvalScore,
@@ -100,7 +94,6 @@ from agent_host.db import (
     OrganizationCredential,
     RoutingPrefixEntry,
     RoutingModelCatalogEntry as RoutingModelCatalogRecord,
-    RoutingSessionPin,
     metadata,
 )
 from agent_host.execution import (
@@ -665,125 +658,6 @@ async def test_model_router_service_lifecycle_and_resolution() -> None:
     assert invalid_default_resolved is None
     assert deleted.deleted_at is not None
     assert deleted_resolved is None
-
-
-@pytest.mark.asyncio
-async def test_session_pins_lookup_upsert_and_cascade_on_router_delete() -> None:
-    engine = create_async_engine("sqlite+aiosqlite:///:memory:", poolclass=StaticPool)
-    event.listen(
-        engine.sync_engine,
-        "connect",
-        lambda connection, _record: connection.execute("PRAGMA foreign_keys=ON"),
-    )
-    async with engine.begin() as connection:
-        await connection.run_sync(metadata.create_all)
-    session_factory = async_sessionmaker(engine, expire_on_commit=False)
-    organization_service, router_service = _services()
-    try:
-        async with session_factory() as session:
-            bootstrapped = await organization_service.bootstrap_user(
-                session,
-                BootstrapUserRequest(
-                    supabase_user_id="sup_session_pins",
-                    email="session-pins@example.test",
-                    display_name="Session Pins",
-                ),
-            )
-            organization_id = bootstrapped.organizations[0].id
-            router = await router_service.create_router(
-                session,
-                organization_id,
-                user_id=bootstrapped.user_id,
-                name="Pinned Router",
-                enabled_models=["openai/gpt-5.6-sol"],
-                provider_keys={"openai": "sk-openai"},
-                session_pinning=True,
-            )
-            assert router.session_pinning is True
-            assert (
-                await lookup_session_pin(
-                    session, router_id=router.id, pin_key="sess_main"
-                )
-                is None
-            )
-
-            await upsert_session_pin(
-                session,
-                router_id=router.id,
-                pin_key="sess_main",
-                model="openai/gpt-5.6-sol",
-                reasoning_effort="medium",
-            )
-            assert await lookup_session_pin(
-                session, router_id=router.id, pin_key="sess_main"
-            ) == SessionPin(model="openai/gpt-5.6-sol", reasoning_effort="medium")
-            # Serving a pin refreshes it, so an active session keeps it past
-            # retention; one unused past retention is no longer served.
-            pin = await session.get(RoutingSessionPin, (router.id, "sess_main"))
-            pin.updated_at = datetime.now(tz=UTC) - timedelta(days=29)
-            await session.commit()
-            assert await lookup_session_pin(
-                session, router_id=router.id, pin_key="sess_main"
-            ) == SessionPin(model="openai/gpt-5.6-sol", reasoning_effort="medium")
-            await session.refresh(pin)
-            assert pin.updated_at.replace(tzinfo=UTC) > datetime.now(
-                tz=UTC
-            ) - timedelta(days=1)
-            pin.updated_at = datetime.now(tz=UTC) - timedelta(days=31)
-            await session.commit()
-            assert (
-                await lookup_session_pin(
-                    session, router_id=router.id, pin_key="sess_main"
-                )
-                is None
-            )
-            pin.updated_at = datetime.now(tz=UTC)
-            await session.commit()
-            session.expunge(pin)
-            # Each pin key is its own pin: a subagent does not see the parent's.
-            assert (
-                await lookup_session_pin(
-                    session, router_id=router.id, pin_key="sess_subagent"
-                )
-                is None
-            )
-
-            await upsert_session_pin(
-                session,
-                router_id=router.id,
-                pin_key="sess_main",
-                model="anthropic/claude-sonnet-5",
-                reasoning_effort="high",
-            )
-            assert await lookup_session_pin(
-                session, router_id=router.id, pin_key="sess_main"
-            ) == SessionPin(model="anthropic/claude-sonnet-5", reasoning_effort="high")
-
-            with pytest.raises(OrganizationNotFoundError, match="Unknown router"):
-                await upsert_session_pin(
-                    session,
-                    router_id="rtr_missing",
-                    pin_key="sess_main",
-                    model="openai/gpt-5.6-sol",
-                    reasoning_effort="low",
-                )
-            assert (
-                await lookup_session_pin(
-                    session, router_id="rtr_missing", pin_key="sess_main"
-                )
-                is None
-            )
-
-            pins = (await session.execute(select(RoutingSessionPin))).scalars().all()
-            assert len(pins) == 1
-            await session.delete(await session.get(ModelRouter, router.id))
-            await session.commit()
-            remaining = (
-                (await session.execute(select(RoutingSessionPin))).scalars().all()
-            )
-            assert remaining == []
-    finally:
-        await engine.dispose()
 
 
 async def test_model_router_client_key_is_unique_per_active_organization() -> None:
@@ -4516,7 +4390,7 @@ async def test_unavailable_subscription_keeps_only_models_with_api_fallback() ->
             assert sonnet_fallback.config.provider == "anthropic"
 
             resets_at = datetime.now(tz=UTC) + timedelta(hours=3)
-            assert await credential_service.mark_user_oauth_unavailable(
+            await hold_subscription(
                 session,
                 user_id=bootstrapped.user_id,
                 provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
@@ -4594,7 +4468,7 @@ async def test_unavailable_subscription_keeps_only_models_with_api_fallback() ->
             }
 
             # An expired hold clears itself.
-            assert await credential_service.mark_user_oauth_unavailable(
+            await hold_subscription(
                 session,
                 user_id=bootstrapped.user_id,
                 provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
@@ -4687,7 +4561,7 @@ async def test_model_hold_uses_another_subscription_before_dropping_the_model() 
                 return resolved
 
             resets_at = datetime.now(tz=UTC) + timedelta(days=3)
-            hold = await credential_service.mark_user_oauth_unavailable(
+            await hold_subscription(
                 session,
                 user_id=bootstrapped.user_id,
                 provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
@@ -4695,17 +4569,6 @@ async def test_model_hold_uses_another_subscription_before_dropping_the_model() 
                 reason="Claude Code seven day opus usage limit reached.",
                 model="anthropic/claude-opus-5",
             )
-            assert hold.updated and hold.next_available
-            # An earlier reset never shortens a model hold.
-            await credential_service.mark_user_oauth_unavailable(
-                session,
-                user_id=bootstrapped.user_id,
-                provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
-                until=datetime.now(tz=UTC) + timedelta(hours=1),
-                reason="shorter",
-                model="anthropic/claude-opus-5",
-            )
-
             listed = await credential_service.list_credentials(
                 session, organization_id, user_id=bootstrapped.user_id
             )
@@ -4765,25 +4628,8 @@ async def test_model_hold_uses_another_subscription_before_dropping_the_model() 
             assert (
                 await resolve(opus_only.id)
             ).enabled_models == opus_only.enabled_models
-            retry = await router_service.next_subscription(
-                session,
-                user_id=bootstrapped.user_id,
-                oauth_provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
-                model="anthropic/claude-opus-5",
-            )
-            assert retry is not None and retry.credential_id == other.credential.id
-            assert (
-                await router_service.next_subscription(
-                    session,
-                    user_id=bootstrapped.user_id,
-                    oauth_provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
-                    model="anthropic/claude-opus-5",
-                    link_grant_id="missing",
-                )
-                is None
-            )
             # Exhausting that model on both plans removes only that model.
-            await credential_service.mark_user_oauth_unavailable(
+            await hold_subscription(
                 session,
                 user_id=bootstrapped.user_id,
                 provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
@@ -4807,7 +4653,7 @@ async def test_model_hold_uses_another_subscription_before_dropping_the_model() 
             assert after.enabled_models == router.enabled_models
 
             # A hold whose reset already passed holds nothing.
-            await credential_service.mark_user_oauth_unavailable(
+            await hold_subscription(
                 session,
                 user_id=bootstrapped.user_id,
                 provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
@@ -5149,7 +4995,7 @@ async def test_subscription_models_keep_other_provider_models_on_the_api_key() -
             assert opus["subscription"] == "anthropic_claude_code"
 
             # An unavailable subscription drops only the model it serves.
-            assert await credential_service.mark_user_oauth_unavailable(
+            await hold_subscription(
                 session,
                 user_id=bootstrapped.user_id,
                 provider=SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE,
@@ -5285,7 +5131,7 @@ async def test_a_model_fails_over_across_plans_then_to_the_api_key() -> None:
             assert api.subscription is None and api.config.provider == "anthropic"
 
             # A plan that is out drops from the candidates.
-            await credential_service.mark_user_oauth_unavailable(
+            await hold_subscription(
                 session,
                 user_id=bootstrapped.user_id,
                 provider=SubscriptionOAuthProvider.GITHUB_COPILOT,

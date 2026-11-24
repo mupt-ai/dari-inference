@@ -25,15 +25,11 @@ from agent_host.application import (
     OrganizationMemberService,
     OrganizationService,
     ModelRouterService,
-    RoutingConversationTitleService,
     RoutingRequestLogService,
     UserErasureService,
 )
 from agent_host.application.link import RoutingLinkApps
 from agent_host.execution import (
-    ClaudeSubscriptionRecovery,
-    CodexSubscriptionRecovery,
-    RoutingUsageRecorder,
     SubscriptionResets,
     SubscriptionUsageReader,
 )
@@ -176,22 +172,6 @@ def get_organization_credential_oauth_service(
     return service
 
 
-def get_codex_subscription_recovery(request: Request) -> CodexSubscriptionRecovery:
-    """Return the ChatGPT subscription usage and banked-reset reconciler."""
-    service = getattr(request.app.state, "codex_subscription_recovery", None)
-    if service is None:
-        raise RuntimeError("Codex subscription recovery is not configured.")
-    return service
-
-
-def get_claude_subscription_recovery(request: Request) -> ClaudeSubscriptionRecovery:
-    """Return the Claude Code banked-reset reconciler."""
-    service = getattr(request.app.state, "claude_subscription_recovery", None)
-    if service is None:
-        raise RuntimeError("Claude subscription recovery is not configured.")
-    return service
-
-
 def get_subscription_resets(request: Request) -> SubscriptionResets:
     """Return the banked-reset lister and spender."""
     service = getattr(request.app.state, "subscription_resets", None)
@@ -228,13 +208,6 @@ def get_experimental_router_service(
 ) -> ExperimentalRouterService:
     """Return the experimental router service over the router service."""
     return ExperimentalRouterService(router_service=router_service)
-
-
-def get_routing_conversation_title_service(
-    request: Request,
-) -> RoutingConversationTitleService | None:
-    """Return conversation-title operations when routing logs are configured."""
-    return getattr(request.app.state, "routing_conversation_title_service", None)
 
 
 def get_routing_request_log_service(
@@ -446,14 +419,6 @@ def get_cost_event_service(request: Request) -> CostEventService:
     if service is None:
         raise RuntimeError("Cost event service is not configured.")
     return service
-
-
-def get_routing_usage_recorder(request: Request) -> RoutingUsageRecorder:
-    """Return the routing-API usage cost recorder."""
-    recorder = getattr(request.app.state, "routing_usage_recorder", None)
-    if recorder is None:
-        raise RuntimeError("Routing usage recorder is not configured.")
-    return recorder
 
 
 def get_billing_service(request: Request) -> BillingService:

@@ -10,19 +10,19 @@ from agent_host.application import OrganizationCredentialService, OrganizationSe
 from agent_host.application.link import (
     LinkGrantError,
     disable_link_app,
-    link_app_record,
-    link_plans_by_id,
-    live_link_grant,
-    remove_link_plan,
     rotate_link_app_secret,
-    user_link_plans,
 )
 from agent_host.application.routing import ModelRouterService
 from agent_host.application.routing_model_catalog.loader import (
     built_in_router_model_offerings,
 )
 from agent_host.contracts import BootstrapUserRequest, SubscriptionOAuthProvider
-from agent_host.db import OrganizationCredential, metadata
+from agent_host.application.credentials import (
+    _provider_credential_name,
+    _value_fingerprint,
+)
+from agent_host.domain import generate_prefixed_id
+from agent_host.db import LinkApp, LinkGrant, OrganizationCredential, metadata
 from agent_host.execution import (
     InsecureTestCredentialCipher,
     OrganizationCredentialResolver,
@@ -53,7 +53,7 @@ async def world():
         ),
     )
     credentials = OrganizationCredentialService(
-        cipher=cipher, key_checker=StaticProviderKeyChecker(frozenset({"sk-revoked"}))
+        cipher=cipher, key_checker=StaticProviderKeyChecker(frozenset())
     )
     try:
         async with async_sessionmaker(engine, expire_on_commit=False)() as session:
@@ -91,13 +91,39 @@ async def world():
         await engine.dispose()
 
 
-async def _key(world, provider: str, api_key: str):
-    credentials = world["credentials"]
-    return await credentials.add_user_api_key(
-        world["session"],
-        user_id=world["user_id"],
-        key=await credentials.accept_user_api_key(provider=provider, api_key=api_key),
+async def _key(world, provider: str, api_key: str) -> OrganizationCredential:
+    """One of the user's own provider API keys, as the routing service saves it."""
+    session, user_id = world["session"], world["user_id"]
+    cipher = world["credentials"]._cipher
+    now = datetime.now(tz=UTC)
+    credential_id = generate_prefixed_id("cred")
+    record = OrganizationCredential(
+        id=credential_id,
+        organization_id=None,
+        owner_user_id=user_id,
+        scope="user",
+        name=_provider_credential_name(provider, credential_id),
+        label=f"Key ending {api_key[-4:]}",
+        provider=provider,
+        auth_scheme="api_key",
+        safe_metadata={},
+        payload_version=1,
+        migration_key=None,
+        credential_kind="secret",
+        oauth_provider=None,
+        ciphertext=await cipher.encrypt(api_key),
+        kms_key_name=cipher.key_name,
+        value_fingerprint=_value_fingerprint(api_key),
+        created_by_user_id=user_id,
+        updated_by_user_id=user_id,
+        created_at=now,
+        updated_at=now,
+        last_used_at=None,
+        deleted_at=None,
     )
+    session.add(record)
+    await session.commit()
+    return record
 
 
 @pytest.mark.asyncio
@@ -114,9 +140,6 @@ async def test_granted_api_keys_serve_their_providers_after_subscriptions(
         provider=SubscriptionOAuthProvider.OPENAI_CODEX,
         access_token="codex",
     )
-    # A key the provider refuses is not accepted.
-    with pytest.raises(ValueError, match="rejected"):
-        await _key(world, "openai", "sk-revoked")
     openai_key = await _key(world, "openai", "sk-openai-user")
     anthropic_key = await _key(world, "anthropic", "sk-ant-user")
     openrouter_key = await _key(world, "openrouter", "sk-or-user1234")
@@ -183,24 +206,6 @@ async def test_granted_api_keys_serve_their_providers_after_subscriptions(
         "openrouter"
     }
     assert resolved.provider_keys == {"openrouter": "sk-or-user1234"}
-
-    # A removed plan is forgotten, once, and serves no grant that still names
-    # it; the grant itself is the gateway's to change.
-    assert await remove_link_plan(
-        session, user_id=user_id, credential_id=anthropic_key.id
-    )
-    assert not await remove_link_plan(
-        session, user_id=user_id, credential_id=anthropic_key.id
-    )
-    assert anthropic_key.id not in {
-        plan.id for plan in await user_link_plans(session, user_id=user_id)
-    }
-    assert [
-        plan.id for plan in await link_plans_by_id(session, [anthropic_key.id, codex])
-    ] == [codex]
-    grant, _ = await live_link_grant(session, grant_id)
-    assert anthropic_key.id in grant.credential_ids
-    assert "anthropic" not in (await resolve(grant_id)).provider_keys
 
 
 @pytest.mark.asyncio
@@ -311,7 +316,7 @@ async def test_a_disabled_app_ends_its_grants_and_a_rotated_secret_replaces_the_
     with pytest.raises(LinkGrantError, match="public app"):
         await rotate(organization_id, public.id)
     assert await rotate(organization_id, app.id) == "dlk_cs_new"
-    record = await link_app_record(session, app.id)
+    record = await session.get(LinkApp, app.id)
     assert record is not None
     assert record.client_secret_hash == "b" * 64
 
@@ -322,5 +327,7 @@ async def test_a_disabled_app_ends_its_grants_and_a_rotated_secret_replaces_the_
     assert await disable_link_app(
         session, organization_id=organization_id, client_id=app.id
     )
-    assert await live_link_grant(session, grant_id) is None
-    assert await link_app_record(session, app.id) is None
+    await session.refresh(record)
+    assert record.disabled_at is not None
+    ended = await session.get(LinkGrant, grant_id)
+    assert ended is not None and ended.revoked_at is not None

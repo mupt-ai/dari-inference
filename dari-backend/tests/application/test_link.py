@@ -13,12 +13,6 @@ from agent_host.application import (
     serialize_subscription_oauth_credential,
 )
 from agent_host.application.errors import LinkGrantUnavailableError
-from agent_host.application.link import (
-    end_link_grant,
-    link_grant_has_available_subscription,
-    list_link_grants,
-    live_link_grant,
-)
 from agent_host.application.routing import ModelRouterService
 from agent_host.contracts import (
     BootstrapUserRequest,
@@ -79,6 +73,14 @@ async def _connect(
         user_id=user_id,
     )
     return stored.credential.id
+
+
+async def _revoke(session: AsyncSession, grant_id: str) -> None:
+    """End a grant as the routing service does."""
+    grant = await session.get(LinkGrant, grant_id)
+    assert grant is not None
+    grant.revoked_at = datetime.now(tz=UTC)
+    await session.commit()
 
 
 @pytest.mark.asyncio
@@ -153,7 +155,7 @@ async def test_a_link_grant_routes_only_on_its_subscriptions() -> None:
             grant_id = await link_grant(
                 session, user_id=user_id, client_id=app.id, credential_ids=[codex_b]
             )
-            [(grant, _)] = await list_link_grants(session, user_id=user_id)
+            grant = await session.get(LinkGrant, grant_id)
             # The grant routes in the user's personal organization.
             assert grant.id == grant_id
             assert grant.organization_id == organization_id
@@ -193,21 +195,6 @@ async def test_a_link_grant_routes_only_on_its_subscriptions() -> None:
                 await session.get(OrganizationCredential, codex_b)
             ).subscription_activated_at is None
 
-            retry_args = dict(
-                user_id=user_id,
-                oauth_provider=SubscriptionOAuthProvider.OPENAI_CODEX,
-                model="openai/gpt-5.6-terra",
-                link_grant_id=grant_id,
-            )
-            retry = await routers.next_subscription(session, **retry_args)
-            assert retry is not None and retry.credential_id == codex_b
-            assert (
-                await routers.next_subscription(
-                    session, **{**retry_args, "user_id": "another-user"}
-                )
-                is None
-            )
-
             # Named routers are not open to grants.
             assert (
                 await routers.resolve_link_router(
@@ -223,11 +210,6 @@ async def test_a_link_grant_routes_only_on_its_subscriptions() -> None:
             await session.commit()
             # Failover is judged among the grant's plans: the user's other
             # Codex plan does not count.
-            assert not await link_grant_has_available_subscription(
-                session,
-                grant_id=grant.id,
-                provider=SubscriptionOAuthProvider.OPENAI_CODEX,
-            )
             with pytest.raises(LinkGrantUnavailableError) as exhausted:
                 await routers.resolve_link_router(
                     session,
@@ -242,24 +224,16 @@ async def test_a_link_grant_routes_only_on_its_subscriptions() -> None:
                 plan["unavailable_until"] is not None
                 for plan in exhausted.value.link["link_granted"]
             )
-            assert await routers.next_subscription(session, **retry_args) is None
             assert isinstance(exhausted.value, PersonalSubscriptionUnavailableError)
 
             # A revoked grant resolves nothing.
-            assert await end_link_grant(
-                session,
-                grant_id=grant_id,
-                by="reuse_detected",
-                now=datetime.now(tz=UTC),
-            )
+            await _revoke(session, grant_id)
             assert (
                 await routers.resolve_link_router(
                     session, router_id="default", grant_id=grant_id
                 )
                 is None
             )
-            assert await list_link_grants(session, user_id=user_id) == []
-            assert await routers.next_subscription(session, **retry_args) is None
     finally:
         await engine.dispose()
 
@@ -343,12 +317,14 @@ async def test_a_claude_grant_tells_a_plain_client_why_and_apps_end_grants() -> 
             # No role's model replaces the one a grant's request names.
             assert resolved.role_models.main is None
 
-            # The app ends the grant: it is no longer live.
-            assert await end_link_grant(
-                session, grant_id=grant_id, by="app", now=datetime.now(tz=UTC)
+            # A grant the app ended resolves nothing.
+            await _revoke(session, grant_id)
+            assert (
+                await routers.resolve_link_router(
+                    session, router_id="default", grant_id=grant_id
+                )
+                is None
             )
-            assert await live_link_grant(session, grant_id) is None
-            assert (await session.get(LinkGrant, grant_id)).revoked_by == "app"
     finally:
         await engine.dispose()
 

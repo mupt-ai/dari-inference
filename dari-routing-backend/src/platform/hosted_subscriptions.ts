@@ -39,8 +39,7 @@ export type HostedSubscriptions = {
 };
 
 /**
- * The control plane's `/internal/routing/subscriptions/{unavailable,next,usage}`,
- * run here. The cipher is built on first use so an unconfigured KMS key
+ * Subscription holds, retries, and usage reports, against Postgres. The cipher is built on first use so an unconfigured KMS key
  * fails the request that needs it.
  */
 export function hostedSubscriptions(

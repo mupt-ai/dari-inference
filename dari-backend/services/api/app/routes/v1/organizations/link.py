@@ -4,7 +4,7 @@ organization key. A signed-in user also gets the ticket that signs the Link
 pages in as them.
 
 Everything else in Link (consent, plans, a user's own connections) is the
-routing gateway's, which stores it through ``app.routes.internal.link``.
+routing service's, which stores it in Postgres directly.
 """
 
 from __future__ import annotations
@@ -32,6 +32,7 @@ from agent_host.application.subscription_oauth import (
     OrganizationCredentialOAuthService,
 )
 from agent_host.contracts.link_api import (
+    LinkAppBody,
     LinkAppDisableResponseBody,
     LinkAppRegisterPublicPayload,
     LinkConnectionBody,
@@ -53,10 +54,18 @@ from app.dependencies import (
     get_organization_route_auth_context,
     get_organization_service,
 )
-from app.routes.internal.link import app_body
 
 router = APIRouter(prefix="/organizations/{organization_id}/link", tags=["link"])
 sign_in_router = APIRouter(prefix="/link", tags=["link"])
+
+
+def app_body(app: LinkApp) -> LinkAppBody:
+    return LinkAppBody(
+        client_id=app.id,
+        name=app.name,
+        redirect_uris=list(app.redirect_uris),
+        confidential=app.client_secret_hash is not None,
+    )
 
 
 @sign_in_router.post("/sign-in", response_model=LinkSignInTicketBody)

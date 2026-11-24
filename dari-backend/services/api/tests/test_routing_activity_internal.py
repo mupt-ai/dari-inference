@@ -1,4 +1,4 @@
-"""Tests for the internal routes behind the routing service's Activity."""
+"""Tests for the internal route that stores imported Activity requests."""
 
 from __future__ import annotations
 
@@ -7,13 +7,14 @@ import asyncio
 from sqlalchemy import select
 
 from agent_host.db import CostEvent
-from agent_host.db.models import RoutingGitEvent, RoutingRequest
+from agent_host.db.models import RoutingRequest
 from tests.helpers import build_test_client, install_test_supabase_user
 
 INTERNAL_HEADERS = {"X-Dari-Internal-Token": "test-routing-internal-token"}
 
 
-def _signed_in_org(client, *, name: str) -> tuple[str, str]:
+def _signed_in_org(client, *, name: str) -> tuple[str, str, str]:
+    """Bootstrap a signed-in user: their token, user ID, and organization ID."""
     token = install_test_supabase_user(
         client.app,
         token=f"header.activity.{name}",
@@ -24,65 +25,8 @@ def _signed_in_org(client, *, name: str) -> tuple[str, str]:
     bootstrapped = client.post(
         "/v1/me/bootstrap", headers={"Authorization": f"Bearer {token}"}
     )
-    return token, bootstrapped.json()["organizations"][0]["id"]
-
-
-def test_activity_caller_is_an_admin_of_the_organization() -> None:
-    with build_test_client() as client:
-        token, organization_id = _signed_in_org(client, name="owner")
-        outsider_token, _ = _signed_in_org(client, name="outsider")
-
-        def caller(organization_ref: str, caller_token: str):  # noqa: ANN202
-            return client.post(
-                "/internal/routing/activity/caller",
-                headers=INTERNAL_HEADERS,
-                json={"organization_ref": organization_ref, "token": caller_token},
-            )
-
-        admitted = caller(organization_id, token)
-        anonymous = caller(organization_id, "")
-        outsider = caller(organization_id, outsider_token)
-        missing = caller("org_missing", token)
-        without_internal_token = client.post(
-            "/internal/routing/activity/caller",
-            json={"organization_ref": organization_id, "token": token},
-        )
-
-    assert admitted.status_code == 200
-    assert admitted.json()["organization_id"] == organization_id
-    assert admitted.json()["user_id"].startswith("usr_")
-    assert anonymous.status_code == 401
-    assert anonymous.json()["detail"] == "Missing or invalid user session"
-    assert outsider.status_code == 403
-    assert missing.status_code == 404
-    assert missing.json()["detail"] == "Unknown organization 'org_missing'."
-    assert without_internal_token.status_code == 401
-
-
-def test_activity_blob_read_serves_stored_bytes() -> None:
-    with build_test_client() as client:
-        asyncio.run(
-            client.app.state.object_store.write_object(
-                bucket="test-routing-logs",
-                object_key="routing/org_a/rreq_a/client_request.json",
-                content_type="application/json",
-                payload=b'{"messages":[]}',
-            )
-        )
-
-        def read(object_key: str):  # noqa: ANN202
-            return client.post(
-                "/internal/routing/activity/blobs/read",
-                headers=INTERNAL_HEADERS,
-                json={"bucket": "test-routing-logs", "object_key": object_key},
-            )
-
-        stored = read("routing/org_a/rreq_a/client_request.json")
-        missing = read("routing/org_a/rreq_a/client_response.json")
-
-    assert stored.status_code == 200
-    assert stored.content == b'{"messages":[]}'
-    assert missing.status_code == 404
+    body = bootstrapped.json()
+    return token, body["user_id"], body["organizations"][0]["id"]
 
 
 def _imported_report(request_id: str) -> dict[str, object]:
@@ -126,12 +70,7 @@ def _imported_report(request_id: str) -> dict[str, object]:
 
 def test_imported_requests_land_under_one_imported_router_unbilled() -> None:
     with build_test_client(routing_log_bucket="test-routing-logs") as client:
-        token, organization_id = _signed_in_org(client, name="importer")
-        user_id = client.post(
-            "/internal/routing/activity/caller",
-            headers=INTERNAL_HEADERS,
-            json={"organization_ref": organization_id, "token": token},
-        ).json()["user_id"]
+        token, user_id, organization_id = _signed_in_org(client, name="importer")
 
         def imported(report: dict[str, object], headers=INTERNAL_HEADERS):  # noqa: ANN001, ANN202
             return client.post(
@@ -204,53 +143,6 @@ def test_imported_requests_land_under_one_imported_router_unbilled() -> None:
     assert fees == []
 
 
-def _rows(client, model):  # noqa: ANN001, ANN202
-    async def load():  # noqa: ANN202
-        async with client.app.state.db_session_factory() as session:
-            return (await session.execute(select(model))).scalars().all()
-
-    return asyncio.run(load())
-
-
-def test_activity_stores_git_events() -> None:
-    with build_test_client() as client:
-        _, organization_id = _signed_in_org(client, name="committer")
-
-        def post(path: str, body: dict):  # noqa: ANN202
-            response = client.post(
-                f"/internal/routing/activity/{path}",
-                headers=INTERNAL_HEADERS,
-                json=body,
-            )
-            assert response.status_code == 204
-            return response
-
-        commit = {
-            "kind": "commit",
-            "repository": "acme/web",
-            "branch": "fix",
-            "commit_sha": "f" * 40,
-            "ordinal": 0,
-        }
-        session_commits = {
-            "organization_id": organization_id,
-            "source_protocol": "anthropic_messages",
-            "agent_session_id": "hconv_a",
-            "events": [commit],
-        }
-        post("git-events/session", session_commits)
-        # A commit the session already has is kept once.
-        post("git-events/session", session_commits)
-        stored_events = _rows(client, RoutingGitEvent)
-
-    assert sorted(
-        (e.kind, e.routing_request_id, e.agent_session_id, e.number, e.commit_sha)
-        for e in stored_events
-    ) == [
-        ("commit", None, "hconv_a", None, "f" * 40),
-    ]
-
-
 def test_import_route_maps_service_outcomes_to_statuses() -> None:
     from types import SimpleNamespace
 
@@ -301,38 +193,3 @@ def test_import_route_maps_service_outcomes_to_statuses() -> None:
         )
     )
     assert stored.model_dump() == {"id": "rreq_1", "created": True}
-
-
-def test_blob_read_route_streams_chunks_or_404s() -> None:
-    from types import SimpleNamespace
-
-    from fastapi import HTTPException
-
-    from app.routes.internal.activity import ActivityBlobPayload, read_activity_blob
-
-    def request_with(chunks: list[bytes] | None):  # noqa: ANN202
-        async def read_object_chunks(**_: str):  # noqa: ANN202
-            if chunks is None:
-                raise FileNotFoundError
-            for chunk in chunks:
-                yield chunk
-
-        store = SimpleNamespace(read_object_chunks=read_object_chunks)
-        return SimpleNamespace(
-            app=SimpleNamespace(state=SimpleNamespace(object_store=store))
-        )
-
-    payload = ActivityBlobPayload(bucket="b", object_key="k")
-
-    async def read(chunks: list[bytes] | None) -> bytes:
-        response = await read_activity_blob(payload, request_with(chunks))  # type: ignore[arg-type]
-        return b"".join([chunk async for chunk in response.body_iterator])  # type: ignore[misc]
-
-    assert asyncio.run(read([b"ab", b"cd"])) == b"abcd"
-    assert asyncio.run(read([])) == b""
-    try:
-        asyncio.run(read(None))
-    except HTTPException as exc:
-        assert exc.status_code == 404
-    else:
-        raise AssertionError("expected a 404")

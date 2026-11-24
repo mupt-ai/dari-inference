@@ -2,13 +2,6 @@
 
 from __future__ import annotations
 
-import unicodedata
-
-
-_BIDI_CONTROL_CHARACTERS = frozenset(
-    "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
-)
-
 
 def normalize_required_string(value: object, *, label: str, max_chars: int) -> str:
     """Return a stripped non-empty string within the configured character limit."""
@@ -35,26 +28,6 @@ def clip_optional_string(value: str | None, *, max_chars: int) -> str | None:
     if not normalized:
         return None
     return normalized[:max_chars]
-
-
-def clip_optional_display_string(value: str | None, *, max_chars: int) -> str | None:
-    """Normalize untrusted display text without rejecting telemetry ingest."""
-    if max_chars < 1:
-        raise ValueError("max_chars must be at least 1.")
-    if value is None:
-        return None
-    normalized = unicodedata.normalize("NFC", value)
-    normalized = "".join(
-        " " if unicodedata.category(character) == "Cc" else character
-        for character in normalized
-        if character not in _BIDI_CONTROL_CHARACTERS
-    )
-    normalized = " ".join(normalized.split())
-    if not normalized:
-        return None
-    if len(normalized) <= max_chars:
-        return normalized
-    return normalized[: max_chars - 1].rstrip() + "…"
 
 
 def normalize_optional_string(

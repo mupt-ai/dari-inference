@@ -763,73 +763,6 @@ async def test_record_request_touches_and_cleans_prefix_entries(
     assert pin_keys == {"pin-recent"}
 
 
-async def test_record_prefix_state_applies_entry_ahead_of_the_report(
-    log_env: LogEnv,
-) -> None:
-    from agent_host.contracts import RoutingPrefixStateIngestPayload
-
-    payload = env_payload(log_env)
-    prefix_entry = payload.prefix_entry
-    assert prefix_entry is not None
-    prefix_entry = prefix_entry.model_copy(update={"loose_prefix_hash": "l" * 64})
-    applied = await log_env.service.record_prefix_state(
-        log_env.session,
-        RoutingPrefixStateIngestPayload(
-            organization_id=log_env.organization_id,
-            router_id=log_env.router_id,
-            received_at=payload.received_at,
-            zdr=False,
-            prefix_entry=prefix_entry,
-        ),
-    )
-    assert applied is True
-
-    entry = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
-    assert entry.prefix_hash == prefix_entry.prefix_hash
-    assert entry.loose_prefix_hash == "l" * 64
-    assert entry.conversation_id == "c-123"
-
-    # The full report re-applies the same state later; the freshness guard
-    # makes it a no-op instead of a duplicate or a backdate.
-    report_payload = payload.model_copy(update={"prefix_entry": prefix_entry})
-    result = await log_env.service.record_request(log_env.session, report_payload)
-    assert result.created is True
-    entries = (await log_env.session.execute(select(RoutingPrefixEntry))).scalars()
-    assert len(list(entries)) == 1
-
-
-async def test_record_prefix_state_rejects_cross_organization_router(
-    log_env: LogEnv,
-) -> None:
-    from agent_host.contracts import RoutingPrefixStateIngestPayload
-
-    payload = env_payload(log_env)
-    assert payload.prefix_entry is not None
-    with pytest.raises(ValueError):
-        await log_env.service.record_prefix_state(
-            log_env.session,
-            RoutingPrefixStateIngestPayload(
-                organization_id="org_other",
-                router_id=log_env.router_id,
-                received_at=payload.received_at,
-                zdr=False,
-                prefix_entry=payload.prefix_entry,
-            ),
-        )
-
-
-async def test_record_prefix_state_requires_entry_or_touch() -> None:
-    from agent_host.contracts import RoutingPrefixStateIngestPayload
-
-    with pytest.raises(ValidationError):
-        RoutingPrefixStateIngestPayload(
-            organization_id="org_1",
-            router_id="rtr_1",
-            received_at=datetime.now(tz=UTC),
-            zdr=False,
-        )
-
-
 async def test_resolve_returns_recent_and_loose_matched_entries(
     log_env: LogEnv,
 ) -> None:
@@ -839,8 +772,6 @@ async def test_resolve_returns_recent_and_loose_matched_entries(
     for conversation identity; a 40-minute-old one is past the lookback. A
     lookup by loose hash alone must find its entry.
     """
-    from agent_host.contracts import RoutingPrefixStateIngestPayload
-
     payload = env_payload(log_env)
     base_entry = payload.prefix_entry
     assert base_entry is not None
@@ -849,19 +780,19 @@ async def test_resolve_returns_recent_and_loose_matched_entries(
         ("f" * 64, "d" * 64, timedelta(minutes=10)),
         ("e" * 64, "c" * 64, timedelta(minutes=40)),
     ):
-        await log_env.service.record_prefix_state(
+        await log_env.service.record_request(
             log_env.session,
-            RoutingPrefixStateIngestPayload(
-                organization_id=log_env.organization_id,
-                router_id=log_env.router_id,
-                received_at=now - age,
-                zdr=False,
-                prefix_entry=base_entry.model_copy(
-                    update={
-                        "prefix_hash": prefix_hash,
-                        "loose_prefix_hash": loose_hash,
-                    }
-                ),
+            payload.model_copy(
+                update={
+                    "request_id": f"prefix-{prefix_hash[0]}",
+                    "received_at": now - age,
+                    "prefix_entry": base_entry.model_copy(
+                        update={
+                            "prefix_hash": prefix_hash,
+                            "loose_prefix_hash": loose_hash,
+                        }
+                    ),
+                }
             ),
         )
 
@@ -894,60 +825,6 @@ async def test_resolve_returns_recent_and_loose_matched_entries(
     assert [hit.hash for hit in loose_resolved.prefix_hits] == ["f" * 64]
 
 
-async def test_record_prefix_state_upsert_is_safe_in_both_orders(
-    log_env: LogEnv,
-) -> None:
-    """The fast write and the full report race on the same entry hash.
-
-    The upsert must be atomic and freshness-gated: applying after the full
-    report with an older clock is a no-op, and a newer clock advances the
-    entry — in either caller order, without aborting either transaction.
-    """
-    from agent_host.contracts import RoutingPrefixStateIngestPayload
-
-    payload = env_payload(log_env)
-    await log_env.service.record_request(log_env.session, payload)
-    entry_row = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
-    reported_at = entry_row.updated_at
-    base_entry = payload.prefix_entry
-    assert base_entry is not None
-
-    stale_applied = await log_env.service.record_prefix_state(
-        log_env.session,
-        RoutingPrefixStateIngestPayload(
-            organization_id=log_env.organization_id,
-            router_id=log_env.router_id,
-            received_at=payload.received_at - timedelta(seconds=30),
-            zdr=False,
-            prefix_entry=base_entry.model_copy(update={"prompt_tokens": 1}),
-        ),
-    )
-    assert stale_applied is True
-    # The upsert bypasses the ORM; expire the identity map before re-reading
-    # (the fixture session uses expire_on_commit=False).
-    log_env.session.expire_all()
-    entry_row = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
-    assert entry_row.updated_at == reported_at
-    assert entry_row.prompt_tokens == 2510
-
-    newer_clock = payload.received_at + timedelta(seconds=30)
-    fresh_applied = await log_env.service.record_prefix_state(
-        log_env.session,
-        RoutingPrefixStateIngestPayload(
-            organization_id=log_env.organization_id,
-            router_id=log_env.router_id,
-            received_at=newer_clock,
-            zdr=False,
-            prefix_entry=base_entry.model_copy(update={"prompt_tokens": 9999}),
-        ),
-    )
-    assert fresh_applied is True
-    log_env.session.expire_all()
-    entry_row = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
-    assert entry_row.prompt_tokens == 9999
-    assert entry_row.updated_at != reported_at
-
-
 async def test_prefix_entry_insert_matches_supported_dialects() -> None:
     from types import SimpleNamespace
 
@@ -962,290 +839,6 @@ async def test_prefix_entry_insert_matches_supported_dialects() -> None:
         assert "on_conflict_do_update" in dir(statement)
     with pytest.raises(RuntimeError):
         _prefix_entry_insert(session_for("mysql"))  # type: ignore[arg-type]
-
-
-async def test_record_prefix_state_returns_false_on_constraint_race(
-    log_env: LogEnv,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from agent_host.contracts import RoutingPrefixStateIngestPayload
-
-    payload = env_payload(log_env)
-    assert payload.prefix_entry is not None
-
-    from sqlalchemy.exc import IntegrityError as IntegrityErrorType
-
-    async def raise_integrity_error(*args: object, **kwargs: object) -> None:
-        raise IntegrityErrorType("stmt", None, Exception("constraint race"))
-
-    monkeypatch.setattr(log_env.service, "_apply_prefix_state", raise_integrity_error)
-    applied = await log_env.service.record_prefix_state(
-        log_env.session,
-        RoutingPrefixStateIngestPayload(
-            organization_id=log_env.organization_id,
-            router_id=log_env.router_id,
-            received_at=payload.received_at,
-            zdr=False,
-            prefix_entry=payload.prefix_entry,
-        ),
-    )
-    assert applied is False
-
-
-async def test_record_pending_lease_stamps_and_clears_conversation_rows(
-    log_env: LogEnv,
-) -> None:
-    from agent_host.contracts import (
-        RoutingPendingLeaseBody,
-        RoutingPendingLeaseIngestPayload,
-    )
-
-    await log_env.service.record_request(log_env.session, env_payload(log_env))
-
-    stamped = await log_env.service.record_pending_lease(
-        log_env.session,
-        RoutingPendingLeaseIngestPayload(
-            router_id=log_env.router_id,
-            conversation_id="c-123",
-            decided_at_depth=4,
-            pending_lease=RoutingPendingLeaseBody(
-                model="openai/gpt-test",
-                reasoning_effort="medium",
-                turns=10,
-                reason="policy leased for 10 turns",
-                output_text='<think>hard task</think>{"action":"B","turns":10}',
-            ),
-        ),
-    )
-    assert stamped == 1
-    log_env.session.expire_all()
-    entry = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
-    assert entry.pending_lease_model == "openai/gpt-test"
-    assert entry.pending_lease_reasoning_effort == "medium"
-    assert entry.pending_lease_turns == 10
-    assert entry.pending_lease_reason == "policy leased for 10 turns"
-    assert entry.pending_lease_output_text == (
-        '<think>hard task</think>{"action":"B","turns":10}'
-    )
-
-    cleared = await log_env.service.record_pending_lease(
-        log_env.session,
-        RoutingPendingLeaseIngestPayload(
-            router_id=log_env.router_id,
-            conversation_id="c-123",
-            decided_at_depth=6,
-            pending_lease=None,
-        ),
-    )
-    assert cleared == 1
-    log_env.session.expire_all()
-    entry = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
-    assert entry.pending_lease_model is None
-    assert entry.pending_lease_turns is None
-    assert entry.pending_lease_reason is None
-    assert entry.pending_lease_output_text is None
-
-
-async def test_record_pending_lease_scrubs_reasons_for_zdr_routers(
-    log_env: LogEnv,
-) -> None:
-    from agent_host.contracts import (
-        RoutingPendingLeaseBody,
-        RoutingPendingLeaseIngestPayload,
-    )
-
-    await log_env.service.record_request(log_env.session, env_payload(log_env))
-    await log_env.session.execute(
-        update(ModelRouter).where(ModelRouter.id == log_env.router_id).values(zdr=True)
-    )
-    await log_env.session.commit()
-
-    stamped = await log_env.service.record_pending_lease(
-        log_env.session,
-        RoutingPendingLeaseIngestPayload(
-            router_id=log_env.router_id,
-            conversation_id="c-123",
-            decided_at_depth=4,
-            pending_lease=RoutingPendingLeaseBody(
-                model="openai/gpt-test",
-                reasoning_effort="off",
-                turns=5,
-                reason="never persisted",
-                output_text="<think>never persisted either</think>",
-            ),
-        ),
-    )
-    assert stamped == 1
-    log_env.session.expire_all()
-    entry = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
-    assert entry.pending_lease_model == "openai/gpt-test"
-    assert entry.pending_lease_reason is None
-    assert entry.pending_lease_output_text is None
-
-
-async def test_record_pending_lease_ignores_other_conversations(
-    log_env: LogEnv,
-) -> None:
-    from agent_host.contracts import (
-        RoutingPendingLeaseBody,
-        RoutingPendingLeaseIngestPayload,
-    )
-
-    await log_env.service.record_request(log_env.session, env_payload(log_env))
-
-    stamped = await log_env.service.record_pending_lease(
-        log_env.session,
-        RoutingPendingLeaseIngestPayload(
-            router_id=log_env.router_id,
-            conversation_id="different-conversation",
-            decided_at_depth=4,
-            pending_lease=RoutingPendingLeaseBody(
-                model="openai/gpt-test",
-                reasoning_effort="medium",
-                turns=10,
-                reason=None,
-            ),
-        ),
-    )
-    assert stamped == 0
-    log_env.session.expire_all()
-    entry = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
-    assert entry.pending_lease_model is None
-
-
-async def test_record_pending_lease_fences_out_stale_writes(
-    log_env: LogEnv,
-) -> None:
-    from agent_host.contracts import (
-        RoutingPendingLeaseBody,
-        RoutingPendingLeaseIngestPayload,
-    )
-
-    await log_env.service.record_request(log_env.session, env_payload(log_env))
-
-    def payload(depth: int, model: str | None) -> RoutingPendingLeaseIngestPayload:
-        return RoutingPendingLeaseIngestPayload(
-            router_id=log_env.router_id,
-            conversation_id="c-123",
-            decided_at_depth=depth,
-            pending_lease=None
-            if model is None
-            else RoutingPendingLeaseBody(
-                model=model, reasoning_effort="medium", turns=10, reason=None
-            ),
-        )
-
-    # Adoption clears at depth 6; a slow prefetch decided at depth 4 must not
-    # resurrect its stale stamp.
-    assert (
-        await log_env.service.record_pending_lease(log_env.session, payload(6, None))
-        == 1
-    )
-    assert (
-        await log_env.service.record_pending_lease(
-            log_env.session, payload(4, "openai/stale")
-        )
-        == 0
-    )
-    log_env.session.expire_all()
-    entry = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
-    assert entry.pending_lease_model is None
-
-    # The next cycle's prefetch, decided deeper, lands.
-    assert (
-        await log_env.service.record_pending_lease(
-            log_env.session, payload(8, "openai/fresh")
-        )
-        == 1
-    )
-    log_env.session.expire_all()
-    entry = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
-    assert entry.pending_lease_model == "openai/fresh"
-
-
-async def test_record_pending_lease_fence_covers_rows_appended_after_a_clear(
-    log_env: LogEnv,
-) -> None:
-    from agent_host.contracts import (
-        RoutingPendingLeaseBody,
-        RoutingPendingLeaseIngestPayload,
-    )
-
-    await log_env.service.record_request(log_env.session, env_payload(log_env))
-    # Adoption clears at depth 6, then the next turn appends a new row.
-    assert (
-        await log_env.service.record_pending_lease(
-            log_env.session,
-            RoutingPendingLeaseIngestPayload(
-                router_id=log_env.router_id,
-                conversation_id="c-123",
-                decided_at_depth=6,
-                pending_lease=None,
-            ),
-        )
-        == 1
-    )
-    appended = env_payload(log_env, request_id="chatcmpl-after-clear")
-    prefix_entry = appended.prefix_entry
-    assert prefix_entry is not None
-    appended = appended.model_copy(
-        update={
-            "prefix_entry": prefix_entry.model_copy(
-                update={"prefix_hash": "d" * 64, "lease_depth": 7}
-            )
-        }
-    )
-    await log_env.service.record_request(log_env.session, appended)
-
-    # The slow stale prefetch (decided at depth 4) must not stamp the new row.
-    stale = await log_env.service.record_pending_lease(
-        log_env.session,
-        RoutingPendingLeaseIngestPayload(
-            router_id=log_env.router_id,
-            conversation_id="c-123",
-            decided_at_depth=4,
-            pending_lease=RoutingPendingLeaseBody(
-                model="openai/stale", reasoning_effort="medium", turns=5, reason=None
-            ),
-        ),
-    )
-    assert stale == 0
-    log_env.session.expire_all()
-    rows = (await log_env.session.execute(select(RoutingPrefixEntry))).scalars().all()
-    assert all(row.pending_lease_model is None for row in rows)
-
-
-async def test_record_pending_lease_clips_runaway_output_text(
-    log_env: LogEnv,
-) -> None:
-    from agent_host.application.routing_logs import (
-        PENDING_LEASE_OUTPUT_TEXT_MAX_CHARS,
-    )
-    from agent_host.contracts import (
-        RoutingPendingLeaseBody,
-        RoutingPendingLeaseIngestPayload,
-    )
-
-    await log_env.service.record_request(log_env.session, env_payload(log_env))
-    await log_env.service.record_pending_lease(
-        log_env.session,
-        RoutingPendingLeaseIngestPayload(
-            router_id=log_env.router_id,
-            conversation_id="c-123",
-            decided_at_depth=4,
-            pending_lease=RoutingPendingLeaseBody(
-                model="openai/gpt-test",
-                reasoning_effort="medium",
-                turns=10,
-                reason="clipped trace",
-                output_text="x" * (PENDING_LEASE_OUTPUT_TEXT_MAX_CHARS + 500),
-            ),
-        ),
-    )
-    log_env.session.expire_all()
-    entry = (await log_env.session.execute(select(RoutingPrefixEntry))).scalar_one()
-    assert entry.pending_lease_output_text is not None
-    assert len(entry.pending_lease_output_text) <= PENDING_LEASE_OUTPUT_TEXT_MAX_CHARS
 
 
 async def test_record_imported_request_strips_routing_and_cost(

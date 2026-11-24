@@ -20,7 +20,6 @@ from agent_host.application import (
     ModelRouterService,
     RoutingInternalClient,
     RoutingProviderKeyChecker,
-    RoutingConversationTitleService,
     RoutingRequestLogService,
     StripeSdkCheckoutClient,
     UserErasureService,
@@ -28,11 +27,8 @@ from agent_host.application import (
 from agent_host.application.link import RoutingLinkApps
 from agent_host.db import build_async_engine, build_async_session_factory, metadata
 from agent_host.execution import (
-    ClaudeSubscriptionRecovery,
-    CodexSubscriptionRecovery,
     SubscriptionResets,
     SubscriptionUsageReader,
-    CostEventRepository,
     GcsObjectStore,
     GoogleKmsCredentialCipher,
     FileSystemObjectStore,
@@ -42,7 +38,6 @@ from agent_host.execution import (
     HttpCodexUsageClient,
     ManagedKeyConfig,
     OrganizationCredentialResolver,
-    RoutingUsageRecorder,
     SubscriptionOAuthClient,
 )
 from agent_host.execution.oauth_connections import (
@@ -69,16 +64,12 @@ class ApiDependencies:
     organization_credential_service: OrganizationCredentialService
     organization_credential_oauth_service: OrganizationCredentialOAuthService
     link_apps: RoutingLinkApps
-    claude_subscription_recovery: ClaudeSubscriptionRecovery
-    codex_subscription_recovery: CodexSubscriptionRecovery
     subscription_usage_reader: SubscriptionUsageReader
     subscription_resets: SubscriptionResets
     model_router_service: ModelRouterService
-    routing_conversation_title_service: RoutingConversationTitleService | None
     routing_request_log_service: RoutingRequestLogService | None
     eval_service: EvalService
     cost_event_service: CostEventService
-    routing_usage_recorder: RoutingUsageRecorder
     admin_service: AdminService
     user_erasure_service: UserErasureService
     billing_service: BillingService
@@ -142,14 +133,6 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             credential_service=organization_credential_service,
             oauth_client=subscription_oauth_client,
         ),
-        claude_subscription_recovery=ClaudeSubscriptionRecovery(
-            resolver=organization_credential_resolver,
-            reset_client=claude_client,
-        ),
-        codex_subscription_recovery=CodexSubscriptionRecovery(
-            resolver=organization_credential_resolver,
-            usage_client=codex_client,
-        ),
         subscription_usage_reader=SubscriptionUsageReader(
             session_factory=session_factory,
             resolver=organization_credential_resolver,
@@ -172,9 +155,6 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             organization_credential_resolver=organization_credential_resolver,
             codex_backend_url=settings.codex_backend_url,
         ),
-        routing_conversation_title_service=(
-            RoutingConversationTitleService() if settings.routing_log_bucket else None
-        ),
         routing_request_log_service=(
             RoutingRequestLogService(
                 object_store=object_store,
@@ -185,9 +165,6 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
         ),
         eval_service=EvalService(),
         cost_event_service=cost_event_service,
-        routing_usage_recorder=RoutingUsageRecorder(
-            CostEventRepository(session_factory)
-        ),
         admin_service=AdminService(),
         user_erasure_service=UserErasureService(object_store=object_store),
         billing_service=billing_service,
@@ -213,18 +190,12 @@ def apply_app_state(
     app.state.organization_credential_oauth_service = (
         dependencies.organization_credential_oauth_service
     )
-    app.state.claude_subscription_recovery = dependencies.claude_subscription_recovery
-    app.state.codex_subscription_recovery = dependencies.codex_subscription_recovery
     app.state.subscription_usage_reader = dependencies.subscription_usage_reader
     app.state.subscription_resets = dependencies.subscription_resets
     app.state.model_router_service = dependencies.model_router_service
-    app.state.routing_conversation_title_service = (
-        dependencies.routing_conversation_title_service
-    )
     app.state.routing_request_log_service = dependencies.routing_request_log_service
     app.state.eval_service = dependencies.eval_service
     app.state.cost_event_service = dependencies.cost_event_service
-    app.state.routing_usage_recorder = dependencies.routing_usage_recorder
     app.state.admin_service = dependencies.admin_service
     app.state.user_erasure_service = dependencies.user_erasure_service
     app.state.billing_service = dependencies.billing_service

@@ -10,10 +10,10 @@ from agent_host.contracts import (
     SubscriptionUsage,
     SubscriptionUsageWindow,
 )
+from agent_host.application import live_user_subscriptions
 from agent_host.db import OrganizationBillingSubscription, OrganizationCredential
 from agent_host.execution import (
     ClaudeResetGrant,
-    CodexUsage,
     SubscriptionOAuthProviderError,
     SubscriptionReset,
 )
@@ -22,25 +22,6 @@ from tests.helpers import (
     install_recording_invitation_email_sender,
     install_test_supabase_user,
 )
-
-
-class BlockedCodexUsageClient:
-    """Codex reports every plan blocked with no window or banked reset to use."""
-
-    def __init__(self) -> None:
-        self.reads = 0
-
-    async def usage(self, token: str, account_id: str | None) -> CodexUsage:
-        self.reads += 1
-        return CodexUsage(
-            allowed=False, limit_reached=True, windows=(), available_resets=0
-        )
-
-    async def reset_credit_ids(self, token: str, account_id: str | None) -> list[str]:
-        raise AssertionError("no banked reset should be read")
-
-    async def consume_reset(self, *args: object, **kwargs: object) -> str:
-        raise AssertionError("no banked reset should be spent")
 
 
 _DEVICE_CODE_PROVIDERS = {
@@ -455,149 +436,6 @@ def test_credential_list_reports_whether_autorouting_is_allowed() -> None:
     assert pro is True
 
 
-def test_subscription_usage_reported_by_routing_shows_until_its_window_resets() -> None:
-    internal_headers = {"X-Dari-Internal-Token": "test-routing-internal-token"}
-    with build_test_client() as client:
-        token = install_test_supabase_user(
-            client.app,
-            token="header.usage.payload",
-            subject="sup_usage_123",
-            email="usage@example.test",
-            display_name="Usage",
-        )
-        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(token))
-        organization_id = bootstrap.json()["organizations"][0]["id"]
-        user_id = bootstrap.json()["user_id"]
-        client.app.state.organization_credential_oauth_service._oauth_client = (
-            FakeSubscriptionOAuthClient()
-        )
-        started = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
-            headers=_auth_headers(token),
-            json={"provider": "anthropic_claude_code"},
-        )
-        connected = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
-            headers=_auth_headers(token),
-            json={
-                "session_token": started.json()["session_token"],
-                "authorization_response": "anthropic_claude_code-code",
-            },
-        )
-        assert connected.json()["usage"] is None
-        credential_id = connected.json()["id"]
-
-        def report(
-            user: str,
-            resets_at: datetime,
-            windows: list[dict[str, object]] | None = None,
-        ) -> int:
-            return client.post(
-                "/internal/routing/subscriptions/usage",
-                headers=internal_headers,
-                json={
-                    "user_id": user,
-                    "credential_id": credential_id,
-                    "utilization": 0.62,
-                    "resets_at": resets_at.isoformat(),
-                    "windows": windows
-                    if windows is not None
-                    else [
-                        {
-                            "minutes": 300,
-                            "utilization": 0.62,
-                            "resets_at": resets_at.isoformat(),
-                        },
-                        {
-                            "minutes": 10080,
-                            "utilization": 0.2,
-                            "resets_at": week_resets_at.isoformat(),
-                        },
-                        {
-                            "model_family": "fable",
-                            "minutes": 10080,
-                            "utilization": 1,
-                            "resets_at": week_resets_at.isoformat(),
-                        },
-                    ],
-                },
-            ).status_code
-
-        def listed_usage() -> object:
-            [credential] = client.get(
-                f"/v1/organizations/{organization_id}/credentials",
-                headers=_auth_headers(token),
-            ).json()["credentials"]
-            return credential["usage"]
-
-        resets_at = (datetime.now(tz=UTC) + timedelta(hours=3)).replace(microsecond=0)
-        week_resets_at = resets_at + timedelta(days=4)
-        assert report("usr_someone_else", resets_at) == 204
-        assert listed_usage() is None
-        assert report(user_id, resets_at) == 204
-        usage = listed_usage()
-        assert usage["utilization"] == 0.62
-        assert datetime.fromisoformat(usage["resets_at"]) == resets_at
-        assert [
-            (
-                window["label"],
-                window["minutes"],
-                window["utilization"],
-                window["model_family"],
-            )
-            for window in usage["windows"]
-        ] == [
-            ("5 Hour", 300, 0.62, None),
-            ("Weekly", 10080, 0.2, None),
-            ("Claude Fable Weekly", 10080, 1, "fable"),
-        ]
-        # Held until the weekly reset: the plan's weekly window shows full,
-        # and the Fable window keeps its own reading.
-        assert client.post(
-            "/internal/routing/subscriptions/unavailable",
-            headers=internal_headers,
-            json={
-                "user_id": user_id,
-                "oauth_provider": "anthropic_claude_code",
-                "unavailable_until": week_resets_at.isoformat(),
-                "reason": "Claude Code usage limit reached.",
-            },
-        ).json()["updated"]
-        assert [
-            (window["label"], window["utilization"])
-            for window in listed_usage()["windows"]
-        ] == [("5 Hour", 0.62), ("Weekly", 1), ("Claude Fable Weekly", 1)]
-        assert (
-            client.post(
-                f"/v1/organizations/{organization_id}/credentials/ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN/mark-available",
-                headers=_auth_headers(token),
-            ).status_code
-            == 200
-        )
-        # Model-specific and shared responses may omit each other's meters.
-        reported = [
-            {key: value for key, value in window.items() if key != "label"}
-            for window in usage["windows"]
-        ]
-        shared = [window for window in reported if window["model_family"] is None]
-        assert report(user_id, resets_at, shared) == 204
-        assert listed_usage()["windows"][-1]["model_family"] == "fable"
-        family = {**reported[-1], "utilization": 0.8}
-        assert report(user_id, week_resets_at, [family]) == 204
-        usage = listed_usage()
-        assert usage["utilization"] == 0.62
-        assert usage["windows"][-1]["utilization"] == 0.8
-        # The five hour window resetting leaves the weekly one in force.
-        assert report(user_id, datetime.now(tz=UTC) - timedelta(minutes=1)) == 204
-        usage = listed_usage()
-        assert usage["utilization"] == 0.2
-        assert datetime.fromisoformat(usage["resets_at"]) == week_resets_at
-        assert [window["model_family"] for window in usage["windows"]] == [
-            None,
-            "fable",
-        ]
-
-
 def test_listing_with_refresh_usage_reads_opencode_go_plans() -> None:
     with build_test_client() as client:
         token = install_test_supabase_user(
@@ -763,310 +601,6 @@ def test_a_failed_plan_usage_read_keeps_the_listing() -> None:
         assert credential["usage"] is None
 
 
-def test_subscription_model_hold_round_trips_through_the_api() -> None:
-    internal_headers = {"X-Dari-Internal-Token": "test-routing-internal-token"}
-    with build_test_client() as client:
-        token = install_test_supabase_user(
-            client.app,
-            token="header.modelholder.payload",
-            subject="sup_model_holder_123",
-            email="model-holder@example.test",
-            display_name="Model Holder",
-        )
-        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(token))
-        organization_id = bootstrap.json()["organizations"][0]["id"]
-        user_id = bootstrap.json()["user_id"]
-        client.app.state.organization_credential_oauth_service._oauth_client = (
-            FakeSubscriptionOAuthClient()
-        )
-        codex_usage = BlockedCodexUsageClient()
-        client.app.state.codex_subscription_recovery._usage_client = codex_usage
-        started = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
-            headers=_auth_headers(token),
-            json={"provider": "openai_codex"},
-        )
-        assert (
-            client.post(
-                f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
-                headers=_auth_headers(token),
-                json={
-                    "session_token": started.json()["session_token"],
-                    "authorization_response": "",
-                },
-            ).status_code
-            == 200
-        )
-
-        resets_at = (datetime.now(tz=UTC) + timedelta(days=2)).replace(microsecond=0)
-        held = client.post(
-            "/internal/routing/subscriptions/unavailable",
-            headers=internal_headers,
-            json={
-                "user_id": user_id,
-                "oauth_provider": "openai_codex",
-                "unavailable_until": resets_at.isoformat(),
-                "reason": "ChatGPT GPT-5.6 Spark usage limit reached.",
-                "model": "openai/gpt-5.6-spark",
-            },
-        )
-        assert held.status_code == 200
-        # The plan still serves its other models, so a retry can route.
-        assert held.json() == {"updated": True, "next_available": True}
-        # A model hold leaves the plan's own reset windows alone.
-        assert codex_usage.reads == 0
-
-        [credential] = client.get(
-            f"/v1/organizations/{organization_id}/credentials",
-            headers=_auth_headers(token),
-        ).json()["credentials"]
-        assert credential["unavailable_until"] is None
-        assert credential["subscription_active"] is True
-        assert [
-            (
-                hold["model"],
-                hold["display_name"],
-                datetime.fromisoformat(hold["unavailable_until"]),
-                hold["reason"],
-            )
-            for hold in credential["model_holds"]
-        ] == [
-            (
-                "openai/gpt-5.6-spark",
-                # Not in the catalog, so it keeps its id.
-                "openai/gpt-5.6-spark",
-                resets_at,
-                "ChatGPT GPT-5.6 Spark usage limit reached.",
-            )
-        ]
-
-        next_payload = {
-            "user_id": user_id,
-            "oauth_provider": "openai_codex",
-            "model": "openai/gpt-5.6-spark",
-        }
-        assert (
-            client.post(
-                "/internal/routing/subscriptions/next", json=next_payload
-            ).status_code
-            == 401
-        )
-        assert client.post(
-            "/internal/routing/subscriptions/next",
-            headers=internal_headers,
-            json=next_payload,
-        ).json() == {"credential_id": None, "api_key": None}
-        # Only this model is exhausted. Another model still uses the same plan.
-        serving = client.post(
-            "/internal/routing/subscriptions/next",
-            headers=internal_headers,
-            json={**next_payload, "model": "openai/gpt-5.6-sol"},
-        )
-        assert serving.status_code == 200
-        assert serving.json() == {
-            "credential_id": credential["id"],
-            "api_key": "openai_codex-access",
-        }
-
-        cleared = client.post(
-            f"/v1/organizations/{organization_id}/credentials/OPENAI_CODEX_OAUTH_TOKEN/mark-available",
-            headers=_auth_headers(token),
-        )
-        assert cleared.status_code == 200
-        assert cleared.json()["model_holds"] == []
-
-
-def test_subscription_usage_limit_hold_round_trips_through_the_api() -> None:
-    internal_headers = {"X-Dari-Internal-Token": "test-routing-internal-token"}
-    with build_test_client() as client:
-        token = install_test_supabase_user(
-            client.app,
-            token="header.holder.payload",
-            subject="sup_holder_123",
-            email="holder@example.test",
-            display_name="Holder",
-        )
-        bootstrap = client.post("/v1/me/bootstrap", headers=_auth_headers(token))
-        organization_id = bootstrap.json()["organizations"][0]["id"]
-        user_id = bootstrap.json()["user_id"]
-        client.app.state.organization_credential_oauth_service._oauth_client = (
-            FakeSubscriptionOAuthClient()
-        )
-        codex_usage = BlockedCodexUsageClient()
-        client.app.state.codex_subscription_recovery._usage_client = codex_usage
-        started = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
-            headers=_auth_headers(token),
-            json={"provider": "openai_codex"},
-        )
-        completed = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
-            headers=_auth_headers(token),
-            json={
-                "session_token": started.json()["session_token"],
-                "authorization_response": "",
-            },
-        )
-        assert completed.status_code == 200
-        assert completed.json()["unavailable_until"] is None
-
-        resets_at = (datetime.now(tz=UTC) + timedelta(hours=2)).replace(microsecond=0)
-        unauthorized = client.post(
-            "/internal/routing/subscriptions/unavailable",
-            headers={"X-Dari-Internal-Token": "wrong"},
-            json={
-                "user_id": user_id,
-                "oauth_provider": "openai_codex",
-                "unavailable_until": resets_at.isoformat(),
-                "reason": "ChatGPT usage limit reached.",
-            },
-        )
-        assert unauthorized.status_code == 401
-        held = client.post(
-            "/internal/routing/subscriptions/unavailable",
-            headers=internal_headers,
-            json={
-                "user_id": user_id,
-                "oauth_provider": "openai_codex",
-                "unavailable_until": resets_at.isoformat(),
-                "reason": "ChatGPT usage limit reached.",
-            },
-        )
-        assert held.status_code == 200
-        assert held.json() == {"updated": True, "next_available": False}
-        unknown = client.post(
-            "/internal/routing/subscriptions/unavailable",
-            headers=internal_headers,
-            json={
-                "user_id": user_id,
-                "oauth_provider": "anthropic_claude_code",
-                "unavailable_until": resets_at.isoformat(),
-                "reason": "Claude Code usage limit reached.",
-            },
-        )
-        assert unknown.json() == {"updated": False, "next_available": False}
-
-        listed = client.get(
-            f"/v1/organizations/{organization_id}/credentials",
-            headers=_auth_headers(token),
-        )
-        [credential] = listed.json()["credentials"]
-        assert datetime.fromisoformat(credential["unavailable_until"]) == resets_at
-        assert credential["unavailable_reason"] == "ChatGPT usage limit reached."
-        # Held with no usage reported, the hold names its own window.
-        assert [
-            (window["label"], window["utilization"])
-            for window in credential["usage"]["windows"]
-        ] == [("5 Hour", 1)]
-
-        cleared = client.post(
-            f"/v1/organizations/{organization_id}/credentials/OPENAI_CODEX_OAUTH_TOKEN/mark-available",
-            headers=_auth_headers(token),
-        )
-        assert cleared.status_code == 200
-        assert cleared.json()["unavailable_until"] is None
-        assert cleared.json()["unavailable_reason"] is None
-        missing = client.post(
-            f"/v1/organizations/{organization_id}/credentials/ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN/mark-available",
-            headers=_auth_headers(token),
-        )
-        assert missing.status_code == 404
-
-        another = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
-            headers=_auth_headers(token),
-            json={"provider": "openai_codex"},
-        )
-        second = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
-            headers=_auth_headers(token),
-            json={
-                "session_token": another.json()["session_token"],
-                "authorization_response": "",
-            },
-        )
-        assert second.status_code == 200
-        assert second.json()["name"] == "OPENAI_CODEX_OAUTH_TOKEN_2"
-        # The first connection keeps serving; the new one waits its turn.
-        assert second.json()["subscription_active"] is False
-        switched = client.post(
-            "/internal/routing/subscriptions/unavailable",
-            headers=internal_headers,
-            json={
-                "user_id": user_id,
-                "oauth_provider": "openai_codex",
-                "credential_id": completed.json()["id"],
-                "unavailable_until": resets_at.isoformat(),
-                "reason": "ChatGPT usage limit reached.",
-            },
-        )
-        assert switched.json() == {"updated": True, "next_available": True}
-        listed = client.get(
-            f"/v1/organizations/{organization_id}/credentials",
-            headers=_auth_headers(token),
-        )
-        assert [
-            (c["name"], c["subscription_active"], c["unavailable_until"] is not None)
-            for c in listed.json()["credentials"]
-        ] == [
-            ("OPENAI_CODEX_OAUTH_TOKEN", False, True),
-            ("OPENAI_CODEX_OAUTH_TOKEN_2", True, False),
-        ]
-        reconnect = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions",
-            headers=_auth_headers(token),
-            json={
-                "provider": "openai_codex",
-                "credential_name": "OPENAI_CODEX_OAUTH_TOKEN",
-            },
-        )
-        reconnected = client.post(
-            f"/v1/organizations/{organization_id}/credentials/oauth/sessions/complete",
-            headers=_auth_headers(token),
-            json={
-                "session_token": reconnect.json()["session_token"],
-                "authorization_response": "",
-            },
-        )
-        assert reconnected.json()["id"] == completed.json()["id"]
-        # Codex's own usage report refined each ChatGPT hold.
-        assert codex_usage.reads > 0
-
-        auto_reset = client.put(
-            f"/v1/organizations/{organization_id}/credentials/OPENAI_CODEX_OAUTH_TOKEN/auto-reset",
-            headers=_auth_headers(token),
-            json={"enabled": True},
-        )
-        assert auto_reset.status_code == 200
-        assert auto_reset.json()["auto_redeem_resets"] is True
-        missing_reset = client.put(
-            f"/v1/organizations/{organization_id}/credentials/ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN/auto-reset",
-            headers=_auth_headers(token),
-            json={"enabled": True},
-        )
-        assert missing_reset.status_code == 404
-
-        renamed = client.put(
-            f"/v1/organizations/{organization_id}/credentials/OPENAI_CODEX_OAUTH_TOKEN_2/label",
-            headers=_auth_headers(token),
-            json={"label": "Personal Plus"},
-        )
-        assert renamed.status_code == 200
-        assert renamed.json()["label"] == "Personal Plus"
-        too_long = client.put(
-            f"/v1/organizations/{organization_id}/credentials/OPENAI_CODEX_OAUTH_TOKEN_2/label",
-            headers=_auth_headers(token),
-            json={"label": "x" * 121},
-        )
-        assert too_long.status_code == 422
-        missing_rename = client.put(
-            f"/v1/organizations/{organization_id}/credentials/OPENAI_CODEX_OAUTH_TOKEN_9/label",
-            headers=_auth_headers(token),
-            json={"label": "Nope"},
-        )
-        assert missing_rename.status_code == 404
-
-
 class FakeResetClients:
     """ChatGPT and Claude each with one banked reset to spend."""
 
@@ -1107,7 +641,6 @@ class FakeResetClients:
 
 
 def test_subscription_resets_list_and_spend_on_request() -> None:
-    internal_headers = {"X-Dari-Internal-Token": "test-routing-internal-token"}
     with build_test_client() as client:
         token = install_test_supabase_user(
             client.app,
@@ -1122,7 +655,6 @@ def test_subscription_resets_list_and_spend_on_request() -> None:
         client.app.state.organization_credential_oauth_service._oauth_client = (
             FakeSubscriptionOAuthClient()
         )
-        client.app.state.codex_subscription_recovery._usage_client = BlockedCodexUsageClient()
         fake = FakeResetClients()
         resets = client.app.state.subscription_resets
         resets._codex = fake
@@ -1144,17 +676,17 @@ def test_subscription_resets_list_and_spend_on_request() -> None:
                 },
             ).status_code == 200
         base = f"/v1/organizations/{organization_id}/credentials"
-        held = client.post(
-            "/internal/routing/subscriptions/unavailable",
-            headers=internal_headers,
-            json={
-                "user_id": user_id,
-                "oauth_provider": "openai_codex",
-                "unavailable_until": (datetime.now(tz=UTC) + timedelta(hours=5)).isoformat(),
-                "reason": "ChatGPT usage limit reached.",
-            },
-        )
-        assert held.status_code == 200
+
+        async def hold_codex() -> None:
+            async with client.app.state.db_session_factory() as session:
+                [record] = await live_user_subscriptions(
+                    session, user_id=user_id, provider=SubscriptionOAuthProvider.OPENAI_CODEX
+                )
+                record.unavailable_until = datetime.now(tz=UTC) + timedelta(hours=5)
+                record.unavailable_reason = "ChatGPT usage limit reached."
+                await session.commit()
+
+        asyncio.run(hold_codex())
 
         listed = client.get(f"{base}/OPENAI_CODEX_OAUTH_TOKEN/resets", headers=_auth_headers(token))
         assert listed.status_code == 200

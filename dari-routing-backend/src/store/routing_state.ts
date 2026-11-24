@@ -10,8 +10,8 @@ import type {
 
 import type { RoutingDb } from "../db/client";
 
-// Ported from the control plane's routing_logs.py / routing_session_pins.py;
-// the clip limits and retention windows must stay equal to theirs.
+// The control plane's routing_logs.py ingest clips and expires the same rows;
+// the clip limits and retention windows must stay equal to its.
 const MODEL_NAME_MAX_CHARS = 240;
 const REASON_MAX_CHARS = 2000;
 const CONVERSATION_ID_MAX_CHARS = 64;

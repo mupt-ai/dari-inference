@@ -572,8 +572,8 @@ based on either header or field.
 - Overview aggregation and its metric definitions are in
   `dari/packages/gateway/src/activity/core.ts`.
 - The HTTP contract is exposed by `dari/packages/gateway/src/activity/routes.ts`.
-- The control plane tells the routing service who an Activity caller is and
-  serves retained payloads in
+- The routing service says who an Activity caller is and serves retained
+  payloads itself; the control plane only stores `dari traces import` uploads in
   `dari-backend/services/api/app/routes/internal/activity.py`.
 - Managed-credit billing is a separate path through
   `dari-routing-backend/src/telemetry/usage.ts` and `cost_events`.
