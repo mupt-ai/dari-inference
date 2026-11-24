@@ -6,6 +6,7 @@ import { interactionOptionsFingerprints } from "@mupt-ai/dari-gateway/context/in
 import type { InteractionRequest, ProviderIdentity } from "@mupt-ai/dari-gateway/interaction/types";
 import { chatCompletionsToInteraction } from "@mupt-ai/dari-gateway/protocol/input/chat_completions";
 import type { ProviderCompletion, ProviderEventStream } from "@mupt-ai/dari-gateway/providers/pi";
+import type { GatewayPlatform, SessionPin } from "@mupt-ai/dari-gateway/platform/platform";
 import type { SelectorBackend } from "@mupt-ai/dari-gateway/strategies/routing";
 import { drainBackgroundTelemetry } from "@mupt-ai/dari-gateway/telemetry/background";
 
@@ -417,7 +418,25 @@ const {
   createRequestHandler,
   startServer: startServerWithBackend,
 } = await import("./server");
+const { hostedPlatform } = await import("../platform/hosted_platform");
 mock.restore();
+
+const sessionPins = new Map<string, SessionPin>();
+
+// The hosted platform with its Postgres-backed prefix state and session pins
+// held in memory (their store has its own database tests).
+const testPlatform: GatewayPlatform = {
+  ...hostedPlatform,
+  writePrefixState: async (write) => {
+    if (testState.prefixStateDelayMs > 0) await sleep(testState.prefixStateDelayMs);
+    testState.prefixStatePayloads.push(structuredClone(write) as Record<string, unknown>);
+  },
+  writePendingLease: async () => {},
+  readSessionPin: async ({ routerId, pinKey }) => sessionPins.get(`${routerId}:${pinKey}`) ?? null,
+  writeSessionPin: async ({ routerId, pinKey, ...pin }) => {
+    sessionPins.set(`${routerId}:${pinKey}`, pin);
+  },
+};
 
 type AutoRouterAuthorize = Parameters<typeof createRequestHandler>[2] & {};
 const noAutoRouterAuthorize: AutoRouterAuthorize = async () => {
@@ -431,11 +450,11 @@ export function mockAutoRouterAuthorizer(authorize: AutoRouterAuthorize = noAuto
 }
 
 export function handleRequest(request: Request): Promise<Response> {
-  return createRequestHandler(selectorBackendForTest(), undefined, (apiKey) => autoRouterAuthorize(apiKey))(request);
+  return createRequestHandler(selectorBackendForTest(), testPlatform, (apiKey) => autoRouterAuthorize(apiKey))(request);
 }
 
 export function startServer(listenPort: number) {
-  return startServerWithBackend(listenPort, selectorBackendForTest());
+  return startServerWithBackend(listenPort, selectorBackendForTest(), testPlatform);
 }
 
 export function interactionMessageText(
@@ -497,14 +516,6 @@ export function routerFetchMock(args: {
     if (url.endsWith("/internal/routing/requests")) {
       testState.ingestPayloads.push(JSON.parse(String(init?.body)));
       return Response.json({ id: "rreq_test" }, { status: 202 });
-    }
-    if (url.endsWith("/internal/routing/prefix-entries")) {
-      if (testState.prefixStateDelayMs > 0) await sleep(testState.prefixStateDelayMs);
-      testState.prefixStatePayloads.push(JSON.parse(String(init?.body)));
-      return Response.json({ applied: true }, { status: 202 });
-    }
-    if (url.endsWith("/internal/routing/prefix-entries/pending-lease")) {
-      return Response.json({ applied: true }, { status: 202 });
     }
     if (url.endsWith("/internal/routing/subscriptions/usage")) {
       testState.subscriptionUsageCalls.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
@@ -782,6 +793,7 @@ beforeEach(() => {
   testState.ingestPayloads = [];
   testState.prefixStatePayloads = [];
   testState.prefixStateDelayMs = 0;
+  sessionPins.clear();
   testState.titleUpdates = [];
   testState.titleEligibilityRequests = [];
   testState.titleEligibilityResponse = { generation: "initial" };

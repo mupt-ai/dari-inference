@@ -1,4 +1,4 @@
-import { isReasoningEffort, isRecord } from "@mupt-ai/dari-router/policy-engine";
+import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
 import {
   type LinkGrantedPlan,
@@ -10,12 +10,8 @@ import type {
   GatewayPlatform,
   NextSubscription,
   NextSubscriptionRequest,
-  PendingLeaseWrite,
-  PrefixStateWrite,
   RequestRecord,
   ResolveRouterRequest,
-  SessionPin,
-  SessionPinKey,
   SubscriptionHold,
   SubscriptionUsageReport,
 } from "@mupt-ai/dari-gateway/platform/platform";
@@ -32,15 +28,14 @@ import {
 import { hostedLink, hostedLinkStore, hostedLinkUsers } from "./hosted_link";
 import { subscriptionOAuthProviderFor } from "@mupt-ai/dari-gateway/providers/subscription_limits";
 import { internalBackendFetch } from "./internal_backend";
+import { sharedRoutingDb } from "../db/client";
+import { routingStateFromDb } from "../store/routing_state";
 
 /** The hosted Dari platform: the control plane's internal API, Sentry, and PostHog. */
 export const hostedPlatform: GatewayPlatform = {
   accountsUrl: "https://app.dari.dev/credentials",
   resolveRouter,
-  writePrefixState,
-  writePendingLease,
-  readSessionPin,
-  writeSessionPin,
+  ...routingStateFromDb(sharedRoutingDb),
   markSubscriptionUnavailable,
   nextSubscription,
   recordSubscriptionUsage,
@@ -179,49 +174,6 @@ async function expectedResolutionError(
   if (typeof message !== "string" || !message.trim()) return null;
   if (code !== "personal_subscription_unavailable") return null;
   return new HttpError(424, message, code);
-}
-
-async function writePrefixState(write: PrefixStateWrite): Promise<void> {
-  const response = await internalBackendFetch("/internal/routing/prefix-entries", write);
-  if (!response.ok) {
-    throw new Error(`routing prefix-state ingest failed with status ${response.status}`);
-  }
-}
-
-async function writePendingLease(write: PendingLeaseWrite): Promise<void> {
-  const response = await internalBackendFetch("/internal/routing/prefix-entries/pending-lease", write);
-  if (!response.ok) {
-    throw new Error(`pending-lease ingest failed with status ${response.status}`);
-  }
-}
-
-async function readSessionPin(key: SessionPinKey): Promise<SessionPin | null> {
-  const response = await internalBackendFetch("/internal/routing/session-pins/lookup", {
-    router_id: key.routerId,
-    pin_key: key.pinKey,
-  });
-  if (!response.ok) {
-    throw new Error(`session-pin lookup failed with status ${response.status}`);
-  }
-  const body: unknown = await response.json();
-  const pin = isRecord(body) ? body.pin : undefined;
-  if (pin === null) return null;
-  if (!isRecord(pin) || typeof pin.model !== "string" || !isReasoningEffort(pin.reasoning_effort)) {
-    throw new Error("session-pin lookup returned a malformed pin");
-  }
-  return { model: pin.model, reasoningEffort: pin.reasoning_effort };
-}
-
-async function writeSessionPin(write: SessionPinKey & SessionPin): Promise<void> {
-  const response = await internalBackendFetch("/internal/routing/session-pins", {
-    router_id: write.routerId,
-    pin_key: write.pinKey,
-    model: write.model,
-    reasoning_effort: write.reasoningEffort,
-  });
-  if (!response.ok) {
-    throw new Error(`session-pin write failed with status ${response.status}`);
-  }
 }
 
 /**
