@@ -277,7 +277,7 @@ function isFresh(credential: StoredCredential, now: number): boolean {
 }
 
 /** `deserialize_subscription_oauth_credential`, checked against the row's provider. */
-function storedCredential(provider: SubscriptionOAuthProvider, plaintext: string): StoredCredential {
+export function storedCredential(provider: SubscriptionOAuthProvider, plaintext: string): StoredCredential {
   const invalid = () => new Error("Stored subscription credential is invalid.");
   let payload: unknown;
   try {
@@ -676,6 +676,29 @@ export async function markUserSubscriptionUnavailable(
   // Re-read: a concurrent hold may have landed on another plan meanwhile.
   const next = await activateUserSubscription(sql, await liveUserSubscriptions(sql, args.userId, args.provider));
   return { updated: true, nextAvailable: next !== null, credentialId: row.id };
+}
+
+/**
+ * The user's plan of this provider that serves now: within `credentialIds`
+ * when given, skipping plans holding `model`. With `moveActive`, the plan is
+ * also persisted as the active one. Null when the user has no such plan.
+ */
+export async function userPlanToServe(
+  sql: SQL,
+  args: {
+    userId: string;
+    provider: SubscriptionOAuthProvider;
+    credentialIds: Set<string> | null;
+    model?: string;
+    moveActive: boolean;
+  },
+): Promise<SubscriptionRow | null> {
+  let rows = await liveUserSubscriptions(sql, args.userId, args.provider);
+  const credentialIds = args.credentialIds;
+  if (credentialIds !== null) rows = rows.filter((record) => credentialIds.has(record.id));
+  if (rows.length === 0) return null;
+  if (args.moveActive) return await activateUserSubscription(sql, rows);
+  return activeUserSubscription(rows, args.model);
 }
 
 /** Whether any of a Link grant's subscriptions for the provider can serve now. */

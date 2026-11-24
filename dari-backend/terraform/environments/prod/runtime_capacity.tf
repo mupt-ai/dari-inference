@@ -7,7 +7,7 @@ variable "api_request_concurrency" {
 variable "api_database_pool_size" {
   description = "DB connections per API process, with zero overflow."
   type        = number
-  default     = 10
+  default     = 8
 }
 
 variable "database_connection_budget" {

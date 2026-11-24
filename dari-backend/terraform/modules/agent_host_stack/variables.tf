@@ -441,3 +441,13 @@ variable "aws_assume_role_secret_access_key" {
   default     = null
   sensitive   = true
 }
+
+variable "routing_resolve_mode" {
+  description = "Where the routing service gets router resolve: python (the API's answer), shadow (the API's answer, compared with its own), or direct (its own)."
+  type        = string
+  default     = "shadow"
+  validation {
+    condition     = contains(["python", "shadow", "direct"], var.routing_resolve_mode)
+    error_message = "routing_resolve_mode must be python, shadow, or direct."
+  }
+}

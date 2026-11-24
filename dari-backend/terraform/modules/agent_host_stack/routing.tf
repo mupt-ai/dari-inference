@@ -95,13 +95,31 @@ resource "google_service_account" "routing" {
   depends_on = [google_project_service.required]
 }
 
-resource "google_secret_manager_secret_iam_member" "routing_openai_api_key_access" {
-  count = local.routing_selector_uses_openai_secret ? 1 : 0
+# The selector's OpenAI key and the Dari-managed provider keys resolve hands
+# to managed-key requests, each read only when it is in use. Which keys are
+# configured is not itself secret.
+locals {
+  routing_managed_key_secrets = nonsensitive(toset([for name, used in {
+    OPENAI_API_KEY    = local.routing_selector_uses_openai_secret || local.openai_runtime_uses_api_key
+    FIREWORKS_API_KEY = local.fireworks_runtime_uses_api_key
+    ANTHROPIC_API_KEY = local.anthropic_runtime_uses_api_key
+    META_AI_API_KEY   = local.meta_runtime_uses_api_key
+    XAI_API_KEY       = local.xai_runtime_uses_api_key
+  } : name if used]))
+}
+
+resource "google_secret_manager_secret_iam_member" "routing_managed_key_access" {
+  for_each = local.routing_managed_key_secrets
 
   project   = var.project_id
-  secret_id = google_secret_manager_secret.runtime["OPENAI_API_KEY"].secret_id
+  secret_id = google_secret_manager_secret.runtime[each.value].secret_id
   role      = "roles/secretmanager.secretAccessor"
   member    = "serviceAccount:${google_service_account.routing.email}"
+}
+
+moved {
+  from = google_secret_manager_secret_iam_member.routing_openai_api_key_access[0]
+  to   = google_secret_manager_secret_iam_member.routing_managed_key_access["OPENAI_API_KEY"]
 }
 
 resource "google_secret_manager_secret_iam_member" "routing_grpo_policy_token_access" {
@@ -329,6 +347,96 @@ resource "google_cloud_run_v2_service" "routing" {
       }
 
       env {
+        name  = "DARI_ROUTING_RESOLVE_MODE"
+        value = var.routing_resolve_mode
+      }
+
+      # Dari-managed provider key, served to managed-key resolves. Prefixed:
+      # the provider library reads the bare name as an ambient fallback.
+      dynamic "env" {
+        for_each = local.fireworks_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.fireworks_api_key[0].version : "latest"] : []
+
+        content {
+          name = "DARI_MANAGED_FIREWORKS_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["FIREWORKS_API_KEY"].secret_id
+              version = env.value
+            }
+          }
+        }
+      }
+
+      # Dari-managed provider key, served to managed-key resolves. Prefixed:
+      # the provider library reads the bare name as an ambient fallback.
+      dynamic "env" {
+        for_each = local.openai_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.openai_api_key[0].version : "latest"] : []
+
+        content {
+          name = "DARI_MANAGED_OPENAI_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["OPENAI_API_KEY"].secret_id
+              version = env.value
+            }
+          }
+        }
+      }
+
+      # Dari-managed provider key, served to managed-key resolves. Prefixed:
+      # the provider library reads the bare name as an ambient fallback.
+      dynamic "env" {
+        for_each = local.anthropic_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.anthropic_api_key[0].version : "latest"] : []
+
+        content {
+          name = "DARI_MANAGED_ANTHROPIC_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["ANTHROPIC_API_KEY"].secret_id
+              version = env.value
+            }
+          }
+        }
+      }
+
+      # Dari-managed provider key, served to managed-key resolves. Prefixed:
+      # the provider library reads the bare name as an ambient fallback.
+      dynamic "env" {
+        for_each = local.meta_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.meta_ai_api_key[0].version : "latest"] : []
+
+        content {
+          name = "DARI_MANAGED_META_AI_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["META_AI_API_KEY"].secret_id
+              version = env.value
+            }
+          }
+        }
+      }
+
+      # Dari-managed provider key, served to managed-key resolves. Prefixed:
+      # the provider library reads the bare name as an ambient fallback.
+      dynamic "env" {
+        for_each = local.xai_runtime_uses_api_key ? [var.manage_runtime_secret_versions ? google_secret_manager_secret_version.xai_api_key[0].version : "latest"] : []
+
+        content {
+          name = "DARI_MANAGED_XAI_API_KEY"
+
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["XAI_API_KEY"].secret_id
+              version = env.value
+            }
+          }
+        }
+      }
+
+      env {
         name  = "DARI_ROUTING_GRPO_POLICY_ENDPOINT"
         value = var.routing_grpo_policy_endpoint
       }
@@ -418,7 +526,7 @@ resource "google_cloud_run_v2_service" "routing" {
     google_secret_manager_secret_iam_member.routing_aws_assume_role_secret_access,
     google_secret_manager_secret_iam_member.routing_grpo_policy_token_access,
     google_secret_manager_secret_iam_member.routing_jev_api_key_access,
-    google_secret_manager_secret_iam_member.routing_openai_api_key_access,
+    google_secret_manager_secret_iam_member.routing_managed_key_access,
     google_secret_manager_secret_iam_member.routing_posthog_api_key_access,
     google_secret_manager_secret_iam_member.routing_service_database_url_access,
     google_storage_bucket_iam_member.routing_routing_logs_bucket_access,
