@@ -127,6 +127,11 @@ services:
       # Direct reads and writes, over the routing_service login with the
       # routing_service_writer grants, as deployed.
       DARI_ROUTING_DATABASE_URL: postgres://routing_service:routing_service_dev@postgres:5432/agent_host
+      # Activity reads the payloads the API retained, from the same shared store.
+      OBJECT_STORE_BACKEND: filesystem
+      OBJECT_STORE_FILESYSTEM_ROOT: /tmp/agent-host-object-store
+      # Activity verifies dashboard sessions against Supabase, as the API does.
+      SUPABASE_URL: ${SUPABASE_URL:-}
       DARI_ROUTING_SELECTOR_API_KEY: ${DARI_ROUTING_SELECTOR_API_KEY:-${OPENAI_API_KEY:-}}
       DARI_CONVERSATION_TITLE_MODEL: ${DARI_CONVERSATION_TITLE_MODEL:-openai/gpt-5.6-luna}
       DARI_ROUTING_GRPO_POLICY_ENDPOINT: ${DARI_ROUTING_GRPO_POLICY_ENDPOINT:-}
@@ -151,6 +156,7 @@ services:
       - ./dari-routing-backend:/app/dari-routing-backend
       - routing-backend-node-modules:/app/dari-routing-backend/node_modules
       - ./dari/packages/gateway/src:/app/dari/packages/gateway/src
+      - agent-host-object-store:/tmp/agent-host-object-store
     restart: unless-stopped
 
   web:

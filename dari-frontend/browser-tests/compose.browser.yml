@@ -21,6 +21,11 @@ services:
       # No provider is ever called: a key check gets no answer, and the API
       # saves the key, as it does when a provider is down.
       HTTPS_PROXY: http://127.0.0.1:9
+      # Activity verifies dashboard sessions against the test auth server.
+      SUPABASE_URL: ${BROWSER_TEST_SUPABASE_URL:?BROWSER_TEST_SUPABASE_URL is required}
+      NO_PROXY: host.docker.internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
   web:
     command:

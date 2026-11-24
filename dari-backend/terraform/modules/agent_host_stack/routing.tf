@@ -273,6 +273,16 @@ resource "google_cloud_run_v2_service" "routing" {
         value = google_kms_crypto_key.credentials.id
       }
 
+      # Activity verifies dashboard sessions against Supabase, as the API does.
+      dynamic "env" {
+        for_each = local.supabase_configured ? [var.supabase_url] : []
+
+        content {
+          name  = "SUPABASE_URL"
+          value = env.value
+        }
+      }
+
       env {
         name  = "OBJECT_STORE_BACKEND"
         value = "gcs"

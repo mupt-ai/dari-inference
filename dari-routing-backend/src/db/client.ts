@@ -1,4 +1,6 @@
-import { SQL } from "bun";
+// Type-only, with `Bun.SQL` at call time: Node consumers of the hosted
+// platform (dari-training) load this module without the `bun` package.
+import type { SQL } from "bun";
 import { HttpError } from "@mupt-ai/dari-gateway/http/errors";
 
 type Env = Record<string, string | undefined>;
@@ -24,7 +26,7 @@ export type RoutingDb = {
 export function routingDb(env: Env = process.env): RoutingDb {
   const url = env.DARI_ROUTING_DATABASE_URL?.trim();
   if (!url) throw new Error("DARI_ROUTING_DATABASE_URL is not configured.");
-  const sql = new SQL({
+  const sql = new Bun.SQL({
     url,
     max: Number(env.DARI_ROUTING_DATABASE_POOL_SIZE ?? DEFAULT_POOL_SIZE),
     idleTimeout: 60,
