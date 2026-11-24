@@ -311,5 +311,5 @@ variable "aws_assume_role_secret_access_key" {
 variable "routing_resolve_mode" {
   description = "Where the routing service gets router resolve: python, shadow (compare with the API's), or direct."
   type        = string
-  default     = "shadow"
+  default     = "direct"
 }
