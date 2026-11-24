@@ -1180,6 +1180,17 @@ async def test_one_email_connects_each_workspace_separately() -> None:
         # that knows its own; it is added instead.
         await connect(None, None)
         assert await workspaces() == ["Acme", "Mupt Renamed", "None", "Personal"]
+        # A new connection reusing a disconnected one's name does not inherit
+        # its workspace.
+        async with factory() as session:
+            records = await live_user_subscriptions(
+                session, user_id="usr_owner", provider=provider
+            )
+            for record in records:
+                record.deleted_at = datetime.now(tz=UTC)
+            await session.commit()
+        await connect(None, None)
+        assert await workspaces() == ["None"]
     finally:
         await engine.dispose()
 

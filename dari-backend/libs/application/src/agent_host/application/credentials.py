@@ -470,9 +470,10 @@ class OrganizationCredentialService:
         record.kms_key_name = self._cipher.key_name
         record.value_fingerprint = _value_fingerprint(credential.access_token)
         metadata = credential.safe_metadata()
-        if credential.workspace_id is None:
+        if credential.workspace_id is None and not created:
             # A sign-in whose workspace could not be read keeps the one the
-            # connection already knew.
+            # connection already knew; a new connection reusing a disconnected
+            # one's name knows none.
             known = record.safe_metadata or {}
             for key in ("workspace_id", "workspace_name"):
                 if key in known:
