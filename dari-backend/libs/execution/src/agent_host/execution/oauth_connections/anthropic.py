@@ -123,50 +123,57 @@ async def with_profile_plan(
 ) -> SubscriptionOAuthCredential:
     # Claude Code reads the organization type from this profile, not the token.
     # Display metadata must not prevent saving an already-rotated refresh token.
+    account = await profile_account(credential.access_token)
+    if account is None:
+        return credential
+    return replace(
+        credential,
+        plan=account.get("plan"),
+        workspace_id=account.get("workspace_id"),
+        workspace_name=account.get("workspace_name"),
+    )
+
+
+async def profile_account(access_token: str) -> dict[str, str] | None:
+    """The plan and organization Claude's profile names, as `safe_metadata`
+    keys; None when the profile cannot be read."""
     try:
         profile = await get_json(
             PROFILE_URL,
             operation="Anthropic subscription profile lookup",
             headers={
-                "Authorization": f"Bearer {credential.access_token}",
+                "Authorization": f"Bearer {access_token}",
                 "anthropic-beta": "oauth-2025-04-20",
             },
         )
     except SubscriptionOAuthProviderError:
         logger.warning("Anthropic subscription profile unavailable; plan not updated.")
-        return credential
+        return None
     organization = profile.get("organization")
-    organization_type = (
-        organization.get("organization_type")
-        if isinstance(organization, dict)
-        else None
-    )
+    organization = organization if isinstance(organization, dict) else {}
     plans = {
         "claude_pro": "Pro",
         "claude_max": "Max",
         "claude_team": "Team",
         "claude_enterprise": "Enterprise",
     }
+    organization_type = organization.get("organization_type")
     plan_type = plans.get(organization_type) if isinstance(organization_type, str) else None
     # Claude names some plans differently from their type: a claude_max
     # organization can be on Ultra.
-    display = organization.get("plan_display_name") if isinstance(organization, dict) else None
+    display = organization.get("plan_display_name")
     plan = display if isinstance(display, str) and display else plan_type
-    workspace_id = organization.get("uuid") if isinstance(organization, dict) else None
-    name = organization.get("name") if isinstance(organization, dict) else None
-    return replace(
-        credential,
-        plan=plan,
-        workspace_id=workspace_id if isinstance(workspace_id, str) and workspace_id else None,
+    workspace_id = organization.get("uuid")
+    name = organization.get("name")
+    account = {
+        "plan": plan,
+        "workspace_id": workspace_id if isinstance(workspace_id, str) else None,
         # A personal plan's organization is named for the email; say Personal.
-        workspace_name=(
-            "Personal"
-            if plan_type in ("Pro", "Max")
-            else name
-            if isinstance(name, str) and name
-            else None
+        "workspace_name": (
+            "Personal" if plan_type in ("Pro", "Max") else name if isinstance(name, str) else None
         ),
-    )
+    }
+    return {key: value for key, value in account.items() if value}
 
 
 def credential_from_token(

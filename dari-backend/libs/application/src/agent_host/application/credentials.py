@@ -579,8 +579,10 @@ class OrganizationCredentialService:
         utilization: float,
         resets_at: datetime,
         windows: tuple[SubscriptionUsageWindow, ...],
+        account: dict[str, str] | None = None,
     ) -> bool:
-        """Store how much of its quota a subscription last reported used."""
+        """Store how much of its quota a subscription last reported used, and
+        the plan and workspace read with it."""
         # Locked like a token refresh, so neither write drops the other's keys.
         record = await session.scalar(
             select(OrganizationCredential)
@@ -624,6 +626,7 @@ class OrganizationCredentialService:
             )
         record.safe_metadata = {
             **record.safe_metadata,
+            **(account or {}),
             **usage.metadata(observed_at=now),
         }
         await session.commit()

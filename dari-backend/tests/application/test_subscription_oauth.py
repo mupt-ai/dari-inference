@@ -22,6 +22,7 @@ from agent_host.contracts import (
     SubscriptionOAuthAuthorization,
     SubscriptionOAuthCredential,
     SubscriptionOAuthProvider,
+    SubscriptionUsageWindow,
 )
 from agent_host.db import (
     Organization,
@@ -1174,5 +1175,63 @@ async def test_one_email_connects_each_workspace_separately() -> None:
         # Signing in to a workspace again replaces only that one.
         await connect("org-a", "Mupt Renamed")
         assert await workspaces() == ["Acme", "Mupt Renamed", "Personal"]
+    finally:
+        await engine.dispose()
+
+
+
+@pytest.mark.asyncio
+async def test_a_usage_reading_updates_the_plan_label() -> None:
+    engine, factory = await build_database()
+    cipher = InsecureTestCredentialCipher()
+    credentials = OrganizationCredentialService(
+        cipher=cipher, key_checker=StaticProviderKeyChecker()
+    )
+    provider = SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
+    name = "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN"
+    credential = replace(
+        subscription_credential(provider), account_email="ben@example.test", plan="Max"
+    )
+    try:
+        async with factory() as session:
+            await credentials.upsert_oauth_credential(
+                session,
+                "org_123",
+                name=name,
+                credential=credential,
+                encrypted_value=await cipher.encrypt(
+                    serialize_subscription_oauth_credential(credential)
+                ),
+                user_id="usr_owner",
+            )
+        async with factory() as session:
+            (record,) = await live_user_subscriptions(
+                session, user_id="usr_owner", provider=provider
+            )
+            resets_at = datetime.now(tz=UTC) + timedelta(days=2)
+            assert await credentials.record_user_oauth_usage(
+                session,
+                user_id="usr_owner",
+                credential_id=record.id,
+                utilization=0.1,
+                resets_at=resets_at,
+                windows=(
+                    SubscriptionUsageWindow(
+                        model_family=None,
+                        minutes=7 * 24 * 60,
+                        utilization=0.1,
+                        resets_at=resets_at,
+                    ),
+                ),
+                account={"plan": "Ultra", "workspace_id": "org-me"},
+            )
+        async with factory() as session:
+            (record,) = await live_user_subscriptions(
+                session, user_id="usr_owner", provider=provider
+            )
+            assert record.safe_metadata["plan"] == "Ultra"
+            assert record.safe_metadata["workspace_id"] == "org-me"
+            assert record.safe_metadata["account_email"] == "ben@example.test"
+            assert record.safe_metadata["usage_utilization"] == "0.1000"
     finally:
         await engine.dispose()

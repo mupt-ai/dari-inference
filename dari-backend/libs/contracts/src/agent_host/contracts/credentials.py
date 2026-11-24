@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
 import json
@@ -75,6 +75,9 @@ class SubscriptionUsage:
     utilization: float
     resets_at: datetime
     windows: tuple[SubscriptionUsageWindow, ...] = ()
+    # Plan and workspace read with the usage, so the label stays current
+    # between token refreshes; keys of `SubscriptionOAuthCredential.safe_metadata`.
+    account: dict[str, str] = field(default_factory=dict)
 
     @staticmethod
     def from_windows(

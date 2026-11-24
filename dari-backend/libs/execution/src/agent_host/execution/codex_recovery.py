@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 import json
 import logging
@@ -26,6 +26,7 @@ from agent_host.contracts import (
 )
 from agent_host.db import OrganizationCredential
 
+from .oauth_connections.openai import PERSONAL_PLANS
 from .organization_credentials import OrganizationCredentialResolver
 from .subscription_reset import SubscriptionReset
 
@@ -383,7 +384,15 @@ def codex_usage_from_report(report: dict[str, Any], *, now: datetime) -> Subscri
                 resets_at=datetime.fromtimestamp(reset_at, tz=UTC),
             )
         )
-    return SubscriptionUsage.from_windows(windows, now=now)
+    usage = SubscriptionUsage.from_windows(windows, now=now)
+    plan = report.get("plan_type")
+    if usage is None or not isinstance(plan, str) or not plan:
+        return usage
+    # The plan the usage is measured against, so the label follows an upgrade.
+    account = {"plan": plan.title()}
+    if plan in PERSONAL_PLANS:
+        account["workspace_name"] = "Personal"
+    return replace(usage, account=account)
 
 
 def _timestamp(value: object) -> datetime | None:

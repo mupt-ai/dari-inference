@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 import json
 import logging
@@ -28,6 +28,7 @@ from agent_host.contracts import (
 )
 from agent_host.db import OrganizationCredential
 
+from .oauth_connections.anthropic import profile_account
 from .organization_credentials import OrganizationCredentialResolver
 from .subscription_reset import SubscriptionReset
 
@@ -190,8 +191,13 @@ class HttpClaudeResetClient:
         self._reports.pop(hashlib.sha256(token.encode()).hexdigest(), None)
 
     async def subscription_usage(self, token: str) -> SubscriptionUsage | None:
-        """The plan's 5 hour and weekly windows, as the accounts views show them."""
-        return claude_usage_from_report(await self._report(token), now=datetime.now(tz=UTC))
+        """The plan's 5 hour and weekly windows, as the accounts views show
+        them, with the plan and organization the profile names now."""
+        usage = claude_usage_from_report(await self._report(token), now=datetime.now(tz=UTC))
+        if usage is None:
+            return None
+        account = await profile_account(token)
+        return replace(usage, account=account) if account else usage
 
     async def resets(self, token: str) -> list[SubscriptionReset]:
         """Every limit reset the account has left, the soonest to expire first."""

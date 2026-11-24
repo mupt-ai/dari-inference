@@ -126,6 +126,12 @@ class SubscriptionUsageReader:
         usage = await reader(token, account_id)
         if usage is None:
             return
+        account = dict(usage.account)
+        if (
+            record.oauth_provider == SubscriptionOAuthProvider.OPENAI_CODEX.value
+            and account_id
+        ):
+            account.setdefault("workspace_id", account_id)
         del self._unrecorded_at[credential_id]
         await self._credential_service.record_user_oauth_usage(
             session,
@@ -134,6 +140,7 @@ class SubscriptionUsageReader:
             utilization=usage.utilization,
             resets_at=usage.resets_at,
             windows=usage.windows,
+            account=account,
         )
 
 
