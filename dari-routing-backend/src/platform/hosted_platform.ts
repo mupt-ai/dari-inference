@@ -30,6 +30,8 @@ import { subscriptionOAuthProviderFor } from "@mupt-ai/dari-gateway/providers/su
 import { internalBackendFetch } from "./internal_backend";
 import { hostedSubscriptions, type HostedSubscriptions } from "./hosted_subscriptions";
 import { sharedRoutingDb } from "../db/client";
+import { ReportError } from "../store/routing_report";
+import { routingIngestFromDb, type RoutingIngest } from "./hosted_ingest";
 import { routingStateFromDb } from "../store/routing_state";
 
 /** The hosted Dari platform: Postgres, the control plane's internal API, Sentry, and PostHog. */
@@ -43,8 +45,7 @@ export function createHostedPlatform(
     markSubscriptionUnavailable: markSubscriptionUnavailable(subscriptions),
     nextSubscription: nextSubscription(subscriptions),
     recordSubscriptionUsage: recordSubscriptionUsage(subscriptions),
-    recordUsage,
-    recordRequest,
+    ...hostedReporting(routingIngestFromDb(sharedRoutingDb)),
     captureRequestError,
     captureOperationalError,
     link: hostedLink,
@@ -233,39 +234,43 @@ export function recordSubscriptionUsage(subscriptions: HostedSubscriptions) {
   };
 }
 
-async function recordUsage(usage: Record<string, unknown>): Promise<void> {
-  // Request tags attribute embedded usage; the control plane's usage contract
-  // has no field for them.
-  const { tags: _tags, ...payload } = usage;
-  const response = await internalBackendFetch("/internal/routing/usage", payload);
-  if (!response.ok) {
-    throw new Error(`Control plane rejected routing usage with HTTP ${response.status}.`);
-  }
-}
-
-function recordRequest(record: RequestRecord): void {
-  captureRouterOutcome({ distinctId: record.distinctId, properties: record.summary });
-  const requestReport = reportRoutingRequest(record.row);
-  trackBackgroundTelemetry(requestReport);
-  const titleTask = conversationTitleTaskForRequest({
-    interaction: record.interaction,
-    isNewConversation: record.isNewConversation,
-    zdr: record.zdr,
-    harnessConversationIdentity: record.harnessConversationIdentity,
-  });
-  if (titleTask !== null) {
-    trackBackgroundTelemetry(
-      requestReport
-        .then((requestRecordId) =>
-          requestRecordId
-            ? processConversationTitleTask(requestRecordId, titleTask)
-            : undefined,
-        )
-        .catch(() => {
-          console.error("conversation title report failed");
-        }),
-    );
-  }
+/** Billing and the request log, written straight to the control plane's database. */
+export function hostedReporting(ingest: RoutingIngest): Pick<GatewayPlatform, "recordUsage" | "recordRequest"> {
+  return {
+    async recordUsage(usage) {
+      // Request tags attribute embedded usage; the usage record has no
+      // field for them.
+      const { tags: _tags, ...payload } = usage;
+      await ingest.recordUsage(payload);
+    },
+    recordRequest(record) {
+      captureRouterOutcome({ distinctId: record.distinctId, properties: record.summary });
+      const requestReport = reportRoutingRequest(ingest, record.row);
+      trackBackgroundTelemetry(requestReport);
+      const titleTask = conversationTitleTaskForRequest({
+        interaction: record.interaction,
+        isNewConversation: record.isNewConversation,
+        zdr: record.zdr,
+        harnessConversationIdentity: record.harnessConversationIdentity,
+      });
+      if (titleTask !== null) {
+        trackBackgroundTelemetry(
+          requestReport
+            .then((requestRecordId) =>
+              requestRecordId
+                ? processConversationTitleTask(requestRecordId, titleTask, {
+                    eligible: ingest.eligibleTitle,
+                    report: ingest.recordTitle,
+                  })
+                : undefined,
+            )
+            .catch(() => {
+              console.error("conversation title report failed");
+            }),
+        );
+      }
+    },
+  };
 }
 
 // Matches the backend's ROUTING_INGEST_MAX_BYTES. Reports that would exceed
@@ -303,22 +308,31 @@ export function boundedIngestBody(
   return JSON.stringify({ ...payload, client_response_json: null, selector });
 }
 
-function reportRoutingRequest(payload: Record<string, unknown>): Promise<string | null> {
-  // The ingest returns the existing row for a repeated request id, so a retry
-  // after a timed-out attempt cannot duplicate the record or its fee.
-  return internalBackendFetch("/internal/routing/requests", boundedIngestBody(payload), {
-    attempts: 2,
-  })
-    .then(async (response) => {
-      if (!response.ok) {
-        console.error(`routing log ingest failed with status ${response.status}`);
+// Pause before the one retry of a failed report.
+const REPORT_RETRY_DELAY_MS = 250;
+
+async function reportRoutingRequest(ingest: RoutingIngest, row: Record<string, unknown>): Promise<string | null> {
+  // The report is stored as its JSON form: undefined fields drop and
+  // non-finite numbers become null, as they did on the wire.
+  let payload: unknown;
+  try {
+    payload = JSON.parse(boundedIngestBody(row));
+  } catch (error) {
+    console.error("routing log ingest failed", error);
+    return null;
+  }
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await ingest.recordRequest(payload);
+    } catch (error) {
+      // A repeated request ID returns the stored row, so one retry after a
+      // busy pool or a dropped connection cannot duplicate the record or its
+      // fee. A refused report would only be refused again.
+      if (attempt >= 2 || error instanceof ReportError) {
+        console.error("routing log ingest failed", error);
         return null;
       }
-      const body: unknown = await response.json().catch(() => null);
-      return isRecord(body) && typeof body.id === "string" ? body.id : null;
-    })
-    .catch((error) => {
-      console.error("routing log ingest failed", error);
-      return null;
-    });
+      await new Promise((resolve) => setTimeout(resolve, REPORT_RETRY_DELAY_MS));
+    }
+  }
 }

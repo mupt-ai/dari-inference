@@ -1,7 +1,7 @@
 import { isRecord } from "@mupt-ai/dari-router/policy-engine";
 
 import { isBackgroundRequest, type InteractionRequest } from "@mupt-ai/dari-gateway/interaction/types";
-import { internalBackendFetch } from "../../platform/internal_backend";
+import type { ConversationTitleGeneration } from "../../store/conversation_titles";
 import { completeInteractionModel } from "@mupt-ai/dari-gateway/providers/pi";
 import type { HarnessConversationIdentity } from "@mupt-ai/dari-gateway/runtime/harness_identity/index";
 import {
@@ -26,10 +26,13 @@ export type ConversationTitleTask = {
   context: ConversationTitleContext;
 };
 
+/** Title work is decided and stored in the request log. */
 type ConversationTitleDependencies = {
-  completeModel: typeof completeInteractionModel;
-  eligible: typeof eligibleConversationTitleGeneration;
-  report: typeof reportConversationTitle;
+  /** The title the request's conversation still wants, if any. */
+  eligible(requestRecordId: string, trigger: ConversationTitleTask["trigger"]): Promise<ConversationTitleGeneration | null>;
+  /** Stores the title unless the conversation no longer wants it. */
+  report(requestRecordId: string, title: string): Promise<unknown>;
+  completeModel?: typeof completeInteractionModel;
 };
 
 type ConversationTitleFailure =
@@ -117,10 +120,15 @@ export function conversationTitleTaskForRequest(args: {
 export async function processConversationTitleTask(
   requestRecordId: string,
   task: ConversationTitleTask,
-  dependencies: Partial<ConversationTitleDependencies> = {},
+  dependencies: ConversationTitleDependencies,
 ): Promise<void> {
-  const eligible = dependencies.eligible ?? eligibleConversationTitleGeneration;
-  const generation = await eligible(requestRecordId, task.trigger);
+  let generation: ConversationTitleGeneration | null;
+  try {
+    generation = await dependencies.eligible(requestRecordId, task.trigger);
+  } catch {
+    logConversationTitleFailure("eligibility_error");
+    return;
+  }
   if (generation === null) return;
 
   const title = await generateConversationTitleFromContext(
@@ -128,50 +136,12 @@ export async function processConversationTitleTask(
     dependencies.completeModel ?? completeInteractionModel,
   );
   if (title === null) return;
-  await (dependencies.report ?? reportConversationTitle)(requestRecordId, title);
-}
-
-async function eligibleConversationTitleGeneration(
-  requestRecordId: string,
-  trigger: ConversationTitleTask["trigger"],
-): Promise<"initial" | "refresh" | null> {
   try {
-    const response = await internalBackendFetch(
-      `/internal/routing/requests/${encodeURIComponent(requestRecordId)}/conversation-title/eligibility`,
-      { trigger },
-    );
-    if (!response.ok) {
-      logConversationTitleFailure("eligibility_error");
-      return null;
-    }
-    const body: unknown = await response.json().catch(() => null);
-    if (!isRecord(body)) {
-      logConversationTitleFailure("eligibility_error");
-      return null;
-    }
-    return body.generation === "initial" || body.generation === "refresh"
-      ? body.generation
-      : null;
+    await dependencies.report(requestRecordId, title);
   } catch {
-    logConversationTitleFailure("eligibility_error");
-    return null;
+    // The typed log intentionally excludes request content and IDs.
+    logConversationTitleFailure("ingest_error");
   }
-}
-
-async function reportConversationTitle(
-  requestRecordId: string,
-  title: string,
-): Promise<void> {
-  try {
-    const response = await internalBackendFetch(
-      `/internal/routing/requests/${encodeURIComponent(requestRecordId)}/conversation-title`,
-      { title },
-    );
-    if (response.ok) return;
-  } catch {
-    // The typed log below intentionally excludes request content and IDs.
-  }
-  logConversationTitleFailure("ingest_error");
 }
 
 function conversationTitleModel(): string {

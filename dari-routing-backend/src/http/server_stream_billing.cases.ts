@@ -259,7 +259,6 @@ test("managed-key API requests bill usage to the organization", async () => {
 
   expect(response.status).toBe(200);
   expect(testState.usageCalls).toHaveLength(1);
-  expect(testState.usageCalls[0].token).toBe("internal-token");
   expect(testState.usageCalls[0].body).toMatchObject({
     organization_id: "org_1",
     router_id: "rtr_managed",

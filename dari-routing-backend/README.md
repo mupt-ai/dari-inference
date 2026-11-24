@@ -12,14 +12,13 @@ bun install --frozen-lockfile
 After editing gateway files, new files need `rm -rf node_modules/@mupt-ai/dari-gateway && bun install` before hosted code can import them.
 
 `POST /v1/request-costs` accepts `{ "request_ids": ["<request UUID>"] }` with the same
-Bearer API key used for inference. The control plane scopes records to that exact key
-and organization; no prompts, credentials, or provider resolution are returned. Unknown
+Bearer API key used for inference. The service reads them straight from the request
+log, scoped to that exact key and organization; no prompts, credentials, or provider resolution are returned. Unknown
 IDs are omitted and incomplete or estimated pricing is null. The response marks
 `complete: false` when any requested ID is not yet available, so callers must not sum
 partial results. `model_cost_usd` is a
 provider reference-rate equivalent, not subscription cash billed; sandbox, selector
-infrastructure, and router fees are excluded. Deploy the additive control-plane endpoint
-before this runtime. `dari router request-costs <UUID>...` exposes the same read-only lookup.
+infrastructure, and router fees are excluded. `dari router request-costs <UUID>...` exposes the same read-only lookup.
 
 ## Local development
 
@@ -40,6 +39,13 @@ DARI_ROUTING_INTERNAL_TOKEN=...
 # Activity reads (the gateway's src/activity), over a read-only connection
 # as the routing_activity login.
 DARI_ACTIVITY_DATABASE_URL=postgres://routing_activity:...@host:5432/agent_host
+# The request log, billing, and request-cost lookups, written and read as
+# the routing_service login (routing_service_writer grants).
+DARI_ROUTING_DATABASE_URL=postgres://routing_service:...@host:5432/agent_host
+DARI_ROUTING_DATABASE_POOL_SIZE=3
+# Request content blobs, where the control plane reads them.
+OBJECT_STORE_BACKEND=gcs
+ROUTING_LOG_BUCKET=...
 DARI_ROUTING_SELECTOR_API_KEY=...
 DARI_CONVERSATION_TITLE_MODEL=openai/gpt-5.6-luna
 DARI_ROUTING_GRPO_POLICY_ENDPOINT=https://your-policy-service.example.com/v1

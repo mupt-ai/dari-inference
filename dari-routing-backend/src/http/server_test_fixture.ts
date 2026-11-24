@@ -9,6 +9,8 @@ import type { ProviderCompletion, ProviderEventStream } from "@mupt-ai/dari-gate
 import type { GatewayPlatform, SessionPin } from "@mupt-ai/dari-gateway/platform/platform";
 import type { SelectorBackend } from "@mupt-ai/dari-gateway/strategies/routing";
 import { drainBackgroundTelemetry } from "@mupt-ai/dari-gateway/telemetry/background";
+import type { RoutingIngest } from "../platform/hosted_ingest";
+import { parseRoutingRequestReport, parseUsageCostReport } from "../store/routing_report";
 import type { HostedSubscriptions } from "../platform/hosted_subscriptions";
 
 export const originalFetch = globalThis.fetch;
@@ -62,7 +64,7 @@ export const testState: {
   completionGate: Promise<void> | null;
   // Runs after the completion mock has built its message and before it returns.
   completionBeforeReturn: (() => void) | null;
-  usageCalls: Array<{ token: string | null; body: Record<string, unknown> }>;
+  usageCalls: Array<{ body: Record<string, unknown> }>;
   streamEvents: ((model: string) => AsyncIterable<Record<string, unknown>>) | null;
   completionResponseOverride: Record<string, unknown> | null;
   modelMetadataById: Record<string, {
@@ -415,12 +417,36 @@ mock.module("@mupt-ai/dari-gateway/providers/pi", () => ({
 }));
 
 const { createLlmSelectorBackend } = await import("@mupt-ai/dari-gateway/strategies/routing");
-const { createHostedPlatform } = await import("../platform/hosted_platform");
+const { createHostedPlatform, hostedReporting } = await import("../platform/hosted_platform");
 const {
   createRequestHandler,
   startServer: startServerWithBackend,
 } = await import("./server");
 mock.restore();
+
+// The request log and billing as the tests record them, in place of the
+// control plane's database. Every report must pass the stored contract.
+const testIngest: RoutingIngest = {
+  async recordUsage(payload) {
+    parseUsageCostReport(payload);
+    testState.usageCalls.push({ body: payload as Record<string, unknown> });
+    return "cost_1";
+  },
+  async recordRequest(payload) {
+    parseRoutingRequestReport(payload);
+    testState.ingestPayloads.push(payload as Record<string, unknown>);
+    return "rreq_test";
+  },
+  async eligibleTitle(requestId, trigger) {
+    testState.titleEligibilityRequests.push({ requestId, trigger });
+    return testState.titleEligibilityResponse.generation;
+  },
+  async recordTitle(requestId, title) {
+    testState.titleUpdates.push({ requestId, title });
+    if (testState.titleUpdateStatus !== 200) throw new Error("title update unavailable");
+    return true;
+  },
+};
 
 // The control plane's subscription answers, as the cases set them in `testState`.
 const fixtureSubscriptions: HostedSubscriptions = {
@@ -471,6 +497,7 @@ const sessionPins = new Map<string, SessionPin>();
 // held in memory (their store has its own database tests).
 const testPlatform: GatewayPlatform = {
   ...fixturePlatform,
+  ...hostedReporting(testIngest),
   writePrefixState: async (write) => {
     if (testState.prefixStateDelayMs > 0) await sleep(testState.prefixStateDelayMs);
     testState.prefixStatePayloads.push(structuredClone(write) as Record<string, unknown>);
@@ -556,41 +583,6 @@ export function routerFetchMock(args: {
         testState.jevResponse?.(body) ?? { detail: "no Jev response configured" },
         { status: testState.jevResponse ? 200 : 500 },
       );
-    }
-    if (url.endsWith("/internal/routing/requests")) {
-      testState.ingestPayloads.push(JSON.parse(String(init?.body)));
-      return Response.json({ id: "rreq_test" }, { status: 202 });
-    }
-    const eligibilityMatch = url.match(
-      /\/internal\/routing\/requests\/([^/]+)\/conversation-title\/eligibility$/,
-    );
-    if (eligibilityMatch) {
-      const body = JSON.parse(String(init?.body));
-      testState.titleEligibilityRequests.push({
-        requestId: decodeURIComponent(eligibilityMatch[1]),
-        trigger: String(body.trigger),
-      });
-      return Response.json(testState.titleEligibilityResponse);
-    }
-    const titleMatch = url.match(/\/internal\/routing\/requests\/([^/]+)\/conversation-title$/);
-    if (titleMatch) {
-      const body = JSON.parse(String(init?.body));
-      testState.titleUpdates.push({
-        requestId: decodeURIComponent(titleMatch[1]),
-        title: String(body.title),
-      });
-      if (testState.titleUpdateStatus !== 200) {
-        return Response.json(
-          { detail: "title update unavailable" },
-          { status: testState.titleUpdateStatus },
-        );
-      }
-      return Response.json({ updated: true });
-    }
-    if (url.endsWith("/internal/routing/usage")) {
-      const headers = new Headers(init?.headers);
-      testState.usageCalls.push({ token: headers.get("x-dari-internal-token"), body: JSON.parse(String(init?.body)) });
-      return Response.json({ event_id: "cost_1" });
     }
     expect(url).toBe(
       `https://api.internal/internal/routing/routers/${args.expectedRouterId ?? "rtr_managed"}/resolve`,
