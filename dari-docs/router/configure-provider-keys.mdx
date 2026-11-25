@@ -20,7 +20,6 @@ Run `dari accounts` and choose **Add a subscription**, or open **Subscriptions &
 | --- | --- |
 | Claude Code | Claude models, in Claude Code only |
 | ChatGPT | OpenAI models, in any agent |
-| GitHub Copilot | Claude, GPT, Grok, Gemini, and Kimi models, in any agent |
 | Grok | xAI models, in any agent |
 | Muse Code | Meta models, in Muse Code only |
 | OpenCode Go | Kimi, GLM, and DeepSeek models, in any agent |
@@ -30,7 +29,7 @@ Subscriptions are personal. Each person on your team connects their own, and the
 
 Connect more than one to pool them. Dari uses one at a time and moves to the next when it hits its limit.
 
-When several of your plans serve a model, a request tries the model maker's plan first, then the others in this order: Claude Code, ChatGPT, Grok, Muse Code, OpenCode Go, GitHub Copilot, Vercel Token Pass. A plan that is paused or whose sign-in the provider rejects is skipped within the same request.
+When several of your plans serve a model, a request tries the model maker's plan first, then the others in this order: Claude Code, ChatGPT, Grok, Muse Code, OpenCode Go, Vercel Token Pass. A plan that is paused or whose sign-in the provider rejects is skipped within the same request.
 
 ## Add An API Key
 
@@ -81,6 +80,6 @@ Paused subscriptions show in `dari accounts` and on **Subscriptions & Keys**. **
     Meta limits a Muse Code subscription to Muse Code itself ([Muse Code subscriptions](https://dev.meta.ai/docs/muse-code/subscriptions)). Dari recognizes Muse Code by the `x-client-id` header it sends.
   </Accordion>
   <Accordion title="Command-line reference">
-    `dari accounts subscription connect <codex|claude-code|github-copilot|grok|muse-code|opencode-go|vercel-token-pass>` connects a subscription. `dari accounts subscription mark-available <provider>` ends a pause. To choose subscriptions and fallback in a router file, see [Router YAML](/router/create-a-router#router-spec).
+    `dari accounts subscription connect <codex|claude-code|grok|muse-code|opencode-go|vercel-token-pass>` connects a subscription. `dari accounts subscription mark-available <provider>` ends a pause. To choose subscriptions and fallback in a router file, see [Router YAML](/router/create-a-router#router-spec).
   </Accordion>
 </AccordionGroup>

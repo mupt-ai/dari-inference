@@ -1648,7 +1648,7 @@ async def test_router_subscription_settings_validate_and_persist() -> None:
 
 @pytest.mark.parametrize(
     "plan_provider",
-    ["opencode-go", "github-copilot", "vercel-token-pass"],
+    ["opencode-go", "vercel-token-pass"],
 )
 def test_flat_plans_are_always_served_by_their_subscription_without_api_fallback(
     plan_provider: str,
@@ -1705,14 +1705,13 @@ def test_subscription_providers_accept_any_provider_a_plan_serves() -> None:
 
     assert model_plan_providers("moonshotai/Kimi-K3") == (
         "opencode-go",
-        "github-copilot",
         "vercel-token-pass",
     )
     assert model_plan_providers("google/gemini-4-neon") == ()
     assert subscription_capable_providers(
         {
-            "google/gemini-4-argon": "google",
             "google/gemini-4-neon": "google",
+            "moonshotai/Kimi-K3": "fireworks",
             "deepseek-ai/DeepSeek-V4-Pro-0813": "fireworks",
         }
-    ) == {"google"}
+    ) == {"fireworks"}

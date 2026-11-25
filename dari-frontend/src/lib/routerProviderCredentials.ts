@@ -22,7 +22,6 @@ export const SUBSCRIPTION_MODEL_PROVIDERS: Partial<
   xai: { oauthProvider: "xai_grok", title: "Grok" },
   meta: { oauthProvider: "meta_muse", title: "Muse Code" },
   "opencode-go": { oauthProvider: "opencode_go", title: "OpenCode Go" },
-  "github-copilot": { oauthProvider: "github_copilot", title: "GitHub Copilot" },
   "vercel-token-pass": { oauthProvider: "vercel_token_pass", title: "Vercel Token Pass" },
 };
 
@@ -47,7 +46,6 @@ export function modelPlanProviders(
 // Providers only a personal subscription serves: these plans have no API
 // credential behind them, so they take no router key and always use it.
 export const SUBSCRIPTION_ONLY_PROVIDERS = new Set([
-  "github-copilot",
   "opencode-go",
   "vercel-token-pass",
 ]);

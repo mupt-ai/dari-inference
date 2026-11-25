@@ -120,13 +120,12 @@ const SUBSCRIPTION_OAUTH_PROVIDERS: ReadonlyArray<[string, SubscriptionOAuthProv
   ["xai", "xai_grok"],
   ["meta", "meta_muse"],
   ["opencode-go", "opencode_go"],
-  ["github-copilot", "github_copilot"],
   ["vercel-token-pass", "vercel_token_pass"],
 ] as ReadonlyArray<[string, SubscriptionOAuthProvider]>;
 const OAUTH_BY_PROVIDER = new Map(SUBSCRIPTION_OAUTH_PROVIDERS);
 const PROVIDER_BY_OAUTH = new Map(SUBSCRIPTION_OAUTH_PROVIDERS.map(([provider, oauth]) => [oauth as string, provider]));
 const PLAN_PROVIDERS = SUBSCRIPTION_OAUTH_PROVIDERS.map(([provider]) => provider);
-const SUBSCRIPTION_ONLY_PROVIDERS = new Set(["github-copilot", "opencode-go", "vercel-token-pass"]);
+const SUBSCRIPTION_ONLY_PROVIDERS = new Set(["opencode-go", "vercel-token-pass"]);
 const SUBSCRIPTION_CLIENT_HARNESSES = new Map([["anthropic", "claude_code"], ["meta", "muse_code"]]);
 
 /** `PersonalSubscriptionUnavailableError` and its Link grant form: a 424. */

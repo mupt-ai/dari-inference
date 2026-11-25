@@ -209,13 +209,6 @@ const fireworksGroup: RouterModelGroup = {
   }],
 };
 
-// Copilot also serves Claude Opus 5, so its plans follow Anthropic's.
-const copilotGroup: RouterModelGroup = {
-  provider: "github-copilot",
-  provider_label: "GitHub Copilot",
-  models: [{ ...anthropicGroup.models[0], provider: "github-copilot" }],
-};
-
 // An open-weights model on Fireworks that two flat plans also serve.
 const kimiModel = {
   id: "moonshotai/kimi-k3",
@@ -228,7 +221,7 @@ const kimiModel = {
 const kimiGroups: RouterModelGroup[] = [
   { provider: "opencode-go", provider_label: "OpenCode Go", models: [{ ...kimiModel, provider: "opencode-go" }] },
   { provider: "fireworks", provider_label: "Fireworks", models: [{ ...kimiModel, provider: "fireworks" }] },
-  { provider: "github-copilot", provider_label: "GitHub Copilot", models: [{ ...kimiModel, provider: "github-copilot" }] },
+  { provider: "vercel-token-pass", provider_label: "Vercel Token Pass", models: [{ ...kimiModel, provider: "vercel-token-pass" }] },
 ];
 
 function renderCredentialEditing(props: {
@@ -244,7 +237,7 @@ function renderCredentialEditing(props: {
     renderToStaticMarkup(
       <MemoryRouter>
         <RouterModelChecklist
-          groups={[...groups, copilotGroup, anthropicGroup, fireworksGroup, ...kimiGroups]}
+          groups={[...groups, anthropicGroup, fireworksGroup, ...kimiGroups]}
           value={props.value}
           onChange={() => undefined}
           modelProviders={props.modelProviders}
@@ -315,10 +308,7 @@ test("a subscribed model lists its plans in order and picks its API fallback: No
   expect(notConnected).toMatch(/aria-pressed="true"[^>]*>Subscription</);
   expect(notConnected).toContain('aria-label="Claude Opus 5 API Fallback"');
   expect(notConnected).not.toContain("API Fallback Credential");
-  // The maker's plan first, then the other plans that offer the model.
-  expect(notConnected).toMatch(
-    /aria-label="Claude Opus 5 Plans".*Claude Code<\/li>.*GitHub Copilot<\/li><\/ol>/,
-  );
+  expect(notConnected).toMatch(/aria-label="Claude Opus 5 Plans".*Claude Code<\/li><\/ol>/);
   expect(notConnected).toContain("Claude Code plans only serve Claude Code.");
   expect(notConnected).toContain("You have no plan connected that serves this model.");
   expect(notConnected).toContain('href="/credentials"');
@@ -350,7 +340,7 @@ test("Subscription keeps a model on its own provider and tries the plans that of
 
   expect(markup).toMatch(/aria-pressed="true"[^>]*>Subscription</);
   expect(markup).toMatch(
-    /aria-label="Kimi K3 Plans".*OpenCode Go<\/li>.*GitHub Copilot<\/li><\/ol>/,
+    /aria-label="Kimi K3 Plans".*OpenCode Go<\/li>.*Vercel Token Pass<\/li><\/ol>/,
   );
   expect(markup).not.toContain("no plan connected");
   // Fireworks has its own key, so the API fallback still applies.

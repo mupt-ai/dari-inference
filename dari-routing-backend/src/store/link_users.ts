@@ -45,7 +45,6 @@ const SUBSCRIPTION_CREDENTIAL_NAMES: Record<SubscriptionProvider, string> = {
   anthropic_claude_code: "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
   meta_muse: "META_MUSE_OAUTH_TOKEN",
   opencode_go: "OPENCODE_GO_OAUTH_TOKEN",
-  github_copilot: "GITHUB_COPILOT_OAUTH_TOKEN",
   xai_grok: "XAI_GROK_OAUTH_TOKEN",
   vercel_token_pass: "VERCEL_TOKEN_PASS_API_KEY",
 };

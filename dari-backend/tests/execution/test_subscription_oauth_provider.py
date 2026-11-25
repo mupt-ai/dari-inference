@@ -22,7 +22,6 @@ from agent_host.execution import (
 )
 from agent_host.execution.oauth_connections import (
     AnthropicClaudeCodeOAuthConnection,
-    GitHubCopilotOAuthConnection,
     MetaMuseOAuthConnection,
     OpenAIOAuthConnection,
     OpenCodeGoConnection,
@@ -31,7 +30,6 @@ from agent_host.execution.oauth_connections import (
     anthropic,
     authorization,
     encoding,
-    github,
     http,
     meta,
     opencode,
@@ -957,105 +955,6 @@ async def test_token_pass_usage_is_read_with_the_pass_key(monkeypatch) -> None:
         ("https://ai-gateway.vercel.sh/v1/credits", {"Authorization": "Bearer vck_pass"}, 8)
     ]
     assert usage is not None and usage.utilization == 0.5
-
-
-@pytest.mark.asyncio
-async def test_github_copilot_device_flow_buys_copilot_tokens_with_the_github_token(
-    monkeypatch,
-) -> None:
-    forms: list[tuple[str, dict, dict | None]] = []
-    gets: list[tuple[str, dict | None]] = []
-    token_responses = [
-        # GitHub answers a pending approval with 200 and an error body.
-        {"error": "authorization_pending"},
-        {"access_token": "gho_github", "token_type": "bearer"},
-    ]
-    copilot_expiry = int((datetime.now(tz=UTC) + timedelta(minutes=30)).timestamp())
-
-    async def fake_post_form(url, payload, *, operation, headers=None):  # noqa: ANN001, ANN202
-        forms.append((url, payload, headers))
-        if url == github.DEVICE_CODE_URL:
-            return {
-                "device_code": "gh-device",
-                "user_code": "ABCD-1234",
-                "verification_uri": "https://github.com/login/device",
-                "expires_in": 900,
-                "interval": 5,
-            }
-        return token_responses.pop(0)
-
-    async def fake_get_json(url, *, operation, headers=None):  # noqa: ANN001, ANN202
-        gets.append((url, headers))
-        if url == github.USER_URL:
-            return {"login": "octocat", "email": None}
-        return {
-            "token": "tid=1;exp=2;proxy-ep=proxy.individual.githubcopilot.com;",
-            "expires_at": copilot_expiry,
-        }
-
-    monkeypatch.setattr(github, "post_form", fake_post_form)
-    monkeypatch.setattr(github, "get_json", fake_get_json)
-    connection = GitHubCopilotOAuthConnection()
-
-    started = await connection.start()
-    assert started.authorization_url == "https://github.com/login/device"
-    assert started.user_code == "ABCD-1234"
-    assert forms[0][1] == {"client_id": "Iv1.b507a08c87ecfe98", "scope": "read:user"}
-
-    with pytest.raises(ValueError, match="still pending"):
-        await connection.complete(
-            flow_payload=started.flow_payload, authorization_response=""
-        )
-    credential = await connection.complete(
-        flow_payload=started.flow_payload, authorization_response=""
-    )
-    assert forms[-1][1] == {
-        "client_id": "Iv1.b507a08c87ecfe98",
-        "device_code": "gh-device",
-        "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
-    }
-    assert credential.provider is SubscriptionOAuthProvider.GITHUB_COPILOT
-    assert credential.access_token.startswith("tid=1;")
-    assert credential.refresh_token == "gho_github"
-    assert credential.expires_at == datetime.fromtimestamp(
-        copilot_expiry, tz=UTC
-    ) - timedelta(minutes=5)
-    # A private email leaves the login to name the account.
-    assert credential.account_email == "octocat"
-    token_headers = dict(gets)["https://api.github.com/copilot_internal/v2/token"]
-    assert token_headers == {
-        "Authorization": "Bearer gho_github",
-        "User-Agent": "GitHubCopilotChat/0.35.0",
-        "Editor-Version": "vscode/1.107.0",
-        "Editor-Plugin-Version": "copilot-chat/0.35.0",
-        "Copilot-Integration-Id": "vscode-chat",
-    }
-
-    gets.clear()
-    refreshed = await connection.refresh(credential)
-    assert [url for url, _ in gets] == [github.COPILOT_TOKEN_URL]
-    assert refreshed.refresh_token == "gho_github"
-    assert refreshed.account_email == credential.account_email
-
-
-@pytest.mark.asyncio
-async def test_github_copilot_refusal_says_what_github_said(monkeypatch) -> None:
-    def refuse(request, timeout):  # noqa: ANN001, ANN202
-        raise HTTPError(
-            request.full_url,
-            403,
-            "Forbidden",
-            {},
-            BytesIO(b'{"message": "Copilot is not enabled for this account"}'),
-        )
-
-    monkeypatch.setattr("agent_host.execution.oauth_connections.http.urlopen", refuse)
-
-    with pytest.raises(
-        SubscriptionOAuthProviderError,
-        match="GitHub says: Copilot is not enabled for this account",
-    ):
-        await github.copilot_credential("gho_github")
 
 
 @pytest.mark.asyncio

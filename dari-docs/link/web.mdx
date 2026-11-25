@@ -26,7 +26,7 @@ const { linkToken } = await createLinkToken({
 
 | Option | Meaning |
 | --- | --- |
-| `plans` | Plan kinds to offer, such as `["openai_codex", "api_key"]`. Default: all. See [What Users Can Connect](/link/what-users-can-connect). |
+| `plans` | `"supported"` for ChatGPT, Grok, OpenCode Go, Vercel Token Pass and every API key, or plan kinds such as `["openai_codex", "api_key"]`. Default: all. See [What Users Can Connect](/link/what-users-can-connect). |
 | `keyProviders` | API key providers, such as `["openai", "openrouter"]`. Default: all. |
 | `clients` | Coding agents your app runs, such as `["claude_code"]`. Claude and Muse plans need this. |
 | `purposes` | Text shown beside the plans: `{ any_app, claude_code, muse_code }`. |

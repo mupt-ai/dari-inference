@@ -98,7 +98,6 @@ const PROVIDER_DEFAULTS: ReadonlyMap<string, ProviderDefaults> = new Map([
   ["meta", { label: "Meta", base_url: null, api: "openai-responses" }],
   ["xai", { label: "xAI", base_url: "https://api.x.ai/v1", api: "openai-responses" }],
   ["opencode-go", { label: "OpenCode Go", base_url: "https://opencode.ai/inference/go/openai/v1", api: "openai-completions" }],
-  ["github-copilot", { label: "GitHub Copilot", base_url: "https://api.individual.githubcopilot.com", api: "openai-responses" }],
   ["vercel-token-pass", { label: "Vercel Token Pass", base_url: "https://ai-gateway.vercel.sh", api: "anthropic-messages" }],
   ["google", { label: "Google", base_url: "https://generativelanguage.googleapis.com/v1beta", api: "google-generative-ai" }],
   ["amazon-bedrock", { label: "Amazon Bedrock", base_url: "https://bedrock-runtime.us-east-1.amazonaws.com", api: "bedrock-converse-stream" }],

@@ -125,7 +125,6 @@ test("offers one Add button per plan and an empty state", () => {
   const plans = [
     "Codex",
     "Claude Code",
-    "GitHub Copilot",
     "Grok",
     "Muse Code",
     "OpenCode Go",
@@ -450,5 +449,5 @@ test("shows a plan on the user's own gateway read-only, with its usage", () => {
   expect(markup).toContain("dari accounts subscription connect claude-code");
   // Hosted actions are not offered for it.
   expect(markup).not.toContain('aria-label="Manage me@example.test"');
-  expect(markup.split("Not Connected")).toHaveLength(7);
+  expect(markup.split("Not Connected")).toHaveLength(6);
 });

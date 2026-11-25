@@ -58,16 +58,6 @@ export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
     billingUrl: "https://claude.ai/settings/billing",
   },
   {
-    provider: "github_copilot",
-    cliName: "github-copilot",
-    title: "GitHub Copilot",
-    vendor: "GitHub",
-    instructions:
-      "Continue to GitHub, enter the one-time code with the account that holds your Copilot plan, then return here.",
-    buyUrl: "https://github.com/features/copilot/plans",
-    billingUrl: "https://github.com/settings/copilot",
-  },
-  {
     provider: "xai_grok",
     cliName: "grok",
     title: "Grok",

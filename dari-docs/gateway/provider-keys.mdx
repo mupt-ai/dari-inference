@@ -27,7 +27,7 @@ export ANTHROPIC_API_KEY=sk-ant-...
 export OPENAI_API_KEY=sk-...
 ```
 
-Connected subscriptions can serve a provider's models without a key. GitHub Copilot and Vercel Token Pass have no API key variable: connect them as subscriptions. See [Subscriptions](/gateway/subscriptions).
+Connected subscriptions can serve a provider's models without a key. Vercel Token Pass has no API key variable: connect it as a subscription. See [Subscriptions](/gateway/subscriptions).
 
 With the Fully local gateway from `dari gateway setup`, save keys with `dari accounts` (**Add an API key**) or from a script: `dari accounts key` lists which providers have one, `dari accounts key <provider> <api-key>` saves one, and `dari accounts key <provider> off` removes it. A key the provider rejects is not saved.
 

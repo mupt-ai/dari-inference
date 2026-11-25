@@ -55,14 +55,6 @@ _PROVIDER_DEFAULTS: Mapping[str, ProviderDefaults] = MappingProxyType(
             base_url="https://opencode.ai/inference/go/openai/v1",
             api="openai-completions",
         ),
-        # Flat plans served only by personal subscriptions. Copilot accounts
-        # each have their own API origin, named in the access token, so the
-        # gateway sends to that origin; this one is the individual plans'.
-        "github-copilot": ProviderDefaults(
-            label="GitHub Copilot",
-            base_url="https://api.individual.githubcopilot.com",
-            api="openai-responses",
-        ),
         # A Token Pass key on Vercel AI Gateway, which serves only the
         # gateway's featured models and never bills overage.
         "vercel-token-pass": ProviderDefaults(

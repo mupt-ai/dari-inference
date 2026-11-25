@@ -33,7 +33,6 @@ _SUBSCRIPTION_CREDENTIAL_NAMES = {
     SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE: "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN",
     SubscriptionOAuthProvider.META_MUSE: "META_MUSE_OAUTH_TOKEN",
     SubscriptionOAuthProvider.OPENCODE_GO: "OPENCODE_GO_OAUTH_TOKEN",
-    SubscriptionOAuthProvider.GITHUB_COPILOT: "GITHUB_COPILOT_OAUTH_TOKEN",
     SubscriptionOAuthProvider.XAI_GROK: "XAI_GROK_OAUTH_TOKEN",
     SubscriptionOAuthProvider.VERCEL_TOKEN_PASS: "VERCEL_TOKEN_PASS_API_KEY",
 }
@@ -43,7 +42,6 @@ _PROVIDER_LABELS = {
     SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE: "Claude",
     SubscriptionOAuthProvider.META_MUSE: "Muse Code",
     SubscriptionOAuthProvider.OPENCODE_GO: "OpenCode Go",
-    SubscriptionOAuthProvider.GITHUB_COPILOT: "GitHub Copilot",
     SubscriptionOAuthProvider.XAI_GROK: "Grok",
     SubscriptionOAuthProvider.VERCEL_TOKEN_PASS: "Vercel Token Pass",
 }

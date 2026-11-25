@@ -57,13 +57,13 @@ Your server makes a token for one user's Link session. It lasts four hours. Pass
 | `client_id` | yes | Your app's `client_id` |
 | `secret` | yes | Your `client_secret`. HTTP Basic works instead. |
 | `redirect_uri` | no | One of your registered redirect URIs. Default: the first. |
-| `plans`, `client`, `key_providers` | no | Arrays, as the [`createLinkToken`](/link/web#createlinktoken) options `plans`, `clients`, `keyProviders` |
+| `plans`, `client`, `key_providers` | no | Arrays, as the [`createLinkToken`](/link/web#createlinktoken) options `plans`, `clients`, `keyProviders`. `plans` also takes `"supported"`. |
 | `purposes` | no | `{ "any_app": "…", "claude_code": "…", "muse_code": "…" }` |
 | `grant_id` | no | An existing connection, to open in [update mode](/link/manage-connections#update-mode) |
 
 ```bash cURL
 curl -X POST $DARI_GATEWAY_URL/v1/link/link_token/create -H "content-type: application/json" \
-  -d '{"client_id": "'$CLIENT_ID'", "secret": "'$CLIENT_SECRET'", "plans": ["openai_codex"]}'
+  -d '{"client_id": "'$CLIENT_ID'", "secret": "'$CLIENT_SECRET'", "plans": "supported"}'
 ```
 
 Answers `{"link_token": "link-…", "expiration": "<ISO time>"}`. A wrong secret gets `401 invalid_client`; a bad option gets `400 invalid_request`.
@@ -221,7 +221,7 @@ Each `plans[]` entry:
 | Field | Meaning |
 | --- | --- |
 | `id` | The plan's or key's id. Use it in [limits](/link/usage-and-budgets#plan-and-key-limits). |
-| `kind` | `openai_codex`, `anthropic_claude_code`, `github_copilot`, `xai_grok`, `opencode_go`, `meta_muse`, `vercel_token_pass`, or `api_key`. |
+| `kind` | `openai_codex`, `anthropic_claude_code`, `xai_grok`, `opencode_go`, `meta_muse`, `vercel_token_pass`, or `api_key`. |
 | `title`, `plan`, `label` | Screen names, such as `ChatGPT`, `ChatGPT Plus/Pro`, and `me@example.com` or `Key ending 4f2a`. |
 | `account_email` | The account. `null` for an API key. |
 | `provider` | For an API key, its provider, such as `openrouter`. |

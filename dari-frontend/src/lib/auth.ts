@@ -208,7 +208,6 @@ export type SubscriptionUsage = {
 export type SubscriptionOAuthProvider =
   | "openai_codex"
   | "anthropic_claude_code"
-  | "github_copilot"
   | "xai_grok"
   | "meta_muse"
   | "opencode_go"

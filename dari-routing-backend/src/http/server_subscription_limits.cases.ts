@@ -154,10 +154,9 @@ for (const anotherPlan of [false, true]) test(`a Claude Code model limit ${anoth
   }]);
 });
 
-// One model on several of the user's plans, then on the router's API key:
-// the first candidate comes as model_configs + provider_credentials, the rest
-// as model_fallbacks, and the gateway fails over between them in the request.
-const SONNET_COST = { input: 3, output: 15 };
+// One model on the user's plan, then on the router's API key: the first
+// candidate comes as model_configs + provider_credentials, the rest as
+// model_fallbacks, and the gateway fails over between them in the request.
 function failoverRouter(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return subscriptionRouter({
     provider_keys: { anthropic: "sk-ant-api", openai: "sk-managed-openai" },
@@ -166,21 +165,11 @@ function failoverRouter(overrides: Record<string, unknown> = {}): Record<string,
       "anthropic/claude-sonnet-4-6": [
         {
           config: {
-            provider: "github-copilot",
-            native_model_id: "claude-sonnet-4.6",
-            api: "anthropic-messages",
-            base_url: "https://api.individual.githubcopilot.com",
-            cost: SONNET_COST,
-          },
-          subscription: "github_copilot",
-        },
-        {
-          config: {
             provider: "anthropic",
             native_model_id: "claude-sonnet-4-6",
             api: "anthropic-messages",
             base_url: "https://api.anthropic.com",
-            cost: SONNET_COST,
+            cost: { input: 3, output: 15 },
           },
           subscription: null,
         },
@@ -195,34 +184,56 @@ const sonnetCalls = () => testState.providerCalls
   .map(({ provider, apiKey, baseUrl }) => ({ provider, apiKey, baseUrl }));
 
 test("a usage limit with no other plan of its kind fails over to the user's next plan in the request", async () => {
-  testState.providerHttpErrorOnceByModel["anthropic/claude-sonnet-4-6"] = claudeCodeLimitResponse;
+  const kimi = "moonshotai/Kimi-K3";
+  testState.providerHttpErrorOnceByModel[kimi] = () => Response.json(
+    { type: "error", error: { type: "GoUsageLimitError", message: "Go usage limit exceeded" }, metadata: { limitName: "5 hour" } },
+    { status: 429, headers: { "retry-after": "120" } },
+  );
   const lookups: Array<Record<string, unknown>> = [];
   testState.nextSubscription = (payload) => {
     lookups.push(payload);
-    return { credential_id: "cred_copilot", api_key: "tid=1;proxy-ep=proxy.business.githubcopilot.com" };
+    return { credential_id: "cred_pass", api_key: "vck_pass" };
   };
-  selectClaude();
-  globalThis.fetch = routerFetchMock({ resolveResponse: failoverRouter() });
+  testState.selectorResponse = {
+    stopReason: "stop",
+    content: [{ type: "text", text: JSON.stringify({ selected_model: kimi, reasoning_effort: "medium", reason: "best fit" }) }],
+  };
+  const cost = { input: 0.6, output: 2.5 };
+  globalThis.fetch = routerFetchMock({
+    resolveResponse: subscriptionRouter({
+      enabled_models: [kimi, "openai/gpt-4.1-mini"],
+      provider_credentials: { [kimi]: planFor("go-key", "opencode_go", "cred_go") },
+      model_configs: {
+        [kimi]: { provider: "opencode-go", native_model_id: "kimi-k3", api: "openai-completions", base_url: "https://opencode.ai/inference/go/openai/v1", cost },
+      },
+      model_fallbacks: {
+        [kimi]: [{
+          config: { provider: "vercel-token-pass", native_model_id: "moonshotai/kimi-k3", api: "anthropic-messages", base_url: "https://ai-gateway.vercel.sh", cost },
+          subscription: "vercel_token_pass",
+        }],
+      },
+    }),
+  });
 
   const response = await postChat({ model: "dari/routing", messages: [{ role: "user", content: "hello" }] });
 
   expect(response.status).toBe(200);
   await response.text();
-  expect(sonnetCalls()).toEqual([
-    { provider: "anthropic", apiKey: "sk-ant-oat-subscription", baseUrl: undefined },
-    // The Copilot token names its account's own API origin.
-    { provider: "github-copilot", apiKey: "tid=1;proxy-ep=proxy.business.githubcopilot.com", baseUrl: "https://api.business.githubcopilot.com" },
-  ]);
-  expect(lookups).toEqual([{ user_id: "usr_attributed", oauth_provider: "github_copilot", model: "anthropic/claude-sonnet-4-6" }]);
+  expect(testState.providerCalls.filter((call) => call.model === kimi).map(({ provider, apiKey }) => ({ provider, apiKey })))
+    .toEqual([
+      { provider: "opencode-go", apiKey: "go-key" },
+      { provider: "vercel-token-pass", apiKey: "vck_pass" },
+    ]);
+  expect(lookups).toEqual([{ user_id: "usr_attributed", oauth_provider: "vercel_token_pass", model: kimi }]);
   expect(testState.subscriptionUnavailableCalls).toEqual([expect.objectContaining({
-    oauth_provider: "anthropic_claude_code",
-    credential_id: "cred_claude",
+    oauth_provider: "opencode_go",
+    credential_id: "cred_go",
   })]);
   expect(testState.ingestPayloads[0]).toMatchObject({
     status: "completed",
     billing_provider_attempts: [
-      { provider: "anthropic", provider_key_source: "subscription", outcome: "provider_failed" },
-      { provider: "github-copilot", provider_key_source: "subscription", outcome: "completed" },
+      { provider: "opencode-go", provider_key_source: "subscription", outcome: "provider_failed" },
+      { provider: "vercel-token-pass", provider_key_source: "subscription", outcome: "completed" },
     ],
   });
 });
@@ -232,8 +243,6 @@ test("a refused plan token fails over without holding the plan, then to the API 
     { type: "error", error: { type: "authentication_error", message: "OAuth token has been revoked." } },
     { status: 401 },
   );
-  // No Copilot plan serves this user now.
-  testState.nextSubscription = () => ({});
   selectClaude();
   globalThis.fetch = routerFetchMock({ resolveResponse: failoverRouter() });
 

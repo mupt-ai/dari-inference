@@ -149,14 +149,11 @@ SUBSCRIPTION_OAUTH_PROVIDERS = {
     "xai": SubscriptionOAuthProvider.XAI_GROK,
     "meta": SubscriptionOAuthProvider.META_MUSE,
     "opencode-go": SubscriptionOAuthProvider.OPENCODE_GO,
-    "github-copilot": SubscriptionOAuthProvider.GITHUB_COPILOT,
     "vercel-token-pass": SubscriptionOAuthProvider.VERCEL_TOKEN_PASS,
 }
 # Providers only a personal subscription serves: flat plans with no
 # pay-as-you-go API behind them to fall back to.
-SUBSCRIPTION_ONLY_PROVIDERS = frozenset(
-    {"github-copilot", "opencode-go", "vercel-token-pass"}
-)
+SUBSCRIPTION_ONLY_PROVIDERS = frozenset({"opencode-go", "vercel-token-pass"})
 
 
 @dataclass(frozen=True, slots=True)

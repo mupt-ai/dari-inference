@@ -42,7 +42,6 @@ from agent_host.execution import (
 )
 from agent_host.execution.oauth_connections import (
     AnthropicClaudeCodeOAuthConnection,
-    GitHubCopilotOAuthConnection,
     MetaMuseOAuthConnection,
     OpenAIOAuthConnection,
     OpenCodeGoConnection,
@@ -86,7 +85,6 @@ async def build_api_dependencies(settings: Settings) -> ApiDependencies:
             AnthropicClaudeCodeOAuthConnection(),
             MetaMuseOAuthConnection(),
             OpenCodeGoConnection(),
-            GitHubCopilotOAuthConnection(),
             XaiGrokOAuthConnection(),
             VercelTokenPassConnection(),
         )

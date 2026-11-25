@@ -225,7 +225,6 @@ const USAGE_PROVIDERS = [
   "xai",
   "google",
   "opencode-go",
-  "github-copilot",
   "vercel-token-pass",
   "dari",
   "amazon-bedrock",
