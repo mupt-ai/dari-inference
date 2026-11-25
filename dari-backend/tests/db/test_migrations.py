@@ -153,7 +153,6 @@ def test_human_diagnostics_migration_exposes_all_application_tables_safely() -> 
         "eval_scores",
         "evals",
         "model_router_enabled_models",
-        "model_router_eval_imports",
         "model_routers",
         "organization_api_keys",
         "organization_billing_subscriptions",
