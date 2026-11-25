@@ -15,7 +15,7 @@ Most callers load one file unchanged. Two cases need assembly:
 - **Different input counts.** MLX exposes one named buffer per bank row. `EACH_INPUT` blocks are expanded once per buffer, including its own strides. An empty bank emits no such statements.
 - **Different tile implementations.** Comments such as `/* INPUT_LOAD */` and `/* END INPUT_LOAD */` surround the ordinary implementation. A variant replaces that named block, not a substring of a Metal expression. For example, direct routing substitutes [expert_direct_load.metal](expert_direct_load.metal). Attention and affine kernels that reuse Steel still take the upstream implementation from the pinned MLX installation; we don't vendor a second copy.
 
-Candidate shaders live in [experiments/metal](../../experiments/metal/); the runtime does not depend on them. When editing, keep the precision of casts, the order of reductions, and the barriers intact unless the change is intentionally numerical. From `dari-inference/`, format sources and exercise both prompt and decode paths with:
+Candidate shaders live in [experiments/metal](../../experiments/metal/); the runtime does not depend on them. When editing, keep the precision of casts, the order of reductions, and the barriers intact unless the change is intentionally numerical. From `inference/`, format sources and exercise both prompt and decode paths with:
 
 ```sh
 clang-format -i --assume-filename=source.cpp inkling/metal/*.metal experiments/metal/*.metal

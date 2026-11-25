@@ -62,7 +62,7 @@ On the separate [50,000-token ledger amendment](benchmarks/results/m4-pro-fused-
 
 ## Reproduce
 
-From `dari-inference/` with the pinned offline environment and model described in `INDEPENDENT.md`:
+From `inference/` with the pinned offline environment and model described in `INDEPENDENT.md`:
 
 ```sh
 .venv/bin/python -m benchmarks.run_comparison short /tmp/fused-greedy.txt --engine fused --order ABBA

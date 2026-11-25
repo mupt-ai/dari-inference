@@ -17,6 +17,7 @@ This is the sole repository-owned `AGENTS.md` for the Dari monorepo. Root `CLAUD
 - `dari-pareto/` — public Apache-2.0 React package, published as `@mupt-ai/dari-pareto`; renders static and interactive Pareto frontier plots from consumer-supplied data.
 - `dari/` — the public Apache-2.0 repository, mirrored to `mupt-ai/dari` and released at one version:
   - the root is the Go CLI (`cmd/`, `internal/`). Private backend builds, tests, and images must not depend on it except in explicit end-to-end validation.
+  - `inference/` — optional Python/Metal local inference engine and model backends. The CLI installs the matching public revision only on explicit pull; running never installs.
   - `packages/router/` — published as `@mupt-ai/dari-router`; owns the router framework and deterministic policy, not credentials, persistence, billing, or telemetry.
   - `packages/gateway/` — published as `@mupt-ai/dari-gateway`, with standalone binaries in each release; the self-hostable gateway runtime (protocol translation, provider execution, subscription pooling, failover, prefix-cache state) behind one `GatewayPlatform` seam, plus the self-hosted platform in `src/self_host/`.
 - `dari-routing-backend/` — hosted routing service: the gateway composed with the hosted platform (control-plane resolution, billing, ingest, Sentry, PostHog), the hosted selector chain, and hosted-only routes.

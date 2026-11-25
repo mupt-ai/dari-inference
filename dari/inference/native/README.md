@@ -2,7 +2,7 @@
 
 This replaces the graph construction for all four message gates of the twelve core layers on passes two and three (96 calls per decode step). The Python loader, attention, convolution, routing, cache and decode scheduler are unchanged. This is a bounded experiment, **not** a native port of the whole decoder. The extension uses the same arrays, dtypes and MLX primitives as the Python gates, through MLX's nanobind domain. No weight copies or new Metal kernels.
 
-From `dari-inference/`, with the project venv active and CMake installed:
+From `inference/`, with the project venv active and CMake installed:
 
 ```sh
 uv pip install nanobind==3.1.0

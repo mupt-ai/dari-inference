@@ -4,7 +4,7 @@ Run Inkling 2 Mini locally on Apple Silicon. The standalone `dari-inference` com
 
 ## Start the server
 
-From `dari-inference/` on an Apple Silicon Mac with `uv`:
+From `inference/` on an Apple Silicon Mac with `uv`:
 
 ```sh
 ./dari-inference install   # Once: install the runtime and fetch the official text weights

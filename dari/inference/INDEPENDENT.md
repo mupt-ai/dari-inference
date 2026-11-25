@@ -35,7 +35,7 @@ The newer [fused prefill candidate](FUSED_PREFILL.md) combines local FIR, implic
 
 ## Run the paired-gate engine without the benchmark harness
 
-Run from `dari-inference/` with the pinned snapshot already on disk. The core accepts token IDs; it neither downloads the model nor retains state between requests. This example prints the prompt's predicted next token, then advances the same request by one token:
+Run from `inference/` with the pinned snapshot already on disk. The core accepts token IDs; it neither downloads the model nor retains state between requests. This example prints the prompt's predicted next token, then advances the same request by one token:
 
 ```python
 from pathlib import Path

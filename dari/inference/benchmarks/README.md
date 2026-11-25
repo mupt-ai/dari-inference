@@ -2,7 +2,7 @@
 
 Candidate Metal implementations live in [`experiments/metal/`](../experiments/metal/); the benchmark runners load them from there. For the model kernels and a guide to their launchers, see [`inkling/metal/`](../inkling/metal/README.md).
 
-Run commands from `dari-inference/` in the environment described in [the engine guide](../INDEPENDENT.md). Keep the M4 Pro free of other GPU work. The model harnesses acquire a process lock. Select `ours` or `reference` in separate processes; the reference uses MLX-LM. The `direct_full` runner selects only an independent engine variant, not different inputs or decoding rules.
+Run commands from `inference/` in the environment described in [the engine guide](../INDEPENDENT.md). Keep the M4 Pro free of other GPU work. The model harnesses acquire a process lock. Select `ours` or `reference` in separate processes; the reference uses MLX-LM. The `direct_full` runner selects only an independent engine variant, not different inputs or decoding rules.
 
 For a publishable comparison, acquire the GPU for all four subprocesses. This prevents another local model job from running between arms. The launcher never changes the measured loops. It opens a **new** log, retains partial evidence if a process fails, and prints a scored result only after the completeness checks pass.
 
