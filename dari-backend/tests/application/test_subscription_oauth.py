@@ -14,6 +14,7 @@ from agent_host.application import (
     OrganizationCredentialNotFoundError,
     OrganizationCredentialOAuthService,
     OrganizationCredentialService,
+    SubscriptionAccountConnectedError,
     deserialize_subscription_oauth_credential,
     live_user_subscriptions,
     serialize_subscription_oauth_credential,
@@ -25,6 +26,7 @@ from agent_host.contracts import (
     SubscriptionUsageWindow,
 )
 from agent_host.db import (
+    LocalSubscription,
     Organization,
     OrganizationCredential,
     OrganizationMembership,
@@ -243,7 +245,8 @@ async def test_oauth_service_connects_another_subscription_per_account() -> None
 
     first = await connect("a@example.test")
     second = await connect("b@example.test")
-    again = await connect("a@example.test")
+    with pytest.raises(SubscriptionAccountConnectedError):
+        await connect("a@example.test")
     third = await connect(None)
     async with session_factory() as session:
         await credentials.delete_user_credential(
@@ -260,7 +263,6 @@ async def test_oauth_service_connects_another_subscription_per_account() -> None
     assert first.label is None
     assert first.safe_metadata == {"account_email": "a@example.test"}
     assert second.name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_2"
-    assert again.id == first.id
     assert third.name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_3"
     # A freed name is reused as a new connection at the end of the order.
     assert revived.id == second.id
@@ -1033,5 +1035,152 @@ async def test_a_usage_reading_updates_the_plan_label() -> None:
             assert record.safe_metadata["workspace_id"] == "org-me"
             assert record.safe_metadata["account_email"] == "ben@example.test"
             assert record.safe_metadata["usage_utilization"] == "0.1000"
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_an_account_already_on_dari_is_refused_until_it_is_reconnected() -> None:
+    engine, session_factory = await build_database()
+    cipher = InsecureTestCredentialCipher()
+    fake_client = FakeOAuthClient()
+    service = OrganizationCredentialOAuthService(
+        cipher=cipher,
+        credential_service=OrganizationCredentialService(
+            cipher=cipher, key_checker=StaticProviderKeyChecker()
+        ),
+        oauth_client=fake_client,
+    )
+    provider = SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
+
+    async def connect(email: str, reconnect: str | None = None):
+        fake_client.account_email = email
+        async with session_factory() as session:
+            started = await service.start(
+                session,
+                "org_123",
+                provider,
+                user_id="usr_owner",
+                credential_name=reconnect,
+            )
+            return await service.complete(
+                session,
+                "org_123",
+                session_token=started.session_token,
+                authorization_response="authorization-code",
+                user_id="usr_owner",
+            )
+
+    try:
+        first = await connect("a@example.test")
+        with pytest.raises(
+            SubscriptionAccountConnectedError,
+            match=r"already connected on Dari as ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN\. "
+            r"Reconnect that plan with `dari accounts subscription connect --reconnect ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN`",
+        ):
+            await connect("a@example.test")
+        # Reconnecting the plan to the account it holds replaces its tokens in place.
+        assert (await connect("a@example.test", reconnect=first.name)).id == first.id
+        second = await connect("b@example.test")
+        # Moving the second plan onto the first plan's account is a second copy.
+        with pytest.raises(SubscriptionAccountConnectedError):
+            await connect("a@example.test", reconnect=second.name)
+        async with session_factory() as session:
+            listed = await live_user_subscriptions(
+                session, user_id="usr_owner", provider=provider
+            )
+        assert [c.safe_metadata.get("account_email") for c in listed] == [
+            "a@example.test",
+            "b@example.test",
+        ]
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_an_account_on_one_of_the_users_computers_is_refused_on_dari() -> None:
+    engine, session_factory = await build_database()
+    cipher = InsecureTestCredentialCipher()
+    fake_client = FakeOAuthClient()
+    service = OrganizationCredentialOAuthService(
+        cipher=cipher,
+        credential_service=OrganizationCredentialService(
+            cipher=cipher, key_checker=StaticProviderKeyChecker()
+        ),
+        oauth_client=fake_client,
+    )
+    provider = SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
+    connected_at = datetime.now(tz=UTC)
+
+    async def connect(email: str):
+        fake_client.account_email = email
+        async with session_factory() as session:
+            started = await service.start(
+                session, "org_123", provider, user_id="usr_owner"
+            )
+            return await service.complete(
+                session,
+                "org_123",
+                session_token=started.session_token,
+                authorization_response="authorization-code",
+                user_id="usr_owner",
+            )
+
+    try:
+        async with session_factory() as session:
+            session.add_all(
+                [
+                    LocalSubscription(
+                        id="lsub_owner",
+                        organization_id="org_123",
+                        owner_user_id="usr_owner",
+                        gateway_id="gw_laptop",
+                        gateway_name="Laptop",
+                        local_id="owner-plan",
+                        provider=provider.value,
+                        account_email="a@example.test",
+                        connected_at=connected_at,
+                        updated_at=connected_at,
+                    ),
+                    LocalSubscription(
+                        id="lsub_admin",
+                        organization_id="org_123",
+                        owner_user_id="usr_admin",
+                        gateway_id="gw_desk",
+                        gateway_name="Desk",
+                        local_id="admin-plan",
+                        provider=provider.value,
+                        account_email="c@example.test",
+                        connected_at=connected_at,
+                        updated_at=connected_at,
+                    ),
+                    # A computer silent for over a day no longer holds its accounts.
+                    LocalSubscription(
+                        id="lsub_gone",
+                        organization_id="org_123",
+                        owner_user_id="usr_owner",
+                        gateway_id="gw_gone",
+                        gateway_name="Old Laptop",
+                        local_id="gone-plan",
+                        provider=provider.value,
+                        account_email="b@example.test",
+                        connected_at=connected_at - timedelta(days=3),
+                        updated_at=connected_at - timedelta(days=2),
+                    ),
+                ]
+            )
+            await session.commit()
+        # Emails match case-insensitively; the message names the computer.
+        with pytest.raises(
+            SubscriptionAccountConnectedError,
+            match=r"already connected on Laptop\. Move it to Dari there with `dari accounts subscription move`",
+        ):
+            await connect("A@example.test")
+        # Another user's computer does not hold this user's account.
+        connected = await connect("c@example.test")
+        assert connected.name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN"
+        assert (
+            await connect("b@example.test")
+        ).name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_2"
     finally:
         await engine.dispose()

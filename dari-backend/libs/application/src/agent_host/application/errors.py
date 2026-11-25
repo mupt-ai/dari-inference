@@ -77,3 +77,7 @@ class OrganizationApiKeyNotFoundError(LookupError):
 
 class OrganizationCredentialNotFoundError(LookupError, ExpectedUserError):
     """Raised when an organization credential does not exist."""
+
+
+class LocalSubscriptionReadOnlyError(ExpectedUserError):
+    """Raised when a hosted action targets a plan the user's own gateway runs."""

@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { ExternalLink, Loader2, X } from "lucide-react";
+import { Check, Copy, ExternalLink, Loader2, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -8,20 +8,24 @@ import {
   DIALOG_OVERLAY_CLASS,
 } from "@/components/ui/dialog-classes";
 import { Input } from "@/components/ui/input";
+import { OnboardingPicker } from "@/components/onboarding/OnboardingPicker";
 import { SubscriptionLogo } from "@/components/SubscriptionLogo";
 import {
   completeSubscriptionOAuth,
+  listCredentials,
   renameSubscription,
   startSubscriptionOAuth,
   type OrganizationCredential,
   type SubscriptionOAuthProvider,
   type SubscriptionOAuthStart,
 } from "@/lib/auth";
-import { cn, errorMessage } from "@/lib/utils";
+import { cn, copyTextToClipboard, errorMessage } from "@/lib/utils";
 
 export type SubscriptionProviderConfig = {
   provider: SubscriptionOAuthProvider;
   title: string;
+  // Its name in `dari accounts subscription connect <name>`.
+  cliName: string;
   vendor: string;
   instructions: string;
   // The vendor's plan page, where another account can subscribe.
@@ -35,6 +39,7 @@ export type SubscriptionProviderConfig = {
 export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
   {
     provider: "openai_codex",
+    cliName: "codex",
     title: "Codex",
     vendor: "OpenAI",
     instructions:
@@ -44,6 +49,7 @@ export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
   },
   {
     provider: "anthropic_claude_code",
+    cliName: "claude-code",
     title: "Claude Code",
     vendor: "Anthropic",
     instructions:
@@ -53,6 +59,7 @@ export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
   },
   {
     provider: "github_copilot",
+    cliName: "github-copilot",
     title: "GitHub Copilot",
     vendor: "GitHub",
     instructions:
@@ -62,6 +69,7 @@ export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
   },
   {
     provider: "xai_grok",
+    cliName: "grok",
     title: "Grok",
     vendor: "xAI",
     instructions:
@@ -71,6 +79,7 @@ export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
   },
   {
     provider: "meta_muse",
+    cliName: "muse-code",
     title: "Muse Code",
     vendor: "Meta",
     instructions:
@@ -80,6 +89,7 @@ export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
   },
   {
     provider: "opencode_go",
+    cliName: "opencode-go",
     title: "OpenCode Go",
     vendor: "OpenCode",
     instructions:
@@ -89,6 +99,7 @@ export const SUBSCRIPTION_PROVIDERS: SubscriptionProviderConfig[] = [
   },
   {
     provider: "vercel_token_pass",
+    cliName: "vercel-token-pass",
     title: "Vercel Token Pass",
     vendor: "Vercel",
     instructions:
@@ -106,6 +117,28 @@ export function subscriptionProvider(
   return SUBSCRIPTION_PROVIDERS.find((config) => config.provider === provider)!;
 }
 
+// Where a plan's token lives: on Dari, on the user's computer (its gateway
+// syncs usage and Activity here), or privately on their computer.
+export type SubscriptionPlace = "dari" | "computer" | "private";
+
+const SUBSCRIPTION_PLACES: { value: SubscriptionPlace; label: string }[] = [
+  { value: "dari", label: "On Dari" },
+  { value: "computer", label: "On This Computer" },
+  { value: "private", label: "Private" },
+];
+
+// Claude Code and Muse Code plans stay on the user's computer by default.
+export function defaultSubscriptionPlace(
+  provider: SubscriptionOAuthProvider,
+): SubscriptionPlace {
+  return provider === "anthropic_claude_code" || provider === "meta_muse"
+    ? "computer"
+    : "dari";
+}
+
+// How often the dialog looks for a plan connected on the user's computer.
+const LOCAL_PLAN_POLL_MS = 3000;
+
 // Adding connects a new subscription; reconnecting signs one in again.
 export type SubscriptionConnectTarget =
   | { mode: "add"; provider: SubscriptionOAuthProvider }
@@ -121,6 +154,8 @@ type SubscriptionConnectDialogProps = {
   onClose: () => void;
   onSaved: (credential: OrganizationCredential) => void;
   onInfo: (message: string) => void;
+  // A plan connected on the user's computer appeared.
+  onLocalConnected?: () => void;
 };
 
 // A subscription's sign-in: open the provider, then finish with the code it
@@ -228,15 +263,61 @@ export function SubscriptionConnectDialog({
   onClose,
   onSaved,
   onInfo,
+  onLocalConnected,
 }: SubscriptionConnectDialogProps) {
   const reconnecting = target.mode === "reconnect" ? target.credential : null;
   const provider =
     reconnecting?.oauth_provider ??
     (target.mode === "add" ? target.provider : "openai_codex");
   const [name, setName] = useState("");
+  // A reconnect signs the plan in again where it is: on Dari.
+  const [place, setPlace] = useState<SubscriptionPlace>(
+    reconnecting ? "dari" : defaultSubscriptionPlace(provider),
+  );
   const oauth = useSubscriptionOAuth(organizationId, provider, reconnecting?.name);
   const config = subscriptionProvider(provider);
   const { flow: activeFlow, starting, completing, busy, error } = oauth;
+
+  // While the user connects on their computer, its gateway reports the plan
+  // here; the dialog closes once a new one appears. The callbacks are read
+  // when it does, so a parent's re-render does not start the watch over.
+  const appeared = useRef({ onLocalConnected, onInfo, onClose });
+  useEffect(() => {
+    appeared.current = { onLocalConnected, onInfo, onClose };
+  });
+  useEffect(() => {
+    if (place !== "computer") return;
+    // The plans there when the watch began; until the first answer, any
+    // plan connected since then is new.
+    const since = Date.now();
+    let known: Set<string> | null = null;
+    let cancelled = false;
+    async function look() {
+      try {
+        const { local_subscriptions } = await listCredentials(organizationId);
+        if (cancelled) return;
+        const plans = local_subscriptions.filter((plan) => plan.provider === provider);
+        const added = plans.find((plan) => known === null
+          ? Date.parse(plan.connected_at) >= since
+          : !known.has(plan.id));
+        known ??= new Set(plans.map((plan) => plan.id));
+        if (added) {
+          const { onLocalConnected, onInfo, onClose } = appeared.current;
+          onLocalConnected?.();
+          onInfo(`Connected ${config.title} on ${added.gateway_name}.`);
+          onClose();
+        }
+      } catch {
+        // The next look tries again.
+      }
+    }
+    void look();
+    const timer = window.setInterval(() => void look(), LOCAL_PLAN_POLL_MS);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [place, organizationId, provider, config.title]);
 
   async function finishAuthorization(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -298,7 +379,24 @@ export function SubscriptionConnectDialog({
             </DialogPrimitive.Close>
           </div>
 
-          {config.pastedKey ? (
+          {reconnecting || activeFlow ? null : (
+            <div className="border-b border-border px-4 py-3">
+              <OnboardingPicker
+                ariaLabel="Where The Plan Lives"
+                items={SUBSCRIPTION_PLACES}
+                value={place}
+                onChange={setPlace}
+                className="flex w-full [&>button]:flex-1"
+              />
+            </div>
+          )}
+
+          {place !== "dari" ? (
+            <LocalConnect
+              command={`dari accounts subscription connect ${config.cliName} --on ${place}`}
+              waiting={place === "computer"}
+            />
+          ) : config.pastedKey ? (
             <form onSubmit={finishAuthorization}>
               <fieldset className="space-y-4 px-4 py-4" disabled={completing}>
                 {reconnecting ? null : (
@@ -474,6 +572,56 @@ export function SubscriptionConnectDialog({
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>
+  );
+}
+
+// Connecting on the user's computer happens in the Dari CLI there, so the
+// token never reaches Dari.
+function LocalConnect({ command, waiting }: { command: string; waiting: boolean }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    if (!(await copyTextToClipboard(command))) return;
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
+  }
+  return (
+    <div className="space-y-3 px-4 py-4">
+      <p className="text-xs leading-5 text-muted-foreground">
+        Run this on your computer:
+      </p>
+      <div className="flex items-center gap-2 rounded-md border border-border bg-foreground/[0.03] py-1.5 pl-3 pr-1.5">
+        <code className="min-w-0 flex-1 font-mono text-xs leading-5">
+          {/* Wraps between words only, so a flag never splits after its dashes. */}
+          {command.split(" ").map((word, index) => (
+            <Fragment key={index}>
+              {index > 0 ? " " : null}
+              <span className="whitespace-nowrap">{word}</span>
+            </Fragment>
+          ))}
+        </code>
+        <button
+          type="button"
+          aria-label="Copy Command"
+          onClick={copy}
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+        >
+          {copied ? (
+            <Check className="size-3.5 text-brand" aria-hidden="true" />
+          ) : (
+            <Copy className="size-3.5" aria-hidden="true" />
+          )}
+        </button>
+        <span role="status" className="sr-only">
+          {copied ? "Command copied" : ""}
+        </span>
+      </div>
+      {waiting ? (
+        <p className="flex items-center gap-2 text-xs text-muted-foreground">
+          <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+          This window updates when the plan appears.
+        </p>
+      ) : null}
+    </div>
   );
 }
 

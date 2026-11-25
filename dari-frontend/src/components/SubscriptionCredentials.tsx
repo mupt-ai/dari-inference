@@ -40,6 +40,7 @@ import {
   markCredentialAvailable,
   renameSubscription,
   setSubscriptionAutoReset,
+  type LocalSubscription,
   type OrganizationCredential,
   type SubscriptionModelHold,
   type SubscriptionUsage,
@@ -50,10 +51,14 @@ import { cn, errorMessage, formatDate, formatDateTime } from "@/lib/utils";
 type SubscriptionCredentialsProps = {
   organizationId: string;
   credentials: OrganizationCredential[];
+  // Plans on the user's own gateways, shown read-only beside hosted ones.
+  localSubscriptions?: LocalSubscription[];
   disabled?: boolean;
   onSaved: (credential: OrganizationCredential) => void;
   onRequestRemove: (credential: OrganizationCredential) => void;
   onInfo: (message: string) => void;
+  // A plan connected on the user's computer appeared; the list reads again.
+  onLocalConnected?: () => void;
 };
 
 // The user's name for a subscription, else its account email, else its plan
@@ -75,10 +80,12 @@ export function subscriptionTitle(
 export function SubscriptionCredentials({
   organizationId,
   credentials,
+  localSubscriptions = [],
   disabled = false,
   onSaved,
   onRequestRemove,
   onInfo,
+  onLocalConnected,
 }: SubscriptionCredentialsProps) {
   const [connecting, setConnecting] =
     useState<SubscriptionConnectTarget | null>(null);
@@ -108,6 +115,9 @@ export function SubscriptionCredentials({
           credential.oauth_provider === config.provider,
       )
       .sort((left, right) => left.created_at.localeCompare(right.created_at)),
+    local: localSubscriptions.filter(
+      (subscription) => subscription.provider === config.provider,
+    ),
   }));
 
   return (
@@ -122,7 +132,7 @@ export function SubscriptionCredentials({
       </h2>
 
       <div className="space-y-2">
-        {groups.map(({ config, subscriptions }) => (
+        {groups.map(({ config, subscriptions, local }) => (
           <section
             key={config.provider}
             aria-label={`${config.title} Subscriptions`}
@@ -131,7 +141,8 @@ export function SubscriptionCredentials({
             <div
               className={cn(
                 "flex items-center justify-between gap-3 px-3 py-2",
-                subscriptions.length > 0 && "border-b border-border",
+                subscriptions.length + local.length > 0 &&
+                  "border-b border-border",
               )}
             >
               <div className="flex min-w-0 items-center gap-2">
@@ -142,7 +153,7 @@ export function SubscriptionCredentials({
                 <h3 className="text-sm text-foreground">
                   {config.title}
                 </h3>
-                {subscriptions.length === 0 ? (
+                {subscriptions.length + local.length === 0 ? (
                   <span className="text-xs text-muted-foreground">
                     Not Connected
                   </span>
@@ -200,6 +211,13 @@ export function SubscriptionCredentials({
                   onRequestRemove={() => onRequestRemove(credential)}
                 />
               ))}
+              {local.map((subscription) => (
+                <LocalSubscriptionRow
+                  key={subscription.id}
+                  subscription={subscription}
+                  title={config.title}
+                />
+              ))}
             </ul>
           </section>
         ))}
@@ -222,6 +240,7 @@ export function SubscriptionCredentials({
           onClose={() => setConnecting(null)}
           onSaved={onSaved}
           onInfo={onInfo}
+          onLocalConnected={onLocalConnected}
         />
       ) : null}
       {renaming ? (
@@ -264,7 +283,7 @@ function SubscriptionRow({
 }: SubscriptionRowProps) {
   const [saving, setSaving] = useState(false);
   const heldUntil = activeUnavailableUntil(credential);
-  const modelHolds = activeModelHolds(credential);
+  const modelHolds = activeModelHolds(credential.model_holds);
   const {
     account_email: accountEmail,
     plan,
@@ -422,6 +441,70 @@ function SubscriptionRow({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+      </div>
+      <UsageLimits limits={limits} />
+    </li>
+  );
+}
+
+// The CLI names for plans a user's own gateway runs.
+// A plan the user's own gateway holds and runs: Dari shows what it reports
+// and manages nothing here.
+function LocalSubscriptionRow({
+  subscription,
+  title,
+}: {
+  subscription: LocalSubscription;
+  title: string;
+}) {
+  const heldUntil =
+    subscription.unavailable_until &&
+    Date.parse(subscription.unavailable_until) > Date.now()
+      ? subscription.unavailable_until
+      : null;
+  const modelHolds = activeModelHolds(subscription.model_holds);
+  const displayName = subscription.label ?? subscription.account_email ?? title;
+  const details = [
+    subscription.account_email && subscription.account_email !== displayName
+      ? subscription.account_email
+      : null,
+    subscription.last_used_at
+      ? `Used ${formatDateTime(subscription.last_used_at)}`
+      : "Never Used",
+  ].filter(Boolean);
+  const cliName = subscriptionProvider(subscription.provider).cliName;
+  const limits = usageLimits(
+    activeWindows(subscription.usage),
+    heldUntil ? subscription.unavailable_reason : null,
+    modelHolds,
+  );
+  return (
+    <li className="px-3 py-3 transition-colors hover:bg-muted/30">
+      <div className="flex items-center gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="truncate text-sm font-medium text-foreground">
+              {displayName}
+            </span>
+            <span className="max-w-56 truncate rounded-sm border border-border px-1.5 py-px text-xs text-faint">
+              On {subscription.gateway_name}
+            </span>
+            {subscription.plan ? (
+              <span className="max-w-56 truncate rounded-sm border border-border px-1.5 py-px text-xs text-faint">
+                {subscription.plan} Plan
+              </span>
+            ) : null}
+          </div>
+          <p className="mt-1 truncate text-xs text-muted-foreground">
+            {details.join(" · ")}
+          </p>
+        </div>
+        <HelpTooltip label={`Manage ${displayName}`}>
+          This plan runs on {subscription.gateway_name}, which keeps its token;
+          Dari never sees it. Manage it there with{" "}
+          <code>dari subscription</code>; add another with{" "}
+          <code>dari accounts subscription connect {cliName}</code>.
+        </HelpTooltip>
       </div>
       <UsageLimits limits={limits} />
     </li>
@@ -726,10 +809,10 @@ function activeUnavailableUntil(
 }
 
 function activeModelHolds(
-  credential: OrganizationCredential,
+  holds: SubscriptionModelHold[] | undefined,
 ): SubscriptionModelHold[] {
   const now = Date.now();
-  return (credential.model_holds ?? []).filter(
+  return (holds ?? []).filter(
     (hold) => Date.parse(hold.unavailable_until) > now,
   );
 }

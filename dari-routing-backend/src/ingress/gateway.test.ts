@@ -1,0 +1,287 @@
+import type { SQL } from "bun";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { RoutingDb } from "../db/client";
+import { newId } from "../db/ids";
+import { adminSql, describeWithDatabase, seedOrganization, writerSql } from "../db/test_support";
+import type { RoutingIngest } from "../platform/hosted_ingest";
+import { filesystemObjectStore } from "../storage/object_store";
+import { recordConversationTitle } from "../store/conversation_titles";
+import { recordRoutingRequest } from "../store/routing_requests";
+import { handleGatewayAccounts, handleGatewayRequests, handleGatewaySubscriptions } from "./gateway";
+import { credentialCipher } from "../credentials/cipher";
+
+function put(key: string, body: unknown) {
+  return new Request("https://routing.dari.dev/v1/gateway/subscriptions", {
+    method: "PUT", headers: { Authorization: `Bearer ${key}` }, body: JSON.stringify(body),
+  });
+}
+
+function post(key: string, body: unknown) {
+  return new Request("https://routing.dari.dev/v1/gateway/requests", {
+    method: "POST", headers: { Authorization: `Bearer ${key}` }, body: JSON.stringify(body),
+  });
+}
+
+const plan = (localId: string, extra: Record<string, unknown> = {}) => ({
+  local_id: localId,
+  provider: "anthropic_claude_code",
+  label: "Work",
+  account_email: "me@example.test",
+  plan: "Max",
+  connected_at: "2026-11-20T10:00:00Z",
+  model_holds: { "anthropic/claude-fable": { until: "2099-01-01T00:00:00+00:00", reason: "usage_limit" } },
+  usage: { usage_utilization: "0.4200", usage_resets_at: "2099-01-01T00:00:00+00:00", usage_windows: "[]" },
+  ...extra,
+});
+
+describeWithDatabase("gateway sync", () => {
+  let admin: SQL;
+  let writer: SQL;
+  let db: RoutingDb;
+  let root: string;
+  let ingest: RoutingIngest;
+  beforeAll(async () => {
+    admin = adminSql();
+    writer = await writerSql();
+    db = { run: (use) => use(writer), close: async () => {} };
+    root = await mkdtemp(join(tmpdir(), "gateway-sync-"));
+    const blobs = { store: filesystemObjectStore(root), bucket: "routing-logs" };
+    ingest = {
+      recordUsage: async () => { throw new Error("unused"); },
+      recordRequest: (payload) => recordRoutingRequest(db, blobs, payload, 0),
+      eligibleTitle: async () => null,
+      recordTitle: (id, title) => recordConversationTitle(db, id, title),
+    };
+  });
+  afterAll(async () => {
+    await admin.close();
+    await writer.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  async function issueKey(organizationId: string, userId: string, forUser: string | null = userId) {
+    const apiKeyId = newId("oak");
+    const key = `dak_${apiKeyId}`;
+    const hash = new Bun.CryptoHasher("sha256").update(key, "utf8").digest("hex");
+    await admin`
+      INSERT INTO organization_api_keys (id, organization_id, label, key_prefix, key_hash, key_kind, key_type, created_by_user_id, created_for_user_id)
+      VALUES (${apiKeyId}, ${organizationId}, 'Key', ${apiKeyId}, ${hash}, 'MANUAL', 'routing', ${userId}, ${forUser})
+    `;
+    return { key, apiKeyId };
+  }
+
+  test("replaces the user's snapshot for one gateway and refuses hosted-only plans", async () => {
+    const { organizationId, userId } = await seedOrganization(admin);
+    const { key } = await issueKey(organizationId, userId);
+    const gateway = { gateway_id: crypto.randomUUID(), gateway_name: "Laptop" };
+
+    const first = await handleGatewaySubscriptions(put(key, { ...gateway, subscriptions: [plan("a"), plan("b")] }), () => db);
+    expect(first.status).toBe(200);
+    const firstIds = (await first.json()).subscriptions;
+    expect(firstIds.map((row: { local_id: string }) => row.local_id)).toEqual(["a", "b"]);
+
+    const second = await handleGatewaySubscriptions(
+      put(key, { ...gateway, gateway_name: "Desk", subscriptions: [plan("a", { plan: "Pro" })] }),
+      () => db,
+    );
+    expect((await second.json()).subscriptions).toEqual([firstIds[0]]);
+    const rows = await admin`SELECT local_id, gateway_name, plan, owner_user_id, usage, model_holds FROM local_subscriptions WHERE gateway_id = ${gateway.gateway_id}`;
+    expect(rows).toEqual([
+      expect.objectContaining({ local_id: "a", gateway_name: "Desk", plan: "Pro", owner_user_id: userId }),
+    ]);
+    expect(rows[0].usage.usage_utilization).toBe("0.4200");
+
+    const unknown = await handleGatewaySubscriptions(put(key, { ...gateway, subscriptions: [plan("c", { provider: "openai_api" })] }), () => db);
+    expect(unknown.status).toBe(400);
+
+    const other = await seedOrganization(admin);
+    const otherKey = await issueKey(other.organizationId, other.userId);
+    const taken = await handleGatewaySubscriptions(put(otherKey.key, { ...gateway, subscriptions: [] }), () => db);
+    expect(taken.status).toBe(409);
+
+    // The same user, now syncing as another organization, moves the gateway's plans there.
+    const newOrganization = newId("org");
+    await admin`INSERT INTO organizations (id, name, slug, created_by_user_id) VALUES (${newOrganization}, 'New Org', ${newOrganization}, ${userId})`;
+    await admin`INSERT INTO organization_memberships (organization_id, user_id, role) VALUES (${newOrganization}, ${userId}, 'OWNER')`;
+    const newKey = await issueKey(newOrganization, userId);
+    const moved = await handleGatewaySubscriptions(put(newKey.key, { ...gateway, subscriptions: [plan("a")] }), () => db);
+    expect(moved.status).toBe(200);
+    expect(await admin`SELECT organization_id FROM local_subscriptions WHERE gateway_id = ${gateway.gateway_id}`)
+      .toEqual([{ organization_id: newOrganization }]);
+  });
+
+  test("refuses keys that act for no user", async () => {
+    const { organizationId, userId } = await seedOrganization(admin);
+    const { key } = await issueKey(organizationId, userId, null);
+    const response = await handleGatewaySubscriptions(put(key, { gateway_id: "g", gateway_name: "G", subscriptions: [] }), () => db);
+    expect(response.status).toBe(403);
+    expect((await handleGatewaySubscriptions(put("dak_unknown", {}), () => db)).status).toBe(401);
+  });
+
+  test("stores requests as the key's organization, key, and user, once", async () => {
+    const { organizationId, userId } = await seedOrganization(admin);
+    const { key, apiKeyId } = await issueKey(organizationId, userId);
+    const routerId = newId("rtr");
+    await admin`
+      INSERT INTO model_routers (id, organization_id, name, provider_names, created_by_user_id, is_default)
+      VALUES (${routerId}, ${organizationId}, 'Router', '[]', ${userId}, true)
+    `;
+    const requestId = crypto.randomUUID();
+    const row = {
+      request_id: requestId,
+      organization_id: "org_forged",
+      router_id: routerId,
+      api_key_id: null,
+      attributed_user_id: null,
+      source_protocol: "anthropic_messages",
+      request_kind: "user_message",
+      conversation_id: "conv-local",
+      received_at: "2026-11-23T10:00:00.000Z",
+      stream: false,
+      zdr: false,
+      status: "completed",
+      message_count: 1,
+      has_tools: false,
+      instructions_present: false,
+      selected_model: "anthropic/claude-sonnet",
+      provider_key_source: "subscription",
+    };
+    const foreignRouter = { ...row, request_id: crypto.randomUUID(), router_id: newId("rtr") };
+    // The gateway serves the user's default router as `default`.
+    const onDefault = { ...row, request_id: crypto.randomUUID(), router_id: "default" };
+    const body = { gateway_id: "g", requests: [{ row, title: "Fix the build" }, { row: foreignRouter }, { row: onDefault }] };
+
+    const response = await handleGatewayRequests(post(key, body), () => db, ingest);
+    expect(response.status).toBe(200);
+    const result = await response.json();
+    expect(result.stored).toEqual([requestId, onDefault.request_id]);
+    const [aliased] = await admin`SELECT router_id FROM routing_requests WHERE request_id = ${onDefault.request_id}`;
+    expect(aliased.router_id).toBe(routerId);
+    expect(result.rejected).toEqual([{ request_id: foreignRouter.request_id, error: expect.any(String) }]);
+    await handleGatewayRequests(post(key, body), () => db, ingest);
+
+    const stored = await admin`
+      SELECT organization_id, api_key_id, attributed_user_id, conversation_title FROM routing_requests WHERE request_id = ${requestId}
+    `;
+    expect(stored).toEqual([
+      { organization_id: organizationId, api_key_id: apiKeyId, attributed_user_id: userId, conversation_title: "Fix the build" },
+    ]);
+    const other = await seedOrganization(admin);
+    const otherKey = await issueKey(other.organizationId, other.userId);
+    const replayed = await handleGatewayRequests(
+      post(otherKey.key, { gateway_id: "g", requests: [{ row, title: "Hijacked" }] }),
+      () => db,
+      ingest,
+    );
+    expect((await replayed.json()).rejected).toEqual([{ request_id: requestId, error: expect.any(String) }]);
+    const [kept] = await admin`SELECT conversation_title FROM routing_requests WHERE request_id = ${requestId}`;
+    expect(kept.conversation_title).toBe("Fix the build");
+    const tooMany = await handleGatewayRequests(post(key, { gateway_id: "g", requests: Array(17).fill({ row }) }), () => db, ingest);
+    expect(tooMany.status).toBe(400);
+  });
+
+  test("keeps a zero data retention router's synced requests content-free", async () => {
+    const { organizationId, userId } = await seedOrganization(admin);
+    const { key } = await issueKey(organizationId, userId);
+    const routerId = newId("rtr");
+    await admin`
+      INSERT INTO model_routers (id, organization_id, name, provider_names, created_by_user_id, zdr)
+      VALUES (${routerId}, ${organizationId}, 'ZDR Router', '[]', ${userId}, true)
+    `;
+    const requestId = crypto.randomUUID();
+    // A connected gateway does not know the router is ZDR and sends content.
+    const row = {
+      request_id: requestId, organization_id: organizationId, router_id: routerId, api_key_id: null,
+      attributed_user_id: null, source_protocol: "anthropic_messages", request_kind: "user_message",
+      received_at: "2026-11-23T10:00:00.000Z", stream: false, zdr: false, status: "completed",
+      message_count: 1, has_tools: false, selected_model: "anthropic/claude-sonnet",
+      client_request_json: "{\"secret\":true}", client_request_format: "interaction_request_v1",
+      client_response_json: "{\"secret\":true}",
+    };
+    const response = await handleGatewayRequests(post(key, { gateway_id: "g", requests: [{ row }] }), () => db, ingest);
+    expect((await response.json()).stored).toEqual([requestId]);
+    const [stored] = await admin`
+      SELECT zdr, request_blob_key, response_blob_key FROM routing_requests WHERE request_id = ${requestId}
+    `;
+    expect(stored).toEqual({ zdr: true, request_blob_key: null, response_blob_key: null });
+  });
+
+  test("lists the user's accounts on hosted Dari and their other computers, never a token", async () => {
+    const { organizationId, userId } = await seedOrganization(admin);
+    const { key } = await issueKey(organizationId, userId);
+    const here = { gateway_id: crypto.randomUUID(), gateway_name: "Laptop" };
+    const desk = { gateway_id: crypto.randomUUID(), gateway_name: "Desk" };
+    // This gateway's own plan is left out: it checks its own plans itself.
+    await handleGatewaySubscriptions(put(key, { ...here, subscriptions: [plan("own", { account_email: "me@example.test" })] }), () => db);
+    const deskPlan = plan("gpt", { provider: "openai_codex", account_id: "acct_desk", account_email: "gpt@example.test" });
+    await handleGatewaySubscriptions(put(key, { ...desk, subscriptions: [deskPlan] }), () => db);
+    // A computer silent for over a day is gone: its plans no longer count.
+    const gone = { gateway_id: crypto.randomUUID(), gateway_name: "Old Laptop" };
+    await handleGatewaySubscriptions(put(key, { ...gone, subscriptions: [plan("old", { account_email: "old@example.test" })] }), () => db);
+    await admin`UPDATE local_subscriptions SET updated_at = now() - interval '2 days' WHERE gateway_id = ${gone.gateway_id}`;
+
+    // A hosted plan of the user, and another user's, which is never listed.
+    const sealed = (fields: Record<string, unknown>) => Buffer.from(JSON.stringify({ ...fields, version: 1 })).toString("base64");
+    const hostedBundle = {
+      access_token: "hosted-access-secret", refresh_token: "hosted-refresh-secret", expires_at: 4102444800,
+      provider: "openai_codex", account_id: "acct_hosted",
+    };
+    await admin`
+      INSERT INTO organization_credentials (
+        id, owner_user_id, scope, name, provider, oauth_provider, credential_kind, ciphertext, kms_key_name,
+        value_fingerprint, created_by_user_id, updated_by_user_id, safe_metadata
+      ) VALUES (
+        ${newId("cred")}, ${userId}, 'user', 'OPENAI_CODEX_OAUTH_TOKEN', NULL, 'openai_codex', 'oauth',
+        ${sealed(hostedBundle)}, 'test-kms://local', 'f', ${userId}, ${userId}, ${JSON.stringify({ account_email: "hosted@example.test" })}::jsonb
+      )
+    `;
+    // A hosted plan that cannot be decrypted still counts, by its email.
+    await admin`
+      INSERT INTO organization_credentials (
+        id, owner_user_id, scope, name, provider, oauth_provider, credential_kind, ciphertext, kms_key_name,
+        value_fingerprint, created_by_user_id, updated_by_user_id, safe_metadata
+      ) VALUES (
+        ${newId("cred")}, ${userId}, 'user', 'OPENAI_CODEX_OAUTH_TOKEN_2', NULL, 'openai_codex', 'oauth',
+        'not-a-sealed-bundle', 'test-kms://local', 'f', ${userId}, ${userId}, ${JSON.stringify({ account_email: "broken@example.test" })}::jsonb
+      )
+    `;
+    const stranger = await seedOrganization(admin);
+    await admin`
+      INSERT INTO organization_credentials (
+        id, owner_user_id, scope, name, provider, oauth_provider, credential_kind, ciphertext, kms_key_name,
+        value_fingerprint, created_by_user_id, updated_by_user_id, safe_metadata
+      ) VALUES (
+        ${newId("cred")}, ${stranger.userId}, 'user', 'OPENAI_CODEX_OAUTH_TOKEN', NULL, 'openai_codex', 'oauth',
+        ${sealed({ ...hostedBundle, account_id: "acct_stranger" })}, 'test-kms://local', 'f', ${stranger.userId}, ${stranger.userId}, '{}'::jsonb
+      )
+    `;
+
+    const cipher = () => credentialCipher({ CREDENTIALS_CIPHER_BACKEND: "insecure" });
+    const response = await handleGatewayAccounts(
+      new Request(`https://routing.dari.dev/v1/gateway/accounts?gateway_id=${here.gateway_id}`, {
+        headers: { Authorization: `Bearer ${key}` },
+      }),
+      () => db,
+      cipher,
+    );
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(JSON.parse(text).accounts).toEqual([
+      { provider: "openai_codex", account_id: "acct_hosted", account_email: "hosted@example.test", where: "dari", name: "OPENAI_CODEX_OAUTH_TOKEN", gateway_name: null },
+      { provider: "openai_codex", account_id: null, account_email: "broken@example.test", where: "dari", name: "OPENAI_CODEX_OAUTH_TOKEN_2", gateway_name: null },
+      { provider: "openai_codex", account_id: "acct_desk", account_email: "gpt@example.test", where: "computer", name: null, gateway_name: "Desk" },
+    ]);
+    expect(text).not.toContain("secret");
+
+    const missing = await handleGatewayAccounts(
+      new Request("https://routing.dari.dev/v1/gateway/accounts", { headers: { Authorization: `Bearer ${key}` } }),
+      () => db,
+      cipher,
+    );
+    expect(missing.status).toBe(400);
+  });
+});

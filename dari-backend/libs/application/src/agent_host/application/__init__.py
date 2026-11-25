@@ -4,6 +4,7 @@ from .errors import (
     EvalNotFoundError,
     ExpectedUserError,
     LinkGrantUnavailableError,
+    LocalSubscriptionReadOnlyError,
     PersonalSubscriptionUnavailableError,
     UserInputError,
     OrganizationAccessError,
@@ -52,6 +53,7 @@ from .credentials import (
 )
 from .subscription_oauth import (
     OrganizationCredentialOAuthService,
+    SubscriptionAccountConnectedError,
     SubscriptionOAuthClient,
     deserialize_subscription_oauth_credential,
     serialize_subscription_oauth_credential,
@@ -129,6 +131,8 @@ __all__ = [
     "OrganizationAccessError",
     "OrganizationApiKeyNotFoundError",
     "OrganizationCredentialNotFoundError",
+    "SubscriptionAccountConnectedError",
+    "LocalSubscriptionReadOnlyError",
     "OrganizationCredentialService",
     "ProviderKeyChecker",
     "RoutingInternalClient",

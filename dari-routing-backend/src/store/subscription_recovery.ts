@@ -1,5 +1,14 @@
-import { createHash } from "node:crypto";
-import { isRecord } from "@mupt-ai/dari-router/policy-engine";
+import {
+  claimClaudeReset as claimProviderClaudeReset,
+  claudeOrganizationUuid,
+  claudeUsageReport,
+  codexResets,
+  codexUsage,
+  consumeCodexReset,
+  nextClaudeGrant,
+  uuidv5,
+  type CodexUsage,
+} from "@mupt-ai/dari-gateway/providers/subscription_resets";
 import type { OAuthFetch } from "@mupt-ai/dari-gateway/self_host/subscriptions/oauth";
 
 import {
@@ -28,21 +37,8 @@ const EXHAUSTED_PERCENT = 99;
 // Redeeming or claiming twice for one outage must reuse the same request id.
 const CODEX_REDEEM_NAMESPACE = "5f0b3d1e-6a43-4f0e-9a4f-1c2d0b8e7a11";
 const CLAUDE_CLAIM_NAMESPACE = "9b6e2f4a-3c1d-4e8b-a7f0-2d5c8e1b6a93";
-const CODEX_BACKEND_URL = "https://chatgpt.com/backend-api";
-const CLAUDE_BASE_URL = "https://api.anthropic.com";
-// Anthropic offers grants only to the Claude Code CLI surface.
-const CLAUDE_USER_AGENT = "claude-cli/2.1.280 (external, cli)";
-const CLAUDE_PROGRAM = "cedar_ember";
 
 type Outcome = "skipped" | "spent" | "restored";
-
-type CodexUsage = {
-  allowed: boolean | null;
-  limitReached: boolean | null;
-  // [used_percent, reset_at unix seconds] for the primary and weekly windows.
-  windows: Array<[number, number | null]>;
-  availableResets: number;
-};
 
 /**
  * Correct a held ChatGPT subscription's return time from Codex's usage
@@ -123,7 +119,7 @@ async function redeemCodexReset(
   let creditIds: string[];
   try {
     access = await subscriptionAccess(db, row, deps);
-    creditIds = await codexResetCreditIds(deps.fetch, access.accessToken, access.accountId);
+    creditIds = (await codexResets(deps.fetch, access)).map((credit) => credit.id);
   } catch (error) {
     console.error("codex reset credit read failed", error);
     return "skipped";
@@ -131,12 +127,8 @@ async function redeemCodexReset(
   if (creditIds.length === 0) return "skipped";
   let outcome: string;
   try {
-    const body = await codexRequest(deps.fetch, "POST", "/wham/rate-limit-reset-credits/consume", access, {
-      // One outage is one exhausted window, so its reset names it.
-      redeem_request_id: uuidv5(`${row.id}:${Math.trunc(recovery / 1e6)}`, CODEX_REDEEM_NAMESPACE),
-      credit_id: creditIds[0],
-    });
-    outcome = typeof body.code === "string" ? body.code : "unknown";
+    // One outage is one exhausted window, so its reset names it.
+    outcome = await consumeCodexReset(deps.fetch, access, creditIds[0]!, uuidv5(`${row.id}:${Math.trunc(recovery / 1e6)}`, CODEX_REDEEM_NAMESPACE));
   } catch (error) {
     // The credit may have been spent; never risk a second one.
     console.error("codex reset redemption failed", error);
@@ -171,60 +163,6 @@ async function codexUsageOf(db: RoutingDb, deps: SubscriptionAccessDeps, row: Su
     console.error("codex usage read failed", error);
     return null;
   }
-}
-
-async function codexUsage(fetch: OAuthFetch, access: { accessToken: string; accountId: string | null }): Promise<CodexUsage> {
-  const body = await codexRequest(fetch, "GET", "/wham/usage", access);
-  const rateLimit = isRecord(body.rate_limit) ? body.rate_limit : {};
-  const windows: Array<[number, number | null]> = [];
-  for (const name of ["primary_window", "secondary_window"]) {
-    const window = rateLimit[name];
-    if (!isRecord(window) || typeof window.used_percent !== "number") continue;
-    windows.push([window.used_percent, Number.isInteger(window.reset_at) ? (window.reset_at as number) : null]);
-  }
-  const credits = body.rate_limit_reset_credits;
-  const available = isRecord(credits) ? credits.available_count : 0;
-  return {
-    allowed: typeof rateLimit.allowed === "boolean" ? rateLimit.allowed : null,
-    limitReached: typeof rateLimit.limit_reached === "boolean" ? rateLimit.limit_reached : null,
-    windows,
-    availableResets: Number.isInteger(available) ? Math.max(available as number, 0) : 0,
-  };
-}
-
-async function codexResetCreditIds(fetch: OAuthFetch, accessToken: string, accountId: string | null): Promise<string[]> {
-  const body = await codexRequest(fetch, "GET", "/wham/rate-limit-reset-credits", { accessToken, accountId });
-  const credits = (Array.isArray(body.credits) ? body.credits : []).filter(
-    (credit): credit is Record<string, unknown> & { id: string } =>
-      isRecord(credit) && credit.reset_type === "codex_rate_limits" && credit.status === "available"
-      && typeof credit.id === "string",
-  );
-  // Spend the credit that expires first.
-  const expiry = (credit: Record<string, unknown>) => (typeof credit.expires_at === "string" && credit.expires_at ? credit.expires_at : "~");
-  credits.sort((a, b) => (expiry(a) < expiry(b) ? -1 : expiry(a) > expiry(b) ? 1 : 0));
-  return credits.map((credit) => credit.id);
-}
-
-async function codexRequest(
-  fetch: OAuthFetch,
-  method: string,
-  path: string,
-  access: { accessToken: string; accountId: string | null },
-  payload?: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-    Authorization: `Bearer ${access.accessToken}`,
-    "User-Agent": "Dari/1.0",
-  };
-  if (access.accountId) headers["ChatGPT-Account-Id"] = access.accountId;
-  if (payload !== undefined) headers["Content-Type"] = "application/json";
-  return await readJson(fetch, `${CODEX_BACKEND_URL}${path}`, {
-    method,
-    headers,
-    ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
-    signal: AbortSignal.timeout(8_000),
-  }, "Codex usage request");
 }
 
 /**
@@ -267,19 +205,11 @@ async function claimClaudeReset(db: RoutingDb, deps: SubscriptionAccessDeps, row
   if (grant === null) return "skipped";
   let result: string;
   try {
-    const body = await claudeRequest(
-      deps.fetch,
-      "POST",
-      `/api/organizations/${grant.organizationUuid}/reset_rate_limits`,
-      token,
-      {
-        program: CLAUDE_PROGRAM,
-        grant_id: grant.grantId,
-        // One outage is one held window, so its end names it.
-        request_id: uuidv5(`${row.id}:${Math.trunc(until / 1e6)}`, CLAUDE_CLAIM_NAMESPACE),
-      },
-    );
-    result = typeof body.result === "string" ? body.result : "unknown";
+    result = await claimProviderClaudeReset(deps.fetch, token, {
+      ...grant,
+      // One outage is one held window, so its end names it.
+      requestId: uuidv5(`${row.id}:${Math.trunc(until / 1e6)}`, CLAUDE_CLAIM_NAMESPACE),
+    });
   } catch (error) {
     // The reset may have been spent; never risk a second one.
     console.error("claude reset claim failed", error);
@@ -297,65 +227,8 @@ async function claimClaudeReset(db: RoutingDb, deps: SubscriptionAccessDeps, row
 }
 
 async function usableClaudeGrant(fetch: OAuthFetch, token: string): Promise<{ organizationUuid: string; grantId: string } | null> {
-  const usage = await claudeRequest(fetch, "GET", "/api/oauth/usage?cedar_ember=1&skip_spend=1", token);
-  const status = usage.cedar_ember;
-  if (!isRecord(status) || status.eligible !== true) return null;
-  const grantId = status.next_grant_id;
-  const grant = (Array.isArray(status.grants) ? status.grants : []).find(
-    (candidate) => isRecord(candidate) && candidate.id === grantId,
-  );
-  if (typeof grantId !== "string" || !isRecord(grant) || grant.usable_now !== true) return null;
-  const profile = await claudeRequest(fetch, "GET", "/api/oauth/profile", token);
-  const organization = profile.organization;
-  const organizationUuid = isRecord(organization) ? organization.uuid : undefined;
-  if (typeof organizationUuid !== "string" || !organizationUuid) return null;
-  return { organizationUuid, grantId };
-}
-
-async function claudeRequest(
-  fetch: OAuthFetch,
-  method: string,
-  path: string,
-  token: string,
-  payload?: Record<string, unknown>,
-): Promise<Record<string, unknown>> {
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-    Authorization: `Bearer ${token}`,
-    "anthropic-beta": "oauth-2025-04-20",
-    "User-Agent": CLAUDE_USER_AGENT,
-  };
-  if (payload !== undefined) headers["Content-Type"] = "application/json";
-  return await readJson(fetch, `${CLAUDE_BASE_URL}${path}`, {
-    method,
-    headers,
-    ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
-    signal: AbortSignal.timeout(25_000),
-  }, "Claude reset request");
-}
-
-async function readJson(fetch: OAuthFetch, url: string, init: RequestInit, operation: string): Promise<Record<string, unknown>> {
-  const response = await fetch(url, init);
-  if (!response.ok) {
-    await response.body?.cancel();
-    throw new Error(`${operation} failed with status ${response.status}.`);
-  }
-  const body: unknown = await response.json().catch(() => {
-    throw new Error(`${operation} failed.`);
-  });
-  if (!isRecord(body)) throw new Error(`${operation} returned an invalid response.`);
-  return body;
-}
-
-/** RFC 4122 name-based UUID (version 5), as Python's `uuid.uuid5`. */
-export function uuidv5(name: string, namespace: string): string {
-  const bytes = createHash("sha1")
-    .update(Buffer.from(namespace.replaceAll("-", ""), "hex"))
-    .update(name, "utf8")
-    .digest()
-    .subarray(0, 16);
-  bytes[6] = (bytes[6]! & 0x0f) | 0x50;
-  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
-  const hex = bytes.toString("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  const grantId = nextClaudeGrant(await claudeUsageReport(fetch, token));
+  if (grantId === null) return null;
+  const organizationUuid = await claudeOrganizationUuid(fetch, token);
+  return organizationUuid === null ? null : { organizationUuid, grantId };
 }

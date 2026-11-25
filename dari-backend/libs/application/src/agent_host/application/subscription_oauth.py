@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 import json
 from typing import Any, Protocol
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_host.contracts import (
@@ -16,8 +17,14 @@ from agent_host.contracts import (
     SubscriptionOAuthProvider,
     SubscriptionOAuthStart,
 )
+from agent_host.db import LocalSubscription, OrganizationCredential
 
-from .credentials import CredentialCipher, OrganizationCredentialService
+from .credentials import (
+    CredentialCipher,
+    OrganizationCredentialService,
+    normalize_environment_variable_name,
+    same_subscription_account,
+)
 from .organizations import _require_membership
 
 
@@ -31,6 +38,16 @@ _SUBSCRIPTION_CREDENTIAL_NAMES = {
     SubscriptionOAuthProvider.VERCEL_TOKEN_PASS: "VERCEL_TOKEN_PASS_API_KEY",
 }
 
+_PROVIDER_LABELS = {
+    SubscriptionOAuthProvider.OPENAI_CODEX: "ChatGPT",
+    SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE: "Claude",
+    SubscriptionOAuthProvider.META_MUSE: "Muse Code",
+    SubscriptionOAuthProvider.OPENCODE_GO: "OpenCode Go",
+    SubscriptionOAuthProvider.GITHUB_COPILOT: "GitHub Copilot",
+    SubscriptionOAuthProvider.XAI_GROK: "Grok",
+    SubscriptionOAuthProvider.VERCEL_TOKEN_PASS: "Vercel Token Pass",
+}
+
 _FLOW_KEYS = {
     "version",
     "provider",
@@ -40,6 +57,11 @@ _FLOW_KEYS = {
     "flow_payload",
 }
 _LINK_FLOW_KEYS = {"version", "link", "provider", "expires_at", "flow_payload"}
+
+
+class SubscriptionAccountConnectedError(ValueError):
+    """A sign-in whose account this user already has connected on Dari or on
+    one of their computers. The message says where it lives and how to move it."""
 
 
 class SubscriptionOAuthClient(Protocol):
@@ -190,6 +212,12 @@ class OrganizationCredentialOAuthService:
         credential: SubscriptionOAuthCredential,
         reconnect_name: str | None = None,
     ) -> OrganizationCredentialSummary:
+        await self._refuse_connected_elsewhere(
+            session,
+            user_id=user_id,
+            credential=credential,
+            reconnect_name=reconnect_name,
+        )
         encrypted_value = await self._cipher.encrypt(
             serialize_subscription_oauth_credential(credential)
         )
@@ -203,6 +231,64 @@ class OrganizationCredentialOAuthService:
             user_id=user_id,
         )
         return stored.credential
+
+    async def _refuse_connected_elsewhere(
+        self,
+        session: AsyncSession,
+        *,
+        user_id: str,
+        credential: SubscriptionOAuthCredential,
+        reconnect_name: str | None,
+    ) -> None:
+        """Refuse a second copy of an account this user already has connected.
+
+        Reconnecting the plan that already holds the account is allowed, and so
+        is a sign-in to an account no other plan of the user holds. Hosted plans
+        match by the rule that picks which connection a sign-in replaces; plans
+        on the user's computers match by account id, or by email when one side
+        has no id (Claude Code sign-ins carry only an email).
+        """
+        records = list(
+            await session.scalars(
+                select(OrganizationCredential).where(
+                    OrganizationCredential.scope == "user",
+                    OrganizationCredential.owner_user_id == user_id,
+                    OrganizationCredential.deleted_at.is_(None),
+                    OrganizationCredential.credential_kind == "oauth",
+                    OrganizationCredential.oauth_provider == credential.provider.value,
+                )
+            )
+        )
+        target: OrganizationCredential | None = None
+        if reconnect_name is not None:
+            wanted = normalize_environment_variable_name(reconnect_name)
+            target = next((r for r in records if r.name == wanted), None)
+            if target is not None and same_subscription_account(target, credential):
+                return
+        label = _PROVIDER_LABELS[credential.provider]
+        for record in records:
+            if record is not target and same_subscription_account(record, credential):
+                raise SubscriptionAccountConnectedError(
+                    f"This {label} account is already connected on Dari as {record.name}. "
+                    f"Reconnect that plan with `dari accounts subscription connect --reconnect {record.name}`, "
+                    "or disconnect it first."
+                )
+        # A connected gateway reports its plans at least hourly; a computer
+        # silent for a day is gone and no longer holds its accounts.
+        computers = await session.scalars(
+            select(LocalSubscription).where(
+                LocalSubscription.owner_user_id == user_id,
+                LocalSubscription.provider == credential.provider.value,
+                LocalSubscription.updated_at > datetime.now(UTC) - timedelta(days=1),
+            )
+        )
+        for row in computers:
+            if _same_connected_account(row.account_id, row.account_email, credential):
+                raise SubscriptionAccountConnectedError(
+                    f"This {label} account is already connected on {row.gateway_name}. "
+                    "Move it to Dari there with `dari accounts subscription move`, "
+                    "or disconnect it there first."
+                )
 
     async def _seal(self, value: dict[str, Any]) -> str:
         return await self._cipher.encrypt(
@@ -253,6 +339,21 @@ class OrganizationCredentialOAuthService:
         except ValueError as exc:
             raise ValueError("Invalid subscription authorization session.") from exc
         return decoded
+
+
+def _same_connected_account(
+    account_id: str | None,
+    account_email: str | None,
+    credential: SubscriptionOAuthCredential,
+) -> bool:
+    """Whether a plan on one of the user's computers holds the account a sign-in brings."""
+    if account_id is not None and credential.account_id is not None:
+        return account_id == credential.account_id
+    return (
+        account_email is not None
+        and credential.account_email is not None
+        and account_email.lower() == credential.account_email.lower()
+    )
 
 
 def serialize_subscription_oauth_credential(

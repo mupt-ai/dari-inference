@@ -6,7 +6,7 @@ import React, {
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router-dom";
 
-import type { OrganizationCredential } from "../src/lib/auth";
+import type { LocalSubscription, OrganizationCredential } from "../src/lib/auth";
 
 mock.module("@/components/ui/button", () => ({
   Button: (props: ButtonHTMLAttributes<HTMLButtonElement>) => (
@@ -54,6 +54,7 @@ mock.module("@/lib/auth", () => ({
   completeSubscriptionOAuth: () => undefined,
   createProviderCredential: () => undefined,
   deleteProviderCredential: () => undefined,
+  listCredentials: () => undefined,
   markCredentialAvailable: () => undefined,
   renameSubscription: () => undefined,
   setSubscriptionAutoReset: () => undefined,
@@ -64,6 +65,8 @@ const utils = await import("../src/lib/utils");
 mock.module("@/lib/utils", () => utils);
 const logo = await import("../src/components/SubscriptionLogo");
 mock.module("@/components/SubscriptionLogo", () => logo);
+const picker = await import("../src/components/onboarding/OnboardingPicker");
+mock.module("@/components/onboarding/OnboardingPicker", () => picker);
 const connectDialog =
   await import("../src/components/SubscriptionConnectDialog");
 mock.module("@/components/SubscriptionConnectDialog", () => connectDialog);
@@ -97,12 +100,16 @@ const CREDENTIAL: OrganizationCredential = {
 const { SubscriptionCredentials, subscriptionTitle } =
   await import("../src/components/SubscriptionCredentials");
 
-function render(credentials: OrganizationCredential[]) {
+function render(
+  credentials: OrganizationCredential[],
+  localSubscriptions: LocalSubscription[] = [],
+) {
   return renderToStaticMarkup(
     <MemoryRouter>
       <SubscriptionCredentials
         organizationId="org_123"
         credentials={credentials}
+        localSubscriptions={localSubscriptions}
         onSaved={() => undefined}
         onRequestRemove={() => undefined}
         onInfo={() => undefined}
@@ -408,4 +415,40 @@ test("shows each usage window until it resets", () => {
     },
   ]);
   expect(expired).not.toContain('role="meter"');
+});
+
+test("shows a plan on the user's own gateway read-only, with its usage", () => {
+  const resetsAt = new Date(Date.now() + 2 * 3600_000).toISOString();
+  const markup = render([], [
+    {
+      id: "lsub_1",
+      gateway_id: "gw_1",
+      gateway_name: "Laptop",
+      local_id: "claude-1",
+      provider: "anthropic_claude_code",
+      label: null,
+      account_email: "me@example.test",
+      plan: "Max",
+      connected_at: "2026-11-20T10:00:00Z",
+      updated_at: "2026-11-24T10:00:00Z",
+      last_used_at: null,
+      unavailable_until: null,
+      unavailable_reason: null,
+      model_holds: [],
+      usage: {
+        utilization: 0.42,
+        resets_at: resetsAt,
+        windows: [{ label: "5 Hour", minutes: 300, utilization: 0.42, resets_at: resetsAt }],
+      },
+    },
+  ]);
+
+  expect(markup).toContain("me@example.test");
+  expect(markup).toContain("On Laptop");
+  expect(markup).toContain("Max Plan");
+  expect(markup).toContain("42%");
+  expect(markup).toContain("dari accounts subscription connect claude-code");
+  // Hosted actions are not offered for it.
+  expect(markup).not.toContain('aria-label="Manage me@example.test"');
+  expect(markup.split("Not Connected")).toHaveLength(7);
 });

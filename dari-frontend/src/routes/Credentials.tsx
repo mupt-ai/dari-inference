@@ -13,6 +13,7 @@ import {
   deleteSubscriptionCredential,
   listCredentials,
   type AwsAssumeRoleTrust,
+  type LocalSubscription,
   type OrganizationCredential,
 } from "@/lib/auth";
 import { useRouterModelCatalog } from "@/hooks/useRouterModelCatalog";
@@ -33,6 +34,7 @@ export default function Credentials() {
     useRouterModelCatalog(ctx.currentOrg.id);
   const [credentials, setCredentials] =
     useState<OrganizationCredential[] | null>(null);
+  const [localSubscriptions, setLocalSubscriptions] = useState<LocalSubscription[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [awsAssumeRole, setAwsAssumeRole] = useState<AwsAssumeRoleTrust | null>(
@@ -56,15 +58,17 @@ export default function Credentials() {
   useEffect(() => {
     let cancelled = false;
     setCredentials(null);
+    setLocalSubscriptions([]);
     setLoadError(null);
     setAwsAssumeRole(null);
     const orgId = ctx.currentOrg.id;
     // Show the last saved plan usage at once, then re-read it from the
     // providers, which takes a second or more.
     listCredentials(orgId)
-      .then(({ credentials: items, aws_assume_role }) => {
+      .then(({ credentials: items, local_subscriptions, aws_assume_role }) => {
         if (cancelled) return;
         setCredentials(items);
+        setLocalSubscriptions(local_subscriptions);
         setAwsAssumeRole(aws_assume_role);
         listCredentials(orgId, { refreshUsage: true })
           .then(({ credentials: refreshed }) => {
@@ -109,9 +113,10 @@ export default function Credentials() {
     const isLatest = () =>
       currentOrgIdRef.current === orgId && refreshGenerationRef.current === generation;
     listCredentials(orgId, { refreshUsage: true })
-      .then(({ credentials: items }) => {
+      .then(({ credentials: items, local_subscriptions }) => {
         if (isLatest()) {
           setCredentials(items);
+          setLocalSubscriptions(local_subscriptions);
           setRefreshError(null);
         }
       })
@@ -222,6 +227,7 @@ export default function Credentials() {
                 <SubscriptionCredentials
                   organizationId={ctx.currentOrg.id}
                   credentials={credentials ?? []}
+                  localSubscriptions={localSubscriptions}
                   disabled={removing || Boolean(loadError)}
                   onSaved={(credential) => {
                     setCredentials((current) =>
@@ -233,6 +239,7 @@ export default function Credentials() {
                   }}
                   onRequestRemove={setPendingRemove}
                   onInfo={setInfo}
+                  onLocalConnected={refreshCredentials}
                 />
               )}
             </section>

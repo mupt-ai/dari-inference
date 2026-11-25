@@ -537,8 +537,29 @@ export type Eval = EvalSummary & {
   scores: EvalScore[];
 };
 
+// A plan connected on the user's own computer: its gateway holds the token
+// and runs it, and reports only this metadata. Managed with the CLI there.
+export type LocalSubscription = {
+  id: string;
+  gateway_id: string;
+  gateway_name: string;
+  local_id: string;
+  provider: SubscriptionOAuthProvider;
+  label: string | null;
+  account_email: string | null;
+  plan: string | null;
+  connected_at: string;
+  updated_at: string;
+  last_used_at: string | null;
+  unavailable_until: string | null;
+  unavailable_reason: string | null;
+  model_holds: SubscriptionModelHold[];
+  usage: SubscriptionUsage | null;
+};
+
 export type CredentialsResponse = {
   credentials: OrganizationCredential[];
+  local_subscriptions: LocalSubscription[];
   // False until the organization is on the Autorouting plan.
   autorouting_allowed: boolean;
   // Null when this deployment cannot assume customer roles.

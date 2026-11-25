@@ -80,6 +80,7 @@ export const hostedLinkUsers: LinkUsers = {
   // hosted platform cannot say when its counts are complete.
   completeThrough: () => null,
   plans: hostedLinkUserStore.plans,
+  plansOnComputers: hostedLinkUserStore.plansOnComputers,
   plansWithIds: hostedLinkUserStore.plansWithIds,
   addKey: hostedLinkUserStore.addKey,
   startConnect: hostedLinkUserStore.startConnect,

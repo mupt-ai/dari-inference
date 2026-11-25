@@ -458,6 +458,41 @@ export async function liveUserSubscriptions(
   return rows.map(toRow);
 }
 
+/**
+ * The accounts a user's hosted subscriptions hold, for a gateway's check before
+ * it connects a sign-in: the provider, the account identity (inside the
+ * encrypted bundle), the email, and the plan's name. No tokens leave this function.
+ */
+export async function liveUserAccounts(
+  sql: SQL,
+  userId: string,
+  cipher: CredentialCipher,
+): Promise<Array<{ provider: SubscriptionOAuthProvider; accountId: string | null; accountEmail: string | null; name: string }>> {
+  const rows = (await sql`
+    SELECT name, oauth_provider, ciphertext, kms_key_name, safe_metadata
+    FROM organization_credentials
+    WHERE scope = 'user' AND owner_user_id = ${userId} AND credential_kind = 'oauth' AND deleted_at IS NULL
+    ORDER BY created_at ASC, id ASC
+  `) as Array<{ name: string; oauth_provider: SubscriptionOAuthProvider; ciphertext: string; kms_key_name: string; safe_metadata: unknown }>;
+  return await Promise.all(rows.map(async (row) => {
+    // A plan that cannot be decrypted still counts by its email, and does not
+    // block the check for the user's other plans.
+    let accountId: string | null = null;
+    try {
+      accountId = storedCredential(row.oauth_provider, await cipher.decrypt(row.ciphertext, row.kms_key_name)).accountId;
+    } catch (error) {
+      console.error("subscription account read failed", row.name, error instanceof Error ? error.message : String(error));
+    }
+    const email = json(row.safe_metadata).account_email;
+    return {
+      provider: row.oauth_provider,
+      accountId,
+      accountEmail: typeof email === "string" && email ? email : null,
+      name: row.name,
+    };
+  }));
+}
+
 /** A live Link grant's owner and granted credential ids, or null when unknown or revoked. */
 async function selectActiveLinkGrant(sql: SQL, grantId: string): Promise<{ userId: string; credentialIds: unknown } | null> {
   const [grant] = (await sql`

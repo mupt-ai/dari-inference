@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 import hashlib
 import json
 import re
-from typing import Protocol
+from typing import Any, Protocol
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from agent_host.contracts import (
     CredentialAuthScheme,
     CreateProviderCredentialRequest,
+    LocalSubscriptionSummary,
     OrganizationCredentialSummary,
     SubscriptionModelHold,
     SubscriptionOAuthCredential,
@@ -33,6 +34,7 @@ from agent_host.contracts.environment_variables import (
     normalize_environment_variable_name as _normalize_environment_variable_name,
 )
 from agent_host.db import (
+    LocalSubscription,
     ModelRouter,
     ModelRouterProviderCredentialBinding,
     OrganizationCredential,
@@ -40,7 +42,10 @@ from agent_host.db import (
 from agent_host.db import RoutingModelCatalogEntry as RoutingModelCatalogRecord
 from agent_host.domain import OrganizationRole, generate_prefixed_id
 
-from .errors import OrganizationCredentialNotFoundError
+from .errors import (
+    LocalSubscriptionReadOnlyError,
+    OrganizationCredentialNotFoundError,
+)
 from .organizations import _require_admin_membership, _require_membership
 from .routing_credentials import (
     AWS_AUTH_SCHEMES,
@@ -149,6 +154,72 @@ class OrganizationCredentialService:
             self._build_summary(record, active=record.id in active_ids)
             for record in records
         ]
+
+    async def list_local_subscriptions(
+        self,
+        session: AsyncSession,
+        organization_id: str,
+        *,
+        user_id: str,
+    ) -> list[LocalSubscriptionSummary]:
+        """The caller's plans on their own gateways, as those gateways last reported."""
+        await _require_membership(
+            session, organization_id=organization_id, user_id=user_id
+        )
+        result = await session.execute(
+            select(LocalSubscription)
+            .where(
+                LocalSubscription.organization_id == organization_id,
+                LocalSubscription.owner_user_id == user_id,
+            )
+            .order_by(
+                LocalSubscription.gateway_name.asc(),
+                LocalSubscription.connected_at.asc(),
+                LocalSubscription.id.asc(),
+            )
+        )
+        return [
+            LocalSubscriptionSummary(
+                id=record.id,
+                gateway_id=record.gateway_id,
+                gateway_name=record.gateway_name,
+                local_id=record.local_id,
+                provider=SubscriptionOAuthProvider(record.provider),
+                label=record.label,
+                account_email=record.account_email,
+                plan=record.plan,
+                connected_at=normalize_utc(record.connected_at),
+                updated_at=normalize_utc(record.updated_at),
+                last_used_at=normalize_utc(record.last_used_at),
+                unavailable_until=_active_unavailable_until(record),
+                unavailable_reason=(
+                    record.unavailable_reason
+                    if _active_unavailable_until(record) is not None
+                    else None
+                ),
+                model_holds=active_model_holds(record.model_holds),
+                usage=shown_subscription_usage(
+                    record.usage, _active_unavailable_until(record)
+                ),
+            )
+            for record in result.scalars()
+        ]
+
+    async def refuse_local_subscription(
+        self, session: AsyncSession, name: str, *, user_id: str
+    ) -> None:
+        """Refuse a hosted action on a plan the caller's own gateway runs."""
+        record = await session.scalar(
+            select(LocalSubscription).where(
+                LocalSubscription.id == name,
+                LocalSubscription.owner_user_id == user_id,
+            )
+        )
+        if record is not None:
+            raise LocalSubscriptionReadOnlyError(
+                f"{record.label or 'This plan'} runs on {record.gateway_name}; "
+                "manage it there with `dari accounts subscription`."
+            )
 
     async def create_provider_credential(
         self,
@@ -361,7 +432,7 @@ class OrganizationCredentialService:
                 (
                     candidate
                     for candidate in live
-                    if _same_subscription_account(candidate, credential)
+                    if same_subscription_account(candidate, credential)
                 ),
                 None,
             )
@@ -391,7 +462,7 @@ class OrganizationCredentialService:
             record.subscription_activated_at = None
             record.auto_redeem_resets = False
             record.label = None
-        elif not _same_subscription_account(record, credential):
+        elif not same_subscription_account(record, credential):
             # Reconnecting a card to another (or an unidentified) account must not
             # inherit the previous account's holds or banked-reset choice.
             record.unavailable_until = None
@@ -493,7 +564,7 @@ class OrganizationCredentialService:
         )
         now = datetime.now(tz=UTC)
         if windows:
-            previous = current_subscription_usage(record)
+            previous = current_subscription_usage(record.safe_metadata)
             reported = {(window.model_family, window.minutes) for window in windows}
             retained = tuple(
                 window
@@ -782,16 +853,18 @@ class OrganizationCredentialService:
                 if _active_unavailable_until(record) is not None
                 else None
             ),
-            model_holds=active_model_holds(record),
+            model_holds=active_model_holds(record.model_holds),
             subscription_active=active,
             auto_redeem_resets=record.auto_redeem_resets,
             deleted_at=normalize_utc(record.deleted_at),
-            usage=shown_subscription_usage(record),
+            usage=shown_subscription_usage(
+                record.safe_metadata, _active_unavailable_until(record)
+            ),
         )
 
 
 def current_subscription_usage(
-    record: OrganizationCredential,
+    metadata: dict[str, Any],
 ) -> SubscriptionUsage | None:
     """The last reported usage of every window that has not reset.
 
@@ -799,12 +872,12 @@ def current_subscription_usage(
     window is the most used of those still running.
     """
     try:
-        utilization = float(record.safe_metadata["usage_utilization"])
-        resets_at = datetime.fromisoformat(record.safe_metadata["usage_resets_at"])
+        utilization = float(metadata["usage_utilization"])
+        resets_at = datetime.fromisoformat(metadata["usage_resets_at"])
     except (KeyError, ValueError):
         return None
     now = datetime.now(tz=UTC)
-    reported = json.loads(record.safe_metadata.get("usage_windows", "[]"))
+    reported = json.loads(metadata.get("usage_windows", "[]"))
     # Usage reported without per-window detail has only the binding window.
     if not reported:
         if normalize_utc(resets_at) <= now:
@@ -825,7 +898,7 @@ def current_subscription_usage(
 
 
 def shown_subscription_usage(
-    record: OrganizationCredential,
+    metadata: dict[str, Any], held: datetime | None
 ) -> SubscriptionUsage | None:
     """The usage to show: every running window, a held plan's window full.
 
@@ -845,7 +918,7 @@ def shown_subscription_usage(
             return WEEK_MINUTES
         return FIVE_HOUR_MINUTES
 
-    usage = current_subscription_usage(record)
+    usage = current_subscription_usage(metadata)
     windows = list(usage.windows) if usage is not None else []
     if usage is not None and not windows:
         resets_at = normalize_utc(usage.resets_at)
@@ -856,7 +929,6 @@ def shown_subscription_usage(
                 resets_at=resets_at,
             )
         ]
-    held = _active_unavailable_until(record)
     if held is not None:
         # The hold is the plan's; it never fills a model family's window.
         closest = min(
@@ -894,7 +966,7 @@ def _account_email(record: OrganizationCredential) -> str | None:
     return record.safe_metadata.get("account_email")
 
 
-def _same_subscription_account(
+def same_subscription_account(
     record: OrganizationCredential, credential: SubscriptionOAuthCredential
 ) -> bool:
     """Whether a sign-in is the account a stored connection holds. One email
@@ -933,13 +1005,15 @@ def _personal_connection(record: OrganizationCredential) -> bool | None:
 _PERSONAL_PLANS = {"Free", "Go", "Plus", "Pro", "Max", "Ultra"}
 
 
-def _active_unavailable_until(record: OrganizationCredential) -> datetime | None:
+def _active_unavailable_until(
+    record: OrganizationCredential | LocalSubscription,
+) -> datetime | None:
     until = normalize_utc(record.unavailable_until)
     return until if until is not None and until > datetime.now(tz=UTC) else None
 
 
 def active_model_holds(
-    record: OrganizationCredential,
+    model_holds: dict[str, Any] | None,
 ) -> tuple[SubscriptionModelHold, ...]:
     """The subscription's per-model holds that have not reset, by model."""
     now = datetime.now(tz=UTC)
@@ -950,7 +1024,7 @@ def active_model_holds(
             unavailable_until=datetime.fromisoformat(hold["until"]),
             reason=hold["reason"],
         )
-        for model, hold in (record.model_holds or {}).items()
+        for model, hold in (model_holds or {}).items()
     )
     return tuple(
         sorted(
@@ -1014,7 +1088,10 @@ def active_user_subscription(
         candidate = ordered[(start + offset) % len(ordered)]
         if _active_unavailable_until(candidate) is None and (
             model is None
-            or all(hold.model != model for hold in active_model_holds(candidate))
+            or all(
+                hold.model != model
+                for hold in active_model_holds(candidate.model_holds)
+            )
         ):
             return candidate
     return None

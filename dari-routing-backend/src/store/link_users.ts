@@ -27,7 +27,8 @@ import { newId } from "../db/ids";
 /** What a user's Link pages and management keys need from the control plane's rows. */
 export type LinkUserStore = Pick<
   LinkUsers,
-  "registerApp" | "manager" | "plans" | "plansWithIds" | "addKey" | "startConnect" | "completeConnect" | "removePlan"
+  | "registerApp" | "manager" | "plans" | "plansOnComputers" | "plansWithIds" | "addKey" | "startConnect" | "completeConnect"
+  | "removePlan"
 > & { redeemSignIn: LinkSignIn["redeem"] };
 
 export type LinkUserDeps = {
@@ -111,6 +112,13 @@ export function linkUserStore(deps: LinkUserDeps): LinkUserStore {
     },
 
     plans: (subject) => run((sql) => userPlans(sql, subject)),
+
+    // The plans the user's connected gateways report (local_subscriptions).
+    plansOnComputers: (subject) => run(async (sql) => (await sql`
+      SELECT provider, gateway_name FROM local_subscriptions
+      WHERE owner_user_id = ${subject} AND updated_at > now() - interval '1 day'
+      ORDER BY connected_at, id
+    `).map((row: { provider: SubscriptionProvider; gateway_name: string }) => ({ provider: row.provider, computer: row.gateway_name }))),
 
     async plansWithIds(ids) {
       if (ids.length === 0) return [];

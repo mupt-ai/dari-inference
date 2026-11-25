@@ -12,6 +12,7 @@ import {
   handleAutoRouterSelect,
   type AutoRouterAuthorizer,
 } from "../ingress/auto_router";
+import { handleGatewayAccounts, handleGatewayRequests, handleGatewaySubscriptions } from "../ingress/gateway";
 import { handleLinkAppNew, handleLinkClientSecretNew } from "../ingress/link_apps";
 import { handleProviderKeyCheck } from "../ingress/provider_key_check";
 import { initPostHog, shutdownPostHog } from "../observability/posthog";
@@ -25,7 +26,8 @@ const port = Number(process.env.PORT ?? "8080");
 /**
  * The hosted routing service: the gateway's routed surface on the hosted
  * platform, plus the hosted-only request-cost lookup, Auto Router API, and
- * the control plane's provider key check and Dari Link app credentials.
+ * the control plane's provider key check and Dari Link app credentials, and
+ * connected local gateways' plan and Activity sync.
  */
 export function createRequestHandler(
   selectorBackend: SelectorBackend,
@@ -46,6 +48,15 @@ export function createRequestHandler(
     }
     if (url.pathname === "/internal/link/client-secrets/new" && request.method === "POST") {
       return await handleLinkClientSecretNew(request);
+    }
+    if (url.pathname === "/v1/gateway/subscriptions" && request.method === "PUT") {
+      return await handleGatewaySubscriptions(request);
+    }
+    if (url.pathname === "/v1/gateway/accounts" && request.method === "GET") {
+      return await handleGatewayAccounts(request);
+    }
+    if (url.pathname === "/v1/gateway/requests" && request.method === "POST") {
+      return await handleGatewayRequests(request);
     }
     if (url.pathname === "/v1/auto-router/select" && request.method === "POST") {
       return await handleAutoRouterSelect(request, selectorBackend, authorizeAutoRouter);

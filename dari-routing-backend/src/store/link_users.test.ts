@@ -160,6 +160,26 @@ describeWithDatabase("hosted Dari Link users", () => {
     expect(await failure(store.manager("forged.jwt.sig"))).toMatchObject({ status: 401, code: "authentication_error" });
   });
 
+  test("plans on computers are the ones the user's connected gateways report", async () => {
+    const { organizationId, userId } = await seedUser();
+    const { organizationId: otherOrganization, userId: other } = await seedUser();
+    const report = (owner: string, organization: string, gateway: string, provider: string, minutesAgo: number) => admin`
+      INSERT INTO local_subscriptions (id, organization_id, owner_user_id, gateway_id, gateway_name, local_id, provider, connected_at)
+      VALUES (${newId("lsub")}, ${organization}, ${owner}, ${newId("gw")}, ${gateway}, ${newId("cred")}, ${provider},
+        ${new Date(Date.now() - minutesAgo * 60_000).toISOString()}::timestamptz)
+    `;
+    await report(userId, organizationId, "studio", "meta_muse", 1);
+    await report(userId, organizationId, "avyay-mbp", "anthropic_claude_code", 5);
+    await report(other, otherOrganization, "elsewhere", "openai_codex", 1);
+    // A computer silent for over a day is gone.
+    await report(userId, organizationId, "old-laptop", "openai_codex", 1);
+    await admin`UPDATE local_subscriptions SET updated_at = now() - interval '2 days' WHERE gateway_name = 'old-laptop'`;
+    expect(await store.plansOnComputers!(userId)).toEqual([
+      { provider: "anthropic_claude_code", computer: "avyay-mbp" },
+      { provider: "meta_muse", computer: "studio" },
+    ]);
+  });
+
   test("plans are a user's live subscriptions and keys in connection order, with live holds and running windows", async () => {
     const { userId } = await seedUser();
     const { userId: other } = await seedUser();
