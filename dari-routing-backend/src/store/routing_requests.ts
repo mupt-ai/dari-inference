@@ -55,7 +55,95 @@ export async function recordRoutingRequest(
   payload: unknown,
   cleanupProbability: number = ROUTING_PREFIX_CLEANUP_PROBABILITY,
 ): Promise<string> {
-  const reported = parseRoutingRequestReport(payload);
+  return (await storeRoutingRequest(db, blobs, parseRoutingRequestReport(payload), cleanupProbability)).id;
+}
+
+// The router `dari traces import` files a local agent's past requests under.
+// Its client key makes it one per organization; the underscore is outside the
+// pattern router create/update accept, so no user router can claim it.
+const IMPORTED_ROUTER_NAME = "Imported";
+const IMPORTED_ROUTER_CLIENT_KEY = "dari_imported";
+
+/** An import for an organization or user that does not exist. */
+export class ImportRefused extends Error {}
+
+/**
+ * Port of `record_imported_request`: store a request an agent made outside
+ * Dari under the organization's Imported router, created by `userId` when
+ * there is none. Dari neither routed nor served it, so it keeps token counts
+ * only: no selector, billing facts, or costs, which leaves no fee to take and
+ * Activity no spend. `created` is false when its request ID was stored.
+ */
+export async function recordImportedRequest(
+  db: RoutingDb,
+  blobs: RoutingBlobs,
+  args: { organizationId: string; userId: string; report: Record<string, unknown> },
+): Promise<{ id: string; created: boolean }> {
+  const routerId = await db.run((sql) => importedRouterId(sql, args.organizationId, args.userId));
+  const reported = parseRoutingRequestReport({
+    ...args.report,
+    organization_id: args.organizationId,
+    router_id: routerId,
+    selector: null,
+    billing_terminal_outcome: null,
+    billing_provider_attempts: null,
+    prefix_entry: null,
+    touched_prefix_hash: null,
+    link: null,
+  });
+  const usage = reported.providerCall?.usage ?? null;
+  const report: RoutingRequestReport =
+    reported.providerCall === null || usage === null
+      ? reported
+      : {
+          ...reported,
+          providerCall: {
+            ...reported.providerCall,
+            usage: {
+              ...usage,
+              inputCostUsd: null,
+              cacheReadCostUsd: null,
+              cacheWriteCostUsd: null,
+              outputCostUsd: null,
+              totalCostUsd: null,
+              pricingKnown: false,
+            },
+          },
+        };
+  return await storeRoutingRequest(db, blobs, report, ROUTING_PREFIX_CLEANUP_PROBABILITY);
+}
+
+/** The organization's Imported router, created when it has none. It enables no models, so it serves none. */
+async function importedRouterId(sql: SQL, organizationId: string, userId: string): Promise<string> {
+  const existing = async () => {
+    const [row] = (await sql`
+      SELECT id FROM model_routers
+      WHERE organization_id = ${organizationId} AND client_key = ${IMPORTED_ROUTER_CLIENT_KEY} AND deleted_at IS NULL
+    `) as Array<{ id: string }>;
+    return row?.id ?? null;
+  };
+  const found = await existing();
+  if (found !== null) return found;
+  try {
+    await sql`
+      INSERT INTO model_routers (id, organization_id, name, client_key, provider_names, created_by_user_id)
+      VALUES (${newId("rtr")}, ${organizationId}, ${IMPORTED_ROUTER_NAME}, ${IMPORTED_ROUTER_CLIENT_KEY}, '[]', ${userId})
+    `;
+  } catch (error) {
+    // A concurrent import created it, or the organization or user does not exist.
+    if (!isIntegrityError(error)) throw error;
+  }
+  const created = await existing();
+  if (created === null) throw new ImportRefused("Organization or user does not exist.");
+  return created;
+}
+
+async function storeRoutingRequest(
+  db: RoutingDb,
+  blobs: RoutingBlobs,
+  reported: RoutingRequestReport,
+  cleanupProbability: number,
+): Promise<{ id: string; created: boolean }> {
   // Reads first, on a connection released before any blob upload so a slow
   // upload never holds one inference needs.
   const prepared = await db.run(async (sql): Promise<string | PreparedReport> => {
@@ -73,7 +161,7 @@ export async function recordRoutingRequest(
     const report = zdr ? zdrScrubbed(reported) : reported;
     return { report, zdr, isRouter: route.isRouter, modelSwitched: await modelSwitched(sql, report) };
   });
-  if (typeof prepared === "string") return prepared;
+  if (typeof prepared === "string") return { id: prepared, created: false };
   const { report, zdr, isRouter, modelSwitched: switched } = prepared;
 
   const requestPk = newId("rreq");
@@ -166,11 +254,11 @@ export async function recordRoutingRequest(
     // request ID: return the row that won. Anything else re-raises.
     if (isIntegrityError(error)) {
       const existing = await db.run((sql) => existingRequestId(sql, report.requestId));
-      if (existing !== null) return existing;
+      if (existing !== null) return { id: existing, created: false };
     }
     throw error;
   }
-  return requestPk;
+  return { id: requestPk, created: true };
 }
 
 function isIntegrityError(error: unknown): boolean {

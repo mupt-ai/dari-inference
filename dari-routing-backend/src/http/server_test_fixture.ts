@@ -860,7 +860,6 @@ beforeEach(() => {
       supportedThinkingLevels: ["medium", "high"],
     },
   };
-  process.env.DARI_BACKEND_INTERNAL_URL = "https://api.internal";
   process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
   process.env.DARI_ROUTING_SELECTOR_API_KEY = "sk-selector";
   process.env.DARI_CONVERSATION_TITLE_MODEL = "openai/gpt-5.6-luna";
@@ -882,7 +881,6 @@ beforeEach(() => {
 
 afterEach(async () => {
   await drainBackgroundTelemetry();
-  delete process.env.DARI_BACKEND_INTERNAL_URL;
   delete process.env.DARI_ROUTING_INTERNAL_TOKEN;
   delete process.env.DARI_ROUTING_SELECTOR_API_KEY;
   globalThis.fetch = originalFetch;

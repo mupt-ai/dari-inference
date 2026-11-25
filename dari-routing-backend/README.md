@@ -34,7 +34,6 @@ Routes:
 Runtime env:
 
 ```env
-DARI_BACKEND_INTERNAL_URL=http://localhost:8080
 DARI_ROUTING_INTERNAL_TOKEN=...
 # Activity reads (the gateway's src/activity), over a read-only connection
 # as the routing_activity login.

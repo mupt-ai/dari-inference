@@ -245,11 +245,6 @@ resource "google_cloud_run_v2_service" "routing" {
       }
 
       env {
-        name  = "DARI_BACKEND_INTERNAL_URL"
-        value = google_cloud_run_v2_service.api.uri
-      }
-
-      env {
         name  = "DARI_ROUTING_INTERNAL_TOKEN"
         value = random_password.routing_internal_token.result
       }

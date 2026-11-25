@@ -24,12 +24,10 @@ if (TEST_DATABASE_URL) {
 const originalFetch = globalThis.fetch;
 
 beforeEach(() => {
-  process.env.DARI_BACKEND_INTERNAL_URL = "http://backend.test";
   process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal-token";
 });
 
 afterEach(() => {
-  delete process.env.DARI_BACKEND_INTERNAL_URL;
   delete process.env.DARI_ROUTING_INTERNAL_TOKEN;
   globalThis.fetch = originalFetch;
 });

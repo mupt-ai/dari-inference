@@ -1,28 +1,13 @@
-import { afterEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { filesystemObjectStore } from "../storage/object_store";
+import { ReportError } from "../store/routing_report";
+import { ImportRefused } from "../store/routing_requests";
 import { hostedActivity } from "./hosted_activity";
-
-const originalFetch = globalThis.fetch;
-const originalBaseUrl = process.env.DARI_BACKEND_INTERNAL_URL;
-const originalInternalToken = process.env.DARI_ROUTING_INTERNAL_TOKEN;
-
-afterEach(() => {
-  globalThis.fetch = originalFetch;
-  process.env.DARI_BACKEND_INTERNAL_URL = originalBaseUrl;
-  process.env.DARI_ROUTING_INTERNAL_TOKEN = originalInternalToken;
-});
-
-function controlPlane(answer: (path: string, body: Record<string, unknown>) => Response): void {
-  process.env.DARI_BACKEND_INTERNAL_URL = "http://control-plane.test";
-  process.env.DARI_ROUTING_INTERNAL_TOKEN = "internal";
-  globalThis.fetch = (async (input, init) =>
-    answer(new URL(String(input)).pathname, JSON.parse(String(init?.body)))) as typeof fetch;
-}
 
 const activity = () => hostedActivity({ DARI_ACTIVITY_DATABASE_URL: "postgres://reader@127.0.0.1:1/dari" });
 
@@ -41,22 +26,20 @@ test("a retained payload is read from the object store, and a missing one reads 
   await rm(root, { recursive: true, force: true });
 });
 
-test("an imported request is stored by the control plane, once", async () => {
-  const asked: Array<Record<string, unknown>> = [];
-  controlPlane((path, body) => {
-    expect(path).toBe("/internal/routing/activity/imports");
-    asked.push(body);
-    if ((body.request as { request_id: string }).request_id === "imp_bad") {
-      return Response.json({ detail: "request.status: Input should be 'completed'" }, { status: 422 });
-    }
-    return Response.json({ id: "rreq_1", created: asked.length === 1 });
-  });
+test("an import's refusals answer as the control plane's did", async () => {
+  const recordImport = async (_organizationId: string, _userId: string, report: Record<string, unknown>) => {
+    if (report.request_id === "imp_bad") throw new ReportError("status must be one of completed, failed.");
+    if (report.request_id === "imp_gone") throw new ImportRefused("Organization or user does not exist.");
+    return true;
+  };
+  const importRequest = hostedActivity(
+    { DARI_ACTIVITY_DATABASE_URL: "postgres://reader@127.0.0.1:1/dari" },
+    { recordImport },
+  ).importRequest!;
   const caller = { organizationId: "org_1", userId: "usr_1" };
-  const importRequest = activity().importRequest!;
 
   expect(await importRequest(caller, { request_id: "imp_1" })).toBe(true);
-  expect(await importRequest(caller, { request_id: "imp_1" })).toBe(false);
-  expect(asked[0]).toEqual({ organization_id: "org_1", user_id: "usr_1", request: { request_id: "imp_1" } });
-  const refused = await importRequest(caller, { request_id: "imp_bad" }).catch((error: unknown) => error);
-  expect(refused).toMatchObject({ status: 422, body: { detail: "request.status: Input should be 'completed'" } });
+  expect(await importRequest(caller, { request_id: "imp_bad" }).catch((error: unknown) => error)).toMatchObject({ status: 422 });
+  expect(await importRequest(caller, { request_id: "imp_gone" }).catch((error: unknown) => error)).toMatchObject({ status: 400 });
+  expect(await importRequest({ organizationId: "org_1" }, { request_id: "imp_1" }).catch((error: unknown) => error)).toMatchObject({ status: 422 });
 });

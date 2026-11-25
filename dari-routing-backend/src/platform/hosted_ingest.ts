@@ -28,19 +28,24 @@ export type RoutingIngest = {
  * first use, so a missing setting fails the write that needs it.
  */
 export function routingIngestFromDb(db: () => RoutingDb, env: Env = process.env): RoutingIngest {
+  const routingBlobs = routingBlobsFromEnv(env);
+  return {
+    recordUsage: (payload) => recordRoutingUsage(db(), payload),
+    recordRequest: (payload) => recordRoutingRequest(db(), routingBlobs(), payload),
+    eligibleTitle: (requestRecordId, trigger) => eligibleConversationTitleGeneration(db(), requestRecordId, trigger),
+    recordTitle: (requestRecordId, title) => recordConversationTitle(db(), requestRecordId, title),
+  };
+}
+
+/** The routing log bucket, opened on first use so a missing setting fails the write that needs it. */
+export function routingBlobsFromEnv(env: Env = process.env): () => RoutingBlobs {
   let blobs: RoutingBlobs | undefined;
-  const routingBlobs = (): RoutingBlobs => {
+  return () => {
     if (blobs === undefined) {
       const bucket = env.ROUTING_LOG_BUCKET?.trim();
       if (!bucket) throw new Error("ROUTING_LOG_BUCKET is not configured.");
       blobs = { store: objectStore(env), bucket };
     }
     return blobs;
-  };
-  return {
-    recordUsage: (payload) => recordRoutingUsage(db(), payload),
-    recordRequest: (payload) => recordRoutingRequest(db(), routingBlobs(), payload),
-    eligibleTitle: (requestRecordId, trigger) => eligibleConversationTitleGeneration(db(), requestRecordId, trigger),
-    recordTitle: (requestRecordId, title) => recordConversationTitle(db(), requestRecordId, title),
   };
 }

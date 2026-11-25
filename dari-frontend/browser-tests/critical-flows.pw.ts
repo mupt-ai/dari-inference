@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+
 import {
   expect,
   test,
@@ -42,7 +44,6 @@ type ToolResultObservation = {
 
 const apiURL = requiredEnv("BROWSER_TEST_API_URL");
 const authURL = requiredEnv("BROWSER_TEST_AUTH_URL");
-const internalToken = requiredEnv("BROWSER_TEST_INTERNAL_TOKEN");
 const supabaseURL = requiredEnv("BROWSER_TEST_SUPABASE_URL");
 
 test("setup guide leads with the agent commands and links to the plans", async ({ page, request }) => {
@@ -793,7 +794,6 @@ test("filters conversations and opens conversation detail", async ({
   let focusedContinuationId: string | null = null;
   for (let step = 0; step < 31; step += 1) {
     const ingestedId = await ingestConversation(
-      request,
       organizationId,
       router.id,
       "browser-smoke-target",
@@ -811,7 +811,6 @@ test("filters conversations and opens conversation detail", async ({
     throw new Error("Focused continuation fixture was not created.");
   }
   await ingestConversation(
-    request,
     organizationId,
     router.id,
     "browser-smoke-distractor",
@@ -942,7 +941,6 @@ test("jumps between correlated tool calls and results", async ({
   const startedAt = Date.now();
 
   const callRequestId = await ingestConversation(
-    request,
     organizationId,
     router.id,
     conversationId,
@@ -975,7 +973,6 @@ test("jumps between correlated tool calls and results", async ({
     },
   );
   const resultRequestId = await ingestConversation(
-    request,
     organizationId,
     router.id,
     conversationId,
@@ -1064,7 +1061,7 @@ test("agent sessions separate main, individual agents and background query lists
     { requestClass: "side_reply" },
   ];
   for (const [step, agentContext] of contexts.entries()) {
-    const ref = await ingestConversation(request, organizationId, router.id, `tabs-loop-${step}`, {
+    const ref = await ingestConversation(organizationId, router.id, `tabs-loop-${step}`, {
       step, agentSessionId: "hconv_browser_tabs", agentContext,
       clientRequest: { messages: [{ role: "user", content: `${agentContext.requestClass} ${agentContext.agentId ?? "query"}` }] },
     });
@@ -1129,7 +1126,7 @@ test("links agent sessions to the pull request they worked on", async ({ page, r
   const repository = "acme/web";
   const main = { requestClass: "main" };
   // One session pushes its branch and opens the pull request; a later one pushes the same branch.
-  const openerRef = await ingestConversation(request, organizationId, router.id, "pr-opener", {
+  const openerRef = await ingestConversation(organizationId, router.id, "pr-opener", {
     agentSessionId: "hconv_browser_pr_opener",
     agentContext: main,
     gitEvents: [
@@ -1137,12 +1134,12 @@ test("links agent sessions to the pull request they worked on", async ({ page, r
       { kind: "opened", repository, number: 482, title: "Fix login", branch: "fix-login", ordinal: 1 },
     ],
   });
-  await ingestConversation(request, organizationId, router.id, "pr-follower", {
+  await ingestConversation(organizationId, router.id, "pr-follower", {
     agentSessionId: "hconv_browser_pr_follower",
     agentContext: main,
     gitEvents: [{ kind: "push", repository, branch: "fix-login", ordinal: 0 }],
   });
-  await ingestConversation(request, organizationId, router.id, "no-pr", {
+  await ingestConversation(organizationId, router.id, "no-pr", {
     agentSessionId: "hconv_browser_no_pr",
     agentContext: main,
   });
@@ -1260,7 +1257,6 @@ async function createRouterFixture(
 }
 
 async function ingestConversation(
-  request: APIRequestContext,
   organizationId: string,
   routerId: string,
   conversationId: string,
@@ -1314,68 +1310,80 @@ async function ingestConversation(
     total_cost_usd: "0.00015",
     pricing_known: true,
   };
-  const response = await request.post(`${apiURL}/internal/routing/requests`, {
-    headers: { "X-Dari-Internal-Token": internalToken },
-    data: {
-      request_id: requestId,
-      organization_id: organizationId,
-      router_id: routerId,
-      api_key_id: null,
-      attributed_user_id: null,
-      received_at: receivedAt,
-      completed_at: receivedAt,
-      stream: false,
-      zdr: false,
-      status: "completed",
-      source_protocol: "openai_chat",
-      request_kind: requestKind,
-      conversation_id: conversationId,
-      agent_session_id: agentSessionId,
-      request_metadata: agentContext ? {
-        schema_version: 1,
-        agent_context: agentContext,
-        item_counts: { total: 1, message: 1, reasoning: 0, tool_call: 0, tool_result: 0, hosted_tool_call: 0, hosted_tool_result: 0 },
-        message_role_counts: { system: 0, developer: 0, user: 1, assistant: 0 },
-        tool_call_counts: { function: 0, custom: 0, hosted: 0 },
-        declared_tool_counts: { total: 0, function: 0, custom: 0, hosted: 0 },
-        item_content_modality_counts: { text: 1, image: 0 },
-        continuation_state_counts: { total: 0, openai_reasoning: 0, anthropic_thinking: 0, anthropic_redacted_thinking: 0 },
-        instructions_present: false, reasoning_history_present: false, prompt_cache_key_present: false, user_present: false, controls: {},
-      } : undefined,
-      prefix_match_depth: null,
-      prefix_warm_tokens: null,
-      message_count: 1,
-      has_tools: hasTools,
-      selected_model: model,
-      selected_provider: "openai",
-      provider_key_source: "managed",
-      selector_latency_ms: 10,
-      provider_latency_ms: 20,
-      total_latency_ms: 30,
-      client_request_json: JSON.stringify(clientRequest),
-      client_request_format: "chat_projection_v1",
-      client_response_json: JSON.stringify(clientResponse),
-      selector: {
-        selector_model: "openai/gpt-5.6-luna",
-        candidate_models: [model],
-        evals: [],
-        cost_estimates: [],
-        previous_model: null,
-        reason: "browser smoke fixture",
-        prompt_json: null,
-        output_text: null,
-        usage,
-      },
-      provider_call: { stop_reason: "stop", usage },
-      tool_skill_events: toolSkillEvents,
-      tool_result_observations: toolResultObservations,
-      git_events: gitEvents,
-      prefix_entry: null,
+  return recordRequest({
+    request_id: requestId,
+    organization_id: organizationId,
+    router_id: routerId,
+    api_key_id: null,
+    attributed_user_id: null,
+    received_at: receivedAt,
+    completed_at: receivedAt,
+    stream: false,
+    zdr: false,
+    status: "completed",
+    source_protocol: "openai_chat",
+    request_kind: requestKind,
+    conversation_id: conversationId,
+    agent_session_id: agentSessionId,
+    request_metadata: agentContext ? {
+      schema_version: 1,
+      agent_context: agentContext,
+      item_counts: { total: 1, message: 1, reasoning: 0, tool_call: 0, tool_result: 0, hosted_tool_call: 0, hosted_tool_result: 0 },
+      message_role_counts: { system: 0, developer: 0, user: 1, assistant: 0 },
+      tool_call_counts: { function: 0, custom: 0, hosted: 0 },
+      declared_tool_counts: { total: 0, function: 0, custom: 0, hosted: 0 },
+      item_content_modality_counts: { text: 1, image: 0 },
+      continuation_state_counts: { total: 0, openai_reasoning: 0, anthropic_thinking: 0, anthropic_redacted_thinking: 0 },
+      instructions_present: false, reasoning_history_present: false, prompt_cache_key_present: false, user_present: false, controls: {},
+    } : undefined,
+    prefix_match_depth: null,
+    prefix_warm_tokens: null,
+    message_count: 1,
+    has_tools: hasTools,
+    selected_model: model,
+    selected_provider: "openai",
+    provider_key_source: "managed",
+    selector_latency_ms: 10,
+    provider_latency_ms: 20,
+    total_latency_ms: 30,
+    client_request_json: JSON.stringify(clientRequest),
+    client_request_format: "chat_projection_v1",
+    client_response_json: JSON.stringify(clientResponse),
+    selector: {
+      selector_model: "openai/gpt-5.6-luna",
+      candidate_models: [model],
+      evals: [],
+      cost_estimates: [],
+      previous_model: null,
+      reason: "browser smoke fixture",
+      prompt_json: null,
+      output_text: null,
+      usage,
     },
+    provider_call: { stop_reason: "stop", usage },
+    tool_skill_events: toolSkillEvents,
+    tool_result_observations: toolResultObservations,
+    git_events: gitEvents,
+    prefix_entry: null,
   });
-  expect(response.status()).toBe(202);
-  const body = (await response.json()) as { id: string };
-  return body.id;
+}
+
+// The routing service's own request ingest, run inside its container, stores
+// the report as a served request would: its row, tool and git rows, and
+// content blobs in the store Activity reads.
+const RECORD_REQUEST = `
+import { sharedRoutingDb } from "./src/db/client";
+import { routingIngestFromDb } from "./src/platform/hosted_ingest";
+const id = await routingIngestFromDb(sharedRoutingDb).recordRequest(JSON.parse(await Bun.stdin.text()));
+console.log(id);
+process.exit(0);
+`;
+
+function recordRequest(report: Record<string, unknown>): string {
+  return execFileSync("docker", ["compose", "exec", "-T", "routing", "bun", "-e", RECORD_REQUEST], {
+    input: JSON.stringify(report),
+    encoding: "utf8",
+  }).trim().split("\n").at(-1)!;
 }
 
 async function verticalCenter(locator: Locator): Promise<number> {

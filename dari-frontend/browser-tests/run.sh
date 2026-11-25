@@ -16,11 +16,9 @@ AUTH_LOG_FILE="$BROWSER_TEST_TMPDIR/auth.log"
 export BROWSER_TEST_AUTH_READY_FILE="$AUTH_READY_FILE"
 export BROWSER_TEST_AUTH_PUBLIC_HOST="host.docker.internal"
 
-COMPOSE_CMD=(
-  docker compose
-  -f compose.yml
-  -f dari-frontend/browser-tests/compose.browser.yml
-)
+# Exported so the tests' own `docker compose exec` reaches this stack.
+export COMPOSE_FILE="$REPO_ROOT/compose.yml:$REPO_ROOT/dari-frontend/browser-tests/compose.browser.yml"
+COMPOSE_CMD=(docker compose)
 auth_pid=""
 
 cleanup() {

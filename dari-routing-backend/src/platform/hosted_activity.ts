@@ -1,12 +1,14 @@
 import { SQL } from "bun";
-import type { ActivityCaller, ActivityPlatform } from "@mupt-ai/dari-gateway/activity/http";
+import type { ActivityPlatform } from "@mupt-ai/dari-gateway/activity/http";
 import { activityError } from "@mupt-ai/dari-gateway/activity/params";
 import { postgresActivityDb } from "@mupt-ai/dari-gateway/activity/sql";
 import { supabaseJwtVerifier, type SupabaseJwtVerifier } from "../auth/supabase_jwt";
 import { sharedRoutingDb, type RoutingDb } from "../db/client";
 import { objectStore, type ObjectStore } from "../storage/object_store";
 import { activityCaller, saveSessionGitEvents } from "../store/activity";
-import { internalBackendFetch } from "./internal_backend";
+import { ReportError } from "../store/routing_report";
+import { ImportRefused, recordImportedRequest } from "../store/routing_requests";
+import { routingBlobsFromEnv } from "./hosted_ingest";
 
 type Env = Record<string, string | undefined>;
 
@@ -15,6 +17,8 @@ export type HostedActivityDeps = {
   db?: () => RoutingDb;
   store?: () => ObjectStore;
   verifyJwt?: () => SupabaseJwtVerifier;
+  /** Stores one imported request; false when its request ID was stored before. */
+  recordImport?: (organizationId: string, userId: string, report: Record<string, unknown>) => Promise<boolean>;
 };
 
 // Activity reads scan many rows; one that runs long is cancelled rather than
@@ -28,8 +32,8 @@ const DEFAULT_POOL_SIZE = 4;
  * to the control plane's Postgres (`DARI_ACTIVITY_DATABASE_URL`, a role that
  * may only select). Callers are authenticated and commits stored over the
  * routing service's own writer pool, and retained payloads are read from the
- * object store the control plane wrote them to. The control plane still
- * stores imported requests, which go through its full request ingest.
+ * object store the control plane wrote them to. Imported requests are stored
+ * through the same writer pool and request ingest as served ones.
  */
 export function hostedActivity(env: Env = process.env, deps: HostedActivityDeps = {}): ActivityPlatform {
   const url = env.DARI_ACTIVITY_DATABASE_URL?.trim();
@@ -47,6 +51,11 @@ export function hostedActivity(env: Env = process.env, deps: HostedActivityDeps 
   const db = deps.db ?? sharedRoutingDb;
   const store = deps.store ?? once(() => objectStore(env));
   const verifyJwt = deps.verifyJwt ?? once(() => supabaseJwtVerifier(env));
+  const blobs = routingBlobsFromEnv(env);
+  const recordImport =
+    deps.recordImport ??
+    (async (organizationId: string, userId: string, report: Record<string, unknown>) =>
+      (await recordImportedRequest(db(), blobs(), { organizationId, userId, report })).created);
   return {
     db: postgresActivityDb(client),
     saveSessionGitEvents: (write) => db().run((sql) => saveSessionGitEvents(sql, write)),
@@ -57,24 +66,22 @@ export function hostedActivity(env: Env = process.env, deps: HostedActivityDeps 
     },
     // Bytes the object store just read, so their buffer is a plain ArrayBuffer.
     readBlob: async (bucket, key) => (await store().read(bucket, key)) as Uint8Array<ArrayBuffer> | null,
-    importRequest,
+    async importRequest(caller, report) {
+      // The gateway admits only an organization admin, whose user ID it passes.
+      if (caller.userId === undefined) throw activityError(422, "user_id: Field required");
+      try {
+        // Stored once per request ID, so a retried import never duplicates.
+        return await recordImport(caller.organizationId, caller.userId, report);
+      } catch (error) {
+        if (error instanceof ReportError) throw activityError(422, error.message);
+        if (error instanceof ImportRefused) throw activityError(400, error.message);
+        throw error;
+      }
+    },
   };
 }
 
 function once<T>(open: () => T): () => T {
   let value: T | undefined;
   return () => (value ??= open());
-}
-
-// The control plane dedupes on the request ID, so a retried write stores once.
-async function importRequest(caller: ActivityCaller, report: Record<string, unknown>): Promise<boolean> {
-  const response = await internalBackendFetch(
-    "/internal/routing/activity/imports",
-    { organization_id: caller.organizationId, user_id: caller.userId, request: report },
-    // A turn carries its whole conversation, so it can take far longer than a report.
-    { attempts: 2, timeoutMs: 60_000 },
-  );
-  const body = (await response.json().catch(() => null)) as { created?: unknown; detail?: unknown } | null;
-  if (!response.ok) throw activityError(response.status, body?.detail ?? "The import failed.");
-  return body?.created === true;
 }

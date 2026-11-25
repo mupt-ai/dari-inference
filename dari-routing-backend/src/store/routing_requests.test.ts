@@ -9,7 +9,7 @@ import { newId } from "../db/ids";
 import { adminSql, describeWithDatabase, seedOrganization, writerSql } from "../db/test_support";
 import { filesystemObjectStore } from "../storage/object_store";
 import { ReportError } from "./routing_report";
-import { recordRoutingRequest, type RoutingBlobs } from "./routing_requests";
+import { ImportRefused, recordImportedRequest, recordRoutingRequest, type RoutingBlobs } from "./routing_requests";
 
 const hash = (seed: string) => new Bun.CryptoHasher("sha256").update(seed).digest("hex");
 
@@ -205,5 +205,52 @@ describeWithDatabase("routing request log", () => {
     `;
     expect(entry.message_depth).toBe(1);
     expect(new Date(entry.updated_at).toISOString()).toBe("2026-11-23T10:05:00.000Z");
+  });
+
+  test("an import files under one Imported router with token counts only, once per request ID", async () => {
+    const seed = await seedRouter();
+    const { router_id: _routerId, ...imported } = report(seed, {
+      api_key_id: null,
+      provider_call: { stop_reason: "stop", usage: { input_tokens: 10, output_tokens: 5, total_cost_usd: "0.5", pricing_known: true } },
+    });
+    const args = { organizationId: seed.organizationId, userId: seed.userId, report: imported };
+    const first = await recordImportedRequest(db, blobs, args);
+    expect(first.created).toBe(true);
+    expect(await recordImportedRequest(db, blobs, args)).toEqual({ id: first.id, created: false });
+    const second = await recordImportedRequest(db, blobs, { ...args, report: { ...imported, request_id: crypto.randomUUID() } });
+    expect(second.created).toBe(true);
+
+    const routers = await admin`
+      SELECT id, name, provider_names FROM model_routers WHERE organization_id = ${seed.organizationId} AND client_key = 'dari_imported'
+    `;
+    expect(routers).toHaveLength(1);
+    expect(routers[0].name).toBe("Imported");
+    const { requests, fees } = await rowsFor(imported.request_id as string);
+    expect(requests[0]).toMatchObject({
+      id: first.id,
+      router_id: routers[0].id,
+      selector_model: null,
+      billing_terminal_outcome: null,
+      prefix_hash: null,
+      provider_input_tokens: "10",
+      provider_total_cost_usd: null,
+      provider_pricing_known: false,
+    });
+    expect(fees).toHaveLength(0);
+  });
+
+  test("an import for an unknown organization or an invalid report is refused", async () => {
+    const seed = await seedRouter();
+    const { router_id: _routerId, ...imported } = report(seed, { api_key_id: null });
+    const refused = await recordImportedRequest(db, blobs, { organizationId: "org_missing", userId: seed.userId, report: imported }).catch(
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(ImportRefused);
+    const invalid = await recordImportedRequest(db, blobs, {
+      organizationId: seed.organizationId,
+      userId: seed.userId,
+      report: { ...imported, status: "nonsense" },
+    }).catch((error: unknown) => error);
+    expect(invalid).toBeInstanceOf(ReportError);
   });
 });

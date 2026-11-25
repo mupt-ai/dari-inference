@@ -119,7 +119,6 @@ services:
       - api
     environment:
       PORT: 8080
-      DARI_BACKEND_INTERNAL_URL: http://api:8080
       DARI_ROUTING_INTERNAL_TOKEN: ${DARI_ROUTING_INTERNAL_TOKEN:-local-routing-internal-token}
       # Activity reads. Deployed, this is the read-only routing_activity login;
       # locally the app user, whose sessions the service opens read-only.
