@@ -64,8 +64,11 @@ import {
   touchCredential,
   usableLinkGrant,
   userLinkPlans,
+  type BindingRow,
   type EvalScoreRow,
+  type LinkGrantRow,
   type LinkPlanRow,
+  type ModelSettingRow,
   type PublicEvalRow,
   type RouterRow,
   type SecretRow,
@@ -77,7 +80,8 @@ import {
  * platform.
  *
  * No pooled connection is held across a KMS decrypt, a token refresh, or a
- * gateway price fetch: each read takes its own short `db.run`.
+ * gateway price fetch. Reads with none of those between them share one short
+ * `db.run`: the pool is small and each checkout queues behind every request.
  */
 
 export const DEFAULT_ROUTER_ALIAS = "default";
@@ -156,19 +160,10 @@ export async function composeResolve(routerId: string, payload: ResolvePayload, 
   const catalogWanted = payload.include_public_eval_catalog === true
     || (router.eval_score_imputation && router.evals.length > 0);
   const publicCatalog = catalogWanted ? await publicEvalCatalog(deps.db, router.ownConfigs) : null;
-  const [exhausted, autorouting] = await deps.db.run(async (sql) => [
-    await creditExhausted(sql, router.organization_id),
-    await autoroutingAllowed(sql, router.organization_id),
-  ]);
   const { ownConfigs: _, ...body } = router;
   return {
     status: 200,
-    body: {
-      ...body,
-      ...(publicCatalog === null ? {} : { public_eval_catalog: publicCatalog }),
-      credit_exhausted: exhausted,
-      autorouting_enabled: autorouting,
-    },
+    body: { ...body, ...(publicCatalog === null ? {} : { public_eval_catalog: publicCatalog }) },
   };
 }
 
@@ -199,19 +194,8 @@ async function resolvePrincipal(routerId: string, payload: ResolvePayload, deps:
   if (payload.api_key !== undefined) {
     const apiKey = payload.api_key;
     const found = await deps.db.run(async (sql) => {
-      if (routerId === DEFAULT_ROUTER_ALIAS) {
-        const auth = await authenticateApiKey(sql, apiKey, { requiredKeyType: null });
-        if (auth === null) return null;
-        const router = await defaultRouter(sql, auth.organizationId);
-        return router === null ? null : { router, auth };
-      }
-      const router = await liveRouter(sql, routerId);
-      if (router === null) return null;
-      const auth = await authenticateApiKey(sql, apiKey, {
-        requiredKeyType: "routing",
-        organizationId: router.organization_id,
-      });
-      return auth === null ? null : { router, auth };
+      const keyed = await apiKeyRouter(sql, routerId, apiKey);
+      return keyed === null ? null : { ...keyed, reads: await routeReads(sql, keyed.router, null) };
     });
     if (found === null) return null;
     return await resolvedRouter(deps, found.router, {
@@ -220,14 +204,47 @@ async function resolvePrincipal(routerId: string, payload: ResolvePayload, deps:
       attributedUserId: found.auth.credentialUserId,
       credentialUserId: found.auth.credentialUserId,
       grant: null,
-    });
+    }, found.reads);
   }
   const requested = payload.link_grant;
   if (requested === undefined || routerId !== DEFAULT_ROUTER_ALIAS) return null;
-  const row = await deps.db.run((sql) => usableLinkGrant(sql, requested.id));
-  if (row === null) return null;
+  const found = await deps.db.run(async (sql) => {
+    const row = await usableLinkGrant(sql, requested.id);
+    if (row === null) return null;
+    const grant = linkGrant(row, requested);
+    return { grant, reads: await routeReads(sql, linkRoute(grant), grant) };
+  });
+  if (found === null) return null;
+  const grant = found.grant;
+  return await resolvedRouter(deps, linkRoute(grant), {
+    ...common,
+    apiKeyId: null,
+    attributedUserId: grant.user_id,
+    credentialUserId: grant.user_id,
+    grant,
+  }, found.reads);
+}
+
+/** The router an API key may route on, and the key's authentication; null when either is refused. */
+async function apiKeyRouter(sql: SQL, routerId: string, apiKey: string) {
+  if (routerId === DEFAULT_ROUTER_ALIAS) {
+    const auth = await authenticateApiKey(sql, apiKey, { requiredKeyType: null });
+    if (auth === null) return null;
+    const router = await defaultRouter(sql, auth.organizationId);
+    return router === null ? null : { router, auth };
+  }
+  const router = await liveRouter(sql, routerId);
+  if (router === null) return null;
+  const auth = await authenticateApiKey(sql, apiKey, {
+    requiredKeyType: "routing",
+    organizationId: router.organization_id,
+  });
+  return auth === null ? null : { router, auth };
+}
+
+function linkGrant(row: LinkGrantRow, requested: NonNullable<ResolvePayload["link_grant"]>): LinkGrant {
   const grantIds = new Set(row.credential_ids);
-  const grant: LinkGrant = {
+  return {
     id: row.id,
     user_id: row.user_id,
     organization_id: row.organization_id,
@@ -238,13 +255,24 @@ async function resolvePrincipal(routerId: string, payload: ResolvePayload, deps:
     pins: requested.pins === null ? null : requested.pins.map((pin) => [pin.model, pin.thinking]),
     tags: requested.tags,
   };
-  return await resolvedRouter(deps, linkRoute(grant), {
-    ...common,
-    apiKeyId: null,
-    attributedUserId: grant.user_id,
-    credentialUserId: grant.user_id,
-    grant,
-  });
+}
+
+/** What resolve reads about a route before opening any credential. */
+type RouteReads = {
+  bindings: BindingRow[];
+  settings: ModelSettingRow[];
+  subscriptionProviders: string[];
+  linkPlans: LinkPlanRow[];
+};
+
+async function routeReads(sql: SQL, router: RouterRow, grant: LinkGrant | null): Promise<RouteReads> {
+  return {
+    // A Dari Link grant is served by its subscriptions and API keys alone.
+    bindings: grant === null ? await routerBindings(sql, router.id) : [],
+    settings: await modelSettings(sql, router.id),
+    subscriptionProviders: await subscriptionProviders(sql, router.id),
+    linkPlans: grant === null ? [] : await userLinkPlans(sql, grant.user_id),
+  };
 }
 
 /** What a Dari Link grant routes on: a fresh router's settings under the grant's id. */
@@ -287,21 +315,24 @@ type PlanResolution = { credential: StoredCredential | null; heldModels: Set<str
 
 type Candidate = [ExecutionConfig, StoredCredential | null];
 
-async function resolvedRouter(deps: ResolveDeps, router: RouterRow, principal: Principal): Promise<Resolved> {
+async function resolvedRouter(
+  deps: ResolveDeps,
+  router: RouterRow,
+  principal: Principal,
+  reads: RouteReads,
+): Promise<Resolved> {
   const { db, cipher } = deps;
   const grant = principal.grant;
   const codexBackendUrl = deps.env.CODEX_BACKEND_URL?.trim() || CHATGPT_BACKEND_URL;
 
-  // A Dari Link grant is served by its subscriptions and API keys alone.
-  let credentials = grant !== null ? new Map<string, StoredCredential>() : await routerCredentials(deps, router);
-  const settings = await db.run((sql) => modelSettings(sql, router.id));
+  let credentials = grant !== null ? new Map<string, StoredCredential>() : await routerCredentials(deps, router, reads.bindings);
+  const settings = reads.settings;
   let enabledModels = settings.map((row) => row.model_id);
   let modelProviders: Record<string, string> = Object.fromEntries(settings.map((row) => [row.model_id, row.provider]));
   let granted: LinkPlanRow[] = [];
   let grantedKeys: LinkPlanRow[] = [];
   if (grant !== null) {
-    const plans = (await db.run((sql) => userLinkPlans(sql, grant.user_id)))
-      .filter((record) => grant.credential_ids.has(record.id));
+    const plans = reads.linkPlans.filter((record) => grant.credential_ids.has(record.id));
     granted = plans.filter((record) => record.credential_kind === "oauth");
     grantedKeys = plans.filter((record) => record.credential_kind !== "oauth");
     const planProviders = new Set(granted.map(subscriptionModelProvider));
@@ -336,7 +367,7 @@ async function resolvedRouter(deps: ResolveDeps, router: RouterRow, principal: P
   let modelConfigs = await withLiveGatewayPrices(await db.run((sql) =>
     routerModelExecutionConfigs(sql, enabledModels, { organizationId: router.organization_id, modelProviders })));
   let routableModels = enabledModels.filter((model) => model in modelConfigs);
-  const subscriptionProviderSet = new Set(await db.run((sql) => subscriptionProviders(sql, router.id)));
+  const subscriptionProviderSet = new Set(reads.subscriptionProviders);
   const apiFallback = new Set(settings.filter((row) => row.api_fallback).map((row) => row.model_id));
   const apiCredentialModels = new Set(
     router.subscription_excluded_models === null || grant !== null ? [] : router.subscription_excluded_models,
@@ -486,8 +517,12 @@ async function resolvedRouter(deps: ResolveDeps, router: RouterRow, principal: P
       }));
     }
   }
-  const evals = await resolvedEvals(deps.db, router.organization_id, routableModels, modelConfigs, router.eval_score_imputation);
-  const prefixHits = await freshPrefixHits(deps.db, router.id, principal, modelConfigs);
+  const { evals, prefixHits, exhausted, autorouting } = await db.run(async (sql) => ({
+    evals: await resolvedEvals(sql, router.organization_id, routableModels, modelConfigs, router.eval_score_imputation),
+    prefixHits: await freshPrefixHits(sql, router.id, principal, modelConfigs),
+    exhausted: await creditExhausted(sql, router.organization_id),
+    autorouting: await autoroutingAllowed(sql, router.organization_id),
+  }));
   return {
     router_id: router.id,
     organization_id: router.organization_id,
@@ -535,6 +570,8 @@ async function resolvedRouter(deps: ResolveDeps, router: RouterRow, principal: P
       model,
       modelConfigBody(resolvedConfig(model, config)),
     ])),
+    credit_exhausted: exhausted,
+    autorouting_enabled: autorouting,
     ownConfigs: modelConfigs,
   };
 }
@@ -544,8 +581,11 @@ function subscriptionModelProvider(record: { oauth_provider: string | null }): s
 }
 
 /** `_provider_credentials`: the router's bindings, or managed keys for its providers when it has none. */
-async function routerCredentials(deps: ResolveDeps, router: RouterRow): Promise<Map<string, StoredCredential>> {
-  const bindings = await deps.db.run((sql) => routerBindings(sql, router.id));
+async function routerCredentials(
+  deps: ResolveDeps,
+  router: RouterRow,
+  bindings: BindingRow[],
+): Promise<Map<string, StoredCredential>> {
   if (bindings.length === 0) return new Map(router.provider_names.map((provider) => [provider, stored("managed")]));
   const credentials = new Map<string, StoredCredential>();
   for (const binding of bindings) {
@@ -943,17 +983,14 @@ function compareRank(a: [number, number], b: [number, number]): number {
 }
 
 async function resolvedEvals(
-  db: RoutingDb,
+  sql: SQL,
   organizationId: string,
   models: string[],
   configs: Record<string, ExecutionConfig>,
   includeReferenceScores: boolean,
 ): Promise<unknown[]> {
-  const { evals, scores } = await db.run(async (sql) => {
-    const evals = await organizationEvals(sql, organizationId);
-    const scores = await evalScores(sql, evals.map((record) => record.id), includeReferenceScores ? null : models);
-    return { evals, scores };
-  });
+  const evals = await organizationEvals(sql, organizationId);
+  const scores = await evalScores(sql, evals.map((record) => record.id), includeReferenceScores ? null : models);
   const enabled = new Set(models);
   return evals.map((record) => ({
     id: record.id,
@@ -971,14 +1008,13 @@ async function resolvedEvals(
 }
 
 async function freshPrefixHits(
-  db: RoutingDb,
+  sql: SQL,
   routerId: string,
   principal: Principal,
   configs: Record<string, ExecutionConfig>,
 ): Promise<unknown[]> {
   if (!principal.prefixHashes?.length && !principal.conversationId) return [];
-  const entries = await db.run((sql) =>
-    prefixEntries(sql, routerId, principal.prefixHashes, principal.conversationId, PREFIX_HASHES_MAX));
+  const entries = await prefixEntries(sql, routerId, principal.prefixHashes, principal.conversationId, PREFIX_HASHES_MAX);
   // One hit per (conversation, hash, depth): the first one's place, the last one's row.
   const unique = new Map<string, (typeof entries)[number]>();
   for (const entry of entries) unique.set(JSON.stringify([entry.conversation_id, entry.prefix_hash, entry.message_depth]), entry);

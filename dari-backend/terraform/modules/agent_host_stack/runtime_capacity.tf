@@ -4,17 +4,15 @@
 # max-instance overshoot. The remaining slots cover jobs, operators,
 # Cloud SQL reserved sessions, and additional overshoot; this is not a DB-QPS guarantee.
 #
-# Prod defaults: API (2 * 8 + 1) * 8 = 136, routing (2 * 16 + 1) * (2 + 4) = 198,
-# 334 of 340. The routing writer pool grows because the routing service
-# composes router resolve from Postgres on every inference request (direct
-# mode). In shadow mode the API still serves resolve and the routing service
-# composes its own copy in the background for comparison, at most one per
-# instance at a time, so shadow holds at most one of the four writer
-# connections; the API's load is unchanged until direct.
+# Prod defaults: API (2 * 8 + 1) * 4 = 68, routing (2 * 16 + 1) * (2 + 6) = 264,
+# 332 of 340. The routing service composes router resolve from Postgres on
+# every inference request and writes its own request log, prefix state, and
+# subscription holds, so most connections go to its writer pool; the API no
+# longer serves resolve or the routing service's internal endpoints.
 variable "api_request_concurrency" {
   description = "API requests per instance; scale before requests queue for DB checkout."
   type        = number
-  default     = 8
+  default     = 4
   validation {
     condition     = var.api_request_concurrency >= 1 && var.api_request_concurrency <= 1000 && floor(var.api_request_concurrency) == var.api_request_concurrency
     error_message = "api_request_concurrency must be an integer in [1, 1000]."
@@ -34,7 +32,7 @@ variable "routing_request_concurrency" {
 variable "api_database_pool_size" {
   description = "Maximum DB connections per API process; overflow is disabled."
   type        = number
-  default     = 8
+  default     = 4
   validation {
     condition     = var.api_database_pool_size >= 1 && floor(var.api_database_pool_size) == var.api_database_pool_size
     error_message = "api_database_pool_size must be a positive integer."
@@ -54,7 +52,7 @@ variable "routing_activity_database_pool_size" {
 variable "routing_database_pool_size" {
   description = "Maximum routing writer DB connections per routing instance; resolve runs on it per request."
   type        = number
-  default     = 4
+  default     = 6
   validation {
     condition     = var.routing_database_pool_size >= 1 && floor(var.routing_database_pool_size) == var.routing_database_pool_size
     error_message = "routing_database_pool_size must be a positive integer."

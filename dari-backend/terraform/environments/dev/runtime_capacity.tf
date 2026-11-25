@@ -1,13 +1,13 @@
 variable "api_request_concurrency" {
   description = "API requests per instance; must not exceed the bounded DB pool."
   type        = number
-  default     = 8
+  default     = 4
 }
 
 variable "api_database_pool_size" {
   description = "DB connections per API process, with zero overflow."
   type        = number
-  default     = 8
+  default     = 4
 }
 
 variable "database_connection_budget" {

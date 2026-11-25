@@ -28,11 +28,18 @@ describeWithDatabase("resolve composed from Postgres", () => {
   let admin: SQL;
   let writer: SQL;
   let db: RoutingDb;
+  let checkouts = 0;
 
   beforeAll(async () => {
     admin = adminSql();
     writer = await writerSql();
-    db = { run: (use) => use(writer), close: async () => {} };
+    db = {
+      run: (use) => {
+        checkouts += 1;
+        return use(writer);
+      },
+      close: async () => {},
+    };
   });
 
   afterAll(async () => {
@@ -45,6 +52,7 @@ describeWithDatabase("resolve composed from Postgres", () => {
     // Snapshot prices, and a fresh public catalog each case.
     setGatewayPriceFeedsForTests(new Map());
     resetPublicEvalCatalogForTests();
+    checkouts = 0;
   });
 
   const resolve = (routerId: string, payload: ResolvePayload): Promise<ResolveOutcome> =>
@@ -252,6 +260,8 @@ describeWithDatabase("resolve composed from Postgres", () => {
     expect(body.credit_exhausted).toBe(false);
     expect(body.autorouting_enabled).toBe(true);
     expect(body.primary_retries).toBe(3);
+    // The pool is small: the router and its reads, its model configs, its evals and billing, the public catalog.
+    expect(checkouts).toBe(4);
   });
 
   test("keys: the default alias takes any key type; a router takes only its own organization's routing key", async () => {
