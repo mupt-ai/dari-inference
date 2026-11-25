@@ -1512,40 +1512,6 @@ class RoutingSessionPin(Base):
     )
 
 
-class RoutingLease(Base):
-    """Router routing state for one opaque lease key.
-
-    The router keeps committed leases, prefetched lease successors, session
-    pins, and speculative previous decisions in a key-value lease store keyed
-    by strings it owns (for example ``speculation:<conversation>``). The
-    hosted store keeps them here per router. Rows past ``expires_at`` are
-    ignored on read and removed by prune.
-    """
-
-    __tablename__ = "routing_leases"
-    __table_args__ = (Index("ix_routing_leases_expires_at", "expires_at"),)
-
-    # A router's id, or a Dari Link grant's: a grant routes apart from any
-    # router, under its own id. Expired rows are pruned, so a deleted router
-    # or grant leaves nothing for long.
-    router_id: Mapped[str] = mapped_column(Text, primary_key=True)
-    lease_key: Mapped[str] = mapped_column(Text, primary_key=True)
-    model: Mapped[str] = mapped_column(Text, nullable=False)
-    reasoning_effort: Mapped[str] = mapped_column(Text, nullable=False)
-    # The conversation turn the value was recorded at; a lease holds through
-    # start_turn + turns_remaining.
-    start_turn: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
-    turns_remaining: Mapped[int] = mapped_column(Integer, nullable=False)
-    expires_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False
-    )
-    updated_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True),
-        nullable=False,
-        server_default=func.now(),
-    )
-
-
 class RoutingRequest(Base):
     """One inference request served by the routing runtime.
 
