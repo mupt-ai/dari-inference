@@ -77,9 +77,12 @@ Run commands from the relevant subproject:
 (cd dari && bun install --frozen-lockfile && cd packages/router && bun run typecheck && bun test && bun run build)
 (cd dari-pareto && bun install --frozen-lockfile && bun run typecheck && bun test && bun run test:package)
 (cd dari/packages/gateway && bun run typecheck && bun test)
+(cd dari && bun test e2e)
 (cd dari-routing-backend && bun install --frozen-lockfile && bun run typecheck && bun test)
 (cd dari-training && bun install --frozen-lockfile && bun run typecheck && bun run test:coverage && bun run build)
 ```
+
+`dari/e2e` launches the real coding agents (`claude`, `codex`, `opencode`, `pi`, `muse`, each on `PATH`) with `dari <agent>` built from the checkout, through a gateway connected to a stand-in for hosted Dari and a scripted provider; no call leaves the machine. Run it for any change to a launcher, the gateway's request handling, or what a connected gateway sends hosted Dari; `bun test e2e/<agent>.test.ts` runs one agent. A new agent behavior worth protecting goes in `dari/e2e/suite.ts`, so every agent is held to it.
 
 Use root Compose—not a standalone Vite process—for local app work:
 

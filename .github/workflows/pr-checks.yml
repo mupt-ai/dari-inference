@@ -388,6 +388,47 @@ jobs:
       - name: build
         run: bun run build
 
+  # The real coding agents, launched with `dari <agent>` from this checkout
+  # against stand-in providers (dari/e2e). OpenCode and Muse Code are not on
+  # npm, so their suites run on a developer's machine.
+  agent-e2e:
+    name: agent-e2e
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: dari
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: dari/go.mod
+          cache: true
+          cache-dependency-path: dari/go.sum
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      - name: build router core
+        run: bun install --frozen-lockfile && (cd packages/router && bun run build)
+
+      - name: install coding agents
+        run: npm install -g @anthropic-ai/claude-code@2.1.332 @openai/codex@0.172.0 @earendil-works/pi-coding-agent@1.6.0
+
+      - name: typecheck
+        run: node_modules/.bin/tsc -p e2e
+
+      - name: test
+        run: bun test e2e/claude.test.ts e2e/codex.test.ts e2e/pi.test.ts e2e/failover.test.ts
+
   routing:
     name: dari-routing-backend
     runs-on: blacksmith-4vcpu-ubuntu-2404
