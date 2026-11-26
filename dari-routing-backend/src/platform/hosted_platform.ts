@@ -95,7 +95,6 @@ async function resolveWith(compose: ComposeResolve, args: ResolveRouterRequest):
     ...(args.clientHarness === "claude_code" || args.clientHarness === "muse_code"
       ? { client_harness: args.clientHarness }
       : {}),
-    ...(args.gatewayId && grant === null ? { gateway_id: args.gatewayId } : {}),
   };
 
   let outcome: ResolveOutcome;

@@ -11,7 +11,7 @@ import { sharedRoutingDb, type RoutingDb } from "../db/client";
 import { routingIngestFromDb, type RoutingIngest } from "../platform/hosted_ingest";
 import { boundedIngestBody } from "../platform/hosted_platform";
 import { replaceLocalSubscriptions, type LocalSubscriptionReport } from "../store/local_subscriptions";
-import { defaultRouter } from "../store/resolve_reads";
+import { defaultRouter, liveRouter, modelSettings, type RouterRow } from "../store/resolve_reads";
 import { liveUserAccounts } from "../store/subscriptions";
 import { ReportError } from "../store/routing_report";
 
@@ -162,6 +162,54 @@ export async function handleGatewayAccounts(
       gateway_name: null,
     }));
     return new Response(JSON.stringify({ accounts }), { headers: JSON_HEADERS });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
+
+/**
+ * `GET /v1/gateway/routers/<id>` and `GET /v1/gateway/router` (the
+ * organization's default): what a connected gateway needs to serve the
+ * router: every enabled model in row order with its thinking levels and
+ * sources (whatever Dari can serve now), and the router's settings a gateway
+ * applies. A key reads only its own organization's routers.
+ */
+export async function handleGatewayRouter(
+  request: Request,
+  routerId: string | null,
+  db: () => RoutingDb = sharedRoutingDb,
+): Promise<Response> {
+  try {
+    const auth = await authenticate(request, db);
+    const body = await db().run(async (sql) => {
+      let router: RouterRow | null;
+      if (routerId === null) {
+        router = await defaultRouter(sql, auth.organizationId);
+      } else {
+        router = await liveRouter(sql, routerId);
+      }
+      if (router === null || router.organization_id !== auth.organizationId) return null;
+      const levels = (router.model_thinking_levels ?? {}) as Record<string, string[]>;
+      const models = (await modelSettings(sql, router.id)).map((row) => ({
+        id: row.model_id,
+        thinking: levels[row.model_id] ?? null,
+        sources: row.sources,
+      }));
+      return {
+        models,
+        reset_min_hours: router.reset_min_hours,
+        native_compaction: router.native_compaction,
+        zdr: router.zdr,
+        session_pinning: router.session_pinning,
+        retries: router.primary_retries,
+        role_models: router.role_models ?? {},
+        role_prompts: router.role_prompts ?? {},
+        // Custom routing rules run only on hosted Dari.
+        custom_rules: router.routing_strategy === "custom",
+      };
+    });
+    if (body === null) throw new HttpError(404, "Router not found.", "not_found_error");
+    return new Response(JSON.stringify(body), { headers: JSON_HEADERS });
   } catch (error) {
     return errorResponse(error);
   }

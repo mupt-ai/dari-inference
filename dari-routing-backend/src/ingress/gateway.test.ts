@@ -11,7 +11,7 @@ import type { RoutingIngest } from "../platform/hosted_ingest";
 import { filesystemObjectStore } from "../storage/object_store";
 import { recordConversationTitle } from "../store/conversation_titles";
 import { recordRoutingRequest } from "../store/routing_requests";
-import { handleGatewayAccounts, handleGatewayRequests, handleGatewaySubscriptions } from "./gateway";
+import { handleGatewayAccounts, handleGatewayRequests, handleGatewayRouter, handleGatewaySubscriptions } from "./gateway";
 import { credentialCipher } from "../credentials/cipher";
 
 function put(key: string, body: unknown) {
@@ -268,5 +268,60 @@ describeWithDatabase("gateway sync", () => {
       { provider: "openai_codex", account_id: null, account_email: "broken@example.test", where: "dari", name: "OPENAI_CODEX_OAUTH_TOKEN_2", gateway_name: null },
     ]);
     expect(text).not.toContain("secret");
+  });
+  test("serves a router's every enabled model with its thinking levels and sources", async () => {
+    const { organizationId, userId } = await seedOrganization(admin);
+    const { key } = await issueKey(organizationId, userId);
+    const seedRouter = async (orgId: string, owner: string, isDefault: boolean) => {
+      const id = newId("rtr");
+      await admin`
+        INSERT INTO model_routers (id, organization_id, name, is_default, provider_names, created_by_user_id,
+          model_thinking_levels, reset_min_hours, native_compaction, zdr, session_pinning, primary_retries,
+          role_models, role_prompts)
+        VALUES (${id}, ${orgId}, 'Router', ${isDefault}, '["openai","anthropic"]'::jsonb, ${owner},
+          ${JSON.stringify({ "openai/gpt-5.5": ["low", "high"] })}::jsonb, 6, true, true, true, 0,
+          ${JSON.stringify({ subagent: "openai/gpt-5.5" })}::jsonb, ${JSON.stringify({ main: "Delegate." })}::jsonb)
+      `;
+      const rows: Array<[string, string, string[]]> = [
+        ["openai/gpt-5.5", "openai", ["plan", "managed"]],
+        ["anthropic/claude-opus-4.8", "anthropic", ["key"]],
+      ];
+      for (const [index, [model, provider, sources]] of rows.entries()) {
+        await admin`
+          INSERT INTO model_router_enabled_models (router_id, model_id, row_index, provider, fast_mode, sources)
+          VALUES (${id}, ${model}, ${index}, ${provider}, false, ${JSON.stringify(sources)}::jsonb)
+        `;
+      }
+      return id;
+    };
+    const routerId = await seedRouter(organizationId, userId, true);
+    const read = (path: string, id: string | null) => handleGatewayRouter(
+      new Request(`https://routing.dari.dev${path}`, { headers: { Authorization: `Bearer ${key}` } }),
+      id,
+      () => db,
+    );
+    const expected = {
+      models: [
+        { id: "openai/gpt-5.5", thinking: ["low", "high"], sources: ["plan", "managed"] },
+        { id: "anthropic/claude-opus-4.8", thinking: null, sources: ["key"] },
+      ],
+      reset_min_hours: 6,
+      native_compaction: true,
+      zdr: true,
+      session_pinning: true,
+      retries: 0,
+      role_models: { subagent: "openai/gpt-5.5" },
+      role_prompts: { main: "Delegate." },
+      custom_rules: false,
+    };
+    const named = await read(`/v1/gateway/routers/${routerId}`, routerId);
+    expect(named.status).toBe(200);
+    expect(await named.json()).toEqual(expected);
+    expect(await (await read("/v1/gateway/router", null)).json()).toEqual(expected);
+
+    const stranger = await seedOrganization(admin);
+    const foreign = await seedRouter(stranger.organizationId, stranger.userId, false);
+    expect((await read(`/v1/gateway/routers/${foreign}`, foreign)).status).toBe(404);
+    expect((await read("/v1/gateway/routers/rtr_missing", "rtr_missing")).status).toBe(404);
   });
 });

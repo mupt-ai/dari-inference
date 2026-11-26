@@ -12,7 +12,7 @@ import {
   handleAutoRouterSelect,
   type AutoRouterAuthorizer,
 } from "../ingress/auto_router";
-import { handleGatewayAccounts, handleGatewayRequests, handleGatewaySubscriptions } from "../ingress/gateway";
+import { handleGatewayAccounts, handleGatewayRequests, handleGatewayRouter, handleGatewaySubscriptions } from "../ingress/gateway";
 import { handleLinkAppNew, handleLinkClientSecretNew } from "../ingress/link_apps";
 import { handleProviderKeyCheck } from "../ingress/provider_key_check";
 import { initPostHog, shutdownPostHog } from "../observability/posthog";
@@ -54,6 +54,12 @@ export function createRequestHandler(
     }
     if (url.pathname === "/v1/gateway/accounts" && request.method === "GET") {
       return await handleGatewayAccounts(request);
+    }
+    if (url.pathname === "/v1/gateway/router" && request.method === "GET") {
+      return await handleGatewayRouter(request, null);
+    }
+    if (url.pathname.startsWith("/v1/gateway/routers/") && request.method === "GET") {
+      return await handleGatewayRouter(request, decodeURIComponent(url.pathname.slice("/v1/gateway/routers/".length)));
     }
     if (url.pathname === "/v1/gateway/requests" && request.method === "POST") {
       return await handleGatewayRequests(request);
