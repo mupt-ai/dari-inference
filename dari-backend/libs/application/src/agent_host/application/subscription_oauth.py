@@ -109,10 +109,14 @@ class OrganizationCredentialOAuthService:
         *,
         user_id: str,
         credential_name: str | None = None,
+        moving_from: str | None = None,
     ) -> SubscriptionOAuthStart:
         """Start a user-scoped subscription authorization flow.
 
         `credential_name` reconnects that subscription instead of adding one.
+        `moving_from` is the plan on one of the user's computers this sign-in
+        moves to Dari, by its gateway's id for it: its account is not a
+        second copy, since the caller disconnects it there next.
         """
         await _require_membership(
             session,
@@ -132,6 +136,8 @@ class OrganizationCredentialOAuthService:
         # adding a subscription keeps that session shape across a rollout.
         if credential_name is not None:
             flow_state["credential_name"] = credential_name
+        if moving_from is not None:
+            flow_state["moving_from"] = moving_from
         session_token = await self._seal(flow_state)
         return SubscriptionOAuthStart(
             provider=provider,
@@ -168,6 +174,7 @@ class OrganizationCredentialOAuthService:
             user_id=user_id,
             credential=credential,
             reconnect_name=state.get("credential_name"),
+            moving_from=state.get("moving_from"),
         )
 
     async def link_sign_in_ticket(self, *, user_id: str, state: str) -> str:
@@ -209,12 +216,14 @@ class OrganizationCredentialOAuthService:
         user_id: str,
         credential: SubscriptionOAuthCredential,
         reconnect_name: str | None = None,
+        moving_from: str | None = None,
     ) -> OrganizationCredentialSummary:
         await self._refuse_connected_elsewhere(
             session,
             user_id=user_id,
             credential=credential,
             reconnect_name=reconnect_name,
+            moving_from=moving_from,
         )
         encrypted_value = await self._cipher.encrypt(
             serialize_subscription_oauth_credential(credential)
@@ -237,6 +246,7 @@ class OrganizationCredentialOAuthService:
         user_id: str,
         credential: SubscriptionOAuthCredential,
         reconnect_name: str | None,
+        moving_from: str | None = None,
     ) -> None:
         """Refuse a second copy of an account this user already has connected.
 
@@ -244,7 +254,8 @@ class OrganizationCredentialOAuthService:
         is a sign-in to an account no other plan of the user holds. Hosted plans
         match by the rule that picks which connection a sign-in replaces; plans
         on the user's computers match by account id, or by email when one side
-        has no id (Claude Code sign-ins carry only an email).
+        has no id (Claude Code sign-ins carry only an email). The computer plan
+        ``moving_from`` names is being moved here and is not a copy.
         """
         records = list(
             await session.scalars(
@@ -281,7 +292,9 @@ class OrganizationCredentialOAuthService:
             )
         )
         for row in computers:
-            if _same_connected_account(row.account_id, row.account_email, credential):
+            if row.local_id != moving_from and _same_connected_account(
+                row.account_id, row.account_email, credential
+            ):
                 raise SubscriptionAccountConnectedError(
                     f"This {label} account is already connected on {row.gateway_name}. "
                     "Move it to Dari there with `dari accounts subscription move`, "
@@ -317,13 +330,14 @@ class OrganizationCredentialOAuthService:
             if set(decoded) != _LINK_FLOW_KEYS or decoded["link"] is not True:
                 raise ValueError("Invalid subscription authorization session.")
         else:
-            # Sessions started before reconnect targeting carry no credential_name.
-            if set(decoded) - {"credential_name"} != _FLOW_KEYS:
+            # credential_name and moving_from are set only when they apply.
+            if set(decoded) - {"credential_name", "moving_from"} != _FLOW_KEYS:
                 raise ValueError("Invalid subscription authorization session.")
-            if decoded.get("credential_name") is not None and not isinstance(
-                decoded["credential_name"], str
-            ):
-                raise ValueError("Invalid subscription authorization session.")
+            for optional in ("credential_name", "moving_from"):
+                if decoded.get(optional) is not None and not isinstance(
+                    decoded[optional], str
+                ):
+                    raise ValueError("Invalid subscription authorization session.")
             if not isinstance(decoded.get("organization_id"), str) or not isinstance(
                 decoded.get("user_id"), str
             ):

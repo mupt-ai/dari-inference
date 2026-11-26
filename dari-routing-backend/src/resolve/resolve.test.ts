@@ -354,6 +354,37 @@ describeWithDatabase("resolve composed from Postgres", () => {
     });
   });
 
+  test("a connected gateway's model list keeps the models only its own plans serve", async () => {
+    const { organizationId, userId } = await seedOrganization(admin);
+    const key = await apiKey(organizationId, userId, { createdFor: userId });
+    const routerId = await router(organizationId, userId, { models: [[GPT, "openai"]] });
+    await binding(routerId, "openai", "managed", null, true);
+    // A router that serves ChatGPT only on plans has no API key for it at all.
+    const plansOnly = await router(organizationId, userId, { models: [[GPT, "openai"]] });
+    await binding(plansOnly, "openai", "subscription", null, true);
+    const report = (gatewayId: string, fields: { heldUntil?: Date; updatedAt?: Date } = {}) => admin`
+      INSERT INTO local_subscriptions
+        (id, organization_id, owner_user_id, gateway_id, gateway_name, local_id, provider, connected_at,
+         unavailable_until, updated_at)
+      VALUES (${newId("lsub")}, ${organizationId}, ${userId}, ${gatewayId}, 'Laptop', ${newId("cred")}, 'openai_codex', now(),
+        ${fields.heldUntil?.toISOString() ?? null}::timestamptz, ${(fields.updatedAt ?? new Date()).toISOString()}::timestamptz)
+    `;
+    await report("gw_laptop");
+    await report("gw_held", { heldUntil: new Date(Date.now() + 3600_000) });
+    await report("gw_gone", { updatedAt: new Date(Date.now() - 2 * 24 * 3600_000) });
+
+    // No ChatGPT plan on Dari: hosted alone serves nothing.
+    expect(await resolve(routerId, { api_key: key })).toMatchObject({ status: 424 });
+    expect(ok(await resolve(routerId, { api_key: key, gateway_id: "gw_laptop" })).enabled_models).toEqual([GPT]);
+    const listed = ok(await resolve(plansOnly, { api_key: key, gateway_id: "gw_laptop" }));
+    expect(listed.enabled_models).toEqual([GPT]);
+    expect(listed.provider_credentials[GPT]).toBeUndefined();
+    // A plan held, or on a computer gone a day, serves nothing either.
+    for (const gatewayId of ["gw_held", "gw_gone", "gw_other"]) {
+      expect(await resolve(routerId, { api_key: key, gateway_id: gatewayId })).toMatchObject({ status: 424 });
+    }
+  });
+
   test("a Link grant: only its plans and keys, its pins, its ZDR, and what it cannot serve", async () => {
     const { organizationId, userId } = await seedOrganization(admin);
     const codex = await subscription(userId, "openai_codex");

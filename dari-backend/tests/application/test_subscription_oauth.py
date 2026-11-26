@@ -1112,11 +1112,15 @@ async def test_an_account_on_one_of_the_users_computers_is_refused_on_dari() -> 
     provider = SubscriptionOAuthProvider.ANTHROPIC_CLAUDE_CODE
     connected_at = datetime.now(tz=UTC)
 
-    async def connect(email: str):
+    async def connect(email: str, moving_from: str | None = None):
         fake_client.account_email = email
         async with session_factory() as session:
             started = await service.start(
-                session, "org_123", provider, user_id="usr_owner"
+                session,
+                "org_123",
+                provider,
+                user_id="usr_owner",
+                moving_from=moving_from,
             )
             return await service.complete(
                 session,
@@ -1182,5 +1186,11 @@ async def test_an_account_on_one_of_the_users_computers_is_refused_on_dari() -> 
         assert (
             await connect("b@example.test")
         ).name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_2"
+        # Moving the laptop's plan to Dari signs its account in here; naming
+        # another plan does not.
+        with pytest.raises(SubscriptionAccountConnectedError):
+            await connect("a@example.test", moving_from="admin-plan")
+        moved = await connect("a@example.test", moving_from="owner-plan")
+        assert moved.name == "ANTHROPIC_CLAUDE_CODE_OAUTH_TOKEN_3"
     finally:
         await engine.dispose()

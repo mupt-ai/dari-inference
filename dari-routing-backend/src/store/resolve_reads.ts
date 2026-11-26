@@ -168,6 +168,21 @@ export async function subscriptionProviders(sql: SQL, routerId: string): Promise
   return rows.map((row) => row.provider);
 }
 
+/**
+ * The plan kinds (`openai_codex`, ...) one of the user's connected gateways
+ * reports and can serve now: reported within a day, as a live gateway does
+ * hourly, and not at a usage limit.
+ */
+export async function gatewayPlanKinds(sql: SQL, userId: string, gatewayId: string): Promise<Set<string>> {
+  const rows = (await sql`
+    SELECT DISTINCT provider FROM local_subscriptions
+    WHERE owner_user_id = ${userId} AND gateway_id = ${gatewayId}
+      AND updated_at > now() - interval '1 day'
+      AND (unavailable_until IS NULL OR unavailable_until <= now())
+  `) as Array<{ provider: string }>;
+  return new Set(rows.map((row) => row.provider));
+}
+
 export type LinkPlanRow = {
   id: string;
   credential_kind: string;

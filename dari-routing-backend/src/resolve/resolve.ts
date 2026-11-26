@@ -52,6 +52,7 @@ import {
 import {
   defaultRouter,
   evalScores,
+  gatewayPlanKinds,
   liveRouter,
   modelSettings,
   organizationEvals,
@@ -101,6 +102,8 @@ export type ResolvePayload = {
   conversation_id?: string;
   include_public_eval_catalog?: boolean;
   client_harness?: string;
+  // A connected gateway listing the router's models (see `gatewayPlanKinds`).
+  gateway_id?: string;
 };
 
 /** What resolve answers: a status and its JSON body. */
@@ -189,6 +192,7 @@ async function resolvePrincipal(routerId: string, payload: ResolvePayload, deps:
     prefixHashes: payload.prefix_hashes ?? null,
     conversationId: payload.conversation_id ?? null,
     clientHarness: payload.client_harness ?? null,
+    gatewayId: payload.gateway_id ?? null,
   };
   if (payload.api_key !== undefined) {
     const apiKey = payload.api_key;
@@ -304,6 +308,7 @@ type Principal = {
   prefixHashes: string[] | null;
   conversationId: string | null;
   clientHarness: string | null;
+  gatewayId: string | null;
   apiKeyId: string | null;
   attributedUserId: string | null;
   credentialUserId: string | null;
@@ -392,6 +397,15 @@ async function resolvedRouter(
     return alternate.credential;
   };
 
+  // A connected gateway's model list keeps the models its own plans serve; it
+  // serves them itself, so they need no plan here.
+  const gatewayKinds = principal.gatewayId !== null && principal.credentialUserId !== null && grant === null
+    ? await db.run((sql) => gatewayPlanKinds(sql, principal.credentialUserId!, principal.gatewayId!))
+    : new Set<string>();
+
+  // Listed for the gateway, which serves them on its own plans: they need no
+  // credential here.
+  const gatewayOnly = new Set<string>();
   const candidates = new Map<string, Candidate[]>();
   for (const model of routableModels) {
     const config = modelConfigs[model]!;
@@ -425,6 +439,11 @@ async function resolvedRouter(
         !served || (credentials.has(config.provider) && (apiFallback.has(model) || ownPlanClientLimited))
       );
     if (api) modelCandidates.push([config, null]);
+    if (modelCandidates.length === 0 && served
+      && [...offered.keys()].some((planProvider) => gatewayKinds.has(OAUTH_BY_PROVIDER.get(planProvider)!))) {
+      modelCandidates.push([config, null]);
+      gatewayOnly.add(model);
+    }
     if (modelCandidates.length > 0) candidates.set(model, modelCandidates);
   }
 
@@ -460,6 +479,7 @@ async function resolvedRouter(
   modelConfigs = Object.fromEntries(routableModels.map((model) => [model, modelConfigs[model]!]));
   const apiProviders = new Set<string>();
   for (const model of routableModels) {
+    if (gatewayOnly.has(model)) continue;
     for (const [config, credential] of candidates.get(model)!) if (credential === null) apiProviders.add(config.provider);
   }
   // A granted API key serves its provider after the granted plans.
