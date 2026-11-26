@@ -186,6 +186,7 @@ class OrganizationCredentialService:
                 local_id=record.local_id,
                 provider=SubscriptionOAuthProvider(record.provider),
                 label=record.label,
+                account_id=record.account_id,
                 account_email=record.account_email,
                 plan=record.plan,
                 connected_at=normalize_utc(record.connected_at),

@@ -44,6 +44,10 @@ import {
   type SubscriptionUsage,
   type SubscriptionUsageWindow,
 } from "@/lib/auth";
+import {
+  groupLocalSubscriptions,
+  type LocalAccount,
+} from "@/lib/localSubscriptions";
 import { cn, errorMessage, formatDate, formatDateTime } from "@/lib/utils";
 
 type SubscriptionCredentialsProps = {
@@ -113,8 +117,10 @@ export function SubscriptionCredentials({
           credential.oauth_provider === config.provider,
       )
       .sort((left, right) => left.created_at.localeCompare(right.created_at)),
-    local: localSubscriptions.filter(
-      (subscription) => subscription.provider === config.provider,
+    local: groupLocalSubscriptions(
+      localSubscriptions.filter(
+        (subscription) => subscription.provider === config.provider,
+      ),
     ),
   }));
 
@@ -209,10 +215,10 @@ export function SubscriptionCredentials({
                   onRequestRemove={() => onRequestRemove(credential)}
                 />
               ))}
-              {local.map((subscription) => (
+              {local.map((account) => (
                 <LocalSubscriptionRow
-                  key={subscription.id}
-                  subscription={subscription}
+                  key={account.shown.id}
+                  account={account}
                   title={config.title}
                 />
               ))}
@@ -416,16 +422,18 @@ function SubscriptionRow({
   );
 }
 
-// The CLI names for plans a user's own gateway runs.
-// A plan the user's own gateway holds and runs: Dari shows what it reports
-// and manages nothing here.
+// An account the user's own computers hold and run, one badge per computer:
+// Dari shows what they report and manages nothing here. Usage and holds are
+// the most recently used copy's.
 function LocalSubscriptionRow({
-  subscription,
+  account,
   title,
 }: {
-  subscription: LocalSubscription;
+  account: LocalAccount;
   title: string;
 }) {
+  const subscription = account.shown;
+  const computers = account.computers.join(", ");
   const heldUntil =
     subscription.unavailable_until &&
     Date.parse(subscription.unavailable_until) > Date.now()
@@ -455,9 +463,14 @@ function LocalSubscriptionRow({
             <span className="truncate text-sm font-medium text-foreground">
               {displayName}
             </span>
-            <span className="max-w-56 truncate rounded-sm border border-border px-1.5 py-px text-xs text-faint">
-              On {subscription.gateway_name}
-            </span>
+            {account.computers.map((computer) => (
+              <span
+                key={computer}
+                className="max-w-56 truncate rounded-sm border border-border px-1.5 py-px text-xs text-faint"
+              >
+                On {computer}
+              </span>
+            ))}
             {subscription.plan ? (
               <span className="max-w-56 truncate rounded-sm border border-border px-1.5 py-px text-xs text-faint">
                 {subscription.plan} Plan
@@ -469,7 +482,7 @@ function LocalSubscriptionRow({
           </p>
         </div>
         <HelpTooltip label={`Manage ${displayName}`}>
-          This plan runs on {subscription.gateway_name}, which keeps its token;
+          This plan runs on {computers}, which keeps its token;
           Dari never sees it. Manage it there with{" "}
           <code>dari subscription</code>; add another with{" "}
           <code>dari accounts subscription connect {cliName}</code>.

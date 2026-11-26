@@ -62,6 +62,8 @@ mock.module("@/lib/auth", () => ({
 }));
 const utils = await import("../src/lib/utils");
 mock.module("@/lib/utils", () => utils);
+const localAccounts = await import("../src/lib/localSubscriptions");
+mock.module("@/lib/localSubscriptions", () => localAccounts);
 const logo = await import("../src/components/SubscriptionLogo");
 mock.module("@/components/SubscriptionLogo", () => logo);
 const picker = await import("../src/components/onboarding/OnboardingPicker");

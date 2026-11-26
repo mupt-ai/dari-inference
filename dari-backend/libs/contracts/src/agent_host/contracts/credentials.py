@@ -177,6 +177,7 @@ class LocalSubscriptionSummary:
     local_id: str
     provider: SubscriptionOAuthProvider
     label: str | None
+    account_id: str | None
     account_email: str | None
     plan: str | None
     connected_at: datetime

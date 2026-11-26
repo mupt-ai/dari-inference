@@ -544,6 +544,8 @@ export type LocalSubscription = {
   local_id: string;
   provider: SubscriptionOAuthProvider;
   label: string | null;
+  // The vendor's id for the account, when hosted Dari reports one.
+  account_id?: string | null;
   account_email: string | null;
   plan: string | null;
   connected_at: string;

@@ -476,6 +476,7 @@ def test_local_subscriptions_are_listed_apart_and_read_only() -> None:
                         local_id="claude-1",
                         provider="anthropic_claude_code",
                         label="Work",
+                        account_id="acct_laptop",
                         account_email="me@example.test",
                         plan="Max",
                         connected_at=datetime.now(tz=UTC),
@@ -517,6 +518,7 @@ def test_local_subscriptions_are_listed_apart_and_read_only() -> None:
     assert listed.json()["credentials"] == []
     [local] = listed.json()["local_subscriptions"]
     assert local["gateway_name"] == "Laptop"
+    assert local["account_id"] == "acct_laptop"
     assert local["provider"] == "anthropic_claude_code"
     assert local["usage"]["windows"][0]["label"] == "5 Hour"
     assert local["usage"]["windows"][0]["utilization"] == 0.42

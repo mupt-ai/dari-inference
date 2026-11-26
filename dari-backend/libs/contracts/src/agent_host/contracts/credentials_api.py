@@ -198,6 +198,9 @@ class LocalSubscriptionResponseBody(BaseModel):
     local_id: str
     provider: SubscriptionOAuthProvider
     label: str | None
+    # Copies of the same account on several computers share this (or, when
+    # it is missing, the email).
+    account_id: str | None
     account_email: str | None
     plan: str | None
     connected_at: datetime
